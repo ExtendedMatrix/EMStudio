@@ -4120,6 +4120,15 @@ export class DocumentStore {
   }
 
   toJSON(): string {
+    return JSON.stringify(this.toPayload(), null, 1);
+  }
+
+  /** MICRO-PF2 · the document as `toJSON` writes it, as an OBJECT: whoever
+   *  sends it on (the bridge's `/validate`, at every change) stringifies it
+   *  once, instead of `JSON.parse(toJSON())` and a second stringify of the
+   *  same 4–5 MB. `JSON.stringify(toPayload())` is byte for byte what
+   *  `JSON.stringify(JSON.parse(toJSON()))` was. */
+  toPayload(): { header: Record<string, unknown>; graph: unknown; layout: unknown } {
     const header = { ...(this.doc.header ?? {}) };
     // DEV30 V4 · the editor says the version that wrote the file (package.json,
     // inlined by Vite), not the «0.1.0» of July: a file written by
@@ -4153,8 +4162,7 @@ export class DocumentStore {
     const headed = code
       ? { ...body, code, ...(isCodeProposed(this.doc) ? { code_proposed: true } : {}) }
       : body;
-    return JSON.stringify({ header, graph: withoutDrawingKeys(headed), layout: this.doc.layout },
-                          null, 1);
+    return { header, graph: withoutDrawingKeys(headed), layout: this.doc.layout };
   }
 }
 

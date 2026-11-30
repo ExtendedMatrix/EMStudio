@@ -477,11 +477,26 @@ function intersects(allowed: string[] | undefined, anc: string[]): boolean {
   return allowed.some((a) => anc.includes(a));
 }
 
+const ALLOWED_MEMO = new Map<string, string[]>();   // MICRO-PF2 · see allowedEdgeTypes
+
 /**
  * Edge types permitted from a source node_type to a target node_type,
  * specific rules only (generic_connection excluded).
  */
 export function allowedEdgeTypes(
+  sourceType: string | undefined,
+  targetType: string | undefined,
+): string[] {
+  // MICRO-PF2 · a pure function of the two types over the vendored datamodel
+  // (module constants, as `classAncestors` above): the issues ask it once per
+  // EDGE at every change (11 626 on the Basilica, a few dozen distinct pairs).
+  // Remembered per pair; a copy goes out, so a caller may keep or edit its own.
+  const key = `${sourceType ?? ""}\u0000${targetType ?? ""}`;
+  let hit = ALLOWED_MEMO.get(key);
+  if (!hit) { hit = allowedEdgeTypesNow(sourceType, targetType); ALLOWED_MEMO.set(key, hit); }
+  return hit.slice();
+}
+function allowedEdgeTypesNow(
   sourceType: string | undefined,
   targetType: string | undefined,
 ): string[] {

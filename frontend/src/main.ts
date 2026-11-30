@@ -8449,7 +8449,11 @@ function flushChange(): void {
     renderNameStrip();
     renderViewer();           // VIEWER · it follows the selection, like the Inspector
     if (logDrawer.open && logDrawer.onlySel) renderLogDrawer();
-    refreshEMTree();          // node/edge counts and the dirty dot live there
+    // MICRO-PF2 · the EMtree and the Outliner (node/edge counts, the dirty dot)
+    // are repainted by the `refreshSurfaces` below, with every other window:
+    // `refreshEMTree()` here rebuilt the whole Outliner a first time (30–45 ms
+    // on the Basilica) and the line below a second. Only its graph line is left.
+    paintGraphLines();
     renderEmData();           // every mounted EM-Data table is a live view of it
     // WIN7 · …and so is every other window on screen: the Inspector, the
     // Outliner, the narrative, the Doc, the Study, the Storage — each through its
@@ -24940,7 +24944,7 @@ function scheduleLibraryValidate(st: DocumentStore, key: string): void {
     let reasoning: ReasoningRecord[] = libraryWarnings.get(st)?.reasoning ?? [];
     try {
       const r = await fetch(`${await bridgeUrl()}/validate`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc: JSON.parse(st.toJSON()) }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc: st.toPayload() }),   // MICRO-PF2 · one stringify
       });
       if (r.ok) {
         const j = await r.json() as { warnings?: string[]; reasoning?: Array<ReasoningRecord & { message?: string }> };
