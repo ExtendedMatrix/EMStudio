@@ -125,7 +125,13 @@ console.log("\n4 · the file goes onto the table through the ENGINE, and the gra
   ok(!/sendHubOp\(|seedOps/.test(paint) && !/sendHubOp\(|seedOps/.test(
        main.slice(main.indexOf("async function bringIntoRoom"), main.indexOf("function inventorySources"))),
      "…nothing of the graph goes through the socket on the way in");
-  ok(!/\/asset\?media_type=|\/uploads`/.test(main), "…and no byte goes up from this page: the engine sends them");
+  // MICRO-BK5 · the bucket's ingestion is the one place that sends bytes from
+  // the page, through the bucket's door with each file's record — on purpose,
+  // and checked by check-bucket-ingest; the room import still never does
+  const bk5From = main.indexOf("// ── MICRO-BK5 · INGESTION OF THE BUCKET");
+  const bk5To = main.indexOf("function bk5Paint(");
+  const noBk5 = bk5From > 0 && bk5To > bk5From ? main.slice(0, bk5From) + main.slice(bk5To) : main;
+  ok(!/\/asset\?media_type=|\/uploads`/.test(noBk5), "…and no byte goes up from this page: the engine sends them");
 }
 
 console.log("\n5 · the LADDER gates the gesture, and it is the ladder we have");

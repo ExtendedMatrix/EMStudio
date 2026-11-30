@@ -240,6 +240,8 @@ export const MENUS: MenuDef[] = [
       { kind: "sub", id: "room", label: "menu.room", title: "menu.roomTitle", rows: [
         cmd("createRoom", "room.createItem", "btn-create-room", { title: "room.createItemTitle" }),
         cmd("bringIntoRoom", "room.bringItem", "btn-bring-into-room", { title: "room.bringItemTitle" }),
+        // MICRO-BK5 · the files the em.json cites, after it, through the bucket's door
+        cmd("bucketIngest", "bk5.menu", "btn-bucket-ingest", { title: "bk5.menuTitle" }),
       ] },
       sep,
       cmd("close", "toolbar.close", "btn-close-doc", { title: "menu.closeTitle", accel: "CmdOrCtrl+W", accelNotOnWeb: true }),

@@ -98,7 +98,9 @@ const FILE_ORDER = ["new", "newProject", "open", "openReplaceBox", "openProject"
   "externalData▸", "externalData/relocate", "externalData/collect", "externalData/revealDoc",
   "cleanUp▸", "cleanUp/cleanFile", "cleanUp/reorderProject", "—",
   // MICRO-SEG29 · Georeferencing… back in File (Tools went), with the room
-  "georef", "room▸", "room/createRoom", "room/bringIntoRoom", "—",
+  "georef", "room▸", "room/createRoom", "room/bringIntoRoom",
+  // MICRO-BK5 · the bucket's data after the em.json, in the same submenu
+  "room/bucketIngest", "—",
   "close", "closeProject"];
 /** the 18 entries of File's first level (Quit aside), counted as E.D. counted them */
 const FIRST_LEVEL = FILE_ORDER.filter((x) => x !== "—" && !x.includes("/") && x !== "openReplaceBox");

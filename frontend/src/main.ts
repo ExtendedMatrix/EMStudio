@@ -918,6 +918,14 @@ import {
   bucketRequest, DEFAULT_SOURCE_KIND, dtcProblem, ingestionOptions, isCapture,
   lotSignature, registerAcquisition, sourceKinds, type BucketDtc,
 } from "./bucket-dtc";
+// MICRO-BK5 · the ingestion of the bucket: inventory, gate, plan, queue
+import {
+  bandwidthOf, digestKey, enqueue, gateOf, inventoryOf, isLocalNode, loadQueue, needOf, nodeWordFromHead,
+  objectUrlOf, planOf, prefillRecord, readableHere, runQueue, saveQueue, sayDuration, secondsFor, setPaused,
+  storeBackedData, tallyOf, unfinished,
+  type Answer as BkAnswer, type CitedFile, type GraphFacts, type InventoryItem, type NodeWord,
+  type QItem as BkQItem, type QueueIO as BkQueueIO, type QueueState as BkQueueState, type StampWord,
+} from "./bucket-ingest";
 // MICRO-BK2 · the bucket's door: bytes + record in one request
 import {
   DOOR_PROFILE_PATH, DOOR_SINGLE_LIMIT, depositForm, detailOf, doorFromProbe, doorUrl,
@@ -3576,6 +3584,27 @@ window.__EM_SCENE__ = () => {
              inView: id ? nodeWhollyInView(id) : null };
   },
   bringIntoRoom: () => void bringIntoRoom(),
+  /** MICRO-BK5 · the bucket's ingestion: open the window, read its state, act */
+  bucketIngest: {
+    open: () => openBucketIngest(),
+    inventory: () => bk5Inventory(),
+    bandwidth: () => bk5Bandwidth(),
+    state: () => ({ busy: bk5.busy, bps: bk5.bps, confirmed: bk5.confirmed, running: bk5.running, record: bk5.record,
+      inv: bk5.inv?.map((i) => ({ id: i.id, name: i.name, sha256: i.sha256, size: i.size, kind: i.kind, priority: i.priority,
+        family: i.family, node: i.node, stamp: i.stamp, need: needOf(i), alsoCitedBy: i.alsoCitedBy })) ?? null,
+      notHere: bk5.notHere.length,
+      plan: bk5.inv ? planOf(bk5.inv, bk5.bps, isLocalNode(bk5.node)) : null,
+      queue: bk5.queue ? JSON.parse(JSON.stringify(bk5.queue)) : null }),
+    setRecord: (patch: Partial<BucketDtc>) => { if (bk5.record) { bk5.record = { ...bk5.record, ...patch }; bk5.confirmed = false; bk5Paint(); } },
+    confirm: () => bk5Confirm(),
+    enqueue: (choice: "all" | "first" | "versions") => bk5Enqueue(choice),
+    run: () => bk5Run(),
+    pauseAll: (p: boolean) => bk5PauseAll(p),
+    pauseOne: (sha: string, p: boolean) => bk5PauseOne(sha, p),
+    /** stop the runner here, as closing the app would (the queue stays saved) */
+    halt: () => { bk5.halt = true; },
+    forget: () => { bk5.queue = null; bk5.room = ""; },
+  },
   shelf: () => shelfEntries().map((e) => ({ id: e.id, name: e.name, locator: e.locator, checksum: e.checksum ?? null,
     residency: e.residency ?? null, origin: (e.extra as Record<string, unknown> | undefined)?.original_locator ?? null })),
   /** P2 · the inventory of the room this session is in, and its last report */
@@ -12368,6 +12397,8 @@ function connectToHub(url: string, room: string, token: string | null): void {
       info.textContent = t("hub.joined", { room });
       // E4 · a link with `&node=` lands on its unit once the room is here
       landOnHandoffNode();
+      // MICRO-BK5 · a bucket queue left unfinished in this room is offered again
+      bk5OfferResume(room);
       // ASSETS · the object-store panel is gated on being IN a room, and joining
       // one is exactly the event that opens the gate. Measured live: the Assets
       // tab went on saying "standalone: there is no store to publish to" after
@@ -20270,6 +20301,8 @@ document.getElementById("btn-create-room")
   ?.addEventListener("click", () => void createRoomHere());
 document.getElementById("btn-bring-into-room")
   ?.addEventListener("click", () => void bringIntoRoom());
+document.getElementById("btn-bucket-ingest")
+  ?.addEventListener("click", () => void openBucketIngest());
 
 // «Zoom to selection» · the toolbar's switch: on by default, remembered
 const zoomSelBtn = document.getElementById("btn-zoom-sel");
@@ -57809,7 +57842,8 @@ async function putIntoStore(bytes: BodyInit, mediaType: string):
  * scoperta: il nodo lo rifiuta con 409, perché un erratum è un timbro nuovo su
  * un oggetto nuovo. Vedi `bindStamp`.
  */
-async function stampOne(item: IngestItem, base: string, room: string):
+async function stampOne(item: IngestItem, base: string, room: string,
+                        dtc: BucketDtc = deliveryDtc()):
     Promise<void> {
   item.stamped = false;
   const me = currentIdentity();
@@ -57863,7 +57897,8 @@ async function stampOne(item: IngestItem, base: string, room: string):
   }], { room, graph_id: store?.doc.graph?.graph_id },
   // MICRO-BK1 · the kind, the source's facts, a capture's technique and
   // software, and the declared licence / embargo — the stamp says them now
-  ingestionOptions(deliveryDtc()));
+  // (MICRO-BK5 · the record the bucket's queue confirmed, when it is that one)
+  ingestionOptions(dtc));
   if (!body) return;
 
   let out: { ok?: boolean; stamps?: Array<{ stamp: unknown }>; error?: string };
@@ -58404,6 +58439,627 @@ async function bridgeChecksum(path: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+// ── MICRO-BK5 · INGESTION OF THE BUCKET ─────────────────────────────────────
+//
+// Every file the em.json in memory cites, up to the room's bucket through the
+// door of BK2–BK4, in the background, resumable, each one with its DTC. The
+// rules are `bucket-ingest.ts` (pure, `check-bucket-ingest.mjs`); here: the
+// window, the bridge (digests, bytes by range, own stamps) and the node
+// (HEAD, story, door, resumable door, stamp binding) behind `QueueIO`.
+//
+// IN A ROOM, and only there: the bucket is a room's, and the em.json that must
+// cite the objects at the end (E) is the room's live copy — a resource rewritten
+// here is an operation that reaches the node like any other edit. A study not
+// yet in a room is told to go there first («Bring this into a new room…»).
+
+interface Bk5State {
+  /** the room and node the window was opened for */
+  node: string;
+  room: string;
+  inv: InventoryItem[] | null;
+  notHere: CitedFile[];
+  /** what is being done now, said under the title */
+  busy: string;
+  record: BucketDtc | null;
+  confirmed: boolean;
+  bps: number | null;
+  /** the live speed, from the pieces actually sent */
+  samples: Array<{ bytes: number; ms: number }>;
+  queue: BkQueueState | null;
+  running: boolean;
+  halt: boolean;
+}
+const bk5: Bk5State = { node: "", room: "", inv: null, notHere: [], busy: "", record: null, confirmed: false,
+                        bps: null, samples: [], queue: null, running: false, halt: false };
+
+function bk5Base(): string {
+  return (hubNodeUrl || getSettings().sync.hubUrl || "").trim().replace(/\/+$/, "");
+}
+
+/** File ▸ Room ▸ «Bucket data to the node…» */
+async function openBucketIngest(): Promise<void> {
+  if (!store) { toast(t("room.bringNeedsDocument")); return; }
+  if (whatBlocksTheGesture(Boolean(currentIdentity()), Boolean(hubToken))
+      && !needSigner("publish", () => void openBucketIngest())) return;
+  const base = bk5Base();
+  if (!sync.room || !base) {
+    toastAsk(t("bk5.needsRoom"), [{ label: t("room.bringItem"), run: () => void bringIntoRoom() }], 20000);
+    return;
+  }
+  if (bk5.room !== sync.room || bk5.node !== base) {
+    Object.assign(bk5, { node: base, room: sync.room, inv: null, notHere: [], record: null, confirmed: false,
+                         bps: null, samples: [] });
+    bk5.queue = loadQueue(localStorage, base, sync.room);
+    if (bk5.queue) { bk5.record = bk5.queue.record; bk5.confirmed = true; }
+  }
+  let pop = document.getElementById("bk5-pop");
+  if (!pop) {
+    pop = document.createElement("div");
+    pop.id = "bk5-pop";
+    pop.className = "modal";
+    document.body.appendChild(pop);
+  }
+  pop.classList.remove("hidden");
+  bk5Paint();
+  if (!bk5.inv && !bk5.busy) void bk5Inventory();
+}
+
+function bk5Close(): void {
+  document.getElementById("bk5-pop")?.classList.add("hidden");
+}
+
+/** The graph's facts a record asks for: its licence nodes and its authors. */
+function bk5GraphFacts(): GraphFacts {
+  const nodes = store?.liveNodes() ?? [];
+  const data = (n: EmNode): Record<string, unknown> => (n.data ?? {}) as Record<string, unknown>;
+  return {
+    graphId: store?.doc.graph?.graph_id || undefined,
+    graphName: String(store?.doc.graph?.name ?? "") || undefined,
+    licenses: nodes.filter((n) => n.node_type === "license")
+      .map((n) => String(data(n).license_type ?? n.name ?? "")),
+    authors: nodes.filter((n) => n.node_type === "author")
+      .map((n) => ({ name: [data(n).name ?? n.name, data(n).surname && !String(n.name ?? "").includes(String(data(n).surname))
+          ? data(n).surname : ""].filter(Boolean).join(" ").trim() || String(n.name ?? ""),
+        orcid: String(data(n).orcid ?? "") })),
+  };
+}
+
+/** The bridge's digest AND size of a file (`/fs/checksum` answers both). */
+async function bk5Measure(path: string): Promise<{ sha256: string; size: number } | null> {
+  try {
+    const res = await fetch(`${await bridgeUrl()}/fs/checksum?path=${encodeURIComponent(path)}`);
+    if (!res.ok) return null;
+    const j = await res.json() as { checksum?: string; bytes?: number };
+    return j.checksum ? { sha256: j.checksum, size: Number(j.bytes ?? 0) } : null;
+  } catch { return null; }
+}
+
+/** A few at a time: the bridge and the node both answer better that way. */
+async function bk5Each<T>(list: readonly T[], width: number, fn: (x: T, i: number) => Promise<void>): Promise<void> {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(width, list.length) }, async () => {
+    while (next < list.length) { const i = next++; await fn(list[i], i); }
+  }));
+}
+
+/** A · the inventory: the resolver's answer, the disk's digests, the node's
+ *  word per digest, the own stamps. */
+async function bk5Inventory(): Promise<void> {
+  if (!store) return;
+  const base = bk5.node, room = bk5.room;
+  bk5.busy = t("bk5.busy.resolving");
+  bk5Paint();
+  await checkFiles();
+  const rows = new Map(fileRows().map((r) => [r.id, r]));
+  const cited: CitedFile[] = fileStates().map((f) => {
+    const r = rows.get(f.id);
+    const node = (storeOfNode(f.id) ?? store)?.node(f.id);
+    const elsewhere = addrs.addresses(node).some((a) => /^(https?|s3):\/\//i.test(a.locator) && !a.locator.startsWith(base));
+    return { id: f.id, name: f.name || r?.file || f.id, state: f.state, path: f.path, kind: r?.kind ?? "file",
+             assetId: r?.asset_id ?? "", asset: r?.asset ?? "", level: r?.level ?? "", use: r?.use ?? [],
+             mediaType: r?.media_type || "application/octet-stream", graphSize: r?.size ?? null,
+             graphDigest: f.sha256 || r?.sha256 || "", elsewhere };
+  });
+  const readable = cited.filter(readableHere);
+  const measured = new Map<string, { sha256: string; size: number }>();
+  let done = 0;
+  await bk5Each(readable, 4, async (f) => {
+    const m = await bk5Measure(f.path);
+    if (m) measured.set(f.id, m);
+    done += 1;
+    if (done % 10 === 0 || done === readable.length) {
+      bk5.busy = t("bk5.busy.hashing", { n: String(done), of: String(readable.length) });
+      bk5Paint();
+    }
+  });
+  const digests = [...new Set([...measured.values()].map((m) => digestKey(m.sha256)).filter(Boolean))];
+  const words = new Map<string, NodeWord>();
+  done = 0;
+  await bk5Each(digests, 6, async (sha) => {
+    let word: NodeWord = { state: "unknown" };
+    try {
+      const head = await nodeAuthFetch(objectUrlOf(base, room, sha), { method: "HEAD", cache: "no-store" });
+      word = nodeWordFromHead(head.status, room, (k) => head.headers.get(k));
+      if (word.state !== "absent" && word.state !== "unknown") {
+        const story = await nodeAuthFetch(storyUrl(base, room, sha), { cache: "no-store" });
+        if (story.ok) {
+          const j = await story.json() as { stamp_ref?: string | null; corpus?: { nodes?: unknown[] } };
+          word.described = Array.isArray(j.corpus?.nodes) && j.corpus!.nodes!.length > 0;
+          // A STAMP_REF IS TRUSTED ONLY IF IT SPEAKS FOR THIS OBJECT. Measured
+          // on the dev node (1.6.0.dev107, 30 Nov 2026): the story answers the
+          // first `dtc_stamp` of ANY node in its slice — the lot, a sibling
+          // file — so seven different objects came back with one stamp_ref, a
+          // PDF's. The stamp is read at its reference and its `self.digest`
+          // must be this digest; otherwise the object has no stamp of its own
+          // here, and the record and stamp still go.
+          word.stampRef = j.stamp_ref ? await bk5StampSpeaksFor(base, room, j.stamp_ref, sha) : null;
+        }
+      }
+    } catch { /* unknown: asked, not answered */ }
+    words.set(sha, word);
+    done += 1;
+    if (done % 10 === 0 || done === digests.length) {
+      bk5.busy = t("bk5.busy.asking", { n: String(done), of: String(digests.length) });
+      bk5Paint();
+    }
+  });
+  const stamps = new Map<string, StampWord>();
+  const stampLicenses: string[] = [];
+  await bk5Each(readable.filter((f) => measured.has(f.id)), 6, async (f) => {
+    const sha = digestKey(measured.get(f.id)!.sha256);
+    let own: Stamp | null = null;
+    try { own = await readStamp(stampPathFor(f.path)); } catch { own = null; }
+    if (own && sameDigest(own.self?.digest, sha)) {
+      stamps.set(sha, "own");
+      if (own.declared?.license) stampLicenses.push(own.declared.license);
+    } else if (words.get(sha)?.stampRef) stamps.set(sha, "bound");
+  });
+  const { items, notHere } = inventoryOf(cited, measured, words, stamps);
+  bk5.inv = items;
+  bk5.notHere = notHere;
+  if (!bk5.record) bk5.record = prefillRecord({ ...bk5GraphFacts(), stampLicenses }, room,
+                                               new Date().toISOString().slice(0, 10));
+  bk5.busy = "";
+  const present = items.filter((i) => i.node.state === "present" || i.node.state === "elsewhere").length;
+  logInfo(t("bk5.log.inventory", { n: String(items.length), present: String(present),
+                                   missing: String(notHere.length),
+                                   size: humanBytes(items.reduce((s, i) => s + i.size, 0)) }));
+  bk5Paint();
+  if (bk5.bps === null) void bk5Bandwidth();
+}
+
+/** The stamp at `ref` speaks for `sha` (its `self.digest`), or null. */
+async function bk5StampSpeaksFor(base: string, room: string, ref: string, sha: string): Promise<string | null> {
+  try {
+    const r = await nodeAuthFetch(objectUrlOf(base, room, ref), { cache: "no-store" });
+    if (!r.ok) return null;
+    const st = await r.json() as { self?: { digest?: string } };
+    return sameDigest(st.self?.digest, sha) ? ref : null;
+  } catch { return null; }
+}
+
+/** C · the bandwidth towards the node, measured with the resumable door: a
+ *  session opened for a few MiB of zeros, sent, timed, and ABANDONED (the
+ *  partial bytes are deleted, nothing reaches the store). */
+async function bk5Bandwidth(): Promise<void> {
+  const base = bk5.node, room = bk5.room;
+  const size = (isLocalNode(base) ? 8 : 2) * 1024 * 1024;
+  bk5.busy = t("bk5.busy.measuring");
+  bk5Paint();
+  try {
+    const opened = await nodeAuthFetch(`${base}/v1/rooms/${encodeURIComponent(room)}/uploads`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ size: size + 1, media_type: "application/octet-stream" }) });
+    if (opened.ok) {
+      const id = String((await opened.json() as { upload_id?: string }).upload_id ?? "");
+      const t0 = performance.now();
+      const sent = await nodeAuthFetch(`${base}/v1/rooms/${encodeURIComponent(room)}/uploads/${encodeURIComponent(id)}`, {
+        method: "PATCH", headers: { "Upload-Offset": "0", "Content-Type": "application/offset+octet-stream" },
+        body: new Uint8Array(size) });
+      const ms = performance.now() - t0;
+      await nodeAuthFetch(`${base}/v1/rooms/${encodeURIComponent(room)}/uploads/${encodeURIComponent(id)}`,
+                          { method: "DELETE" }).catch(() => null);
+      if (sent.ok) {
+        bk5.bps = bandwidthOf([{ bytes: size, ms }]);
+        logInfo(t("bk5.log.bandwidth", { speed: bk5Speed(bk5.bps) }));
+      } else logWarn(t("bk5.log.bandwidthFailed", { why: `${sent.status}` }));
+    } else logWarn(t("bk5.log.bandwidthFailed", { why: `${opened.status} ${detailOf(await opened.text()).slice(0, 120)}` }));
+  } catch (err) {
+    logWarn(t("bk5.log.bandwidthFailed", { why: String(err instanceof Error ? err.message : err) }));
+  }
+  bk5.busy = "";
+  bk5Paint();
+}
+
+function bk5Speed(bps: number | null): string {
+  return bps ? `${humanBytes(Math.round(bps))}/s` : "—";
+}
+function bk5Time(seconds: number | null): string {
+  const d = sayDuration(seconds);
+  return t(d.key, { n: String(d.n) });
+}
+
+/** B · the record is the confirmed block: every field the door asks for,
+ *  read by the person. */
+function bk5Confirm(): void {
+  if (!bk5.record) return;
+  const why = dtcProblem(bk5.record);
+  if (why) { toast(t(why)); return; }
+  bk5.confirmed = true;
+  logInfo(t("bk5.log.confirmed", { license: bk5.record.rights.license, kind: bk5.record.source.kind }));
+  bk5Paint();
+}
+
+/** D · the chosen rows into the queue — and NOTHING before the record is
+ *  confirmed: no file goes up without its DTC. */
+function bk5Enqueue(choice: "all" | "first" | "versions"): void {
+  if (!bk5.inv || !bk5.record) return;
+  if (!bk5.confirmed) { toast(t("bk5.gate.confirmFirst")); return; }
+  const why = dtcProblem(bk5.record);
+  if (why) { toast(t(why)); return; }
+  const chosen = bk5.inv.filter((i) => choice === "all" || (choice === "first" ? i.priority < 2 : i.priority === 2));
+  if (!bk5.queue) {
+    // the delivery's own lot, minted once: every file joins the same act
+    const record: BucketDtc = { ...bk5.record, target: { ...bk5.record.target, room: bk5.room,
+                                                          lotId: bk5.record.target.lotId ?? crypto.randomUUID() } };
+    bk5.record = record;
+    bk5.queue = { v: 1, node: bk5.node, room: bk5.room, record, confirmedAt: new Date().toISOString(),
+                  paused: false, items: [], updatedAt: "" };
+  }
+  const added = enqueue(bk5.queue, chosen);
+  saveQueue(localStorage, bk5.queue);
+  logInfo(t("bk5.log.enqueued", { n: String(added) }));
+  // E · what the node already holds, with its record and stamp, is reused as
+  // it is — and the em.json cites it all the same: no request, an edit
+  let reused = 0;
+  for (const it of chosen.filter((i) => needOf(i) === "nothing")) {
+    if (bk5Cite({ sha256: it.sha256, resources: [it.id, ...it.alsoCitedBy] } as BkQItem, bk5.node, bk5.room)) reused += 1;
+  }
+  if (reused) logInfo(t("bk5.log.reusedCited", { n: String(reused) }));
+  bk5Paint();
+  void bk5Run();
+}
+
+/** The node's answer, as the queue reads it; a network failure is status 0. */
+async function bk5Answer(p: Promise<Response>): Promise<BkAnswer> {
+  try {
+    const r = await p;
+    const text = await r.text();
+    let json: Record<string, unknown> | null = null;
+    try { json = text ? JSON.parse(text) as Record<string, unknown> : null; } catch { json = null; }
+    return { status: r.status, json, text };
+  } catch (err) {
+    return { status: 0, text: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+/** E · the resources citing an object now cite it in the room's store. */
+function bk5Cite(item: BkQItem, base: string, room: string): boolean {
+  if (sync.room !== room) return false;
+  const url = objectUrlOf(base, room, item.sha256);
+  let any = false;
+  for (const id of item.resources) {
+    const st = storeOfNode(id) ?? store;
+    const n = st?.node(id);
+    if (!st || !n) continue;
+    const before = (n.data ?? {}) as Record<string, unknown>;
+    const after = storeBackedData(before, n.node_type, url, item.sha256);
+    if (JSON.stringify(before) !== JSON.stringify(after)) st.updateNode(id, { data: after } as Partial<EmNode>);
+    any = true;
+  }
+  return any;
+}
+
+function bk5IO(base: string, room: string, limit: number): BkQueueIO {
+  const roomUrl = `${base}/v1/rooms/${encodeURIComponent(room)}`;
+  return {
+    singleLimit: limit,
+    async read(path, start, end) {
+      const headers: Record<string, string> = {};
+      if (start !== undefined) headers.Range = `bytes=${start}-${(end ?? 0) - 1}`;
+      const res = await fetch(await fsFileUrl(path), { headers, cache: "no-store" });
+      if (!res.ok) throw new Error(`bridge ${res.status} reading ${path}`);
+      return await res.arrayBuffer();
+    },
+    door: (request, bytes, name, mediaType) => bk5Answer(nodeAuthFetch(doorUrl(base, room), {
+      method: "POST", body: depositForm(request, bytes, name, mediaType) })),
+    recordAlone: (request) => bk5Answer(nodeAuthFetch(doorUrl(base, room), {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) })),
+    openUpload: (size, sha256, mediaType) => bk5Answer(nodeAuthFetch(`${roomUrl}/uploads`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ size, sha256, media_type: mediaType }) })),
+    async uploadOffset(id) {
+      try {
+        const r = await nodeAuthFetch(`${roomUrl}/uploads/${encodeURIComponent(id)}`, { method: "HEAD", cache: "no-store" });
+        const at = r.headers.get("Upload-Offset");
+        return { status: r.status, offset: r.ok && at !== null ? Number(at) : null };
+      } catch { return { status: 0, offset: null }; }
+    },
+    patch: (id, offset, bytes) => bk5Answer(nodeAuthFetch(`${roomUrl}/uploads/${encodeURIComponent(id)}`, {
+      method: "PATCH", headers: { "Upload-Offset": String(offset), "Content-Type": "application/offset+octet-stream" },
+      body: bytes })),
+    async stamp(item, record) {
+      // the same machinery as a delivery: the file's own stamp by digest, or
+      // an ingestion stamp emitted from the confirmed record — bound to the
+      // object (BK4), read back
+      const ing: IngestItem = { name: item.name, size: item.size, mediaType: item.mediaType, kind: "other" as ResourceKind,
+        use: "analysis" as ResourceUse, path: item.path, status: "done", digest: item.sha256, nodeId: item.resources[0] };
+      await stampOne(ing, base, room, record);
+      if (!ing.stampRef) return null;
+      // …and the stamp the node now names for the object must speak for IT:
+      // the node's 409 «already has a stamp» was measured naming another
+      // object's stamp (the same defect as the story's stamp_ref), and a
+      // stamp of another file is no provenance of this one
+      if (!(await bk5StampSpeaksFor(base, room, ing.stampRef, item.sha256))) {
+        logWarn(t("bk5.log.stampOfAnother", { name: item.name, ref: ing.stampRef.slice(0, 19) }));
+        return null;
+      }
+      return { ref: ing.stampRef };
+    },
+    async cite(item) { return bk5Cite(item, base, room); },
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    now: () => Date.now(),
+  };
+}
+
+/** D · run the queue in the background. One runner at a time; the window can
+ *  close, the queue goes on; the app can close, the queue is in the Storage. */
+async function bk5Run(): Promise<void> {
+  const q = bk5.queue;
+  if (!q || bk5.running) return;
+  if (sync.room !== q.room || bk5Base() !== q.node) { toast(t("bk5.otherRoom", { room: q.room })); return; }
+  bk5.running = true;
+  bk5.halt = false;
+  q.paused = false;
+  const door = await objectsDoor(q.node);
+  if (door.has === false) {
+    // the door is the gate: without it no record travels with the bytes
+    bk5.running = false;
+    toast(t("bk5.noDoor"));
+    logWarn(t("bk5.noDoor"));
+    return;
+  }
+  let painted = 0;
+  const out = await runQueue(q, bk5IO(q.node, q.room, door.limit), {
+    changed: (x) => {
+      saveQueue(localStorage, x);
+      const now = Date.now();
+      if (now - painted > 250) { painted = now; bk5Paint(); }
+    },
+    halt: () => bk5.halt,
+    say: (key, vars, level) => (level === "warn" ? logWarn : logInfo)(t(key, vars)),
+    sent: (bytes, ms) => {
+      bk5.samples.push({ bytes, ms });
+      if (bk5.samples.length > 20) bk5.samples.shift();
+      bk5.bps = bandwidthOf(bk5.samples) ?? bk5.bps;
+    },
+  });
+  bk5.running = false;
+  saveQueue(localStorage, q);
+  const tally = tallyOf(q);
+  if (out === "drained") {
+    logInfo(t("bk5.log.drained", { done: String(tally.done), same: String(tally.same),
+                                   failed: String(tally.failed + tally.stopped), paused: String(tally.paused) }));
+    if (tally.done + tally.same) { draw(); refreshInspector(); renderStorage(); }
+  }
+  bk5Paint();
+}
+
+function bk5PauseAll(paused: boolean): void {
+  const q = bk5.queue;
+  if (!q) return;
+  if (paused) { q.paused = true; bk5.halt = true; logInfo(t("bk5.log.paused")); }
+  else { q.paused = false; logInfo(t("bk5.log.resumed")); void bk5Run(); }
+  saveQueue(localStorage, q);
+  bk5Paint();
+}
+
+function bk5PauseOne(sha: string, paused: boolean): void {
+  const it = bk5.queue?.items.find((i) => i.sha256 === sha);
+  if (!it || !bk5.queue) return;
+  setPaused(it, paused);
+  saveQueue(localStorage, bk5.queue);
+  bk5Paint();
+  if (!paused) void bk5Run();
+}
+
+/** On entering a room: a queue left unfinished there is offered again. */
+function bk5OfferResume(room: string): void {
+  const q = loadQueue(localStorage, bk5Base(), room);
+  const n = unfinished(q);
+  if (!q || !n) return;
+  logInfo(t("bk5.log.leftover", { n: String(n), room }));
+  toastAsk(t("bk5.resumeAsk", { n: String(n) }), [{ label: t("bk5.resume"), run: () => {
+    Object.assign(bk5, { node: q.node, room: q.room, queue: q, record: q.record, confirmed: true });
+    void bk5Run();
+    void openBucketIngest();
+  } }], 30000);
+}
+
+// ── the window ──────────────────────────────────────────────────────────────
+
+function bk5El<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+function bk5Btn(label: string, data: string, run: () => void, title = ""): HTMLButtonElement {
+  const b = bk5El("button", "conn-btn", label);
+  b.type = "button";
+  b.dataset.bk5 = data;
+  if (title) b.title = title;
+  b.addEventListener("click", run);
+  return b;
+}
+
+function bk5Paint(): void {
+  const pop = document.getElementById("bk5-pop");
+  if (!pop || pop.classList.contains("hidden")) return;
+  const card = bk5El("div", "modal-card inv-card bk5-card");
+  card.dataset.bk5Card = "";
+  const head = bk5El("div", "modal-head");
+  head.append(bk5El("span", "", t("bk5.title", { room: roomRef(bk5.room).title })));
+  const x = bk5El("button", "modal-x", "✕");
+  x.setAttribute("aria-label", "Close");
+  x.addEventListener("click", bk5Close);
+  head.append(x);
+  card.append(head);
+  const body = bk5El("div", "inv-body");
+  card.append(body);
+  const line = (text: string, cls = "inv-line"): HTMLElement => { const p = bk5El("p", cls, text); body.append(p); return p; };
+  line(t("bk5.where", { node: shortNode(bk5.node), room: bk5.room,
+                        local: t(isLocalNode(bk5.node) ? "bk5.localNode" : "bk5.remoteNode") }), "inv-line conn-dim");
+  if (bk5.busy) line(bk5.busy, "inv-line bk5-busy").dataset.bk5Busy = "";
+
+  // A · the inventory
+  if (bk5.inv) {
+    const sect = bk5El("section", "inv-group");
+    sect.dataset.bk5Sect = "inventory";
+    sect.append(bk5El("h5", "", t("bk5.inv.title", { n: String(bk5.inv.length),
+      size: humanBytes(bk5.inv.reduce((s, i) => s + i.size, 0)) })));
+    const table = bk5El("table", "bk5-table");
+    const hr = bk5El("tr");
+    for (const k of ["name", "kind", "versions", "size", "sha", "node", "stamp"]) hr.append(bk5El("th", "", t(`bk5.col.${k}`)));
+    table.append(hr);
+    for (const it of bk5.inv.slice(0, 400)) {
+      const tr = bk5El("tr");
+      tr.dataset.bk5Item = it.sha256;
+      tr.dataset.need = needOf(it);
+      tr.append(bk5El("td", "", it.name), bk5El("td", "", it.level ? `${it.kind} · ${it.level}` : it.kind),
+        bk5El("td", "", it.family > 1 ? t("bk5.inv.family", { n: String(it.family), levels: it.levels.join(", ") }) : "—"),
+        bk5El("td", "", humanBytes(it.size)), bk5El("td", "mono", it.sha256.slice(7, 19)));
+      const nodeSay = it.node.state === "present" || it.node.state === "elsewhere"
+        ? t(needOf(it) === "nothing" ? "bk5.node.reused" : "bk5.node.presentNoStamp",
+            { who: it.node.author || "?", home: it.node.home || bk5.room })
+        : t(`bk5.node.${it.node.state}`);
+      tr.append(bk5El("td", "", nodeSay + (it.changed ? ` · ${t("bk5.inv.changed")}` : "")));
+      tr.append(bk5El("td", "", t(`bk5.stamp.${it.stamp}`)));
+      table.append(tr);
+    }
+    sect.append(table);
+    if (bk5.inv.length > 400) sect.append(bk5El("p", "inv-line conn-dim", t("bk5.inv.more", { n: String(bk5.inv.length - 400) })));
+    if (bk5.notHere.length) {
+      const counts = new Map<string, number>();
+      for (const f of bk5.notHere) counts.set(f.state || "?", (counts.get(f.state || "?") ?? 0) + 1);
+      sect.append(bk5El("p", "inv-line conn-dim", t("bk5.inv.notHere", { n: String(bk5.notHere.length),
+        states: [...counts].map(([s, c]) => `${s} ${c}`).join(" · ") })));
+    }
+    sect.append(bk5Btn(t("bk5.inv.again"), "inventory", () => { bk5.inv = null; void bk5Inventory(); }));
+    body.append(sect);
+  }
+
+  // B · the stamp gate
+  if (bk5.inv && bk5.record) {
+    const g = gateOf(bk5.inv);
+    const sect = bk5El("section", "inv-group");
+    sect.dataset.bk5Sect = "gate";
+    sect.append(bk5El("h5", "", t("bk5.gate.title")));
+    sect.append(bk5El("p", "inv-line", t("bk5.gate.counts", { own: String(g.own.length), bound: String(g.bound.length),
+                                                            none: String(g.unstamped.length) })));
+    if (g.unstamped.length) {
+      const names = g.unstamped.slice(0, 12).map((i) => i.name).join(", ") + (g.unstamped.length > 12 ? ", …" : "");
+      sect.append(bk5El("p", "inv-line conn-dim", t("bk5.gate.unstamped", { names })));
+    }
+    const r = bk5.record;
+    const field = (label: string, key: string, value: string, set: (v: string) => void, list?: string[]): void => {
+      const row = bk5El("label", "bk5-field");
+      row.append(bk5El("span", "", label));
+      let input: HTMLInputElement | HTMLSelectElement;
+      if (list) {
+        input = bk5El("select");
+        for (const v of list) { const o = bk5El("option", "", v); o.value = v; input.append(o); }
+        input.value = value;
+      } else { input = bk5El("input"); input.value = value; }
+      input.dataset.bk5Field = key;
+      input.disabled = !!bk5.queue;
+      input.addEventListener("change", () => { set(input.value.trim()); bk5.confirmed = false; bk5Paint(); });
+      row.append(input);
+      sect.append(row);
+    };
+    field(t("bk5.f.license"), "license", r.rights.license, (v) => { r.rights.license = v; });
+    field(t("bk5.f.author"), "author", r.who.author ?? "", (v) => { r.who.author = v || undefined; });
+    field(t("bk5.f.orcid"), "orcid", r.who.authorOrcid ?? "", (v) => { r.who.authorOrcid = v || undefined; });
+    field(t("bk5.f.kind"), "kind", r.source.kind, (v) => { r.source.kind = v; }, sourceKinds().map((k) => k.kind));
+    field(t("bk5.f.madeAt"), "madeAt", r.when.madeAt ?? "", (v) => { r.when.madeAt = v || undefined; });
+    if (isCapture(r.source.kind)) field(t("bk5.f.campaign"), "campaign", r.source.campaign ?? "", (v) => { r.source.campaign = v || undefined; });
+    // always offered, as in the delivery form: which kinds REQUIRE it is the
+    // rule's (`dtcProblem`), never a kind written here
+    field(t("bk5.f.retrieved"), "retrieved", r.source.retrievedFrom ?? "", (v) => { r.source.retrievedFrom = v || undefined; });
+    field(t("bk5.f.lot"), "lot", r.target.lotName ?? "", (v) => { r.target.lotName = v || undefined; });
+    const problem = dtcProblem(r);
+    if (bk5.confirmed) sect.append(bk5El("p", "inv-line bk5-ok", t("bk5.gate.confirmed")));
+    else {
+      if (problem) sect.append(bk5El("p", "inv-line bk5-warn", t(problem)));
+      const yes = bk5Btn(t("bk5.gate.confirm", { n: String(bk5.inv.filter((i) => needOf(i) !== "nothing").length) }),
+                         "confirm", bk5Confirm, t("bk5.gate.confirmHint"));
+      if (problem) yes.classList.add("dd-disabled");
+      sect.append(yes);
+    }
+    body.append(sect);
+  }
+
+  // C · speed and plan
+  if (bk5.inv) {
+    const p = planOf(bk5.inv, bk5.bps, isLocalNode(bk5.node));
+    const sect = bk5El("section", "inv-group");
+    sect.dataset.bk5Sect = "plan";
+    sect.dataset.advice = p.advice;
+    sect.append(bk5El("h5", "", t("bk5.plan.title", { speed: bk5Speed(bk5.bps) })));
+    for (const l of p.lines) {
+      if (!l.files) continue;
+      const pl = bk5El("p", "inv-line", t(`bk5.plan.${l.group}`, { n: String(l.files), size: humanBytes(l.bytes),
+                                                                   time: bk5Time(l.seconds) }));
+      pl.dataset.bk5Plan = l.group;
+      sect.append(pl);
+    }
+    if (!p.total.files) sect.append(bk5El("p", "inv-line", t("bk5.plan.nothing")));
+    else sect.append(bk5El("p", "inv-line bk5-advice", t(`bk5.advice.${p.advice}`, { time: bk5Time(p.total.seconds),
+      first: bk5Time((p.lines[0].seconds ?? 0) + (p.lines[1].seconds ?? 0)) })));
+    const acts = bk5El("div", "conn-acts");
+    if (p.total.files) {
+      acts.append(bk5Btn(t("bk5.go.all", { time: bk5Time(p.total.seconds) }), "go-all", () => bk5Enqueue("all")));
+      if (p.lines[0].files + p.lines[1].files && p.lines[2].files)
+        acts.append(bk5Btn(t("bk5.go.first"), "go-first", () => bk5Enqueue("first")));
+      if (p.lines[2].files)
+        acts.append(bk5Btn(t("bk5.go.versions", { time: bk5Time(p.lines[2].seconds) }), "go-versions", () => bk5Enqueue("versions")));
+    }
+    acts.append(bk5Btn(t("bk5.plan.measure"), "measure", () => void bk5Bandwidth()));
+    sect.append(acts);
+    body.append(sect);
+  }
+
+  // D · the queue
+  if (bk5.queue?.items.length) {
+    const q = bk5.queue;
+    const tally = tallyOf(q);
+    const sect = bk5El("section", "inv-group");
+    sect.dataset.bk5Sect = "queue";
+    sect.append(bk5El("h5", "", t("bk5.q.title", { waiting: String(tally.waiting), done: String(tally.done + tally.same),
+      left: humanBytes(tally.bytesLeft), time: bk5Time(secondsFor(tally.bytesLeft, bk5.bps)) })));
+    const acts = bk5El("div", "conn-acts");
+    if (bk5.running) acts.append(bk5Btn(t("bk5.q.pauseAll"), "pause-all", () => bk5PauseAll(true)));
+    else if (unfinished(q)) acts.append(bk5Btn(t("bk5.q.resumeAll"), "resume-all", () => bk5PauseAll(false)));
+    sect.append(acts);
+    const list = bk5El("div", "bk5-queue");
+    for (const it of q.items) {
+      const row = bk5El("div", "bk5-qrow");
+      row.dataset.bk5Q = it.sha256;
+      row.dataset.state = it.status;
+      const pct = it.need === "bytes" && it.size > 0 ? Math.round((100 * (it.status === "done" || it.status === "same" ? it.size : it.offset)) / it.size) : null;
+      row.append(bk5El("span", "", `${it.name} · ${t(`bk5.q.${it.status}`)}${pct !== null && it.offset && it.status !== "done" ? ` · ${pct}%` : ""}`));
+      if (it.note && (it.status === "failed" || it.status === "stopped" || it.status === "waiting")) row.append(bk5El("span", "conn-dim", ` · ${it.note}`));
+      if (it.status === "waiting" || it.status === "sending") row.append(bk5Btn(t("bk5.q.pause"), "pause", () => bk5PauseOne(it.sha256, true)));
+      else if (it.status === "paused" || it.status === "stopped" || it.status === "failed")
+        row.append(bk5Btn(t("bk5.q.resume"), "resume", () => bk5PauseOne(it.sha256, false)));
+      list.append(row);
+    }
+    sect.append(list);
+    body.append(sect);
+  }
+  pop.replaceChildren(card);
 }
 
 /**

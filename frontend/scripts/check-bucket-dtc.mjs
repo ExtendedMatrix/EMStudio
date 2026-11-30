@@ -284,7 +284,10 @@ console.log("· main.ts writes through the rule");
   };
   ok(/dtcProblem\(deliveryDtc\(\)\)/.test(body("function deliveryProblem()")),
      "the delivery is not signed until the DTC is enough");
-  ok(/ingestionOptions\(deliveryDtc\(\)\)/.test(body("async function stampOne(")),
+  // MICRO-BK5 · the record is a parameter now, the delivery's by default (the
+  // bucket's queue passes the record the person confirmed there)
+  ok(/ingestionOptions\(dtc\)/.test(body("async function stampOne(")) &&
+     /async function stampOne\([^)]*dtc: BucketDtc = deliveryDtc\(\)\)/.test(MAIN),
      "the stamp carries the act the person declared");
   ok(/registerAcquisition\(deliveryDtc\(\)/.test(body("async function landRow(")),
      "the register's acquisition carries the kind and the source");
