@@ -841,7 +841,11 @@ do_apertura() {
   fi
   local errf rc=0
   errf="$(mktemp)"
-  node "$FE/scripts/check-apertura.mjs" 2>"$errf" || rc=$?
+  #: MICRO-OM1 · the build with a sourcemap peaks at ~2.4 GB of heap (Node 20),
+  #: above the default on a machine with 8 GB: the same 4096 as release.yml's
+  #: `apertura` job. A NODE_OPTIONS of the caller comes after, so it wins.
+  NODE_OPTIONS="--max-old-space-size=4096${NODE_OPTIONS:+ $NODE_OPTIONS}" \
+    node "$FE/scripts/check-apertura.mjs" 2>"$errf" || rc=$?
   if [[ "$rc" -ne 0 ]]; then
     local why
     why="$(cat "$errf")"

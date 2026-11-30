@@ -327,7 +327,15 @@ jobs:
           npx playwright-core install --with-deps chromium
         working-directory: frontend
 
+      # MICRO-OM1 · the build WITH a sourcemap (one 12.7 MB chunk, 490 modules)
+      # needs more heap than Node 20's default on this runner (~2 GB): dev.157
+      # and dev.160 died «JavaScript heap out of memory» during the build, and
+      # passed on the second attempt. Measured with Node 20.20: peak 2.37 GB with
+      # the sourcemap, 1.2 GB without; fails at 2048 MB, passes at 2560. 4096 is
+      # the measured peak with room for the frontend to grow.
       - name: EMStudio opens in a browser
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: node scripts/check-apertura.mjs
         working-directory: frontend
 
