@@ -88,10 +88,23 @@ export function documentDating(doc: EmDocument, docId: string, bounds = epochBou
   return { property, propertyValue, dataValue, year, declaredEpoch, yearEpoch, epoch: yearEpoch ?? declaredEpoch };
 }
 
-/** the top-level epoch of an epoch or phase (`has_sub_epoch` upwards) */
-export function topEpochOf(doc: EmDocument, id: string): string {
+// MICRO-PF1 · `topEpochOf` walked every edge at every call; the Issues pass
+// calls it per node (the Basilica: 11 626 edges × thousands of calls). The map
+// lives for ONE synchronous pass: it is dropped at the next microtask, so an
+// edit made after it can never read a stale one.
+let parentsOf: { edges: unknown; parent: Map<string, string> } | null = null;
+function subEpochParents(doc: EmDocument): Map<string, string> {
+  if (parentsOf && parentsOf.edges === doc.graph.edges) return parentsOf.parent;
   const parent = new Map<string, string>();
   for (const e of doc.graph.edges) if (e.edge_type === "has_sub_epoch") parent.set(e.target, e.source);
+  parentsOf = { edges: doc.graph.edges, parent };
+  queueMicrotask(() => { parentsOf = null; });
+  return parent;
+}
+
+/** the top-level epoch of an epoch or phase (`has_sub_epoch` upwards) */
+export function topEpochOf(doc: EmDocument, id: string): string {
+  const parent = subEpochParents(doc);
   let cur = id;
   const seen = new Set<string>();
   while (parent.has(cur) && !seen.has(cur)) { seen.add(cur); cur = parent.get(cur)!; }

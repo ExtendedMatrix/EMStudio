@@ -80,6 +80,11 @@ export class ProvIndex {
   memo = new Map<string, Prov>();
   attrMemo = new Map<string, Attribution>();
   bounds: { starts: Map<string, number>; ends: Map<string, number> } | null = null;
+  /** MICRO-PF1 · epoch → the epochs it is a sub-epoch of, built once per index
+   *  (`unitLife` rebuilt it for EVERY unit by walking every node: on the
+   *  Basilica, 2987 nodes, that was 7.3 s of the 11.5 s opening) */
+  mothers: Map<string, string[]> | null = null;
+  graphMemo = new Map<ProvRule, string | null>();
   constructor(public doc: EmDocument) {
     for (const n of doc.graph.nodes) if (!removed(n as never)) this.nodes.set(n.id, n);
     for (const e of doc.graph.edges) {
@@ -208,6 +213,14 @@ function graphScopeMembers(ix: ProvIndex, types: string[]): EmNode[] {
   return out;
 }
 function graphGetter(ix: ProvIndex, rule: ProvRule): string | null {
+  // MICRO-PF1 · the graph's own value is one per index: every node without
+  // its own asked it again, each time walking every node (O(N²) on the Basilica)
+  if (ix.graphMemo.has(rule)) return ix.graphMemo.get(rule)!;
+  const v = graphGetterUncached(ix, rule);
+  ix.graphMemo.set(rule, v);
+  return v;
+}
+function graphGetterUncached(ix: ProvIndex, rule: ProvRule): string | null {
   if (rule === "author") return joinAuthors(graphScopeMembers(ix, ["author", "author_ai"]));
   if (rule === "license") { for (const l of graphScopeMembers(ix, ["license"])) { const v = formatLicense(l); if (v) return v; } return null; }
   if (rule === "embargo") { for (const l of graphScopeMembers(ix, ["embargo"])) { const v = formatEmbargo(l); if (v) return v; } return null; }
@@ -435,6 +448,21 @@ function epochBounds(ix: ProvIndex): { starts: Map<string, number>; ends: Map<st
   return ix.bounds;
 }
 
+function epochMothers(ix: ProvIndex): Map<string, string[]> {
+  if (ix.mothers) return ix.mothers;
+  const mothers = new Map<string, string[]>();
+  for (const [src, es] of ix.out) {
+    const seen = new Set<string>();
+    for (const e of es) {
+      if (e.edge_type !== "has_sub_epoch" || seen.has(e.target)) continue;
+      seen.add(e.target);
+      (mothers.get(e.target) ?? mothers.set(e.target, []).get(e.target)!).push(src);
+    }
+  }
+  ix.mothers = mothers;
+  return mothers;
+}
+
 export function continuitiesOf(ix: ProvIndex, id: string): string[] {
   return [...new Set((ix.inn.get(id) ?? []).filter((e) => ix.nt(e.source) === "BR").map((e) => e.source))];
 }
@@ -471,8 +499,7 @@ export function unitLife(ix: ProvIndex, id: string): Life {
   if (undatedLanes) for (const d of declared) { if (!epochs.includes(d)) epochs.push(d); }
   else for (const [eid, s] of starts) if (b0 <= s && s <= top && !epochs.includes(eid)) epochs.push(eid);
   if (endEpoch != null && !epochs.includes(endEpoch)) epochs.push(endEpoch);
-  const mothers = new Map<string, string[]>();
-  for (const e of ix.nodes.keys()) for (const t of ix.targets(e, "has_sub_epoch")) (mothers.get(t) ?? mothers.set(t, []).get(t)!).push(e);
+  const mothers = epochMothers(ix);
   let grow = true;
   while (grow) {
     grow = false;

@@ -444,8 +444,23 @@ export function initEmData(opts: {
   renderEmData();
 }
 
+// MICRO-PF1 · one rebuild per arrangement change. `renderTiles` asked the
+// tables three times in one go (the headers, itself, the surfaces' refresh):
+// on the Basilica (2817 rows, 151 000 elements) each rebuild is ~1 s. Inside a
+// batch the asks are noted and the tables rebuilt ONCE when it ends — still
+// synchronously, so whoever called the batch finds them drawn.
+let batchDepth = 0;
+let batchAsked = false;
+export function batchEmData<T>(fn: () => T): T {
+  batchDepth++;
+  try { return fn(); } finally {
+    if (--batchDepth === 0 && batchAsked) { batchAsked = false; renderEmData(); }
+  }
+}
+
 /** Rebuild the visible tables from the store. */
 export function renderEmData(): void {
+  if (batchDepth) { batchAsked = true; return; }
   for (const h of hosts) {
     if (!h.enabled()) continue;
     // AUDIT N0 · a cell being written keeps its table until the focus leaves it

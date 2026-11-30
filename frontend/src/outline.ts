@@ -52,6 +52,7 @@ export const epochEnd = (n: EmNode): number | null =>
  *  epochs — the Matrix's, top to bottom: the newest first, at every level (a
  *  mother's phases too), an undated one last, then by name. The Outliner, the
  *  Inspector, the 3D's menu, the M menu, the table's selects all read it. */
+const NAME_ORDER = new Intl.Collator(undefined, { numeric: true });
 export function epochNewestFirst(a: { start: number | null; name: string }, b: { start: number | null; name: string }): number {
   return (b.start ?? -Infinity) - (a.start ?? -Infinity)
     || a.name.localeCompare(b.name, undefined, { numeric: true });
@@ -128,9 +129,10 @@ export function buildOutline(
 
   const units = nodes.filter((n) => isUnit(n.node_type));
   const unitIds = new Set(units.map((u) => u.id));
+  // MICRO-PF1 · one collator, not one per comparison (localeCompare with
+  // options builds it each time: 145 ms of the Basilica's opening)
   const byName = (a: EmNode, b: EmNode): number =>
-    String(a.name || a.id).localeCompare(String(b.name || b.id), undefined,
-                                         { numeric: true });
+    NAME_ORDER.compare(String(a.name || a.id), String(b.name || b.id));
   const newestFirst = (a: EmNode, b: EmNode): number =>
     (epochStart(b) ?? -Infinity) - (epochStart(a) ?? -Infinity) || byName(a, b);
 

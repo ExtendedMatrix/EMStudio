@@ -58,7 +58,14 @@ export function presenceIndex(doc: EmDocument, rev = -1): PresenceIndex {
   const bornAt = new Map<string, string[]>();
   const survAt = new Map<string, string[]>();
   const modelsAt = new Map<string, string[]>();
-  const push = (m: Map<string, string[]>, k: string, v: string) => { const l = m.get(k); if (l) { if (!l.includes(v)) l.push(v); } else m.set(k, [v]); };
+  // MICRO-PF1 · «already there?» by a set beside each list (a lane of the
+  // Basilica holds ~2000 survivors: `includes` made it quadratic)
+  const has = new Map<Map<string, string[]>, Map<string, Set<string>>>();
+  const push = (m: Map<string, string[]>, k: string, v: string) => {
+    const hm = has.get(m) ?? has.set(m, new Map()).get(m)!;
+    const hs = hm.get(k);
+    if (hs) { if (!hs.has(v)) { hs.add(v); m.get(k)!.push(v); } } else { hm.set(k, new Set([v])); m.set(k, [v]); }
+  };
   const live = doc.graph.edges.filter((e) => !removedEdge(e) && !removedNode(byId.get(e.source)) && !removedNode(byId.get(e.target)));
   for (const e of live) {
     if (e.edge_type === "has_sub_epoch" && isEp(e.source) && isEp(e.target)) push(kids, e.source, e.target);

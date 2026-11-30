@@ -723,6 +723,7 @@ import {
   sheetRowCount,
   initEmData,
   renderEmData,
+  batchEmData,
   setSheet,
   setTableView,
   setVolatileProvider,
@@ -31940,6 +31941,10 @@ function placeOwnedPanels(): void {
  * is the criterion the whole night was measured against.
  */
 function renderTiles(): void {
+  // MICRO-PF1 · the tables are rebuilt once, at the end (see `batchEmData`)
+  batchEmData(renderTilesNow);
+}
+function renderTilesNow(): void {
   // Any menu open right now belongs to a bar that is about to be rebuilt.
   closeAllDropdowns();
   closeAllSubmenus();
