@@ -58,6 +58,7 @@
  * under 1/600 of its diagonal is taken as written for another viewer: the
  * scale that brings it to 1/60, to the next power of two) and the status says so.
  */
+import { decodeAtSidePlugin, decodeAtSideSupported } from "./tile-image-side";
 import { engine } from "./embed3d-native";
 import { NodeRoadTilesPlugin, roadFetch } from "./node-road";
 import { tileCache, TileCachePlugin } from "./tile-cache";
@@ -527,9 +528,17 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   // the page, its two files served from the engine's own (never a CDN)
   // MICRO-OTTIMIZZA-1 · …and meshopt and KTX2 tiles, the same decoders as the
   // models'; the plugin must not dispose the page's shared loaders
+  // MICRO-PF1 · the side of a tile's textures, known before the first tile: its
+  // JPEG/PNG pictures are decoded at that side (`tile-image-side.ts`)
+  const mb = Math.max(64, opts.memoryMB ?? 400);
+  const texMax = opts.textureMax ?? textureSideFor(Math.max(renderer?.domElement?.width ?? 0, renderer?.domElement?.height ?? 0, 1024),
+    mb * 1024 * 1024, Number(renderer?.capabilities?.maxTextureSize ?? 16384));
+  const texStats: { reduced: number; largest: number; max: number; decodedReduced?: number } = { reduced: 0, largest: 0, max: texMax };
   if (T.DRACOLoader && T.GLTFExtensionsPlugin) tiles.registerPlugin(new T.GLTFExtensionsPlugin({
     dracoLoader: dracoFor(E, T), meshoptDecoder: T.MeshoptDecoder ?? null,
-    ktxLoader: ktx2For(E, T, renderer), autoDispose: false }));
+    ktxLoader: ktx2For(E, T, renderer), autoDispose: false,
+    plugins: (globalThis as { __EM_TILES_DECODE_AT_SIDE__?: boolean }).__EM_TILES_DECODE_AT_SIDE__ === false || !decodeAtSideSupported()
+      ? [] : [decodeAtSidePlugin(() => texMax, texStats)] }));
   // MICRO-PX7 · a tileset of Gaussian splats: their plugin parses the glTF
   // tiles that carry KHR_gaussian_splatting (the others it leaves to the loader)
   for (const p of opts.plugins ?? []) tiles.registerPlugin(p);
@@ -538,7 +547,6 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   let camera = camera0;
   tiles.setCamera(camera);
   tiles.setResolutionFromRenderer(camera, renderer);
-  const mb = Math.max(64, opts.memoryMB ?? 400);
   if (opts.lruCache) {
     // MICRO-TIL06 (T5) · the scene's cache: its ceiling is not this layer's to set
     opts.lruCache.unloadPriorityCallback ??= tiles.lruCache.unloadPriorityCallback;
@@ -552,9 +560,7 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   // down was downloaded and held — 1.1 GB for 3 tiles of the Basilica
   tiles.loadAncestors = false;
   // the textures, reduced as each tile arrives (before the renderer counts its bytes)
-  const texMax = opts.textureMax ?? textureSideFor(Math.max(renderer?.domElement?.width ?? 0, renderer?.domElement?.height ?? 0, 1024),
-    mb * 1024 * 1024, Number(renderer?.capabilities?.maxTextureSize ?? 16384));
-  const texStats = { reduced: 0, largest: 0, max: texMax };
+  // (texMax, texStats: above, with the glTF plugins)
   // MICRO-ERRORE-GEOMETRICO p.3 · …then the pages of the tile stacked into one primitive
   const mergeOn = opts.mergePages ?? (globalThis as { __EM_TILES_MERGE__?: boolean }).__EM_TILES_MERGE__ !== false;
   const mergeStats: MergeStats = { tiles: 0, before: 0, after: 0, ms: 0 };
