@@ -582,6 +582,7 @@ import * as SK from "./session-keep";
 import * as AL from "./asset-list";
 import { blendBlock, findMisplaced, type Misplaced } from "./version-misplaced";
 import * as who from "./who-chip";
+import { embargoUntil, publishNeeds, type PubNeed } from "./publish-flow";
 import { bridgeLevelVerdict, levelKey, type BridgeHealth } from "./bridge-level";
 import { classify, isDiskUrl, locatorOnDisk, missingCount, rewritePlan, tally, type LostFile, type Verdict } from "./relocate";
 import { collectedUrl, defaultRoots, outsideFiles, proposeDest, studyRootOf, totals, type CollectRoots, type CollectRow, type DocFile, type OutsideFile } from "./collect";
@@ -621,7 +622,7 @@ import { choose, confirmLot, engineChoices, humanBytes, INV_GROUPS, inventoryFro
   toUpload, type EnginePlan, type EngineReport, type HomeView, type InvChoice, type Inventory } from "./room-inventory";
 import { type HostInfo, type LayoutPayload, SyncClient, SYNC_ACCEPTS, type SyncAccept } from "./sync";
 import { type Access, type ConnectionGestures, type ConnectionState, type NodeApi, type ServiceSeen, type NodeEntry, type Reach, nodeAccessOf, nodeApi,
-  renderMyRooms, renderNodeAccess, renderRoomPanel, renderWhereSection, roleStateId, roomStateId, shortNode, whereDetails, whereHealth, wherePhrase,
+  renderMyRooms, renderNodeAccess, renderRoomPanel, renderWhereSection, roleBadge, roomStateId, shortNode, unreachableError, whereDetails, whereHealth, wherePhrase,
   type OrphanAsset, type RoomInfo } from "./connection";
 import { stateBadge, stateSign } from "./state-symbols";
 import * as alignment from "./alignment";
@@ -1970,6 +1971,16 @@ function renderStatusLine(): void {
   text.className = "where-text";
   text.textContent = wherePhrase(st);
   modeIndicator.append(dot);
+  // MICRO-UI3 · the compact place: the same sign as the chip's (computer ·
+  // app · room); a click opens «chi sono» on its «Dove lavoro» tab
+  try {
+    const kind: who.PlaceKind = st.mode === "sidecar" ? "app" : st.mode === "hub" && st.room ? "room" : "computer";
+    const icon = document.createElement("span");
+    icon.className = "place-icon";
+    icon.innerHTML = placeIcon(kind);
+    modeIndicator.dataset.place = kind;
+    modeIndicator.append(icon);
+  } catch { /* boot: nothing to draw yet */ }
   // I1 · in a room the line carries the room's sign and the sync's, from the
   // one list; on this computer and with Blender the phrase says it alone
   if (st.mode === "hub" && st.room) {
@@ -1992,6 +2003,7 @@ function renderStatusLine(): void {
   // and the header's «Pubblica…» the node's answer
   repaintWhoMenu();
   paintPublishGate();
+  paintChipPlace();   // MICRO-UI3 · …and the chip's place
 }
 async function fetchRoomTitle(room: string): Promise<void> {
   const base = getSettings().sync.hubUrl.trim();
@@ -2078,6 +2090,8 @@ function connectionGestures(): ConnectionGestures {
       : away(() => document.getElementById("btn-share-room")?.click()),
     // MICRO-RIFINITURE p.2 · the room's panel in the chip's menu (the role is checked there and by the node)
     shareWith: sync.connected && sync.room ? () => openRoomPanel(sync.room!) : undefined,
+    // MICRO-UI3 · the room mode with no room yet: the rooms are in «Il mio spazio»
+    openMyRooms: () => { whoMenuTab = "space"; whoMenuFocus = null; repaintWhoMenu(); },
   };
 }
 /** MICRO-CHIP-UNICO p.5 · THE node selector's hooks, for its two hosts: the
@@ -11801,6 +11815,8 @@ function renderHubRoster(): void {
   ].filter(Boolean).join("\n");
   // NM1 · the same state, drawn as people (names, badges, quiet, who left)
   renderPeople(hubPeopleEl, sync.room ? hubPresence : emptyPresence(), t);
+  // MICRO-UI3 · the chip's faces follow the roster
+  paintChipPlace();
 }
 
 /**
@@ -21051,7 +21067,7 @@ interface PendingNodeSignIn {
   intent?: "identity";
   /** A2 · started from «Sign in again» in the connection panel: it opens again
    *  on the way back, with the rooms asked anew */
-  then?: "rooms" | "space";
+  then?: "rooms" | "space" | "publish";
   /** FIRMA DELLA NASCITA · «Sign in as another user» from inside a room: the
    *  room is entered again, as the new person, on the way back */
   rejoin?: string;
@@ -21067,7 +21083,7 @@ interface PendingNodeSignIn {
  * permission, and the rule the whole handoff contract is built on.
  */
 async function signIntoNode(opts: { silent?: boolean; idpHint?: string; loginHint?: string; intent?: "identity";
-                                    then?: "rooms" | "space"; fresh?: boolean; rejoin?: string } = {}): Promise<boolean> {
+                                    then?: "rooms" | "space" | "publish"; fresh?: boolean; rejoin?: string } = {}): Promise<boolean> {
   const server = servingNode();
   if (!server) {   // DEV30 U14 · no node configured: say it, and where to name one
     if (!opts.silent) { toast(t("idw.noNode")); openNodeSettings(); }
@@ -21193,6 +21209,8 @@ async function completeNodeSignIn(search?: string): Promise<boolean> {
   // is the personal page — the chip's menu on «Il mio spazio» (my rooms, asked
   // anew; space and permissions on the node's console)
   if (remembered.then === "rooms" || remembered.then === "space") openWhoMenu("space");
+  // MICRO-UI3 E · signed in from the publication's flow: the flow again, where it was
+  else if (remembered.then === "publish") openPublishFlow();
   // FIRMA DELLA NASCITA · back in the room that was left to change person
   if (remembered.rejoin) enterRoom(remembered.rejoin);
   // MICRO-COR05 E8 · an invitation that sent here to sign in is taken now: the
@@ -21359,13 +21377,95 @@ function renderWhoChip(): void {
   const nodeLine = !f.node ? t("who.node.none")
     : f.signedIn ? t("who.node.in", { node: hostOf(f.node), who: f.nodeWho?.name || f.nodeWho?.orcid || "" })
     : t("who.node.out", { node: hostOf(f.node) });
-  chip.title = [f.author ? `${t("who.sect.author")}: ${m.label}${f.author.orcid ? ` · ${f.author.orcid}` : ""}` : t("who.noAuthorTitle"),
-                `${t("who.sect.node")}: ${nodeLine}`].join("\n");
+  // MICRO-UI3 · the identity's state on the initials (what the status bar's
+  // chip said with its outline), and the same lines in the tooltip
+  const idt = identityTitleLines();
+  if (idt) chip.dataset.identityState = idt.state; else delete chip.dataset.identityState;
+  chip.classList.toggle("id-attested", !!idt?.attested);
+  chip.classList.toggle("id-lost", !!idt?.lost);
+  chip.title = [...(idt ? idt.lines : [t("who.noAuthorTitle")]),
+                `${t("who.sect.node")}: ${nodeLine}`,
+                ...(idt ? ["", t("who.legend", { mark: stateSign("node.reachable").glyph })] : [])].join("\n");
   chip.setAttribute("aria-label", chip.title);
+  paintChipPlace();
   paintPublishGate();
   const menu = document.getElementById("who-menu");
   if (menu) paintWhoMenu(menu);
   resumePendingSign();
+}
+
+/** MICRO-UI3 · the place's sign, drawn as inline SVG (stroke = the text's
+ *  colour): a screen on the computer, a plug with an app, a door in a room. */
+// a function, not a const: the status line is first drawn while the module is
+// still being evaluated, before a `const` table would exist (TDZ)
+function placeIcon(kind: who.PlaceKind): string {
+  return ({
+  computer: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1.2"/><path d="M5.5 14h5M8 11v3"/></svg>',
+  app: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 1.8v3M10 1.8v3M4.2 4.8h7.6v2.6a3.8 3.8 0 0 1-7.6 0z"/><path d="M8 11.2v3"/></svg>',
+  room: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 14.2h12.4M3.6 14.2V2.2h8.8v12"/><circle cx="10" cy="8.4" r=".7" fill="currentColor"/></svg>',
+  } as Record<who.PlaceKind, string>)[kind];
+}
+/** The place as the chip says it: computer · the app by its name · the room
+ *  by its title with the faces of who is in it (NM1's roster, «+n»). */
+function placeNow(): who.PlaceModel {
+  const st = connectionState();
+  const people = st.room ? hubPresence.members.map((m) => ({ display: m.display, display_from: m.display_from,
+                                                            state: m.state, me: m.id === hubPresence.me })) : [];
+  return who.placeModel(st, people);
+}
+function placeSign(p: who.PlaceModel, cls: string): HTMLElement {
+  const box = document.createElement("span");
+  box.className = cls;
+  box.dataset.place = p.kind;
+  if (p.waiting) box.dataset.waiting = "1";
+  const icon = document.createElement("span");
+  icon.className = "place-icon";
+  icon.innerHTML = placeIcon(p.kind);
+  box.appendChild(icon);
+  const label = document.createElement("span");
+  label.className = "place-label";
+  label.textContent = p.labelKey ? t(p.labelKey) : p.label;
+  box.appendChild(label);
+  if (p.kind === "room" && (p.faces.length || p.more)) {
+    const faces = document.createElement("span");
+    faces.className = "place-faces";
+    for (const f of p.faces) {
+      const face = document.createElement("span");
+      face.className = "place-face";
+      if (f.me) face.dataset.me = "1";
+      if (f.quiet) face.dataset.quiet = "1";
+      face.textContent = f.initials;
+      face.title = f.name;
+      faces.appendChild(face);
+    }
+    if (p.more) {
+      const more = document.createElement("span");
+      more.className = "place-face place-more";
+      more.textContent = `+${p.more}`;
+      faces.appendChild(more);
+    }
+    box.appendChild(faces);
+  }
+  return box;
+}
+/** A · ONE door, ONE sign: the chip at the top right carries the initials,
+ *  the name and the place. Repainted with the status line and the roster. */
+function paintChipPlace(): void {
+  const chip = document.getElementById("ns-who-chip");
+  if (!chip) return;
+  let p: who.PlaceModel;
+  // the status line is drawn at boot, before the room's `let`s exist
+  try { p = placeNow(); } catch { return; }
+  chip.querySelector(".who-place")?.remove();
+  const sign = placeSign(p, "who-place");
+  sign.setAttribute("aria-hidden", "true");
+  chip.querySelector(".who-dot")?.before(sign);
+  chip.dataset.place = p.kind;
+  const said = p.kind === "room" ? t("wplace.chipRoom", { room: p.label, n: String(p.faces.length + p.more) })
+    : p.kind === "app" ? t("wplace.chipApp", { app: p.label }) : t("wplace.computer");
+  const base = (chip.title || "").split("\n").filter((l) => !l.startsWith(`${t("who.tab.where")}: `)).join("\n");
+  chip.title = `${base}\n${t("who.tab.where")}: ${said}`;
+  chip.setAttribute("aria-label", chip.title);
 }
 
 /** MICRO-CHIP-UNICO p.2 · «Pubblica…» in the header: grey (it is, until
@@ -21389,6 +21489,9 @@ function hostOf(url: string): string {
 let pendingSign: { op: who.SignOp; resume: () => void } | null = null;
 let whoMenuWhy = "";
 let whoMenuFocus: who.WhoSection | null = null;
+/** MICRO-UI3 · the tab shown; kept for the session (a section asked for lands
+ *  on the tab that holds it). «Dove lavoro» first: where you are, at a glance */
+let whoMenuTab: who.WhoTab = "where";
 
 /**
  * The gate of every operation that signs (E.D.: «firmare richiede un
@@ -21485,6 +21588,10 @@ function openWhoMenu(focus: who.WhoSection | null = null, why = ""): void {
   whoRoomView = keepRoom;
   whoMenuFocus = focus;
   whoMenuWhy = why;
+  // MICRO-UI3 · the section asked for → its tab; nobody signs → «Io»
+  const tab = who.tabOfSection(focus);
+  if (tab) whoMenuTab = tab;
+  else if (!currentIdentity()) whoMenuTab = "me";
   whoRoomsHost = null;   // «Le mie stanze» asked again at every opening
   const chip = document.getElementById("ns-who-chip");
   const menu = document.createElement("div");
@@ -21512,7 +21619,7 @@ function openWhoMenu(focus: who.WhoSection | null = null, why = ""): void {
   floating(menu, {
     work: true, close: closeWhoMenu, name: "who",
     opener: () => document.getElementById("ns-who-chip"),
-    openerSel: "#ns-who-chip, #footer-identity",
+    openerSel: "#ns-who-chip, #mode-indicator",
     inside: "#mode-indicator",   // the status bar's place: it moves the menu to «where»
   });
 }
@@ -21544,160 +21651,161 @@ function paintWhoMenu(menu: HTMLElement): void {
     b.onclick = () => run();
     return b;
   };
-  /** visible but grey until the pair is complete: the sentence of what is
-   *  missing, and a click goes to that step */
-  const gated = (key: string, label: string, action: who.PairAction, run: () => void, primary = false): HTMLButtonElement => {
-    const missing = who.pairMissing(action, pf);
-    if (!missing.length) return btn(key, label, run, primary);
-    const b = btn(key, label, () => goToPairStep(missing));
-    b.setAttribute("aria-disabled", "true");
-    b.classList.add("pair-off");
-    b.title = pairNeedSay(missing);
-    b.dataset.need = missing.join(" ");
-    return b;
-  };
   if (whoRoomView) { paintRoomView(menu, whoRoomView); return; }
 
-  // ① → ④ · the node–user pair, each step with its state; a click goes there
-  const steps = el("ol", "who-steps");
-  steps.dataset.whoSteps = "";
-  const pairs = who.pairSteps(pf);
-  const firstTodo = pairs.find((p) => p.state !== "done")?.step ?? null;
-  pairs.forEach((p, i) => {
-    const li = el("li");
-    li.dataset.step = p.step;
-    li.dataset.state = p.state;
-    if (p.step === firstTodo) li.classList.add("next");
-    const b = el("button", "who-step");
+  // MICRO-UI3 · three tabs in place of the four step-chips: each title
+  // carries the dot of its state (fatto / da fare), the body is the tab's
+  const states = who.tabStates({ ...pf, mismatch: f.mismatch }, whereHealth(connectionState()));
+  const tabs = el("div", "who-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.dataset.whoTabs = "";
+  for (const key of who.WHO_TABS) {
+    const b = el("button", "who-tab");
     b.type = "button";
-    b.append(el("span", "who-step-n", "①②③④"[i]), el("span", "who-step-t", t(`pair.step.${p.step}`)),
-             el("span", "who-step-s", p.state === "done" ? "✓" : p.state === "warn" ? "!" : "○"));
-    b.title = t(`pair.state.${p.step}.${p.state}`);
-    b.onclick = () => {
-      const missing = who.PAIR_STEPS.slice(0, i + 1).filter((s) => pairs.find((x) => x.step === s)!.state !== "done");
-      if (missing.length && missing[0] !== p.step) { goToPairStep(missing); return; }
-      if (p.step === "node" && p.state !== "done") whoChooserOpen = true;
-      openWhoMenu(who.sectionOfStep(p.step));
-    };
-    li.appendChild(b);
-    steps.appendChild(li);
-  });
-  menu.appendChild(steps);
+    b.dataset.whoTab = key;
+    b.dataset.state = states[key];
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(whoMenuTab === key));
+    b.append(el("span", "who-tab-dot"), el("span", "who-tab-t", t(`who.tab.${key}`)));
+    b.title = t(`who.tab.${key}.${states[key]}`);
+    b.onclick = () => { whoMenuTab = key; whoMenuFocus = null; repaintWhoMenu(); };
+    tabs.appendChild(b);
+  }
+  menu.appendChild(tabs);
   if (whoMenuWhy) { const w = el("p", "who-why", whoMenuWhy); w.dataset.whoWhy = ""; menu.appendChild(w); }
+  const body = el("div", "who-tab-body");
+  body.setAttribute("role", "tabpanel");
+  body.dataset.whoBody = whoMenuTab;
+  menu.appendChild(body);
 
-  const section = (key: who.WhoSection): HTMLElement => {
+  /** a section; inside «Dove lavoro» and «Il mio spazio» the tab's title is
+   *  its title (no second heading saying it again) */
+  const section = (key: who.WhoSection, lead = true): HTMLElement => {
     const s = el("section", `who-sect${whoMenuFocus === key ? " focus" : ""}`);
     s.dataset.whoSect = key;
-    s.appendChild(el("h5", undefined, t(`who.sect.${key}`)));
-    s.appendChild(el("p", "who-lead", t(`who.sect.${key}Lead`)));
-    menu.appendChild(s);
+    if (whoMenuTab === "me") s.appendChild(el("h5", undefined, t(`who.sect.${key}`)));
+    if (lead) s.appendChild(el("p", "who-lead", t(`who.sect.${key}Lead`)));
+    body.appendChild(s);
     return s;
   };
-
-  // 1 · AUTORE — who signs, on this computer
-  const a = section("author");
-  const acts = el("div", "who-acts");
-  if (f.author) {
-    const line = el("div", "who-line");
-    line.appendChild(el("b", undefined, f.author.name || f.author.orcid));
-    if (f.author.orcid) { line.appendChild(document.createTextNode(" · ")); line.appendChild(el("code", undefined, f.author.orcid)); }
-    a.appendChild(line);
-    const st = el("p", "who-state", identitySentence());
-    st.dataset.whoState = f.author.state;
-    a.appendChild(st);
-    // the panel «Chi sei» (verify, the nodes it is accredited on, sign out)
-    if (f.author.state === "declared") acts.appendChild(btn("author-verify", t("who.authorVerify"), () => { closeWhoMenu(); openIdentityPanel(); }));
-    else acts.appendChild(btn("author-panel", t("who.authorPanel"), () => { closeWhoMenu(); openIdentityPanel(); }));
-    acts.appendChild(btn("author-edit", t("who.authorEdit"), () => { closeWhoMenu(); openSettings("settings-sect-identity"); }));
-  } else {
-    a.appendChild(el("p", "who-state who-none", t("who.noAuthor")));
-    acts.appendChild(btn("author-set", t("who.authorSet"), () => {
-      closeWhoMenu(); openIdentityPanel(undefined, { anchor: document.getElementById("ns-who-chip") }); }, true));
-  }
-  a.appendChild(acts);
-
-  // 2 · NODO E ACCOUNT — the node selector, then Sign in / Sign out
-  const n = section("node");
   const g = connectionGestures();
   const st = connectionState();
-  if (!f.node) n.appendChild(el("p", "who-state who-none", t("who.node.none")));
-  else {
-    // the node of the pair (on the web with none chosen: the page's own)
-    renderNodeAccess(n, { ...st, node: f.node, reach: pf.reach ?? st.reach }, g);
-    if (f.signedIn) {
-      // who the node knows, under the node's line and above its buttons
-      const at = n.querySelector(".conn-node-line");
-      const line = el("p", "who-line", t("who.node.as", { who: f.nodeWho?.name || f.nodeWho?.orcid || "—" }));
-      if (at) at.after(line); else n.appendChild(line);
-      if (f.mismatch) line.after(el("p", "who-state who-warn", t("who.mismatch", {
-        node: f.nodeWho?.name || f.nodeWho?.orcid || "", author: f.author?.name || f.author?.orcid || "" })));
+
+  if (whoMenuTab === "me") {
+    // IO · the author (who signs, on this computer)…
+    const a = section("author");
+    const acts = el("div", "who-acts");
+    if (f.author) {
+      const line = el("div", "who-line");
+      line.appendChild(el("b", undefined, f.author.name || f.author.orcid));
+      if (f.author.orcid) { line.appendChild(document.createTextNode(" · ")); line.appendChild(el("code", undefined, f.author.orcid)); }
+      a.appendChild(line);
+      const sst = el("p", "who-state", identitySentence());
+      sst.dataset.whoState = f.author.state;
+      a.appendChild(sst);
+      // the panel «Chi sei» (verify, the nodes it is accredited on, sign out)
+      if (f.author.state === "declared") acts.appendChild(btn("author-verify", t("who.authorVerify"), () => { closeWhoMenu(); openIdentityPanel(); }));
+      else acts.appendChild(btn("author-panel", t("who.authorPanel"), () => { closeWhoMenu(); openIdentityPanel(); }));
+      acts.appendChild(btn("author-edit", t("who.authorEdit"), () => { closeWhoMenu(); openSettings("settings-sect-identity"); }));
+    } else {
+      a.appendChild(el("p", "who-state who-none", t("who.noAuthor")));
+      acts.appendChild(btn("author-set", t("who.authorSet"), () => {
+        closeWhoMenu(); openIdentityPanel(undefined, { anchor: document.getElementById("ns-who-chip") }); }, true));
+    }
+    a.appendChild(acts);
+
+    // …and the account on the node, its state in ONE line
+    const n = section("node", false);
+    if (!f.node) n.appendChild(el("p", "who-state who-none", t("who.node.none")));
+    else {
+      renderNodeAccess(n, { ...st, node: f.node, reach: pf.reach ?? st.reach }, g);
+      if (f.signedIn) {
+        const at = n.querySelector(".conn-node-line");
+        const line = el("p", "who-line", t("who.node.as", { who: f.nodeWho?.name || f.nodeWho?.orcid || "—" }));
+        if (at) at.after(line); else n.appendChild(line);
+        if (f.mismatch) line.after(el("p", "who-state who-warn", t("who.mismatch", {
+          node: f.nodeWho?.name || f.nodeWho?.orcid || "", author: f.author?.name || f.author?.orcid || "" })));
+      }
+    }
+    // other nodes: a link (the selector opens in place), and the settings
+    const links = el("div", "who-links");
+    const pick = btn("node-choose", whoChooserOpen ? t("who.nodeChooseClose") : f.node ? t("who.nodeOther") : t("who.nodeChoose"), () => {
+      whoChooserOpen = !whoChooserOpen;
+      repaintWhoMenu();
+      if (whoChooserOpen) void paintWhoChooser();
+    }, !f.node);
+    if (f.node) pick.className = "link";
+    pick.setAttribute("aria-expanded", String(whoChooserOpen));
+    links.appendChild(pick);
+    const manage = btn("manage", t("who.manage"), () => { closeWhoMenu(); openNodeSettings(); });
+    manage.className = "link";
+    links.appendChild(manage);
+    n.appendChild(links);
+    if (whoChooserOpen) {
+      if (!whoChooserHost) void paintWhoChooser();
+      if (whoChooserHost) n.appendChild(whoChooserHost);
+    }
+    // the ORCID tie, said once, here
+    body.appendChild(el("p", "who-tie", t("who.tie")));
+  } else if (whoMenuTab === "where") {
+    // DOVE LAVORO · one choice, and under it what the chosen place needs
+    const w = section("where", false);
+    renderWhereSection(w, st, g, { host: sidecarDetail, accept: syncControlEl, roster: hubRosterEl, people: hubPeopleEl });
+  } else {
+    // IL MIO SPAZIO · not entered: one line that says it, with the button
+    const sp = section("space", false);
+    const spaceMissing = who.pairMissing("space", pf);
+    if (spaceMissing.length) {
+      const off = el("p", "who-state who-need who-space-off");
+      off.dataset.need = spaceMissing.join(" ");
+      const first = spaceMissing[0];
+      if (first === "node" && f.node && pf.reach === "unreachable") {
+        off.textContent = t("who.spaceDown", { node: hostOf(f.node) });
+        off.appendChild(btn("retry-node", t("nodes.retry"), () => g.retryNode?.(f.node)));
+      } else if (first === "node") {
+        off.textContent = t("who.spaceNoNode");
+        off.appendChild(btn("go-node", t("who.nodeChoose"), () => { whoChooserOpen = true; whoMenuTab = "me"; repaintWhoMenu(); void paintWhoChooser(); }, true));
+      } else {
+        off.textContent = t("who.spaceOut", { node: hostOf(f.node) });
+        off.appendChild(btn("enter-orcid", t("conn.enterOrcid"), () => g.enterNode?.(f.node, "orcid"), true));
+      }
+      sp.appendChild(off);
+    } else {
+      const sacts = el("div", "who-acts");
+      sacts.appendChild(btn("my-rooms", t("who.myRooms"), () => {
+        sp.querySelector<HTMLElement>('[data-sect="rooms"]')?.scrollIntoView({ block: "nearest" });
+      }));
+      // the house where the node says it is, read at the click
+      sacts.appendChild(btn("my-space", t("who.mySpace"), () => {
+        const space = who.mySpaceUrl(f, f.node ? nodeFacesNow(f.node) : null);
+        if (!space) return;
+        closeWhoMenu();
+        logInfo(`identity: opening the node's console ${space}`);
+        if (isTauri()) void openInSystemBrowser(space); else window.open(space, "_blank", "noopener");
+      }));
+      // E · Publish is an action: it opens ITS flow, never this panel
+      sacts.appendChild(btn("publish", t("strip.publish"), () => { closeWhoMenu(); openPublishFlow(); }));
+      const engine = btn("engine", t("who.engine"), () => toast(t("who.engineSoon")));
+      engine.setAttribute("aria-disabled", "true");
+      engine.classList.add("pair-off");
+      engine.title = t("who.engineSoon");
+      sacts.appendChild(engine);
+      sp.appendChild(sacts);
+      const key = `${f.node}|${f.signedIn}|${st.room ?? ""}`;
+      if (!whoRoomsHost || whoRoomsHost.key !== key) {
+        const host = el("div", "who-rooms");
+        const noRoom = who.pairMissing("roomCreate", pf);
+        const blocked = noRoom.length
+          ? { newRoom: { say: pairNeedSay(noRoom), go: () => goToPairStep(noRoom) },
+              bringIntoRoom: { say: pairNeedSay(noRoom), go: () => goToPairStep(noRoom) } }
+          : {};
+        renderMyRooms(host, st, g, blocked);
+        whoRoomsHost = { key, el: host };
+      }
+      sp.appendChild(whoRoomsHost.el);
+      sp.appendChild(el("p", "who-lead who-landing", t("who.spaceWhere")));
     }
   }
-  const nacts = el("div", "who-acts");
-  const pick = btn("node-choose", whoChooserOpen ? t("who.nodeChooseClose") : f.node ? t("who.nodeOther") : t("who.nodeChoose"), () => {
-    whoChooserOpen = !whoChooserOpen;
-    repaintWhoMenu();
-    if (whoChooserOpen) void paintWhoChooser();
-  }, !f.node);
-  pick.setAttribute("aria-expanded", String(whoChooserOpen));
-  nacts.appendChild(pick);
-  nacts.appendChild(btn("manage", t("who.manage"), () => { closeWhoMenu(); openNodeSettings(); }));
-  n.appendChild(nacts);
-  if (whoChooserOpen) {
-    if (!whoChooserHost) void paintWhoChooser();
-    if (whoChooserHost) n.appendChild(whoChooserHost);
-  }
-
-  // 3 · DOVE LAVORI — on the computer / with an app / in a room, the apps
-  const w = section("where");
-  renderWhereSection(w, st, g, { host: sidecarDetail, accept: syncControlEl, roster: hubRosterEl, people: hubPeopleEl });
-
-  // 4 · IL MIO SPAZIO — my rooms, space used, permissions (the node's engine
-  // when it exists); grey until the pair is complete
-  const sp = section("space");
-  const spaceMissing = who.pairMissing("space", pf);
-  if (spaceMissing.length) {
-    const off = el("p", "who-state who-need", pairNeedSay(spaceMissing));
-    off.dataset.need = spaceMissing.join(" ");
-    sp.appendChild(off);
-    sp.classList.add("pair-off");
-  }
-  const sacts = el("div", "who-acts");
-  sacts.appendChild(gated("my-rooms", t("who.myRooms"), "rooms", () => {
-    sp.querySelector<HTMLElement>('[data-sect="rooms"]')?.scrollIntoView({ block: "nearest" });
-  }));
-  // the house where the node says it is, read at the click (the chip has
-  // already asked the node: `renderWhoChip`)
-  sacts.appendChild(gated("my-space", t("who.mySpace"), "space", () => {
-    const space = who.mySpaceUrl(f, f.node ? nodeFacesNow(f.node) : null);
-    if (!space) return;
-    closeWhoMenu();
-    logInfo(`identity: opening the node's console ${space}`);
-    if (isTauri()) void openInSystemBrowser(space); else window.open(space, "_blank", "noopener");
-  }));
-  sacts.appendChild(gated("publish", t("strip.publish"), "publish", () => { closeWhoMenu(); publishToStratiGraph(); }));
-  const engine = btn("engine", t("who.engine"), () => toast(t("who.engineSoon")));
-  engine.setAttribute("aria-disabled", "true");
-  engine.classList.add("pair-off");
-  engine.title = t("who.engineSoon");
-  sacts.appendChild(engine);
-  sp.appendChild(sacts);
-  if (!spaceMissing.length) {
-    const key = `${f.node}|${f.signedIn}|${st.room ?? ""}`;
-    if (!whoRoomsHost || whoRoomsHost.key !== key) {
-      const host = el("div", "who-rooms");
-      const noRoom = who.pairMissing("roomCreate", pf);
-      const blocked = noRoom.length
-        ? { newRoom: { say: pairNeedSay(noRoom), go: () => goToPairStep(noRoom) },
-            bringIntoRoom: { say: pairNeedSay(noRoom), go: () => goToPairStep(noRoom) } }
-        : {};
-      renderMyRooms(host, st, g, blocked);
-      whoRoomsHost = { key, el: host };
-    }
-    sp.appendChild(whoRoomsHost.el);
-    sp.appendChild(el("p", "who-lead who-landing", t("who.spaceWhere")));
-  }
-  menu.appendChild(el("p", "who-tie", t("who.tie")));
   menu.scrollTop = scroll;
 }
 
@@ -21708,77 +21816,42 @@ function refreshIdentityChip(): void {
   queueMicrotask(renderStatusLine);   // K1 · the access in the status line follows
   renderWhoChip();                      // MICRO-TESTATA-CLOUD · the chip at the top right follows
   setTimeout(queueAuthorChanged, 0);    // …and the queue's items waiting for an author
-  const chip = document.getElementById("footer-identity");
-  if (!chip) return;
-  const identity = currentIdentity();
-  const rung = identityRung();
-  chip.classList.remove("id-signature", "id-identity", "id-presence",
-                        "id-lost", "verified");
   // FIRMA DELLA NASCITA · the node knows this session as somebody else than
-  // this computer's identity: one line beside the chip, never only a tooltip
+  // this computer's identity: one line in the status bar, never only a tooltip
+  // (a warning, not a chip: it stays where it was — MICRO-UI3)
   const other = document.getElementById("footer-identity-other");
   const self = nodeSelf();
   const otherLocal = self ? localIsAnotherPerson() : null;
   if (other) {
     other.classList.toggle("hidden", !otherLocal);
     other.textContent = !otherLocal ? ""
-      : rung === "presence"
+      : identityRung() === "presence"
         ? t("ident.localIsOther", { local: otherLocal })
         : t("ident.nodeIsOther", { node: self!.name || self!.orcid || "" });
     other.title = otherLocal ? t("ident.otherLineTitle", {
       node: self!.name || self!.orcid || "", orcid: self!.orcid ?? "", local: otherLocal }) : "";
   }
+}
 
-  chip.classList.remove("id-declared", "id-verified", "id-accredited", "id-attested");
-  chip.textContent = "";
-  if (rung === "none") {
-    chip.textContent = t("identity.none");
-    chip.title = t("identity.noneTitle");
-    chip.dataset.identityState = "none";
-    return;
-  }
-
+/** MICRO-UI3 · the status bar's chip with the name is gone; what its outline
+ *  said (MICRO-DOVE-CHI-MENU p.4: dashed = declared, solid = verified, solid +
+ *  the node's mark = accredited) is said by the chip at the top right, on its
+ *  initials, and its tooltip carries the same lines: «Name · iD», the state,
+ *  the legend. null when nobody signs. */
+function identityTitleLines(): { lines: string[]; state: "declared" | "verified" | "accredited"; attested: boolean; lost: boolean } | null {
+  const rung = identityRung();
+  if (rung === "none") return null;
+  const identity = currentIdentity();
+  const self = nodeSelf();
   const who = identity && (identity.name || identity.surname)
     ? composeName(identity.name, identity.surname)
     : (identity?.orcid ?? nodeIdentity?.name ?? nodeIdentity?.orcid ?? "");
-  // FIRMA DELLA NASCITA · in a room the name is the ROOM's person (the hand
-  // that signs), not this computer's
+  // FIRMA DELLA NASCITA · in a room the name is the ROOM's person (the hand that signs)
   const seated = rung === "presence" ? (self?.name || self?.orcid || who) : who;
   const orcid = rung === "presence" ? (self?.orcid ?? identity?.orcid ?? "") : (identity?.orcid ?? nodeIdentity?.orcid ?? "");
-
-  // MICRO-DOVE-CHI-MENU p.4 · THREE STATES, said by the outline and nothing
-  // else beside the name: dashed = declared (an ORCID written here, nobody
-  // verified it); solid = verified by ORCID; solid + the node's mark =
-  // accredited on a node (you may publish there). A node's password ATTESTS
-  // an iD without ORCID: declared, with the node named in the tooltip.
   const state = chipIdentityState();
-  chip.dataset.identityState = state;
-  chip.classList.add(`id-${state}`);
-  if (identityState(identity) === "attested" || nodeIdentity?.authMode === "node_password") chip.classList.add("id-attested");
-  if (rung === "presence") chip.classList.add("id-presence");
-  const nameEl = document.createElement("span");
-  nameEl.className = "id-name";
-  nameEl.textContent = seated;
-  chip.appendChild(nameEl);
   const node = accreditedNode();
-  if (state === "accredited") {
-    const mark = document.createElement("span");
-    mark.className = "id-node-mark";
-    mark.textContent = stateSign("node.reachable").glyph;
-    mark.dataset.node = node;
-    chip.appendChild(mark);
-  }
-  // the role IN this room, with the list's sign — never guessed (`host_info.role`)
-  const said = rung === "presence" ? hostInfo.role ?? null : null;
-  if (said) {
-    const roleId = roleStateId(said);
-    const sign = roleId ? `${stateSign(roleId).glyph} ` : "";
-    chip.appendChild(document.createTextNode(` · ${sign}${t(`room.role.${said}`)}`));
-  }
-  // A DEGRADATION IS SAID: the node knows you as somebody else, or a
-  // confirmation was lost — amber, and the sentence in the tooltip
   const mismatch = nodeConfirmsTheSignature() === false;
-  if (mismatch || (nodeIdentityLost && state !== "accredited")) chip.classList.add("id-lost");
   const stateLine = mismatch
     ? t("ident.otherPerson", { who, node: nodeIdentity!.node, them: nodeIdentity!.name || nodeIdentity!.orcid || "",
                                orcid: nodeIdentity!.orcid ?? "" })
@@ -21787,9 +21860,12 @@ function refreshIdentityChip(): void {
     : state === "verified" ? t("who.state.verified", { by: identity?.verifiedBy ?? "ORCID" })
     : identityState(identity) === "attested" ? t("who.state.attested", { node: identity?.attestedBy ?? "" })
     : t("who.state.declared");
-  // the tooltip: «Name · iD», the state in one line, the legend of the three signs
-  chip.title = [orcid ? `${seated} · ${orcid}` : seated, stateLine, "",
-                t("who.legend", { mark: stateSign("node.reachable").glyph })].join("\n");
+  return {
+    lines: [orcid ? `${seated} · ${orcid}` : seated, stateLine],
+    state,
+    attested: identityState(identity) === "attested" || nodeIdentity?.authMode === "node_password",
+    lost: mismatch || (!!nodeIdentityLost && state !== "accredited"),
+  };
 }
 
 /** p.4 · the chip's state: declared · verified · accredited (see above). */
@@ -22136,24 +22212,9 @@ async function verifyIdentityFlow(): Promise<void> {
   }
 }
 
-/**
- * THE GATE. Data preparation never asks this question; publishing always does.
- *
- * Returns true when the action may proceed. When it may not, it does NOT throw
- * an error at the user: it explains what is missing and opens the place where
- * it is fixed. Refusing an action is a moment to help, not to scold.
- */
-function requireVerifiedIdentity(anchor: HTMLElement | null = null): boolean {
-  const gate = publishGate();
-  if (gate.allowed) return true;
-  if (gate.reason === "no-identity") {
-    toast(t("identity.gateNoIdentity"));
-  } else {
-    toast(t("identity.gateNotVerified", { orcid: gate.orcid }));
-  }
-  openIdentityPanel(undefined, { anchor });
-  return false;
-}
+// MICRO-UI3 E · THE GATE («publishing always asks») lives in the publication's
+// flow now: `publishNeeds` → «verify», said in the flow with its button
+// (`paintPublishFlow`), no toast-and-panel elsewhere.
 
 /** AUDIT N11 · SETTINGS APPLY AT «SALVA», AND «ANNULLA» PUTS EVERYTHING BACK.
  *  Language and theme still preview live (you see what you pick), but they are
@@ -22751,10 +22812,8 @@ document.getElementById("set-orcid-signout")?.addEventListener(
 document.getElementById("set-orcid")?.addEventListener("keydown", (e) => {
   if ((e as KeyboardEvent).key === "Enter") declareIdentityFromPanel();
 });
-// MICRO-TESTATA-CLOUD · the status bar says the state; the gesture is the
-// chip's at the top right (its menu, on the author's section)
-document.getElementById("footer-identity")?.addEventListener(
-  "click", () => openWhoMenu("author"));
+// MICRO-UI3 · the status bar's second chip with the name is GONE: one door
+// to «who I am», the chip at the top right; the status bar keeps the place
 
 // ── SHELF1 · the wide list's own verbs ──────────────────────────────────────
 // MICRO-ARCHIVIO-1 · NOT restored from the browser any more: the shelf is the
@@ -22818,35 +22877,293 @@ document.getElementById("shelf-promote-x")?.addEventListener(
 // here: Save, Save As, Export SVG/GraphML/TTL. Those put a file on your own
 // disk — preparation, not publication — and gating them would make the tool
 // useless exactly where it is most needed, in a trench with no network.
-/** AUDIT N9 · «Pubblica…», the one place of the verb (the name strip) */
+/** AUDIT N9 · «Pubblica…», the one place of the verb (the name strip).
+ *  MICRO-UI3 E · it opens the publication's OWN flow (`openPublishFlow`):
+ *  never the «chi sono» panel any more. */
 function publishToStratiGraph(): void {
-  // MICRO-PULIZIA p.1 · grey until phase 2 (aria-disabled, so it is still
-  // reached by Tab): a click says when it comes, and leads nowhere else — the
-  // identity question used to come first and end in «nowhere to publish to».
-  const btn = document.getElementById("ns-publish");
-  // MICRO-CHIP-UNICO p.2 · the pair first: what is missing, and a click leads
-  // to that step of the chip's menu; complete, the phase 2 sentence
-  // MICRO-D-GIS-DOCUMENTI · first of all, what may only be studied never goes out: the nodes
-  // whose licence — own or inherited from their document — is «uso di studio,
-  // non pubblicabile», said by name (the same resolver as the Inspector's)
+  openPublishFlow();
+}
+
+/** MICRO-UI3 E · the flow's own choices, kept while it is closed and across a
+ *  sign-in round trip (the page may leave and come back): the room chosen and
+ *  this publication's embargo. Nothing of it is written in the document. */
+const PUBLISH_FLOW_KEY = "emstudio.publishFlow";
+let publishFlow: { room: string | null; embargo: string } = (() => {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(PUBLISH_FLOW_KEY) || "null") as { room?: unknown; embargo?: unknown } | null;
+    return { room: typeof v?.room === "string" ? v.room : null, embargo: typeof v?.embargo === "string" ? v.embargo : "" };
+  } catch { return { room: null, embargo: "" }; }
+})();
+function keepPublishFlow(): void {
+  try { sessionStorage.setItem(PUBLISH_FLOW_KEY, JSON.stringify(publishFlow)); } catch { /* no storage: kept in memory */ }
+}
+let publishFlowRooms: { key: string; rooms: RoomInfo[] | null; error: string | null } | null = null;
+let publishChooserHost: HTMLElement | null = null;
+let publishRoomFilter = "";
+
+function closePublishFlow(): void {
+  document.getElementById("publish-flow")?.remove();
+  document.getElementById("ns-publish")?.setAttribute("aria-expanded", "false");
+}
+function repaintPublishFlow(): void {
+  const box = document.getElementById("publish-flow");
+  if (box) paintPublishFlow(box);
+}
+
+/** E · «Pubblica…»: WHAT (the document, what is held back), WHERE (the node,
+ *  the room), with which LICENCE / EMBARGO. What is missing is said in the
+ *  flow with its button; done, the flow goes on from where it was. */
+function openPublishFlow(): void {
+  closeWhoMenu();
+  closePublishFlow();
+  const box = document.createElement("div");
+  box.id = "publish-flow";
+  box.className = "pub-flow";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", t("pubflow.title"));
+  document.body.appendChild(box);
+  const opener = document.getElementById("ns-publish");
+  opener?.setAttribute("aria-expanded", "true");
+  const r = opener?.getBoundingClientRect();
+  if (r) {
+    box.style.top = `${Math.round(r.bottom + 6)}px`;
+    box.style.right = `${Math.max(8, Math.round(innerWidth - r.right))}px`;
+  }
+  publishFlowRooms = null;   // the rooms asked again at every opening
+  paintPublishFlow(box);
+  void pollNodeReach().then(repaintPublishFlow);
+  void probeServingNode().then(repaintPublishFlow);
+  logInfo("publish: the flow opens");
+  floating(box, { work: true, close: closePublishFlow, name: "publish", opener: () => document.getElementById("ns-publish") });
+}
+
+function paintPublishFlow(box: HTMLElement): void {
+  const f = whoFacts();
+  const pf = pairFacts();
+  const scroll = box.scrollTop;
+  box.textContent = "";
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const btn = (key: string, label: string, run: () => void, primary = false): HTMLButtonElement => {
+    const b = el("button", primary ? "primary" : "ghost", label);
+    b.type = "button";
+    b.dataset.pub = key;
+    b.onclick = () => run();
+    return b;
+  };
+  const room = publishFlow.room ?? (sync.connected ? sync.room : null);
+  const needs = publishNeeds({ ...pf, document: !!store, verified: publishGate().allowed, room });
+  box.dataset.needs = needs.join(" ");
+  const head = el("div", "pub-head");
+  head.append(el("h4", undefined, t("pubflow.title")));
+  const x = btn("close", "✕", closePublishFlow);
+  x.setAttribute("aria-label", t("pubflow.cancel"));
+  head.appendChild(x);
+  box.appendChild(head);
+  const part = (key: string, title: string): HTMLElement => {
+    const s = el("section", "pub-part");
+    s.dataset.pubPart = key;
+    s.appendChild(el("h5", undefined, title));
+    box.appendChild(s);
+    return s;
+  };
+  /** a need, said where it belongs, with the button that does it */
+  const need = (host: HTMLElement, key: PubNeed, say: string, ...acts: HTMLButtonElement[]): void => {
+    const p = el("p", "pub-need", say);
+    p.dataset.pubNeed = key;
+    if (acts.length) { const a = el("span", "pub-need-acts"); a.append(...acts); p.appendChild(a); }
+    host.appendChild(p);
+  };
+
+  // 1 · WHAT
+  const what = part("what", t("pubflow.what"));
+  if (!store) need(what, "document", t("pubflow.needDocument"));
+  else {
+    const name = storyFileName() || String(store.doc.graph?.name ?? "") || t("pubflow.untitled");
+    const units = store.liveNodes().length;
+    what.appendChild(el("p", "pub-line", t("pubflow.whatLine", { name, n: String(units) })));
+    const held = [...studyOnlyNodes(store.doc).values()];
+    if (held.length) {
+      const h = el("p", "pub-line pub-held", t("publish.withheld", { n: String(held.length),
+        names: held.slice(0, 6).map((x) => x.name).join(", ") + (held.length > 6 ? "…" : "") }));
+      h.dataset.pubHeld = String(held.length);
+      what.appendChild(h);
+    }
+  }
+
+  // 2 · WHO SIGNS AND WHERE — each missing step here, with its button
+  const where = part("where", t("pubflow.where"));
+  if (needs.includes("author")) {
+    need(where, "author", t("pubflow.needAuthor"),
+      btn("author-set", t("who.authorSet"), () => openIdentityPanel(() => openPublishFlow(), { anchor: box }), true));
+  } else if (needs.includes("verify")) {
+    need(where, "verify", t("pubflow.needVerify", { who: f.author?.name || f.author?.orcid || "" }),
+      btn("author-verify", t("who.authorVerify"), () => openIdentityPanel(() => openPublishFlow(), { anchor: box }), true));
+  } else if (f.author) {
+    where.appendChild(el("p", "pub-line", t("pubflow.signs", { who: f.author.name || f.author.orcid })));
+  }
+  if (needs.includes("node")) {
+    if (f.node && pf.reach === "unreachable") {
+      need(where, "node", t("pubflow.needNodeDown", { node: hostOf(f.node) }),
+        btn("retry-node", t("nodes.retry"), () => { nodeReachOf.delete(f.node); void pollNodeReach().then(() => probeServingNode()).then(repaintPublishFlow); }));
+    } else {
+      need(where, "node", t("pubflow.needNode"));
+      // THE node selector, inside the flow: «Use» makes it the active node
+      if (!publishChooserHost) { publishChooserHost = el("div", "who-chooser"); void paintPublishChooser(); }
+      where.appendChild(publishChooserHost);
+    }
+  } else if (f.node) {
+    const line = el("p", "pub-line");
+    line.append(stateBadge("node.reachable", false), document.createTextNode(` ${t("pubflow.node", { node: hostOf(f.node) })}`));
+    where.appendChild(line);
+  }
+  if (needs.includes("login")) {
+    need(where, "login", t("pubflow.needLogin", { node: hostOf(f.node) }),
+      btn("enter-orcid", t("conn.enterOrcid"), () => publishSignIn("orcid"), true),
+      btn("enter-password", t("conn.enterPassword"), () => publishSignIn("password")));
+  }
+  if (!needs.includes("node") && !needs.includes("login")) {
+    // the room, chosen among the node's (asked once per opening)
+    const key = `${f.node}|${f.signedIn}`;
+    if (!publishFlowRooms || publishFlowRooms.key !== key) {
+      publishFlowRooms = { key, rooms: null, error: null };
+      void nodeHttp(f.node).rooms().then(
+        (rooms) => { if (publishFlowRooms?.key === key) { publishFlowRooms.rooms = rooms; repaintPublishFlow(); } },
+        (e) => { if (publishFlowRooms?.key === key) { publishFlowRooms.error = unreachableError(e) ? t("rooms.unreachable", { node: hostOf(f.node) }) : String((e as Error).message ?? e); repaintPublishFlow(); } });
+    }
+    const list = el("div", "pub-rooms");
+    list.dataset.pubRooms = "";
+    list.setAttribute("role", "radiogroup");
+    list.setAttribute("aria-label", t("pubflow.room"));
+    list.appendChild(el("h6", undefined, t("pubflow.room")));
+    const known = publishFlowRooms.rooms;
+    const scroller = el("div", "pub-rooms-list");
+    if (publishFlowRooms.error) list.appendChild(el("p", "pub-line pub-err", publishFlowRooms.error));
+    else if (!known) list.appendChild(el("p", "pub-line conn-dim", t("rooms.loading")));
+    else {
+      const writable = known.filter((r) => !r.your_role || r.your_role === "owner" || r.your_role === "admin" || r.your_role === "editor");
+      // a long list: a filter, kept across repaints (like «Le mie stanze»)
+      if (writable.length > 8) {
+        const q = el("input", "pub-rooms-filter");
+        q.type = "search";
+        q.placeholder = t("rooms.filter");
+        q.setAttribute("aria-label", t("rooms.filter"));
+        q.value = publishRoomFilter;
+        q.oninput = () => {
+          publishRoomFilter = q.value;
+          const needle = q.value.trim().toLowerCase();
+          for (const b of scroller.querySelectorAll<HTMLElement>("[data-pub-room]"))
+            b.hidden = !!needle && !`${b.textContent} ${b.dataset.pubRoom}`.toLowerCase().includes(needle);
+        };
+        list.appendChild(q);
+      }
+      const needle = publishRoomFilter.trim().toLowerCase();
+      // the chosen room first, then the node's order
+      for (const r of [...writable].sort((a, b) => Number(b.room_id === room) - Number(a.room_id === room))) {
+        const b = el("button", `pub-room${r.room_id === room ? " on" : ""}`);
+        b.type = "button";
+        b.dataset.pubRoom = r.room_id;
+        b.setAttribute("role", "radio");
+        b.setAttribute("aria-checked", String(r.room_id === room));
+        b.append(el("span", "pub-room-t", r.title || r.room_id));
+        if (r.your_role) b.appendChild(roleBadge(r.your_role));
+        if (sync.connected && sync.room === r.room_id) b.appendChild(el("span", "conn-dim", ` ${t("rooms.here")}`));
+        b.onclick = () => { publishFlow.room = r.room_id; keepPublishFlow(); repaintPublishFlow(); };
+        if (needle && !`${r.title ?? ""} ${r.room_id}`.toLowerCase().includes(needle)) b.hidden = true;
+        scroller.appendChild(b);
+      }
+      if (!writable.length) list.appendChild(el("p", "pub-line conn-dim", t("pubflow.noRooms")));
+    }
+    list.appendChild(scroller);
+    if (needs.includes("room")) {
+      need(list, "room", t("pubflow.needRoom"),
+        btn("new-room", t("rooms.bring"), () => { closePublishFlow(); void bringIntoRoom(); }));
+    }
+    where.appendChild(list);
+  }
+
+  // 3 · LICENCE AND EMBARGO — the licences the document declares (changed in
+  // the Inspector), and this publication's embargo, chosen here
+  const rights = part("rights", t("pubflow.rights"));
+  const nodes = store?.liveNodes() ?? [];
+  const lic = [...new Set(nodes.filter((n) => n.node_type === "license")
+    .map((n) => String(((n.data ?? {}) as Record<string, unknown>).license_type ?? n.name ?? "")).filter(Boolean))];
+  const lline = el("p", "pub-line", lic.length ? t("pubflow.licences", { list: lic.join(", ") }) : t("pubflow.noLicence"));
+  lline.dataset.pubLicences = String(lic.length);
+  rights.appendChild(lline);
+  const emb = nodes.filter((n) => n.node_type === "embargo").length;
+  if (emb) rights.appendChild(el("p", "pub-line conn-dim", t("pubflow.embargoNodes", { n: String(emb) })));
+  const er = el("label", "pub-embargo");
+  const choice = el("select");
+  choice.dataset.pub = "embargo";
+  for (const [v, k] of [["none", "pubflow.embargoNone"], ["until", "pubflow.embargoUntil"]] as const) {
+    const o = el("option", undefined, t(k));
+    o.value = v;
+    choice.appendChild(o);
+  }
+  choice.value = publishFlow.embargo ? "until" : "none";
+  const date = el("input");
+  date.type = "date";
+  date.dataset.pub = "embargo-date";
+  date.value = publishFlow.embargo;
+  date.hidden = choice.value !== "until";
+  choice.onchange = () => {
+    if (choice.value === "none") publishFlow.embargo = "";
+    date.hidden = choice.value !== "until";
+    keepPublishFlow();
+    if (choice.value === "until") date.focus();
+  };
+  date.onchange = () => { publishFlow.embargo = date.value; keepPublishFlow(); };
+  er.append(el("span", undefined, t("pubflow.embargo")), choice, date);
+  rights.appendChild(er);
+
+  // the foot: Publish (grey with what is still missing) · Cancel
+  const foot = el("div", "pub-foot");
+  const go = btn("go", t("pubflow.go"), () => {
+    if (needs.length) return;
+    finishPublish(room!);
+  }, true);
+  if (needs.length) {
+    go.setAttribute("aria-disabled", "true");
+    go.title = t("pubflow.stillNeeds", { list: needs.map((k) => t(`pubflow.need.${k}`)).join(" → ") });
+  } else go.title = t("strip.publishPhase2");
+  foot.append(go, btn("cancel", t("pubflow.cancel"), closePublishFlow));
+  box.appendChild(foot);
+  box.scrollTop = scroll;
+}
+
+/** THE node selector inside the flow (the same component as the chip's). */
+async function paintPublishChooser(): Promise<void> {
+  if (!publishChooserHost) return;
+  const hooks = await nodeChooserHooks("chip");
+  await paintChooser(publishChooserHost, { ...hooks, use: (url: string) => {
+    useNodeAddress(url);
+    publishChooserHost = null;
+    void pollNodeReach().then(repaintPublishFlow);
+  } });
+}
+
+/** Sign in from the flow: on the way back the flow opens again, where it was. */
+function publishSignIn(how: "orcid" | "password"): void {
+  keepPublishFlow();
+  closePublishFlow();
+  if (how === "orcid") void signIntoNode({ idpHint: "orcid", intent: "identity", then: "publish" });
+  else void signIntoNode({ intent: "identity", loginHint: currentIdentity()?.orcid || undefined, then: "publish" });
+}
+
+/** The flow complete: what may only be studied never goes out (said by
+ *  name), and the delivery itself is phase 2 — said, not pretended. */
+function finishPublish(room: string): void {
   const held = [...studyOnlyNodes(store?.doc).values()];
   const heldSay = held.length ? t("publish.withheld", { n: String(held.length),
     names: held.slice(0, 6).map((x) => x.name).join(", ") + (held.length > 6 ? "…" : "") }) : "";
   if (heldSay) logInfo(heldSay, held.map((x) => x.id));
-  const missing = who.pairMissing("publish", pairFacts());
-  if (missing.length) { goToPairStep(missing); return; }
-  if (btn?.getAttribute("aria-disabled") === "true") {
-    toast(t("strip.publishPhase2") + (heldSay ? ` · ${heldSay}` : ""));
-    return;
-  }
-  // MICRO-TESTATA-CLOUD · publishing is written on a node: the author and the
-  // node's login first (the chip's menu), then it resumes
-  if (!needSigner("publish", publishToStratiGraph)) return;
-  // B1 · «Who you are» opens beside the button that asked for it
-  if (!requireVerifiedIdentity(btn)) return;
-  // Verified, and still nothing to publish TO: the StratiGraph delivery
-  // endpoint is phase 2. Saying so is the honest end of this path — the gate is
-  // real and measurable today, the destination is not there yet.
+  const until = embargoUntil(publishFlow.embargo, new Date().toISOString().slice(0, 10));
+  logInfo(`publish: ${hostOf(whoFacts().node)} · room ${room}${until ? ` · embargo until ${until}` : ""} — the delivery is phase 2`);
   toast(t("identity.publishNotConnected") + (heldSay ? ` · ${heldSay}` : ""));
 }
 (document.getElementById("settings-close") as HTMLButtonElement).addEventListener(

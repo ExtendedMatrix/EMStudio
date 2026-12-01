@@ -157,9 +157,10 @@
       </button>
       <span class="ns-grow"></span>
       <div class="ns-actions">
-        <!-- MICRO-PULIZIA p.1 · «Publish…» stays where the verb will live, grey:
-             aria-disabled (not disabled) so Tab reaches it and the tooltip says why -->
-        <button id="ns-publish" class="ns-btn primary" type="button" aria-disabled="true"
+        <!-- MICRO-UI3 E · «Publish…» is an ACTION: it opens its own flow (what,
+             where, licence / embargo; what is missing said inside it), never
+             the «who I am» panel. The delivery itself is phase 2, said at its end. -->
+        <button id="ns-publish" class="ns-btn primary" type="button" aria-haspopup="dialog" aria-expanded="false"
                 data-i18n="strip.publish"
                 title="Publishing to a StratiGraph node arrives with phase 2">Publish…</button>
       </div>
@@ -171,7 +172,7 @@
               title="Theme" aria-label="Theme">☀</button>
       <div id="ns-who" class="ns-who">
         <button id="ns-who-chip" type="button" aria-haspopup="dialog" aria-expanded="false" data-dot="none">
-          <span class="who-av" aria-hidden="true">?</span><span class="who-name">Who signs?</span><span class="who-dot" aria-hidden="true"></span>
+          <span class="who-av" aria-hidden="true">?</span><span class="who-name">Who signs?</span><span class="who-place" aria-hidden="true"></span><span class="who-dot" aria-hidden="true"></span>
         </button>
       </div>
     </div>
@@ -347,12 +348,10 @@
         <button id="footer-missing" class="footer-log footer-missing hidden" type="button"></button>
         <button id="footer-warnings" class="warn-pill ok" type="button" aria-expanded="false" aria-haspopup="dialog">0</button>
       </div>
-      <!-- 4 · WHO YOU ARE (MICRO-DOVE-CHI-MENU p.4: on the RIGHT, «where» on the
-           left): the name, its outline saying its state → the «Who you are» panel.
-           A claimed iD and a verified one look different on purpose: the
-           difference decides whether this person may publish. -->
+      <!-- 4 · MICRO-UI3 · the second chip with the name is GONE: who you are
+           has ONE door, the chip at the top right (initials, name, the place).
+           What stays here is a warning, not a chip: -->
       <div class="sb-zone sb-who" data-zone="who">
-        <button id="footer-identity" class="footer-chip" title="">—</button>
         <!-- FIRMA DELLA NASCITA · the node's person is not this computer's: said in one line -->
         <span id="footer-identity-other" class="sb-other hidden"></span>
       </div>

@@ -55,8 +55,12 @@ const g = {
 const host = doc.createElement("div");
 doc.body.appendChild(host);
 C.renderWhereSection(host, { ...base, appUrl: "ws://localhost:8788" }, g);
-eq([...host.querySelectorAll(":scope > .conn-sect")].map((s) => s.dataset.sect), ["mode", "apps"], "«Dove lavori»: mode, apps — in order");
+// MICRO-UI3 · one choice, and under it only what the chosen place needs
+eq([...host.querySelectorAll(":scope > .conn-sect")].map((s) => s.dataset.sect), ["mode", "service"], "«Dove lavoro» on the computer: mode, the local service");
 eq([...host.querySelectorAll(".conn-mode")].map((b) => b.textContent), ["On this computer", "With an app", "In a room"], "the three modes");
+host.textContent = "";
+C.renderWhereSection(host, { ...base, mode: "sidecar", appUrl: "ws://localhost:8788" }, g);
+eq([...host.querySelectorAll(":scope > .conn-sect")].map((s) => s.dataset.sect), ["mode", "apps"], "…with an app: mode, apps");
 eq(host.querySelector(".conn-app-url").textContent, "ws://localhost:8788", "the app's address");
 ok(!host.querySelector('[data-sect="nodes"]'), "no list of nodes in «Dove lavori» (the selector is the node's)");
 host.textContent = "";

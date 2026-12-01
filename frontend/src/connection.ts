@@ -442,6 +442,8 @@ export interface ConnectionGestures {
    *  API: members, roles, an ORCID, a link), only for whoever manages the room
    *  (owner, admin); the whole management stays the node's page in the browser */
   shareWith?(): void;
+  /** MICRO-UI3 · in the room mode with no room yet: «Il mio spazio», where the rooms are */
+  openMyRooms?(): void;
 }
 
 /** FIRMA DELLA NASCITA · «Who you are» — the person and the role this session
@@ -569,31 +571,45 @@ export function renderWhereSection(host: HTMLElement, s: ConnectionState, g: Con
   host.appendChild(head);
   if (s.notice) host.appendChild(el("p", "conn-line conn-warn", s.notice));
   if (s.misaligned) host.appendChild(el("p", "conn-line conn-warn", s.misaligned));
-  if (s.service) {
-    const svc = el("p", "conn-line conn-dim conn-service", serviceLine(s.service));
-    svc.dataset.service = s.service.reach;
-    svc.dataset.url = s.service.url;
-    svc.title = t("conn.service.title");
-    host.appendChild(svc);
-  }
 
-  // 1 · the mode
+  // 1 · the mode — MICRO-UI3: ONE choice of three (a radio group), and under
+  // it only what the chosen place needs
   const modes = el("div", "conn-sect");
   modes.dataset.sect = "mode";
   modes.appendChild(el("h6", "", t("conn.modeHead")));
   const row = el("div", "conn-modes");
+  row.setAttribute("role", "radiogroup");
+  row.setAttribute("aria-label", t("conn.modeHead"));
   for (const m of ["standalone", "sidecar", "hub"] as SessionMode[]) {
     const b = btn(t(`conn.modeChoice.${m}`), "conn-btn conn-mode" + (s.mode === m ? " on" : ""));
     b.dataset.mode = m;
     b.title = t(`mode.${m}Title`);
-    b.setAttribute("aria-pressed", String(s.mode === m));
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(s.mode === m));
     b.addEventListener("click", () => g.setMode(m));
     row.appendChild(b);
   }
   modes.appendChild(row);
   host.appendChild(modes);
 
-  // 2 · the synchronised apps: Blender today, the shape ready for others
+  // 2a · on the computer: the local service that does the work (level, version)
+  if (s.mode === "standalone") {
+    const svcSect = el("div", "conn-sect");
+    svcSect.dataset.sect = "service";
+    svcSect.appendChild(el("h6", "", t("conn.serviceHead")));
+    if (s.service) {
+      const svc = el("p", "conn-line conn-dim conn-service", serviceLine(s.service));
+      svc.dataset.service = s.service.reach;
+      svc.dataset.url = s.service.url;
+      svc.title = t("conn.service.title");
+      svcSect.appendChild(svc);
+    } else svcSect.appendChild(el("p", "conn-line conn-dim conn-service", t("conn.serviceAsking")));
+    host.appendChild(svcSect);
+  }
+
+  // 2b · with an app: the synchronised apps (Blender today, the shape ready
+  // for others) and «Find»
+  if (s.mode !== "sidecar") { roomPart(host, s, g, parts); return; }
   const apps = el("div", "conn-sect");
   apps.dataset.sect = "apps";
   apps.appendChild(el("h6", "", t("conn.appsHead")));
@@ -636,8 +652,25 @@ export function renderWhereSection(host: HTMLElement, s: ConnectionState, g: Con
   }
   apps.appendChild(appActs);
   host.appendChild(apps);
+}
 
-  // 3 · the room this session is in
+/** 2c · in a room: the room this session is in, with NM1's roster; in the
+ *  room mode with no room yet, one line and the way to the rooms */
+function roomPart(host: HTMLElement, s: ConnectionState, g: ConnectionGestures, parts: ConnectionParts): void {
+  if (s.mode === "hub" && !s.room) {
+    const none = el("div", "conn-sect");
+    none.dataset.sect = "no-room";
+    const line = el("p", "conn-line conn-dim", t("conn.noRoomYet"));
+    if (g.openMyRooms) {
+      const go = btn(t("who.myRooms"));
+      go.dataset.act = "my-rooms";
+      go.addEventListener("click", () => g.openMyRooms!());
+      line.append(" ", go);
+    }
+    none.appendChild(line);
+    host.appendChild(none);
+    return;
+  }
   if (s.mode === "hub" && s.room) {
     const room = el("div", "conn-sect");
     room.dataset.sect = "room";

@@ -148,7 +148,7 @@ ok(!/renderConnectionPanel/.test(main + readFileSync(`${SRC}connection.ts`, "utf
 ok(/modeIndicator\.addEventListener\("click", \(\) => toggleConnectionPanel\(\)\)/.test(main)
    && /function toggleConnectionPanel\([^)]*\): void \{\s*toggleWhoMenu\("where"\);/.test(main),
    "«On this computer» in the status bar opens the chip's menu at «Dove lavori»");
-eq((main.match(/paintChooser\(/g) ?? []).length, 2, "the selector painted in two places of the page (the chip, Settings)…");
+eq((main.match(/paintChooser\(/g) ?? []).length, 3, "the selector painted in three places of the page (the chip, Settings, the publication's flow — MICRO-UI3)…");
 ok(/nodeChooserHooks\("chip"\)/.test(main) && /nodeChooserHooks\("settings"\)/.test(main), "…with the same hooks factory");
 eq([...readFileSync(`${SRC}main.ts`, "utf8").matchAll(/from "\.\/node-chooser"/g)].length, 1, "imported once");
 ok(!/id="set-node-add"/.test(html) && /id="set-node-chooser"/.test(html), "Settings › Connections adds a node with THE selector");

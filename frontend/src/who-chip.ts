@@ -207,3 +207,93 @@ export function sectionOfStep(step: PairStep): WhoSection {
 export function needKeys(missing: readonly PairStep[]): string[] {
   return missing.map((s) => `pair.do.${s}`);
 }
+
+// ── MICRO-UI3 (E.D. 1 Dec 2026) · «chi sono e dove lavoro»: ONE panel, in tabs ──
+// The four step-chips (① Author ✓ ② Node ✓ ③ Sign in ○ ④ My space ○) moved
+// the highlight up and down one long panel and did not say WHERE you are. Now
+// the chip at the top right says it (computer · an app by name · a room with
+// the faces of who is in it) and the panel has three tabs, each with a dot of
+// its state in the title:
+//
+//   me    · Io: the author (name, ORCID, verified by…) and the account on the
+//           node, the node's state in one line; other nodes behind a link
+//   where · Dove lavoro: computer · app · room as one choice, and below it
+//           what the active one needs (the local service · the apps and
+//           «Find» · the roster of the room)
+//   space · Il mio spazio: rooms, space used, permissions, Publish, engine;
+//           not signed in → one line and the button to sign in
+//
+// The old sections (author · node · where · space) stay the names callers use
+// to say WHY the panel opens (`needSigner`, a grey item): they land on the
+// tab that holds them.
+
+export type WhoTab = "me" | "where" | "space";
+export const WHO_TABS: readonly WhoTab[] = ["me", "where", "space"];
+
+/** The tab that holds a section: author and node live together in «Io». */
+export function tabOfSection(section: WhoSection | null | undefined): WhoTab | null {
+  if (!section) return null;
+  return section === "author" || section === "node" ? "me" : section;
+}
+
+export type TabState = "done" | "todo" | "warn";
+
+/** The dot in each tab's title (fatto / da fare; warn = something to read):
+ *  · Io — done with an author AND signed in on a node that answers; warn
+ *    when the node knows this session as somebody else, or does not answer
+ *    while signed in; todo otherwise (nobody signs, or not entered).
+ *  · Dove lavoro — always somewhere, so done; warn when the place's own dot
+ *    is amber or red (an app waited for, a room whose node is silent).
+ *  · Il mio spazio — the pair's last step (`pairSteps`, `space`). */
+export function tabStates(f: PairFacts & { mismatch?: boolean }, placeHealth: "ok" | "warn" | "bad"):
+  Record<WhoTab, TabState> {
+  const steps = new Map(pairSteps(f).map((s) => [s.step, s.state]));
+  const me: TabState = f.mismatch ? "warn"
+    : f.author && steps.get("login") === "done" ? (steps.get("node") === "warn" ? "warn" : "done")
+    : "todo";
+  return { me, where: placeHealth === "ok" ? "done" : "warn", space: steps.get("space") ?? "todo" };
+}
+
+export type PlaceKind = "computer" | "app" | "room";
+
+/** One face in the chip: initials, the name for the tooltip, quiet or not. */
+export interface PlaceFace { initials: string; name: string; me?: boolean; quiet?: boolean }
+
+export interface PlaceModel {
+  kind: PlaceKind;
+  /** what the chip writes beside the sign: «Blender», the room's title; ""
+   *  on the computer (the sign and its key say it) */
+  label: string;
+  /** a key the page translates when `label` is empty (on the computer) */
+  labelKey: string | null;
+  /** the room's faces shown (at most `max`), the others counted in `more` */
+  faces: PlaceFace[];
+  more: number;
+  /** the app is waited for / the room reconnects */
+  waiting: boolean;
+}
+
+/** The place's sign for the chip, from the session's mode (the same facts as
+ *  the status bar's phrase) and the room's people (NM1's roster: present
+ *  first, quiet after; this session's own face comes LAST — the chip already
+ *  carries its initials). */
+export function placeModel(s: { mode: "standalone" | "sidecar" | "hub"; room?: string | null; roomTitle?: string | null;
+                                hostTool?: string | null; waiting?: boolean; reconnecting?: boolean },
+                           people: readonly { display: string; display_from?: string; state?: string; me?: boolean }[] = [],
+                           max = 3): PlaceModel {
+  if (s.mode === "sidecar") {
+    return { kind: "app", label: s.hostTool || "Blender", labelKey: null, faces: [], more: 0, waiting: !!s.waiting };
+  }
+  if (s.mode === "hub" && s.room) {
+    const rank = (p: { state?: string; me?: boolean }): number => (p.me ? 2 : p.state === "quiet" ? 1 : 0);
+    const all = [...people].sort((a, b) => rank(a) - rank(b)).map((p): PlaceFace => ({
+      // an identifier is not a name (NM1): its face is «#», never two digits
+      initials: p.display_from === "id" ? "#" : initialsOf(p.display),
+      name: p.display, ...(p.me ? { me: true } : {}), ...(p.state === "quiet" ? { quiet: true } : {}),
+    }));
+    const faces = all.slice(0, max);
+    return { kind: "room", label: s.roomTitle || s.room, labelKey: null, faces, more: all.length - faces.length,
+             waiting: !!s.reconnecting };
+  }
+  return { kind: "computer", label: "", labelKey: "wplace.computer", faces: [], more: 0, waiting: false };
+}

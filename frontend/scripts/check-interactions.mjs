@@ -203,11 +203,13 @@ async function rootPath() {
 // ── the cases ───────────────────────────────────────────────────────────────
 const results = [];
 const cases = [];
-// MICRO-TESTATA-CLOUD · the status bar's «who» is a state: its click opens the
-// chip's menu at the top right, whose Autore section leads to «Chi sei»
+// MICRO-TESTATA-CLOUD · «Chi sei» is reached from the chip's menu at the top
+// right, its Autore section. MICRO-UI3: the status bar's chip with the name is
+// gone — the chip at the top right is the one door, its tab «Io» holds Autore
 async function openWhoPanel(p) {
-  await p.click("#footer-identity");
+  await p.evaluate(() => { if (!document.getElementById("who-menu")) document.getElementById("ns-who-chip").click(); });
   await p.waitForSelector("#who-menu", { timeout: 5000 });
+  await p.evaluate(() => document.querySelector('#who-menu [data-who-tab="me"]:not([aria-selected="true"])')?.click());
   await p.evaluate(() => document.querySelector('#who-menu [data-who="author-set"], #who-menu [data-who="author-verify"], #who-menu [data-who="author-panel"]')?.click());
 }
 
@@ -5163,7 +5165,7 @@ test("W16.identity", "U13–U16, rifatto su DOVE-CHI-MENU p.4 · una sola verit�
   // panel keeps the one sentence; the nodes are «Where you are»'s (here «no
   // node yet» and the way there), «This computer's identities…» opens Settings ▸
   // Identity filled from it
-  const chip = await p.evaluate(() => document.getElementById("footer-identity").title);
+  const chip = await p.evaluate(() => document.getElementById("ns-who-chip").title);
   await openWhoPanel(p);
   await p.waitForTimeout(1500);
   const panel = await p.evaluate(() => ({ state: document.querySelector(".idpanel .idp-state")?.textContent ?? "",
@@ -6001,20 +6003,25 @@ test("TC1.storage", "T-C1 · due file aperti in cartelle diverse: lo Storage mos
     detail: { afterB, afterA, a, b, errors } };
 });
 
-// MICRO-PULIZIA p.1 · «Publish…» no longer asks who you are first and then says
-// «nowhere to publish to»: the path B1 measured is gone. What stays measurable:
-// it is grey, reached by Tab, and its click explains and opens no panel.
-test("B1.near", "B1 → PULIZIA p.1 → CHIP-UNICO p.2 · «Publish…» grigio (aria-disabled, raggiungibile da Tab): il tooltip dice cosa manca della coppia nodo–utente («needs: say who signs → …»), il clic porta al passo mancante nel menu del chip (Autore), non apre «Who you are»; completa la coppia direbbe «fase 2»", async () => {
+// MICRO-PULIZIA p.1 → CHIP-UNICO p.2 → MICRO-UI3 E · «Publish…» is an action:
+// it opens ITS flow (what, where, licence / embargo), and what is missing is
+// said INSIDE it with its button — never the «who I am» panel.
+test("B1.near", "B1 → PULIZIA p.1 → CHIP-UNICO p.2 → UI3 E · «Publish…» apre il flusso di pubblicazione (#publish-flow): che cosa (catena, le sue unità), chi firma e dove, licenza ed embargo; manca chi firma → lo dice lì con «Di' chi firma»; nessun menu «chi sono», nessun pannello «Who you are»", async () => {
   const { p, ctx, errors } = await open({ doc: "catena", locale: "en" });
-  const title = await p.evaluate(() => document.getElementById("ns-publish").title);
   await p.click("#ns-publish", { force: true });
-  await p.waitForTimeout(400);
-  const r = await p.evaluate(() => ({ aria: document.getElementById("ns-publish").getAttribute("aria-disabled"),
-    disabled: document.getElementById("ns-publish").disabled, panel: !!document.querySelector(".idpanel"),
-    menuAt: document.querySelector("#who-menu .who-sect.focus")?.dataset.whoSect ?? null }));
+  await p.waitForTimeout(600);
+  const r = await p.evaluate(() => {
+    const f = document.getElementById("publish-flow");
+    return { flow: !!f, needs: f?.dataset.needs ?? null, parts: f ? [...f.querySelectorAll("[data-pub-part]")].map((x) => x.dataset.pubPart) : [],
+      what: f?.querySelector('[data-pub-part="what"]')?.textContent ?? "", authorBtn: !!f?.querySelector('[data-pub-need="author"] [data-pub="author-set"]'),
+      go: f?.querySelector('[data-pub="go"]')?.getAttribute("aria-disabled") ?? null,
+      menu: !!document.getElementById("who-menu"), panel: !!document.querySelector(".idpanel"),
+      aria: document.getElementById("ns-publish").getAttribute("aria-disabled") };
+  });
   await ctx.close();
-  return { pass: r.aria === "true" && !r.disabled && !r.panel && /^needs: say who signs → /.test(title) && r.menuAt === "author" && !errors.length,
-    detail: { title, r, errors } };
+  return { pass: r.flow && /^author\b/.test(r.needs ?? "") && JSON.stringify(r.parts) === JSON.stringify(["what", "where", "rights"])
+      && /catena/.test(r.what) && r.authorBtn && r.go === "true" && !r.menu && !r.panel && r.aria === null && !errors.length,
+    detail: { r, errors } };
 });
 
 test("TC2.scan", "T-C2 · MICRO-COR06 · Tempio (copia sotto la radice del bridge), «Leggi come DosCo» su EM/DosCo: ID doppi D.04 e D.11 detti (un documento ciascuno), un file senza ID detto; i documenti già nel grafo non sono righe", async () => {
@@ -6124,8 +6131,10 @@ test("F8.node", "F8 (U17), rifatto su DOVE-CHI-MENU p.4/p.5 · «Chi sei» riman
   await p.waitForTimeout(600);
   // MICRO-CHIP-UNICO · «where you are» is the chip's menu now (its «Nodo e
   // account» holds THE node selector); Settings adds a node with that selector
+  // MICRO-UI3 · …on its tab «Dove lavoro» (the node is the tab «Io»'s)
   const where = await p.evaluate(() => !!document.querySelector('#who-menu [data-who-sect="where"].focus')
-    && !!document.querySelector('#who-menu [data-who-sect="node"]'));
+    && document.querySelector('#who-menu [data-who-tab="where"]')?.getAttribute("aria-selected") === "true"
+    && !!document.querySelector('#who-menu [data-who-tab="me"]'));
   await p.keyboard.press("Escape");
   await p.evaluate(() => window.__EM_DRAG__.openNodeSettings());
   await p.waitForTimeout(600);
@@ -6242,7 +6251,7 @@ test("E1.orcid", "E1 · «Sign in with ORCID» sul desktop: ORCID si apre nel BR
     const tk = await orcid.token({ iss: "https://orcid.org", aud: q("client_id"), sub: ORCID_ID, nonce: q("nonce"), exp: Math.floor(Date.now() / 1000) + 600, given_name: "Emanuel", family_name: "Demetrescu" });
     await p.evaluate((u) => window.__DEEPLINK__(u), `org.extendedmatrix.emstudio:/orcid-return#id_token=${tk}&state=${q("state")}`);
     await p.waitForTimeout(1200);
-    chip = await p.evaluate(() => document.getElementById("footer-identity")?.title ?? "");
+    chip = await p.evaluate(() => document.getElementById("ns-who-chip")?.title ?? "");
     await openWhoPanel(p);
     await p.waitForTimeout(500);
     after = await idPanel(p);
@@ -6278,7 +6287,7 @@ test("E1.paste", "E1 · il ripiego: se lo schema non si apre, la pagina mostra l
   const wrong = await orcid.token({ iss: "https://orcid.org", aud: url.searchParams.get("client_id"), sub: ORCID_ID, nonce: "0".repeat(48), exp });
   await paste(`#id_token=${wrong}&state=${url.searchParams.get("state")}`);
   const refused = await p.evaluate(() => ({ toast: [...document.querySelectorAll(".toast, #toast")].map((x) => x.textContent).join(" | "),
-    chip: document.getElementById("footer-identity")?.dataset.state ?? document.getElementById("footer-identity")?.className ?? "" }));
+    chip: document.getElementById("ns-who-chip")?.dataset.identityState ?? "" }));
   const log1 = await p.evaluate(() => (window.__EM_DRAG__.log?.() ?? []).map((x) => x.message).filter((m) => /identity/.test(m)).join("\n"));
   // 2 · the right one, pasted the way the page shows it
   url = await start();
@@ -6327,6 +6336,8 @@ test("E2.nodepw", "E2+E3 · dal desktop, «iD and the node's password»: il nodo
             "emstudio.identities": JSON.stringify({ current: ORCID_ID, known: [{ orcid: ORCID_ID, verified: false }] }) } });
   await p.route(orcid.route.pattern, orcid.route.handler);
   await p.click("#mode-indicator");
+  // MICRO-UI3 · the status bar opens «Dove lavoro»; the node's entry is the tab «Io»'s
+  await p.evaluate(() => document.querySelector('#who-menu [data-who-tab="me"]')?.click());
   await p.waitForFunction(() => !!document.querySelector('#who-menu .conn-node.on [data-act="enter-password"]'), null, { timeout: 8000 }).catch(() => {});
   const before = await p.evaluate(() => ({ enter: [...document.querySelectorAll('#who-menu .conn-node.on [data-act^="enter"]')].map((b) => b.dataset.act),
     access: document.querySelector("#who-menu .conn-node.on")?.dataset.access }));
@@ -6339,11 +6350,11 @@ test("E2.nodepw", "E2+E3 · dal desktop, «iD and the node's password»: il nodo
     await p.evaluate((u) => window.__DEEPLINK__(u), `org.extendedmatrix.emstudio:/oidc-return?state=${url.searchParams.get("state")}&session_state=x&iss=https%3A%2F%2Fnodo.test&code=C0DE`);
     await p.waitForTimeout(1500);
   }
-  seen.panelAfterReturn = await p.evaluate(() => ({ open: !!document.querySelector(".idpanel"), expanded: document.getElementById("footer-identity")?.getAttribute("aria-expanded"),
+  seen.panelAfterReturn = await p.evaluate(() => ({ open: !!document.querySelector(".idpanel"), expanded: document.getElementById("ns-who-chip")?.getAttribute("aria-expanded"),
     log: (window.__EM_DRAG__.log?.() ?? []).map((x) => x.message).filter((m) => /identity/.test(m)).slice(-4) }));
   // signed in to the node, the chip leads to the node's settings (rung «identity»):
   // the identity is read where it is said — the chip and Settings › Identity
-  const after = await p.evaluate(() => ({ chip: document.getElementById("footer-identity")?.title ?? "" }));
+  const after = await p.evaluate(() => ({ chip: document.getElementById("ns-who-chip")?.title ?? "" }));
   await p.evaluate(() => window.__EM_DRAG__.openSettings?.("settings-sect-identity"));
   await p.waitForTimeout(400);
   after.set = await p.evaluate(() => document.getElementById("set-orcid-state")?.textContent ?? "");
@@ -6463,7 +6474,7 @@ if (process.env.LIVE_NODE) test("E2.live", "E2 dal vivo · il nodo del dev stack
     if (location) await p.evaluate((u) => window.__DEEPLINK__(u), location);
     await p.waitForTimeout(2500);
   }
-  const chip = await p.evaluate(() => document.getElementById("footer-identity")?.title ?? "");
+  const chip = await p.evaluate(() => document.getElementById("ns-who-chip")?.title ?? "");
   await p.evaluate(() => window.__EM_DRAG__.openSettings?.("settings-sect-identity"));
   await p.waitForTimeout(400);
   const set = await p.evaluate(() => document.getElementById("set-orcid-state")?.textContent ?? "");
@@ -7292,6 +7303,9 @@ test("DC3.where", "DOVE-CHI-MENU p.3 · niente «Mode» in alto; ⇧⌘L apre «
     init: { "emstudio.settings": JSON.stringify({ sync: { hubUrl: "https://nodo.irraggiungibile.invalid/em", nodes: ["https://nodo.irraggiungibile.invalid/em"] } }) } });
   const mode = await p.evaluate(() => !!document.getElementById("dd-mode"));
   await p.keyboard.press("Shift+Meta+L");
+  // MICRO-UI3 · ⇧⌘L opens the tab «Dove lavoro»; the node lives in «Io»
+  const tabAt = await p.evaluate(() => document.querySelector('#who-menu [data-who-tab][aria-selected="true"]')?.dataset.whoTab ?? null);
+  await p.evaluate(() => document.querySelector('#who-menu [data-who-tab="me"]')?.click());
   await p.waitForFunction(() => document.querySelector("#who-menu .conn-node.on")?.dataset.reach === "unreachable", null, { timeout: 12000 }).catch(() => {});
   // MICRO-CHIP-UNICO · «Dove sei» is the chip's menu: its four sections, the
   // node (that does not answer) in «Nodo e account»
@@ -7301,9 +7315,9 @@ test("DC3.where", "DOVE-CHI-MENU p.3 · niente «Mode» in alto; ⇧⌘L apre «
     label: document.querySelector("#mode-indicator")?.textContent }));
   await p.screenshot({ path: SHOT("dc3-dove-sei-nodo-irraggiungibile") }).catch(() => {});
   await ctx.close();
-  return { pass: !mode && JSON.stringify(panel.sects) === JSON.stringify(["author", "node", "where", "space"]) && panel.retry
+  return { pass: !mode && tabAt === "where" && JSON.stringify(panel.sects) === JSON.stringify(["author", "node"]) && panel.retry
       && /non risponde/.test(panel.text) && !/Load failed|Failed to fetch/.test(panel.text) && panel.label === "Sul computer" && !errors.length,
-    detail: { mode, panel: { ...panel, text: panel.text.slice(0, 300) }, errors } };
+    detail: { mode, tabAt, panel: { ...panel, text: panel.text.slice(0, 300) }, errors } };
 });
 
 test("DC4.who", "DOVE-CHI-MENU p.4 · «Chi sei» a destra della barra: dichiarato = bordo tratteggiato, verificato = pieno, accreditato = pieno + segno del nodo; il tooltip dice nome · iD, lo stato e la legenda; il pannello ha UN pulsante «Verifica con ORCID», niente «Sign in to the node»", async () => {
@@ -7314,9 +7328,12 @@ test("DC4.who", "DOVE-CHI-MENU p.4 · «Chi sei» a destra della barra: dichiara
     verified: { ...base, verified: true, verifiedBy: "orcid.org", authMode: "orcid" },
     accredited: { ...base, verified: true, verifiedBy: "nodo.test", authMode: "orcid", accredited: true, attestedBy: "nodo.test" } })) {
     const { p, ctx, errors } = await open({ doc: null, locale: "it", init: { "emstudio.identities": JSON.stringify({ current: ID, known: [me] }) } });
-    seen[k] = await p.evaluate(() => { const c = document.getElementById("footer-identity");
-      return { state: c.dataset.identityState, border: getComputedStyle(c).borderTopStyle, mark: !!c.querySelector(".id-node-mark"),
-        title: c.title, last: [...document.querySelectorAll("#statusbar .sb-zone")].pop()?.dataset.zone, errors: 0 }; });
+    // MICRO-UI3 · the status bar's chip is gone: the three states are said on
+    // the initials of the chip at the top right (dashed · solid · solid green)
+    seen[k] = await p.evaluate(() => { const c = document.getElementById("ns-who-chip"); const av = c.querySelector(".who-av");
+      return { state: c.dataset.identityState, border: getComputedStyle(av).outlineStyle, mark: getComputedStyle(av).outlineWidth === "2px",
+        title: c.title, last: [...document.querySelectorAll("#statusbar .sb-zone")].pop()?.dataset.zone,
+        footerChip: !!document.getElementById("footer-identity"), errors: 0 }; });
     if (k === "declared") {
       await openWhoPanel(p);
       await p.waitForTimeout(600);
@@ -7328,7 +7345,7 @@ test("DC4.who", "DOVE-CHI-MENU p.4 · «Chi sei» a destra della barra: dichiara
   const d = seen.declared, v = seen.verified, a = seen.accredited;
   const verifyButtons = seen.panel.buttons.filter((b) => /Verifica con ORCID|Conferma con ORCID|Confirm with ORCID/.test(b));
   return { pass: d.state === "declared" && d.border === "dashed" && !d.mark && v.state === "verified" && v.border === "solid" && !v.mark
-      && a.state === "accredited" && a.border === "solid" && a.mark && d.last === "who"
+      && a.state === "accredited" && a.border === "solid" && a.mark && d.last === "who" && !d.footerChip
       && d.title.startsWith(`Editor Uno · ${ID}`) && /tratteggiato/.test(d.title) && /pieno/.test(d.title)
       && verifyButtons.length === 1 && !seen.panel.buttons.some((b) => /Sign in to the node|Entra nel nodo/.test(b))
       && !d.errors && !v.errors && !a.errors,
@@ -7494,7 +7511,9 @@ test("PU1.strip", "PULIZIA p.1 · barra del nome: niente «em.json»; un pallino
   await ctx.close();
   const pass = !r0.save && r1.dot && r1.inStrip && /Modifiche non salvate · (⌘S|Ctrl\+S)/.test(r1.tip) && r1.aria === r1.tip
     && !!file && !r2.dot && /^Salvato: /.test(toast)
-    && r0.pub === "true" && /fase 2/.test(r0.pubTip)
+    // MICRO-UI3 E · «Pubblica…» is an action now (its own flow), not a grey door:
+    // its tooltip still says what is missing, or that the delivery is phase 2
+    && r0.pub === null && /serve: |fase 2/.test(r0.pubTip)
     && (!r2.ver || (/^Progetto v\d+$/.test(r2.ver) && /sha256:/.test(r2.verTip) && /Fissa versione/.test(r2.verTip)))
     && !errors.length;
   return { pass, detail: { r0, r1, r2, file, toast, errors } };

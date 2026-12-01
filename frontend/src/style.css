@@ -13396,3 +13396,159 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .roster-left-head { margin: 8px 0 2px; opacity: .7; }
 .roster-left .roster-row { opacity: .6; }
 .roster-alone { font-size: .85em; opacity: .7; margin: 2px 0; }
+
+/* ── MICRO-UI3 · «chi sono e dove lavoro»: the place on the chip, three tabs ── */
+#ns-who-chip { max-width: 380px; }
+#ns-who-chip .who-place,
+#mode-indicator .place-icon { display: inline-flex; align-items: center; }
+#ns-who-chip .who-place {
+  gap: 4px;
+  min-width: 0;
+  padding-left: 7px;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+#ns-who-chip .who-place:empty { display: none; }
+#ns-who-chip .place-icon { display: inline-flex; flex: none; }
+#ns-who-chip .place-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
+#ns-who-chip .who-place[data-place="computer"] .place-label { max-width: 96px; }
+#ns-who-chip .who-place[data-waiting] { color: var(--warn-ink, var(--warn)); }
+#ns-who-chip .place-faces { display: inline-flex; flex: none; margin-left: 2px; }
+#ns-who-chip .place-face {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: -4px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bg-panel);
+  background: var(--accent-soft, var(--bg-subtle));
+  color: var(--text);
+  font: 700 8.5px var(--font-sans);
+}
+#ns-who-chip .place-face:first-child { margin-left: 0; }
+#ns-who-chip .place-face[data-quiet] { opacity: .5; }
+#ns-who-chip .place-face[data-me] { background: var(--accent); color: var(--on-accent); }
+#ns-who-chip .place-more { background: var(--bg-subtle); color: var(--text-muted); font-size: 8px; }
+/* the status bar's compact place: its sign beside the dot */
+#mode-indicator .place-icon { vertical-align: middle; margin-right: 4px; }
+#mode-indicator .place-icon svg { width: 12px; height: 12px; }
+
+.who-menu .who-tabs {
+  display: flex;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.who-menu .who-tab {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 600 12px var(--font-sans);
+  cursor: pointer;
+}
+.who-menu .who-tab:hover { color: var(--text); }
+.who-menu .who-tab[aria-selected="true"] { background: var(--bg-panel); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.who-menu .who-tab-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-faint);
+}
+.who-menu .who-tab[data-state="done"] .who-tab-dot { border-color: var(--ok); background: var(--ok); }
+.who-menu .who-tab[data-state="warn"] .who-tab-dot { border-color: var(--warn); background: var(--warn); }
+.who-menu .who-tab-body > .who-sect + .who-sect { margin-top: 8px; }
+.who-menu .who-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.who-menu button.link {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  color: var(--accent-ink, var(--accent));
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.who-menu .who-space-off { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 2px 0; }
+.who-menu .who-space-off button {
+  height: 26px; padding: 0 10px; border-radius: var(--radius);
+  border: 1px solid var(--border-strong); background: var(--bg-panel); color: var(--text); font: 500 12px var(--font-sans); cursor: pointer;
+}
+.who-menu .who-space-off button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.who-menu .conn-modes[role="radiogroup"] .conn-mode[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
+
+/* ── MICRO-UI3 E · the publication's own flow ───────────────────────────────── */
+.pub-flow {
+  position: fixed;
+  z-index: 1200;
+  width: min(420px, calc(100vw - 16px));
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  padding: 10px 12px 12px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+  font-size: 12.5px;
+}
+.pub-flow .pub-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.pub-flow h4 { margin: 0; font-size: 14px; }
+.pub-flow h5 {
+  margin: 0 0 4px;
+  font: 700 11px var(--font-sans);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.pub-flow h6 { margin: 8px 0 4px; font-size: 11px; color: var(--text-muted); }
+.pub-flow .pub-part { padding: 8px 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-panel); }
+.pub-flow .pub-part + .pub-part { margin-top: 8px; }
+.pub-flow .pub-line { margin: 2px 0 4px; overflow-wrap: anywhere; }
+.pub-flow .pub-held { color: var(--warn-ink, var(--warn)); }
+.pub-flow .pub-err { color: var(--danger); }
+.pub-flow .pub-need {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  margin: 4px 0 6px; padding: 6px 8px;
+  border-radius: 6px; border: 1px solid var(--warn); background: var(--warn-soft);
+}
+.pub-flow .pub-need-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.pub-flow button {
+  height: 26px; padding: 0 10px; border-radius: var(--radius);
+  border: 1px solid var(--border-strong); background: var(--bg-panel); color: var(--text);
+  font: 500 12px var(--font-sans); cursor: pointer;
+}
+.pub-flow button:hover { background: var(--bg-hover); }
+.pub-flow button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.pub-flow button[aria-disabled="true"] { opacity: .55; cursor: help; }
+.pub-flow .pub-head button { border: 0; background: transparent; height: 22px; padding: 0 6px; }
+.pub-flow .pub-rooms { display: flex; flex-direction: column; gap: 3px; }
+.pub-flow .pub-room { display: flex; align-items: center; gap: 6px; justify-content: flex-start; text-align: left; height: auto; min-height: 26px; }
+.pub-flow .pub-room.on, .pub-flow .pub-room[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.pub-flow .pub-room-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pub-flow .pub-embargo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.pub-flow .pub-embargo select, .pub-flow .pub-embargo input { height: 26px; font: inherit; }
+.pub-flow .pub-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+.pub-flow .who-chooser { margin-top: 6px; padding: 6px 8px; border: 1px dashed var(--border-strong); border-radius: 6px; }
+.pub-flow .pub-rooms-list { display: flex; flex-direction: column; gap: 3px; max-height: 232px; overflow: auto; padding-right: 2px; }
+.pub-flow .pub-rooms-filter { height: 26px; margin-bottom: 4px; font: inherit; }
+.pub-flow .pub-room[hidden] { display: none; }
+/* MICRO-UI3 · the identity's three states, said on the initials (the status
+   bar's chip that said them with its outline is gone): dashed = declared,
+   solid = confirmed by ORCID, solid + the node's green = accredited */
+#ns-who-chip[data-identity-state] .who-av { outline: 1.5px solid var(--accent); outline-offset: 1.5px; }
+#ns-who-chip[data-identity-state="declared"] .who-av { outline-style: dashed; outline-color: var(--text-muted); }
+#ns-who-chip[data-identity-state="accredited"] .who-av { outline-color: var(--ok); outline-width: 2px; }
+#ns-who-chip.id-lost .who-av { outline-color: var(--danger); }
