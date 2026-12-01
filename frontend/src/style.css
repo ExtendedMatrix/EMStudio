@@ -13356,3 +13356,26 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .wall-points tr.px-note-row td { padding-top: 0; }
 .wall-points tr.px-note-row td:first-child { color: var(--muted, #666); font-size: 10px; text-align: center; }
 .elev-points th:nth-child(5) { width: 4.6em; }
+/* MICRO-UI1 (E.D., 1 Dec 2026) · the territory's own panel, under «🌐 Territory ▾»
+   of the Space's bar: sections that close, in plain prose; it never leaves the
+   screen (floating → fitOnScreen: taller than the window, it scrolls inside) */
+.ctx-menu.geo-terr-menu { width: min(400px, calc(100vw - 16px)); padding: 0; overflow-y: auto; max-height: calc(100vh - 16px); box-sizing: border-box; }
+.geo-panel.geo-in-menu { position: static; width: auto; max-height: none; overflow: visible; z-index: auto; border: 0; border-radius: 0; background: var(--bg-panel); color: var(--text); font-size: 12.5px; padding: 8px 10px 10px; gap: 4px; }
+.geo-terr-menu .geo-panel button { display: inline-block; width: auto; padding: 2px 8px; }
+.geo-terr-menu .geo-panel .geo-h { position: sticky; top: 0; background: var(--bg-panel); padding: 4px 0; z-index: 1; }
+.geo-terr-menu .geo-panel .geo-h b { font-size: 13px; }
+.geo-terr-menu .geo-sect { border-top: 1px solid var(--border); padding: 4px 0 2px; }
+.geo-terr-menu .geo-sect > summary { cursor: pointer; font-weight: 600; padding: 3px 0; list-style-position: inside; }
+.geo-terr-menu .geo-sect[open] > summary { margin-bottom: 4px; }
+.geo-terr-menu .geo-sect > div + div { margin-top: 5px; }
+.geo-terr-menu .geo-note { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; width: 100%; }
+.geo-terr-menu .geo-anchor, .geo-terr-menu .geo-budget, .geo-terr-menu .geo-height { font-size: 11.5px; }
+.geo-terr-menu .geo-add, .geo-terr-menu .geo-extract, .geo-terr-menu .geo-min, .geo-terr-menu .geo-cache { border-top: 0; padding-top: 0; }
+.geo-terr-menu .geo-jobs:empty { display: none; }
+.geo-terr-menu .geo-row input[type=range] { width: 80px; }
+.vis-menu .vis-terr-note { grid-column: 1 / -1; color: var(--text-muted); font-size: 11.5px; padding: 0 0 2px 22px; }
+.scn-terr { white-space: nowrap; }
+.scn-terr[aria-expanded="true"] { background: var(--bg-hover); }
+/* MICRO-UI1 · a menu the rule made scroll (`fitOnScreen`, data-fit-cap): a flex
+   column (the head's dropdowns) must scroll, not squeeze its rows */
+[data-fit-cap="1"] > * { flex-shrink: 0; }

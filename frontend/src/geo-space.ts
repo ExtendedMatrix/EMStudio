@@ -22,6 +22,7 @@ import {
 } from "./geoglobe";
 import { createGlobe, type GlobeApi } from "./globe3d";
 import type { SpaceSceneHandle } from "./scene3d";
+import { floating } from "./floating";
 
 type T = (k: string, v?: Record<string, string>) => string;
 
@@ -45,11 +46,23 @@ export interface GeoSpaceDeps {
   openGeoref?: () => void;
 }
 
-interface Saved { on: boolean; mode: GeoMode; layers: GeoLayer[]; panel: boolean; half: number; zmax: number; source: string; height: HeightMode;
+/** MICRO-UI1 · the sections of the «Territory» panel, in their order; open by default: where the site stands, the layers */
+const SECTIONS = ["place", "ground", "layers", "extract", "store"] as const;
+type SectionKey = typeof SECTIONS[number];
+const SECTION_OPEN: Record<SectionKey, boolean> = { place: true, ground: false, layers: true, extract: false, store: false };
+
+interface Saved { on: boolean; mode: GeoMode; layers: GeoLayer[];
+  /** MICRO-UI1 · which sections of the «Territory» panel are open */
+  sections: Record<SectionKey, boolean>; half: number; zmax: number; source: string; height: HeightMode;
   /** MICRO-GEOREF-GRAFO p.0b · the terrain cut under the site, and its margin (m) */
   clip: boolean; clipMargin: number;
   /** MICRO-RIFINITURE p.6 · the territory's opacity (the data panel) */
   opacity: number }
+
+const readSections = (raw: unknown): Record<SectionKey, boolean> => {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return Object.fromEntries(SECTIONS.map((k) => [k, typeof o[k] === "boolean" ? o[k] as boolean : SECTION_OPEN[k]])) as Record<SectionKey, boolean>;
+};
 
 const fmtMB = (b: number) => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
 
@@ -61,9 +74,13 @@ export interface GeoSpace {
    *  Space's gizmo: 🌐 (the territory: on → «Visibilità ▾», missing → why), then
    *  Globe / Plan / Site with the territory on, the active one pressed */
   navButtons(): HTMLElement[];
-  /** MICRO-RIFINITURE p.6 · the territory as a section of the data panel: on/off,
-   *  its opacity, «Livelli» of the globe (the panel, inside the section) */
+  /** MICRO-RIFINITURE p.6 · the territory's row of «Visibility ▾»: on/off and its
+   *  opacity. MICRO-UI1 · only that: the rest is the «Territory» panel */
   section(): HTMLElement;
+  /** MICRO-UI1 (E.D., 1 Dec 2026: «Territory ▸ Layers» made «Visibility» taller than
+   *  the screen) · the button «🌐 Territory ▾» for the Space's bar, while the
+   *  territory is on (null when off): it opens the territory's own panel */
+  menuButton(): HTMLElement | null;
   /** «Vai al sito» (the bar's menu); false when there is no globe */
   goToSite(): boolean;
   /** the territory is on */
@@ -109,13 +126,13 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
     try {
       const raw = JSON.parse(localStorage.getItem(layersKey(d.person(), docKey())) ?? "null");
       return { on: !!raw?.on, mode: (["globe", "plan", "site"].includes(raw?.mode) ? raw.mode : "site") as GeoMode,
-        layers: readLayers(raw?.layers), panel: !!raw?.panel, half: Number(raw?.half) || 2000,
+        layers: readLayers(raw?.layers), sections: readSections(raw?.sections), half: Number(raw?.half) || 2000,
         zmax: Number(raw?.zmax) || 16, source: typeof raw?.source === "string" ? raw.source : "s2cloudless-2016",
         height: (HEIGHT_MODES.includes(raw?.height) ? raw.height : "auto") as HeightMode,
         clip: raw?.clip !== false, clipMargin: Number.isFinite(raw?.clipMargin) ? Math.max(0, raw.clipMargin) : 10,
         opacity: Number(raw?.opacity) >= 0 && Number(raw?.opacity) <= 1 && raw?.opacity !== null && raw?.opacity !== undefined ? Number(raw.opacity) : 1 };
     } catch {
-      return { on: false, mode: "site", layers: readLayers(null), panel: false, half: 2000, zmax: 16, source: "s2cloudless-2016", height: "auto", clip: true, clipMargin: 10, opacity: 1 };
+      return { on: false, mode: "site", layers: readLayers(null), sections: readSections(null), half: 2000, zmax: 16, source: "s2cloudless-2016", height: "auto", clip: true, clipMargin: 10, opacity: 1 };
     }
   };
   let s = load();
@@ -124,9 +141,31 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
   const pkgDir = () => { const p = d.docPath(); return p ? `${dirname(p)}/geo` : null; };
 
   const panel = document.createElement("div");
-  panel.className = "geo-panel geo-in-data hidden";
+  panel.className = "geo-panel geo-in-menu";
   panel.dataset.geoPanel = "1";
   for (const ev of ["pointerdown", "dblclick", "contextmenu", "wheel", "keydown"]) panel.addEventListener(ev, (e) => e.stopPropagation());
+  // MICRO-UI1 · the panel floats on its own, under «🌐 Territory ▾» of the bar (a
+  // floating panel: a press outside or Esc closes it, and it never leaves the screen)
+  const menu = document.createElement("div");
+  menu.className = "ctx-menu geo-terr-menu";
+  menu.dataset.geoMenu = "1";
+  for (const ev of ["pointerdown", "dblclick", "contextmenu", "wheel", "keydown"]) menu.addEventListener(ev, (e) => e.stopPropagation());
+  menu.appendChild(panel);
+  let menuOpen = false;
+  const closeMenu = () => { if (!menuOpen) return; menuOpen = false; menu.remove(); d.redrawBar(); };
+  const openMenu = (anchor: HTMLElement) => {
+    if (!s.on || !globe) return;
+    menuOpen = true;
+    const r = anchor.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 400))}px`;
+    menu.style.top = `${r.bottom + 4}px`;
+    menu.style.maxHeight = "";
+    document.body.appendChild(menu);
+    draw();
+    floating(menu, { close: closeMenu, opener: () => document.querySelector<HTMLElement>("[data-geo-menu-btn]"), openerSel: "[data-geo-menu-btn]", name: "territory" });
+    void refreshCache();
+    d.redrawBar();
+  };
   // MICRO-RIFINITURE p.6 · the territory's section of the data panel; the «Livelli» panel lives in it
   const sect = document.createElement("div");
   sect.className = "sol-lay-geo";
@@ -222,6 +261,7 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
   };
   const stop = () => {
     watchFailures(false);
+    closeMenu();
     d.handle.setGeo(null);
     globe = null;
     d.redrawBar();
@@ -335,22 +375,41 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
   };
   const draw = () => {
     if (docKey() !== loadedFor) { s = load(); loadedFor = docKey(); }
-    panel.classList.toggle("hidden", !(s.on && s.panel && globe));
-    if (!(s.on && s.panel && globe)) return;
+    if (menuOpen && !(s.on && globe)) { closeMenu(); return; }
+    if (!menuOpen) return;
     // what the person is typing survives a redraw (a job's progress, the cache's answer)
     const typed = panel.querySelector<HTMLInputElement>("[data-geo-raster]")?.value ?? "";
     const focused = document.activeElement?.matches?.("[data-geo-raster]") ?? false;
+    const scroll = menu.scrollTop;
     panel.textContent = "";
     const h = document.createElement("div");
     h.className = "geo-h";
     h.innerHTML = `<b></b>`;
-    h.querySelector("b")!.textContent = t("geo.layers");
+    h.querySelector("b")!.textContent = t("geo.territory");
     h.appendChild(btn("✕", "close", t("geo.close")));
     panel.appendChild(h);
+    // MICRO-UI1 · the sections, each closable (its state kept per document)
+    const sects = {} as Record<SectionKey, HTMLElement>;
+    for (const k of SECTIONS) {
+      const det = document.createElement("details");
+      det.className = "geo-sect";
+      det.dataset.geoSect = k;
+      det.open = s.sections[k];
+      const sum = document.createElement("summary");
+      sum.textContent = t(`geo.sect.${k}`);
+      det.appendChild(sum);
+      det.addEventListener("toggle", () => { if (s.sections[k] !== det.open) { s.sections = { ...s.sections, [k]: det.open }; save(); } });
+      sects[k] = det;
+    }
+    // a job running (an extraction, the globe minimum, a raster): under the head,
+    // whatever section is closed
+    const jobBox = document.createElement("div");
+    jobBox.className = "geo-jobs";
+    panel.appendChild(jobBox);
     const a = document.createElement("div");
     a.className = "geo-anchor";
     a.textContent = anchorNote;
-    panel.appendChild(a);
+    sects.place.appendChild(a);
     // the site's height: the shift's z, applied once (or not, when the models carry it)
     const hr = document.createElement("div");
     hr.className = "geo-height";
@@ -370,7 +429,7 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
       hs.appendChild(o);
     }
     hr.append(hl, hs);
-    panel.appendChild(hr);
+    sects.place.appendChild(hr);
     // MICRO-GEOREF-GRAFO p.0b · the terrain cut under the site
     const cr = document.createElement("div");
     cr.className = "geo-clip";
@@ -390,8 +449,12 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
     cs.dataset.geoClip = box ? box.map((v) => v.toFixed(1)).join(",") : "";
     cs.textContent = box ? t("geo.clipState", { w: (box[2] - box[0]).toFixed(0), h: (box[3] - box[1]).toFixed(0) }) : t("geo.clipIdle");
     cr.append(cl, cm, document.createTextNode(" m "), cs);
-    panel.appendChild(cr);
+    sects.ground.appendChild(cr);
     // the layers, in drawing order: the first is drawn first (under)
+    const lh = document.createElement("div");
+    lh.className = "geo-note";
+    lh.textContent = t("geo.layersNote");
+    sects.layers.appendChild(lh);
     const list = document.createElement("div");
     list.className = "geo-list";
     s.layers.forEach((l, i) => {
@@ -435,7 +498,7 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
       }
       list.appendChild(row);
     });
-    panel.appendChild(list);
+    sects.layers.appendChild(list);
     // add a raster
     const add = document.createElement("div");
     add.className = "geo-add";
@@ -445,13 +508,13 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
     inp.dataset.geoRaster = "1";
     inp.value = typed;
     add.append(inp, btn(t("geo.addRaster"), "add-raster"));
-    panel.appendChild(add);
-    if (focused) inp.focus();
+    sects.layers.appendChild(add);
     // «Estrai area»
     const ex = document.createElement("div");
     ex.className = "geo-extract";
-    const title = document.createElement("b");
-    title.textContent = t("geo.extract");
+    const exNote = document.createElement("div");
+    exNote.className = "geo-note";
+    exNote.textContent = t("geo.extractNote");
     const sel = document.createElement("select");
     sel.dataset.geoAct = "source";
     for (const so of SOURCES) {
@@ -474,7 +537,7 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
     est.className = "geo-est";
     est.dataset.geoEst = String(n);
     est.textContent = t(n > EXTRACT_MAX_TILES ? "geo.tooMany" : "geo.tiles", { n: String(n), max: String(EXTRACT_MAX_TILES) });
-    ex.append(title, sel, half, zm, est, btn(t("geo.extractGo"), "extract"));
+    ex.append(exNote, sel, half, zm, est, btn(t("geo.extractGo"), "extract"));
     if (job) {
       const p = document.createElement("div");
       p.className = "geo-job";
@@ -494,9 +557,9 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
         p.appendChild(why);
       }
       if (job.state === "running") p.appendChild(btn(t("geo.cancel"), "cancel"));
-      ex.appendChild(p);
+      jobBox.appendChild(p);
     }
-    panel.appendChild(ex);
+    sects.extract.appendChild(ex);
     // the globe minimum, the cache
     // MICRO-GLOBO-INTERAZIONE p.3 · what the globe minimum IS, read by the bridge from
     // its folder (`/tiles/globe-min` status): present after a restart, a reinstall, a
@@ -523,7 +586,7 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
       kept.textContent = t("geo.globeMinKept", { why: String(lj.error ?? "") });
       gm.appendChild(kept);
     }
-    panel.appendChild(gm);
+    sects.store.appendChild(gm);
     const ca = document.createElement("div");
     ca.className = "geo-cache";
     const cText = document.createElement("span");
@@ -533,11 +596,15 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
     lim.value = cacheInfo ? String(Math.round((cacheInfo.limit_bytes ?? 0) / 1048576)) : "";
     lim.dataset.geoAct = "cache-limit"; lim.title = t("geo.cacheLimit");
     ca.append(cText, lim, btn(t("geo.cacheClear"), "cache-clear"));
-    panel.appendChild(ca);
+    sects.store.appendChild(ca);
     const b = document.createElement("div");
     b.className = "geo-budget";
     b.textContent = t("geo.budget", { z: String(BUDGET.terrainMinZoom), jobs: String(BUDGET.maxJobs), mb: String(BUDGET.lruMaxBytes / 1048576), pr: String(BUDGET.maxPixelRatio) });
-    panel.appendChild(b);
+    sects.store.appendChild(b);
+    for (const k of SECTIONS) panel.appendChild(sects[k]);
+    if (focused) inp.focus();
+    // a redraw (a job's progress, the cache's answer) keeps where the person had scrolled
+    menu.scrollTop = scroll;
   };
 
   panel.addEventListener("click", (e) => {
@@ -545,7 +612,7 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
     if (!el || el.dataset.off) return;
     const id = el.closest<HTMLElement>("[data-geo-layer]")?.dataset.geoLayer ?? "";
     switch (el.dataset.geoAct) {
-      case "close": s.panel = false; save(); draw(); d.redrawBar(); return;
+      case "close": closeMenu(); return;
       case "eye": setLayers(setLayer(s.layers, id, { visible: (el as HTMLInputElement).checked })); return;
       case "up": setLayers(moveLayer(s.layers, id, -1)); return;
       case "down": setLayers(moveLayer(s.layers, id, 1)); return;
@@ -713,23 +780,40 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
       op.dataset.geoOpacity = "1";
       op.title = t("lay.opacity");
       op.disabled = !s.on;
-      const pn = document.createElement("button");
-      pn.type = "button";
-      pn.className = "sol-btn";
-      pn.dataset.geo = "panel";
-      pn.textContent = `${t("geo.layers")} ${s.panel ? "▾" : "▸"}`;
-      pn.setAttribute("aria-pressed", String(s.panel));
-      pn.disabled = !globe;
-      // MICRO-PL07 p.0 · the count's cell is empty (the territory is one); the
-      // globe's «Livelli» (basemaps, terrain: what the territory shows) only
-      // when the globe is there, on a line of its own
+      // MICRO-PL07 p.0 · the count's cell is empty (the territory is one)
+      // MICRO-UI1 (E.D., 1 Dec 2026) · «Layers ▸» is gone from here: with the
+      // territory on, «🌐 Territory ▾» in the bar opens its own panel; the row says so
       const nc = document.createElement("span");
       nc.className = "vis-count";
       row.append(lab, nc, op);
-      if (globe) { pn.classList.add("vis-terr-layers"); row.appendChild(pn); }
-      sect.append(row, panel);
-      draw();
+      sect.appendChild(row);
+      if (s.on) {
+        const w = document.createElement("div");
+        w.className = "vis-terr-note";
+        w.dataset.visTerrNote = "1";
+        w.textContent = t("geo.visNote");
+        sect.appendChild(w);
+      }
       return sect;
+    },
+    menuButton() {
+      if (!s.on) return null;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "scn-tg scn-terr";
+      b.dataset.geo = "panel";
+      b.dataset.geoMenuBtn = "1";
+      b.dataset.hdrCompact = "3";
+      const words = t("geo.territory");
+      b.innerHTML = `<span class="hdr-long"></span><span class="hdr-short" aria-hidden="true">🌐</span> ▾`;
+      b.querySelector(".hdr-long")!.textContent = `🌐 ${words}`;
+      b.setAttribute("aria-label", words);
+      b.setAttribute("aria-expanded", String(menuOpen));
+      b.disabled = !globe;
+      b.title = globe ? t("geo.menuTip") : t("geo.btnLoading");
+      // the bar's own click handler runs `onBar` (the Space's bar and its lead)
+      b.addEventListener("click", (e) => { e.stopPropagation(); if (menuOpen) closeMenu(); else openMenu(b); });
+      return b;
     },
     goToSite() { if (!globe) return false; globe.goToSite(); return true; },
     isOn: () => s.on,
@@ -757,7 +841,7 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
           d.toast(g.missing.length ? `${t("geo.noAnchor")} — ${t("geo.chipMissing", { what: g.missing.join(", ") })}` : t("geo.chipHelp", { line: g.line }));
           return true;
         }
-        case "panel": s.panel = !s.panel; save(); draw(); d.redrawBar(); if (s.panel) void refreshCache(); return true;
+        case "panel": if (menuOpen) closeMenu(); else openMenu(b); return true;
       }
       return false;
     },
@@ -767,10 +851,11 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
       clearInterval(failTimer);
       d.handle.setGeo(null);
       globe = null;
-      panel.remove();
+      menuOpen = false;
+      menu.remove();
       sect.remove();
     },
-    state: () => ({ on: s.on, mode: globe?.mode() ?? s.mode, layers: s.layers, anchor, anchorNote, placedBy, height: heightNow, heightMode: s.height, bridge, pkgDir: pkgDir(), job, cache: cacheInfo, failures, globe: globe?.state() ?? null }),
+    state: () => ({ on: s.on, menuOpen, sections: s.sections, mode: globe?.mode() ?? s.mode, layers: s.layers, anchor, anchorNote, placedBy, height: heightNow, heightMode: s.height, bridge, pkgDir: pkgDir(), job, cache: cacheInfo, failures, globe: globe?.state() ?? null }),
   };
   sect.addEventListener("click", (e) => { if (api.onBar(e.target as HTMLElement)) e.stopPropagation(); });
   sect.addEventListener("change", (e) => {

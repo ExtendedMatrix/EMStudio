@@ -9975,7 +9975,7 @@ test("GG2.layers", "GEOGLOBO p.2–4 · il pannello «Layers»: un'ortofoto GeoT
   const { p, ctx, errors } = await geoOpen();
   const out = {};
   await geoOn(p);
-  await p.click('.scn-bar [data-geo="panel"]');
+  await p.click('[data-geo-menu-btn]'); await p.$$eval("[data-geo-menu] details", (ds) => ds.forEach((d) => { d.open = true; }));   // MICRO-UI1 · the territory's own panel
   await p.waitForSelector(".geo-panel:not(.hidden)");
   await p.fill(".geo-panel [data-geo-raster]", GEO_ORTHO);
   await p.click('.geo-panel [data-geo-act="add-raster"]');
@@ -10018,7 +10018,7 @@ test("GG5.fail", "BRIDGE-CERTIFICATI · una fonte che il bridge non raggiunge (i
     body: JSON.stringify({ ok: true, sources: failing ? { "s2cloudless-2016": { reason: why, count: 12, since: 1, at: 2 } } : {} }) }));
   const out = {};
   await geoOn(p);
-  await p.click('.scn-bar [data-geo="panel"]');
+  await p.click('[data-geo-menu-btn]'); await p.$$eval("[data-geo-menu] details", (ds) => ds.forEach((d) => { d.open = true; }));   // MICRO-UI1 · the territory's own panel
   await p.waitForSelector(".geo-panel:not(.hidden)");
   await p.waitForSelector('.geo-panel [data-geo-fail="s2cloudless-2016"]', { timeout: 15000 }).catch(() => {});
   out.mark = await p.evaluate(() => [...document.querySelectorAll(".geo-panel [data-geo-fail]")].map((e) => [e.closest("[data-geo-layer]")?.dataset.geoLayer, e.title]));
@@ -10173,7 +10173,7 @@ test("GG7.globemin", "GLOBO-INTERAZIONE p.3 · il globo minimo resta: il pannell
   await geoOn(p);
   const out = {};
   const read = async () => {
-    const panelBtn = '.scn-bar [data-geo="panel"]';
+    const panelBtn = '[data-geo-menu-btn]';   // MICRO-UI1
     if (await p.$(".geo-panel:not(.hidden)")) { await p.click(panelBtn); await p.waitForTimeout(200); }
     await p.click(panelBtn);
     await p.waitForSelector(".geo-panel:not(.hidden)");
@@ -10197,7 +10197,7 @@ test("GG3.viewer", "GEOGLOBO p.4 · il raster come documento nel Viewer: «Apri 
   if (!existsSync(GEO_V4) || !existsSync(GEO_ORTHO)) return { pass: false, detail: { missing: [GEO_V4, GEO_ORTHO].filter((f) => !existsSync(f)) } };
   const { p, ctx, errors } = await geoOpen();
   await geoOn(p);
-  await p.click('.scn-bar [data-geo="panel"]');
+  await p.click('[data-geo-menu-btn]'); await p.$$eval("[data-geo-menu] details", (ds) => ds.forEach((d) => { d.open = true; }));   // MICRO-UI1 · the territory's own panel
   await p.fill(".geo-panel [data-geo-raster]", GEO_ORTHO);
   await p.click('.geo-panel [data-geo-act="add-raster"]');
   await p.waitForFunction(() => (document.querySelector(".scn-host").__geoSpace().layers ?? []).some((l) => l.kind === "raster"), null, { timeout: 60000 });
@@ -10571,7 +10571,7 @@ test("GR2.clip", "GEOREF-GRAFO p.0b · il terreno non copre il rilievo: GT16 (EP
   }
   ds.sort((a, b) => a - b);
   out.terrainOverSurvey = ds.length ? { n: ds.length, median: ds[Math.floor(ds.length / 2)], min: ds[0], max: ds[ds.length - 1] } : null;
-  await p.click('.scn-bar [data-geo="panel"]');
+  await p.click('[data-geo-menu-btn]'); await p.$$eval("[data-geo-menu] details", (ds) => ds.forEach((d) => { d.open = true; }));   // MICRO-UI1 · the territory's own panel
   await p.waitForTimeout(300);
   out.panelOn = await H(() => document.querySelector(".geo-panel .geo-clip")?.textContent ?? "");
   await p.click('.geo-panel [data-geo-act="clip"]');
@@ -10584,6 +10584,8 @@ test("GR2.clip", "GEOREF-GRAFO p.0b · il terreno non copre il rilievo: GT16 (EP
   out.m25 = (await st()).clip;
   out.saved = await H(() => Object.entries(localStorage).filter(([k]) => k.startsWith("emstudio.geo.")).map(([, v]) => { const j = JSON.parse(v); return [j.clip, j.clipMargin]; }));
   out.docSays = await H(() => /clipMargin/.test(window.__EM_DRAG__.docJson()));
+  // MICRO-UI1 · the territory's panel is a floating one: the first click outside only closes it
+  await p.keyboard.press("Escape"); await p.waitForTimeout(200);
   await p.click('.scn-geo-col [data-geo-mode="plan"]');
   await p.waitForTimeout(300); await geoIdle(p, 30000); await p.waitForTimeout(500);
   out.plan = (await st()).clip;

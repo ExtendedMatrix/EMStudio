@@ -44314,7 +44314,11 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     // MICRO-SEG15 · the first verb to leave for «⋯» in a tight head
     geoB.dataset.hdrFold = "1";
     geoB.addEventListener("click", (e) => { e.stopPropagation(); if (grCardEl) closeGeorefCard(); else openGeorefCard(); });
-    lead.replaceChildren(colPair, vis);
+    // MICRO-UI1 (E.D., 1 Dec 2026) · the territory on → «🌐 Territory ▾» beside
+    // «Visibility ▾»: its own panel (position and datum, the ground, the layers,
+    // «Extract area», the globe minimum, cache and budget)
+    const terrB = geoSpace.menuButton();
+    lead.replaceChildren(colPair, vis, ...(terrB ? [terrB] : []));
     tail.replaceChildren(plus, geoB, sceneSearch(win), more);
     placeGeoCol();
     paintHwInfo();
@@ -73434,6 +73438,19 @@ let ctxMenuEl: HTMLDivElement | null = null;
 function keepOnScreen<T extends HTMLElement>(menu: T): T {
   const edge = 8;
   const r = menu.getBoundingClientRect();
+  if (r.right > innerWidth - edge) menu.style.left = `${Math.max(edge, innerWidth - edge - r.width)}px`;
+  // MICRO-UI1 (E.D., 1 Dec 2026) · taller than the room under it and opened in
+  // the upper half of the window (a dropdown under its button in a head): it
+  // stays where it is, anchored, and scrolls inside — it does not jump up over
+  // its button. Opened low (a context menu at the pointer) it still goes up, as
+  // before. The same rule keeps it inside while it grows (`floating` → `fitOnScreen`)
+  const below = innerHeight - edge - r.top;
+  if (r.height > below && below >= Math.max(200, innerHeight / 2) && r.top >= edge) {
+    menu.style.maxHeight = `${Math.floor(below)}px`;
+    menu.style.overflowY = "auto";
+    menu.dataset.fitCap = "1";
+    return menu;
+  }
   if (r.height > innerHeight - 2 * edge) {
     menu.style.maxHeight = `${innerHeight - 2 * edge}px`;
     menu.style.overflowY = "auto";

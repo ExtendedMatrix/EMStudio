@@ -110,10 +110,134 @@ export function floating(el: HTMLElement, o: FloatingOptions): () => void {
   stack.push(entry);
   if (o.work && !o.dirty) watchTouch(el);
   el.dataset.floating = o.name ?? (o.work ? "work" : "1");
+  keepFitting(el);
   return () => {
     const j = stack.indexOf(entry);
     if (j >= 0) stack.splice(j, 1);
   };
+}
+
+/**
+ * MICRO-UI1 · THE SECOND RULE (E.D., 1 Dec 2026: «Visibility» with «Territory ▸
+ * Layers» open was taller than the screen, «Cache…» and «Budget…» out of reach):
+ * a floating menu or panel NEVER leaves the window. Taller than the room it has,
+ * it keeps its place (anchored under its button) and scrolls inside; with too
+ * little room under it (less than `MIN_ROOM`) it goes up just as far as needed.
+ * Kept while it is open: it is fitted again when it grows (a section opened, a
+ * submenu drawn inside it) and when the window changes size — not only once,
+ * when it opens (`keepOnScreen` did that alone, and a menu that grew afterwards
+ * ran past the bottom edge).
+ *
+ * Only the panels positioned by the page (`fixed`; `absolute` ones are only
+ * given a height); a full-window backdrop (a modal) already fits and is left as
+ * it is. A height the panel sets itself in its CSS (`max-height`) is never
+ * enlarged: the rule acts only when the panel, as drawn, crosses the edge.
+ */
+const EDGE = 8;
+const MIN_ROOM = 200;
+const fitted = new WeakSet<HTMLElement>();
+let fitRO: ResizeObserver | null = null;
+const resizeHeard = new WeakSet<Window>();
+
+export function fitOnScreen(el: HTMLElement): void {
+  if (!shown(el)) return;
+  const w = el.ownerDocument.defaultView;
+  if (!w) return;
+  const cs = w.getComputedStyle(el);
+  if (cs.position !== "fixed" && cs.position !== "absolute") return;
+  const vh = w.innerHeight, vw = w.innerWidth;
+  const r = el.getBoundingClientRect();
+  if (!r.width && !r.height) return;
+  // a backdrop as large as the window (a modal's): nothing to fit
+  if (r.top <= 0.5 && Math.abs(r.height - vh) < 1.5 && r.width >= vw - 1.5) return;
+  // centred by a transform (a card at 50 % / 50 %): moving it would undo the
+  // centring — only its height is kept within the window
+  if (cs.transform && cs.transform !== "none") {
+    if (r.height > vh - 2 * EDGE || el.dataset.fitCap === "1") {
+      el.style.maxHeight = `${vh - 2 * EDGE}px`;
+      if (cs.overflowY === "visible" || el.dataset.fitCap === "1") el.style.overflowY = "auto";
+      el.dataset.fitCap = "1";
+    }
+    return;
+  }
+  const ours = el.dataset.fitCap === "1";
+  // the height it would have without our cap (its border included)
+  const chrome = el.offsetHeight - el.clientHeight;
+  const natural = ours ? el.scrollHeight + chrome : r.height;
+  const fixed = cs.position === "fixed";
+  let top = r.top;
+  if (fixed) {
+    if (r.right > vw - EDGE && r.width < vw - 2 * EDGE) el.style.left = `${Math.max(EDGE, vw - EDGE - r.width)}px`;
+    if (r.left < EDGE && r.width < vw - 2 * EDGE) el.style.left = `${EDGE}px`;
+    if (top < EDGE) { top = EDGE; el.style.top = `${EDGE}px`; el.style.bottom = "auto"; }
+  }
+  const room = vh - EDGE - top;
+  if (natural <= room) {
+    // it fits where it is: our cap (if any) goes
+    if (ours) { el.style.maxHeight = ""; el.style.overflowY = ""; delete el.dataset.fitCap; }
+    return;
+  }
+  if (!ours && r.bottom <= vh - EDGE) return;   // its own CSS keeps it inside
+  let cap = room;
+  if (fixed && room < Math.min(natural, MIN_ROOM)) {
+    // too little room under it: up as far as needed, never above the top edge
+    const h = Math.min(natural, vh - 2 * EDGE);
+    top = Math.max(EDGE, vh - EDGE - h);
+    el.style.top = `${top}px`;
+    el.style.bottom = "auto";
+    cap = vh - EDGE - top;
+  }
+  el.style.maxHeight = `${Math.max(48, Math.floor(cap))}px`;
+  if (cs.overflowY === "visible" || ours) el.style.overflowY = "auto";
+  el.dataset.fitCap = "1";
+}
+
+/** A flyout (File ▸ Export) hanging from a menu the rule made scroll would be cut
+ *  by that menu's edge (an `absolute` child of a box that scrolls): it is drawn
+ *  `fixed` where it would stand, out of the cut; back to its CSS otherwise. */
+function escapeFlyout(el: HTMLElement): void {
+  const w = el.ownerDocument.defaultView;
+  if (!w || !shown(el)) return;
+  const capped = el.parentElement?.closest<HTMLElement>('[data-fit-cap="1"]');
+  if (el.dataset.fitFixed === "1") {
+    if (capped) return;
+    el.style.position = el.style.left = el.style.top = el.style.margin = "";
+    delete el.dataset.fitFixed;
+    return;
+  }
+  if (!capped || w.getComputedStyle(el).position !== "absolute") return;
+  const r = el.getBoundingClientRect();
+  el.style.position = "fixed";
+  el.style.margin = "0";
+  el.style.left = `${Math.round(r.left)}px`;
+  el.style.top = `${Math.round(r.top)}px`;
+  el.dataset.fitFixed = "1";
+}
+
+function keepFitting(el: HTMLElement): void {
+  const w = el.ownerDocument?.defaultView;
+  if (!w) return;
+  try { escapeFlyout(el); } catch { /* a panel gone meanwhile */ }
+  const run = () => { try { fitOnScreen(el); } catch { /* a panel gone meanwhile */ } };
+  run();
+  w.requestAnimationFrame?.(run);
+  if (fitted.has(el)) return;
+  fitted.add(el);
+  const RO = (w as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+  if (RO) {
+    fitRO ??= new RO((entries) => {
+      for (const en of entries) {
+        const t = en.target as HTMLElement;
+        if (!t.isConnected) { fitRO?.unobserve(t); fitted.delete(t); continue; }
+        fitOnScreen(t);
+      }
+    });
+    fitRO.observe(el);
+  }
+  if (!resizeHeard.has(w)) {
+    resizeHeard.add(w);
+    w.addEventListener("resize", () => { prune(); for (const e of stack) if (e.el.ownerDocument.defaultView === w) fitOnScreen(e.el); });
+  }
 }
 
 /** the panels open now, bottom first (for a test and the report) */
