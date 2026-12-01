@@ -8,7 +8,7 @@ import { edgeStyle, nodeStyle } from "./palette";
 import { dataGlyphLabel, glyphFor, glyphSvg } from "./glyphs";
 import { activeTheme, canvasTheme } from "./theme";
 import { classOf, conceptParts, edgeLabel, isGroupType, isStratigraphicType, isUnnumbered, nodeElementText, nodeElements, propertyLabel, stratigraphicKindLabel, stratigraphicKindOf, typeDescription, typeLabel } from "./rules";
-import { renderProvenance } from "./provenance-ui";
+import { provenanceRows, provHelp } from "./provenance-ui";
 import { renderObliteration } from "./obliteration-ui";
 import { renderProxyStatus } from "./proxy-status-ui";
 import type { AuthorityCandidate, EmEdge, EmNode } from "./types";
@@ -69,9 +69,12 @@ export interface InspectorCallbacks {
   /** MICRO-P-GEOREF-PER-GRAFO p.4 · the GeoPositionNode's own data, editable
    *  with the card's controls (and the link to the card) */
   geoNodeEditor?: (host: HTMLElement, nodeId: string) => boolean;
-  /** MICRO-PL00 · an object with a place in the Space: its georeference among
-   *  the own / inherited values (`prov`: that box) and its section «Georeferencing» */
-  georefOf?: (host: HTMLElement, nodeId: string, prov: HTMLElement | null) => void;
+  /** MICRO-UI2 (was MICRO-PL00's «Georeferencing» + the tileset's «Frame») ·
+   *  the section «Position» of an object with a place in the Space: on top the
+   *  system it lives in (inherited from the graph, or its own, «Make own…»),
+   *  under it one line on how its FILE is written, opened only when the file is
+   *  an exception. False when the node has no place. */
+  renderPosition?: (host: HTMLElement, nodeId: string) => boolean;
   onClose: () => void;
   onDeleteNode: (nodeId: string) => void;
   onDeleteEdge: (edge: EmEdge) => void;
@@ -162,9 +165,6 @@ export interface InspectorCallbacks {
   renderTiles?: (host: HTMLElement, nodeId: string) => boolean;
   /** MICRO-PROVA-DEV47 p.4 · the section «Alternativa» of a tileset or a container */
   renderAlternative?: (host: HTMLElement, nodeId: string) => boolean;
-  /** MICRO tileset, shift e epoche · the section «Frame» of a tileset (its
-   *  coordinates are a CRS minus a shift): false when the node has no tileset */
-  renderFrame?: (host: HTMLElement, nodeId: string) => boolean;
   /** MICRO-SPAZIO-3D-3 p.6 · under «Model the proxy»: «Usa una forma abbozzata…» */
   renderSketchUse?: (host: HTMLElement, nodeId: string) => void;
   /** MICRO-PROVA-DEV47 p.5 · a unit's proxy: its file, «Elimina il proxy» */
@@ -1067,18 +1067,21 @@ export function renderInspector(
     const sec = cb.modelKind(nodeId);
     if (sec) root.appendChild(sec);
   }
+  // MICRO-UI2 · the section «Time» (start, end: own / inherited) goes after
+  // the last of the epochs' sections — one topic, read together
+  let timeAnchor: HTMLElement | null = null;
   if (nodeId && cb.epochMoves && node.node_type !== "EpochNode") {
     const sec = cb.epochMoves(nodeId);
-    if (sec) root.appendChild(sec);
+    if (sec) { root.appendChild(sec); timeAnchor = sec; }
   }
 
   if (nodeId && cb.endOfUnit && node.node_type === "BR") {
     const sec = cb.endOfUnit(nodeId);
-    if (sec) root.appendChild(sec);
+    if (sec) { root.appendChild(sec); timeAnchor = sec; }
   }
   if (nodeId && cb.epochInstances && isStratigraphicType(node.node_type)) {
     const sec = cb.epochInstances(nodeId);
-    if (sec) root.appendChild(sec);
+    if (sec) { root.appendChild(sec); timeAnchor = sec; }
   }
 
   // PROPRIETA · a unit's properties into its paradata group, and back.
@@ -1208,11 +1211,13 @@ export function renderInspector(
   // ogni membro legge la licenza del lotto senza averne una copia. Senza questo
   // ramo la dichiarazione per lotto esisteva solo nel pannello di ingestione, e
   // un lotto già creato non era più modificabile da nessuna parte.
+  let rightsPanel: HTMLElement | null = null;
   if (nodeId && (node.node_type === "resource"
                  || node.node_type === "dtc_acquisition")) {
     const isLot = node.node_type === "dtc_acquisition";
     const rights = store.readNodeRights(nodeId);
     const panel = el("div", "insp-canvas");
+    rightsPanel = panel;
     panel.appendChild(el("h3", "insp-sect",
       isLot ? t("insp.lotRights") : t("insp.resourceRights")));
     panel.appendChild(el("div", "insp-hint",
@@ -1411,6 +1416,17 @@ export function renderInspector(
     }
   }
 
+  // ── MICRO-UI2 · «Position»: the system it lives in, and how its file is written ──
+  // (it joins MICRO-PL00's «Georeferencing» and the tileset's «Frame», which
+  // said the same `data.frame` twice; the georeference's row of «Own /
+  // inherited» is its first line now)
+  if (nodeId && cb.renderPosition) {
+    const panel = el("div", "insp-canvas insp-position");
+    const body = el("div");
+    panel.appendChild(body);
+    if (cb.renderPosition(body, nodeId)) root.appendChild(panel);
+  }
+
   // ── MICRO-SPAZIO-3D-2 · the transform of a 3D object, in the data ─────────
   let transformShown = false;
   if (nodeId && cb.renderTransform) {
@@ -1440,20 +1456,19 @@ export function renderInspector(
   }
 
   // ── MICRO-SPAZIO-COMPATTO p.6 · a model in the Space: what is drawn of it ──
-  if (nodeId && cb.renderInSpace) {
+  // MICRO-UI2 · ONE section «In the Space»: a model's line (level · weight ·
+  // triangles), or a tileset's controls — its one quality command and its
+  // status line (it was «In the Space: Tileset» and then «Tileset» under it)
+  if (nodeId && (cb.renderInSpace || cb.renderTiles)) {
     const panel = el("div", "insp-canvas insp-inspace");
-    panel.appendChild(el("h3", "insp-sect", t("insp.inSpace")));
+    const h = el("h3", "insp-sect", t("insp.inSpace"));
+    h.dataset.sect = "inspace";
+    panel.appendChild(h);
     const body = el("div");
     panel.appendChild(body);
-    if (cb.renderInSpace(body, nodeId)) root.appendChild(panel);
-  }
-  // ── p.3 · a tileset's controls, out of the strip under the scene ──
-  if (nodeId && cb.renderTiles) {
-    const panel = el("div", "insp-canvas insp-tiles");
-    panel.appendChild(el("h3", "insp-sect", t("tl.section")));
-    const body = el("div");
-    panel.appendChild(body);
-    if (cb.renderTiles(body, nodeId)) root.appendChild(panel);
+    const tiles = cb.renderTiles?.(body, nodeId) ?? false;
+    if (tiles) panel.classList.add("insp-tiles");
+    if (tiles || cb.renderInSpace?.(body, nodeId)) root.appendChild(panel);
   }
   // ── MICRO-SPAZIO-3D-3 p.10 · a model's versions, the same selector as the Space's ──
   if (nodeId && cb.renderVersions) {
@@ -1470,14 +1485,6 @@ export function renderInspector(
     const body = el("div");
     panel.appendChild(body);
     if (cb.renderAlternative(body, nodeId)) root.appendChild(panel);
-  }
-  // ── MICRO tileset, shift e epoche · «Frame»: a tileset's CRS and shift ──
-  if (nodeId && cb.renderFrame) {
-    const panel = el("div", "insp-canvas insp-frame");
-    panel.appendChild(el("h3", "insp-sect", t("frm.title")));
-    const body = el("div");
-    panel.appendChild(body);
-    if (cb.renderFrame(body, nodeId)) root.appendChild(panel);
   }
 
   // ── RISORSA-FILE · the files, the resources of a file, the revisions ─────
@@ -1524,17 +1531,47 @@ export function renderInspector(
   // end, author, licence, embargo — own in plain ink, inherited in orange with
   // «da <nodo>» (s3Dgraphy's rules, `provenance.ts`). It replaces the funnel's
   // rows (FUNNEL1), which read another chain (activity tier, PDG members).
+  //
+  // MICRO-UI2 (E.D., 1 Dec 2026) · own / inherited is a mark on each value, not
+  // a section: start and end go to «Time» (after the epochs), author, licence
+  // and embargo to «Rights» (a resource's DTC section when it has one), the
+  // georeference to «Position» (above). Each row keeps its mark.
+  const timeSec = el("div", "insp-timesect");
   if (nodeId && node.node_type !== "EpochNode") {
-    renderProvenance(root, store, nodeId, cb.onJump);
-    const prov = [...root.querySelectorAll<HTMLElement>(".insp-provenance")].find((b) => b.dataset.provenance === nodeId) ?? null;
-    cb.georefOf?.(root, nodeId, prov);
+    const time = provenanceRows(store, nodeId, "time", cb.onJump);
+    if (time) {
+      const h = el("h3", "insp-sect", t("pv.timeSect"));
+      h.dataset.sect = "time";
+      h.append(" ", provHelp());
+      timeSec.append(h, time);
+    }
+    const rights = provenanceRows(store, nodeId, "rights", cb.onJump);
+    if (rights && rightsPanel) {
+      // the DTC fields are the resource's own act; the rows say what it reads now
+      const cap = el("div", "insp-subhead", t("pv.rightsNow"));
+      cap.append(" ", provHelp());
+      const hint = rightsPanel.querySelector(":scope > .insp-hint");
+      (hint ?? rightsPanel.querySelector("h3"))!.after(cap, rights);
+    } else if (rights) {
+      const sec = el("div", "insp-rightssect");
+      const h = el("h3", "insp-sect", t("pv.rightsSect"));
+      h.dataset.sect = "rights";
+      h.append(" ", provHelp());
+      sec.append(h, rights);
+      root.appendChild(sec);
+    }
   }
   // the CHRONOLOGY of a unit (TPQ / TAQ through its relations, the bridge's
-  // answer) stays, under its own title
+  // answer): in «Time» too, under its own line
   if (nodeId && isStratigraphicType(node.node_type)) {
     const chron = cb.chronologyOf?.(nodeId) ?? null;
     if (chron) {
-      root.appendChild(el("h3", "insp-sect", t("pv.chronSect")));
+      if (!timeSec.firstChild) {
+        const h = el("h3", "insp-sect", t("pv.timeSect"));
+        h.dataset.sect = "time";
+        timeSec.appendChild(h);
+      }
+      timeSec.appendChild(el("div", "insp-subhead", t("pv.chronSect")));
       const details = el("div", "insp-propagative");
       const box = el("div", "insp-time");
       box.dataset.node = nodeId;
@@ -1542,8 +1579,12 @@ export function renderInspector(
       renderTimeRows(box, store, chron, cb.onJump);
       const get = cb.chronologyOf!;
       timeBoxes.add({ box, paint: () => renderTimeRows(box, store, get(nodeId), cb.onJump) });
-      root.appendChild(details);
+      timeSec.appendChild(details);
     }
+  }
+  if (timeSec.firstChild) {
+    if (timeAnchor?.parentElement === root) timeAnchor.after(timeSec);
+    else root.appendChild(timeSec);
   }
 
   // MICRO-LG6 (E.D., 22 Nov 2026) · «Obliterazione» (was «Visibilità», LG5):

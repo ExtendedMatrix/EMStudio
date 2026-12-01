@@ -9244,6 +9244,14 @@ button.cw-lab:hover { text-decoration: underline; }
 .set-tiles-error-v { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .tl-status { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .tl-status.bad { color: var(--danger); }
+/* MICRO-UI2 · the error's controls folded under «Regolazione fine» (Automatic only) */
+.tl-fine { font-size: 0.72rem; min-width: 0; }
+.tl-fine > summary { cursor: pointer; color: var(--text-muted); white-space: nowrap; }
+.tl-fine[data-by-hand="true"] > summary { color: var(--accent); }
+.tl-fine-ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 2px; }
+.tl-status-full { margin: 2px 0 0; color: var(--text-muted); font-size: 0.7rem; line-height: 1.35; }
+.insp-tl-bar .tl-fine { flex-basis: 100%; }
+.v3d-strip.folded .tl-fine { display: none; }
 .rd-3d-host:has(.tl-bar.armed) canvas, .scn-host:has(.tl-bar.armed) canvas { cursor: crosshair; }
 .lod-pick { font: inherit; padding: 1px 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
   background: var(--bg-panel); color: var(--text); }
@@ -10494,6 +10502,11 @@ body.em-detached #tile-root > .tile-area.tile-detached {
 .insp-frame-field input { font: inherit; font-size: 12px; min-width: 0; }
 .insp-frame-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 .insp-hint.warn { color: var(--warn, #b26a00); }
+/* MICRO-UI2 · «Position»: the file's one line, its fields under it (open when the file is an exception) */
+.insp-frame-file { margin-top: 6px; }
+.insp-frame-file > summary { cursor: pointer; font-size: 12px; color: var(--text-dim); line-height: 1.35; }
+.insp-frame-file > summary.warn { color: var(--warn, #b26a00); }
+.insp-frame-file > .insp-frame { margin: 4px 0 0 2px; padding-left: 8px; border-left: 2px solid var(--border); }
 
 /* the app's own dialog (app-dialog.ts): the message keeps its newlines — a
    reorder plan, a path — and the field takes the card's width */

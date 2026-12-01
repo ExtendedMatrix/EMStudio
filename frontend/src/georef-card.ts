@@ -768,13 +768,14 @@ export interface ObjectGeoHooks {
 /** the row «Georeferencing» among the own / inherited values (`box`: the
  *  Inspector's «Own / inherited»): «from the graph «Temple» · EPSG:3844 …» with
  *  «Make own…», or its own system */
-export function renderGeorefProvRow(box: HTMLElement, g: GeorefGraph, o: GeoObject, deps: GeorefCardDeps, hooks: ObjectGeoHooks): HTMLElement {
+export function renderGeorefProvRow(box: HTMLElement, g: GeorefGraph, o: GeoObject, deps: GeorefCardDeps, hooks: ObjectGeoHooks,
+                                    label = t("gr.title")): HTMLElement {
   const own = objectOwnsGeo(o);
   const geo = (g.store.geoPositionNode()?.data ?? null) as Record<string, unknown> | null;
   const row = el("div", `insp-prop-row insp-prov-row ${own ? "insp-prop-own" : "insp-prov-inherited"}`);
   row.dataset.rule = "georef";
   row.dataset.level = own ? "node" : "graph";
-  row.appendChild(el("span", "insp-prop-rule", t("gr.title")));
+  row.appendChild(el("span", "insp-prop-rule", label));
   const value = own
     ? (o.kind === "gis" ? `${o.gisCrs}` : modelStateWords(o.model!.frame!.frame, geo).words + frameWords(o.model!.frame!.frame))
     : graphGeoWords(g.store);
@@ -819,12 +820,25 @@ async function askMakeOwn(g: GeorefGraph, o: GeoObject, deps: GeorefCardDeps, ho
  *  Space: where its georeference comes from (the graph's, said; or its own),
  *  its state («in the graph's system» / «reprojected from EPSG:xxxx» /
  *  «local, not georeferenced»), its own fields, «Back to the graph's» */
+export interface ObjectGeoOpts {
+  /** its own heading «Georeferencing» (false: the caller's section holds it) */
+  heading?: boolean;
+  /** «inherits from the graph …» and «Make own…» (false: the row of the
+   *  system, `renderGeorefProvRow`, above it says both) */
+  from?: boolean;
+  /** an own system's fields and «Back to the graph's» (false: the FILE's
+   *  part of the section, a tileset's frame, has the same fields and «Remove») */
+  fields?: boolean;
+}
 export function renderObjectGeoref(host: HTMLElement, g: GeorefGraph, o: GeoObject, deps: GeorefCardDeps, redraw: () => void,
-                                   hooks: ObjectGeoHooks): HTMLElement {
-  const h = el("h3", "insp-sect", t("gr.title"));
-  h.dataset.sect = "georef";
-  h.append(" ", deps.help(t("gr.objHelp"), "georef-object"));
-  host.appendChild(h);
+                                   hooks: ObjectGeoHooks, opts: ObjectGeoOpts = {}): HTMLElement {
+  const withFrom = opts.from !== false, withFields = opts.fields !== false;
+  if (opts.heading !== false) {
+    const h = el("h3", "insp-sect", t("gr.title"));
+    h.dataset.sect = "georef";
+    h.append(" ", deps.help(t("gr.objHelp"), "georef-object"));
+    host.appendChild(h);
+  }
   const sec = el("div", "gr-obj");
   sec.dataset.grObject = o.id;
   sec.dataset.grObjKind = o.kind;
@@ -842,8 +856,11 @@ export function renderObjectGeoref(host: HTMLElement, g: GeorefGraph, o: GeoObje
   state.dataset.grStateLabel = s.kind;
   top.appendChild(state);
   sec.appendChild(top);
+  // (the row of the system above says the state too, in its value)
+  if (!withFrom && own) top.hidden = true;
   // where it comes from
   const from = el("div", "insp-hint gr-obj-from");
+  if (!withFrom) from.hidden = true;
   from.dataset.grObjFrom = own ? "own" : "graph";
   if (own) from.textContent = o.kind === "gis" ? t("gr.obj.gisOwn") : t("gr.obj.own", { graph: g.label, geo: graphGeoWords(g.store) });
   else {
@@ -855,13 +872,17 @@ export function renderObjectGeoref(host: HTMLElement, g: GeorefGraph, o: GeoObje
     from.append(b, ` · ${graphGeoWords(g.store)}`);
   }
   sec.appendChild(from);
-  if (o.model && f) {
+  if (o.model && f && withFields) {
     if (o.model.frame && o.model.frame.from !== o.model.id && o.model.frame.from !== o.id)
       sec.appendChild(el("div", "insp-hint gr-from", t("frm.from", { name: String(g.store.node(o.model.frame.from)?.name ?? o.model.frame.from) })));
     renderModelFields(sec, o.model, g, ge, deps, redraw, { any: false });
   }
   const acts = el("div", "gr-obj-acts");
-  if (o.model && !f) {
+  if (o.model && !f && !withFrom) {
+    // the row of the system above has «Make own…»
+  } else if (o.model && f && !withFields) {
+    // the file's part has the fields and «Remove»
+  } else if (o.model && !f) {
     const b = el("button", "insp-btn", t("pv.makeOwn")) as HTMLButtonElement;
     b.type = "button";
     b.dataset.grMakeOwn = o.id;

@@ -1391,8 +1391,16 @@ export interface TilesBarTexts {
   moreTitle: string;
   less: string;
   lessTitle: string;
-  /** the status line */
+  /** the status line, every detail (the tooltip of the short one, and under «Fine tuning») */
   status: (s: TilesStatus) => string;
+  /** MICRO-UI2 · the status a person reads: levels · memory used of the
+   *  ceiling · the textures' reduction (and what went wrong) */
+  statusShort?: (s: TilesStatus) => string;
+  /** MICRO-UI2 · the fold of the error's controls (Automatic only): its words,
+   *  its tooltip, and the mark when something is set by hand */
+  fine?: string;
+  fineTitle?: string;
+  fineByHand?: string;
   leaf: string;
   noTile: string;
   /** MICRO tileset dritto e nitido · the errors' multiplier: its title, «auto (×16)», «×4» */
@@ -1409,10 +1417,15 @@ export interface TilesBarTexts {
 }
 
 /**
- * The tileset's own controls: the switch Manuale | Automatico, «Più dettaglio
- * qui» (armed: the next click on the model refines the tile under it, and it
- * stays armed to go further down), «Meno dettaglio», and the status line.
- * `armed()` is what the viewer asks on a click.
+ * The tileset's own controls. MICRO-UI2 (E.D., 1 Dec 2026) · ONE quality
+ * command: Automatico | Manuale; in «Manuale» «Più dettaglio qui» (armed: the
+ * next click on the model refines the tile under it, and it stays armed to go
+ * further down) and «Meno dettaglio» — they are not drawn in «Automatico». The
+ * error's own controls (the errors' multiplier, «errore auto» and its cursor),
+ * which said «auto» twice more beside the mode, are folded under «Regolazione
+ * fine», in «Automatico» only. Then ONE readable status line (levels · memory
+ * used of the ceiling · textures reduced), every detail in its tooltip and
+ * under the fold. `armed()` is what the viewer asks on a click.
  */
 export interface TilesBarHandle { el: HTMLElement; armed(): boolean; picked(what: "refined" | "leaf" | "none"): void; refresh(): void; dispose(): void }
 export function tilesBar(layer: TilesLayer, texts: TilesBarTexts): TilesBarHandle {
@@ -1431,8 +1444,8 @@ export function tilesBar(layer: TilesLayer, texts: TilesBarTexts): TilesBarHandl
     seg.appendChild(b);
     return b;
   };
-  const bMan = modeBtn("manual", texts.manual);
   const bAuto = modeBtn("auto", texts.auto);
+  const bMan = modeBtn("manual", texts.manual);
   const more = document.createElement("button");
   more.type = "button";
   more.className = "tl-more";
@@ -1502,11 +1515,25 @@ export function tilesBar(layer: TilesLayer, texts: TilesBarTexts): TilesBarHandl
     layer.setErrorChoice(px);
     errVal.textContent = texts.errValue(px, false, "manual");
   });
+  // MICRO-UI2 · the fold: the error's controls and the whole status
+  const fine = document.createElement("details");
+  fine.className = "tl-fine";
+  fine.dataset.tiles = "fine";
+  const fineSum = document.createElement("summary");
+  fineSum.title = texts.fineTitle ?? "";
+  fine.addEventListener("click", (e) => e.stopPropagation());
+  fine.addEventListener("pointerdown", (e) => e.stopPropagation());
+  const full = document.createElement("p");
+  full.className = "tl-status-full";
+  const ctl = document.createElement("div");
+  ctl.className = "tl-fine-ctl";
+  ctl.append(ge, err);
+  fine.append(fineSum, ctl, full);
   const line = document.createElement("span");
   line.className = "tl-status";
   line.setAttribute("role", "status");
   let note = "";
-  el.append(seg, more, less, ge, err, line);
+  el.append(seg, more, less, line, fine);
   const refresh = () => {
     const s = layer.status();
     const manual = s.mode === "manual";
@@ -1515,9 +1542,19 @@ export function tilesBar(layer: TilesLayer, texts: TilesBarTexts): TilesBarHandl
     if (!manual) armed = false;
     more.disabled = !manual;
     less.disabled = !manual || s.asked === 0;
+    // MICRO-UI2 · «more / less» belong to «Manuale», the fold to «Automatico»
+    more.hidden = less.hidden = !manual;
+    fine.hidden = manual;
     more.setAttribute("aria-pressed", String(armed));
     el.classList.toggle("armed", armed);
-    line.textContent = texts.status(s) + (note ? ` · ${note}` : "");
+    el.dataset.mode = s.mode;
+    const whole = texts.status(s) + (note ? ` · ${note}` : "");
+    line.textContent = (texts.statusShort ? texts.statusShort(s) : texts.status(s)) + (note ? ` · ${note}` : "");
+    line.title = whole;
+    full.textContent = whole;
+    const byHand = s.error.choice !== "auto" || !(s.ge?.auto ?? true);
+    fineSum.textContent = `${texts.fine ?? "…"}${byHand && texts.fineByHand ? ` · ${texts.fineByHand}` : ""}`;
+    fine.dataset.byHand = String(byHand);
     ge.disabled = manual;
     const autoOpt = ge.options[0];
     if (autoOpt) autoOpt.textContent = texts.geAuto(s.ge?.auto ? s.ge.scale : 1);

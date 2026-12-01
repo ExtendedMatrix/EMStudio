@@ -775,6 +775,21 @@ export function tilesBarTexts(): TilesBarTexts {
     leaf: t("tl.leaf"), noTile: t("tl.noTile"),
     geTitle: t("tl.geTitle"), geAuto: (x) => t("tl.geAuto", { x: String(x) }),
     errAuto: t("tl.errAuto"), errAutoTitle: t("tl.errAutoTitle"), errCursorTitle: t("tl.errCursorTitle"), errHelp: t("tl.errHelp"),
+    fine: t("tl.fine"), fineTitle: t("tl.fineTitle"), fineByHand: t("tl.fineByHand"),
+    // MICRO-UI2 · what a person reads: levels · memory used of the ceiling ·
+    // the textures' reduction; then only what is wrong or under way
+    statusShort: (s) => {
+      const lv = !s.level ? t("tl.noLevel") : s.level[0] === s.level[1]
+        ? t("tl.level", { n: String(s.level[0]) }) : t("tl.levels", { a: String(s.level[0]), b: String(s.level[1]) });
+      const parts = [lv, t("tl.memShort", { used: formatBytes(s.bytes), max: formatBytes(s.maxBytes) })];
+      if (s.textures.largest > s.textures.max && (s.textures.reduced || s.textures.by))
+        parts.push(t("tl.texShort", { from: String(s.textures.largest), to: String(s.textures.max) }));
+      if (s.busy) parts.push(t("tl.busy"));
+      if (s.error.choice === "auto" && s.error.memoryBound) parts.push(t("tl.memBoundShort"));
+      if (s.failed) parts.push(t("tl.failed", { x: s.failed }));
+      if (s.missing.length) parts.push(t("tl.missing", { n: String(s.missing.length), x: s.missing.slice(0, 2).join(", ") }));
+      return parts.join(" · ");
+    },
     errValue: (px, auto, why) => {
       const v = String(Math.round(px));
       return auto ? t("tl.errPxAuto", { px: v, why: t(`tl.errWhy.${why}`) }) : t("tl.errPx", { px: v });

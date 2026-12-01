@@ -3507,7 +3507,8 @@ const tilesState = (p, win) => p.evaluate((w) => {
   const lod = /_LOD(\d+)\.[a-z0-9]+$/i.exec(rm?.url ?? "")?.[1] ?? null;
   return { tileset: !!t, model: rm?.url ?? null, as: rm?.as ?? null, lod,
     files: t?.files ?? null, status: t?.status ?? null, box: t?.box ?? null, points: t?.points ?? null,
-    line: h?.querySelector(".tl-status")?.textContent ?? null,
+    // MICRO-UI2 · the short line a person reads, and every detail (its tooltip)
+    line: h?.querySelector(".tl-status") ? `${h.querySelector(".tl-status").textContent} ‖ ${h.querySelector(".tl-status").title}` : null,
     gate: [...(h?.querySelectorAll(".scn-label, .v3d-strip [data-gate]") ?? [])].map((e) => e.textContent).join(" · ") || null,
     options: [...(h?.querySelectorAll(".lod-pick option") ?? [])].map((o) => o.textContent) };
 }, win);
@@ -3696,6 +3697,11 @@ test("T1.space", "3D Tiles · nella Scena 3D dello Spazio: il tileset dell'RM na
   const s1 = await settle((s) => same(rm1(s)?.status?.level, [1, 1]) && rm1(s)?.status?.visible === 4);
   // RM2: the selector to LOD 1; RM3: «Apri il tileset»
   await p.selectOption('.scn-strips .v3d-strip[data-id="RM2"] .lod-pick', "1");
+  // (MICRO-UI2 · the models not loaded sit in a group folded by default: opened
+  // first — until the strip of RM1 got shorter the click on its root fell on
+  // that group's head, opening it by chance and never refining)
+  if (await p.evaluate(() => document.querySelector(".scn-strips .scn-gates")?.classList.contains("folded")))
+    await p.click(".scn-strips .scn-gates-head");
   await p.click('.scn-strips .v3d-strip[data-id="RM3"] [data-gate="tileset"]');
   const s2 = await settle((s) => /muro_LOD1/.test(by(s, "RM2")?.url ?? "") && by(s, "RM3")?.as === "tiles");
   await p.screenshot({ path: `${process.env.SHOTS ?? "."}/t1-spazio-dopo.png` }).catch(() => {});
@@ -12128,7 +12134,7 @@ test("TN2.memory", "tileset nitido · un tileset con texture 4096² per tile ed 
   await ttDrop(p, win, files);
   const s0 = await ttSpace(p, "preview:");
   const bar = ".scn-host .tl-bar";
-  const line0 = await p.evaluate((b) => document.querySelector(`${b} .tl-status`)?.textContent ?? "", bar);
+  const line0 = await p.evaluate((b) => { const l = document.querySelector(`${b} .tl-status`); return l ? `${l.textContent} ‖ ${l.title}` : ""; }, bar);
   const r = await p.locator(".scn-host canvas").first().boundingBox();
   // manual: «Più dettaglio qui» on the middle of the root
   await p.evaluate((b) => document.querySelector(`${b} button[data-mode="manual"]`)?.click(), bar);

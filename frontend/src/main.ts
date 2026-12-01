@@ -329,7 +329,7 @@ import { mountGeoSpace, type GeoSpaceDeps } from "./geo-space";
 import { mountGisSpace, type GisDocumentAsk, type GisSpace, type GisSpaceDeps } from "./gis-space";
 import { horizontalsOf, layerKey, layersOfValues, mountLayerSpace, verticalsOf, type LayerSpace, type LayerTool, type PluginLayer } from "./plugin-layers";
 import { STUDY_ONLY, studyOnlyNodes } from "./study-only";
-import { dataToThree, epsgOf, frameOffset, georefSummary, gridToScene, isIdentity4, mul4, parseShiftTxt, translation } from "./georef";
+import { dataToThree, epsgOf, fmtCoord, frameOffset, georefSummary, gridToScene, isIdentity4, mul4, parseShiftTxt, translation } from "./georef";
 import {
   actFor, documentNode, documentsOf, effective, entering, frameData, newIngress, stampParameters,
   type IngressAsset, type IngressState, type PointsFit, type V3 as IngressV3,
@@ -4758,7 +4758,7 @@ function renderInspectorInto(host: HTMLElement): void {
       onSetSitePosition: () => openSitePickerOnGraph(),
       geoSections: (h) => renderGeoSections(h, owning),
       geoNodeEditor: (h) => renderGeoNodeEditor(h, owning),
-      georefOf: (h, id, prov) => renderObjectGeorefInto(h, id, prov, owning),
+      renderPosition: (h, id) => renderPositionInto(h, id, owning),
       onClose: () => select(null),
       // DAG · act on the document the thing LIVES in: an acquisition deleted
       // from the DTC canvas is deleted from the corpus, and `store!` there would
@@ -4904,7 +4904,6 @@ function renderInspectorInto(host: HTMLElement): void {
       renderTiles: (host2, id) => renderTilesInto(host2, id),
       renderVersions: (host2, id) => renderVersionsInto(host2, id),
       renderAlternative: (host2, id) => renderAlternativeInto(host2, id),
-      renderFrame: (host2, id) => renderFrameInto(host2, id),
       readableName: (id) => { const r = rmShown(id); return r && r.shown !== r.technical ? { label: r.shown, chip: r.level, technical: r.technical } : null; },
       onClearField: (nodeId, field) => {
         (storeOfNode(nodeId) ?? store!).clearField(nodeId, field);
@@ -25616,25 +25615,65 @@ function geoExtrasOf(st: DocumentStore): { proxy: Set<string>; anchor: Set<strin
 /** the models of a store with their frames (the card's reading) */
 function geoModelsOf(st: DocumentStore): CardModel[] { return georefCardDeps().models(st); }
 
-/** the Inspector's row among «Own / inherited» and its section «Georeferencing» */
-function renderObjectGeorefInto(host: HTMLElement, id: string, prov: HTMLElement | null, st: DocumentStore): void {
+/** MICRO-UI2 (E.D., 1 Dec 2026) · the Inspector's section «Position»: it
+ *  joins MICRO-PL00's «Georeferencing» (the system the object lives in, its
+ *  row among «Own / inherited») and the tileset's «Frame» (how its file is
+ *  written), which wrote the same `data.frame` from two sections. On top the
+ *  system — inherited from the graph or its own, «Make own…» — then ONE line
+ *  on the file («written with the study's shift · orthometric heights»), its
+ *  fields under it, open only when the file is an exception. */
+function renderPositionInto(host: HTMLElement, id: string, st: DocumentStore): boolean {
   const n = st.node(id);
-  if (!n || n.node_type === "geo_position") return;
+  if (!n || n.node_type === "geo_position") return false;
   const ex = geoExtrasOf(st);
   const o = geoObjectOf(id, String(n.name ?? id), geoModelsOf(st), {
     proxy: (x) => ex.proxy.has(x), anchor: (x) => ex.anchor.has(x),
     gis: (x) => (ex.gis.has(x) ? { crs: ex.gis.get(x) ?? null } : null),
   });
-  if (!o) return;
-  const g = georefGraphOf(st);
-  const deps = georefCardDeps();
-  const hooks = {
-    goGraph: () => { const geo = st.geoPositionNode(); if (geo && st === store) jumpTo(geo.id); else openGeorefCard(g.id); },
-    openCard: () => openGeorefCard(g.id),
-    confirm: (msg: string, ok: string) => askConfirm(msg, { kind: "make-own-georef", ok }),
-  };
-  if (prov) renderGeorefProvRow(prov, g, o, deps, hooks);
-  renderObjectGeoref(host, g, o, deps, () => refreshInspector(), hooks);
+  // the file's part: a tileset (a container's alternative, an RM drawn as
+  // tiles, their resource) of the study the Space draws
+  const file = st === store ? frameFileOf(id) : null;
+  if (!o && !file) return false;
+  const h = document.createElement("h3");
+  h.className = "insp-sect";
+  h.dataset.sect = "georef";
+  h.textContent = t("pos.title");
+  h.append(" ", helpGlyph(t("pos.help"), "position"));
+  host.appendChild(h);
+  if (o) {
+    const g = georefGraphOf(st);
+    const deps = georefCardDeps();
+    const hooks = {
+      goGraph: () => { const geo = st.geoPositionNode(); if (geo && st === store) jumpTo(geo.id); else openGeorefCard(g.id); },
+      openCard: () => openGeorefCard(g.id),
+      confirm: (msg: string, ok: string) => askConfirm(msg, { kind: "make-own-georef", ok }),
+    };
+    const prov = document.createElement("div");
+    prov.className = "insp-propagative insp-provenance";
+    prov.dataset.provenance = id;
+    prov.dataset.topic = "position";
+    host.appendChild(prov);
+    renderGeorefProvRow(prov, g, o, deps, hooks, t("pos.system"));
+    renderObjectGeoref(host, g, o, deps, () => refreshInspector(), hooks, { heading: false, from: false, fields: !file });
+  }
+  if (file) {
+    const det = document.createElement("details");
+    det.className = "insp-frame-file";
+    det.dataset.frameFile = file.exception ? "exception" : "as-study";
+    det.open = file.exception;
+    const sum = document.createElement("summary");
+    sum.className = `insp-frame-line${file.exception ? " warn" : ""}`;
+    sum.dataset.frameLine = file.kind;
+    sum.textContent = t("pos.file", { what: file.words });
+    sum.title = t("pos.fileTitle");
+    det.appendChild(sum);
+    const body = document.createElement("div");
+    body.className = "insp-frame";
+    det.appendChild(body);
+    renderFrameInto(body, id);
+    host.appendChild(det);
+  }
+  return true;
 }
 
 /** the objects of the active graph with a georeference of their own (or local,
@@ -45075,14 +45114,68 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
  *  GeoPositionNode), «Remove»; each change ONE step of undo, written as
  *  `data.frame` where the frame already is, else on the tileset's asset. What
  *  the Space did with it (the fit's residual, or why not) under the fields. */
-function renderFrameInto(host: HTMLElement, nodeId: string): boolean {
+/** the tileset a node's «Frame» speaks of (the node itself, its resource, the
+ *  node its frame lives on), and that home; null when it has none */
+function frameRmOf(nodeId: string): { r: SpaceRM; home: string } | null {
   const sp = currentSpace();
-  if (!sp || !store) return false;
-  const st = store;
+  if (!sp || !store) return null;
   const r = sp.rms.find((x) => (x.id === nodeId || x.resource?.id === nodeId || x.frameHome === nodeId) && (x.resource?.tiles || x.altOf));
-  if (!r) return false;
+  if (!r) return null;
   const home = r.frame?.from ?? r.frameHome ?? r.resource?.id ?? null;
-  if (!home || !st.node(home)) return false;
+  return home && store.node(home) ? { r, home } : null;
+}
+/** MICRO-UI2 · the ONE line on a tileset's file in «Position»: how it is
+ *  written («with the study's shift», «in EPSG:x minus …», Earth coordinates,
+ *  local ones), its heights, its placement; `exception` when it is not as its
+ *  study says (another system or shift, a placement refused, heights to check):
+ *  then its fields are open */
+function frameFileOf(nodeId: string): { words: string; exception: boolean; kind: string } | null {
+  const f = frameRmOf(nodeId);
+  if (!f || !store) return null;
+  const { r } = f;
+  const cur: FileFrame | null = r.frame?.frame ?? null;
+  const geo = (store.geoPositionNode()?.data ?? null) as Record<string, unknown> | null;
+  const gEpsg = geo ? normaliseGeoCrs(geo.epsg) : null;
+  const gShift = [Number(geo?.shift_x ?? 0) || 0, Number(geo?.shift_y ?? 0) || 0, Number(geo?.shift_z ?? 0) || 0];
+  const rl = sceneHandleTilesOf(r.id)?.relocated ?? null;
+  const declared = tilesetEcefHeights(r);
+  const parts: string[] = [];
+  let exception = false, kind: string;
+  const reading = !cur && !!rl && (rl.error === "pending" || rl.error === "waiting-root");
+  const ecef = cur ? cur.crs === "EPSG:4978" : !!rl && !reading && rl.error !== "local";
+  if (reading) {
+    kind = "reading";
+    parts.push(t("pos.fileReading"));
+  } else if (cur && !ecef) {
+    const asStudy = (cur.crs ?? null) === gEpsg && cur.shift.every((v, i) => Math.abs(v - gShift[i]) < 1e-6);
+    kind = asStudy ? "study" : "own";
+    exception = !asStudy;
+    const sh = cur.shift.map((v) => fmtCoord(v)).join(", ");
+    parts.push(asStudy ? t("pos.fileStudy") : cur.crs ? t("pos.fileOwn", { crs: cur.crs, shift: sh }) : t("pos.fileOwnNoCrs", { shift: sh }));
+  } else if (ecef) {
+    kind = "ecef";
+    parts.push(t("pos.fileEcef"));
+  } else {
+    kind = "local";
+    parts.push(t("pos.fileLocal"));
+  }
+  if (ecef) {
+    const h = rl?.heights ?? null;
+    parts.push(t(`pos.heights.${declared ?? "undeclared"}`));
+    if (h?.suspect) { parts.push(t("pos.heightsSuspect")); exception = true; }
+    if (declared && rl && !rl.error && !h) exception = true;   // a declaration the bridge did not read
+  }
+  if (rl && rl.error && rl.error !== "local" && rl.error !== "pending" && rl.error !== "waiting-root") {
+    parts.push(t("pos.notPlaced"));
+    exception = true;
+  } else if (rl && !rl.error && rl.residual_max_m != null) parts.push(t("pos.placed", { mm: (rl.residual_max_m * 1000).toFixed(2) }));
+  return { words: parts.join(" · "), exception, kind };
+}
+function renderFrameInto(host: HTMLElement, nodeId: string): boolean {
+  const f = frameRmOf(nodeId);
+  if (!f || !store) return false;
+  const st = store;
+  const { r, home } = f;
   const cur: FileFrame | null = r.frame?.frame ?? null;
   const geo = (st.doc.graph.nodes.find((n) => n.node_type === "geo_position")?.data ?? null) as Record<string, unknown> | null;
   const hint = (text: string, cls = "insp-hint") => { const p = document.createElement("p"); p.className = cls; p.textContent = text; host.appendChild(p); return p; };
@@ -45245,6 +45338,11 @@ function spaceTilesRelocate(r: SpaceRM): SceneItem["tilesRelocate"] {
   function said(key: string, res: Relocation): Relocation {
     if (!res.ok) noteRelocationRefused(r, key, res.error ?? "refused");
     else noteRelocationHeights(r, key, res, heights);
+    // MICRO-UI2 · «Position» says how the file is placed: told again once the
+    // layer holds the answer (it takes it right after this returns)
+    setTimeout(() => {
+      if (selectedId && [r.id, r.resource?.id, r.frameHome, r.frame?.from].includes(selectedId)) refreshInspector();
+    }, 0);
     return res;
   }
 }

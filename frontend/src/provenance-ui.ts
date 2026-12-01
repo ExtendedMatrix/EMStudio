@@ -109,17 +109,29 @@ function makeOwnPlan(store: DocumentStore, ix: ProvIndex, id: string, rule: Prov
   return { ok: true, run: () => { for (const h of hs) if (!store.hasEdge(id, h, et)) store.addEdge(id, h, et); } };
 }
 
-/** «Proprio / ereditato»: one row per rule (and the act of an extractor) */
-export function renderProvenance(root: HTMLElement, store: DocumentStore, id: string, onJump: (id: string) => void): void {
+/** MICRO-UI2 (E.D., 1 Dec 2026) · own / inherited is a property of ONE value,
+ *  not a section: the rows are drawn by topic — the TIME (start, end, the act
+ *  of an extractor) and the RIGHTS (author, licence, embargo) — each row with
+ *  its mark (own in plain ink, inherited in orange «da <nodo>», «Rendi
+ *  proprio…»). The Inspector puts each box in the section of its topic. */
+export type ProvTopic = "time" | "rights";
+export const PROV_TOPIC: Record<ProvRule, ProvTopic> = {
+  absolute_time_start: "time", absolute_time_end: "time", author: "rights", license: "rights", embargo: "rights",
+};
+
+/** the «?» that says how a value's mark reads (own / inherited / from / via) */
+export const provHelp = (): HTMLElement => helpGlyph(t("pv.help"), "provenance");
+
+/** the rows of one topic, in a box `.insp-provenance[data-topic]`; null when
+ *  the node has none (an epoch) */
+export function provenanceRows(store: DocumentStore, id: string, topic: ProvTopic, onJump: (id: string) => void): HTMLElement | null {
   const ix = provIndexOf(store);
   const n = ix.node(id);
-  if (!n || n.node_type === "EpochNode") return;
-  const h = el("h3", "insp-sect", t("pv.sect"));
-  h.append(" ", helpGlyph(t("pv.help"), "provenance"));
-  root.appendChild(h);
+  if (!n || n.node_type === "EpochNode") return null;
   const box = el("div", "insp-propagative insp-provenance");
   box.dataset.provenance = id;
-  for (const rule of PROV_RULES) {
+  box.dataset.topic = topic;
+  for (const rule of PROV_RULES.filter((r) => PROV_TOPIC[r] === topic)) {
     const p = resolveProvenance(ix, id, rule);
     const own = p.level === "node";
     const row = el("div", `insp-prop-row insp-prov-row${p.value == null ? " insp-prov-none" : own ? " insp-prop-own" : " insp-prov-inherited"}`);
@@ -171,7 +183,7 @@ export function renderProvenance(root: HTMLElement, store: DocumentStore, id: st
     }
     box.appendChild(row);
   }
-  if (n.node_type === "extractor" || n.node_type === "combiner") {
+  if (topic === "time" && (n.node_type === "extractor" || n.node_type === "combiner")) {
     const a = actTime(n);
     const has = a.start != null || a.end != null;
     const row = el("div", `insp-prop-row insp-prov-row${has ? " insp-prop-own" : " insp-prov-none"}`);
@@ -181,7 +193,7 @@ export function renderProvenance(root: HTMLElement, store: DocumentStore, id: st
       el("span", "insp-prop-value", has ? [a.start, a.end].filter(Boolean).join(" – ") : t("pv.actNone")));
     box.appendChild(row);
   }
-  root.appendChild(box);
+  return box;
 }
 
 /** «Pulisci» for a set of redundant records: a preview, then one step of undo */
