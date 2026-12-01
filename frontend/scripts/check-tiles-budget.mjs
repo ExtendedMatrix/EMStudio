@@ -54,5 +54,16 @@ const S = await load(`export { machineTilesMemoryMB, TILES_MEMORY_MB_OLD } from 
 eq([S.machineTilesMemoryMB(8), S.machineTilesMemoryMB(4), S.machineTilesMemoryMB(2), S.machineTilesMemoryMB(0.5), S.machineTilesMemoryMB(32), S.machineTilesMemoryMB(null)],
   [1024, 512, 256, 256, 2048, 1024], "an eighth of the machine's memory, 256 MB – 2 GB; unknown (WebKit): 8 GB → 1 GB");
 eq(S.TILES_MEMORY_MB_OLD, 400, "the fixed ceiling of before (a settings file holding it reads as the machine's)");
+// MICRO-ME1 · the machine's ceiling by where EMStudio runs
+const M = await load(`export { machineTilesMemory, TILES_FALLBACK_MB } from "./settings";`);
+const mt = (m) => { const r = M.machineTilesMemory(m); return [r.mb, r.how]; };
+eq([mt({ desktop: true, totalMb: 65536 }), mt({ desktop: true, totalMb: 16384 }), mt({ desktop: true, totalMb: 8192 }), mt({ desktop: true, totalMb: 2048 })],
+  [[4096, "desktop"], [4096, "desktop"], [2048, "desktop"], [1024, "desktop"]], "desktop app: a quarter of the memory the bridge reads, 1–4 GB (64 GB → 4 GB)");
+eq(mt({ desktop: true, totalMb: null }), [1024, "fallback"], "desktop app before the bridge answers: 1 GB");
+eq([mt({ totalMb: 65536 }), mt({ totalMb: 8192 })], [[2048, "bridge"], [1024, "bridge"]], "a browser with a bridge: an eighth of the machine, at most 2 GB");
+eq([mt({ deviceMemoryGB: 8 }), mt({ deviceMemoryGB: 4 }), mt({ deviceMemoryGB: 1 })], [[1024, "browser"], [512, "browser"], [256, "browser"]],
+  "Chromium without a bridge: an eighth of navigator.deviceMemory");
+eq([mt({ deviceMemoryGB: null }), mt({ deviceMemoryGB: null, mobile: true })], [[1024, "fallback"], [512, "fallback"]],
+  "Safari, Firefox (no deviceMemory): the profile's prudent value — web 1 GB, mobile 512 MB");
 
 console.log(`check-tiles-budget: ${n} checks passed`);

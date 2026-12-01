@@ -788,6 +788,9 @@ export function tilesBarTexts(): TilesBarTexts {
       if (s.placed === "centred") parts.push(t("tl.centred"));
       if (s.ge?.small) parts.push(t("tl.geSmall", { x: String(s.ge.scale) }));
       if (s.textures.reduced) parts.push(t("tl.texReduced", { n: String(s.textures.reduced), from: String(s.textures.largest), to: String(s.textures.max) }));
+      // MICRO-ME1 · the error raised because the view does not fit the memory: said
+      if (s.error.choice === "auto" && s.error.memoryBound && s.error.start)
+        parts.push(t("tl.memLowered", { from: String(Math.round(s.error.start)), to: String(Math.round(s.error.px)) }));
       if (s.failed) parts.push(t("tl.failed", { x: s.failed }));
       if (s.missing.length) parts.push(t("tl.missing", { n: String(s.missing.length), x: s.missing.slice(0, 2).join(", ") }));
       return parts.join(" · ");

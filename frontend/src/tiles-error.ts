@@ -26,6 +26,17 @@
  *
  * «Manuale» is the person's choice only (the tileset's bar, Settings): then
  * the error is theirs and nothing moves it.
+ *
+ * MICRO-ME1 (E.D., 1 Dec 2026) · memory full is also a tile the cache REFUSED
+ * (`refused`: no room for it, or the same tile let go a moment ago for the same
+ * view — `tiles-cache-guard.ts`), not only bytes over 90 % of the ceiling: the
+ * cache now keeps its tiles up to the ceiling, so the bytes alone say «full»
+ * late. And after a raise for memory the error comes back with calm: only when
+ * the finer step would fit with room to spare (the memory × 1.25², the tiles
+ * growing as 1/error², under 70 % — measured on the Basilica, one step took the
+ * view from 50 % to 95 %), after 5 s of room with nothing refused, and the error that did
+ * not fit is not tried again for 30 s. The tiles' bar says it in a line
+ * («detail lowered to fit the memory»).
  */
 
 export type Hardware = "desktop" | "web" | "mobile";
@@ -70,6 +81,8 @@ export interface GovernorSample {
   maxBytes: number;
   /** a tile is downloading or parsing */
   busy: boolean;
+  /** MICRO-ME1 · tiles the cache refused since the last sample (no room, or let go a moment ago) */
+  refused?: number;
   /** ms (performance.now) */
   now: number;
 }
@@ -89,6 +102,8 @@ export interface GovernorState {
   calls: number;
   memory: number;
   profile: ErrorProfile;
+  /** MICRO-ME1 · the error is over the profile's start because the memory is full (raised for it, or held there) */
+  memoryBound: boolean;
 }
 
 const STEP = 1.25;
@@ -103,6 +118,9 @@ const RAISE_BUSY_MS = 2000;
 const FRESH = 5;
 const RELAX_MS = 1500;
 const BLOCK_MS = 10_000;
+/** MICRO-ME1 · after a raise for memory: the room that must last before a finer step, and the block of the error that did not fit */
+const RELAX_MEM_MS = 5000;
+const BLOCK_MEM_MS = 30_000;
 const WINDOW = 9;
 
 const median = (xs: number[]): number => {
@@ -129,7 +147,10 @@ export function createErrorGovernor(profile: ErrorProfile): ErrorGovernor {
   /** an error found over budget, not tried again before `blockedUntil` */
   let blocked = 0;
   let blockedUntil = -Infinity;
-  let last: Omit<GovernorState, "target" | "reason" | "profile"> = { tileGoal: p.calls, tileCalls: 0, calls: 0, memory: 0 };
+  /** MICRO-ME1 · the error is where it is because of the memory */
+  let memoryBound = false;
+  let refusedSince = -Infinity;
+  let last: Omit<GovernorState, "target" | "reason" | "profile" | "memoryBound"> = { tileGoal: p.calls, tileCalls: 0, calls: 0, memory: 0 };
   return {
     sample(s) {
       calls.push(Math.max(0, s.calls)); if (calls.length > WINDOW) calls.shift();
@@ -140,7 +161,10 @@ export function createErrorGovernor(profile: ErrorProfile): ErrorGovernor {
       const memory = s.maxBytes > 0 ? s.bytes / s.maxBytes : 0;
       last = { tileGoal, tileCalls: tc, calls: c, memory };
       const overCalls = tc > tileGoal * HIGH;
-      const overMem = memory > MEM_HIGH;
+      const refused = Math.max(0, Number(s.refused ?? 0));
+      if (refused > 0) refusedSince = s.now;
+      // MICRO-ME1 · a refused tile is memory full too (the bytes alone say it late)
+      const overMem = memory > MEM_HIGH || (refused > 0 && memory > MEM_LOW);
       const fresh = calls.length >= FRESH;
       const settled = !s.busy || s.now - lastChange >= RAISE_BUSY_MS;
       const change = (to: number, why: GovernorReason) => {
@@ -150,21 +174,29 @@ export function createErrorGovernor(profile: ErrorProfile): ErrorGovernor {
         return target;
       };
       if ((overCalls || overMem) && fresh && settled && s.now - lastChange >= RAISE_MS && target < p.max) {
-        blocked = target; blockedUntil = s.now + BLOCK_MS;
+        blocked = target; blockedUntil = s.now + (overCalls ? BLOCK_MS : BLOCK_MEM_MS);
+        memoryBound = !overCalls;
         return change(Math.min(p.max, target * STEP), overCalls ? "calls" : "memory");
       }
-      const under = tc < tileGoal * LOW && memory < MEM_LOW;
+      // MICRO-ME1 · from a raise for memory, a finer step only when it would fit
+      const memRoom = memoryBound
+        ? memory * STEP * STEP < MEM_LOW && s.now - refusedSince >= RELAX_MEM_MS
+        : memory < MEM_LOW;
+      const under = tc < tileGoal * LOW && memRoom;
       if (!under) { underSince = null; return target; }
       underSince ??= s.now;
-      if (!fresh || s.busy || target <= p.start || s.now - underSince < RELAX_MS || s.now - lastChange < RELAX_MS) return target;
+      const wait = memoryBound ? RELAX_MEM_MS : RELAX_MS;
+      if (!fresh || s.busy || target <= p.start || s.now - underSince < wait || s.now - lastChange < wait) return target;
       const next = Math.max(p.start, target / STEP);
       if (next <= blocked * 1.001 && s.now < blockedUntil) { reason = "hold"; return target; }
+      if (next <= p.start) memoryBound = false;
       return change(next, "relax");
     },
-    state: () => ({ target, reason, profile: p, ...last }),
+    state: () => ({ target, reason, profile: p, ...last, memoryBound: memoryBound && target > p.start }),
     setProfile(np) {
       p = np; target = np.start; reason = "start";
       lastChange = -Infinity; underSince = null; blocked = 0; blockedUntil = -Infinity;
+      memoryBound = false; refusedSince = -Infinity;
       calls.length = 0; tiles.length = 0;
     },
   };

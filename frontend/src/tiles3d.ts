@@ -68,6 +68,8 @@ import { estimateErrorScale, onEarth, textureSideFor, volumeDiagonal, type GeErr
 export { estimateErrorScale, onEarth, textureSideFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
 import { mergeTilePages, type MergeStats } from "./tile-merge";
 import { ERROR_MANUAL_MAX, ERROR_MANUAL_MIN, normaliseErrorChoice, type ErrorChoice, type ErrorGovernor } from "./tiles-error";
+import { cameraMark, guardCache, sameCameraView, tileDistance, type CacheGuard, type CacheGuardStats } from "./tiles-cache-guard";
+export { cameraMark, guardCache, sameCameraView, tileDistance, type CacheGuard, type CacheGuardStats } from "./tiles-cache-guard";
 
 export type RefineMode = "manual" | "auto";
 
@@ -256,9 +258,14 @@ export interface TilesStatus {
   /** MICRO-ERRORE-GEOMETRICO · the screen-space error the renderer refines to:
    *  its pixels, whose choice (the viewer's governor, or the person's), and why
    *  the governor put it there */
-  error: { px: number; choice: ErrorChoice; reason: string };
+  error: { px: number; choice: ErrorChoice; reason: string;
+    /** MICRO-ME1 · the profile's start, and whether the error is over it because the memory is full */
+    start?: number; memoryBound?: boolean };
   /** …the pages of a tile drawn as one (`tile-merge.ts`) */
   merge: MergeStats;
+  /** MICRO-ME1 · the cache's guard: what it let go and refused (`tiles-cache-guard.ts`); the bytes the view uses */
+  guard?: CacheGuardStats;
+  usedBytes?: number;
 }
 
 
@@ -333,7 +340,9 @@ export interface TilesLayer {
   setErrorChoice(v: ErrorChoice): void;
   errorChoice(): ErrorChoice;
   /** …the governor's error, applied only while the choice is "auto" */
-  setAutoError(px: number, reason?: string): void;
+  setAutoError(px: number, reason?: string, info?: { start: number; memoryBound: boolean }): void;
+  /** MICRO-ME1 · the tiles the renderer could not ask (the cache full) since the last call */
+  takeRefusals?(): number;
   /** …the draw calls the tileset's visible tiles cost (a mesh, a call) */
   drawCalls(): number;
   /** MICRO-PX3 · «Annota superficie»: the tiles whose volume meets this WORLD box
@@ -558,7 +567,13 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   } else {
     tiles.lruCache.maxBytesSize = mb * 1024 * 1024;
     tiles.lruCache.minBytesSize = Math.round(mb * 0.75) * 1024 * 1024;
+    // MICRO-ME1 · the layer's own cache guarded as the scene's is (a band, the
+    // tiles on their way counted, a tile let go not taken back for the same view)
+    guardCache(tiles.lruCache, { view: () => cameraMark(camera.matrixWorld.elements),
+      sameView: (a, b, t) => sameCameraView(a, b, tileDistance(t)) });
   }
+  /** MICRO-ME1 · the renderer's refusals (the cache full), summed between two governor's samples */
+  let refusedAcc = 0;
   // MICRO tileset dritto e nitido · the ancestors are not kept loaded under
   // their children: with it on (the renderer's default) every tile on the way
   // down was downloaded and held — 1.1 GB for 3 tiles of the Basilica
@@ -576,6 +591,7 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   let errChoice: ErrorChoice = normaliseErrorChoice(opts.errorChoice);
   let autoPx = Number(opts.errorTarget) > 0 ? Number(opts.errorTarget) : 16;
   let autoWhy = "start";
+  let autoInfo: { start: number; memoryBound: boolean } | null = null;
   const applyError = () => { tiles.errorTarget = errChoice === "auto" ? autoPx : errChoice; };
   applyError();
 
@@ -815,6 +831,7 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
       camera.updateMatrixWorld();
       if (relocPending) return;
       tiles.update();
+      refusedAcc += Number(tiles.stats?.refused ?? 0);
       if (++frame % 10 === 0) releaseAncestors();
     },
     setMode(m) {
@@ -875,8 +892,11 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
         bytes: Number(tiles.lruCache?.cachedBytes ?? 0), missing: missing.slice(), tileError, failed,
         asked: asked.size, busy: (s.downloading ?? 0) + (s.parsing ?? 0) + (s.queued ?? 0) > 0,
         maxBytes: Number(tiles.lruCache?.maxBytesSize ?? 0), placed, ge, textures: { ...texStats },
-        error: { px: Number(tiles.errorTarget), choice: errChoice, reason: errChoice === "auto" ? autoWhy : "manual" },
+        error: { px: Number(tiles.errorTarget), choice: errChoice, reason: errChoice === "auto" ? autoWhy : "manual",
+          ...(autoInfo && errChoice === "auto" ? { start: autoInfo.start, memoryBound: autoInfo.memoryBound } : {}) },
         merge: { ...mergeStats },
+        ...((tiles.lruCache as any)?.__emGuard ? { guard: (tiles.lruCache as any).__emGuard.stats() as CacheGuardStats,
+          usedBytes: Number((tiles.lruCache as any).__emGuard.usedBytes()) } : {}),
       };
     },
     bounds() {
@@ -1002,14 +1022,16 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
       changed();
     },
     errorChoice: () => errChoice,
-    setAutoError(px, reason) {
+    setAutoError(px, reason, info) {
       if (!(px > 0)) return;
-      const moved = Math.abs(px - autoPx) > 1e-6;
+      const moved = Math.abs(px - autoPx) > 1e-6 || (!!info && info.memoryBound !== autoInfo?.memoryBound);
       autoPx = px;
       if (reason) autoWhy = reason;
+      if (info) autoInfo = { ...info };
       applyError();
       if (moved && errChoice === "auto") changed();
     },
+    takeRefusals() { const r = refusedAcc; refusedAcc = 0; return r; },
     drawCalls() {
       let n = 0;
       for (const t of tiles.visibleTiles as Set<any>) {
@@ -1098,19 +1120,27 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
 export function governTiles(gov: ErrorGovernor, layers: TilesLayer[], calls: number, now: number): void {
   const governed = layers.filter((l) => l.mode() === "auto" && l.errorChoice() === "auto");
   if (!governed.length) return;
-  let tileCalls = 0, bytes = 0, maxBytes = 0, busy = false;
+  let tileCalls = 0, bytes = 0, maxBytes = 0, busy = false, refused = 0;
   // MICRO-TIL06 (T5) · layers sharing a cache count its bytes once
   const counted = new Set<unknown>();
   for (const l of governed) {
     tileCalls += l.drawCalls();
     const s = l.status();
+    refused += l.takeRefusals?.() ?? 0;
     const c = l.cache?.() ?? l;
-    if (!counted.has(c)) { counted.add(c); bytes += s.bytes; maxBytes += s.maxBytes; }
+    if (!counted.has(c)) {
+      counted.add(c);
+      // MICRO-ME1 · the bytes the VIEW uses (the guarded cache keeps the others
+      // up to its ceiling), and the tiles it held back
+      const g = (c as { __emGuard?: CacheGuard }).__emGuard;
+      bytes += g ? g.usedBytes() : s.bytes; maxBytes += s.maxBytes;
+      if (g) refused += g.takeRefusals();
+    }
     busy ||= s.busy;
   }
-  const px = gov.sample({ calls, tileCalls, bytes, maxBytes, busy, now });
-  const why = gov.state().reason;
-  for (const l of governed) l.setAutoError(px, why);
+  const px = gov.sample({ calls, tileCalls, bytes, maxBytes, busy, now, refused });
+  const st = gov.state();
+  for (const l of governed) l.setAutoError(px, st.reason, { start: st.profile.start, memoryBound: st.memoryBound });
 }
 
 /** Bytes as a person reads them. */

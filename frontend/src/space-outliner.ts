@@ -267,6 +267,9 @@ export function loadSpacePrefs(person: string | null | undefined): Space3dPrefs 
         .filter(([, v]) => v && typeof v === "object" && ["manual", "use", "auto", "light"].includes(String((v as { mode?: unknown }).mode)))
         .map(([k, v]) => [k, { mode: (v as { mode: "manual" | "use" | "auto" | "light" }).mode, ...(typeof (v as { versionId?: unknown }).versionId === "string" ? { versionId: (v as { versionId: string }).versionId } : {}) }])) : {},
       ...(typeof p.deviceUse === "string" ? { deviceUse: p.deviceUse } : {}),
+      // MICRO-ME1 · the hardware profile chosen by hand lasts (it was written and never read back:
+      // a restart went back to the machine's while the chip still said «chosen by hand» until then)
+      ...(p.hardware === "desktop" || p.hardware === "web" || p.hardware === "mobile" ? { hardware: p.hardware } : {}),
       ...(Array.isArray(p.forced) ? { forced: list(p.forced) } : {}),
       ...(p.altModes && typeof p.altModes === "object" ? { altModes: Object.fromEntries(Object.entries(p.altModes as Record<string, unknown>)
         .filter(([, v]) => v === "models" || v === "tileset" || v === "auto" || v === "use")) as Record<string, "models" | "tileset" | "auto" | "use"> } : {}),

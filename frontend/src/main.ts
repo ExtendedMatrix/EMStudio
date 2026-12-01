@@ -654,7 +654,7 @@ import {
   lotThresholds,
   saveSettings,
   SYNC_TOOLS,
-  TILES_MEMORY_MB,
+  machineTilesMemory,
   type Settings,
 } from "./settings";
 import { TILE_CACHE_MB, tileCache } from "./tile-cache";
@@ -22448,7 +22448,8 @@ function openSettings(section?: string): void {
   const grouped = (n: number): string => n.toLocaleString(getLocale());
   if (lm) lm.value = grouped(s.viewer.lodLimitMB);
   if (lp) lp.value = grouped(s.viewer.lodLimitPoints);
-  if (tm) tm.value = grouped(s.viewer.tilesMemoryMB);
+  // MICRO-ME1 · empty = the machine's (the placeholder says how much)
+  if (tm) { tm.value = s.viewer.tilesMemoryMB > 0 ? grouped(s.viewer.tilesMemoryMB) : ""; tm.placeholder = grouped(tilesCeilingMb(true)); }
   // MICRO-ERRORE-GEOMETRICO · the tilesets' error: automatic, or the person's cursor
   {
     const box = numIn("set-tiles-error-auto"), rg = numIn("set-tiles-error-px");
@@ -22463,7 +22464,8 @@ function openSettings(section?: string): void {
     if (box) box.checked = s.viewer.tilesErrorAuto !== false;
     if (rg) { rg.value = String(Math.log2(Math.max(ERROR_MANUAL_MIN, s.viewer.tilesErrorPx || prof.start))); rg.title = t("tl.errCursorTitle"); }
     if (q) { q.title = t("tl.errHelp"); q.setAttribute("aria-label", q.title); }
-    if (hint) hint.textContent = t("settings.tilesErrorHint", { hw: hardwareWord(hw), px: String(prof.start), calls: String(prof.calls) });
+    if (hint) hint.textContent = t("settings.tilesErrorHint", { hw: hardwareWord(hw), px: String(prof.start), calls: String(prof.calls),
+      how: t(space3dPrefs().hardware ? "hw.byHand" : "hw.byMachine") });
     if (box && !box.dataset.wired) {
       box.dataset.wired = "1";
       box.addEventListener("change", show);
@@ -22473,9 +22475,42 @@ function openSettings(section?: string): void {
     show();
   }
   // MICRO tileset dritto e nitido · the machine's ceiling, said beside the field
+  // MICRO-ME1 · …and how it was reached (the bridge's memory, the browser's, or the profile's prudent value)
   const tmh = document.getElementById("set-tiles-memory-hint");
-  if (tmh) tmh.textContent = t("settings.tilesMemoryHint", { mb: grouped(TILES_MEMORY_MB),
-    gb: String((navigator as { deviceMemory?: number }).deviceMemory ?? "?") });
+  const sayTiles = () => {
+    const m = tilesCeiling(true);
+    if (tm) tm.placeholder = grouped(m.mb);
+    if (tmh) tmh.textContent = t(`settings.tilesMemoryHow.${m.how}`, { mb: grouped(m.mb), gb: String(m.gb ?? "?"),
+      hw: hardwareWord(detectHardware()) }) + " " + t("settings.tilesMemoryHint2");
+  };
+  sayTiles();
+  void refreshMachineMemory(true).then(sayTiles);
+  // MICRO-ME1 · the hardware profile, here too (the Space's ⚙ chip chooses it as well)
+  const hwSel = document.getElementById("set-hw-profile") as HTMLSelectElement | null;
+  const hwHint = document.getElementById("set-hw-profile-hint");
+  const sayHw = () => {
+    if (!hwSel) return;
+    const chosen = space3dPrefs().hardware;
+    hwSel.replaceChildren(...[["auto", t("hw.auto", { hw: hardwareWord(detectHardware()) })],
+      ...(["desktop", "web", "mobile"] as const).map((h) => [h, t(`hw.${h}Long`)])].map(([v, l]) => {
+      const o = document.createElement("option"); o.value = v; o.textContent = l; o.selected = (chosen ?? "auto") === v; return o; }));
+    if (hwHint) hwHint.textContent = t(chosen ? "hw.titleChosen" : "hw.titleRead", { hw: hardwareWord(hardwareProfile()), why: (detectHardware(), hardwareWhy) });
+  };
+  sayHw();
+  if (hwSel && !hwSel.dataset.wired) {
+    hwSel.dataset.wired = "1";
+    hwSel.addEventListener("change", () => {
+      const v = hwSel.value;
+      const p = { ...space3dPrefs() };
+      if (v === "desktop" || v === "web" || v === "mobile") p.hardware = v; else delete p.hardware;
+      setSpace3dPrefs(p);
+      logInfo(t("hw.log", { hw: hardwareWord(hardwareProfile()), how: t(p.hardware ? "hw.byHand" : "hw.byMachine") }));
+      sayHw(); sayTiles();
+      const h = document.getElementById("set-tiles-error-hint"), pr = ERROR_PROFILES[hardwareProfile()];
+      if (h) h.textContent = t("settings.tilesErrorHint", { hw: hardwareWord(hardwareProfile()), px: String(pr.start), calls: String(pr.calls),
+        how: t(p.hardware ? "hw.byHand" : "hw.byMachine") });
+    });
+  }
   // MICRO-MEMORIA-SESSIONE p.1 · the scene's ceiling: empty = the machine's
   const sm = numIn("set-scene-memory-mb");
   if (sm) sm.value = s.viewer.sceneMemoryMB ? grouped(s.viewer.sceneMemoryMB) : "";
@@ -22879,7 +22914,8 @@ settingsModal.addEventListener("click", (e) => {
         setHeriverseApp.value.trim().replace(/^\/+|\/+$/g, "") || "a/heriverse",
       lodLimitMB: posNum("set-lod-limit-mb", LOD_LIMIT_MB),
       lodLimitPoints: posNum("set-lod-limit-points", LOD_LIMIT_POINTS),
-      tilesMemoryMB: Math.max(64, posNum("set-tiles-memory-mb", TILES_MEMORY_MB)),
+      // MICRO-ME1 · empty = the machine's (0)
+      tilesMemoryMB: ((n) => (n > 0 ? Math.max(64, n) : 0))(posNum("set-tiles-memory-mb", 0)),
       tilesErrorAuto: (document.getElementById("set-tiles-error-auto") as HTMLInputElement | null)?.checked ?? true,
       tilesErrorPx: ((r) => r ? Math.round(2 ** Number(r.value)) : 16)(document.getElementById("set-tiles-error-px") as HTMLInputElement | null),
       sceneMemoryMB: ((v) => (!v.trim() ? 0 : Math.max(256, posNum("set-scene-memory-mb", 0))))(
@@ -29452,7 +29488,7 @@ function narrativeSceneOptions(paused: () => boolean): Omit<Parameters<typeof mo
       plainPicks: false,
       limit: { bytes: getSettings().viewer.lodLimitMB * 1024 * 1024, points: getSettings().viewer.lodLimitPoints },
       memory: sceneMemory, onMemoryGate,
-      tilesMemoryMB: getSettings().viewer.tilesMemoryMB,
+      get tilesMemoryMB() { return tilesCeilingMb(); },
       tilesError: () => { const p = tilesErrorPrefs(); return { hardware: p.hardware, choice: p.errorChoice }; },
       isFocused: () => false,
       overlay: (k) => (k === "s3_labels_proxy" || k === "s3_labels_sketch" || k === "s3_labels_rm" ? false : space3dShown(k)),
@@ -34082,7 +34118,7 @@ function renderViewerDropped(win: Win, d: DroppedTileset, stage: HTMLElement): v
     host.className = "tsp-host";
     host.dataset.tilesetPreview = d.id;
     const handle = mount3dViewer(host, droppedUrl(d), { label: d.label,
-      model: { tiles: { source: d.reader, memoryMB: getSettings().viewer.tilesMemoryMB, ...tilesErrorPrefs() } } });
+      model: { tiles: { source: d.reader, memoryMB: tilesCeilingMb(), ...tilesErrorPrefs() } } });
     m = { id: d.id, host, handle };
     viewerDroppedMounts.set(win.id, m);
   }
@@ -40162,10 +40198,24 @@ async function refreshMachineMemory(force = false): Promise<void> {
     const r = await fetch(`${await bridgeUrl()}/machine/memory`, { cache: "no-store" });
     if (!r.ok) return;
     const j = await r.json() as { total_mb?: number; available_mb?: number | null };
+    const before = tilesCeilingMb();
     machineMemory.total = typeof j.total_mb === "number" ? j.total_mb : null;
     machineMemory.available = typeof j.available_mb === "number" ? j.available_mb : null;
+    // MICRO-ME1 · the tiles' ceiling is the machine's: a scene built before the
+    // bridge said the memory takes the true one (the scene sets it at each rebuild)
+    if (tilesCeilingMb() !== before) refreshSurfaces("scene");
   } catch { /* no bridge: the ceiling alone */ }
 }
+/** MICRO-ME1 (E.D., 1 Dec 2026) · the tiles' ceiling: the Preferences' when
+ *  set, else the MACHINE's (`machineTilesMemory`: the desktop app a quarter of
+ *  the memory the bridge reads, a browser an eighth of it or of
+ *  `navigator.deviceMemory`, else the profile's prudent value) */
+function tilesCeiling(auto = false): ReturnType<typeof machineTilesMemory> {
+  const set = getSettings().viewer.tilesMemoryMB;
+  const m = machineTilesMemory({ totalMb: machineMemory.total, desktop: isTauri(), mobile: detectHardware() === "mobile" });
+  return !auto && set > 0 ? { ...m, mb: set } : m;
+}
+function tilesCeilingMb(auto = false): number { return tilesCeiling(auto).mb; }
 /** the scene's ceiling: the Preferences', else the machine's (a quarter of it);
  *  `auto`: the machine's, whatever the Preferences say (the field's placeholder) */
 function sceneCeilingMb(auto = false): number {
@@ -42991,7 +43041,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     // MICRO-MEMORIA-SESSIONE p.1 · the guard of memory
     memory: sceneMemory, onMemoryGate,
     onLighter: (rmId, vid) => { setVersionMode([rmId], "manual", vid); logInfo(t("mem.chose", { x: currentSpace()?.rms.find((r) => r.id === rmId)?.name ?? rmId })); },
-    tilesMemoryMB: getSettings().viewer.tilesMemoryMB,
+    get tilesMemoryMB() { return tilesCeilingMb(); },
     tilesError: () => { const p = tilesErrorPrefs(); return { hardware: p.hardware, choice: p.errorChoice }; },
     isFocused: () => activeWin().id === win.id,
     overlay: (k) => space3dShown(k, win.id),
@@ -67027,7 +67077,7 @@ function vwScene(win: Win, stage: HTMLElement, target: ViewerTarget, preview: Vw
     limit: { bytes: getSettings().viewer.lodLimitMB * 1024 * 1024, points: getSettings().viewer.lodLimitPoints },
     // MICRO-MEMORIA-SESSIONE p.1 · the guard of memory
     memory: sceneMemory, onMemoryGate,
-    tilesMemoryMB: getSettings().viewer.tilesMemoryMB,
+    get tilesMemoryMB() { return tilesCeilingMb(); },
     tilesError: () => { const p = tilesErrorPrefs(); return { hardware: p.hardware, choice: p.errorChoice }; },
     isFocused: () => activeWin().id === win.id,
     // the document's scene: the models and their tileset; no proxies, no sketches, no labels

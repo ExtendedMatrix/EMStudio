@@ -47,7 +47,7 @@
 import { engine, headBytes, lodLevelOf, probeLods, tilesBarTexts } from "./embed3d-native";
 import { onFirstVisible } from "./lazy";
 import { nodeBytes, ownedByNode, RoadError, type FetchFailure } from "./node-road";
-import { createTilesLayer, formatBytes, governTiles, isTilesetUrl, readTilesetJson, tilesBar, tilesEngine, withDecoders, type RelocateFn, type TilesLayer } from "./tiles3d";
+import { cameraMark, createTilesLayer, formatBytes, governTiles, guardCache, isTilesetUrl, readTilesetJson, sameCameraView, tileDistance, tilesBar, tilesEngine, withDecoders, type RelocateFn, type TilesLayer } from "./tiles3d";
 import { createSplatLayer, isSplatMesh, readPlyHeader, splatEngine, splatRendererFor, type SplatLayer } from "./splat3d";
 import { SPLAT_PICK_OPACITY, tilesetDeclaresSplats, type SplatKind } from "./splat-rules";
 import { createErrorGovernor, ERROR_PROFILES, type ErrorChoice, type ErrorGovernor, type Hardware } from "./tiles-error";
@@ -1150,7 +1150,13 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         sceneLru.minBytesSize = Math.round(mb * 0.75) * MiB;
       };
       const sceneCache = (): any => {
-        if (!sceneLru && T?.LRUCache) { sceneLru = new T.LRUCache(); sceneCeiling(); }
+        if (!sceneLru && T?.LRUCache) {
+          sceneLru = new T.LRUCache(); sceneCeiling();
+          // MICRO-ME1 · a band under the ceiling, the tiles on their way counted,
+          // a tile let go not taken back for the same view (`tiles-cache-guard.ts`)
+          guardCache(sceneLru, { view: () => cameraMark(camera.matrixWorld.elements),
+            sameView: (a, b, t) => sameCameraView(a, b, tileDistance(t)) });
+        }
         return sceneLru;
       };
       // …and a tileset the epoch no longer uses RESTS (out of the scene, still
@@ -1169,6 +1175,12 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         }
       };
       const restLayer = (u: string, l: Live) => { l.layer.rest(); l.bar.el.remove(); resting.set(u, performance.now()); };
+      // MICRO-ME1 · the scene's cache as its guard sees it: each tile's MB, used, loaded (probes)
+      (probe as Record<string, unknown>).__spaceTilesCache = () => sceneLru ? {
+        bytes: Number(sceneLru.cachedBytes), maxBytes: Number(sceneLru.maxBytesSize), minBytes: Number(sceneLru.minBytesSize),
+        guard: sceneLru.__emGuard?.stats?.() ?? null, usedBytes: sceneLru.__emGuard?.usedBytes?.() ?? null,
+        items: (sceneLru.itemList as any[]).map((t) => ({ uri: String(t?.content?.uri ?? ""), mb: +((sceneLru.bytesMap.get(t) || 0) / MiB).toFixed(1),
+          used: sceneLru.usedSet.has(t), loaded: sceneLru.loadedSet.has(t), state: t?.internal?.loadingState ?? null })) } : null;
       (probe as Record<string, unknown>).__spaceTilesKept = () => ({ resting: [...resting.keys()].map((u) => layers.get(u)?.itemId ?? u),
         bytes: Number(sceneLru?.cachedBytes ?? 0), maxBytes: Number(sceneLru?.maxBytesSize ?? 0), layers: layers.size });
       // MICRO-ERRORE-GEOMETRICO · ONE governor for the scene's tilesets: the

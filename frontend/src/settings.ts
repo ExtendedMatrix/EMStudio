@@ -137,7 +137,8 @@ export interface ViewerSettings {
   lodLimitMB: number;
   /** …and a whole cloud over this many points */
   lodLimitPoints: number;
-  /** the memory ceiling of a tileset's automatic refinement, MB */
+  /** the memory ceiling of a tileset's automatic refinement, MB; MICRO-ME1 ·
+   *  0 = the machine's (`machineTilesMemory`, the field left empty) */
   tilesMemoryMB: number;
   /** MICRO-ERRORE-GEOMETRICO · the tilesets' screen-space error: the viewer's
    *  (true, the default: from the machine's profile and the frame's draw calls)
@@ -183,12 +184,58 @@ export const LOD_LIMIT_POINTS = 10_000_000;
  *  ceiling of before: a settings file that holds it was saved with the
  *  default, not chosen, and reads as the machine's. */
 export const TILES_MEMORY_MB_OLD = 400;
-export function machineTilesMemoryMB(deviceMemoryGB?: number | null): number {
-  const gb = Number(deviceMemoryGB ?? (typeof navigator !== "undefined" ? (navigator as { deviceMemory?: number }).deviceMemory : undefined));
-  const mem = Number.isFinite(gb) && gb > 0 ? gb : 8;
-  return Math.max(256, Math.min(2048, Math.round(mem * 1024 / 8)));
+/** MICRO-ME1 (E.D., 1 Dec 2026) · what is known of the machine, for its ceiling */
+export interface MachineMemoryInfo {
+  /** the machine's memory as the bridge reads it (`/machine/memory`), MB */
+  totalMb?: number | null;
+  /** the browser's `navigator.deviceMemory`, GB (Chromium only: rounded, at most 8) */
+  deviceMemoryGB?: number | null;
+  /** the desktop app (its WebView is the one big page of the machine) */
+  desktop?: boolean;
+  /** a phone, a tablet, a headset (the hardware profile read from the machine) */
+  mobile?: boolean;
 }
-export const TILES_MEMORY_MB = machineTilesMemoryMB();
+/** how the machine's ceiling was reached: a quarter of the memory the bridge
+ *  says (desktop), an eighth of it (a browser), an eighth of what the browser
+ *  says, or the profile's prudent value (nobody says the memory) */
+export type TilesCeilingHow = "desktop" | "bridge" | "browser" | "fallback";
+/** …the prudent values, when the memory is not said: Safari and Firefox have
+ *  no `deviceMemory`, and the desktop app asks the bridge, which may not have
+ *  answered yet. 1 GB is what the ceiling was for every machine before. */
+export const TILES_FALLBACK_MB = { desktop: 1024, web: 1024, mobile: 512 } as const;
+/** MICRO-ME1 · the tiles' ceiling, the MACHINE's.
+ *  · desktop app: a QUARTER of the memory the bridge reads, 1–4 GB — the app's
+ *    WebView is the machine's one big page; the scene's whole ceiling is also
+ *    a quarter (`memory-guard.ts`, 1–4 GB) and the tiles never get more than
+ *    it leaves. A close view of the Basilica at DPR 2 asks ~2.2 GB: it fits
+ *    from 16 GB up. 4 GB at most: WebKit's page and the GPU share the memory,
+ *    and a scene over 4 GB is a tileset to make lighter, not a ceiling to raise.
+ *  · a browser: an EIGHTH of the memory (the bridge's, when one answers; else
+ *    `navigator.deviceMemory`), 256 MB – 2 GB — a tab is one among others.
+ *  · nobody says: the profile's prudent value (`TILES_FALLBACK_MB`).
+ *  A number alone is the old call (the browser's GB). */
+export function machineTilesMemory(m?: MachineMemoryInfo | number | null): { mb: number; how: TilesCeilingHow; gb: number | null } {
+  const info: MachineMemoryInfo = typeof m === "number" || m == null ? { deviceMemoryGB: m ?? undefined } : m;
+  const navGb = typeof navigator !== "undefined" ? (navigator as { deviceMemory?: number }).deviceMemory : undefined;
+  const dm = Number(info.deviceMemoryGB === undefined ? navGb : info.deviceMemoryGB);
+  const total = Number(info.totalMb);
+  if (info.desktop && Number.isFinite(total) && total > 0)
+    return { mb: Math.max(1024, Math.min(4096, Math.round(total / 4))), how: "desktop", gb: Math.round(total / 1024) };
+  if (Number.isFinite(total) && total > 0)
+    return { mb: Math.max(256, Math.min(2048, Math.round(total / 8))), how: "bridge", gb: Math.round(total / 1024) };
+  if (!info.desktop && Number.isFinite(dm) && dm > 0)
+    return { mb: Math.max(256, Math.min(2048, Math.round(dm * 1024 / 8))), how: "browser", gb: dm };
+  return { mb: TILES_FALLBACK_MB[info.desktop ? "desktop" : info.mobile ? "mobile" : "web"], how: "fallback", gb: null };
+}
+export function machineTilesMemoryMB(m?: MachineMemoryInfo | number | null): number {
+  return machineTilesMemory(m).mb;
+}
+/** the ceiling a settings file held when nobody chose it: the default of
+ *  before MICRO-ME1 on this engine (an eighth of the browser's memory, 8 GB
+ *  when it does not say — 1 GB on WebKit) */
+export const TILES_MEMORY_MB_DEFAULT_OLD = machineTilesMemoryMB();
+/** MICRO-ME1 · the field's default: empty, the machine's */
+export const TILES_MEMORY_MB = 0;
 
 /** TRADUZIONI · «show the texts in…»: the language the texts of the GRAPH are
  *  shown in where a translation exists. "" = the interface language (the
@@ -334,7 +381,10 @@ function load(): Settings {
       developer: { ...DEFAULTS.developer, ...(parsed.developer ?? {}) },
       interaction: { ...DEFAULTS.interaction, ...(parsed.interaction ?? {}) },
       ai: { ...DEFAULTS.ai, ...(parsed.ai ?? {}) },
-      viewer: ((v) => (v.tilesMemoryMB === TILES_MEMORY_MB_OLD ? { ...v, tilesMemoryMB: TILES_MEMORY_MB } : v))(
+      // MICRO-ME1 · a ceiling equal to a default of before was the default,
+      // not a choice: it reads as the machine's (0)
+      viewer: ((v) => (v.tilesMemoryMB === TILES_MEMORY_MB_OLD || v.tilesMemoryMB === TILES_MEMORY_MB_DEFAULT_OLD || !(Number(v.tilesMemoryMB) > 0)
+        ? { ...v, tilesMemoryMB: 0 } : v))(
         { ...DEFAULTS.viewer, ...(parsed.viewer ?? {}) }),
       iiif: { ...DEFAULTS.iiif, ...(parsed.iiif ?? {}) },
       files: { ...DEFAULTS.files, ...(parsed.files ?? {}) },
