@@ -63,6 +63,7 @@ import { engine } from "./embed3d-native";
 import { NodeRoadTilesPlugin, roadFetch } from "./node-road";
 import { tileCache, TileCachePlugin } from "./tile-cache";
 import { readLeaves, type Box, type LeafResult } from "./tileset-leaves";
+import type { RelocationHeights } from "./file-frame";
 import { estimateErrorScale, onEarth, textureSideFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
 export { estimateErrorScale, onEarth, textureSideFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
 import { mergeTilePages, type MergeStats } from "./tile-merge";
@@ -322,7 +323,7 @@ export interface TilesLayer {
   relocate(key: string, fn: RelocateFn | null): void;
   /** …what the last relocation did: its key, the fit's residual, or why not,
    *  who computed it, and where the tileset stands */
-  relocated(): { key: string; residual_max_m: number | null; error?: string; via?: string; bridgeError?: string; placed?: TilesStatus["placed"] } | null;
+  relocated(): { key: string; residual_max_m: number | null; error?: string; via?: string; bridgeError?: string; heights?: RelocationHeights; placed?: TilesStatus["placed"] } | null;
   /** MICRO tileset dritto e nitido · the tileset's own up (its +Z) in the world, unit */
   up(): [number, number, number] | null;
   /** the multiplier of the errors in automatic mode: a number, or "auto" (estimated from the root) */
@@ -348,7 +349,7 @@ export interface TilesLayer {
 }
 
 export type RelocateFn = (root: { transform: number[] | null; boundingVolume: unknown }) =>
-  Promise<{ ok: boolean; transform?: number[]; residual_max_m?: number; error?: string; via?: string; bridgeError?: string }>;
+  Promise<{ ok: boolean; transform?: number[]; residual_max_m?: number; error?: string; via?: string; bridgeError?: string; heights?: RelocationHeights }>;
 
 export interface TilesOptions {
   mode?: RefineMode;
@@ -679,7 +680,7 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   let rootJson: { transform: number[] | null; boundingVolume: unknown } | null = null;
   let relocKey = opts.relocate?.key ?? "";
   let relocFn: RelocateFn | null = opts.relocate?.fn ?? null;
-  let relocState: { key: string; residual_max_m: number | null; error?: string; via?: string; bridgeError?: string } | null = null;
+  let relocState: { key: string; residual_max_m: number | null; error?: string; via?: string; bridgeError?: string; heights?: RelocationHeights } | null = null;
   let placed: TilesStatus["placed"] = "written";
   /** MICRO-PF3 · the bridge is computing where the tileset stands: no tile is
    *  asked meanwhile. Measured (the Basilica in the desktop app, WebKit): the
@@ -732,7 +733,8 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
           .multiply(W.clone().invert()));
         placed = "relocated";
         relocState = { key, residual_max_m: typeof res.residual_max_m === "number" ? res.residual_max_m : null,
-          ...(res.via ? { via: res.via } : {}), ...(res.bridgeError ? { bridgeError: res.bridgeError } : {}) };
+          ...(res.via ? { via: res.via } : {}), ...(res.bridgeError ? { bridgeError: res.bridgeError } : {}),
+          ...(res.heights ? { heights: res.heights } : {}) };
       }
       leafRead = null;
       changed();

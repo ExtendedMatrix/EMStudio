@@ -532,8 +532,29 @@ def datum_op(crs, declared=None) -> Tuple[Optional[DatumOp], Optional[str]]:
                    why=f"declared on the GeoPositionNode ({code}), built from the EPSG operation (not among PROJ's candidates for {crs})"), None
 
 
+#: MICRO-PF3b · what the heights written in a TRUE ECEF root are: the 3D Tiles
+#: standard says ellipsoidal (WGS 84); RealityScan with «Altitude: Unmodified»
+#: writes the project's heights there as they are — orthometric (the Basilica
+#: Iulia: its floor at h 14–15, i.e. 33 m under the sea if read as ellipsoidal)
+ECEF_HEIGHTS = ("ellipsoidal", "orthometric")
+#: the geoid's undulation under which both readings are the same, for the doubt
+SUSPECT_UNDULATION_M = 2.0
+
+
+def normalise_ecef_heights(value) -> Optional[str]:
+    """``"ellipsoidal"`` | ``"orthometric"`` | None (not declared); another
+    value is a ``ValueError`` — never read as one of the two"""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    v = str(value).strip().lower()
+    if v not in ECEF_HEIGHTS:
+        raise ValueError(f"ecef_heights {value!r} is neither «ellipsoidal» nor «orthometric»")
+    return v
+
+
 def relocate_true_ecef(transform: Sequence[float], bounding_volume: Dict[str, Any],
-                       target: Dict[str, Any], *, check: int = 5, datum_operation=None) -> Dict[str, Any]:
+                       target: Dict[str, Any], *, check: int = 5, datum_operation=None,
+                       ecef_heights=None) -> Dict[str, Any]:
     """The transform that puts a tileset whose ``root.transform`` is a TRUE ECEF
     one (WGS 84, ellipsoidal heights: RealityScan, Metashape's Cesium export)
     into the study's frame: its CRS minus its shift, ORTHOMETRIC heights.
@@ -550,6 +571,15 @@ def relocate_true_ecef(transform: Sequence[float], bounding_volume: Dict[str, An
     else PROJ's best; the answer's ``datum`` says which and why. No EGM2008
     grid (or a grid that answers ±Infinity) is a refusal, never ellipsoidal
     heights drawn as orthometric ones nor a NaN.
+
+    MICRO-PF3b · ``ecef_heights`` says what the root's heights are: undeclared
+    or ``"ellipsoidal"`` as above; ``"orthometric"`` (RealityScan's «Altitude:
+    Unmodified»: the project's heights written as if ellipsoidal) are taken as
+    they are, the geoid NOT subtracted (no grid needed). The answer's
+    ``heights`` gives both readings over the root's volume (min, middle, max)
+    and, when undeclared, ``suspect``: read as ellipsoidal the whole volume is
+    under the sea while read as orthometric it is not — the choice is the
+    person's (the Inspector asks it), never taken here.
     """
     from pyproj import Transformer
     from s3dgraphy.geometry.frame import _apply, _column_major, _mat, volume_points
@@ -565,6 +595,10 @@ def relocate_true_ecef(transform: Sequence[float], bounding_volume: Dict[str, An
     chk = volume_points(bounding_volume, check) if check > 1 else []
     if not pts:
         return {"ok": False, "error": "no points to fit on (a region volume is already geographic)"}
+    try:
+        heights = normalise_ecef_heights(ecef_heights)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
     M = _mat(transform)
     to_geo = Transformer.from_crs("EPSG:4978", "EPSG:4979", always_xy=True)
     hz, why = datum_op(crs, datum_operation)
@@ -574,7 +608,7 @@ def relocate_true_ecef(transform: Sequence[float], bounding_volume: Dict[str, An
     # the study's origin, back on the Earth: the guard against a fake ECEF
     olon, olat = hz.inverse(tsh[0], tsh[1])
     geoid, geoid_how = _geoid_op(at=(olon, olat))
-    if geoid is None:
+    if geoid is None and heights != "orthometric":
         return {"ok": False, "error": f"no EGM2008 geoid: {geoid_how} — the heights cannot be made orthometric",
                 "datum": hz.words(), "geoid": {"crs": GEOID_CRS, "how": geoid_how}}
 
@@ -582,10 +616,14 @@ def relocate_true_ecef(transform: Sequence[float], bounding_volume: Dict[str, An
         x, y, z = _apply(M, p)
         lon, lat, h = to_geo.transform(x, y, z)
         e, n = hz.transform(lon, lat)
-        H = geoid.transform(lon, lat, h)[2]
+        # the undulation, for both readings (None without a grid: declared orthometric)
+        und = h - geoid.transform(lon, lat, h)[2] if geoid is not None else None
+        if und is not None and not math.isfinite(und):
+            raise ArithmeticError(f"PROJ answered a number that is not finite at lon {lon:.6f}, lat {lat:.6f} (the geoid)")
+        H = h if heights == "orthometric" else h - und
         if not all(math.isfinite(v) for v in (e, n, H)):
             raise ArithmeticError(f"PROJ answered a number that is not finite at lon {lon:.6f}, lat {lat:.6f} (E {e}, N {n}, H {H})")
-        return (e - tsh[0], n - tsh[1], H - tsh[2]), (lon, lat, h, h - H)
+        return (e - tsh[0], n - tsh[1], H - tsh[2]), (lon, lat, h, und)
 
     centre = [sum(p[k] for p in pts) / len(pts) for k in range(3)]
     try:
@@ -602,11 +640,31 @@ def relocate_true_ecef(transform: Sequence[float], bounding_volume: Dict[str, An
         errs = [math.dist(true_of(p)[0], _apply([*fit, [0, 0, 0, 1]], p)) for p in (chk or pts)]
     except ArithmeticError as exc:
         return {"ok": False, "error": str(exc), "datum": hz.words(), "geoid": {"crs": GEOID_CRS, "how": geoid_how}}
+    # MICRO-PF3b · the two readings of the heights over the volume, and the doubt
+    hs = [true_of(p)[1] for p in pts]
+    raw = [x[2] for x in hs]
+    unds = [x[3] for x in hs if x[3] is not None]
+    as_orth = [min(raw), ch, max(raw)]
+    as_ell = [min(x[2] - x[3] for x in hs), ch - und, max(x[2] - x[3] for x in hs)] if unds and und is not None else None
+    suspect = bool(heights is None and as_ell is not None and und is not None and abs(und) > SUSPECT_UNDULATION_M
+                   and as_ell[2] < 0 <= as_orth[1])
+    hwords = {"declared": heights, "read_as": heights or "ellipsoidal",
+              "as_ellipsoidal": [round(v, 3) for v in as_ell] if as_ell else None,
+              "as_orthometric": [round(v, 3) for v in as_orth],
+              "undulation_m": round(und, 3) if und is not None else None, "suspect": suspect,
+              "why": ("declared orthometric: the root's heights are the project's, the geoid not subtracted"
+                      if heights == "orthometric" else
+                      "declared ellipsoidal (WGS 84, the 3D Tiles standard): the geoid subtracted"
+                      if heights == "ellipsoidal" else
+                      "not declared: read as ellipsoidal (the 3D Tiles standard), the geoid subtracted"
+                      + ("; read so the whole model is under the sea — its heights may be orthometric "
+                         "(RealityScan's «Altitude: Unmodified»): to be declared" if suspect else ""))}
     return {"ok": True, "transform": _column_major(fit), "target": {"crs": crs, "shift": tsh},
             "residual_rms_m": math.sqrt(sum(e * e for e in errs) / len(errs)), "residual_max_m": max(errs),
             "points": len(chk or pts), "written": {"lat": clat, "lon": clon, "h": ch}, "true": {"x": q[0], "y": q[1], "z": q[2]},
             "datum": hz.words(),
             "geoid": {"crs": GEOID_CRS, "undulation_m": und, "how": geoid_how},
+            "heights": hwords,
             "from_study_m": far}
 
 

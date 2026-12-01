@@ -116,10 +116,34 @@ export function studyTarget(geo: Record<string, unknown> | null | undefined, fra
   return { crs: frame.crs, shift: frame.shift, own: true };
 }
 
+/** MICRO-PF3b · what the heights of a TRUE ECEF root are, as declared on the
+ *  tileset (`data.ecef_heights`): `ellipsoidal` (WGS 84, the 3D Tiles standard)
+ *  or `orthometric` (RealityScan's «Altitude: Unmodified»: the project's heights
+ *  written as they are). null = not declared: read as ellipsoidal, and the
+ *  bridge says when that reading is doubtful (`Relocation.heights.suspect`). */
+export type EcefHeights = "ellipsoidal" | "orthometric";
+export const ECEF_HEIGHTS: EcefHeights[] = ["ellipsoidal", "orthometric"];
+export function ecefHeightsOf(data: Record<string, unknown> | null | undefined): EcefHeights | null {
+  const v = typeof data?.ecef_heights === "string" ? data.ecef_heights.trim().toLowerCase() : "";
+  return v === "ellipsoidal" || v === "orthometric" ? v : null;
+}
+
 /** What a frame and its landing say, as one key (a layer relocated again only
  *  when it changes) */
-export const frameKey = (f: FileFrame | null, target: { crs: string; shift: number[]; datum_operation?: string } | null): string =>
-  f && target ? `${f.crs}|${f.shift.join(",")}>${target.crs}|${target.shift.join(",")}${target.datum_operation ? `|${target.datum_operation}` : ""}` : "";
+export const frameKey = (f: FileFrame | null, target: { crs: string; shift: number[]; datum_operation?: string; ecef_heights?: EcefHeights } | null): string =>
+  f && target ? `${f.crs}|${f.shift.join(",")}>${target.crs}|${target.shift.join(",")}${target.datum_operation ? `|${target.datum_operation}` : ""}${target.ecef_heights ? `|h:${target.ecef_heights}` : ""}` : "";
+
+/** MICRO-PF3b · the bridge's two readings of a TRUE ECEF root's heights over
+ *  its volume ([min, middle, max], metres above the sea), and the doubt */
+export interface RelocationHeights {
+  declared: EcefHeights | null;
+  read_as: EcefHeights;
+  as_ellipsoidal: [number, number, number] | null;
+  as_orthometric: [number, number, number];
+  undulation_m: number | null;
+  suspect: boolean;
+  why?: string;
+}
 
 export interface Relocation {
   ok: boolean;
@@ -134,13 +158,15 @@ export interface Relocation {
   bridgeError?: string;
   /** MICRO-DATUM-DICHIARATO · the datum operation the bridge used, and whether it was the declared one */
   datum?: { operation: string | null; declared: boolean; code?: string | null; why?: string; accuracy_m?: number | null };
+  /** MICRO-PF3b · a TRUE ECEF root: how its heights were read (absent: an old bridge, or not ECEF) */
+  heights?: RelocationHeights;
 }
 
 const asked = new Map<string, Promise<Relocation>>();
 
 /** the browser's relocation in place of the bridge's refusal, or the refusal */
 function browserOr(refused: Relocation, root: { transform: number[] | null; boundingVolume: unknown },
-                   frame: FileFrame, target: { crs: string; shift: number[]; datum_operation?: string }): Relocation {
+                   frame: FileFrame, target: { crs: string; shift: number[]; datum_operation?: string; ecef_heights?: EcefHeights }): Relocation {
   // MICRO-DATUM-DICHIARATO · the browser knows no datum operation: for a root
   // in TRUE ECEF a declared one is never replaced by its reading — the refusal
   // is said (a file of shifted coordinates involves none)
@@ -154,7 +180,7 @@ function browserOr(refused: Relocation, root: { transform: number[] | null; boun
  *  the browser's (`relocateInBrowser`) when the projection is one it knows,
  *  else the refusal — and the layer is centred, upright. */
 export function relocation(base: string | null, root: { transform: number[] | null; boundingVolume: unknown },
-                           frame: FileFrame, target: { crs: string; shift: number[]; datum_operation?: string }): Promise<Relocation> {
+                           frame: FileFrame, target: { crs: string; shift: number[]; datum_operation?: string; ecef_heights?: EcefHeights }): Promise<Relocation> {
   if (!base) return Promise.resolve(browserOr({ ok: false, error: "no-bridge" }, root, frame, target));
   if (!root.transform || root.transform.length !== 16) return Promise.resolve({ ok: false, error: "no-transform" });
   const k = `${base}|${root.transform.join(",")}|${frameKey(frame, target)}`;
@@ -162,7 +188,7 @@ export function relocation(base: string | null, root: { transform: number[] | nu
   if (!p) {
     p = fetch(`${base}/geo/tileset-frame`, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ transform: root.transform, bounding_volume: root.boundingVolume, frame, target,
-        datum_operation: target.datum_operation ?? null }) })
+        datum_operation: target.datum_operation ?? null, ecef_heights: target.ecef_heights ?? null }) })
       .then(async (r): Promise<Relocation> => {
         if (r.status === 404) return { ok: false, error: "old-bridge" };
         const j = await r.json().catch(() => null) as Relocation | null;
