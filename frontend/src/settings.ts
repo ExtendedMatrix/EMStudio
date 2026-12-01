@@ -164,6 +164,10 @@ export interface ViewerSettings {
   leftDrag: "auto" | "orbit" | "select" | "pan";
   /** PARTE 0b · two fingers orbit the other way round (off: as the left drag) */
   invertTrackpadOrbit?: boolean;
+  /** MICRO-ME4 · the Space's tilesets fetched, decoded and drawn in a worker
+   *  of their own (`tiles-remote.ts`); off by default — the first half of the
+   *  Space in its own thread. Where the browser cannot, the page draws them. */
+  spaceWorker?: boolean;
 }
 
 /** MICRO-3DTILES · the defaults of the three, MEASURED (the MICRO's report,
@@ -296,7 +300,7 @@ const DEFAULTS: Settings = {
             lodLimitMB: LOD_LIMIT_MB, lodLimitPoints: LOD_LIMIT_POINTS, tilesMemoryMB: TILES_MEMORY_MB, tileCacheMB: TILE_CACHE_MB,
             tilesErrorAuto: true, tilesErrorPx: 16,
             emulate3Button: false, emulateNumpad: false, autoPerspective: true, leftDrag: "auto",
-            invertTrackpadOrbit: false },
+            invertTrackpadOrbit: false, spaceWorker: false },
   // No default base, for the same reason the ATON one has none: a wrong host
   // would look like a broken image service rather than an unconfigured one.
   iiif: { base: "", mirador: "https://projectmirador.org/embed/" },

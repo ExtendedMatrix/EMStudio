@@ -325,6 +325,7 @@ import { buildSpace, citationKey, SpaceMarks, UnansweredFiles, type Space, type 
 import { diagnose, errorText, FailureLog, isNetworkError, type LoadFailure, type Probes } from "./load-failure";
 import { chooseForHardware, chooseVersion, flowForHardware, SCENE_USES, USES, type Hardware, type HardwareEntry } from "./asset-versions";
 import { ERROR_MANUAL_MIN, ERROR_PROFILES, normaliseErrorChoice, type ErrorChoice } from "./tiles-error";
+import { lastThreadResult, threadSupport } from "./tiles-remote";
 import { mountGeoSpace, type GeoSpaceDeps } from "./geo-space";
 import { mountGisSpace, type GisDocumentAsk, type GisSpace, type GisSpaceDeps } from "./gis-space";
 import { horizontalsOf, layerKey, layersOfValues, mountLayerSpace, verticalsOf, type LayerSpace, type LayerTool, type PluginLayer } from "./plugin-layers";
@@ -22601,6 +22602,18 @@ function openSettings(section?: string): void {
   chk("set-nav-numpad", s.viewer.emulateNumpad);
   chk("set-nav-autopersp", s.viewer.autoPerspective);
   chk("set-nav-invorbit", !!s.viewer.invertTrackpadOrbit);
+  // MICRO-ME4 · the tilesets in a thread of their own: the switch, and what this browser can do
+  chk("set-space-worker", !!s.viewer.spaceWorker);
+  {
+    const hint = document.getElementById("set-space-worker-hint");
+    if (hint) {
+      const sp = threadSupport(), last = lastThreadResult();
+      hint.textContent = !(sp.worker && sp.offscreen && sp.transfer) ? t("settings.spaceWorkerNo")
+        : last && !last.ok ? t("settings.spaceWorkerFailed", { why: last.why ?? "?" })
+        : last?.ok ? t("settings.spaceWorkerOk", { gpu: last.gpu || "WebGL2" })
+        : t("settings.spaceWorkerMaybe");
+    }
+  }
   const ld = document.getElementById("set-nav-leftdrag") as HTMLSelectElement | null;
   if (ld) ld.value = s.viewer.leftDrag;
   const seen = document.getElementById("set-nav-middle-seen");
@@ -23250,6 +23263,7 @@ settingsModal.addEventListener("click", (e) => {
       emulateNumpad: !!(document.getElementById("set-nav-numpad") as HTMLInputElement | null)?.checked,
       autoPerspective: (document.getElementById("set-nav-autopersp") as HTMLInputElement | null)?.checked ?? true,
       invertTrackpadOrbit: !!(document.getElementById("set-nav-invorbit") as HTMLInputElement | null)?.checked,
+      spaceWorker: !!(document.getElementById("set-space-worker") as HTMLInputElement | null)?.checked,
       leftDrag: ((v) => (v === "orbit" || v === "select" || v === "pan" ? v : "auto"))((document.getElementById("set-nav-leftdrag") as HTMLSelectElement | null)?.value),
     },
     iiif: {
@@ -29853,6 +29867,7 @@ function narrativeSceneOptions(paused: () => boolean): Omit<Parameters<typeof mo
       limit: { bytes: getSettings().viewer.lodLimitMB * 1024 * 1024, points: getSettings().viewer.lodLimitPoints },
       memory: sceneMemory, onMemoryGate,
       get tilesMemoryMB() { return tilesCeilingMb(); },
+      tilesThread: () => !!getSettings().viewer.spaceWorker,
       tilesError: () => { const p = tilesErrorPrefs(); return { hardware: p.hardware, choice: p.errorChoice }; },
       isFocused: () => false,
       overlay: (k) => (k === "s3_labels_proxy" || k === "s3_labels_sketch" || k === "s3_labels_rm" ? false : space3dShown(k)),
@@ -43417,6 +43432,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     memory: sceneMemory, onMemoryGate,
     onLighter: (rmId, vid) => { setVersionMode([rmId], "manual", vid); logInfo(t("mem.chose", { x: currentSpace()?.rms.find((r) => r.id === rmId)?.name ?? rmId })); },
     get tilesMemoryMB() { return tilesCeilingMb(); },
+    tilesThread: () => !!getSettings().viewer.spaceWorker,
     tilesError: () => { const p = tilesErrorPrefs(); return { hardware: p.hardware, choice: p.errorChoice }; },
     isFocused: () => activeWin().id === win.id,
     overlay: (k) => space3dShown(k, win.id),
@@ -67586,6 +67602,7 @@ function vwScene(win: Win, stage: HTMLElement, target: ViewerTarget, preview: Vw
     // MICRO-MEMORIA-SESSIONE p.1 · the guard of memory
     memory: sceneMemory, onMemoryGate,
     get tilesMemoryMB() { return tilesCeilingMb(); },
+    tilesThread: () => !!getSettings().viewer.spaceWorker,
     tilesError: () => { const p = tilesErrorPrefs(); return { hardware: p.hardware, choice: p.errorChoice }; },
     isFocused: () => activeWin().id === win.id,
     // the document's scene: the models and their tileset; no proxies, no sketches, no labels

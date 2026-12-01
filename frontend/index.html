@@ -672,6 +672,15 @@
               ><span data-i18n="settings.tileCacheMB">Tile cache on disk (MB)</span>
               <input id="set-tile-cache-mb" type="text" inputmode="numeric" />
             </label>
+            <!-- MICRO-ME4 · the tilesets in a thread of their own (off by default) -->
+            <label class="settings-check">
+              <input id="set-space-worker" type="checkbox" />
+              <span data-i18n="settings.spaceWorker">Draw the tilesets in a thread of their own (experimental)</span>
+            </label>
+            <p class="settings-hint">
+              <span data-i18n="settings.spaceWorkerHint">The tiles are downloaded, decoded and drawn outside the interface: the graph and the tables stay fluid while a large tileset loads. It applies to the tilesets opened after the change.</span>
+              <span id="set-space-worker-hint"></span>
+            </p>
             <p class="settings-hint">
               <span id="set-tile-cache-hint"></span>
               <button type="button" id="set-tile-cache-clear" data-i18n="settings.tileCacheClear">Empty the tile cache</button>

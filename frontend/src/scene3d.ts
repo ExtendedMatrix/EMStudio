@@ -51,6 +51,7 @@ import { cameraMark, createTilesLayer, formatBytes, governTiles, guardCache, isT
 import { createSplatLayer, isSplatMesh, readPlyHeader, splatEngine, splatRendererFor, type SplatLayer } from "./splat3d";
 import { SPLAT_PICK_OPACITY, tilesetDeclaresSplats, type SplatKind } from "./splat-rules";
 import { createErrorGovernor, ERROR_PROFILES, type ErrorChoice, type ErrorGovernor, type Hardware } from "./tiles-error";
+import { remoteTilesEngine, threadFailed, threadSupport, tilesThread, type RemoteEngine } from "./tiles-remote";
 import type { OverlayKey, OverlayValueKey } from "./overlays";
 import {
   alignedView, AXIS_INDEX, AXIS_VECTOR, boxZoom, freeAxes, modalHeader, threeToBlender, type ModalWords, clipPlanes, flyArrival, flightBetween, flightMs, DRAG_PX, dragIntent, dragZoomFactor,
@@ -506,6 +507,10 @@ export interface SpaceSceneOptions {
   onTileError?: (key: string, label: string, url: string, error: { file: string; message: string; count: number }) => void;
   /** MICRO-3DTILES · the threshold and the tiles' memory (the Preferences) */
   limit?: { bytes: number; points: number };
+  /** MICRO-ME4 · the tilesets drawn in a thread of their own (Preferences ▸
+   *  «Spazio in un thread suo», off by default; a probe's `__EM_SPACE_THREAD__`
+   *  "worker" | "page" wins), read when a tileset opens: `tiles-remote.ts` */
+  tilesThread?: () => boolean;
   /** MICRO-MEMORIA-SESSIONE p.1 · the guard of memory: the scene's ceiling (the
    *  Preferences) and what the machine has free (the bridge; null = unknown),
    *  read at each rebuild; a model gated, and the version the person chose instead */
@@ -1026,6 +1031,13 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         /** MICRO-SPAZIO-COMPATTO p.3 · the same controls elsewhere (the Inspector's) */
         extra: Set<ReturnType<typeof tilesBar>> };
       const layers = new Map<string, Live>();
+      /** MICRO-ME4 · the tiles' worker of this scene (none until a tileset goes there), and why each tileset is where it is */
+      let remote: RemoteEngine | null = null;
+      const threadWhy = new Map<string, string>();
+      (probe as Record<string, unknown>).__spaceThread = () => ({ support: threadSupport(), failed: threadFailed(),
+        wanted: !!opts.tilesThread?.(), forced: (globalThis as { __EM_SPACE_THREAD__?: string }).__EM_SPACE_THREAD__ ?? null,
+        layers: [...layers.entries()].map(([u, l]) => ({ id: l.itemId, thread: (l.layer as { thread?: string }).thread ?? "page", why: threadWhy.get(u) ?? null })),
+        engine: remote?.stats() ?? null });
       /** MICRO-PX7 · the Gaussian splats drawn, by their file (kept across rebuilds, as a tileset) */
       const splatLayers = new Map<string, { layer: SplatLayer; itemId: string }>();
       let S: any = null;
@@ -1303,7 +1315,24 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         }
         live = layers.get(url);
         if (live) { resting.delete(url); live.itemId = itemId; live.layer.relocate(relocate?.key ?? "", relocate?.fn ?? null); return live; }
-        const layer = createTilesLayer(E, T, url, camera, renderer, { memoryMB: memoryMB ?? opts.tilesMemoryMB, archive, ...(mode ? { mode } : {}),
+        // MICRO-ME4 · in a worker of its own when wanted and possible (`tiles-remote.ts`)
+        const forced = (globalThis as { __EM_SPACE_THREAD__?: string }).__EM_SPACE_THREAD__;
+        const th = tilesThread({ wanted: forced ? forced === "worker" : !!opts.tilesThread?.(), support: threadSupport(),
+          failed: threadFailed(), source: !!source, nodeOwned: ownedByNode(url), splats: plugins.length > 0 });
+        threadWhy.set(url, th.why);
+        let layer: TilesLayer | null = null;
+        if (th.thread === "worker") {
+          remote ??= remoteTilesEngine(THREE, host);
+          if (await remote.ready) {
+            live = layers.get(url);
+            if (live) { resting.delete(url); live.itemId = itemId; live.layer.relocate(relocate?.key ?? "", relocate?.fn ?? null); return live; }
+            if (disposed) return null;
+            layer = remote.open(url, { memoryMB: memoryMB ?? opts.tilesMemoryMB, archive, ...(mode ? { mode } : {}),
+              ...(errorScale !== undefined ? { errorScale } : {}), errorChoice: errorChoice ?? te.choice,
+              errorTarget: governor(te.hardware).state().target }, relocate ?? null);
+          } else threadWhy.set(url, "failed");
+        }
+        layer ??= createTilesLayer(E, T, url, camera, renderer, { memoryMB: memoryMB ?? opts.tilesMemoryMB, archive, ...(mode ? { mode } : {}),
           ...(plugins.length ? { plugins } : {}),
           ...(source ? { source } : {}), ...(relocate ? { relocate } : {}), ...(errorScale !== undefined ? { errorScale } : {}),
           errorChoice: errorChoice ?? te.choice, errorTarget: governor(te.hardware).state().target,
@@ -1351,7 +1380,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         let points = 0;
         l.layer.object.traverse((o: any) => { if (o.isPoints) points++; });
         const fr = l.layer.bounds(), cube = l.layer.rootBox();
-        return { id: l.itemId, files: l.layer.loadedFiles(), status: l.layer.status(), mode: l.layer.mode(), relocated: l.layer.relocated(),
+        return { id: l.itemId, thread: (l.layer as { thread?: string }).thread ?? "page", files: l.layer.loadedFiles(), status: l.layer.status(), mode: l.layer.mode(), relocated: l.layer.relocated(),
           box: box ? [...box.min.toArray(), ...box.max.toArray()] : null, points,
           // MICRO-FOTO-DOCUMENTI-BBOX D · what a frame takes, and the root's cube
           bounds: fr ? [...fr.min.toArray(), ...fr.max.toArray()] : null,
@@ -1533,6 +1562,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           // MICRO-RIFINITURE p.6 · a model that comes while the models are faded
           if (o.isMesh && item.kind !== "proxy" && rmOp < 1 && o.material)
             for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+              if (m.userData.ghost) continue; // MICRO-ME4 · a tile's ghost: depth only, faded in the worker
               if (m.userData.baseOpacity === undefined) m.userData.baseOpacity = m.opacity ?? 1;
               if (m.userData.baseTransparent === undefined) m.userData.baseTransparent = !!m.transparent;
               m.opacity = m.userData.baseOpacity * rmOp; m.transparent = true; m.needsUpdate = true;
@@ -3205,6 +3235,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
             o.material.opacity = proxyOpacity() * (o.material.userData.typeOpacity ?? 1);
           } else if (o.isMesh && o.userData.rmId && o.material) {
             for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+              if (m.userData.ghost) continue; // MICRO-ME4 · a tile's ghost: the worker fades the tiles
               if (m.userData.baseOpacity === undefined) m.userData.baseOpacity = m.opacity ?? 1;
               if (m.userData.baseTransparent === undefined) m.userData.baseTransparent = !!m.transparent;
               const want = m.userData.baseOpacity * rmOp;
@@ -3898,7 +3929,12 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         placePreview();
         // the camera moved in this frame (the damping, a passage, the globe's hands): a few more
         if (camMoved()) wakeScene(300);
-        renderer.render(scene, camera);
+        // MICRO-ME4 · the camera to the tiles' worker: it draws them under this frame
+        if (remote) remote.flush(camera, renderer.domElement.clientWidth || w, renderer.domElement.clientHeight || h,
+          renderer.getPixelRatio(), sceneCeilingMb(), val("s3_opacity_rm", 1));
+        // MICRO-ME4 · a probe's `__EM_SPACE_NO_DRAW__`: the page draws nothing of the scene (to measure
+        // what its own drawing costs beside the tiles' worker; never set by the app)
+        if (!(globalThis as { __EM_SPACE_NO_DRAW__?: boolean }).__EM_SPACE_NO_DRAW__) renderer.render(scene, camera);
         drawnAt = performance.now();
         drawnMut = sceneMut.n;
         if (live.length) governTick(live);
@@ -4879,6 +4915,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         dropPendingPick();
         for (const l of layers.values()) l.layer.dispose();
         layers.clear();
+        remote?.dispose();
+        remote = null;
         for (const x of splatLayers.values()) x.layer.dispose();
         splatLayers.clear();
         try { scene.userData.__emSplatRenderer?.dispose?.(); } catch { /* gone */ }

@@ -62,7 +62,7 @@
  */
 import { decodeAtSidePlugin, decodeAtSideSupported, decodePool, workerDecodeStats } from "./tile-image-side";
 import { canStripFor, uploaderFor, type UploadStats } from "./tile-gpu-upload";
-import { engine } from "./embed3d-native";
+import { engine } from "./three-engine";
 import { NodeRoadTilesPlugin, roadFetch } from "./node-road";
 import { tileCache, TileCachePlugin } from "./tile-cache";
 import { readLeaves, type Box, type LeafResult } from "./tileset-leaves";
