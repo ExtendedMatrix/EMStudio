@@ -1181,6 +1181,35 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         guard: sceneLru.__emGuard?.stats?.() ?? null, usedBytes: sceneLru.__emGuard?.usedBytes?.() ?? null,
         items: (sceneLru.itemList as any[]).map((t) => ({ uri: String(t?.content?.uri ?? ""), mb: +((sceneLru.bytesMap.get(t) || 0) / MiB).toFixed(1),
           used: sceneLru.usedSet.has(t), loaded: sceneLru.loadedSet.has(t), state: t?.internal?.loadingState ?? null })) } : null;
+      // MICRO-ME3 · the tiles' textures as the GPU holds them: how many, how many
+      // compressed (KTX2 → ASTC/BC/ETC), their bytes (a compressed one: its
+      // mip levels' data; a strip texture: userData.byteLength; a picture: w·h·4,
+      // + 1/3 with mipmaps), the compressed formats seen
+      (probe as Record<string, unknown>).__spaceTexGpu = () => {
+        const seen = new Set<any>();
+        let n = 0, compressed = 0, bytes = 0, cbytes = 0, maxSide = 0;
+        const formats: Record<string, number> = {};
+        for (const l of liveLayers()) l.layer.object.traverse((o: any) => {
+          const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+          for (const m of mats) for (const k of Object.keys(m)) {
+            const tx = m[k];
+            if (!tx?.isTexture || seen.has(tx)) continue;
+            seen.add(tx); n++;
+            const w = Number(tx.image?.width ?? 0), h = Number(tx.image?.height ?? 0);
+            maxSide = Math.max(maxSide, w, h);
+            let b = 0;
+            if (tx.isCompressedTexture) {
+              compressed++;
+              formats[String(tx.format)] = (formats[String(tx.format)] ?? 0) + 1;
+              for (const mm of tx.mipmaps ?? []) b += Number(mm?.data?.byteLength ?? 0);
+              cbytes += b;
+            } else if (tx.userData?.byteLength) b = Number(tx.userData.byteLength);
+            else b = w * h * 4 * (tx.generateMipmaps !== false && tx.minFilter !== 1006 && tx.minFilter !== 1003 ? 4 / 3 : 1);
+            bytes += b;
+          }
+        });
+        return { textures: n, compressed, MB: +(bytes / MiB).toFixed(1), compressedMB: +(cbytes / MiB).toFixed(1), maxSide, formats };
+      };
       (probe as Record<string, unknown>).__spaceTilesKept = () => ({ resting: [...resting.keys()].map((u) => layers.get(u)?.itemId ?? u),
         bytes: Number(sceneLru?.cachedBytes ?? 0), maxBytes: Number(sceneLru?.maxBytesSize ?? 0), layers: layers.size });
       // MICRO-ERRORE-GEOMETRICO · ONE governor for the scene's tilesets: the

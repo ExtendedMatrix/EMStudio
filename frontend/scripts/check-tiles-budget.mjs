@@ -71,4 +71,9 @@ eq([mt({ deviceMemoryGB: 8 }), mt({ deviceMemoryGB: 4 }), mt({ deviceMemoryGB: 1
 eq([mt({ deviceMemoryGB: null }), mt({ deviceMemoryGB: null, mobile: true })], [[1024, "fallback"], [512, "fallback"]],
   "Safari, Firefox (no deviceMemory): the profile's prudent value — web 1 GB, mobile 512 MB");
 
+// MICRO-ME3 · a KTX2 texture enters at the side: its larger mip levels dropped
+const chain = (w, h) => { const l = []; for (;;) { l.push({ width: w, height: h }); if (w === 1 && h === 1) break; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); } return l; };
+eq([B.compressedBaseLevel(chain(4096, 4096), 1024), B.compressedBaseLevel(chain(4096, 4096), 2048), B.compressedBaseLevel(chain(4096, 4096), 4096),
+    B.compressedBaseLevel(chain(8192, 4096), 2048), B.compressedBaseLevel(chain(512, 512), 2048), B.compressedBaseLevel([{ width: 4096, height: 4096 }], 1024)],
+  [2, 1, 0, 2, 0, 0], "KTX2 at the entry side: 4096² → level 2 at 1024, level 1 at 2048, whole at 4096; 8192×4096 → 2048×1024 (w·h ≤ side²); small or no mips: whole");
 console.log(`check-tiles-budget: ${n} checks passed`);

@@ -730,6 +730,9 @@ TOOLS = {
     "obj2tiles": {"max": lambda c: max(1, min(4, c // 3)), "cores": lambda c: max(2, c // max(1, min(4, c // 3)))},
     "ktx2": {"max": lambda c: max(1, min(3, c // 4)), "cores": lambda c: min(4, max(1, c))},
     "gltfpack": {"max": lambda c: max(1, min(8, c)), "cores": lambda c: 1},
+    # MICRO-ME3 · a tileset's pictures into KTX2 while it is packed: one at a
+    # time, every core the queue may use (its tiles are many small gltfpack runs)
+    "ktx2_tiles": {"max": lambda c: 1, "cores": lambda c: max(1, c)},
     "pack": {"max": lambda c: 2, "cores": lambda c: 1},
     "addon": {"max": lambda c: 2, "cores": lambda c: 0},
 }

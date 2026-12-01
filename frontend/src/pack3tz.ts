@@ -40,16 +40,54 @@ export interface PackResult {
   content_digest?: { digest: string; files: number; computed_by: string };
   canonical?: { canonical?: boolean; reasons?: string[] } | null;
   error?: string;
+  /** MICRO-ME3 · the pictures made KTX2 (bridge level 99): what was done */
+  textures?: PackTexturesSaid;
+  /** MICRO-ME3 · with KTX2 the archive is ANOTHER content: the folder's own digest */
+  source_content_digest?: { digest: string; files: number; computed_by: string };
+}
+
+/** MICRO-ME3 · «texture compresse KTX2» while packing: on by default, the
+ *  largest side 4096 (leaves ≤ 4096, coarser tiles ≤ 2048) or 2048 (all). */
+export interface PackTextures { ktx2: boolean; side: 4096 | 2048 }
+export const PACK_TEXTURES_DEFAULT: PackTextures = { ktx2: true, side: 4096 };
+/** The bridge level that converts the pictures while packing */
+export const BRIDGE_LEVEL_PACK_KTX2 = 99;
+export interface PackTexturesSaid {
+  format: "ktx2"; codec: string; mipmaps: boolean; leaf_max_side: number; coarse_max_side: number;
+  pictures: number; tiles_converted: number; picture_bytes_before: number; picture_bytes_after: number;
+  gpu_bytes_before: number; gpu_bytes_after: number; encoder: { name: string; version: string }; seconds: number;
+}
+
+/** A stored choice read back: anything not understood is the default. */
+export function packTexturesOf(raw: unknown): PackTextures {
+  const r = (raw && typeof raw === "object" ? raw : {}) as { ktx2?: unknown; side?: unknown };
+  return { ktx2: typeof r.ktx2 === "boolean" ? r.ktx2 : PACK_TEXTURES_DEFAULT.ktx2,
+           side: r.side === 2048 ? 2048 : 4096 };
+}
+
+/** Where a folder packs: `X.3tz`, or `X_ktx2_<side>.3tz` with KTX2 (the plain
+ *  archive of the same folder is another content and keeps its name). */
+export function packedName(folder: string, tex?: PackTextures | null): string {
+  const p = folder.replace(/[/\\]+$/, "");
+  return tex?.ktx2 ? `${p}_ktx2_${tex.side}.3tz` : `${p}.3tz`;
+}
+
+/** Is `name` (a file name) the .3tz of the folder named `folderName`, plain
+ *  or with KTX2 textures? */
+export function isPackOf(name: string, folderName: string): boolean {
+  const n = name.toLowerCase(), f = folderName.toLowerCase();
+  return n === `${f}.3tz` || n === `${f}_ktx2_4096.3tz` || n === `${f}_ktx2_2048.3tz`;
 }
 
 /** Ask the bridge to pack `folder` (holding `tileset.json`) beside itself.
  *  MICRO-TILESET-CARTELLA · `root`: the RealityScan form, `X.json` beside the
  *  folder `X/` — the bridge packs the two as one tree, `X.json` as
  *  `tileset.json`, into `X.3tz` beside them (bridge level 39). */
-export async function packTileset(bridge: string, folder: string, root?: string): Promise<PackResult> {
+export async function packTileset(bridge: string, folder: string, root?: string,
+    textures?: PackTextures | null): Promise<PackResult> {
   const r = await fetch(`${bridge}/fs/pack-3tz`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(root ? { folder, root } : { folder }),
+    body: JSON.stringify({ folder, ...(root ? { root } : {}), ...(textures?.ktx2 ? { textures } : {}) }),
   });
   const body = (await r.json().catch(() => ({}))) as PackResult & { detail?: string; message?: string };
   if (!r.ok || !body.ok) return { ok: false, error: body.error ?? body.detail ?? body.message ?? `bridge ${r.status}` };
@@ -134,15 +172,18 @@ export function landPack(g: ResourceGraph, folderLocator: string, out: PackResul
   const entry = rootLocator ?? `${folderLocator.replace(/\/+$/, "")}/tileset.json`;
   const find = (url: string) => g.nodes().find((n) => n.node_type === "resource" && dataOf(n).url === url);
   const cd = { ...out.content_digest! };
+  // MICRO-ME3 · an archive with KTX2 textures is not a FORM of the folder (other
+  // bytes, other content): each keeps its own digest, the archive derived from it
+  const own = out.textures && out.source_content_digest ? { ...out.source_content_digest } : null;
   return g.batch(() => {
     const folder = find(entry) ?? addResource(g, { name: names.folder, kind: "3d_model",
       packaging: "directory", files: [{ path: entry }] });
     const archive = find(out.path!) ?? addResource(g, { name: names.archive, kind: "3d_model",
       packaging: "archive", files: [{ path: out.path!, checksum: out.sha256, size_bytes: out.bytes,
         media_type: "application/vnd.maxar.archive.3tz+zip" }] });
-    for (const n of [folder, archive]) {
+    for (const [n, want] of [[folder, own ?? cd], [archive, cd]] as const) {
       const d = { ...dataOf(g.node(n.id)) };
-      if (JSON.stringify(d.content_digest) !== JSON.stringify(cd)) g.setData(n.id, { ...d, content_digest: cd });
+      if (JSON.stringify(d.content_digest) !== JSON.stringify(want)) g.setData(n.id, { ...d, content_digest: want });
     }
     declareRepresentation(g, archive.id, folder.id);
     return { folderId: folder.id, archiveId: archive.id };

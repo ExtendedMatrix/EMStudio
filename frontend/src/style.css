@@ -7351,6 +7351,11 @@ body.nv-standalone main.nv-standalone-main {
  */
 .stamp-report-ask { padding: 6px 8px; }
 .stamp-report-ask button { font-size: 11px; }
+/* MICRO-ME3 · «KTX2 compressed textures» beside «Pack into a .3tz» */
+.pack-textures { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0 0; font-size: 11px; color: var(--muted, inherit); max-width: 100%; }
+.pack-textures select { max-width: 100%; }
+.pack-textures label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+.pack-textures select { font-size: 11px; }
 .stamp-report {
   margin: 6px 8px 10px;
   padding: 8px 10px;

@@ -633,7 +633,8 @@ import { catalogueState, cite, documentOf, groupItems, setTree, isCatalogue, ite
          FRONTISPIECE as MEDIA_FRONTISPIECE, type CatalogueState, type MediaItem } from "./media";
 import { askWhichPointersMove } from "./resource-panel";
 import { addressMap, chooseModel, needsChoice, startResources, type ModelChoice } from "./representation";
-import { folderParentOf, foldForms, landPack, packTileset, tilesetSourceOfJson, tilesetSourcesIn, type TilesetSource } from "./pack3tz";
+import { BRIDGE_LEVEL_PACK_KTX2, folderParentOf, foldForms, isPackOf, landPack, packedName, packTexturesOf, packTileset,
+  tilesetSourceOfJson, tilesetSourcesIn, type PackTextures, type PackTexturesSaid, type TilesetSource } from "./pack3tz";
 import {
   type AwarenessNote, emptyPresence, type HubOp, noteForRemoteOp, noteForStale,
   opKey, opsForLocalChange, peerSelections, planRejoin, refusalIsNews, stampForResend,
@@ -18931,7 +18932,7 @@ async function bridgeUrl(): Promise<string> {
 }
 /** The bridge level this editor expects (`BRIDGE_LEVEL` in tools/em_bridge.py). */
 // 93 = /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02)
-const BRIDGE_LEVEL_WANTED = 98;   // 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
+const BRIDGE_LEVEL_WANTED = 99;   // 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
 /** MICRO-INSTALLER-PULSANTE p.3 · the bridge that answers says its level; one
  *  that differs from BRIDGE_LEVEL_WANTED is said in the Log (its url, pid, since
  *  when) and in a notice — once per bridge. Asked at start, while the sidecar
@@ -34523,10 +34524,21 @@ async function packDropped(d: DroppedTileset): Promise<void> {
   const folder = d.disk?.folder;
   if (!folder) { toast(t("tsp.packNeedsPath")); return; }
   const root = d.rec.form === "pair" ? d.disk?.root : undefined;
-  const where = root ? `${paths.dirname(folder)}/${paths.basename(folder)}.3tz` : `${folder}.3tz`;
-  if (!(await askConfirm(t("tsp.packAsk", { name: d.label, where })))) return;
+  // MICRO-ME3 · the textures' choice of this machine (Files/Assets), said in the question
+  let tex: PackTextures | null = packTexturesChoice();
+  if (!tex.ktx2 || !(await bridgeLevelAtLeast(BRIDGE_LEVEL_PACK_KTX2))) tex = null;
+  const where = packedName(folder, tex);
+  if (!(await askConfirm(t("tsp.packAsk", { name: d.label, where }) + (tex ? `\n\n${t("pack3tz.ktx2Ask", { side: String(tex.side) })}` : "")))) return;
   toast(t("tsp.packing", { name: d.label }));
-  const out = await packTileset(await bridgeUrl(), folder, root);
+  // MICRO-ME3 · with KTX2 a job of the queue (minutes on a large tileset: the
+  // page goes on, the Queue shows its tiles n/N), as Files and Assets pack
+  let out: import("./pack3tz").PackResult;
+  const job = tex ? await startJob({ kind: "pack3tz", folder, ...(root ? { root } : {}), textures: tex }, `.3tz · KTX2 · ${d.label}`) : null;
+  if (job) {
+    const end = await job.done;
+    out = end.state === "done" ? (end.result as import("./pack3tz").PackResult)
+      : { ok: false, error: end.state === "cancelled" ? t("files.jobCancelled", { what: end.label }) : end.error ?? "" };
+  } else out = await packTileset(await bridgeUrl(), folder, root, tex);
   if (!out.ok || !out.path) { toast(t("tsp.packFailed", { why: out.error ?? "?" })); logWarn(t("tsp.packFailed", { why: out.error ?? "?" })); return; }
   d.disk = { ...d.disk!, archive: out.path };
   d.rec = { ...d.rec, form: "package", ready: true, preparable: false };
@@ -55697,6 +55709,8 @@ function pack3tzButton(folder: string, root?: string, name?: string): HTMLElemen
   b.title = here ? t(root ? "pack3tz.hintPair" : "pack3tz.hint", { name: paths.basename(root ?? "") }) : t("pack3tz.desktopOnly");
   b.onclick = () => { void packTilesetFlow(folder, undefined, root ?? null); };
   box.appendChild(b);
+  // MICRO-ME3 · the textures' choice beside the button (one for every packing)
+  box.appendChild(pack3tzTexturesControl());
   if (!here) {
     const why = document.createElement("span");
     why.className = "stamp-compose-note";
@@ -55719,6 +55733,62 @@ function canPack3tzHere(): boolean {
 }
 
 let pack3tzBusy = false;
+
+/** MICRO-ME3 · «texture compresse KTX2» while packing: the choice of this
+ *  machine (localStorage), on by default with 4096 — one for every place that
+ *  packs (Files, Assets, a tileset dropped in the Space). */
+const PACK_TEXTURES_KEY = "emstudio.pack3tz.textures";
+function packTexturesChoice(): PackTextures {
+  try { return packTexturesOf(JSON.parse(localStorage.getItem(PACK_TEXTURES_KEY) ?? "null")); }
+  catch { return packTexturesOf(null); }
+}
+function setPackTexturesChoice(v: PackTextures): void {
+  try { localStorage.setItem(PACK_TEXTURES_KEY, JSON.stringify(v)); } catch { /* private mode: this session only */ }
+  for (const el of document.querySelectorAll<HTMLElement>("[data-pack-textures]")) syncPackTexturesControl(el);
+}
+function syncPackTexturesControl(box: HTMLElement): void {
+  const v = packTexturesChoice();
+  const cb = box.querySelector<HTMLInputElement>("[data-pack-ktx2]");
+  const sel = box.querySelector<HTMLSelectElement>("[data-pack-side]");
+  if (cb) cb.checked = v.ktx2;
+  if (sel) { sel.value = String(v.side); sel.disabled = !v.ktx2; }
+}
+/** The control: a checkbox «KTX2 compressed textures» and the largest side. */
+function pack3tzTexturesControl(): HTMLElement {
+  const box = document.createElement("span");
+  box.className = "pack-textures";
+  box.dataset.packTextures = "";
+  const lab = document.createElement("label");
+  lab.title = t("pack3tz.ktx2Hint");
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.dataset.packKtx2 = "";
+  lab.append(cb, document.createTextNode(" " + t("pack3tz.ktx2")));
+  const sel = document.createElement("select");
+  sel.dataset.packSide = "";
+  sel.title = t("pack3tz.sideHint");
+  for (const n of [4096, 2048] as const) {
+    const o = document.createElement("option");
+    o.value = String(n);
+    o.textContent = t(n === 4096 ? "pack3tz.side4096" : "pack3tz.side2048");
+    sel.appendChild(o);
+  }
+  cb.onchange = () => setPackTexturesChoice({ ...packTexturesChoice(), ktx2: cb.checked });
+  sel.onchange = () => setPackTexturesChoice({ ...packTexturesChoice(), side: sel.value === "2048" ? 2048 : 4096 });
+  for (const el of [lab, sel, cb]) el.addEventListener("click", (e) => e.stopPropagation());
+  box.append(lab, sel);
+  syncPackTexturesControl(box);
+  return box;
+}
+/** What a packing with KTX2 says after its line: pictures, disk, GPU. */
+function packTexturesLine(x: PackTexturesSaid | undefined): string {
+  if (!x) return "";
+  return t("pack3tz.ktx2Done", { n: String(x.pictures), tiles: String(x.tiles_converted),
+    side: String(x.leaf_max_side), coarse: String(x.coarse_max_side),
+    before: fmtMB(x.picture_bytes_before, 0), after: fmtMB(x.picture_bytes_after, 0),
+    gpuBefore: fmtMB(x.gpu_bytes_before, 0), gpuAfter: fmtMB(x.gpu_bytes_after, 0), s: String(x.seconds ?? 0) });
+}
+
 /** Pack, then the graph: the folder and the archive as two FORMS of one
  *  content (equal `content_digest`), the archive derived from the folder.
  *  Locators beside the em.json are written relative to it. */
@@ -55759,12 +55829,18 @@ async function packTilesetFlow(folder: string, theirs?: { software: string; gene
     // while it packs; an older bridge packs in the one request as before
     let out: import("./pack3tz").PackResult;
     const pair = root ? { root } : {};
-    const job = await bridgeLevelAtLeast(43) ? await startJob({ kind: "pack3tz", folder, ...pair }, `.3tz · ${baseName(folder)}`) : null;
+    // MICRO-ME3 · the textures' choice; a service older than level 99 packs
+    // them as they are, and says so
+    let tex: PackTextures | null = packTexturesChoice();
+    if (!tex.ktx2) tex = null;
+    else if (!(await bridgeLevelAtLeast(BRIDGE_LEVEL_PACK_KTX2))) { logWarn(t("pack3tz.ktx2OldService")); tex = null; }
+    const job = await bridgeLevelAtLeast(43) ? await startJob({ kind: "pack3tz", folder, ...pair, ...(tex ? { textures: tex } : {}) },
+      `.3tz${tex ? " · KTX2" : ""} · ${baseName(folder)}`) : null;
     if (job) {
       const end = await job.done;
       out = end.state === "done" ? (end.result as import("./pack3tz").PackResult)
         : { ok: false, error: end.state === "cancelled" ? t("files.jobCancelled", { what: end.label }) : end.error ?? "" };
-    } else out = await packTileset(await bridgeUrl(), folder, root ?? undefined);
+    } else out = await packTileset(await bridgeUrl(), folder, root ?? undefined, tex);
     if (!out.ok) { toast(t("pack3tz.failed", { detail: out.error ?? "" })); return out; }
     const canon = out.canonical?.canonical === true;
     // MICRO-SEG03 · the message says WHERE the file was written
@@ -55772,8 +55848,9 @@ async function packTilesetFlow(folder: string, theirs?: { software: string; gene
       name: baseName(out.path ?? ""), dir: paths.dirname(out.path ?? ""), sha: (out.sha256 ?? "").slice(0, 19),
       cd: (out.content_digest?.digest ?? "").slice(0, 19), n: String(out.content_digest?.files ?? 0),
       s: String(out.seconds ?? 0) });
-    toast(canon ? msg : `${msg} — ${t("pack3tz.notCanonical")}`);
-    logInfo(msg);
+    const texSaid = packTexturesLine(out.textures);
+    toast((canon ? msg : `${msg} — ${t("pack3tz.notCanonical")}`) + (texSaid ? ` · ${texSaid}` : ""));
+    logInfo(texSaid ? `${msg} · ${texSaid}` : msg);
     // MICRO-SEG03 · with a study open, the two forms as resources (as before);
     // without one, no graph is touched: the file and its stamp only
     if (store) {
@@ -55793,11 +55870,18 @@ async function packTilesetFlow(folder: string, theirs?: { software: string; gene
     if ((out.state === "written" || out.state === "same") && out.path
         && !(await readStamp(stampPathFor(out.path)).catch(() => null))) {
       const cd = out.content_digest?.digest ?? "";
-      const why = await stampDerivedWhy(folder, { path: out.path, sha256: out.sha256 }, { kind: "packing", technique: "3tz",
+      // MICRO-ME3 · with KTX2 the parent is the folder's OWN content, and the
+      // act says the textures were converted (format, sides, encoder)
+      const parentCd = out.textures ? out.source_content_digest?.digest ?? "" : cd;
+      const tx = out.textures;
+      const why = await stampDerivedWhy(folder, { path: out.path, sha256: out.sha256 }, { kind: "packing", technique: tx ? "3tz + KTX2" : "3tz",
         parameters: { profile: "dtcstamp 3tz", entries: out.entries ?? null, canonical: out.canonical?.canonical ?? null,
-                      content_digest: cd || null, ...(root ? { root_json: baseName(root) } : {}) },
-        software: [{ name: "dtcstamp.write_canonical_3tz", version: String((out as { writer?: { version?: string } }).writer?.version ?? "") }] },
-        { bareInput: cd ? folderParentOf(cd) : undefined, land: !!store })
+                      content_digest: cd || null, ...(root ? { root_json: baseName(root) } : {}),
+                      ...(tx ? { textures: { format: "ktx2", codec: tx.codec, mipmaps: tx.mipmaps, leaf_max_side: tx.leaf_max_side,
+                        coarse_max_side: tx.coarse_max_side, pictures: tx.pictures } } : {}) },
+        software: [{ name: "dtcstamp.write_canonical_3tz", version: String((out as { writer?: { version?: string } }).writer?.version ?? "") },
+          ...(tx ? [{ name: "gltfpack", version: String(tx.encoder?.version ?? "").replace(/^gltfpack\s*/i, "") }] : [])] },
+        { bareInput: parentCd ? folderParentOf(parentCd) : undefined, land: !!store })
         .catch((e: unknown) => String((e as Error)?.message ?? e));
       if (why === null) logInfo(t(store ? "pack3tz.stamped" : "pack3tz.stampedBeside", { name: baseName(out.path) }));
       else logWarn(t("pack3tz.notStampedWhy", { name: baseName(out.path), why }));
@@ -61689,8 +61773,9 @@ function tilesetFolderOf(x: AL.VersionRow): string | null {
 }
 /** …its .3tz already among the asset's versions (the same name beside it) */
 function packedFormOf(a: AL.AssetRow, folder: string): AL.VersionRow | null {
-  const want = `${paths.basename(folder).replace(/\.json$/i, "")}.3tz`.toLowerCase();
-  return a.versions.find((y) => y.tileset && paths.basename((y.url || "").split("#")[0]).toLowerCase() === want) ?? null;
+  // MICRO-ME3 · plain or with KTX2 textures (`X_ktx2_4096.3tz`)
+  const want = paths.basename(folder).replace(/\.json$/i, "");
+  return a.versions.find((y) => y.tileset && isPackOf(paths.basename((y.url || "").split("#")[0]), want)) ?? null;
 }
 /** …and what the last packing of that row said: written or the same bytes, stamped or not */
 const packSaid = new Map<string, { text: string; ok: boolean }>();
@@ -61702,7 +61787,7 @@ async function packFromAssets(versionId: string, folder: string, repaint: () => 
     const name = baseName(out.path ?? "");
     const said = t(out.state === "same" ? "pack3tz.same" : "pack3tz.done", {
       name, dir: paths.dirname(out.path ?? ""), sha: (out.sha256 ?? "").slice(0, 19), cd: (out.content_digest?.digest ?? "").slice(0, 19),
-      n: String(out.content_digest?.files ?? 0), s: String(out.seconds ?? 0) });
+      n: String(out.content_digest?.files ?? 0), s: String(out.seconds ?? 0) }) + (out.textures ? ` · ${packTexturesLine(out.textures)}` : "");
     const stamp = out.stamped === undefined ? "" : ` · ${out.stamped ? t(store ? "pack3tz.stamped" : "pack3tz.stampedBeside", { name })
       : t("pack3tz.notStampedWhy", { name, why: out.stampWhy ?? "" })}`;
     packSaid.set(versionId, { text: said + stamp, ok: true });
@@ -61904,6 +61989,7 @@ function assetRows(tb: HTMLElement, a: AL.AssetRow, targets: AL.TargetKey[], b0:
       pb.title = here ? t(packed ? "al.pack.again" : "pack3tz.hint") : t("pack3tz.desktopOnly");
       pb.onclick = (e) => { e.stopPropagation(); void packFromAssets(x.id, folder, repaint); };
       stv.appendChild(pb);
+      stv.appendChild(pack3tzTexturesControl());
       const said = packSaid.get(x.id);
       const line = said?.text ?? (packed ? t("al.pack.packed", { name: paths.basename(packed.url.split("#")[0]) })
         : here ? "" : t("pack3tz.desktopOnly"));

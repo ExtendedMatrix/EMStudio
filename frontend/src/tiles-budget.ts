@@ -68,6 +68,17 @@ export function textureEntryFor(canvasPx: number, ceilingBytes: number, gpuMax =
   return { side, by: side === byMemory ? "memory" : side === byScreen ? "screen" : "gpu" };
 }
 
+/** MICRO-ME3 · the first mip level of a compressed (KTX2) texture to keep at
+ *  the entry side: the largest level whose w·h fits side² (the last one if
+ *  none does). 0 = keep it whole. Dropping the levels above gives the same
+ *  pixels on screen as a JPEG reduced to the side, at a quarter or an eighth of
+ *  its memory (ASTC/BC7 1 B/px, ETC1/BC1 0.5 B/px against RGBA 4 B/px). */
+export function compressedBaseLevel(levels: ReadonlyArray<{ width: number; height: number }>, side: number): number {
+  let k = 0;
+  while (k < levels.length - 1 && Number(levels[k].width) * Number(levels[k].height) > side * side) k++;
+  return k;
+}
+
 /** the side alone (`textureEntryFor`) */
 export function textureSideFor(canvasPx: number, ceilingBytes: number, gpuMax = 16384): number {
   return textureEntryFor(canvasPx, ceilingBytes, gpuMax).side;

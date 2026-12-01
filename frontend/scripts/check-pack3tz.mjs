@@ -150,6 +150,32 @@ if (up && existsSync(REPORT_FS)) {
   eq(G.nodes.length, 2, "packing again changes nothing in the graph");
 }
 
+// ── MICRO-ME3 · KTX2 textures while packing ─────────────────────────────────
+{
+  const bundle = await esbuild.build({ stdin: { contents: `export * from "./pack3tz"; export * from "./resources";`,
+    resolveDir: SRC, loader: "ts" }, bundle: true, format: "esm", write: false });
+  const P = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"));
+  eq(P.packTexturesOf(null), { ktx2: true, side: 4096 }, "KTX2: on by default, 4096");
+  eq(P.packTexturesOf({ ktx2: false, side: 2048 }), { ktx2: false, side: 2048 }, "KTX2: a stored choice read back");
+  eq(P.packTexturesOf({ ktx2: "yes", side: 1000 }), { ktx2: true, side: 4096 }, "KTX2: what is not understood is the default");
+  eq([P.packedName("/a/Bas/"), P.packedName("/a/Bas", { ktx2: true, side: 2048 }), P.packedName("/a/Bas", { ktx2: false, side: 2048 })],
+    ["/a/Bas.3tz", "/a/Bas_ktx2_2048.3tz", "/a/Bas.3tz"], "KTX2: the archive's name says it, the plain one keeps its name");
+  eq([P.isPackOf("Bas.3tz", "Bas"), P.isPackOf("bas_KTX2_4096.3tz", "Bas"), P.isPackOf("Bas_ktx2_1024.3tz", "Bas"), P.isPackOf("Basx.3tz", "Bas")],
+    [true, true, false, false], "KTX2: the Assets row knows both archives of its folder");
+  const G = { nodes: [], edges: [] };
+  const g = P.plainGraph(G);
+  const out = { ok: true, path: "RB/Bas_ktx2_4096.3tz", bytes: 1, sha256: "sha256:" + "a".repeat(64),
+    content_digest: { digest: "sha256:" + "b".repeat(64), files: 3, computed_by: "producer" },
+    source_content_digest: { digest: "sha256:" + "c".repeat(64), files: 3, computed_by: "stamper" },
+    textures: { format: "ktx2", pictures: 2 } };
+  const ids = P.landPack(g, "RB/Bas", out, { folder: "Bas", archive: "Bas_ktx2_4096.3tz" });
+  const cdOf = (id) => G.nodes.find((n) => n.id === id).data.content_digest.digest;
+  eq([cdOf(ids.folderId).slice(7, 9), cdOf(ids.archiveId).slice(7, 9)], ["cc", "bb"],
+    "KTX2: the folder keeps its own content digest, the archive its own");
+  eq(P.formsOf(g, ids.folderId).length, 1, "KTX2: the converted archive is NOT a form of the folder (another content)");
+  ok(G.edges.some((e) => e.source === ids.archiveId && e.target === ids.folderId), "KTX2: the archive still derives from the folder");
+}
+
 rmSync(TMP, { recursive: true, force: true });
 if (fails.length) {
   console.error(fails.map((f) => `  ✗ ${f}`).join("\n"));

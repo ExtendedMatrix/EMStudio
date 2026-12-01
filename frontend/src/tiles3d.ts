@@ -46,7 +46,9 @@
  * sixteenth of the ceiling per texture); GPU compression (KTX2/Basis) is not
  * possible here: the tiles carry JPEG/PNG and an encoder in the page would cost
  * more than it saves (tiles that ARRIVE as KTX2 are read since MICRO-OTTIMIZZA-1,
- * `ktx2For`: encoding is the producer's, decoding the page's); (2) the ancestors are not kept loaded under their
+ * `ktx2For`: encoding is the producer's, decoding the page's — since MICRO-ME3
+ * EMStudio's own packing into .3tz is such a producer, and a KTX2 texture
+ * enters at the same side with its larger mip levels dropped); (2) the ancestors are not kept loaded under their
  * children (`loadAncestors` off) and a tile whose children are shown leaves the
  * memory at once; (3) the ceiling's default is the machine's (settings.ts).
  *
@@ -65,7 +67,7 @@ import { NodeRoadTilesPlugin, roadFetch } from "./node-road";
 import { tileCache, TileCachePlugin } from "./tile-cache";
 import { readLeaves, type Box, type LeafResult } from "./tileset-leaves";
 import type { RelocationHeights } from "./file-frame";
-import { estimateErrorScale, onEarth, textureEntryFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
+import { compressedBaseLevel, estimateErrorScale, onEarth, textureEntryFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
 export { estimateErrorScale, onEarth, textureEntryFor, textureSideFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
 import { mergeTilePages, type MergeStats } from "./tile-merge";
 import { ERROR_MANUAL_MAX, ERROR_MANUAL_MIN, normaliseErrorChoice, type ErrorChoice, type ErrorGovernor } from "./tiles-error";
@@ -444,8 +446,27 @@ async function reduceTextures(scene: any, side: number, stats: { reduced: number
       const tex = m[k];
       if (!tex?.isTexture || seen.has(tex)) continue;
       seen.add(tex);
-      // a KTX2 texture is already the GPU's: its mipmaps are its reduction
-      if (tex.isCompressedTexture) continue;
+      // a KTX2 texture is already the GPU's: its mipmaps are its reduction.
+      // MICRO-ME3 · the levels over the side are dropped (the first level kept
+      // is the largest within it): the same pixels on screen as a reduced
+      // JPEG, 4–8 times less video memory — a 4096² kept whole would take
+      // MORE than the 1024² picture this page draws from a JPEG
+      if (tex.isCompressedTexture) {
+        const mm = tex.mipmaps;
+        const w0 = Number(tex.image?.width ?? 0), h0 = Number(tex.image?.height ?? 0);
+        stats.largest = Math.max(stats.largest, w0, h0);
+        if (Array.isArray(mm) && mm.length > 1) {
+          const k = compressedBaseLevel(mm, side);
+          if (k > 0) {
+            tex.mipmaps = mm.slice(k);
+            tex.image = { ...tex.image, width: mm[k].width, height: mm[k].height };
+            tex.needsUpdate = true;
+            stats.reduced++;
+            (stats as { trimmed?: number }).trimmed = ((stats as { trimmed?: number }).trimmed ?? 0) + 1;
+          }
+        }
+        continue;
+      }
       const img = tex.image;
       const w = Number(img?.width ?? 0), h = Number(img?.height ?? 0);
       stats.largest = Math.max(stats.largest, w, h);
