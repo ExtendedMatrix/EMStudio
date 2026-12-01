@@ -166,6 +166,51 @@ const T3 = "2026-08-13T12:00:00Z";
   eq(H.peerSelections(state).size, 0, "when the others leave, the halos go with them");
 }
 
+// ── 5b · NM1 · everything the server says reaches the roster, nothing invented ──
+{
+  let state = H.emptyPresence();
+  eq(state.left, [], "an empty roster has nobody who left");
+  state = H.reducePresence(state, { type: "presence",
+    members: [
+      { id: "c1", author: ANNA, display: "Anna", display_from: "token",
+        badges: [{ badge: "offline_password", state: "yes", from: "keycloak" }],
+        selection: [], role: "editor", can_write: true, state: "in",
+        joined_at: T1, last_seen: T2 },
+      { id: "c2", author: BRUNO, display: BRUNO, display_from: "id",
+        badges: [], selection: [], role: "viewer", can_write: false,
+        state: "quiet", last_seen: T1, quiet_since: T1,
+        silent_for_seconds: 190, silent_for: "00:03" },
+      { id: "c3", author: null, display: "Carla", display_from: "register",
+        badges: [{ badge: "photo", state: "yes" }, { nonsense: 1 }], selection: [] }],
+    left: [{ author: "0000-0003-0000-0001", display: "Dario", role: "editor",
+             can_write: true, left_at: T3, was_quiet: true, last_seen: T2 }],
+    beat: { every_seconds: 20, quiet_after_seconds: 60, verb: "still_here" } });
+  const [a, b, c] = state.members;
+  eq([a.display_from, b.display_from, c.display_from], ["token", "id", "register"],
+     "display_from travels as the server said it");
+  eq(a.badges, [{ badge: "offline_password", state: "yes", from: "keycloak" }],
+     "badges travel as a list");
+  eq(c.badges, [{ badge: "photo", state: "yes" }],
+     "a malformed badge is dropped, an unknown one is kept for the drawing to skip");
+  eq([a.role, a.can_write, b.role, b.can_write], ["editor", true, "viewer", false],
+     "role and can_write come from the server, no role table here");
+  eq([a.state, b.state, b.quiet_since, b.silent_for_seconds], ["in", "quiet", T1, 190],
+     "quiet is not in, and says since when");
+  ok(!("role" in c) && !("can_write" in c) && !("state" in c),
+     "a field the frame does not carry stays absent — never a default");
+  eq(state.left.length, 1, "who left is a list apart…");
+  ok(state.members.every((m) => m.display !== "Dario"), "…never mixed into members");
+  eq(state.left[0].was_quiet, true, "…and says whether the network dropped");
+  eq(state.beat.quiet_after_seconds, 60, "the beat's numbers are kept");
+
+  state = H.reducePresence(state, { type: "presence",
+    members: [{ id: "c9", author: null, selection: [] }] });
+  eq([state.members[0].display, state.members[0].display_from], ["c9", "id"],
+     "no display at all: what is shown is an identifier, and it is SAID to be one");
+  eq(state.left, [], "an older node without `left` draws nobody as gone");
+  eq(state.members[0].badges, [], "no badges is an empty list, never a «no»");
+}
+
 // ── 6 · a refused operation is awareness, not an error ──────────────────────
 {
   const note = H.noteForStale({ op: "update_field", node_id: "US1",

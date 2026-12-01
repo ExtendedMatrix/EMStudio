@@ -639,6 +639,7 @@ import {
   toSendAfterSnapshot, withOpLanguage, type PresenceState,
   reducePresence,
 } from "./hub";
+import { renderPeople } from "./roster";
 import { applyOp as crdtApplyOp, fieldClock as crdtFieldClock, fieldTombstone as crdtFieldTombstone,
          getField as crdtGetField, nowOpIso, type CrdtOp } from "./crdt";
 import { isRemoved, sectionLanguage } from "./crdt";
@@ -1514,6 +1515,7 @@ const modeIndicator = document.getElementById("mode-indicator")!;
 const sidecarDetail = document.getElementById("sidecar-detail")!;
 // Z · who is in the room: it left the bar for the Connection panel (zone 1)
 const hubRosterEl = document.getElementById("hub-roster")!;
+const hubPeopleEl = document.getElementById("hub-people")!;
 // What the connected host is editing (tool / file / database / endpoint). Tool
 // + endpoint are known locally from settings; file/database arrive from the
 // host's `host_info` (or a snapshot's `host`). Reset when we disconnect.
@@ -11789,11 +11791,16 @@ function renderHubRoster(): void {
   chip.title = [
     sync.room ? `${t("hub.room")}: ${sync.room}` : "",
     ...hubPresence.members.map((m) =>
-      `${m.id === hubPresence.me ? "▸ " : "  "}${m.display}` +
+      `${m.id === hubPresence.me ? "▸ " : "  "}` +
+      // NM1 · an identifier is never written as if it were a person's name
+      (m.display_from === "id" ? `${t("roster.noName")} [${m.display}]` : m.display) +
+      (m.state === "quiet" ? ` (${t("roster.quiet")})` : "") +
       (m.selection.length ? ` — ${m.selection.length} ${t("hub.selected")}` : "")),
     others.length ? "" : t("hub.alone"),
     hubNotes.length ? `\n${hubNotes.slice(0, 5).map((n) => `· ${n.text}`).join("\n")}` : "",
   ].filter(Boolean).join("\n");
+  // NM1 · the same state, drawn as people (names, badges, quiet, who left)
+  renderPeople(hubPeopleEl, sync.room ? hubPresence : emptyPresence(), t);
 }
 
 /**
@@ -21643,7 +21650,7 @@ function paintWhoMenu(menu: HTMLElement): void {
 
   // 3 · DOVE LAVORI — on the computer / with an app / in a room, the apps
   const w = section("where");
-  renderWhereSection(w, st, g, { host: sidecarDetail, accept: syncControlEl, roster: hubRosterEl });
+  renderWhereSection(w, st, g, { host: sidecarDetail, accept: syncControlEl, roster: hubRosterEl, people: hubPeopleEl });
 
   // 4 · IL MIO SPAZIO — my rooms, space used, permissions (the node's engine
   // when it exists); grey until the pair is complete

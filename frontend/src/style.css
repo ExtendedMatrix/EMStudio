@@ -13379,3 +13379,20 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 /* MICRO-UI1 · a menu the rule made scroll (`fitOnScreen`, data-fit-cap): a flex
    column (the head's dropdowns) must scroll, not squeeze its rows */
 [data-fit-cap="1"] > * { flex-shrink: 0; }
+
+/* NM1 · who is in the room, by name — and honest when there is no name */
+.roster-people ul { list-style: none; margin: 4px 0; padding: 0; }
+.roster-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 2px 0; }
+.roster-row.is-me .roster-display { font-weight: 600; }
+.roster-me { opacity: .6; }
+.roster-name.is-id .roster-noname { font-style: italic; opacity: .7; }
+.roster-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; opacity: .8; }
+.roster-from-register { opacity: .55; cursor: help; padding-left: 1px; }
+.roster-badge { cursor: help; }
+.roster-badge.no { opacity: .45; text-decoration: line-through; }
+.roster-role, .roster-readonly, .roster-sel, .roster-left-when { font-size: .85em; opacity: .7; }
+.roster-row[data-state="quiet"] .roster-name { opacity: .6; }
+.roster-quiet { font-size: .85em; font-style: italic; opacity: .8; }
+.roster-left-head { margin: 8px 0 2px; opacity: .7; }
+.roster-left .roster-row { opacity: .6; }
+.roster-alone { font-size: .85em; opacity: .7; margin: 2px 0; }

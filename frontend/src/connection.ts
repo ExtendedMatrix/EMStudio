@@ -490,6 +490,8 @@ export interface ConnectionParts {
   host?: HTMLElement | null;
   accept?: HTMLElement | null;
   roster?: HTMLElement | null;
+  /** NM1 · the people of the room, drawn by `roster.ts` */
+  people?: HTMLElement | null;
 }
 
 /** The rooms list (R1): two groups, a filter when the list is long, a click joins. */
@@ -650,6 +652,7 @@ export function renderWhereSection(host: HTMLElement, s: ConnectionState, g: Con
     if (s.sync) signs.appendChild(stateBadge(`sync.${s.sync}`));
     room.appendChild(signs);
     if (parts.roster) room.appendChild(parts.roster);
+    if (parts.people) room.appendChild(parts.people);
     if (parts.accept) {
       room.appendChild(el("h6", "", t("conn.acceptHead", { tool: t("conn.theRoom") })));
       room.appendChild(parts.accept);

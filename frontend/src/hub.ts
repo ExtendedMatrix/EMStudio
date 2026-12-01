@@ -37,12 +37,61 @@ export interface HubOp {
   [key: string]: unknown;
 }
 
+/**
+ * MICRO-NM1 · where the name on a roster row comes from, as the server says it:
+ * `token` (the identity the person came in with), `register` (the node's own
+ * list of accredited people), `id` (there is NO name — what reads is the
+ * identifier). Kept as a string: a fourth provenance the client does not know
+ * is drawn like a name it cannot vouch for, never thrown away.
+ */
+export type HubDisplayFrom = "token" | "register" | "id";
+
+/** One badge as the server sends it. A badge that is ABSENT means «the node
+ *  does not know», which is not «no»: the list carries only what is known. */
+export interface HubBadge {
+  badge: string;
+  state: string;
+  from?: string;
+}
+
 export interface HubMember {
   id: string;
   author: string | null;
   display: string;
+  /** undefined when the server did not say (an older node): drawn plain */
+  display_from?: HubDisplayFrom | string;
+  badges: HubBadge[];
   selection: string[];
   joined_at?: string;
+  /** the server resolves the role AND whether it writes: no role table here */
+  role?: string | null;
+  can_write?: boolean;
+  /** `in` or `quiet`; undefined when the server did not say */
+  state?: "in" | "quiet" | string;
+  last_seen?: string;
+  /** only on `quiet`: since when, and how long at the moment of the frame */
+  quiet_since?: string;
+  silent_for_seconds?: number;
+  silent_for?: string;
+}
+
+/** Somebody who was seated and is not any more — NOT a member, a list apart. */
+export interface HubDeparture {
+  author: string | null;
+  display: string;
+  role?: string | null;
+  can_write?: boolean;
+  left_at?: string;
+  /** left while quiet: the network gave way, rather than a person closing */
+  was_quiet?: boolean;
+  last_seen?: string;
+}
+
+/** The heartbeat's numbers, so «quiet» is not a secret threshold. */
+export interface HubBeat {
+  every_seconds?: number;
+  quiet_after_seconds?: number;
+  verb?: string;
 }
 
 export interface HubHostInfo {
@@ -370,10 +419,75 @@ export interface PresenceState {
   members: HubMember[];
   /** my own connection id, so the roster can say which one is me */
   me: string | null;
+  /** who was here and left, most recent first — drawn apart, never mixed in */
+  left: HubDeparture[];
+  /** the heartbeat's numbers, null until a frame carries them */
+  beat: HubBeat | null;
 }
 
 export function emptyPresence(): PresenceState {
-  return { members: [], me: null };
+  return { members: [], me: null, left: [], beat: null };
+}
+
+const str = (v: unknown): string | undefined =>
+  typeof v === "string" && v !== "" ? v : undefined;
+const num = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) ? v : undefined;
+const bool = (v: unknown): boolean | undefined =>
+  typeof v === "boolean" ? v : undefined;
+
+/** Badges as a list of what is known: a malformed entry is dropped, never
+ *  guessed into a `no`. */
+function readBadges(raw: unknown): HubBadge[] {
+  if (!Array.isArray(raw)) return [];
+  const out: HubBadge[] = [];
+  for (const b of raw) {
+    if (!b || typeof b !== "object") continue;
+    const r = b as Record<string, unknown>;
+    const badge = str(r.badge), state = str(r.state);
+    if (!badge || !state) continue;
+    out.push({ badge, state, ...(str(r.from) ? { from: str(r.from) } : {}) });
+  }
+  return out;
+}
+
+/** One roster row. NOTHING IS INVENTED: a field the frame does not carry stays
+ *  undefined. The single exception is `display`, which a row must have to be
+ *  drawn — and when the frame has none, what the client puts there is an
+ *  identifier, so it says so itself (`display_from: "id"`). */
+export function readMember(m: Record<string, unknown>): HubMember {
+  const id = String(m.id ?? "");
+  const author = str(m.author) ?? null;
+  const display = str(m.display);
+  const member: HubMember = {
+    id, author,
+    display: display ?? author ?? id,
+    display_from: display ? str(m.display_from) : "id",
+    badges: readBadges(m.badges),
+    selection: Array.isArray(m.selection) ? m.selection.map(String) : [],
+    joined_at: str(m.joined_at),
+  };
+  if ("role" in m) member.role = str(m.role) ?? null;
+  if (bool(m.can_write) !== undefined) member.can_write = bool(m.can_write);
+  if (str(m.state)) member.state = str(m.state);
+  if (str(m.last_seen)) member.last_seen = str(m.last_seen);
+  if (str(m.quiet_since)) member.quiet_since = str(m.quiet_since);
+  if (num(m.silent_for_seconds) !== undefined) member.silent_for_seconds = num(m.silent_for_seconds);
+  if (str(m.silent_for)) member.silent_for = str(m.silent_for);
+  return member;
+}
+
+/** One departure. The frame carries no `display_from` here (see the report of
+ *  MICRO-NM1): the name is drawn as given, without a provenance mark. */
+export function readDeparture(d: Record<string, unknown>): HubDeparture {
+  const author = str(d.author) ?? null;
+  const out: HubDeparture = { author, display: str(d.display) ?? author ?? "" };
+  if ("role" in d) out.role = str(d.role) ?? null;
+  if (bool(d.can_write) !== undefined) out.can_write = bool(d.can_write);
+  if (str(d.left_at)) out.left_at = str(d.left_at);
+  if (bool(d.was_quiet) !== undefined) out.was_quiet = bool(d.was_quiet);
+  if (str(d.last_seen)) out.last_seen = str(d.last_seen);
+  return out;
 }
 
 /** Fold a presence/select frame into the roster. Pure: same input, same roster. */
@@ -385,19 +499,22 @@ export function reducePresence(state: PresenceState,
   }
   if (kind === "presence") {
     const raw = Array.isArray(message.members) ? message.members : [];
+    const gone = Array.isArray(message.left) ? message.left : [];
+    const beat = message.beat && typeof message.beat === "object"
+      ? message.beat as Record<string, unknown> : null;
     return {
       ...state,
-      members: raw.map((m) => {
-        const member = m as Record<string, unknown>;
-        return {
-          id: String(member.id ?? ""),
-          author: (member.author as string) ?? null,
-          display: String(member.display ?? member.author ?? "anon"),
-          selection: Array.isArray(member.selection)
-            ? member.selection.map(String) : [],
-          joined_at: member.joined_at ? String(member.joined_at) : undefined,
-        };
-      }),
+      members: raw.filter((m) => m && typeof m === "object")
+        .map((m) => readMember(m as Record<string, unknown>)),
+      // a frame without `left` is an older node, not «nobody left»: it says
+      // nothing, and nothing is drawn
+      left: gone.filter((d) => d && typeof d === "object")
+        .map((d) => readDeparture(d as Record<string, unknown>)),
+      beat: beat ? {
+        every_seconds: num(beat.every_seconds),
+        quiet_after_seconds: num(beat.quiet_after_seconds),
+        verb: str(beat.verb),
+      } : state.beat,
     };
   }
   if (kind === "select" && message.connection_id) {
