@@ -44776,6 +44776,8 @@ function renderFrameInto(host: HTMLElement, nodeId: string): boolean {
  *  bridge that cannot (a dependency missing, an old one, none), or a root that
  *  is not taken for a true ECEF one */
 function relocationRefusedLine(name: string, error: string): string {
+  // MICRO-PF3 · «far» with a CRS and no shift: the study's origin is the CRS's own, thousands of km away
+  if (error === "far" && studyLacksShift()) return t("frm.noShiftFar", { name, crs: normaliseGeoCrs(store?.geoPositionNode()?.data?.epsg) ?? "CRS" });
   if (error === "far") return t("frm.notEcef", { name });
   if (error === "no-transform") return t("frm.noTransform", { name });
   const why = error === "old-bridge" ? t("frm.whyOldBridge") : error === "no-bridge" ? t("frm.whyNoBridge") : error;
@@ -66594,10 +66596,25 @@ function sceneStatsShort(x: SceneStats): string {
 }
 
 /** p.3 · the tileset's chip: «Tileset · auto · L1–2 · 2,4 MB / 1 GB» (+ the others) */
-function tilesChipWords(s: { mode: string; level: [number, number] | null; bytes: number; maxBytes: number }, more: number): string {
+function tilesChipWords(s: { mode: string; level: [number, number] | null; bytes: number; maxBytes: number; placed?: string }, more: number): string {
   const lv = !s.level ? "…" : s.level[0] === s.level[1] ? `L${s.level[0]}` : `L${s.level[0]}–${s.level[1]}`;
+  // MICRO-PF3 (E.D., 1 Dec 2026) · a tileset on the Earth drawn at a local centre because
+  // the study has no shift: the chip says it in two words, the Log once per document
+  const noShift = s.placed === "centred" && studyLacksShift();
+  // (with a CRS the bridge's refusal already said it, `frm.noShiftFar`)
+  if (noShift && !normaliseGeoCrs(store?.geoPositionNode()?.data?.epsg)) {
+    const k = store ? `${store.doc.graph.graph_id ?? ""}|${emtree.activeFile()?.path ?? currentFilePath ?? ""}` : "";
+    if (k && !noShiftSaid.has(k)) { noShiftSaid.add(k); logWarn(t("tl.noShiftLog")); }
+  }
   return t("tl.chip", { mode: t(s.mode === "manual" ? "tl.manualShort" : "tl.autoShort"), lv, used: tilesBytes(s.bytes), max: tilesBytes(s.maxBytes) })
-    + (more > 0 ? ` +${more}` : "");
+    + (more > 0 ? ` +${more}` : "") + (noShift ? ` · ${t("tl.chipNoShift")}` : "");
+}
+/** MICRO-PF3 · the study's GeoPositionNode has no shift (none, or 0 and 0): a geocentric
+ *  tileset can only be drawn at a local centre */
+const noShiftSaid = new Set<string>();
+function studyLacksShift(): boolean {
+  const d = (store?.geoPositionNode()?.data ?? null) as Record<string, unknown> | null;
+  return !(Number(d?.shift_x ?? 0) || Number(d?.shift_y ?? 0));
 }
 
 /** an Inspector window on screen (the main window's or a detached one) */
