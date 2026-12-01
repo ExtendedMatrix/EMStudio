@@ -162,6 +162,11 @@ const tiles = (k, from = 0) => Array.from({ length: k }, (_, i) => ({ id: `t${fr
   const qt = { id: "q" };
   q.add(qt); q.use([]); q.lru.remove(qt);
   eq([q.g.stats().evicted, q.add(qt)], [0, true], "a tile removed before it came is no eviction and may be asked again");
+  // a removal the code asks (an ancestor released under its children: `releaseAncestors`) is not for memory
+  const r = make(100);
+  const root = { id: "root" };
+  r.add(root); r.load(root, 5); r.use([]); r.lru.remove(root);
+  eq([r.g.stats().evicted, r.add(root)], [0, true], "an ancestor released by the code may come back at once («Meno dettaglio» back to the root: TN2.memory)");
 }
 
 // ── 4 · the same view, by the camera ─────────────────────────────────────────

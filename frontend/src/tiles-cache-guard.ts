@@ -57,7 +57,9 @@ export interface CacheGuardOptions {
 }
 
 export interface CacheGuardStats {
-  /** tiles let go (loaded, or asked by the view while on their way) */
+  /** tiles let go FOR MEMORY (the band's pass, or thrown on arrival) — not the
+   *  removals the code asks (an ancestor released under its children, a queued
+   *  tile the view dropped, a tileset closed) */
   evicted: number;
   /** …of them, asked by the view (used) when they went */
   evictedUsed: number;
@@ -117,6 +119,10 @@ export function guardCache(lru: any, opts: CacheGuardOptions = {}): CacheGuard {
   // 0 · a tile that has just arrived: the renderer asks «full?» right after
   // `setLoaded(tile, true)`, in the same turn, to throw it away — it stays
   let arriving: object | null = null;
+  /** a removal for memory is under way: the tiles it lets go are held back (3) */
+  let forMemory = false;
+  /** the renderer is about to throw away the tile that just arrived */
+  let throwing: object | null = null;
   const origSetLoaded = lru.setLoaded.bind(lru);
   lru.setLoaded = function setLoaded(item: any, value: boolean): void {
     origSetLoaded(item, value);
@@ -128,11 +134,14 @@ export function guardCache(lru: any, opts: CacheGuardOptions = {}): CacheGuard {
   // 2 · the tiles on their way count as the average tile
   lru.isFull = function isFull(): boolean {
     if (arriving) {
+      const a0 = arriving;
       arriving = null;
       if (!origIsFull()) return false;
       letGo(lowBytes());
       if (!origIsFull()) { st.keptOnArrival++; return false; }
       st.thrownOnArrival++; refusals++;
+      throwing = a0;
+      queueMicrotask(() => { throwing = null; });
       return true;
     }
     if (origIsFull()) return true;
@@ -157,7 +166,9 @@ export function guardCache(lru: any, opts: CacheGuardOptions = {}): CacheGuard {
     return origAdd(item, (t: any) => {
       // a tile the view no longer asked, still queued, is not «let go»: it never came
       const wasLoaded = lru.loadedSet.has(t), wasUsed = lru.usedSet.has(t);
-      if (wasLoaded || wasUsed) {
+      const memory = forMemory || (throwing !== null && throwing === t);
+      if (throwing === t) throwing = null;
+      if (memory && (wasLoaded || wasUsed)) {
         st.evicted++;
         if (wasUsed) st.evictedUsed++;
         if (t && typeof t === "object") cool.set(t, { at: now(), mark: view() });
@@ -196,10 +207,13 @@ export function guardCache(lru: any, opts: CacheGuardOptions = {}): CacheGuard {
       const la = lru.loadedSet.has(a), lb = lru.loadedSet.has(b);
       return la !== lb ? (la ? 1 : -1) : priority(a, b);
     });
-    for (const t of cands) {
-      if (lru.cachedBytes <= floor && lru.itemList.length <= lru.maxSize) break;
-      lru.remove(t);
-    }
+    forMemory = true;
+    try {
+      for (const t of cands) {
+        if (lru.cachedBytes <= floor && lru.itemList.length <= lru.maxSize) break;
+        lru.remove(t);
+      }
+    } finally { forMemory = false; }
   }
 
   const guard: CacheGuard = {
