@@ -39,12 +39,17 @@ eq(B.estimateErrorScale(0.89665262, d1), { small: false, scale: 1 }, "the first 
 eq([B.estimateErrorScale(0, 100).scale, B.estimateErrorScale(5, 0).scale, B.estimateErrorScale(4, Math.hypot(4, 4, 1)).small],
   [1024, 1, false], "an error of 0 at the root: the most (×1024); no volume: nothing; the fixture of tiles-prova: in proportion");
 
-// the texture's side: the canvas's to the next power of two, and the ceiling's sixteenth
+// MICRO-ME2 · the texture's side at the entry: the ceiling's step (1024 / 2048 / 4096),
+// bounded by the canvas (to the next power of two) and the GPU
 const MB = 1024 * 1024;
 eq([B.textureSideFor(1000, 1024 * MB), B.textureSideFor(1600, 1024 * MB), B.textureSideFor(3200, 1024 * MB), B.textureSideFor(3200, 4096 * MB)],
-  [1024, 2048, 2048, 4096], "a canvas of 1000 / 1600 px: 1024 / 2048; a retina canvas is held by a 1 GB ceiling (4096² = 85 MB > 64 MB)");
-eq([B.textureSideFor(1600, 400 * MB), B.textureSideFor(1600, 256 * MB), B.textureSideFor(100, 64 * MB), B.textureSideFor(8000, 8192 * MB, 4096)],
-  [2048, 1024, 512, 4096], "400 MB: 2048; 256 MB: 1024; never under 512; never over what the GPU takes");
+  [1024, 2048, 2048, 4096], "a canvas of 1000 / 1600 px: 1024 / 2048; a retina canvas: 2048 at 1 GB, 4096 at 4 GB");
+eq([B.textureSideFor(3200, 512 * MB), B.textureSideFor(3200, 1000 * MB), B.textureSideFor(3200, 2048 * MB), B.textureSideFor(3200, 3584 * MB)],
+  [1024, 2048, 2048, 4096], "the steps: under 900 MB 1024 (a phone's 512 MB), 1000 MB and 2 GB 2048, 3.5 GB and over 4096");
+eq([B.textureSideFor(1600, 400 * MB), B.textureSideFor(100, 64 * MB), B.textureSideFor(8000, 8192 * MB, 4096), B.textureSideFor(8000, 8192 * MB, 2048)],
+  [1024, 1024, 4096, 2048], "400 MB: 1024; never under 1024 for a small canvas; never over what the GPU takes");
+eq([B.textureEntryFor(3200, 1024 * MB).by, B.textureEntryFor(1600, 4096 * MB).by, B.textureEntryFor(8000, 8192 * MB, 2048).by],
+  ["memory", "screen", "gpu"], "what set it, said: the ceiling, the canvas, the GPU");
 // what the Basilica's `-2` tile costs before and after (RGBA + mipmaps)
 const cost = (side) => Math.round(side * side * 4 * 4 / 3 / MB);
 eq([cost(8192), cost(2048), cost(1024)], [341, 21, 5], "an 8192² texture holds 341 MB; reduced to 2048², 21 MB; to 1024², 5 MB");

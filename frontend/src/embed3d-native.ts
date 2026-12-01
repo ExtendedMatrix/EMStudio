@@ -788,6 +788,13 @@ export function tilesBarTexts(): TilesBarTexts {
       if (s.placed === "centred") parts.push(t("tl.centred"));
       if (s.ge?.small) parts.push(t("tl.geSmall", { x: String(s.ge.scale) }));
       if (s.textures.reduced) parts.push(t("tl.texReduced", { n: String(s.textures.reduced), from: String(s.textures.largest), to: String(s.textures.max) }));
+      // MICRO-ME2 · the side at the entry and what set it; where the pictures are decoded
+      if (s.textures.largest > s.textures.max) {
+        const by = s.textures.by ?? "memory";
+        parts.push(t("tl.texEntry", { px: String(s.textures.max), why: t(`tl.texBy.${by}`, { mem: formatBytes((s.textures.ceilingMB ?? 0) * 1024 * 1024) }) }));
+      }
+      if (s.textures.workers) parts.push(t("tl.texWorkers", { n: String(s.textures.workers) }));
+      else if (s.textures.workerOff && s.textures.reduced) parts.push(t("tl.texOnPage"));
       // MICRO-ME1 · the error raised because the view does not fit the memory: said
       if (s.error.choice === "auto" && s.error.memoryBound && s.error.start)
         parts.push(t("tl.memLowered", { from: String(Math.round(s.error.start)), to: String(Math.round(s.error.px)) }));

@@ -42,14 +42,35 @@ export function volumeDiagonal(bv: unknown): number {
 /** The side of the SQUARE a tile's texture is reduced to, in texels: a texture
  *  keeps at most side² of them, its aspect kept (RealityScan's atlases are
  *  strips, 8192 × 1024: their longest side alone would cut them eight times).
- *  The canvas's longest side to the next power of two (a tile filling the view
- *  cannot show more), and no texture over a sixteenth of the memory ceiling
- *  (RGBA and its mipmaps, 4 × 4/3 bytes a texel); 512 at least. */
-export function textureSideFor(canvasPx: number, ceilingBytes: number, gpuMax = 16384): number {
+ *
+ *  MICRO-ME2 (1 Dec 2026) · the side at the ENTRY is the memory ceiling's
+ *  (MICRO-ME1), in three steps, and no more than the canvas can show or the
+ *  GPU take:
+ *  | ceiling            | side |
+ *  |--------------------|------|
+ *  | under 900 MB       | 1024 |
+ *  | 900 MB – 3.5 GB    | 2048 |
+ *  | 3.5 GB and over    | 4096 |
+ *  The steps fall where the machine's ceilings fall (settings.ts): 512 MB on a
+ *  phone and 1 GB in Safari/Firefox without a bridge, ⅛ of the RAM in a
+ *  browser (at most 2 GB), ¼ in the desktop app (4 GB on 16 GB and more).
+ *  About thirteen tiles of the Basilica (three or four textures each, with
+ *  their mipmaps) fit at every step: 1 GB at 2048, 4 GB at 4096. The canvas's
+ *  longest side to the next power of two still bounds it (a tile filling the
+ *  view cannot show more), and so does the GPU's largest texture. */
+export function textureEntryFor(canvasPx: number, ceilingBytes: number, gpuMax = 16384): { side: number; by: "memory" | "screen" | "gpu" } {
+  const MB = 1024 * 1024;
   const pow2 = (x: number) => 2 ** Math.ceil(Math.log2(Math.max(1, x)));
-  const byScreen = pow2(Math.max(512, canvasPx));
-  const byMemory = 2 ** Math.floor(Math.log2(Math.sqrt(ceilingBytes / 16 / (4 * 4 / 3))));
-  return Math.max(512, Math.min(byScreen, byMemory, gpuMax));
+  const byMemory = ceilingBytes >= 3.5 * 1024 * MB ? 4096 : ceilingBytes >= 900 * MB ? 2048 : 1024;
+  const byScreen = pow2(Math.max(1024, canvasPx));
+  const gpu = 2 ** Math.floor(Math.log2(Math.max(512, gpuMax)));
+  const side = Math.min(byMemory, byScreen, gpu);
+  return { side, by: side === byMemory ? "memory" : side === byScreen ? "screen" : "gpu" };
+}
+
+/** the side alone (`textureEntryFor`) */
+export function textureSideFor(canvasPx: number, ceilingBytes: number, gpuMax = 16384): number {
+  return textureEntryFor(canvasPx, ceilingBytes, gpuMax).side;
 }
 
 /** A root transform that puts the tileset on the Earth: a translation over 1 km */

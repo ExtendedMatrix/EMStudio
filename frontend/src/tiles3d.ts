@@ -58,14 +58,15 @@
  * under 1/600 of its diagonal is taken as written for another viewer: the
  * scale that brings it to 1/60, to the next power of two) and the status says so.
  */
-import { decodeAtSidePlugin, decodeAtSideSupported } from "./tile-image-side";
+import { decodeAtSidePlugin, decodeAtSideSupported, decodePool, workerDecodeStats } from "./tile-image-side";
+import { canStripFor, uploaderFor, type UploadStats } from "./tile-gpu-upload";
 import { engine } from "./embed3d-native";
 import { NodeRoadTilesPlugin, roadFetch } from "./node-road";
 import { tileCache, TileCachePlugin } from "./tile-cache";
 import { readLeaves, type Box, type LeafResult } from "./tileset-leaves";
 import type { RelocationHeights } from "./file-frame";
-import { estimateErrorScale, onEarth, textureSideFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
-export { estimateErrorScale, onEarth, textureSideFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
+import { estimateErrorScale, onEarth, textureEntryFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
+export { estimateErrorScale, onEarth, textureEntryFor, textureSideFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
 import { mergeTilePages, type MergeStats } from "./tile-merge";
 import { ERROR_MANUAL_MAX, ERROR_MANUAL_MIN, normaliseErrorChoice, type ErrorChoice, type ErrorGovernor } from "./tiles-error";
 import { cameraMark, guardCache, sameCameraView, tileDistance, type CacheGuard, type CacheGuardStats } from "./tiles-cache-guard";
@@ -254,7 +255,13 @@ export interface TilesStatus {
   /** the geometric errors: the root's, its diagonal, the scale applied (auto or chosen) */
   ge: GeErrors | null;
   /** the textures reduced as the tiles arrived: how many, the largest seen, the side allowed */
-  textures: { reduced: number; largest: number; max: number };
+  textures: { reduced: number; largest: number; max: number;
+    /** MICRO-ME2 · what set the side at the entry (the ceiling's step, the canvas, the GPU, or a caller's value), and the ceiling read */
+    by?: "memory" | "screen" | "gpu" | "chosen"; ceilingMB?: number;
+    /** …where the pictures were decoded: workers (how many) or the page, and why not in workers */
+    workers?: number; workerOff?: string; inWorker?: number; stripped?: number };
+  /** MICRO-ME2 · the GPU queue of this renderer (`tile-gpu-upload.ts`) */
+  upload?: UploadStats;
   /** MICRO-ERRORE-GEOMETRICO · the screen-space error the renderer refines to:
    *  its pixels, whose choice (the viewer's governor, or the person's), and why
    *  the governor put it there */
@@ -544,14 +551,29 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   // MICRO-PF1 · the side of a tile's textures, known before the first tile: its
   // JPEG/PNG pictures are decoded at that side (`tile-image-side.ts`)
   const mb = Math.max(64, opts.memoryMB ?? 400);
-  const texMax = opts.textureMax ?? textureSideFor(Math.max(renderer?.domElement?.width ?? 0, renderer?.domElement?.height ?? 0, 1024),
-    mb * 1024 * 1024, Number(renderer?.capabilities?.maxTextureSize ?? 16384));
-  const texStats: { reduced: number; largest: number; max: number; decodedReduced?: number } = { reduced: 0, largest: 0, max: texMax };
+  // MICRO-ME2 · the side at the entry: the ceiling's step (1024 / 2048 / 4096), bounded by canvas and GPU.
+  // Read at each picture from the cache the layer has NOW: the scene's shared cache
+  // takes the machine's ceiling when the bridge says it, after the layer was built
+  const canvasSide = () => Math.max(renderer?.domElement?.width ?? 0, renderer?.domElement?.height ?? 0, 1024);
+  const gpuMax = Number(renderer?.capabilities?.maxTextureSize ?? 16384);
+  const texStats: TilesStatus["textures"] & { decodedReduced?: number } = { reduced: 0, largest: 0, max: 0, ceilingMB: mb };
+  const texSide = (): number => {
+    if (opts.textureMax) { texStats.max = opts.textureMax; texStats.by = "chosen"; return opts.textureMax; }
+    const ceiling = Number(tiles.lruCache?.maxBytesSize) > 0 ? Number(tiles.lruCache.maxBytesSize) : mb * 1024 * 1024;
+    const e = textureEntryFor(canvasSide(), ceiling, gpuMax);
+    texStats.max = e.side; texStats.by = e.by; texStats.ceilingMB = Math.round(ceiling / 1048576);
+    return e.side;
+  };
+  // MICRO-ME2 · the pictures decoded and reduced in workers (every engine), in
+  // strips when this renderer can take them; the old way where workers cannot
+  const decodeOff = (globalThis as { __EM_TILES_DECODE_AT_SIDE__?: boolean }).__EM_TILES_DECODE_AT_SIDE__ === false;
+  const uploadOn = (globalThis as { __EM_TILES_UPLOAD__?: boolean }).__EM_TILES_UPLOAD__ !== false;
+  const stripsOk = uploadOn && canStripFor(renderer);
   if (T.DRACOLoader && T.GLTFExtensionsPlugin) tiles.registerPlugin(new T.GLTFExtensionsPlugin({
     dracoLoader: dracoFor(E, T), meshoptDecoder: T.MeshoptDecoder ?? null,
     ktxLoader: ktx2For(E, T, renderer), autoDispose: false,
-    plugins: (globalThis as { __EM_TILES_DECODE_AT_SIDE__?: boolean }).__EM_TILES_DECODE_AT_SIDE__ === false || !decodeAtSideSupported()
-      ? [] : [decodeAtSidePlugin(() => texMax, texStats)] }));
+    plugins: decodeOff || (!decodePool() && !decodeAtSideSupported())
+      ? [] : [decodeAtSidePlugin(texSide, texStats, () => stripsOk)] }));
   // MICRO-PX7 · a tileset of Gaussian splats: their plugin parses the glTF
   // tiles that carry KHR_gaussian_splatting (the others it leaves to the loader)
   for (const p of opts.plugins ?? []) tiles.registerPlugin(p);
@@ -579,13 +601,15 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   // down was downloaded and held — 1.1 GB for 3 tiles of the Basilica
   tiles.loadAncestors = false;
   // the textures, reduced as each tile arrives (before the renderer counts its bytes)
-  // (texMax, texStats: above, with the glTF plugins)
+  // (texSide, texStats: above, with the glTF plugins)
   // MICRO-ERRORE-GEOMETRICO p.3 · …then the pages of the tile stacked into one primitive
   const mergeOn = opts.mergePages ?? (globalThis as { __EM_TILES_MERGE__?: boolean }).__EM_TILES_MERGE__ !== false;
   const mergeStats: MergeStats = { tiles: 0, before: 0, after: 0, ms: 0 };
   tiles.registerPlugin({ name: "EM_TEXTURE_SIDE", processTileModel: async (scene: any) => {
-    await reduceTextures(scene, texMax, texStats);
+    await reduceTextures(scene, texSide(), texStats);
     if (mergeOn) { try { mergeTilePages(THREE, scene, mergeStats); } catch { /* the tile as it came */ } }
+    // MICRO-ME2 · its textures on the GPU a few ms per frame, before it is shown
+    if (uploadOn && renderer) await uploaderFor(renderer).upload(scene, THREE);
   } });
   // MICRO-ERRORE-GEOMETRICO · the error: the governor's unless the person chose
   let errChoice: ErrorChoice = normaliseErrorChoice(opts.errorChoice);
@@ -891,7 +915,8 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
         mode, level: visible ? [lo, hi] : null, depth: deepest, loaded, visible,
         bytes: Number(tiles.lruCache?.cachedBytes ?? 0), missing: missing.slice(), tileError, failed,
         asked: asked.size, busy: (s.downloading ?? 0) + (s.parsing ?? 0) + (s.queued ?? 0) > 0,
-        maxBytes: Number(tiles.lruCache?.maxBytesSize ?? 0), placed, ge, textures: { ...texStats },
+        maxBytes: Number(tiles.lruCache?.maxBytesSize ?? 0), placed, ge, textures: { ...(texSide(), texStats), ...(() => { const w = workerDecodeStats(); return w ? { workers: w.workers, workerOff: w.off, inWorker: w.inWorker, stripped: w.stripped } : {}; })() },
+        ...(uploadOn && renderer ? { upload: { ...uploaderFor(renderer).stats } } : {}),
         error: { px: Number(tiles.errorTarget), choice: errChoice, reason: errChoice === "auto" ? autoWhy : "manual",
           ...(autoInfo && errChoice === "auto" ? { start: autoInfo.start, memoryBound: autoInfo.memoryBound } : {}) },
         merge: { ...mergeStats },
