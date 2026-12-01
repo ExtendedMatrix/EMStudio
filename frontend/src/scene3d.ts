@@ -372,6 +372,11 @@ export interface GeoCtx {
   /** MICRO-GLOBO-INTERAZIONE p.1 · the box of the models drawn (three's axes),
    *  null while none has come */
   contentBox?: () => [V3, V3] | null;
+  /** MICRO-TR1 · the models' outline in plan (three's x/z): the tilesets' hulls
+   *  read from their coarse tiles (`TilesLayer.footprint`), a tileset not read
+   *  yet and every other model by their box's corners; `tol` the hulls' own
+   *  approximation (m); `from` says which. null while nothing is drawn */
+  footprint?: () => { pts: [number, number][]; tol: number; from: "footprint" | "mixed" | "box"; minY: number } | null;
   /** MICRO-GLOBO-INTERAZIONE p.2 · the camera put with its up (the globe's hands:
    *  north is not the scene's +y), the pivot at `target`; the vertical field */
   setPose?: (pos: V3, target: V3, up: V3) => void;
@@ -1350,7 +1355,9 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           box: box ? [...box.min.toArray(), ...box.max.toArray()] : null, points,
           // MICRO-FOTO-DOCUMENTI-BBOX D · what a frame takes, and the root's cube
           bounds: fr ? [...fr.min.toArray(), ...fr.max.toArray()] : null,
-          cube: cube ? [...cube.min.toArray(), ...cube.max.toArray()] : null };
+          cube: cube ? [...cube.min.toArray(), ...cube.max.toArray()] : null,
+          // MICRO-TR1 · the outline read for the terrain's cut
+          footprint: l.layer.footprintState() };
       });
       // MICRO-RIFINITURE p.7 · the vertices of a tileset's loaded tiles in the scene
       // (sampled to `max`): two surveys of one place compared on their surfaces
@@ -5094,6 +5101,23 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           for (const l of liveLayers()) { const lb = l.layer.bounds(); if (lb) b.union(lb); }
           unionSplats(b);
           return b.isEmpty() ? null : [arr(b.min), arr(b.max)] as [V3, V3];
+        },
+        footprint: () => {
+          const pts: [number, number][] = [];
+          const corners = (q: any) => { pts.push([q.min.x, q.min.z], [q.max.x, q.min.z], [q.max.x, q.max.z], [q.min.x, q.max.z]); };
+          let tol = 0, hulls = 0, boxes = 0, minY = Infinity;
+          const b = new THREE.Box3();
+          for (const c of content.children) if (!c.userData.contour && !c.userData.tiles && !c.userData.helper) b.expandByObject(c);
+          unionSplats(b);
+          if (!b.isEmpty()) { corners(b); boxes++; minY = Math.min(minY, b.min.y); }
+          for (const l of liveLayers()) {
+            const f = l.layer.footprint?.();
+            if (f && f.pts.length >= 3) { for (const p of f.pts) pts.push(p); tol = Math.max(tol, f.tol); minY = Math.min(minY, f.minY); hulls++; continue; }
+            const lb = l.layer.bounds();
+            if (lb) { corners(lb); boxes++; minY = Math.min(minY, lb.min.y); }
+          }
+          if (!pts.length) return null;
+          return { pts, tol, from: hulls && !boxes ? "footprint" : hulls ? "mixed" : "box", minY };
         },
         siteView: (top: boolean) => {
           const b = extent();

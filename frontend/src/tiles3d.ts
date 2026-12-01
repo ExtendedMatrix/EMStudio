@@ -66,6 +66,7 @@ import { engine } from "./embed3d-native";
 import { NodeRoadTilesPlugin, roadFetch } from "./node-road";
 import { tileCache, TileCachePlugin } from "./tile-cache";
 import { readLeaves, type Box, type LeafResult } from "./tileset-leaves";
+import { convexHull, thinForHull, type P2 } from "./footprint";
 import type { RelocationHeights } from "./file-frame";
 import { compressedBaseLevel, estimateErrorScale, onEarth, textureEntryFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
 export { estimateErrorScale, onEarth, textureEntryFor, textureSideFor, volumeDiagonal, type GeErrors } from "./tiles-budget";
@@ -364,7 +365,36 @@ export interface TilesLayer {
   focusState(): { leaves: number; loaded: number; pending: number; levelLoaded: number; levelMax: number } | null;
   /** …the scenes of the LEAVES under it that are loaded (their meshes are the full resolution) */
   focusMeshes(): any[];
+  /** MICRO-TR1 · the tileset's outline in plan: its convex hull in the WORLD's
+   *  x/z, read once from the vertices of its coarsest tiles (the shallowest level
+   *  with content, all of it loaded) and kept under the relocation's key; null
+   *  while it cannot be read (the terrain's cut falls back on the box) */
+  footprint(): { pts: [number, number][]; tol: number; minY: number } | null;
+  /** …how it stands: read from the tiles (ms, vertices, the level), from the cache, or why not yet */
+  footprintState(): FootprintState;
 }
+
+/** MICRO-TR1 · the footprint's reading, for the probes and the report */
+export interface FootprintState {
+  state: "tiles" | "cache" | "waiting" | "none";
+  key: string;
+  ms?: number;
+  vertices?: number;
+  hull?: number;
+  level?: number;
+  tiles?: number;
+  tol?: number;
+  why?: string;
+}
+
+/** MICRO-TR1 · the hulls read, for the page: a Space opened again (or a second
+ *  view of the same tileset) does not read them again. Key: the tileset's
+ *  source, the relocation's key, the root's volume as written. Values: the
+ *  hull's vertices in the TILESET's own frame (the group's local), so a layer
+ *  moved by its item (a translation, a turn about the vertical) reuses them */
+const footprintCache = new Map<string, { local: number[]; low?: number[]; level: number; tiles: number; vertices: number; ms: number; tol: number }>();
+const FOOTPRINT_LS = "emstudio.footprint.v2.";
+const fpHash = (s: string): string => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + s.length.toString(36); };
 
 export type RelocateFn = (root: { transform: number[] | null; boundingVolume: unknown }) =>
   Promise<{ ok: boolean; transform?: number[]; residual_max_m?: number; error?: string; via?: string; bridgeError?: string; heights?: RelocationHeights }>;
@@ -538,6 +568,8 @@ const levelOf = (tile: any): number => tile?.implicitTilingData
 export function createTilesLayer(E: any, T: any, url: string, camera0: any, renderer: any,
                                  opts: TilesOptions = {}): TilesLayer {
   const { THREE } = E;
+  /** MICRO-TR1 · the source as given (the footprint's cache key; `url` becomes the archive's base) */
+  const srcUrl = url;
   // RISORSA-FILE · a `.3tz`: the tileset is asked under a base nobody serves,
   // and the plugin answers every file of it from the archive — opened from its
   // end (the index), then each tile at its offset (tiles3tz.ts)
@@ -708,6 +740,9 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   tiles.addEventListener("load-model", (e: any) => {
     sceneToTile.set(e.scene, e.tile);
     deepest = Math.max(deepest, levelOf(e.tile));
+    // MICRO-TR1 · a coarse tile come: the footprint is read now, before a finer
+    // level lets it go (a REPLACE parent leaves the memory once its children are in)
+    if (levelOf(e.tile) <= 2 && !fpLocal) setTimeout(() => { try { footprintNow(true); } catch { /* the box stays */ } }, 0);
     changed();
   });
   tiles.addEventListener("dispose-model", (e: any) => { sceneToTile.delete(e.scene); changed(); });
@@ -868,6 +903,155 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
       return out.set(c.clone().subScalar(k), c.clone().addScalar(k));
     }
     return null;
+  };
+
+  // MICRO-TR1 · the footprint in plan: the hull of the coarsest tiles' vertices
+  let fpState: FootprintState = { state: "waiting", key: "" };
+  let fpLocal: { key: string; local: number[]; tol: number; low: number[] | null } | null = null;
+  let fpWorld: { sig: string; out: { pts: [number, number][]; tol: number; minY: number } } | null = null;
+  let fpTry = 0;
+  const fpKey = () => `${srcUrl}|${relocKey}|${rootJson ? JSON.stringify(rootJson.boundingVolume ?? null) : ""}`;
+  /** the coarsest cover: from the root down, a tile with content is taken (its
+   *  children not visited), one without is passed through; null while a branch
+   *  is not known yet (an external tileset not read) */
+  const coarsest = (): { tiles: any[]; level: number } | null => {
+    const out: any[] = [];
+    let level = 0, pending = false;
+    const walk = (t: any, d: number) => {
+      if (pending || out.length > 64 || d > 8) { pending = true; return; }
+      if (t.internal?.hasRenderableContent) { out.push(t); level = Math.max(level, d); return; }
+      const kids = t.children ?? [];
+      if (!kids.length) { if (t.internal?.hasUnrenderableContent) pending = true; return; }
+      for (const c of kids) walk(c, d + 1);
+    };
+    if (!tiles.root) return null;
+    walk(tiles.root, 0);
+    return pending || !out.length ? null : { tiles: out, level };
+  };
+  const readFootprint = (key: string) => {
+    const cover = coarsest();
+    if (!cover) { fpState = { state: "waiting", key, why: "cover" }; return; }
+    // a coarse tile not loaded is taken through its children when THEY are (the
+    // renderer may go past a root it never needs: Templu Mare's Survey 2015 asks
+    // level 1 at once); a REPLACE level covers its parent, an ADD parent's own
+    // content is coarse enough, so a loaded cut through the tree is the outline
+    const isIn = (t: any) => t.internal?.loadingState === LOADED_STATE && !!t.engineData?.scene;
+    const through = (t: any, d: number): any[] | null => {
+      if (isIn(t)) return [t];
+      const kids = t.children ?? [];
+      if (d >= 3 || !kids.length) return null;
+      const out: any[] = [];
+      for (const c of kids) {
+        if (!c.internal?.hasRenderableContent) { if (c.children?.length) { const r = through(c, d + 1); if (!r) return null; out.push(...r); } continue; }
+        const r = through(c, d + 1);
+        if (!r) return null;
+        out.push(...r);
+      }
+      return out.length ? out : null;
+    };
+    const taken: any[] = [];
+    let deeper = 0;
+    for (const t of cover.tiles) {
+      const r = through(t, 0);
+      if (!r) { fpState = { state: "waiting", key, why: "loading", level: cover.level, tiles: cover.tiles.length }; return; }
+      if (r.length !== 1 || r[0] !== t) deeper++;
+      taken.push(...r);
+      if (taken.length > 256) { fpState = { state: "waiting", key, why: "too-many", level: cover.level, tiles: taken.length }; return; }
+    }
+    cover.tiles = taken;
+    if (deeper) cover.level += 1;
+    const t0 = performance.now();
+    tiles.group.updateMatrixWorld(true);
+    const gw = tiles.group.matrixWorld;
+    const inv = gw.clone().invert();
+    const meshes: { mesh: any; local: any; ix: any; a: number; b: number }[] = [];
+    let total = 0;
+    for (const t of cover.tiles) {
+      const sc = t.engineData.scene;
+      sc.updateMatrixWorld(true);
+      sc.traverse((m: any) => {
+        const pos = m.isMesh || m.isPoints ? m.geometry?.attributes?.position : null;
+        if (!pos?.count || m.visible === false) return;
+        // the group's local: a scene in the group has the world above it, one out of it starts at its tile's transform
+        const local = sc.parent ? inv.clone().multiply(m.matrixWorld) : m.matrixWorld.clone();
+        // only the vertices DRAWN: those the indices name, inside the draw range (a
+        // buffer may carry vertices no triangle uses — measured on the Basilica's root)
+        const ix = m.geometry.index;
+        const dr = m.geometry.drawRange ?? { start: 0, count: Infinity };
+        const len = ix ? ix.count : pos.count;
+        const a = Math.max(0, dr.start | 0), b = Math.min(len, a + (Number.isFinite(dr.count) ? dr.count : len));
+        if (b <= a) return;
+        meshes.push({ mesh: m, local, ix, a, b });
+        total += b - a;
+      });
+    }
+    if (!total) { fpState = { state: "none", key, why: "no-vertices", level: cover.level, tiles: cover.tiles.length }; fpLocal = { key, local: [], tol: 0, low: null }; return; }
+    // at most ~400 000 vertices read: a coarse tile's outline does not need them all
+    const stride = Math.max(1, Math.ceil(total / 400000));
+    const n = Math.ceil(total / stride) + meshes.length;
+    const L = new Float64Array(n * 3), xs = new Float64Array(n), zs = new Float64Array(n);
+    const v = new THREE.Vector3();
+    let k = 0;
+    for (const { mesh, local, ix, a, b } of meshes) {
+      const pos = mesh.geometry.attributes.position;
+      for (let j = a; j < b && k < n; j += stride) {
+        const i = ix ? ix.getX(j) : j;
+        v.fromBufferAttribute(pos, i).applyMatrix4(local);
+        L[k * 3] = v.x; L[k * 3 + 1] = v.y; L[k * 3 + 2] = v.z;
+        v.applyMatrix4(gw);
+        xs[k] = v.x; zs[k] = v.z;
+        k++;
+      }
+    }
+    // the lowest vertex too (the pit's floor goes under it), by its world height
+    let lowI = 0, lowY = Infinity;
+    for (let i = 0; i < k; i++) { const y = gw.elements[1] * L[i * 3] + gw.elements[5] * L[i * 3 + 1] + gw.elements[9] * L[i * 3 + 2] + gw.elements[13]; if (y < lowY) { lowY = y; lowI = i; } }
+    const low = [L[lowI * 3], L[lowI * 3 + 1], L[lowI * 3 + 2]];
+    const { idx, tol } = thinForHull(xs, zs, k);
+    const pts = idx.map((i) => Object.assign([xs[i], zs[i]] as P2, { i }));
+    const hull = convexHull(pts) as (P2 & { i: number })[];
+    const local: number[] = [];
+    for (const p of hull) local.push(L[p.i * 3], L[p.i * 3 + 1], L[p.i * 3 + 2]);
+    const ms = performance.now() - t0;
+    fpLocal = { key, local, tol, low };
+    fpState = { state: "tiles", key, ms: +ms.toFixed(1), vertices: k, hull: hull.length, level: cover.level, tiles: cover.tiles.length, tol: +tol.toFixed(3) };
+    const rec = { local, low, level: cover.level, tiles: cover.tiles.length, vertices: k, ms: fpState.ms!, tol };
+    footprintCache.set(key, rec);
+    if (!/^blob:/.test(srcUrl)) try { localStorage.setItem(FOOTPRINT_LS + fpHash(key), JSON.stringify({ ...rec, local: local.map((x) => Math.round(x * 1000) / 1000) })); } catch { /* full: the page's cache */ }
+  };
+  const footprintNow = (force = false): { pts: [number, number][]; tol: number; minY: number } | null => {
+    if (!rootJson || relocPending || (relocKey && relocState?.key !== relocKey)) return null;
+    const key = fpKey();
+    if (fpLocal?.key !== key) {
+      fpLocal = null; fpWorld = null;
+      const hit = footprintCache.get(key) ?? (() => {
+        try { const r = JSON.parse(localStorage.getItem(FOOTPRINT_LS + fpHash(key)) ?? "null"); return r && Array.isArray(r.local) ? r : null; } catch { return null; }
+      })();
+      if (hit) {
+        footprintCache.set(key, hit);
+        fpLocal = { key, local: hit.local, tol: Number(hit.tol) || 0, low: Array.isArray(hit.low) && hit.low.length === 3 ? hit.low : null };
+        fpState = { state: "cache", key, ms: hit.ms, vertices: hit.vertices, hull: hit.local.length / 3, level: hit.level, tiles: hit.tiles, tol: hit.tol };
+      } else if (fpState.key !== key || fpState.state === "waiting") {
+        // read a few times a second at most, not every frame
+        if (force || ++fpTry % 10 === 1 || fpState.key !== key) readFootprint(key);
+      }
+      if (!fpLocal) return null;
+    }
+    if (fpLocal.local.length < 9) return null;
+    // the group and its parents only: its tiles' matrices are not needed here
+    tiles.group.updateWorldMatrix(true, false);
+    const gw = tiles.group.matrixWorld;
+    const sig = gw.elements.map((x: number) => x.toFixed(4)).join(",");
+    const was = fpWorld;
+    if (was && was.sig === sig) return was.out;
+    const v = new THREE.Vector3();
+    const pts: [number, number][] = [];
+    let minY = Infinity;
+    for (let i = 0; i < fpLocal.local.length; i += 3) { v.set(fpLocal.local[i], fpLocal.local[i + 1], fpLocal.local[i + 2]).applyMatrix4(gw); pts.push([v.x, v.z]); minY = Math.min(minY, v.y); }
+    if (fpLocal.low) minY = Math.min(minY, v.set(fpLocal.low[0], fpLocal.low[1], fpLocal.low[2]).applyMatrix4(gw).y);
+    const out = { pts, tol: fpLocal.tol, minY };
+    fpWorld = { sig, out };
+    return out;
   };
 
   const layer: TilesLayer = {
@@ -1035,6 +1219,8 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
     },
     // with a frame, the root is ready where it will stay: once relocated (or refused)
     rootReady: () => rootReady && !(relocKey && relocState?.key !== relocKey),
+    footprint: () => footprintNow(),
+    footprintState: () => ({ ...fpState }),
     asking: () => [...(archiveSrc?.describe?.().asking ?? [])],
     relocate(key, fn) {
       const k = fn ? key : "";

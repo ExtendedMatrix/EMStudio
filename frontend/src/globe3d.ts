@@ -31,11 +31,15 @@ import { tilesEngine } from "./tiles3d";
 import { createGeoHands, poseBasis, poseFromCameraUp, hitEllipsoid, type GeoHands, type Pose } from "./geo-hands";
 import { fingersOf, trackpadClassifier } from "./wheel-kind";
 import {
-  BUDGET, applyM4, autoMode, attributionOf, earthCentreLocal, ecefToGeodetic, flyAt, flyMs, imageOrder, invertRigid, localToLonLat,
+  BUDGET, applyM4, autoMode, attributionOf, earthCentreLocal, ecefToGeodetic, flyAt, flyMs, imageOrder, invertRigid, localToLonLat, lonLatToLocal,
   siteFrame, siteHeight, sourceById, tileTemplate, WGS84, type GeoLayer, type GeoMode, type HeightMode, type SiteAnchor,
   type SiteHeight, type V3,
 } from "./geoglobe";
 import type { GeoCtx, GeoDriver } from "./scene3d";
+import { alongOutline, boxEdges, footprintCut, outlineOf, type Edge } from "./footprint";
+
+/** MICRO-TR1 · the outline's edges at most (planes in every terrain shader: 16 are cheap) */
+const CLIP_EDGES = 16;
 
 export interface GlobeOptions {
   /** the anchor as measured; its `h` is the shift's z (how it is applied is
@@ -107,7 +111,12 @@ export interface GlobeState {
   lastSwitch: { from: GeoMode; to: GeoMode; why: "hand" | "auto"; at: number; posBefore: V3; posAfter: V3 } | null;
   /** MICRO-GEOREF-GRAFO p.0b · the terrain's cut: asked, drawn now (the site's footprint
    *  plus the margin, three's x/z), and how many of the tiles' materials carry it */
-  clip: { on: boolean; margin: number; box: [number, number, number, number] | null; materials: number };
+  clip: { on: boolean; margin: number; box: [number, number, number, number] | null; materials: number;
+    /** MICRO-TR1 · what the cut follows: the tilesets' hulls, hulls and boxes, or the box only;
+     *  its outline (before the margin), its planes, its area against the box's (m²) */
+    from?: "footprint" | "mixed" | "box"; poly?: [number, number][]; planes?: number; area?: number; boxArea?: number; simplifiedBy?: number; tol?: number;
+    /** …the pit's wall and floor: samples along the outline, how many found the terrain, ms, the terrain's heights there, the floor's */
+    wall?: { shown: boolean; samples: number; hits: number; ms: number; top: [number, number] | null; bottom: number | null; rebuilt: number } };
 }
 
 const arr = (v: any): V3 => [v.x, v.y, v.z];
@@ -148,27 +157,136 @@ export function createGlobe(o: GlobeOptions): GlobeApi {
   let clipTick = 0;
   let opacity = 1;
   let savedLocalClipping: boolean | null = null;
-  const clipNow = (): [number, number, number, number] | null => {
+  // MICRO-TR1 · the cut on the models' OUTLINE: their convex hull in plan
+  // (`footprint.ts`), each edge a plane — the box only when no outline is read
+  let clipCut: { from: "footprint" | "mixed" | "box"; edges: Edge[]; poly: [number, number][]; area: number; boxArea: number; simplifiedBy: number; tol: number } | null = null;
+  let clipSig = "";
+  const clipNow = (): { box: [number, number, number, number]; cut: NonNullable<typeof clipCut> } | null => {
     if (!clip.on || mode !== "site" || flight) return null;
+    const m = clip.margin;
+    const fp = ctx?.footprint?.();
+    if (fp && fp.pts.length >= 3) {
+      const c = footprintCut(fp.pts, m + fp.tol, CLIP_EDGES);
+      if (c) return { box: c.box, cut: { from: fp.from, edges: c.edges, poly: c.poly, area: c.area, boxArea: c.boxArea, simplifiedBy: c.simplifiedBy, tol: fp.tol } };
+    }
     const b = ctx?.contentBox?.();
     if (!b) return null;
-    const m = clip.margin;
-    return [b[0][0] - m, b[0][2] - m, b[1][0] + m, b[1][2] + m];   // x0 z0 x1 z1
+    const box: [number, number, number, number] = [b[0][0] - m, b[0][2] - m, b[1][0] + m, b[1][2] + m];   // x0 z0 x1 z1
+    const w = b[1][0] - b[0][0], h = b[1][2] - b[0][2];
+    return { box, cut: { from: "box", edges: boxEdges(box), poly: [[b[0][0], b[0][2]], [b[1][0], b[0][2]], [b[1][0], b[1][2]], [b[0][0], b[1][2]]], area: w * h, boxArea: w * h, simplifiedBy: 0, tol: 0 } };
+  };
+  // MICRO-TR1 · the pit's WALL and FLOOR. A survey below the modern ground (the
+  // Basilica: its floor 20–35 m under the Copernicus surface) sits in a pit once
+  // the terrain is cut: between the model's edge and the cut's edge one looked
+  // down the pit's sides into nothing — the page's background. A curtain along
+  // the cut's outline, from the terrain drawn there (`groundAt`) down to under
+  // the models, and a floor under them, close it; earth-coloured, darker down.
+  let wall: any = null;
+  let wallSig = "";
+  let wallAt = 0;
+  let wallDirty = false;
+  let wallStats: { samples: number; hits: number; ms: number; top: [number, number] | null; bottom: number | null; rebuilt: number } = { samples: 0, hits: 0, ms: 0, top: null, bottom: null, rebuilt: 0 };
+  const hideWall = () => { if (wall) wall.visible = false; };
+  /** the terrain's surface under a point of the scene (three's y), from the elevation tiles loaded; null: none there */
+  const terrainY = (x: number, z: number): number | null => {
+    const sample = terrain?.sampleCartographicElevation;
+    if (typeof sample !== "function" || !terrainLayer()) return null;
+    const g = localToLonLat(anchor, [x, 0, z]);
+    const e = sample.call(terrain, (g.lat * Math.PI) / 180, (g.lon * Math.PI) / 180);
+    if (typeof e !== "number" || !Number.isFinite(e)) return null;
+    return lonLatToLocal(anchor, g.lon, g.lat, e)[1];
+  };
+  /** the terrain still coming: the wall waits for it to settle (at most 3 s between two) */
+  const terrainBusy = () => { const st = tiles?.stats; return !!st && (st.downloading ?? 0) + (st.parsing ?? 0) > 0; };
+  const buildWall = (edges: Edge[]) => {
+    if (!ctx || !tiles) return;
+    const cb = ctx.contentBox?.();
+    if (!cb) { hideWall(); return; }
+    const THREE = ctx.THREE;
+    const t0 = performance.now();
+    // under the models' lowest VERTEX (a tileset's volume can reach far below it: the Basilica's, 63 m)
+    const bottom = (ctx.footprint?.()?.minY ?? cb[0][1]) - 0.5;
+    const ring = outlineOf(edges);
+    let per = 0;
+    for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; per += Math.hypot(b[0] - a[0], b[1] - a[1]); }
+    // a sample every 2–8 m (≤ ~200 rays on the terrain, once per change)
+    const pts = alongOutline(ring, Math.min(8, Math.max(2, per / 200)));
+    // the terrain's height read from its own elevation grid (the finest loaded:
+    // what the GPU displaces the tiles by), not by rays — a ray on displaced
+    // terrain rebuilds each tile it meets (measured: 207 rays, 130 ms)
+    const raw = pts.map(([x, z]) => terrainY(x, z));
+    const hits = raw.filter((y) => y !== null).length;
+    if (!hits) { hideWall(); wallStats = { samples: pts.length, hits: 0, ms: +(performance.now() - t0).toFixed(1), top: null, bottom, rebuilt: wallStats.rebuilt + 1 }; return; }
+    // a sample with no terrain under it takes its nearest neighbour's height
+    const tops = raw.map((y, i) => {
+      if (y !== null) return y;
+      for (let k = 1; k < raw.length; k++) { const a = raw[(i + k) % raw.length], b = raw[(i - k + raw.length) % raw.length]; if (a !== null) return a; if (b !== null) return b; }
+      return bottom;
+    }).map((y) => Math.max(bottom, y + 0.3));   // a hair over the terrain: no seam where the two meet
+    const n = pts.length;
+    const pos: number[] = [], col: number[] = [];
+    const up = [0.48, 0.42, 0.35], down = [0.24, 0.21, 0.17];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const [ax, az] = pts[i], [bx, bz] = pts[j];
+      const at = tops[i], bt = tops[j];
+      if (at <= bottom + 0.01 && bt <= bottom + 0.01) continue;
+      // two triangles: (a bottom, b bottom, b top), (a bottom, b top, a top)
+      pos.push(ax, bottom, az, bx, bottom, bz, bx, bt, bz, ax, bottom, az, bx, bt, bz, ax, at, az);
+      col.push(...down, ...down, ...up, ...down, ...up, ...up);
+    }
+    // the floor, a fan over the outline at the bottom
+    for (let i = 1; i + 1 < ring.length; i++) {
+      pos.push(ring[0][0], bottom, ring[0][1], ring[i][0], bottom, ring[i][1], ring[i + 1][0], bottom, ring[i + 1][1]);
+      col.push(...down, ...down, ...down);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    if (!wall) {
+      wall = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      wall.name = "terrain-cut-wall";
+      wall.userData.geo = true;
+      wall.userData.helper = true;
+      wall.raycast = () => {};   // never picked: it is the territory's, not a model
+      ctx.scene.add(wall);
+    } else {
+      wall.geometry.dispose();
+      wall.geometry = g;
+    }
+    wall.material.transparent = opacity < 1; wall.material.opacity = opacity; wall.material.depthWrite = opacity >= 1;
+    wall.visible = true;
+    let lo = Infinity, hi = -Infinity;
+    for (const y of tops) { lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    wallStats = { samples: n, hits, ms: +(performance.now() - t0).toFixed(1), top: [+lo.toFixed(2), +hi.toFixed(2)], bottom: +bottom.toFixed(2), rebuilt: wallStats.rebuilt + 1 };
   };
   const applyClip = (force = false) => {
     if (!ctx || !tiles) return;
-    const box = clipNow();
-    if (box && !clipPlanes) {
-      const P = ctx.THREE.Plane, V = ctx.THREE.Vector3;
-      // outward normals: a point inside the box is behind all four, and only there is it cut
-      clipPlanes = [new P(new V(1, 0, 0), 0), new P(new V(-1, 0, 0), 0), new P(new V(0, 0, 1), 0), new P(new V(0, 0, -1), 0)];
+    const now = clipNow();
+    const box = now?.box ?? null;
+    const edges = now?.cut.edges ?? null;
+    // the planes: one per edge, outward normals — a point inside the outline is
+    // behind all of them, and only there is it cut (`clipIntersection`); three
+    // keeps planes in WORLD space, the terrain's y does not matter
+    const sig = edges ? edges.map((e) => `${e.nx.toFixed(5)},${e.nz.toFixed(5)},${e.d.toFixed(2)}`).join(";") : "";
+    const changed = sig !== clipSig;
+    if (changed) {
+      clipSig = sig;
+      if (edges) {
+        const P = ctx.THREE.Plane, V = ctx.THREE.Vector3;
+        // a new array when the count changes (the materials' shaders are rebuilt), else the same planes moved
+        if (!clipPlanes || clipPlanes.length !== edges.length) clipPlanes = edges.map(() => new P(new V(1, 0, 0), 0));
+        edges.forEach((e, i) => { clipPlanes![i].normal.set(e.nx, 0, e.nz); clipPlanes![i].constant = -e.d; });
+      }
     }
-    if (box && clipPlanes) {
-      clipPlanes[0].constant = -box[2]; clipPlanes[1].constant = box[0];
-      clipPlanes[2].constant = -box[3]; clipPlanes[3].constant = box[1];
-    }
-    const changed = JSON.stringify(box) !== JSON.stringify(clipBox);
     clipBox = box;
+    clipCut = now?.cut ?? null;
+    // the wall follows the cut at once, and the terrain as it refines (at most once a second)
+    if (!edges) { hideWall(); wallSig = ""; }
+    else if (sig !== wallSig || force || (wallDirty && performance.now() - wallAt > (terrainBusy() ? 3000 : 600))) {
+      wallSig = sig; wallDirty = false; wallAt = performance.now();
+      buildWall(edges);
+    }
     if (!changed && !force && ++clipTick % 15 !== 0) return;
     const want = box ? clipPlanes : null;
     let n = 0;
@@ -301,7 +419,7 @@ export function createGlobe(o: GlobeOptions): GlobeApi {
     tiles.errorTarget = BUDGET.errorTarget;
     tiles.addEventListener?.("load-error", (e: any) => { error = String(e?.error?.message ?? e?.error ?? "load error"); });
     // a tile come: its material is cut at the next frame, not a quarter of a second later
-    tiles.addEventListener?.("load-model", () => { clipTick = 14; });
+    tiles.addEventListener?.("load-model", () => { clipTick = 14; wallDirty = true; });
     // the Earth around the site: the group carries the inverse of the site's frame
     const g = tiles.group;
     g.matrixAutoUpdate = false;
@@ -652,6 +770,8 @@ export function createGlobe(o: GlobeOptions): GlobeApi {
       (c.host as unknown as { __geo?: () => GlobeState }).__geo = () => api.state();
       // the probes' seam: the ground's height (the terrain drawn) under a point of the scene
       (c.host as unknown as { __geoGround?: (x: number, z: number) => number | null }).__geoGround = groundAt;
+      // MICRO-TR1 · …and the same read from the elevation grid (what the pit's wall stands on)
+      (c.host as unknown as { __geoTerrainY?: (x: number, z: number) => number | null }).__geoTerrainY = terrainY;
       // MICRO-GLOBO-INTERAZIONE p.1 · the models' box, as the height is decided on it
       (c.host as unknown as { __geoContent?: () => unknown }).__geoContent = () => ctx?.contentBox?.() ?? null;
       // MICRO-GLOBO-INTERAZIONE p.2 · the probes' seams: the ground under a client point (ECEF), and
@@ -696,7 +816,8 @@ export function createGlobe(o: GlobeOptions): GlobeApi {
       attribEl?.remove();
       if (ctx && savedRatio !== null) ctx.renderer.setPixelRatio(savedRatio);
       if (ctx && savedLocalClipping !== null) ctx.renderer.localClippingEnabled = savedLocalClipping;
-      clipPlanes = null; clipBox = null;
+      clipPlanes = null; clipBox = null; clipCut = null; clipSig = "";
+      if (wall) { wall.removeFromParent(); wall.geometry.dispose(); wall.material.dispose(); wall = null; wallSig = ""; }
       if (ctx) { delete ctx.host.dataset.geoMode; delete (ctx.host as unknown as { __geo?: unknown }).__geo; }
       tiles = null; ctx = null;
     },
@@ -806,7 +927,9 @@ export function createGlobe(o: GlobeOptions): GlobeApi {
         hands: { enabled: !!geoHands?.enabled, busy: !!geoHands?.busy(), last: geoHands?.last() ?? null },
         pose: ctx ? poseNow() : null,
         compass: compassEl && !compassEl.classList.contains("hidden") ? Number(compassEl.dataset.heading ?? 0) : null,
-        clip: { on: clip.on, margin: clip.margin, box: clipBox, materials: clipMaterials },
+        clip: { on: clip.on, margin: clip.margin, box: clipBox, materials: clipMaterials,
+          ...(clipCut ? { from: clipCut.from, poly: clipCut.poly, planes: clipCut.edges.length, area: Math.round(clipCut.area), boxArea: Math.round(clipCut.boxArea),
+            simplifiedBy: +clipCut.simplifiedBy.toFixed(2), tol: +clipCut.tol.toFixed(2), wall: { shown: !!wall?.visible, ...wallStats } } : {}) },
       };
     },
   };
