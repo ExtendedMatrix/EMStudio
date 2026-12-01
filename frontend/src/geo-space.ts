@@ -56,6 +56,9 @@ interface Saved { on: boolean; mode: GeoMode; layers: GeoLayer[];
   sections: Record<SectionKey, boolean>; half: number; zmax: number; source: string; height: HeightMode;
   /** MICRO-GEOREF-GRAFO p.0b · the terrain cut under the site, and its margin (m) */
   clip: boolean; clipMargin: number;
+  /** MICRO-TR1 · 2: the margin is read against the models' outline (default 1 m); a
+   *  margin saved before (no mark) at the old default, 10 m, becomes the new one */
+  clipMarginV?: number;
   /** MICRO-RIFINITURE p.6 · the territory's opacity (the data panel) */
   opacity: number }
 
@@ -64,6 +67,18 @@ const readSections = (raw: unknown): Record<SectionKey, boolean> => {
   return Object.fromEntries(SECTIONS.map((k) => [k, typeof o[k] === "boolean" ? o[k] as boolean : SECTION_OPEN[k]])) as Record<SectionKey, boolean>;
 };
 
+/** MICRO-TR1 · the terrain's cut follows the models' outline now (not their box):
+ *  1 m around it is enough for the hull's own rounding; the old default (10 m, set
+ *  for a box) read from a save made before is taken for the new one */
+const CLIP_MARGIN = 1;
+const CLIP_MARGIN_V = 2;
+const clipMarginOf = (raw: any): number => {
+  if (!Number.isFinite(raw?.clipMargin)) return CLIP_MARGIN;
+  if (raw.clipMarginV !== CLIP_MARGIN_V && raw.clipMargin === 10) return CLIP_MARGIN;
+  return Math.max(0, raw.clipMargin);
+};
+
+const fmtArea = (m2: number) => (m2 >= 1e5 ? `${(m2 / 1e4).toFixed(1)} ha` : `${Math.round(m2).toLocaleString()} m²`);
 const fmtMB = (b: number) => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
 
 export interface GeoSpace {
@@ -129,10 +144,10 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
         layers: readLayers(raw?.layers), sections: readSections(raw?.sections), half: Number(raw?.half) || 2000,
         zmax: Number(raw?.zmax) || 16, source: typeof raw?.source === "string" ? raw.source : "s2cloudless-2016",
         height: (HEIGHT_MODES.includes(raw?.height) ? raw.height : "auto") as HeightMode,
-        clip: raw?.clip !== false, clipMargin: Number.isFinite(raw?.clipMargin) ? Math.max(0, raw.clipMargin) : 10,
+        clip: raw?.clip !== false, clipMargin: clipMarginOf(raw), clipMarginV: CLIP_MARGIN_V,
         opacity: Number(raw?.opacity) >= 0 && Number(raw?.opacity) <= 1 && raw?.opacity !== null && raw?.opacity !== undefined ? Number(raw.opacity) : 1 };
     } catch {
-      return { on: false, mode: "site", layers: readLayers(null), sections: readSections(null), half: 2000, zmax: 16, source: "s2cloudless-2016", height: "auto", clip: true, clipMargin: 10, opacity: 1 };
+      return { on: false, mode: "site", layers: readLayers(null), sections: readSections(null), half: 2000, zmax: 16, source: "s2cloudless-2016", height: "auto", clip: true, clipMargin: CLIP_MARGIN, clipMarginV: CLIP_MARGIN_V, opacity: 1 };
     }
   };
   let s = load();
@@ -446,8 +461,14 @@ export function mountGeoSpace(d: GeoSpaceDeps): GeoSpace {
     const cs = document.createElement("span");
     cs.className = "geo-est";
     const box = globe?.clipBox() ?? null;
+    const cut = globe?.state().clip;
     cs.dataset.geoClip = box ? box.map((v) => v.toFixed(1)).join(",") : "";
-    cs.textContent = box ? t("geo.clipState", { w: (box[2] - box[0]).toFixed(0), h: (box[3] - box[1]).toFixed(0) }) : t("geo.clipIdle");
+    cs.dataset.geoClipFrom = box ? cut?.from ?? "box" : "";
+    // MICRO-TR1 · on the outline: its area against the box's; on the box (no outline read): as before
+    cs.textContent = !box ? t("geo.clipIdle")
+      : cut?.from && cut.from !== "box" && cut.area && cut.boxArea
+        ? t("geo.clipStateHull", { n: String(cut.planes ?? 0), a: fmtArea(cut.area), b: fmtArea(cut.boxArea) })
+        : t("geo.clipState", { w: (box[2] - box[0]).toFixed(0), h: (box[3] - box[1]).toFixed(0) });
     cr.append(cl, cm, document.createTextNode(" m "), cs);
     sects.ground.appendChild(cr);
     // the layers, in drawing order: the first is drawn first (under)
