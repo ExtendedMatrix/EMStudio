@@ -287,6 +287,9 @@ export interface TilesLayer {
   /** a listener of every change; the function returned takes it away (MICRO-SPAZIO-COMPATTO:
    *  a second bar of the same tileset, the Inspector's, comes and goes) */
   onChange(cb: () => void): () => void;
+  /** MICRO-PF3 · a tile is queued, downloading or parsing (cheap: no walk of the
+   *  tiles) — the scene keeps drawing while it is, and rests when nothing is */
+  busy(): boolean;
   dispose(): void;
   /** MICRO-TIL06 (T5) · the layer leaves the scene but stays loaded (an epoch
    *  that does not use it): its tiles become the first the cache lets go */
@@ -678,6 +681,12 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   let relocFn: RelocateFn | null = opts.relocate?.fn ?? null;
   let relocState: { key: string; residual_max_m: number | null; error?: string; via?: string; bridgeError?: string } | null = null;
   let placed: TilesStatus["placed"] = "written";
+  /** MICRO-PF3 · the bridge is computing where the tileset stands: no tile is
+   *  asked meanwhile. Measured (the Basilica in the desktop app, WebKit): the
+   *  frames of that wait saw it CENTRED around the camera still at its start,
+   *  asked its finer tiles, and those came for 12–40 s more (17 tiles, 8192²
+   *  textures decoded on the page's thread, 846 MB) though none was ever shown */
+  let relocPending = false;
   const setGroup = (m: any) => {
     tiles.group.matrixAutoUpdate = false;
     tiles.group.matrix.copy(m);
@@ -703,14 +712,17 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   };
   const applyRelocation = () => {
     const key = relocKey;
+    relocPending = false;
     if (!key || !relocFn) { asWritten(); relocState = null; return; }
     if (!rootJson) return;
     if (!rootJson.transform) { asWritten(); relocState = { key, residual_max_m: null, error: "no-transform" }; changed(); return; }
     const W = new THREE.Matrix4().fromArray(rootJson.transform);
-    // until the answer: centred (upright), not on the equator
+    // until the answer: centred (upright), not on the equator — and nothing asked
     asWritten();
+    relocPending = true;
     void relocFn(rootJson).then((res) => {
       if (key !== relocKey) return;
+      relocPending = false;
       if (!res.ok || !res.transform || res.transform.length !== 16) {
         asWritten();
         relocState = { key, residual_max_m: null, error: res.error ?? "refused" };
@@ -723,6 +735,13 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
           ...(res.via ? { via: res.via } : {}), ...(res.bridgeError ? { bridgeError: res.bridgeError } : {}) };
       }
       leafRead = null;
+      changed();
+    }, () => {
+      // a fit that threw: centred, as a refusal (never a layer that waits for ever)
+      if (key !== relocKey) return;
+      relocPending = false;
+      asWritten();
+      relocState = { key, residual_max_m: null, error: "refused" };
       changed();
     });
   };
@@ -792,6 +811,7 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
     object: tiles.group,
     update() {
       camera.updateMatrixWorld();
+      if (relocPending) return;
       tiles.update();
       if (++frame % 10 === 0) releaseAncestors();
     },
@@ -891,6 +911,7 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
       tiles.setResolutionFromRenderer(camera, renderer);
     },
     onChange(cb) { listeners.push(cb); return () => { const i = listeners.indexOf(cb); if (i >= 0) listeners.splice(i, 1); }; },
+    busy() { const s = tiles.stats ?? {}; return (s.downloading ?? 0) + (s.parsing ?? 0) + (s.queued ?? 0) > 0; },
     dispose() {
       listeners.length = 0;
       tiles.dispose();

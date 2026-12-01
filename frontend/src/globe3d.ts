@@ -705,6 +705,12 @@ export function createGlobe(o: GlobeOptions): GlobeApi {
       lastCam = cam;
     },
     ownsPointer: () => mode === "globe" || mode === "plan" || !!flight,
+    // MICRO-PF3 · a flight, a gesture of its hands, or its tiles still coming
+    busy() {
+      if (flight || geoHands?.busy()) return true;
+      const st = tiles?.stats;
+      return !!st && (st.downloading ?? 0) + (st.parsing ?? 0) + (st.queued ?? 0) > 0;
+    },
     far() {
       const p = camLocal();
       if (!p) return null;

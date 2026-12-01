@@ -390,6 +390,9 @@ export interface GeoDriver {
   far(): number | null;
   /** the scene's camera changed (perspective ⇄ orthographic) */
   setCamera(camera: any): void;
+  /** MICRO-PF3 · something of its own still moves or loads (a flight, its
+   *  tiles): the scene keeps drawing; absent = it moves only with the camera */
+  busy?(): boolean;
 }
 
 /** MICRO-VIEWER-UNICO p.4 · a mark drawn over the scene: a reading of the
@@ -622,6 +625,25 @@ interface Drawn {
 /** The 3D cursor as Blender draws it: a ring of red and white dashes, and a
  *  crosshair in black and white. A screen element, the same size at every zoom. */
 /** MICRO-SPAZIO-3D-3 · Blender's outline colours: the active, the other selected */
+/** MICRO-PF3 · every add and remove of a three object on the page: three's
+ *  `Object3D.add/remove` counted, once per page (`countSceneMutations`). A
+ *  scene whose objects changed since its last frame draws again; one whose
+ *  objects, camera and loads stand still rests (`mountSpaceScene`'s tick). */
+const sceneMut = { n: 0 };
+function countSceneMutations(THREE: any): void {
+  const P = THREE?.Object3D?.prototype as any;
+  if (!P || P.__emMutCount) return;
+  P.__emMutCount = true;
+  const add = P.add, remove = P.remove;
+  P.add = function (this: any, ...a: any[]) { sceneMut.n++; return add.apply(this, a); };
+  P.remove = function (this: any, ...a: any[]) { sceneMut.n++; return remove.apply(this, a); };
+}
+/** MICRO-PF3 · the handle's verbs that change what the scene shows: each wakes
+ *  it (its reads — the camera, the boxes, the states — do not) */
+const WAKING_VERBS = ["update", "frame", "setCamera", "frameKeys", "setCursor", "frameCursor", "armBoxZoom", "armLasso", "syncSketches",
+  "selectSketch", "setSketchSelection", "focusTiles", "tilesPopover", "setView", "toggleOrtho", "centreScene", "startModal", "applyOverlays",
+  "setGeo", "setGis", "setLayers"] as const;
+
 const SEL_ACTIVE = 0xffaa40;
 const SEL_OTHER = 0xf15800;
 const selCls = (item: { selected?: boolean; active?: boolean }): string => (item.selected ? (item.active ? " sel act" : " sel") : "");
@@ -649,6 +671,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
   const proxyOpacity = (): number => (ov("s3_proxy_wire") ? val("s3_opacity_wire", 0.9) : val("s3_opacity_proxy", 0.42));
   // MICRO-SPAZIO-3D · the parts the handle reaches once the engine is up
   let api: Partial<SpaceSceneHandle> = {};
+  /** MICRO-PF3 · the scene draws for `ms` more (the engine's tick sets it) */
+  let wakeScene: (ms?: number) => void = () => {};
   /** MICRO-GEOGLOBO · the globe, and the scene's parts once the engine is up */
   let geo: GeoDriver | null = null;
   let gis: GeoDriver | null = null;
@@ -721,6 +745,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       try { E = await engine(); } catch { status.textContent = opts.texts.noEngine; return; }
       if (disposed) return;
       const { THREE, GLTFLoader, OrbitControls, ConvexGeometry, TransformControls, GLTFExporter } = E;
+      countSceneMutations(THREE);
       const size = () => ({ w: Math.max(200, host.clientWidth || 600), h: Math.max(160, host.clientHeight || 360) });
       let { w, h } = size();
       // MICRO-SPAZIO-3D · a logarithmic depth buffer: the near plane follows the
@@ -1238,6 +1263,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           errorChoice: errorChoice ?? te.choice, errorTarget: governor(te.hardware).state().target,
           ...(sceneCache() ? { lruCache: sceneCache() } : {}) });
         const bar = tilesBar(layer, tilesBarTexts());
+        // MICRO-PF3 · whatever the layer says (a root, a relocation, a tile) is worth a frame
+        layer.onChange(() => wakeScene(300));
         // ready = the root's first tile, or its failure (the frame waits for it)
         const ready = new Promise<void>((res) => {
           const t0 = setTimeout(res, 8000);
@@ -3727,11 +3754,78 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       // (hidden, minimised) gets none
       const frameWin = (): Window => renderer.domElement.ownerDocument.defaultView ?? window;
       let rafWin: Window = window;
+      // MICRO-PF3 (E.D., 1 Dec 2026: the Basilica's Space beside the Matrix,
+      // «girare nel grafo era molto lento») · a STILL scene is not drawn again.
+      // Measured: the tick drew every frame — 60 a second, 7 draw calls each,
+      // 75–95 ms of script a second in WebKit (the app's engine) and the GPU's
+      // share, with nothing changed and the camera still — and every frame of
+      // the Matrix beside it paid for it. Now a frame is drawn when the camera
+      // moved (its matrices, the canvas's size; the damping's last motions too),
+      // an object was added or taken away (`sceneMut`), a tileset or the globe
+      // is loading or flying (`busy`), a gesture, a passage, a modal or a drag is
+      // under way, the app asked something (`wakeScene`: the handle's verbs, the
+      // pointer and the keys on the Space), the statistics are shown — and once
+      // a second whatever happens (`KEEP_MS`: a change nothing above saw, a
+      // material set from outside, is late by a second at most). Splats are
+      // always drawn (their sort is their own).
+      const KEEP_MS = 1000;
+      let wakeUntil = 0, drawnAt = 0, drawnMut = -1, rested = false;
+      const camWas = new Float64Array(34);
+      wakeScene = (ms = 400) => { const t = performance.now() + ms; if (t > wakeUntil) wakeUntil = t; };
+      const camMoved = (): boolean => {
+        camera.updateMatrixWorld();
+        const a = camera.matrixWorld.elements, b = camera.projectionMatrix.elements;
+        let moved = false;
+        for (let i = 0; i < 16; i++) {
+          if (camWas[i] !== a[i]) { camWas[i] = a[i]; moved = true; }
+          if (camWas[16 + i] !== b[i]) { camWas[16 + i] = b[i]; moved = true; }
+        }
+        const cw = renderer.domElement.width, ch = renderer.domElement.height;
+        if (camWas[32] !== cw || camWas[33] !== ch) { camWas[32] = cw; camWas[33] = ch; moved = true; }
+        return moved;
+      };
+      const loading = (live: Live[]): boolean => !!(geo?.busy?.() || gis?.busy?.() || plgLayers?.busy?.()) || live.some((l) => l.layer.busy());
+      const restWake = (e: Event) => {
+        if (e.type === "keydown" || e.type === "keyup") {
+          const d = renderer.domElement.ownerDocument;
+          if (!host.matches(":hover") && !host.contains(d.activeElement)) return;
+        }
+        wakeScene(e.type === "pointermove" ? 400 : 700);
+      };
+      const restEvents = ["pointerdown", "pointermove", "pointerup", "wheel", "gesturestart", "gesturechange", "contextmenu", "dblclick"];
+      for (const ev of restEvents) host.addEventListener(ev, restWake, { capture: true, passive: true });
+      const restDoc = renderer.domElement.ownerDocument;
+      restDoc.addEventListener("keydown", restWake, true);
+      restDoc.addEventListener("keyup", restWake, true);
+      const restOff = () => {
+        for (const ev of restEvents) host.removeEventListener(ev, restWake, true);
+        restDoc.removeEventListener("keydown", restWake, true);
+        restDoc.removeEventListener("keyup", restWake, true);
+      };
+      let restStats = { drawn: 0, rested: 0 };
+      (probe as Record<string, unknown>).__spaceRest = () => ({ ...restStats, resting: rested, keepMs: KEEP_MS });
       const tick = () => {
-        if (disposed) return;
+        if (disposed) { restOff(); return; }
         rafWin = frameWin();
         raf = rafWin.requestAnimationFrame(tick);
         if (opts.paused?.()) return;
+        const now0 = performance.now();
+        const live0 = liveLayers();
+        const busy = loading(live0);
+        if (!busy && !statsOn && !splatLayers.size && now0 >= wakeUntil && now0 - drawnAt < KEEP_MS && sceneMut.n === drawnMut
+            && !anim && !modal && !handleDrag && !drag && !camMoved()) {
+          restStats.rested++;
+          if (!rested) {
+            // the last word of the bars and the chip, as the scene stops
+            rested = true;
+            for (const l of live0) { l.bar.refresh(); for (const b of l.extra) b.refresh(); }
+            if (live0.length) chipTick();
+          }
+          return;
+        }
+        rested = false;
+        restStats.drawn++;
+        if (busy) wakeScene(300);
         stepAnim(performance.now());
         // MICRO-GEOGLOBO · the globe moves the camera in its mode (its hands, a flight)
         if (geo) geo.update();
@@ -3754,7 +3848,11 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         }
         if (live.length && ++frames % 20 === 0) { for (const l of live) { l.bar.refresh(); for (const b of l.extra) b.refresh(); } chipTick(); if (resting.size) trimResting(); }
         placePreview();
+        // the camera moved in this frame (the damping, a passage, the globe's hands): a few more
+        if (camMoved()) wakeScene(300);
         renderer.render(scene, camera);
+        drawnAt = performance.now();
+        drawnMut = sceneMut.n;
         if (live.length) governTick(live);
         if (statsOn) { statFrames++; const n = performance.now(); if (n - statAt >= 500) readStats(n); }
         place();
@@ -4975,7 +5073,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
     })();
   });
 
-  return {
+  const handle: SpaceSceneHandle = {
     update(next, o) {
       items = next;
       if (o?.release) releaseNext = true;
@@ -5040,4 +5138,10 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       if (g && geoCtx) g.attach(geoCtx);
     },
   };
+  // MICRO-PF3 · what the app asks wakes the scene (it may rest otherwise)
+  for (const k of WAKING_VERBS) {
+    const f = (handle as unknown as Record<string, (...a: unknown[]) => unknown>)[k];
+    if (typeof f === "function") (handle as unknown as Record<string, unknown>)[k] = (...a: unknown[]) => { wakeScene(); return f(...a); };
+  }
+  return handle;
 }
