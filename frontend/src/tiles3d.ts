@@ -685,6 +685,12 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
   let leafRead: ReturnType<TilesLayer["leaves"]> | null = null;
   const asked = new Set<any>();
   const history: any[] = [];
+  /** every tile whose model is loaded, by its scene (`load-model` / `dispose-model`).
+   *  MICRO-PF4b · what is loaded is read HERE, never by `tiles.forEachLoadedModel`:
+   *  that walks the whole tree the renderer knows (Templu Mare 2013: 11 ms a call
+   *  in the desktop app, 25 at most) and `status()` runs three times or more at
+   *  every tile that comes or goes — a close orbit held the page 15 s after the
+   *  camera stopped, the tiles downloaded and waiting for it */
   const sceneToTile = new Map<any, any>();
   const missing: string[] = [];
   let tileError: TilesStatus["tileError"] = null;
@@ -1113,8 +1119,7 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
         const l = levelOf(t);
         lo = Math.min(lo, l); hi = Math.max(hi, l);
       }
-      let loaded = 0;
-      tiles.forEachLoadedModel(() => { loaded++; });
+      const loaded = sceneToTile.size;
       const s = tiles.stats ?? {};
       return {
         mode, level: visible ? [lo, hi] : null, depth: deepest, loaded, visible,
@@ -1180,10 +1185,10 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
     cache() { return tiles.lruCache; },
     loadedFiles() {
       const out: string[] = [];
-      tiles.forEachLoadedModel((_s: any, t: any) => {
+      for (const t of sceneToTile.values()) {
         const u = t?.content?.uri;
         if (u) out.push(String(u));
-      });
+      }
       return out.sort();
     },
     centreOf(uri) {
@@ -1206,15 +1211,13 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
       tiles.group.updateMatrixWorld(true);
       // only the tiles IN the scene: a loaded tile that is not shown has no
       // parent, and its box would be read in its own glTF frame
-      tiles.forEachLoadedModel((sc: any) => { if (sc.parent) b.expandByObject(sc); });
+      for (const sc of sceneToTile.keys()) if (sc.parent) b.expandByObject(sc);
       return b.isEmpty() ? null : b;
     },
     boxOf(uri) {
       let box: any = null;
       tiles.group.updateMatrixWorld(true);
-      tiles.forEachLoadedModel((sc: any, t: any) => {
-        if (t?.content?.uri === uri && sc.parent) box = new THREE.Box3().setFromObject(sc);
-      });
+      for (const [sc, t] of sceneToTile) if (t?.content?.uri === uri && sc.parent) box = new THREE.Box3().setFromObject(sc);
       return box;
     },
     // with a frame, the root is ready where it will stay: once relocated (or refused)
