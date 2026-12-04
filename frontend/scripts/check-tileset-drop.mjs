@@ -272,8 +272,9 @@ open(w + '/liar.3tz', 'wb').write(b)`, WORK]);
   const out = D.attachTileset(counted, { name: "Basilica", epochId: "ep1", locator: "../RM/Basilica.3tz", packaging: "archive", sizeBytes: 1035736079 }, () => `rm${++k}`);
   const rm = g.nodes.find((n) => n.id === out.rmId);
   const res = g.nodes.find((n) => n.id === out.resourceId);
-  ok(rm?.node_type === "representation_model" && rm.data.is_tileset === true && rm.data.url === "../RM/Basilica.3tz", "the RM, as EM Tools' Add Cesium Tileset");
-  ok(res?.node_type === "resource" && res.data.url === "../RM/Basilica.3tz" && res.data.packaging === "archive", "…its resource");
+  // MICRO-RS1 (E.D., 4 Dec 2026) · the RM carries no address: only the resource does
+  ok(rm?.node_type === "representation_model" && rm.data.is_tileset === true && rm.data.url === undefined && rm.data.tileset_path === undefined, "the RM, as EM Tools' Add Cesium Tileset, without an address of its own (MICRO-RS1)");
+  ok(res?.node_type === "resource" && res.data.url === "../RM/Basilica.3tz" && res.data.packaging === "archive" && res.data.tier === "distribution", "…its resource carries it, a distribution (an alternative: not editable)");
   ok(g.edges.some((e) => e.edge_type === "has_representation_model" && e.source === "ep1" && e.target === out.rmId),
     "…in the epoch, the canonical way: epoch → has_representation_model → RM (MICRO-SOTTOFASI-E-TILESET-TEMPLU)");
   ok(!g.edges.some((e) => e.edge_type === "has_first_epoch"), "…and no has_first_epoch of the RM's own");

@@ -4930,6 +4930,7 @@ function renderInspectorInto(host: HTMLElement): void {
       renderInSpace: (host2, id) => renderInSpaceInto(host2, id),
       renderTiles: (host2, id) => renderTilesInto(host2, id),
       renderVersions: (host2, id) => renderVersionsInto(host2, id),
+      onFamilyChanged: () => refreshInspector(),
       renderAlternative: (host2, id) => renderAlternativeInto(host2, id),
       readableName: (id) => { const r = rmShown(id); return r && r.shown !== r.technical ? { label: r.shown, chip: r.level, technical: r.technical } : null; },
       onOpenDocument: (docId) => { requestDoc(docId, { reading: null }); renderDocView(); draw(); },
@@ -10568,6 +10569,11 @@ function loadDocument(
   // SPAZIO · a file of 7–11 ott: its readings' vertices from their glbs (async:
   // the files are read under the em.json's folder)
   void migrateReadingGlbs(loaded);
+  // MICRO-RS1 · the RMs' own addresses, moved onto their resources at load
+  if (loaded.rmAddressMigration.hats) {
+    const m = loaded.rmAddressMigration;
+    logInfo(t("rs1.migrated", { n: String(m.hats), dup: String(m.duplicates), made: String(m.moved) }));
+  }
   // ET1: the document becomes a SLOT in the workspace, and `add` activates it.
   // Every entry point — Open, New, a drop, GraphML import, Blender sync,
   // StratiMiner — already came through here, so all of them get a slot from this

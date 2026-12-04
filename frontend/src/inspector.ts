@@ -17,6 +17,7 @@ import { getSettings } from "./settings";
 import { currentIdentity, orcidProblem } from "./identity";
 import { acquisitionMembers, derivationChain, resourceUsages } from "./ingest";
 import { renderResourcePanel } from "./resource-panel";
+import { renderFamily } from "./rm-family-ui";
 import { packagingLabel } from "./resources";
 import { processLabel } from "./views/dtc";
 import type { TwinSearchResult } from "./twins";
@@ -159,6 +160,8 @@ export interface InspectorCallbacks {
   readableName?: (nodeId: string) => { label: string; chip?: string | null; technical: string } | null;
   /** MICRO-SPAZIO-3D-3 p.10 · a model's versions: the mode, the version, the use */
   renderVersions?: (host: HTMLElement, nodeId: string) => boolean;
+  /** MICRO-RS1 · a gesture of the family (confirm a master, mark for print) was written */
+  onFamilyChanged?: () => void;
   /** MICRO-SPAZIO-COMPATTO p.6 · a model in the Space: what is drawn of it now
    *  (version, weight, triangles); false when no Space draws it */
   renderInSpace?: (host: HTMLElement, nodeId: string) => boolean;
@@ -1634,12 +1637,22 @@ export function renderInspector(
     if (tiles || cb.renderInSpace?.(body, nodeId)) root.appendChild(panel);
   }
   // ── MICRO-SPAZIO-3D-3 p.10 · a model's versions, the same selector as the Space's ──
-  if (nodeId && cb.renderVersions) {
+  // MICRO-RS1 (E.D., 4 Dec 2026) · …headed by the FAMILY read from the
+  // resource: master (confirmed / proposed / absent), distributions, the
+  // alternatives (tilesets), a container's tiles — shown with or without a Space
+  if (nodeId) {
     const panel = el("div", "insp-canvas insp-ver");
-    panel.appendChild(el("h3", "insp-sect", t("ver.title")));
+    const h = el("h3", "insp-sect", t("ver.title"));
+    h.dataset.sect = "versions";
+    h.append(" ", helpGlyph(t("rs1.help"), "versions-family"));
+    panel.appendChild(h);
+    const fam = el("div");
+    const famShown = renderFamily(fam, store, nodeId, cb.onJump, () => cb.onFamilyChanged?.());
+    if (famShown) panel.appendChild(fam);
     const body = el("div");
     panel.appendChild(body);
-    if (cb.renderVersions(body, nodeId)) root.appendChild(panel);
+    const verShown = cb.renderVersions ? cb.renderVersions(body, nodeId) : false;
+    if (famShown || verShown) root.appendChild(panel);
   }
   // ── MICRO-PROVA-DEV47 p.4 · «Alternativa»: always there on a tileset, and on a container ──
   if (nodeId && cb.renderAlternative) {
@@ -1790,6 +1803,22 @@ export function renderInspector(
     const path = typeof d.path === "string" ? d.path : "";
     if (url) say("url", t("ux.f.url"), url, true);
     if (tpath) { if (tpath !== url) say("tileset_path", t("ux.f.tileset"), tpath, true); else asFields.add("tileset_path"); }
+    // MICRO-RS1 (E.D., 4 Dec 2026) · an RM has no address of its own: the
+    // address shown is its resource's, said as such, the name a jump to it
+    if (!url && !tpath && ["representation_model", "representation_model_doc", "representation_model_sf", "RepresentationModelNodeGroup"].includes(String(node.node_type))) {
+      for (const e of store.liveEdges()) {
+        if (e.source !== nodeId || e.edge_type !== "has_linked_resource") continue;
+        const r = store.node(e.target);
+        const ru = typeof r?.data?.url === "string" ? r.data.url as string : "";
+        if (r?.node_type !== "resource" || !ru) continue;
+        say(`resource:${r.id}`, t("rs1.addrOf", { name: String(r.name || r.id) }), ru, true);
+        const row = rows[rows.length - 1];
+        row.dataset.rs1Address = r.id;
+        row.title = t("rs1.addrTip");
+        row.style.cursor = "pointer";
+        row.addEventListener("click", () => cb.onJump(r.id));
+      }
+    }
     if (path && path !== url) say("path", t("ux.f.path"), path, true);
     if (typeof d.is_tileset === "boolean") say("is_tileset", t("ux.f.kind"), t(d.is_tileset ? "ux.f.isTileset" : "ux.f.notTileset"));
     if (typeof d.is_publishable === "boolean") {

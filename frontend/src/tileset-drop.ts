@@ -429,8 +429,10 @@ export function attachDigestPath(disk: { archive?: string; dropped?: string; fol
 
 /**
  * What EM Tools' «Add Cesium Tileset» writes, in EMStudio's graph and in ONE
- * step of undo: a representation model in the epoch, with `url` and EM Tools'
- * `is_tileset` / `tileset_path`, and the resource of its file
+ * step of undo: a representation model in the epoch, with EM Tools'
+ * `is_tileset`, and the resource of its file — which alone carries the
+ * address since MICRO-RS1 (EM Tools' `url` / `tileset_path` on the RM are read
+ * away at load, `rm-family.migrateRmAddresses`)
  * (`has_linked_resource`). → the two ids.
  * MICRO-SOTTOFASI-E-TILESET-TEMPLU (7 Nov 2026) · the epoch's edge is the
  * canonical one, `EpochNode --has_representation_model--> RM` (s3Dgraphy's
@@ -441,8 +443,11 @@ export function attachTileset(g: ResourceGraph, spec: AttachSpec, newId: () => s
   return g.batch(() => {
     const media = /\.3tz$/i.test(spec.locator) ? "application/vnd.maxar.archive.3tz+zip"
       : /\.zip$/i.test(spec.locator) ? "application/zip" : "application/json";
+    // MICRO-RS1 (E.D., 4 Dec 2026) · a tileset is an ALTERNATIVE — a
+    // distribution one cannot edit, never a master; the address is the
+    // resource's alone, the RM keeps only `is_tileset` (what it is)
     const res = addResource(g, {
-      name: spec.name, kind: "3d_model", packaging: spec.packaging,
+      name: spec.name, kind: "3d_model", packaging: spec.packaging, tier: "distribution",
       files: [{ path: spec.locator, media_type: media, ...(spec.sizeBytes ? { size_bytes: spec.sizeBytes } : {}),
         ...(spec.checksum ? { checksum: spec.checksum } : {}) }],
       ...(spec.checksum ? { residency: "resident" } : {}),
@@ -451,7 +456,7 @@ export function attachTileset(g: ResourceGraph, spec: AttachSpec, newId: () => s
     });
     const rmId = newId();
     g.addNode({ id: rmId, node_type: "representation_model", name: spec.name, description: "",
-      data: { url: spec.locator, is_tileset: true, tileset_path: spec.locator, is_publishable: true } } as EmNode);
+      data: { is_tileset: true, is_publishable: true } } as EmNode);
     g.addEdge({ id: `${spec.epochId}_has_representation_model_${rmId}`, edge_type: "has_representation_model", source: spec.epochId, target: rmId });
     g.addEdge({ id: `${rmId}_has_linked_resource_${res.id}`, edge_type: "has_linked_resource", source: rmId, target: res.id });
     return { rmId, resourceId: res.id };

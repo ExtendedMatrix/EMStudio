@@ -3,6 +3,7 @@
 // live in the optional layout section, exactly as persisted in .em.json.
 // NOTE: this is the phase-4 in-frontend editing model; it migrates behind
 // em-core (WASM / Tauri IPC) when the core editing API lands.
+import { migrateRmAddresses } from "./rm-family";
 import type {
   AuthorityRef,
   EmDocument,
@@ -430,10 +431,17 @@ export class DocumentStore {
     return !!DocumentStore.liveHistory?.(this);
   }
 
+  /** MICRO-RS1 · what the load-time reading of the RMs' addresses did */
+  rmAddressMigration: { hats: number; duplicates: number; moved: number } = { hats: 0, duplicates: 0, moved: 0 };
+
   constructor(doc: EmDocument) {
     this.doc = doc;
     migrateLegacyNodeTypes(doc);
     migrateLegacyGraphScope(doc);
+    // MICRO-RS1 (E.D., 4 Dec 2026) · an RM carries no address of its own: an
+    // old url / tileset_path moves onto its resource (s3Dgraphy's twin), said
+    // in the Log by whoever opened the document (`rmAddressMigration`)
+    this.rmAddressMigration = migrateRmAddresses(doc as unknown as Parameters<typeof migrateRmAddresses>[0]);
     settleHeaderCode(doc);
     // a property's value in both places (E.D., 28 Oct 2026): a file with one
     // only is completed in memory; it changes on disk when it is saved
