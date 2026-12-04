@@ -64,6 +64,9 @@ export interface InspectorCallbacks {
   /** MICRO-SERVSF-FINE-ISTANZE p.2 · a BR's own section: its unit, the type of
    *  the end, the CIDOC class, the epoch and its rule, its own dating */
   endOfUnit?: (nodeId: string) => HTMLElement | null;
+  /** MICRO-PT2 · the role of a pattern (data.pattern_role, an open vocabulary),
+   *  editable — given only where the pattern is (the lab, embargo) */
+  patternRole?: (nodeId: string) => HTMLElement | null;
   /** MICRO-OUTLINER-EPOCHE-TOOLTIP p.2 · the epochs of a unit, a model or a
    *  container, each with «Sposta qui» / «Estendi anche qui» / «Togli da qui» */
   epochMoves?: (nodeId: string) => HTMLElement | null;
@@ -817,6 +820,12 @@ export function renderInspector(
     // MICRO-K §B1 · when a representation was made, until when it holds: below, editable
     if (rule.field === "acquired" || rule.field === "valid_until") continue;
     const key = (rule.em_json ?? `data.${rule.field}`).replace(/^data\./, "");
+    // MICRO-PT2 · the role of a pattern: a choice of its vocabulary, empty too
+    if (rule.field === "pattern_role" && cb.patternRole) {
+      const box = cb.patternRole(nodeId);
+      if (box) { shownAbove.add(key); root.appendChild(box); }
+      continue;
+    }
     const raw = ((node.data ?? {}) as Record<string, unknown>)[key];
     if (raw === undefined || raw === null || raw === "") continue;
     // MICRO-B-DOCUMENTI-MEDIA · a set's list of members, the set it draws

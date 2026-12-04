@@ -322,12 +322,21 @@ try {
     eq(a.units.length, 9, "Templu Mare: the nine units of the scrivania");
     const real = JSON.parse(fs.readFileSync(REAL, "utf8"));
     const su003 = Object.values(real.graphs)[0].nodes.find((n) => n.name === "SU003")?.id;
+    // MICRO-PT2 · the steps are the declared scales: building · room · component
+    eq(await H(r.page, () => document.querySelector(".tile-fmbody [data-fm-scale-steps]")?.getAttribute("data-fm-scale-steps")),
+       "building room component", "PT2 · the steps of Templu Mare are its declared scales");
+    eq(await H(r.page, () => [...document.querySelectorAll(".tile-fmbody [data-fm-chain] text")].map((t) => t.textContent).sort()),
+       ["ricostruzione", "rovina"], "the chain temple → ruin → restored temple, in Italian (step «edificio»)");
+    await shot(r.page, "fm-4-templu-mare");
+    await r.page.click('.tile-fmbody [data-fm-step="detail"]');
+    await r.page.waitForSelector('.tile-fmbody [data-fm-zoom-label="room"]', { timeout: 20000 });
+    await r.page.waitForSelector(".tile-fmbody [data-fm-inst]", { timeout: 20000 });
     const inst = await H(r.page, () => [...document.querySelectorAll(".tile-fmbody [data-fm-inst]")].map((e) => e.getAttribute("data-fm-inst")));
     ok(inst.includes(`${id["portico (colonnato e architrave)"]}:${su003}`) && inst.includes(`${id.cortile}:${su003}`),
-       `the enclosure SU003: an instance in the portico and one in the courtyard (${su003}; ${inst.filter((x) => x.endsWith(su003 ?? "?")).join(" ")})`);
-    eq(await H(r.page, () => [...document.querySelectorAll(".tile-fmbody [data-fm-chain] text")].map((t) => t.textContent).sort()),
-       ["ricostruzione", "rovina"], "the chain temple → ruin → restored temple, in Italian");
-    await shot(r.page, "fm-4-templu-mare");
+       `the enclosure SU003 (step «ambiente»): an instance in the portico and one in the courtyard (${su003}; ${inst.filter((x) => x.endsWith(su003 ?? "?")).join(" ")})`);
+    await shot(r.page, "fm-4b-templu-ambiente");
+    await r.page.click('.tile-fmbody [data-fm-step="whole"]');
+    await r.page.waitForSelector('.tile-fmbody [data-fm-zoom-label="building"]', { timeout: 20000 });
     await H(r.page, (x) => window.__EM_DRAG__.select(x), id.tempio);
     await r.page.waitForSelector(`[data-fm-how="${id.tempio}"]`);
     await shot(r.page, "fm-5-templu-tempio", ".tile-panel-body:has([data-fm-how])");

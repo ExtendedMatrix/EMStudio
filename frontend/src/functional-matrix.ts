@@ -28,6 +28,7 @@
  * answer in memory, and draws it. The document receives nothing.
  */
 import { nodeStyle } from "./palette";
+import { patternRole, patternRules } from "./pattern-rules";
 import { polygonOf } from "./shape-geom";
 
 // ── the answer of the bridge (s3dgraphy.functional_matrix) ──────────────────
@@ -52,6 +53,9 @@ export interface FmUnit {
   present?: FmPresent[];
   parents: string[]; children: string[]; members: FmMember[]; count: number; count_all: number;
   evidence: Evidence; evidence_own: Evidence; collapsed: boolean;
+  /** MICRO-PT2 · data.pattern_role (node datamodel 1.6.60, an OPEN vocabulary:
+   *  exemplar · type · a term it does not list); absent: an older bridge */
+  role?: string | null;
 }
 export interface FmChain { edge_id: string; latter: string; former: string; change_type: string | null;
                            transformation_kind: string | null; label: string }
@@ -65,6 +69,7 @@ export interface FmHow {
   uses: Array<{ property_id: string; value: unknown; valid_from: number | null; valid_to: number | null }>;
   properties: FmProperty[]; members: Array<{ id: string; name: string; type: string | null }>;
   members_all: number; children: string[]; parents: string[]; evidence: Evidence; sites: string[];
+  role?: string | null;
 }
 export interface FmCoherence {
   members_not_alive: Array<{ unit: string; member: string; unit_life: Span; member_life: Span }>;
@@ -107,11 +112,11 @@ export interface FmHost {
   };
   /** MICRO-MF07 · a graph with no functional unit: the row with its actions */
   empty?(body: HTMLElement): void;
-  /** MICRO-PT1 · the role of a pattern, read from its node: «type» (the
-   *  synthetic pattern, built from several testimonies) is drawn with a double
-   *  border. The datamodel has no such field yet (`data.pattern_role`): the
-   *  style is ready, no data is made. */
-  role?(id: string): "type" | "exemplar" | null;
+  /** MICRO-PT1/PT2 · the role of a pattern, read from its node
+   *  (`data.pattern_role`, node datamodel 1.6.60, an OPEN vocabulary): «type»
+   *  (the synthetic pattern) is drawn with a double border
+   *  (em_visual_rules `role_modifiers`), any other role as an exemplar. */
+  role?(id: string): string | null;
 }
 
 /** MICRO-PT1 · how one drawing of the Functional Matrix is asked: the tab
@@ -134,6 +139,10 @@ export interface FmZoom {
   level(winId: string): number;
   control(winId: string, onChange: () => void, toMatrix?: () => void): HTMLElement;
   draw(body: HTMLElement, winId: string): void;
+  /** MICRO-PT2 · set the landscape's step (1 = none, 4 = the city) */
+  set?(winId: string, level: number): void;
+  /** MICRO-PT2 · is a landscape open (its city is the step «territory»)? */
+  landscape?(): boolean;
 }
 let zoom: FmZoom | null = null;
 export function setFmZoom(z: FmZoom | null): void { zoom = z; }
@@ -362,16 +371,16 @@ const GAP = 4;
 const HEAD = 22;          // the braces' label row
 const PAD = 12;           // inside the braces, left and right
 const LANE_MIN = 40;
-const SYMBOL_GREY = "#8c8c8c";
-
-/** the colour of the braces: the EM colours of the degree (U5) */
+/** the colour of the braces and of the bubble: the EM colours of the degree
+ *  (U5), as the visual rules say them (MICRO-PT2: `node_styles.
+ *  FunctionalUnitNodeGroup.evidence_modifiers` — the border of US / USD / USVs,
+ *  the symbol grey) */
 export function evidenceColour(ev: Evidence | null | undefined): string {
-  switch (ev) {
-    case "stratigraphic": return nodeStyle("US").border;
-    case "documentary": return nodeStyle("USD").border;
-    case "reconstructive": return nodeStyle("USVs").border;
-    default: return SYMBOL_GREY;
-  }
+  const rules = patternRules();
+  const m = ev ? rules.evidence[ev] : undefined;
+  if (m?.from) return nodeStyle(m.from).border;
+  if (m?.color) return m.color.toLowerCase();
+  return rules.symbolGrey;
 }
 
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -416,7 +425,11 @@ interface DrawCtx {
   t: FmHost["t"]; rects: Map<string, { x: number; y: number; w: number; h: number }>;
   /** MICRO-PT1 · the members a window's filter shows (absent: all) */
   shows?: (type: string | null) => boolean;
-  role?: (id: string) => "type" | "exemplar" | null;
+  role?: (id: string) => string | null;
+  /** MICRO-PT2 · the patterns that read each unit (a network, not a tree) */
+  readers?: Record<string, string[]>;
+  /** MICRO-PT2 · the step by scale drawn (null: the whole Functional Matrix) */
+  scaleStep?: string | null;
 }
 
 /** MICRO-PT1 · a pattern whose content is not known: no member read, no
@@ -429,6 +442,9 @@ function closedByDefault(u: FmUnit): boolean { return u.collapsed || fmIsEmpty(u
 function isClosed(c: DrawCtx, u: FmUnit): boolean {
   if (c.open.has(u.id)) return false;
   if (c.closed.has(u.id)) return true;
+  // MICRO-PT2 · at a step by scale the patterns OF that scale are open, every
+  // other one (the next steps) a bubble — the arrow ← explodes them
+  if (c.scaleStep) return u.scale !== c.scaleStep || fmIsEmpty(u);
   return closedByDefault(u);
 }
 
@@ -444,7 +460,8 @@ function isClosed(c: DrawCtx, u: FmUnit): boolean {
 
 /** the radius of a bubble of `n` members (+ sub-patterns) */
 export function bubbleRadius(n: number): number {
-  return Math.max(14, Math.min(36, 12 + 2.4 * Math.sqrt(Math.max(0, n))));
+  const r = patternRules().radius;
+  return Math.max(r.min, Math.min(r.max, r.base + r.perSqrtMember * Math.sqrt(Math.max(0, n))));
 }
 
 /** the circles of the sub-patterns inside a circle (centre cx, cy, radius R):
@@ -460,26 +477,51 @@ export function ringOf(k: number, cx: number, cy: number, R: number): Array<{ x:
   });
 }
 
+/** the stroke of a pattern: dotted when its degree says so in the rules (the
+ *  symbol), dashed for an instance in a later horizon (MF09) */
 function bubbleDash(u: FmUnit, appearance: boolean): string {
-  return appearance ? (u.evidence === "symbol" ? ' stroke-dasharray="3.5 2 1 2"' : ' stroke-dasharray="3.5 2"')
-    : u.evidence === "symbol" ? ' stroke-dasharray="1.5 3"' : "";
+  const dotted = patternRules().evidence[u.evidence]?.style === "dotted";
+  return appearance ? (dotted ? ' stroke-dasharray="3.5 2 1 2"' : ' stroke-dasharray="3.5 2"')
+    : dotted ? ' stroke-dasharray="1.5 3"' : "";
+}
+
+/** MICRO-PT2 · does the pattern `id` (or one nested in it) read the selected
+ *  UNIT (not a pattern)? A unit in several patterns lights all of them. */
+function holdsUnit(c: DrawCtx, id: string): boolean {
+  if (!c.sel || c.by.has(c.sel) || !c.lit?.units.has(c.sel)) return false;
+  const seen = new Set<string>();
+  const todo = [id];
+  while (todo.length) {
+    const cur = todo.pop()!;
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    const u = c.by.get(cur);
+    if (!u) continue;
+    if (u.members.some((m) => m.id === c.sel)) return true;
+    todo.push(...u.children);
+  }
+  return false;
 }
 
 /** the sub-circles of a pattern, and theirs (two levels: a bubble is a sign,
  *  not a map) */
 function subCircles(c: DrawCtx, u: FmUnit, cx: number, cy: number, R: number, depth: number, path: Set<string>): string {
-  const kids = u.children.filter((k) => c.by.has(k) && !path.has(k)).slice(0, 8);
+  const pr = patternRules();
+  const kids = u.children.filter((k) => c.by.has(k) && !path.has(k)).slice(0, pr.subMaxPerRing);
   let s = "";
   ringOf(kids.length, cx, cy, R).forEach((p, i) => {
     const k = c.by.get(kids[i])!;
     const col = evidenceColour(k.evidence);
     const dim = c.lit && !c.lit.fus.has(k.id) ? " fm-dim" : "";
     const sel = c.sel === k.id;
-    s += `<g class="fm-sub${dim}" data-fm-sub="${esc(k.id)}" data-fm-evidence="${k.evidence}"${sel ? ' data-fm-selected="1"' : ""}><title>${esc(k.name)}</title>` +
-      (sel ? `<circle class="fm-hl" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(p.r + 3).toFixed(1)}"/>` : "") +
-      `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.r.toFixed(1)}" fill="${fmIsEmpty(k) ? "none" : col}" fill-opacity="0.14" ` +
+    // MICRO-PT2 · a selected unit read by this sub-pattern: its circle is ringed
+    // too (a network: every pattern holding it says so)
+    const holds = !sel && holdsUnit(c, k.id);
+    s += `<g class="fm-sub${dim}" data-fm-sub="${esc(k.id)}" data-fm-evidence="${k.evidence}"${sel ? ' data-fm-selected="1"' : ""}${holds ? ' data-fm-holds-sel="1"' : ""}><title>${esc(k.name)}</title>` +
+      (sel || holds ? `<circle class="fm-hl${holds ? " fm-hl-holds" : ""}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(p.r + 3).toFixed(1)}"/>` : "") +
+      `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.r.toFixed(1)}" fill="${fmIsEmpty(k) ? "none" : col}" fill-opacity="${pr.subFillOpacity}" ` +
       `stroke="${col}" stroke-width="1.2"${bubbleDash(k, false)}/>`;
-    if (depth < 2 && p.r > 7) s += subCircles(c, k, p.x, p.y, p.r, depth + 1, new Set([...path, k.id]));
+    if (depth < pr.subMaxDepth && p.r > 7) s += subCircles(c, k, p.x, p.y, p.r, depth + 1, new Set([...path, k.id]));
     s += "</g>";
   });
   return s;
@@ -503,16 +545,17 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
       const dim = c.lit && !c.lit.fus.has(id) ? " fm-dim" : "";
       const selected = c.sel === id;
       // the selection of the Matrix found again inside its bubble (PT1, 3)
-      const holds = !!c.sel && !selected && !!c.lit && c.lit.fus.has(id) && c.lit.units.has(c.sel) &&
-        (u.members.some((m) => m.id === c.sel) || kids.some((k) => c.by.get(k)?.members.some((m) => m.id === c.sel)));
-      const role = c.role?.(id) ?? null;
+      const holds = !selected && holdsUnit(c, id);
+      const role = c.role?.(id) ?? u.role ?? null;
+      const rl = patternRole(role);
+      const pr = patternRules();
       const home = u.lane ? c.laneName.get(u.lane) ?? u.lane : "";
       const title = `${u.name}${u.scale ? ` · ${c.t(`fm.scale.${u.scale}`)}` : ""} · ${fmSpan(u.life)} · ${c.t(`fm.ev.${u.evidence}`)} · ` +
         (empty ? c.t("fm.bubble.emptyTitle") : c.t("fm.bubble.title", { n: u.count_all })) +
         (appearance ? ` · ${c.t("fm.appearance", { lane: home })}` : "");
       let s = `<g class="fm-unit fm-bubble${dim}${appearance ? " fm-appearance" : ""}" data-fm-unit="${esc(id)}" data-fm-bubble="1"` +
         ` data-fm-evidence="${u.evidence}" data-fm-lit="${c.lit ? (c.lit.fus.has(id) ? 1 : 0) : ""}" data-fm-collapsed="1"` +
-        `${empty ? ' data-fm-empty="1"' : ""}${role === "type" ? ' data-fm-role="type"' : ""}` +
+        `${empty ? ' data-fm-empty="1"' : ""}${role ? ` data-fm-role="${esc(role)}"` : ""}${rl.line === "double" ? ' data-fm-double="1"' : ""}` +
         `${lane !== null ? ` data-fm-in="${esc(lane)}"` : ""}${appearance ? ` data-fm-appearance="${esc(u.lane ?? "")}"` : ""}` +
         `${selected ? ' data-fm-selected="1"' : ""}${holds ? ' data-fm-holds-sel="1"' : ""}` +
         ` data-fm-cx="${cx.toFixed(1)}" data-fm-cy="${cy.toFixed(1)}" data-fm-r="${R.toFixed(1)}">`;
@@ -521,11 +564,12 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
       // the jar: a unit dropped on the bubble enters the pattern (MF05)
       s += `<circle class="fm-area" cx="${cx}" cy="${cy}" r="${R}" fill="transparent"/>`;
       s += `<circle class="fm-bubble-disc" data-fm-fold="${esc(id)}" cx="${cx}" cy="${cy}" r="${R}" ` +
-        `fill="${empty ? "none" : col}" fill-opacity="${empty ? 0 : 0.12}" stroke="${col}" stroke-width="1.8"${dash}/>`;
-      if (role === "type")
-        s += `<circle class="fm-bubble-type" cx="${cx}" cy="${cy}" r="${R - 3.5}" fill="none" stroke="${col}" stroke-width="1.2"${dash} pointer-events="none"/>`;
+        `fill="${empty ? "none" : col}" fill-opacity="${empty ? 0 : pr.closedFillOpacity}" stroke="${col}" stroke-width="${pr.borderWidth}"${dash}/>`;
+      // the role (em_visual_rules role_modifiers): a type a double border
+      if (rl.line === "double")
+        s += `<circle class="fm-bubble-type" cx="${cx}" cy="${cy}" r="${R - rl.gap}" fill="none" stroke="${col}" stroke-width="${rl.width}"${dash} pointer-events="none"/>`;
       if (!empty) s += subCircles(c, u, cx, cy, R, 1, new Set([...path, id]));
-      const n = empty ? "?" : String(u.count_all);
+      const n = empty ? pr.unknownLabel : String(u.count_all);
       const ny = kids.length ? cy - R * 0.62 + 4 : cy + 4;
       s += `<text class="fm-count${empty ? " fm-count-empty" : ""}" data-fm-fold="${esc(id)}" x="${cx}" y="${ny}" text-anchor="middle">${n}</text>`;
       s += `<text class="fm-label fm-bubble-name" x="${cx}" y="${cy + R + 14}" text-anchor="middle">${esc(fit(u.name, w - 4))}</text>`;
@@ -601,8 +645,7 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
       if (!appearance) c.rects.set(id, { x, y, w, h });
       const col = evidenceColour(u.evidence);
       // MF09 · an instance dashed; a symbol's instance dashed and dotted
-      const dash = appearance ? (u.evidence === "symbol" ? ' stroke-dasharray="3.5 2 1 2"' : ' stroke-dasharray="3.5 2"')
-        : u.evidence === "symbol" ? ' stroke-dasharray="1.5 3"' : "";
+      const dash = bubbleDash(u, appearance);
       const share = lane !== null ? u.present?.find((p) => p.id === lane)?.share ?? null : null;
       const dim = c.lit && !c.lit.fus.has(id) ? " fm-dim" : "";
       const selected = c.sel === id;
@@ -620,7 +663,7 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
       // (the jar), drawn under everything else of the unit
       s += `<rect class="fm-area" x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="transparent"/>`;
       s += `<rect class="fm-hit" x="${x}" y="${y}" width="${w}" height="${HEAD}" fill="transparent"/>`;
-      const sw = 1.6;
+      const sw = patternRules().openWidth;
       s += `<path d="${bracePath(x + 1, y, h, 1)}" fill="none" stroke="${col}" stroke-width="${sw}"${dash}/>`;
       s += `<path d="${bracePath(x + w - 1, y, h, -1)}" fill="none" stroke="${col}" stroke-width="${sw}"${dash}/>`;
       s += `<line x1="${x + 12}" y1="${y + 1.5}" x2="${x + w - 12}" y2="${y + 1.5}" stroke="${col}" stroke-width="${sw}"${dash}/>`;
@@ -638,15 +681,23 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
           const my = y + HEAD + top + Math.floor(i / cols) * RH;
           const mdim = c.lit && !c.lit.units.has(m.id) ? " fm-dim" : "";
           const msel = c.sel === m.id;
-          const tip = `${m.name}${m.from_name ? ` · ↑${m.from_name}` : ""} · ${fmSpan(m.life)}${m.alive ? "" : ` · ${c.t("fm.notAlive")}`}`;
+          // MICRO-PT2 · a network, not a tree: a unit read by more patterns
+          // appears in each, with the number of its patterns (a discreet mark)
+          const shared = c.readers?.[m.id]?.length ?? 1;
+          const isShared = shared >= patternRules().sharedMin;
+          const tip = `${m.name}${m.from_name ? ` · ↑${m.from_name}` : ""} · ${fmSpan(m.life)}${m.alive ? "" : ` · ${c.t("fm.notAlive")}`}` +
+            (isShared ? ` · ${c.t("fm.shared", { n: shared })}` : "");
           s += `<g class="fm-inst${mdim}${m.alive ? "" : " fm-dead"}" data-fm-inst="${esc(id)}:${esc(m.id)}" data-fm-member="${esc(m.id)}"` +
-            `${m.from_lane ? ` data-fm-from="${esc(m.from_lane)}"` : ""}${msel ? ' data-fm-selected="1"' : ""}>`;
+            `${m.from_lane ? ` data-fm-from="${esc(m.from_lane)}"` : ""}${msel ? ' data-fm-selected="1"' : ""}${isShared ? ` data-fm-shared="${shared}"` : ""}>`;
           s += `<title>${esc(tip)}</title>`;
           if (msel) s += `<rect class="fm-hl" x="${mx - 2}" y="${my - 2}" width="${IW + 4}" height="${IH + 4}" rx="3"/>`;
           s += glyphSvg(m.type, mx, my, IW, IH, true);
           s += `<text class="fm-inst-name" x="${mx + IW / 2}" y="${my + IH / 2 + 3}" text-anchor="middle" style="fill:${esc(nodeStyle(m.type ?? undefined).textColor)}">${esc(fit(m.name, IW - 4, 5))}</text>`;
           if (m.from_name)
             s += `<text class="fm-from" x="${mx + IW}" y="${my - 1}" text-anchor="end">↑${esc(fit(m.from_name, IW, 4.2))}</text>`;
+          if (isShared)
+            s += `<g class="fm-shared" pointer-events="none"><circle cx="${mx + IW - 1}" cy="${my + 1}" r="5.6"/>` +
+              `<text x="${mx + IW - 1}" y="${my + 3.6}" text-anchor="middle">${shared}</text></g>`;
           s += "</g>";
         });
         let yy = y + HEAD + mh;
@@ -659,6 +710,105 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
       return s + "</g>";
     },
   };
+}
+
+// ── MICRO-PT2 · the steps ARE the scales of the vocabulary ──────────────────
+//
+// E.D. (4 Dec 2026): one step per DECLARED scale (territory · complex ·
+// building · room · component, `fm.scale.*`, as the Cube does), the last one
+// lands in the Matrix on the units. A graph whose patterns declare no scale
+// keeps the four steps of PT1 (the landscape's). At the step of a scale the
+// patterns OF that scale are the roots, open with their members; the narrower
+// ones sit inside as bubbles — ← explodes them into the next step.
+
+/** the scales, from the widest (s3Dgraphy FUNCTIONAL_SCALES) */
+export const FM_SCALES = ["territory", "complex", "building", "room", "component"] as const;
+
+/** the scales the patterns of an answer DECLARE, from the widest; [] = none
+ *  declared (the steps of PT1) */
+export function fmScaleSteps(a: FmAnswer | null | undefined): string[] {
+  if (!a) return [];
+  const have = new Set(a.units.map((u) => u.scale).filter((x): x is string => !!x));
+  return FM_SCALES.filter((s0) => have.has(s0));
+}
+
+/** the roots of the step of `scale`: its patterns, in the answer's order (the
+ *  lanes, then the start); at the NARROWEST step also the patterns that say no
+ *  scale and have no ancestor saying one (not said ≠ dropped) */
+export function fmScaleRoots(a: FmAnswer, scale: string): string[] {
+  const by = unitsById(a);
+  const steps = fmScaleSteps(a);
+  const order = new Map<string, number>();
+  a.roots.forEach((r, i) => order.set(r, i));
+  a.units.forEach((u, i) => { if (!order.has(u.id)) order.set(u.id, a.roots.length + i); });
+  const out = a.units.filter((u) => u.scale === scale).map((u) => u.id);
+  if (scale === steps[steps.length - 1])
+    for (const u of a.units)
+      if (!u.scale && !ancestors(by, u.id).some((x) => by.get(x)?.scale)) out.push(u.id);
+  return out.sort((x, y) => (order.get(x) ?? 0) - (order.get(y) ?? 0));
+}
+
+/** per window: the scale of the step drawn (the session's) */
+const scaleStepOf = new Map<string, string>();
+/** the step of a window among `steps`; the first time the widest [scelta PT2] */
+export function fmScaleStep(winId: string, steps: string[] = fmScaleSteps(state.answer)): string | null {
+  if (!steps.length) return null;
+  const cur = scaleStepOf.get(winId);
+  return cur && steps.includes(cur) ? cur : steps[0];
+}
+export function setFmScaleStep(winId: string, scale: string): void { scaleStepOf.set(winId, scale); }
+
+/** ← · scale label · ●○○ · → — the same control as the steps of PT1
+ *  (`data-fm-step`, the keys ← →), its steps the declared scales */
+function scaleControl(winId: string, steps: string[], cur: string, t: FmHost["t"], go: (scale: string) => void,
+                      toMatrix?: () => void, curLabel?: string): HTMLElement {
+  const i = steps.indexOf(cur);
+  const box = document.createElement("span");
+  box.className = "lm-zoom lm-steps fm-scale-steps";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", t("fm.steps.aria"));
+  box.title = t("fm.steps.hint");
+  box.dataset.fmZoom = winId;
+  box.dataset.fmScaleStep = cur;
+  box.dataset.fmScaleSteps = steps.join(" ");
+  // the level as PT1 counts it: 1 the closest
+  box.dataset.fmZoomLevel = String(steps.length - i);
+  const arrow = (dir: "detail" | "whole"): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "lm-step";
+    b.dataset.fmStep = dir;
+    b.textContent = dir === "detail" ? "←" : "→";
+    const to = dir === "detail" ? i + 1 : i - 1;
+    let words: string;
+    if (dir === "detail" && to >= steps.length) {
+      if (toMatrix) { words = t("lm.zoom.toMatrix"); b.dataset.fmStepTo = "matrix"; b.addEventListener("click", () => toMatrix()); }
+      else { words = t("lm.zoom.first"); b.disabled = true; }
+    } else if (dir === "whole" && to < 0) {
+      words = t("fm.steps.widest"); b.disabled = true;
+    } else {
+      const sc = steps[to];
+      words = t(dir === "detail" ? "lm.zoom.closer" : "lm.zoom.farther", { step: t(`fm.scale.${sc}`) });
+      b.dataset.fmStepTo = sc;
+      b.addEventListener("click", () => go(sc));
+    }
+    b.title = words;
+    b.setAttribute("aria-label", words);
+    return b;
+  };
+  const out = document.createElement("span");
+  out.className = "lm-zoom-label";
+  out.dataset.fmZoomLabel = cur;
+  out.setAttribute("aria-live", "polite");
+  out.textContent = curLabel ?? t(`fm.scale.${cur}`);
+  out.title = t("lm.zoom.stepOf", { n: i + 1, of: steps.length });
+  const dots = document.createElement("span");
+  dots.className = "lm-step-dots";
+  dots.setAttribute("aria-hidden", "true");
+  // the closest on the left, as the arrow ← (PT1's dots: 1 on the left)
+  dots.textContent = [...steps].reverse().map((x) => (x === cur ? "●" : "○")).join("");
+  box.append(arrow("detail"), out, dots, arrow("whole"));
+  return box;
 }
 
 /** per window: the units opened / closed by hand (the session's, never saved) */
@@ -681,18 +831,21 @@ export function fmToggleFold(winId: string, unitId: string): void {
 /** The SVG of the whole Matrix (exported for the checks). */
 export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost["t"],
                       fold: { open: Set<string>; closed: Set<string> } = { open: new Set(), closed: new Set() },
-                      more: { shows?: (type: string | null) => boolean; role?: (id: string) => "type" | "exemplar" | null } = {}): string {
+                      more: { shows?: (type: string | null) => boolean; role?: (id: string) => string | null;
+                              scaleStep?: string | null } = {}): string {
   const by = unitsById(a);
   const c: DrawCtx = { a, by, laneName: new Map(a.lanes.map((l) => [l.id, l.name])), lit: fmLitOf(sel, a), sel,
-                       open: fold.open, closed: fold.closed, t, rects: new Map(), shows: more.shows, role: more.role };
+                       open: fold.open, closed: fold.closed, t, rects: new Map(), shows: more.shows, role: more.role,
+                       readers: a.readers, scaleStep: more.scaleStep ?? null };
   const W = Math.max(360, width);
   const inner = W - RAIL - 62;   // room on the right for the chain and its kind
   const lanes = [...a.lanes];
-  const roots = a.roots.filter((r) => by.has(r));
+  const roots = c.scaleStep ? fmScaleRoots(a, c.scaleStep) : a.roots.filter((r) => by.has(r));
   // a unit with parents only outside this graph's units, or in a cycle: a root too
   const reach = new Set<string>();
   for (const r of roots) for (const d of descendants(by, r)) reach.add(d);
-  for (const u of a.units) if (!reach.has(u.id)) { roots.push(u.id); for (const d of descendants(by, u.id)) reach.add(d); }
+  if (!c.scaleStep)
+    for (const u of a.units) if (!reach.has(u.id)) { roots.push(u.id); for (const d of descendants(by, u.id)) reach.add(d); }
   const NOLANE = "\u0000none";
   const perLane = new Map<string, Box[]>();
   // MICRO-MF09 · a unit in EVERY lane its life touches: the home lane holds
@@ -769,7 +922,13 @@ export function reducedMotion(): boolean {
 /** where the step starts from: the selection drawn in this body, else its middle */
 function focusOf(body: HTMLElement): { fx: number; fy: number; r: number; col: string } {
   const b = body.getBoundingClientRect();
-  const el = body.querySelector<SVGGraphicsElement>("[data-fm-selected], [data-fm-holds-sel], [data-lm-selected]");
+  // MICRO-PT2 · a unit in several patterns is drawn several times but is ONE
+  // unit: one burst, from its drawing nearest the middle of what is in view
+  const all = [...body.querySelectorAll<SVGGraphicsElement>("[data-fm-selected], [data-fm-holds-sel], [data-lm-selected]")];
+  const mid = { x: b.left + b.width / 2, y: b.top + Math.min(b.height, 420) / 2 };
+  const dist = (e: Element): number => { const r = e.getBoundingClientRect(); return Math.hypot(r.left + r.width / 2 - mid.x, r.top + r.height / 2 - mid.y); };
+  const sel = all.filter((e) => e.hasAttribute("data-fm-selected") || e.hasAttribute("data-lm-selected"));
+  const el = (sel.length ? sel : all).sort((x, y) => dist(x) - dist(y))[0] ?? null;
   const col = el?.querySelector<SVGElement>("circle.fm-bubble-disc, circle.lm-bubble")?.getAttribute("stroke") ?? "var(--accent, #4a7bd0)";
   if (el) {
     const r = el.getBoundingClientRect();
@@ -847,9 +1006,37 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
       b.click();
     });
   }
-  // MICRO-MF03 · the zoom: the steps first; steps 2–4 are the landscape's
+  // MICRO-PT2 · the patterns declare scales: the steps are those scales
   let zoomBar: HTMLElement | null = null;
-  if (zoom) {
+  const own = fmScaleSteps(state.answer);
+  // the territory of an open LANDSCAPE: its city is the step «territory» when
+  // the graph declares no pattern of territory itself (as the Cube, MF08)
+  const landStep = own.length > 0 && !!zoom?.landscape?.() && !own.includes("territory");
+  const steps = landStep ? ["territory", ...own] : own;
+  const onLand = landStep && (zoom?.level(winId) ?? 1) > 1;
+  let scaleStep: string | null = own.length ? (onLand ? "territory" : fmScaleStep(winId, own)) : null;
+  if (scaleStep) {
+    const bar = document.createElement("div");
+    bar.className = "fm-zoombar";
+    const levelOf = (sc: string): number => steps.length - steps.indexOf(sc);
+    const before = levelOf(scaleStep);
+    const lmLevel = onLand ? zoom!.level(winId) : 1;
+    bar.appendChild(scaleControl(winId, steps, scaleStep, t, (sc) => {
+      if (landStep && sc === "territory") zoom!.set?.(winId, 4);
+      else { if (landStep) zoom!.set?.(winId, 1); setFmScaleStep(winId, sc); }
+      recordStep(body, winId, before, levelOf(sc));
+      h.changed();
+    }, opts.toMatrix,
+    // the landscape's own steps 2–3 (reached by the hook `setZoom` only) keep their names
+    onLand && lmLevel < 4 ? t(`lm.zoom.${lmLevel}`) : undefined));
+    body.appendChild(bar);
+    if (onLand) {
+      bar.querySelector<HTMLElement>("[data-fm-zoom]")!.dataset.fmLandscape = String(lmLevel);
+      zoom!.draw(body, winId); playStep(body, winId); return;
+    }
+    zoomBar = bar;
+  } else if (zoom) {
+    // MICRO-MF03 · the zoom: the steps first; steps 2–4 are the landscape's
     const z = zoom;
     const bar = document.createElement("div");
     bar.className = "fm-zoombar";
@@ -884,6 +1071,7 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
     `<span class="fm-legend-item" data-fm-legend="bubble"><span class="fm-sw-bubble"></span>${esc(t("fm.legend.bubble"))}</span>` +
     `<span class="fm-legend-item" data-fm-legend="empty"><span class="fm-sw-bubble fm-sw-empty"></span>${esc(t("fm.legend.empty"))}</span>` +
     `<span class="fm-legend-item" data-fm-legend="type"><span class="fm-sw-bubble fm-sw-type"></span>${esc(t("fm.legend.type"))}</span>` +
+    `<span class="fm-legend-item" data-fm-legend="shared"><span class="fm-sw-shared">2</span>${esc(t("fm.legend.shared"))}</span>` +
     `<span class="fm-legend-item">${esc(t("fm.legend.instance"))}</span>` +
     `<span class="fm-legend-item" data-fm-legend="appearance">${esc(t("fm.legend.appearance"))}</span>`;
   const count = document.createElement("span");
@@ -920,7 +1108,8 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   const wrap = document.createElement("div");
   wrap.className = "fm-scroll";
   const width = Math.max(420, (body.clientWidth || 640) - 8);
-  wrap.innerHTML = fmSvg(a, width, h.selected(), t, foldsOf(winId), { shows: opts.shows, role: h.role });
+  wrap.innerHTML = fmSvg(a, width, h.selected(), t, foldsOf(winId), { shows: opts.shows, role: h.role, scaleStep });
+  if (scaleStep) wrap.dataset.fmScaleStep = scaleStep;
   body.appendChild(wrap);
   playStep(body, winId);
   // MICRO-MF05 · the jar: an instance dragged from its brace to another one

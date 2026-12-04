@@ -144,6 +144,9 @@ const LAND = path.join(dir, "landscape-matrix.em.json");
 const TEMPLE = path.join(dir, "landscape-temple.em.json");
 fs.copyFileSync(path.join(FE, "testdata/landscape-matrix.em.json"), LAND);
 fs.copyFileSync(path.join(FE, "testdata/landscape-temple.em.json"), TEMPLE);
+// MICRO-PT2: the same temple with no scale declared (the PT1 steps 1–4)
+const TEMPLE_NS = path.join(dir, "landscape-temple-noscale.em.json");
+fs.writeFileSync(TEMPLE_NS, fs.readFileSync(TEMPLE, "utf8").replace(/"data":\s*\{\s*"scale":\s*"[a-z]+"\s*\}/g, '"data": {}'));
 const DS = path.resolve(ROOT, "../_datasets");
 const SARMI = process.env.SARMI ?? path.join(DS, "Sarmizegetusa/06_EM/LandscapeMatrix/sarmizegetusa-landscape.em.json");
 const TEMPLU = process.env.TEMPLU ?? path.join(DS, "templumare-v11/TempluMare_v11.em.json");
@@ -337,6 +340,48 @@ try {
   eq(await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-fm-lane]")].map((e) => e.getAttribute("data-fm-lane"))),
      ["H7", "H56", "H4", "H3", "H2", "H1", "H0"], "B · step 1, inside the building: the same lanes, the container's horizons");
   ok(await H(page, () => !!document.querySelector('.tile-fmbody [data-fm-unit="T"] [data-fm-unit="A"]')), "…the temple with its rooms");
+  // MICRO-PT2 · B1: the temple DECLARES its scales (building, room×2, component) → the steps are the scales,
+  // and with the landscape open the widest is the territory (the city), as the Cube's
+  const steps = () => H(page, () => {
+    const c = document.querySelector(".tile-fmbody [data-fm-scale-steps]");
+    return c ? { steps: c.getAttribute("data-fm-scale-steps"), cur: document.querySelector(".tile-fmbody [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label"),
+                 left: document.querySelector('.tile-fmbody [data-fm-step="detail"]')?.getAttribute("data-fm-step-to"),
+                 right: document.querySelector('.tile-fmbody [data-fm-step="whole"]')?.getAttribute("data-fm-step-to"),
+                 named: !!document.querySelector('.tile-fmbody [data-fm-step="whole"]')?.getAttribute("aria-label"),
+                 range: !!document.querySelector('.tile-fmbody input[type="range"]') } : null;
+  });
+  const waitCur = (x) => page.waitForFunction((v) => document.querySelector(".tile-fmbody [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") === v, x, { timeout: 20000 });
+  await waitCur("building");
+  let sc = await steps();
+  eq([sc.steps, sc.cur, sc.left, sc.right, sc.named, sc.range], ["territory building room component", "building", "room", "territory", true, false],
+     "PT2 · B1 the steps are the declared scales (territory = the city, the landscape open), on «edificio»; ← room, → territory named; no slider");
+  await page.focus(".tile-fmbody.fm-body");
+  await page.keyboard.press("ArrowRight");
+  await waitCur("territory");
+  await page.waitForFunction(() => document.querySelectorAll(".tile-fmbody [data-lm-col]").length === 6, null, { timeout: 20000 });
+  ok(true, "PT2 · → on the focused panel: the territory, the city (every column)");
+  await shot(page, "lm-3-pt2-territorio");
+  await page.focus(".tile-fmbody.fm-body");
+  await page.keyboard.press("ArrowLeft");
+  await waitCur("building");
+  await page.waitForSelector('.tile-fmbody [data-fm-unit="T"]', { timeout: 20000 });
+  ok(true, "PT2 · ← back to the building");
+  eq(errors, [], "no page error");
+  await ctx.close();
+
+  // B2 · the PT1 steps 1–4 stay the case «no scale declared»: the same temple, its scales taken off
+  {
+  const { ctx, page, errors } = await open([TEMPLE_NS, LAND]);
+  await area(page, "landscape-matrix");
+  await page.waitForSelector('[data-lm-bind="TEMPLE-GRAPH"]', { timeout: 60000 });
+  await page.selectOption('[data-lm-bind="TEMPLE-GRAPH"]', "site_S03");
+  await page.waitForFunction(() => document.querySelector('.tile-fmbody [data-lm-row="TEMPLE"]')?.getAttribute("data-lm-evidence") === "stratigraphic", null, { timeout: 30000 });
+  const lmWin2 = await H(page, () => window.__EM_DRAG__.activeWinId());
+  await activate(page, "TEMPLE-GRAPH");
+  await H(page, (w) => window.__EM_DRAG__.retype(w, "functional-matrix"), lmWin2);
+  await page.waitForSelector(".tile-fmbody [data-fm-zoom]", { timeout: 60000 });
+  await page.waitForSelector(".tile-fmbody [data-fm-unit]", { timeout: 60000 });
+  ok(await H(page, () => !document.querySelector(".tile-fmbody [data-fm-scale-steps]")), "B2 · no scale declared: the PT1 steps, not the scales");
   // MICRO-PT1 · the slider is gone: STEPS, ← closer · the step's name · → farther
   const level = async () => {
     await page.waitForFunction(() => !!document.querySelector(".tile-fmbody [data-fm-zoom-label]"), null, { timeout: 20000 });
@@ -390,12 +435,13 @@ try {
   await zoomTo(1);
   await page.waitForSelector(".tile-fmbody [data-fm-unit]", { timeout: 20000 });
   ok(true, "back to step 1: the Functional Matrix of the building");
-  eq(errors, [], "no page error");
+  eq(errors, [], "no page error (B2)");
   await ctx.close();
+  }
 
   // a graph read alone (no landscape open): step 2 is its own identities
   {
-    const o = await open([TEMPLE]);
+    const o = await open([TEMPLE_NS]);
     const w = await area(o.page, "functional-matrix");
     await o.page.waitForSelector(".tile-fmbody [data-fm-zoom]", { timeout: 60000 });
     await H(o.page, (x) => window.__EM_DRAG__.setZoom(x, 2), w);

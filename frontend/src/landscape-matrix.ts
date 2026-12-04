@@ -28,6 +28,7 @@
  * the neighbours of a site. This module asks, keeps the answer, draws it.
  */
 import { esc, evidenceColour, fit, type Evidence } from "./functional-matrix";
+import { patternRole, patternRules } from "./pattern-rules";
 import { nodeStyle } from "./palette";
 
 /** the UT's glyph colours (em_visual_rules «UT», a draft: E.D. decides) */
@@ -44,6 +45,8 @@ export interface LmRow {
   id: string; kind: "identity" | "ut"; name: string; site: string | null;
   lanes: string[]; lane: string | null; lane_rule: "dated" | "dated_declared" | "declared_horizon" | null;
   uncertain: boolean; scale: string | null; evidence: Evidence | null; members: number;
+  /** MICRO-PT2 · data.pattern_role (an open vocabulary); absent: an older bridge */
+  role?: string | null;
   members_rule: "own" | "identity" | "alive" | null;
   members_from: Array<{ graph_id: string; rule: string | null; handle: string | null; handle_name: string | null; members: number }>;
   rooms: string[]; alternative: string | null; life: Span; declared_horizon: string | null;
@@ -361,8 +364,10 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
       continue;
     }
     const col = evidenceColour(r.evidence ?? "symbol");
-    // MF09 · an instance dashed; a symbol's instance dashed and dotted
-    const sym = (r.evidence ?? "symbol") === "symbol";
+    // MF09 · an instance dashed; a symbol's instance dashed and dotted (the
+    // rules' dotted degree: em_visual_rules FunctionalUnitNodeGroup, PT2)
+    const pr = patternRules();
+    const sym = pr.evidence[r.evidence ?? "symbol"]?.style === "dotted";
     const dash = instance ? (sym ? ' stroke-dasharray="3.5 2 1 2"' : ' stroke-dasharray="3.5 2"') : sym ? ' stroke-dasharray="1.5 3"' : "";
     // MICRO-PT1 · the handle (a pattern seen from far) is a BUBBLE: the radius
     // grows with its members, the border its evidence (dotted a symbol, dashed
@@ -378,8 +383,10 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
     body += `<g class="lm-id fm-unit${instance ? " fm-appearance" : ""}" ${attrs} data-lm-bubble="1"${empty ? ' data-lm-empty="1"' : ""}><title>${esc(tip)}</title>` +
       (selected ? `<circle class="fm-hl" cx="${cx}" cy="${cy}" r="${R + 3.5}"/>` : "") +
       `<rect class="fm-hit" x="${x}" y="${yy}" width="${w}" height="${h}" fill="transparent"/>` +
-      `<circle class="lm-bubble" cx="${cx}" cy="${cy}" r="${R}" fill="${empty ? "none" : col}" fill-opacity="${empty ? 0 : 0.14}" stroke="${col}" stroke-width="1.6"${dash}/>` +
-      (empty ? `<text class="fm-count fm-count-empty" x="${cx}" y="${cy + 3.5}" text-anchor="middle">?</text>` : "") +
+      `<circle class="lm-bubble" cx="${cx}" cy="${cy}" r="${R}" fill="${empty ? "none" : col}" fill-opacity="${empty ? 0 : pr.closedFillOpacity}" stroke="${col}" stroke-width="1.6"${dash}/>` +
+      // the role (PT2, role_modifiers): a type a double border, here too
+      (patternRole(r.role).line === "double" ? `<circle class="fm-bubble-type" data-lm-double="1" cx="${cx}" cy="${cy}" r="${Math.max(3, R - Math.min(patternRole(r.role).gap, R / 3))}" fill="none" stroke="${col}" stroke-width="1" pointer-events="none"${dash}/>` : "") +
+      (empty ? `<text class="fm-count fm-count-empty" x="${cx}" y="${cy + 3.5}" text-anchor="middle">${esc(pr.unknownLabel)}</text>` : "") +
       `<text class="fm-label lm-label" x="${tx}" y="${yy + 13}">${esc(fit(label + (r.uncertain ? " ?" : ""), w - (tx - x) - 4, 5.6))}</text>`;
     if (r.alternative) body += `<text class="lm-alt" x="${x + w - 11}" y="${yy + 25}" text-anchor="end">${esc(t("lm.alternative"))}</text>`;
     else if (r.scale) body += `<text class="fm-scale" x="${tx}" y="${yy + 25}">${esc(t(`fm.scale.${r.scale}`))}</text>`;

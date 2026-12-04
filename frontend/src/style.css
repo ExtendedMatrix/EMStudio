@@ -13793,6 +13793,13 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .fm-sw-bubble { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--text-muted); background: color-mix(in srgb, var(--text-muted) 18%, transparent); box-sizing: border-box; margin-right: 4px; vertical-align: middle; }
 .fm-sw-bubble.fm-sw-empty { background: none; }
 .fm-sw-bubble.fm-sw-type { border-style: double; border-width: 3px; background: none; }
+/* MICRO-PT2 · a unit in more patterns: the number of its patterns, discreet */
+.fm-svg .fm-shared circle { fill: var(--bg-panel); stroke: var(--text-muted); stroke-width: .9; }
+.fm-svg .fm-shared text { font-size: 7.5px; font-weight: 600; fill: var(--text-muted); }
+.fm-svg .fm-inst[data-fm-selected] .fm-shared circle { stroke: var(--accent); }
+.fm-svg .fm-inst[data-fm-selected] .fm-shared text { fill: var(--accent); }
+.fm-sw-shared { display: inline-grid; place-items: center; width: 11px; height: 11px; border-radius: 50%; border: 1px solid var(--text-muted); font-size: 7.5px; font-weight: 600; color: var(--text-muted); margin-right: 4px; vertical-align: middle; box-sizing: border-box; }
+.insp-pattern-role .insp-select { width: 100%; }
 /* the explosion between two steps (prefers-reduced-motion: none, in code) */
 .pt-burst { position: absolute; border: 2px solid; border-radius: 50%; box-sizing: border-box; pointer-events: none; z-index: 5; }
 /* the steps of the zoom: ← the step's name →, the four dots */

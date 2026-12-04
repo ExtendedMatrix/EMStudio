@@ -773,6 +773,21 @@ export function nodeElements(nodeType: string | undefined): NodeElementRule[] {
   return out;
 }
 
+/** MICRO-PT2 · the terms of an enum node element (`values`, from the class
+ *  chain as `nodeElements` walks it) and whether its vocabulary is OPEN
+ *  (`open: true`: a term not listed is kept, never refused — data.pattern_role,
+ *  node datamodel 1.6.60). Null: no such enum element. */
+export function nodeElementTerms(nodeType: string | undefined, field: string): { terms: string[]; open: boolean } | null {
+  for (const cls of ancestorsOf(nodeType)) {
+    const rule = CLASS_PROPERTIES.get(cls)?.[field];
+    if (!rule || typeof rule !== "object") continue;
+    const r = rule as Record<string, unknown>;
+    if (r.kind !== "node_element" || r.value !== "enum" || !r.values || typeof r.values !== "object") return null;
+    return { terms: Object.keys(r.values as Record<string, unknown>), open: r.open === true };
+  }
+  return null;
+}
+
 /**
  * `(concept, label)` of a concept-valued element — the TS twin of s3Dgraphy's
  * `definition_parts`: `{concept, label}`; a bare IRI string is a concept with no

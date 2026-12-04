@@ -938,7 +938,7 @@ import {
 } from "./storage";
 import { masterMark, photogrammetryChain, type MasterMark } from "./storage";
 import { looksLikeMaster, markText, needsStamp, gestureOf } from "./master-mark";
-import { masterKindName } from "./rules";
+import { masterKindName, nodeElementTerms } from "./rules";
 import {
   DEFAULT_ASSET_LICENSE,
   RESIDENCIES,
@@ -4921,6 +4921,7 @@ function renderInspectorInto(host: HTMLElement): void {
       },
       continuity: (id) => continuityAction(id),
       endOfUnit: (id) => renderBrSection(id),
+      ...(FM_ON ? { patternRole: (id: string) => renderPatternRole(id) } : {}),
       epochMoves: (id) => renderEpochMoves(id),
       modelKind: (id) => renderModelKind(id),
       epochInstances: (id) => renderInstancesSection(id),
@@ -19866,11 +19867,12 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
   },
   // MICRO-MF07 · the graph with no functional unit: the row with its actions
   ...(FM_ON ? { empty: (el: HTMLElement) => fwEmptyRow(el) } : {}),
-  // MICRO-PT1 · exemplar / type: `data.pattern_role` (not in the datamodel yet:
-  // the double border is ready, no data is made)
+  // MICRO-PT2 · the role: `data.pattern_role` (node datamodel 1.6.60), an OPEN
+  // vocabulary — any term is answered, the rules draw a type with a double
+  // border and anything else as an exemplar
   role: (id: string) => {
-    const r = (store?.node(id)?.data as Record<string, unknown> | undefined)?.pattern_role;
-    return r === "type" || r === "exemplar" ? r : null;
+    const r = ((storeOfNode(id) ?? store)?.node(id)?.data as Record<string, unknown> | undefined)?.pattern_role;
+    return typeof r === "string" && r.trim() ? r.trim() : null;
   },
   // MICRO-MF05 · the jar's gestures inside the Functional Matrix
   ...(FM_ON ? { jar: {
@@ -20174,6 +20176,9 @@ if (LM_ON) {
     level: (winId) => lmZoom(winId),
     control: (winId, onChange, toMatrix) => zoomControl(winId, onChange, toMatrix),   // MICRO-PT1 · ← at step 1: the Matrix
     draw: (body, winId) => renderZoomInto(body, winId),
+    // MICRO-PT2 · the steps by scale: «territory» is the landscape's city
+    set: (winId, level) => setLmZoom(winId, level),
+    landscape: () => !!lmLandscapeSlot(),
   });
 }
 // ── MICRO-MF04 · EMBARGO · the Cube ────────────────────────────────────────
@@ -76467,6 +76472,47 @@ function writeBrDate(brId: string, which: "start" | "end", value: string): void 
   const unit = endOfUnit(st.doc, brId)?.unit;
   if (moved) toastUndo(t("br.dateMoved", { unit: String((unit && st.node(unit)?.name) || unit || brId), epoch: String(st.node(moved)?.name ?? moved) }), st);
 }
+/** MICRO-PT2 · EMBARGO (functional-matrix) · the role of a pattern in the
+ *  Inspector: a choice among the terms of the datamodel's vocabulary
+ *  (FunctionalUnitNodeGroup.properties.pattern_role, OPEN: a term written
+ *  elsewhere and not listed is shown as itself and kept until changed);
+ *  «—» = not said (the key removed). One step of the store. */
+function renderPatternRole(nodeId: string): HTMLElement | null {
+  const st = storeOfNode(nodeId) ?? store;
+  const node = st?.node(nodeId);
+  if (!st || !node) return null;
+  const voc = nodeElementTerms(node.node_type, "pattern_role");
+  if (!voc) return null;
+  const cur = ((node.data ?? {}) as Record<string, unknown>).pattern_role;
+  const now = typeof cur === "string" ? cur.trim() : "";
+  const box = document.createElement("div");
+  box.className = "insp-pattern-role";
+  box.dataset.inspPatternRole = nodeId;
+  const lab = document.createElement("label");
+  lab.className = "insp-field-label";
+  lab.textContent = t("fm.role.title");
+  lab.title = t("fm.role.hint");
+  const sel = document.createElement("select");
+  sel.className = "insp-select";
+  sel.dataset.inspPatternRoleSelect = "1";
+  const opt = (v: string, label: string): void => { const o = document.createElement("option"); o.value = v; o.textContent = label; sel.appendChild(o); };
+  opt("", t("fm.role.none"));
+  for (const k of voc.terms) opt(k, t(`fm.role.${k}`) === `fm.role.${k}` ? k : t(`fm.role.${k}`));
+  if (now && !voc.terms.includes(now)) opt(now, t("fm.role.other", { role: now }));
+  sel.value = now;
+  sel.addEventListener("change", () => {
+    const v = sel.value.trim();
+    const was = (((st.node(nodeId)?.data ?? {}) as Record<string, unknown>).pattern_role ?? "") as string;
+    if (v === String(was).trim()) return;
+    if (v) st.setField(nodeId, "data.pattern_role", v);
+    else st.clearField(nodeId, "data.pattern_role");
+    if (FM_ON) ptRefreshAll();
+    refreshSurfaces("functional-matrix");
+  });
+  box.append(lab, sel);
+  return box;
+}
+
 function renderBrSection(brId: string): HTMLElement | null {
   if (!store) return null;
   const st = store;
