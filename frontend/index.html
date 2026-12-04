@@ -877,7 +877,19 @@
                 placeholder="for example claude-sonnet-5-5"
               />
             </label>
-            <label
+            <!-- MICRO-AI1 · the address of an OpenAI-compatible server -->
+            <label id="set-ai-base-url-row" hidden
+              ><span data-i18n="settings.aiBaseUrl">Server address (OpenAI-compatible)</span>
+              <input
+                id="set-ai-base-url"
+                type="url"
+                spellcheck="false"
+                data-i18n-placeholder="settings.aiBaseUrlPh"
+                placeholder="for example http://localhost:11434/v1"
+              />
+            </label>
+            <p class="settings-hint" id="set-ai-sovereignty"></p>
+            <label id="set-ai-key-row"
               ><span data-i18n="settings.aiKey">API key</span>
               <input
                 id="set-ai-key"
@@ -888,7 +900,7 @@
                 placeholder="Paste the key here"
               />
             </label>
-            <p class="settings-url">
+            <p class="settings-url" id="set-ai-key-actions">
               <span id="set-ai-key-state"></span>
               <button id="set-ai-key-save" type="button" data-i18n="settings.aiKeySave">Save key</button>
               <button id="set-ai-key-clear" type="button" data-i18n="settings.aiKeyClear">Remove</button>

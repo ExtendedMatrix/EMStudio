@@ -10,7 +10,8 @@ access layer and already bundles s3Dgraphy.
 **Provider-neutral.** :class:`LLMProvider` is the whole contract: one method.
 Claude is the first adapter, not the interface — adding OpenAI, a local
 llama.cpp, or a stub for tests means registering another adapter, never editing
-a caller.
+a caller. (MICRO-AI1: ``openai-compatible`` is the second — Ollama, llama.cpp,
+vLLM, LiteLLM, PSNC.)
 
 **The key.** Read from the environment at call time, never persisted, never
 logged, never returned in a response, and never sent to the frontend. If it is
@@ -57,6 +58,9 @@ class LLMProvider:
     #: shown in responses and logs so a reader knows what wrote a draft
     name = "abstract"
     model = ""
+    #: MICRO-AI1 · `sovereign` (ecosystem infrastructure AND validated — only a
+    #: node's switchboard can say so), `unvalidated`, `external`, `local`
+    sovereignty = "external"
 
     def generate(self, system: str, prompt: str,
                  context: Dict[str, Any]) -> str:
@@ -120,7 +124,10 @@ _ENV_KEY: str = ""
 def take_env_key() -> bool:
     """Move `$ANTHROPIC_API_KEY` from the environment into this module."""
     global _ENV_KEY
+    global _OPENAI_ENV_KEY
     _ENV_KEY = (os.environ.pop("ANTHROPIC_API_KEY", "") or "").strip() or _ENV_KEY
+    # MICRO-AI1 · the OpenAI-compatible endpoint's own key, the same way
+    _OPENAI_ENV_KEY = (os.environ.pop("EM_LLM_OPENAI_API_KEY", "") or "").strip() or _OPENAI_ENV_KEY
     return bool(_ENV_KEY)
 
 
@@ -245,6 +252,187 @@ class ClaudeProvider(LLMProvider):
         return text
 
 
+# ── an OpenAI-compatible endpoint — Ollama, llama.cpp, vLLM, LiteLLM, PSNC ─────
+#
+# MICRO-AI1 · the adapter that lets EMStudio WITHOUT a node use a model that
+# runs locally or on a project's own infrastructure: `POST {base_url}/chat/
+# completions`, the one shape those servers share. With a node, the right road
+# stays the node's switchboard (`POST /v1/ask`, by role): this entry is for the
+# work without one.
+#
+# **Sovereignty (E.D., 30 Nov 2026).** A sovereign StratiGraph model runs on
+# the ecosystem's infrastructure AND is validated by whoever manages the
+# models. Here, with no node, nobody validated it: so what such a model writes
+# is attributed with its model, its address and «non validato» — always, even
+# on localhost (running locally is not being validated). An external model is
+# not forbidden, it is flagged (`sovereignty`). The Qwen family is excluded:
+# naming one is refused, with a sentence that says why.
+
+#: where the address comes from, like the key: the Settings window posts it to
+#: this process (`set_endpoint`), `$EM_LLM_BASE_URL` serves a headless bridge
+_ENDPOINT_URL: str = ""
+#: the endpoint's OWN key, never the Anthropic one: the Anthropic key sent to
+#: an arbitrary address would be a leak. Taken out of `$EM_LLM_OPENAI_API_KEY`
+#: at start (`take_env_key`), never written, never logged, never returned.
+_OPENAI_ENV_KEY: str = ""
+OPENAI_KEY_ENV = "EM_LLM_OPENAI_API_KEY"
+UNVALIDATED = "non validato"
+
+
+def set_endpoint(url: str) -> str:
+    """Hold the OpenAI-compatible address for this process. Returns it, as
+    normalised (no trailing slash). Not a secret, so it may be shown."""
+    global _ENDPOINT_URL
+    _ENDPOINT_URL = (url or "").strip().rstrip("/")
+    return _ENDPOINT_URL
+
+
+def endpoint_url() -> str:
+    return _ENDPOINT_URL or os.environ.get("EM_LLM_BASE_URL", "").strip().rstrip("/")
+
+
+def _openai_key() -> str:
+    return _OPENAI_ENV_KEY or os.environ.get(OPENAI_KEY_ENV, "").strip()
+
+
+def is_excluded_model(model: str) -> bool:
+    """The Qwen family is excluded from StratiGraph (E.D.): `qwen2.5:7b`,
+    `Qwen/Qwen3-8B`, `qwq:32b`… — the name is enough to say so."""
+    m = (model or "").strip().lower().rsplit("/", 1)[-1]
+    return m.startswith("qwen") or m.startswith("qwq") or "/qwen" in (model or "").lower()
+
+
+@register_provider("openai-compatible")
+class OpenAICompatibleProvider(LLMProvider):
+    """`POST {base_url}/chat/completions` over plain urllib, like Claude's.
+
+    ``model`` — what callers read to attribute a text — is the ATTRIBUTION:
+    «ministral-3:8b @ http://localhost:11434/v1 · non validato». Every caller
+    already records ``provider.model`` as the author (the narrative's AI draft,
+    the readings, the translations, the scouting), so the rule reaches all of
+    them without touching one. The bare id sent to the server is ``model_id``.
+    """
+
+    name = "openai-compatible"
+    sovereignty = "unvalidated"
+
+    def __init__(self, model: Optional[str] = None, max_tokens: int = 1200,
+                 timeout: int = DEFAULT_TIMEOUT, base_url: Optional[str] = None,
+                 api_key: Optional[str] = None, **_opts):
+        self.model_id = (model or os.environ.get("EM_LLM_MODEL", "")).strip()
+        self.base_url = (base_url or endpoint_url() or "").strip().rstrip("/")
+        self.max_tokens = max_tokens
+        self.timeout = timeout
+        self._api_key = api_key or ""
+        if not self.base_url:
+            raise LLMError(
+                "no address for the OpenAI-compatible model: write it in "
+                "EMStudio's Settings (AI provider), for example "
+                "http://localhost:11434/v1 for Ollama.", status=501)
+        if not self.base_url.startswith(("http://", "https://")):
+            raise LLMError(f"the address «{self.base_url}» is not an http(s) "
+                           "address", status=400)
+        if not self.model_id:
+            raise LLMError(
+                "no model named for the OpenAI-compatible endpoint: write "
+                "one in Settings (AI provider), for example ministral-3:8b.",
+                status=501)
+        if is_excluded_model(self.model_id):
+            raise LLMError(
+                f"«{self.model_id}» is a Qwen model, and the Qwen family is "
+                "excluded from StratiGraph: choose another model.", status=400)
+        self.model = f"{self.model_id} @ {self.base_url} · {UNVALIDATED}"
+
+    def generate(self, system: str, prompt: str,
+                 context: Dict[str, Any]) -> str:
+        body = json.dumps({
+            "model": self.model_id,
+            "max_tokens": self.max_tokens,
+            "stream": False,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user",
+                 "content": f"{prompt}\n\n<context>\n"
+                            f"{json.dumps(context, ensure_ascii=False, indent=2)}"
+                            f"\n</context>"},
+            ],
+        }).encode("utf-8")
+        headers = {"content-type": "application/json"}
+        key = self._api_key or _openai_key()
+        if key:
+            headers["authorization"] = f"Bearer {key}"
+        request = urllib.request.Request(
+            f"{self.base_url}/chat/completions", data=body, method="POST",
+            headers=headers)
+        try:
+            with em_net.urlopen(request, timeout=self.timeout) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = exc.read().decode("utf-8")[:4000]
+            except Exception:  # pragma: no cover - defensive
+                pass
+            low = detail.lower()
+            if exc.code == 404 and "model" in low:
+                raise LLMError(
+                    f"the server at {self.base_url} does not have the model "
+                    f"«{self.model_id}» (with Ollama: ollama pull "
+                    f"{self.model_id}).", status=502) from None
+            if exc.code == 404:
+                raise LLMError(
+                    f"{self.base_url}/chat/completions does not exist: is the "
+                    "address the OpenAI-compatible one (often it ends in /v1)?",
+                    status=502) from None
+            if exc.code in (401, 403):
+                raise LLMError(
+                    f"the server at {self.base_url} refused the request "
+                    f"({exc.code}): it wants a key — export {OPENAI_KEY_ENV} "
+                    "before starting em-bridge.", status=502) from None
+            if exc.code >= 500:
+                # Ollama says «llama-server process has terminated …» when the
+                # model is on disk but this server cannot load it
+                try:
+                    msg = json.loads(detail).get("error")
+                    msg = msg.get("message") if isinstance(msg, dict) else msg
+                except Exception:  # noqa: BLE001 - not JSON: the text itself
+                    msg = detail
+                raise LLMError(
+                    f"the server at {self.base_url} could not run the model "
+                    f"«{self.model_id}» ({exc.code}): "
+                    f"{str(msg or '').strip()[:240]}", status=502) from None
+            # the key is never in this message: status and the server's text
+            raise LLMError(f"the server at {self.base_url} answered "
+                           f"{exc.code}: {detail[:400]}", status=502) from None
+        except urllib.error.URLError as exc:
+            raise LLMError(
+                f"could not reach {self.base_url} ({em_net.reason(exc)}): is "
+                "the model server running?", status=502) from None
+        except (TimeoutError, OSError) as exc:
+            raise LLMError(f"{self.base_url} did not answer in time "
+                           f"({exc})", status=502) from None
+        except ValueError:
+            raise LLMError(f"{self.base_url} did not answer with JSON: is it "
+                           "an OpenAI-compatible server?", status=502) from None
+        try:
+            choice = (payload.get("choices") or [])[0]
+            text = (choice.get("message") or {}).get("content") or ""
+        except (IndexError, AttributeError, TypeError):
+            text = ""
+        if isinstance(text, list):  # some servers return content parts
+            text = "".join(p.get("text", "") for p in text if isinstance(p, dict))
+        text = str(text).strip()
+        # small local models copy the <context> block of the user message
+        # back after their answer (measured: apertus 8B, magistral 24B on a
+        # translation) — it is never part of the answer, so it is cut
+        cut = text.find("<context>")
+        if cut > 0:
+            text = text[:cut].strip()
+        if not text:
+            raise LLMError("the model returned no text", status=502)
+        return text
+
+
 @register_provider("echo")
 class EchoProvider(LLMProvider):
     """A provider that writes a deterministic paragraph from the context.
@@ -258,6 +446,7 @@ class EchoProvider(LLMProvider):
 
     name = "echo"
     model = "echo-1"
+    sovereignty = "local"
 
     def __init__(self, **_opts):
         # Accepts and ignores whatever the caller passes (model, max_tokens…).

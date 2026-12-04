@@ -198,7 +198,7 @@ const scene = read("scene3d.ts");
 ok(/for \(const tool of VIEWER_3D_TOOLS\.filter\(\(x\) => x !== "alignment"\)\)\s*\n?\s*registerSpaceTool\(/.test(main), "the six tools of the Viewer registered first, from VIEWER_3D_TOOLS (MICRO-PX6: «alignment» later, after the Space's drawing tools)");
 ok(/spaceTools\(\)/.test(main) && !/for \(const tool of VIEWER_3D_TOOLS\) \{\s*const on = s\.trace\.tool === tool/.test(main), "the bar draws the register, not the constant");
 ok(/const need = CLICKS\[tool\]/.test(main) === false, "the clicks come from the register");
-ok(/BRIDGE_LEVEL_WANTED = (79|[89]\d)/.test(main), "the page wants the bridge of level 79 or later");
+ok(/BRIDGE_LEVEL_WANTED = (79|[89]\d|[1-9]\d\d)/.test(main), "the page wants the bridge of level 79 or later");
 // MICRO-PX1 · «Muro da pianta»: a core tool of the Space's toolbar, not of the Viewer's bar
 ok(/registerSpaceTool\(\{ id: "wall", primitive: "polyline", origin: "core", snap: "surface"[\s\S]{0,120}editors: \["space"\]/.test(main),
    "«Muro da pianta» registered: core, snap surface, the Space's only");
@@ -273,7 +273,7 @@ ok(/alignment: \(az, m, slope, dev, n\) => t\("vw\.read\.alignment"/.test(main),
 ok(/if \(sk\.shape === "box"\) renderBoxInputs\(sect, sk, win\);/.test(main), "the Item tab lists the seven points");
 ok(/addDrawnSketch\("box", input, r\.mesh\.origin/.test(main), "the box is a sketch that keeps its seven points (the shared road of the drawn shapes)");
 const bridge = fs.readFileSync(path.join(SRC, "../../tools/em_bridge.py"), "utf8");
-ok(/BRIDGE_LEVEL = (79|[89]\d)/.test(bridge) && /route\.startswith\("\/pose\/"\)/.test(bridge), "the bridge: level 79 or later, /pose/* routed");
+ok(/BRIDGE_LEVEL = (79|[89]\d|[1-9]\d\d)/.test(bridge) && /route\.startswith\("\/pose\/"\)/.test(bridge), "the bridge: level 79 or later, /pose/* routed");
 ok(/api\.proxy_from_points\(graph, uid, list\(points or \[\]\)/.test(bridge) && /"paradata": paradata/.test(bridge)
    && /_ps\.declare\(graph, uid, "to_refine"/.test(bridge) && /"document_id": str\(doc_id\)/.test(bridge),
    "the bridge's /geometry-proxies writes the points' paradata with s3Dgraphy's proxy_from_points and says it");
