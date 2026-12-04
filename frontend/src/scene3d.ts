@@ -2968,7 +2968,12 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
               for (let i = 0; i + 2 < flat.length; i += 3) pts.push(new THREE.Vector3(flat[i], flat[i + 1], flat[i + 2]));
               if (pts.length < 4) continue;
               const g = new ConvexGeometry(pts);
-              const m = new THREE.Mesh(g, translucent(item));
+              // MICRO-UX6 · an RMDoc's sheet is a page, not a proxy: nearly opaque, both sides
+              const sheet = item.kind === "rm"
+                ? new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(...(item.rgb ?? [0.93, 0.86, 0.62]), THREE.LinearSRGBColorSpace),
+                    transparent: true, opacity: 0.92, side: THREE.DoubleSide })
+                : translucent(item);
+              const m = new THREE.Mesh(g, sheet);
               m.add(outline(g, item));
               group.add(m);
             }
@@ -2983,8 +2988,10 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
             roots.set(`${item.kind}:${item.id}`, group);
             tag(group, item);
             content.add(group);
-            unitCentres.set(item.id, centreOf(group));
-            addLabel(item.label, topOf(group), `u k-proxy${selCls(item)}`, item.id, item.decor);
+            // MICRO-UX6 · an RMDoc's sheet is drawn here too (a model, not a unit)
+            if (item.kind === "proxy") unitCentres.set(item.id, centreOf(group));
+            else if (selOutline(item)) content.add(selBox(group, item));
+            addLabel(item.label, topOf(group), `${item.kind === "proxy" ? "u k-proxy" : "rm k-rm"}${selCls(item)}`, item.id, item.decor);
             drawn.set(`${item.kind}:${item.id}`, { item, as: "mesh" });
           } else later.push(item);
         }

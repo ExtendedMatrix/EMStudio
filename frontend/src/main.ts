@@ -5910,10 +5910,14 @@ function renderMediaViewer(win: Win, stage: HTMLElement, caption: HTMLElement, b
 
   // the tree and the grid
   const shown = all.filter((x) => !only || itemIsOf(mine!, x));
-  const groups = groupItems(ix, shown, by, { none: t("mv.none"), role: (id) => mediaRoleLabel(g, id) });
-  const pick = winCurrent(win, "media.group");
+  // MICRO-UX6 (E.D., RSF007: «Cosa è questo elenco?») · the items with no folder
+  // (no role, no group) are said so, not «—»; ONE group needs no navigator: the
+  // tree and the group's heading are left out, the thumbnails alone
+  const groups = groupItems(ix, shown, by, { none: t(`mv.none.${by}`), role: (id) => mediaRoleLabel(g, id) });
+  const single = groups.length <= 1;
+  const pick = single ? null : winCurrent(win, "media.group");
   const wrap = document.createElement("div");
-  wrap.className = "mv-wrap";
+  wrap.className = "mv-wrap" + (single ? " mv-single" : "");
   wrap.dataset.mvItems = String(shown.length);
   const tree = document.createElement("div");
   tree.className = "mv-tree";
@@ -5954,7 +5958,7 @@ function renderMediaViewer(win: Win, stage: HTMLElement, caption: HTMLElement, b
     head.className = "viewer-gallery-group";
     head.dataset.vwGroup = key;
     head.textContent = `${key} · ${fmtN(list.length)}`;
-    grid.appendChild(head);
+    if (!single) grid.appendChild(head);
     const box = document.createElement("div");
     box.className = "viewer-gallery mv-cells";
     grid.appendChild(box);
@@ -35583,6 +35587,15 @@ function openEpochInSpace(epochId: string): void {
 const VIS_KEYS = new Set<OverlayKey>(VISIBILITY_KEYS);
 const CONTENT_3D = new Set<OverlayKey>(["s3_proxies", "s3_rm", "s3_tiles", "s3_sketches", "s3_proxy_wire", "s3_rmdoc", "s3_rmsf", "s3_x3d"]);
 /** MICRO-OUTLINER-UNICO · an RMDoc (a document placed in space) is the layer «RMDoc», not «RM» */
+/** MICRO-UX6 · the sheet an RMDoc of a non-3D document is drawn as, in the
+ *  scene's axes (Y up) about its transform: an A-format page 1 m wide, 1.41 m
+ *  tall, 2 cm thick, STANDING on the point it was placed (the 3D cursor, which
+ *  sits on a surface: centred there, half the sheet was under the ground) */
+const DOC_PLATE: number[] = (() => {
+  const w = 0.5, h = 1.414, d = 0.01, out: number[] = [];
+  for (const x of [-w, w]) for (const y of [0, h]) for (const z of [-d, d]) out.push(x, y, z);
+  return out;
+})();
 function rmLayerOf(r: { id: string; resource?: { tiles?: string } | null }): OverlayKey {
   if (r.resource?.tiles) return "s3_tiles";
   const nt = store?.node(r.id)?.node_type;
@@ -43067,10 +43080,10 @@ function paintVocabSettings(force = false): void {
     JSON.stringify(emtree.activeFile()?.vocabularies?.embed ?? null), emtree.activeFile()?.id ?? "", getLocale()]);
   if (!force && sig === vocabPaintSig) return;
   vocabPaintSig = sig;
-  const body = settingsModal.querySelector(".modal-body");
-  const scrollTop = body?.scrollTop ?? 0;
+  // MICRO-UX6 · the page scrolls inside itself (the Extensions' form): its rows keep their place
+  const scrollTop = mount.querySelector(".ext-scroll")?.scrollTop ?? 0;
   mount.replaceChildren(vocabContent(document, vocabHost, vocabState));
-  body?.scrollTo({ top: scrollTop });
+  mount.querySelector(".ext-scroll")?.scrollTo({ top: scrollTop });
 }
 /** MICRO-SEG29 · Preferences ▸ Colours: which Space the window would colour */
 function paintColoursSettings(): void {
@@ -45530,6 +45543,13 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
       // p.12 · one of the two drawn: the other is «sostituito da» (manual modes), or the scene decides (auto)
       const alt = altOfRm.get(r.id);
       if (alt && alt.mode !== "auto" && (alt.mode === "tileset") !== (alt.role === "tileset")) { notDrawn.push(t("space.why.replaced", { name: r.name })); continue; }
+      // MICRO-UX6 · an RMDoc of a PDF, a picture, a drawing: a sheet at its transform
+      if (r.plate) {
+        items.push({ kind: "rm", id: r.id, label: r.name, state: "json", convexshapes: [DOC_PLATE],
+          rgb: [0.93, 0.86, 0.62], edge: placementColour(r.genre) ?? "#C9A227",
+          selected: isSel(`rm:${r.id}`), active: ssel.active === `rm:${r.id}`, pose: poseOfNode(r.id) });
+        continue;
+      }
       if (!r.resource || r.resource.state === "missing" || r.resource.state === "refused")
         notDrawn.push(t("space.why.noFile", { name: r.name, st: t(`space.st.${r.resource?.state ?? "none"}`) }));
       const nmS = rmShown(r.id, sp);

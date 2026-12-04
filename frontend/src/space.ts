@@ -141,6 +141,10 @@ export interface SpaceRM {
   /** …and where a new frame is written: the tileset's asset (its versions inherit it);
    *  for a mesh (MICRO-P-GEOREF-PER-GRAFO) the RM itself, absent here */
   frameHome?: string | null;
+  /** MICRO-UX6 · an RMDoc whose document is not a 3D file (a PDF, a picture, a
+   *  drawing): the Space draws it as a sheet standing at its transform, not as
+   *  a model to fetch (E.D., D.126 «placed at the 3D cursor», nothing there) */
+  plate?: boolean;
 }
 
 /** MICRO-SPAZIO-3D-3 p.7 · an RM container as the graph has it (EM Tools writes
@@ -546,7 +550,19 @@ export function buildSpace(
       const top = topOf(s);
       if (top) { eps.add(top); exact.add(s); }
     }
-    const documentId = from.find((x) => byId.get(x)?.node_type === "document") ?? null;
+    // MICRO-UX6 · an RMDoc's document reaches it by `has_representation_model_doc`
+    // («Colloca nello Spazio» writes that edge, not `has_representation_model`)
+    const docFrom = rm.node_type === "representation_model_doc" ? inOf(rm.id, "has_representation_model_doc") : [];
+    const documentId = [...from, ...docFrom].find((x) => byId.get(x)?.node_type === "document") ?? null;
+    const isDocRm = rm.node_type === "representation_model_doc";
+    // an RMDoc with no epoch of its own reads its document's; a document with
+    // none either (the usual case: its time is an attribution, not a lane) is
+    // seen in every epoch — its place in space does not depend on the epoch shown
+    if (isDocRm && !eps.size) {
+      const docEps = documentId ? EPOCH_LINKS.flatMap((l) => outOf(documentId, l)).filter((x) => isEpoch(byId.get(x))) : [];
+      for (const s of docEps) { const top = topOf(s); if (top) { eps.add(top); exact.add(s); } }
+      if (!eps.size) for (const e of epochs) { eps.add(e.id); exact.add(e.id); }
+    }
     const dd = dataOf(documentId ? byId.get(documentId) : undefined);
     const own = dataOf(rm);
     const genre = str(own.geometry ?? own.certainty_class ?? dd.geometry ?? dd.certainty_class).trim() || null;
@@ -556,13 +572,19 @@ export function buildSpace(
     const group = outOf(rm.id, RM_GROUP_EDGE).find((g) => byId.get(g)?.node_type === RM_GROUP_TYPE) ?? null;
     const resource = chosen ? chosen.resource : resourceOf(rm.id);
     const uncovered = !!chosen && !chosen.resource;
+    // MICRO-UX6 · no resource of the RMDoc is a 3D file (glTF, OBJ, tiles, splat,
+    // `url_type: 3d_model`): a sheet, not a model
+    const plate = isDocRm && !resourcesOf(rm.id).some((r) => {
+      const d = dataOf(r);
+      return str(d.url_type) === "3d_model" || formatOf(r) !== "other" || !!splatKindOf(d, str(r.name));
+    });
     // MICRO-P-GEOREF-PER-GRAFO · every model may say its own system (a mesh too,
     // written on the RM): read in s3Dgraphy's order, the resource, its asset, the RM
     const frame = frameAmong(resource ? [resource.id, assetOf(vg, resource.id), rm.id] : [rm.id], (i) => dataOf(byId.get(i)));
     return { id: rm.id, name: str(rm.name) || rm.id, epochs: [...eps], exactEpochs: [...exact], documentId, genre, group,
              resource, choice: chosen?.choice ?? null, ...(uncovered ? { uncovered } : {}), ...(frame ? { frame } : {}),
              ...(resource?.tiles ? { frameHome: assetOf(vg, resource.id) } : {}),
-             tileset: tilesetOf(rm.id),
+             tileset: tilesetOf(rm.id), ...(plate ? { plate } : {}),
              // MICRO-SPAZIO-3D-3 p.10 · its uses, its data (the measures), its file as the scene reads it
              versions: entries.map(versionRow) };
   });
@@ -710,7 +732,7 @@ export function buildSpace(
         missing: withProxy.filter((u) => st(u) === "missing"),
         refused: withProxy.filter((u) => st(u) === "refused"),
         reference: withProxy.filter((u) => st(u) === "reference"),
-        rmMissing: mine.filter((r) => !r.resource || r.resource.state === "missing").map((r) => r.id),
+        rmMissing: mine.filter((r) => !r.plate && (!r.resource || r.resource.state === "missing")).map((r) => r.id),
         rmReference: mine.filter((r) => r.resource?.state === "reference").map((r) => r.id),
       };
     },

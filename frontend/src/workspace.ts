@@ -321,6 +321,23 @@ const FUNCTIONAL_DESK: Arrangement = {
     { name: "coherence", type: "table", state: { "current.table.sheet": "Issues" } },
   ],
   active: "fm",
+  // MICRO-UX6 (E.D., 2 Dec 2026, p.61) · the plan by horizon UNDER the Matrix
+  // («lo sposterei sotto la finestra graph»), the Cube beside the Functional
+  // Matrix with the room of the whole column's top, the Proposals and the
+  // warnings below, taller and wider («gli serve + spazio», «troppo stretto»),
+  // the Inspector a column down to the bottom («funziona solo verticale»)
+  layout: { dir: "row", ratio: 0.18,
+            a: { dir: "col", ratio: 0.56, a: { win: "canvas" }, b: { win: "plan" } },
+            b: { dir: "row", ratio: 0.74,
+                 a: { dir: "col", ratio: 0.62,
+                      a: { dir: "row", ratio: 0.6, a: { win: "fm" }, b: { win: "cube" } },
+                      b: { dir: "row", ratio: 0.5, a: { win: "proposals" }, b: { win: "coherence" } } },
+                 b: { win: "inspector" } } },
+};
+/** MICRO-UX6 · the desk as MF07 seeded it: a saved «Functional» with its shape
+ *  (whatever the ratios) opens as the new desk once; a reshaped one is kept */
+const FUNCTIONAL_DESK_MF07: Arrangement = {
+  wins: FUNCTIONAL_DESK.wins, active: "fm",
   layout: { dir: "col", ratio: 0.68,
             a: { dir: "row", ratio: 0.2, a: { win: "canvas" },
                  b: { dir: "row", ratio: 0.52, a: { win: "fm" },
@@ -1112,7 +1129,8 @@ function loadRegistry(): Registry {
     if (FUNCTIONAL_ON) {
       const fw = (parsed as Record<string, Partial<WorkspaceWindows> | undefined>).functional;
       const tree = fw ? (fw.maxOf ? fw.saved : fw.layout) as Pane | undefined : undefined;
-      if (fw && Array.isArray(fw.wins) && tree && paneSignature(tree, fw.wins as Win[]) === arrangementSignature(FUNCTIONAL_A)) {
+      const sig = fw && Array.isArray(fw.wins) && tree ? paneSignature(tree, fw.wins as Win[]) : null;
+      if (sig && (sig === arrangementSignature(FUNCTIONAL_A) || sig === arrangementSignature(FUNCTIONAL_DESK_MF07))) {
         delete (parsed as Record<string, unknown>).functional;
         migratedOnLoad = true;
       }

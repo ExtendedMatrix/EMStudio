@@ -322,16 +322,38 @@ export async function linkDialog(host: VocabHost, state: VocabState, nodeId: str
 const trTitle = (s: VocabSummary, lang: string): string =>
   (s.title && (s.title[lang] ?? s.title.en ?? Object.values(s.title)[0])) || s.id;
 
+/** MICRO-UX6 (E.D., 2 Dec 2026, p.62–63: «non possiamo avere un sistema simile a
+ *  quello delle estensioni? con depositi?», «Install va in alto», «non posso
+ *  installare tutto il vocabolario?») · the page has the Extensions' form: a head
+ *  with the repository and the install gestures, a search, All · Installed ·
+ *  Available, one row per vocabulary, a status line. What a repository offers is
+ *  asked only on a gesture (the page never goes to the network by itself) and
+ *  each package is installed WHOLE, by its own button. */
+let vocShow: "all" | "installed" | "available" = "all";
+let vocSearch = "";
+let vocRepo: "central" | "node" = "central";
+let vocRoot: HTMLElement | null = null;
+type CatalogPkg = { id: string; url: string; version: string; tier?: string; title?: Record<string, string>; bytes?: number;
+  languages?: string[]; license?: string; attribution?: string; snapshot_date?: string; serves?: string[] };
+/** the repositories' catalogues asked in this session, by address */
+const vocCatalogs = new Map<string, { packages: CatalogPkg[] | null; error: string | null; asking: boolean }>();
+
 /** The window's content, rebuilt whole on every change. */
 export function vocabContent(doc: Document, host: VocabHost, state: VocabState): HTMLElement {
   const t = host.t;
   const lang = host.lang();
   const root = doc.createElement("div");
-  root.className = "voc-root";
-  const h = (txt: string): HTMLElement => { const e = doc.createElement("h4"); e.className = "cw-sect"; e.textContent = txt; return e; };
-  const btn = (txt: string, key: string, fn: () => void, tip = ""): HTMLButtonElement => {
-    const b = doc.createElement("button");
-    b.type = "button"; b.className = "tv-act"; b.textContent = txt; b.dataset.vw = key;
+  root.className = "voc-root ext-page voc-page";
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", txt?: string): HTMLElementTagNameMap[K] => {
+    const e = doc.createElement(tag);
+    if (cls) e.className = cls;
+    if (txt != null) e.textContent = txt;
+    return e;
+  };
+  const h = (txt: string): HTMLElement => el("div", "ext-eyebrow voc-eyebrow", txt);
+  const btn = (txt: string, key: string, fn: () => void, tip = "", cls = ""): HTMLButtonElement => {
+    const b = el("button", cls, txt);
+    b.type = "button"; b.dataset.vw = key;
     if (tip) b.title = tip;
     b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
     return b;
@@ -341,75 +363,253 @@ export function vocabContent(doc: Document, host: VocabHost, state: VocabState):
     if (r) { host.toast(done); await state.refresh(); }
     else host.toast(t("vw.failed", { why: state.error ?? "?" }));
   };
+  // the page drawn LAST (a later answer — the repository's list — must repaint
+  // it, not the one its button was in, already replaced)
+  vocRoot = root;
+  const repaint = (focusSearch = false): void => {
+    const cur = vocRoot;
+    if (!cur?.isConnected) return;
+    const top = cur.querySelector(".ext-scroll")?.scrollTop ?? 0;
+    const next = vocabContent(doc, host, state);
+    cur.replaceWith(next);
+    next.querySelector(".ext-scroll")?.scrollTo({ top });
+    if (focusSearch) {
+      const i = next.querySelector<HTMLInputElement>("[data-vw-search]");
+      i?.focus();
+      i?.setSelectionRange(i.value.length, i.value.length);
+    }
+  };
+  const nodeCat = host.nodeCatalogUrl();
+  if (vocRepo === "node" && !nodeCat) vocRepo = "central";
+  const repoUrl = vocRepo === "node" && nodeCat ? nodeCat : host.catalogUrl();
+  const cat = vocCatalogs.get(repoUrl) ?? null;
+  const browse = (): void => {
+    vocCatalogs.set(repoUrl, { packages: cat?.packages ?? null, error: null, asking: true });
+    repaint();
+    void fetchCatalog(host, repoUrl).then((r) => {
+      vocCatalogs.set(repoUrl, { packages: r.packages, error: r.error, asking: false });
+      repaint();
+    });
+  };
+  const match = (...words: Array<string | undefined | null>): boolean => {
+    const q = vocSearch.trim().toLowerCase();
+    return !q || words.some((w) => (w ?? "").toLowerCase().includes(q));
+  };
 
-  // — installed on this machine
-  root.appendChild(h(t("vw.installed")));
-  if (state.installed === null) {
-    const p = doc.createElement("p");
-    p.className = "voc-note";
-    p.textContent = state.error ? t("vw.noBridge", { why: state.error }) : t("vw.asking");
-    root.appendChild(p);
-  } else if (!state.installed.length) {
-    const p = doc.createElement("p");
-    p.className = "voc-note";
-    p.textContent = t("vw.none");
-    root.appendChild(p);
+  // ── the head: title, the repository, the install gestures ──
+  const head = el("div", "ext-head");
+  const h1 = el("div", "ext-head-row");
+  h1.append(el("h3", "ext-title", t("vw.title")), el("span", "ext-sub", t("vw.subtitle")), el("span", "ext-grow"));
+  const repoSel = el("select", "voc-repo-sel");
+  repoSel.dataset.vw = "repo";
+  repoSel.title = t("vw.repoTip");
+  repoSel.setAttribute("aria-label", t("vw.repoTip"));
+  for (const [v, k] of [["central", "vw.repo.central"], ["node", "vw.repo.node"]] as const) {
+    if (v === "node" && !nodeCat) continue;
+    const o = el("option", "", t(k));
+    o.value = v;
+    o.selected = vocRepo === v;
+    repoSel.appendChild(o);
   }
-  for (const s of state.installed ?? []) {
-    const card = doc.createElement("div");
-    card.className = "voc-card";
+  repoSel.addEventListener("change", () => { vocRepo = repoSel.value === "node" ? "node" : "central"; repaint(); });
+  h1.appendChild(repoSel);
+  h1.appendChild(btn(cat?.packages ? t("vw.browseAgain") : t("vw.browse"), "browse", browse, repoUrl));
+  h1.appendChild(btn(t("vw.fromFile"), "file", () => void (async () => {
+    const bytes = await host.pickZip(doc);
+    if (!bytes) return;
+    // an .emvocab.zip, or a community package: the bridge hands its [[data.vocabularies]] to the manager
+    const r = await state.post<InstallAnswer>("/vocab/install", { zip_b64: b64(bytes) });
+    if (!r) { host.toast(t("vw.failed", { why: state.error ?? "?" })); return; }
+    host.toast(r.extension ? t("vw.installedFrom", { n: String((r.installed as VocabSummary[]).length), pkg: r.extension })
+                           : t("vw.installedOk"));
+    sayWarnings(host, r.warnings);
+    await state.refresh();
+  })(), t("vw.fromFileTip")));
+  h1.appendChild(btn(t("vw.updates"), "updates", () => void (async () => {
+    const q = new URLSearchParams({ url: repoUrl });
+    const r = await fetch(`${await host.bridge()}/vocab/updates?${q}`).then((x) => x.json(), () => null) as { updates?: Array<{ id: string; url: string; available: { version: string } }> } | null;
+    if (!r?.updates) { host.toast(t("vw.failed", { why: state.error ?? "?" })); return; }
+    if (!r.updates.length) { host.toast(t("vw.upToDate")); return; }
+    for (const u of r.updates) await busy(() => state.post("/vocab/install", { url: u.url }), t("vw.updated", { id: u.id, v: u.available.version }));
+  })()));
+  head.appendChild(h1);
+  const h2 = el("div", "ext-head-row");
+  const sl = el("label", "ext-search");
+  const si = el("input");
+  si.type = "search";
+  si.placeholder = t("vw.searchPh");
+  si.setAttribute("aria-label", t("vw.searchPh"));
+  si.value = vocSearch;
+  si.dataset.vwSearch = "1";
+  si.addEventListener("input", () => { vocSearch = si.value; repaint(true); });
+  sl.append(el("span", "ext-search-ic", "⌕"), si);
+  const seg = el("div", "ext-seg");
+  seg.setAttribute("role", "group");
+  for (const s of ["all", "installed", "available"] as const) {
+    const b = el("button", "", t(`vw.show.${s}`));
+    b.type = "button";
+    b.dataset.vwShow = s;
+    b.setAttribute("aria-pressed", String(vocShow === s));
+    b.addEventListener("click", () => { vocShow = s; repaint(); });
+    seg.appendChild(b);
+  }
+  h2.append(sl, seg);
+  head.appendChild(h2);
+  root.appendChild(head);
+
+  const scroll = el("div", "ext-scroll");
+  root.appendChild(scroll);
+  const have = state.installedIds();
+
+  // ── this file: what it uses, a missing vocabulary installed WHOLE ──
+  const file = host.file();
+  const used = file?.vocabularies?.used ?? {};
+  const ids = new Set<string>(Object.keys(used));
+  for (const n of host.nodes()) { const tt = termOf(n); if (tt?.vocabulary) ids.add(tt.vocabulary); }
+  const fileBox = el("div", "voc-file");
+  fileBox.appendChild(h(t("vw.thisFile", { name: file?.name ?? "—" })));
+  if (!ids.size) fileBox.appendChild(el("p", "voc-note", t("vw.fileNone")));
+  let missingHere = 0;
+  for (const id of [...ids].sort()) {
+    const row = el("div", "voc-used");
+    row.dataset.used = id;
+    const ok = have ? have.has(id) : null;
+    if (ok === false) missingHere++;
+    row.dataset.state = ok === null ? "unknown" : ok ? "installed" : "missing";
+    const d = used[id] as Record<string, unknown> | undefined;
+    const line = el("span", "voc-used-line", t(ok === false ? "vw.usedMissing" : "vw.used", {
+      id, v: String((d?.versions_used as string[] | undefined)?.join(", ") ?? d?.version ?? ""),
+      n: String(d?.concepts_used ?? "") }));
+    row.appendChild(line);
+    if (ok === false) {
+      const pkg = cat?.packages?.find((p) => p.id === id);
+      const size = pkg?.bytes ? ` · ${mbOf(pkg.bytes)}` : "";
+      row.appendChild(btn(t("vw.installWhole", { size }), "install-missing",
+        () => void installFromCatalog(host, state, repoUrl, id), t("vw.installWholeTip", { id }), "primary"));
+    }
+    fileBox.appendChild(row);
+  }
+  const emb = el("label", "voc-embed");
+  const cb = el("input");
+  cb.type = "checkbox";
+  cb.dataset.vw = "embed";
+  cb.checked = !!file?.vocabularies?.embed;
+  cb.disabled = !file;
+  cb.addEventListener("change", () => host.setEmbed(cb.checked));
+  emb.append(cb, ` ${t("vw.embed")}`);
+  emb.title = t("vw.embedTip");
+  fileBox.appendChild(emb);
+  if (missingHere) fileBox.dataset.missing = String(missingHere);
+  scroll.appendChild(fileBox);
+
+  // ── installed on this machine ──
+  if (vocShow !== "available") {
+    const list = (state.installed ?? []).filter((s) => match(s.id, trTitle(s, lang), s.attribution));
+    scroll.appendChild(h(`${t("vw.installed")} · ${state.installed?.length ?? "…"}`));
+    if (state.installed === null) scroll.appendChild(el("p", "voc-note", state.error ? t("vw.noBridge", { why: state.error }) : t("vw.asking")));
+    else if (!state.installed.length) scroll.appendChild(el("p", "voc-note", t("vw.none")));
+    else if (!list.length) scroll.appendChild(el("p", "voc-note", t("vw.noMatch")));
+    for (const s of list) scroll.appendChild(installedRow(s));
+  }
+
+  // ── available in the repository (asked on a gesture) ──
+  if (vocShow !== "installed") {
+    const repoName = t(vocRepo === "node" ? "vw.repo.node" : "vw.repo.central");
+    const avail = el("div", "voc-avail");
+    avail.dataset.vwAvail = vocRepo;
+    avail.appendChild(h(t("vw.available", { repo: repoName })));
+    if (!cat) {
+      const p = el("p", "voc-note", t("vw.availableAsk"));
+      p.appendChild(btn(t("vw.browse"), "browse-central", browse, repoUrl, "link"));
+      avail.appendChild(p);
+    } else if (cat.asking) avail.appendChild(el("p", "voc-note", t("vw.availableAsking")));
+    else if (!cat.packages) avail.appendChild(el("p", "cw-warn", t("vw.failed", { why: cat.error ?? "?" })));
+    else {
+      const inst = state.installedMap();
+      const rows = cat.packages.filter((p) => match(p.id, p.title?.[lang] ?? p.title?.en, p.attribution));
+      if (!rows.length) avail.appendChild(el("p", "voc-note", t(cat.packages.length ? "vw.noMatch" : "vw.availableNone")));
+      for (const p of rows) avail.appendChild(availableRow(p, inst.get(p.id) ?? null));
+    }
+    scroll.appendChild(avail);
+  }
+
+  // — alignments (MICRO-PL02): a label through a concept a person VERIFIED
+  scroll.appendChild(h(t("vw.alignments")));
+  const al = el("div", "voc-alignments");
+  if (!state.alignments.length) al.appendChild(el("p", "voc-note", t("vw.alignmentsNone")));
+  for (const a of state.alignments) {
+    const row = el("div", "voc-used");
+    row.dataset.alignment = a.name;
+    row.textContent = t("vw.alignment", { name: a.name, n: String(a.rows), v: String(a.verified) });
+    row.appendChild(btn(t("vw.remove"), "remove-alignment", () => void busy(() => state.post("/vocab/alignments/remove", { name: a.name }), t("vw.removed", { id: a.name }))));
+    al.appendChild(row);
+  }
+  const alActs = el("div", "voc-acts");
+  alActs.appendChild(btn(t("vw.alignmentsFromFile"), "alignments-file", () => void (async () => {
+    const bytes = await (host.pickFile ? host.pickFile(doc, ".yaml,.yml,.json") : host.pickZip(doc));
+    if (!bytes) return;
+    await busy(() => state.post("/vocab/alignments/install", { file_b64: b64(bytes) }), t("vw.alignmentsOk"));
+  })(), t("vw.alignmentsTip")));
+  al.appendChild(alActs);
+  scroll.appendChild(al);
+
+  // — what the manager decided (duplicates, a copy replaced by its owner, a package gone)
+  const said = state.log.filter((e) => e.kind === "duplicate_kept" || e.kind === "replaced_by_owner").slice(-5);
+  if (said.length) {
+    scroll.appendChild(h(t("vw.log")));
+    for (const e of said) {
+      const p = el("p", "voc-note");
+      p.dataset.vwLog = String(e.kind);
+      p.textContent = String((lang.startsWith("it") ? e.message_it : e.message) ?? e.kind);
+      scroll.appendChild(p);
+    }
+  }
+
+  // ── the status line, as the Extensions' ──
+  const status = el("div", "ext-status voc-status");
+  status.append(el("span", "", t("vw.statusInstalled", { n: String(state.installed?.length ?? 0) })),
+    el("span", "", t("vw.statusFile", { n: String(ids.size), m: String(missingHere) })));
+  if (cat?.packages) status.appendChild(el("span", "", t("vw.statusAvail", { n: String(cat.packages.length) })));
+  if (state.dir) { const f = el("span", "ext-folders", t("vw.folder")); f.title = state.dir; status.appendChild(f); }
+  root.appendChild(status);
+  return root;
+
+  function installedRow(s: VocabSummary): HTMLElement {
+    const card = el("div", "voc-card ext-row");
     card.dataset.vocab = s.id;
     card.dataset.status = s.status ?? "";
-    const title = doc.createElement("div");
-    title.className = "voc-title";
-    title.textContent = trTitle(s, lang);
-    const meta = doc.createElement("div");
-    meta.className = "voc-meta";
-    meta.textContent = t("vw.meta", {
+    const rh = el("div", "ext-row-h");
+    const idc = el("div", "ext-row-id");
+    const title = el("div", "ext-row-title");
+    title.append(el("span", "voc-title ext-name", trTitle(s, lang)), el("span", "ext-ver ext-mono", s.version ?? ""));
+    const meta = el("div", "voc-meta ext-row-sub", t("vw.meta", {
       id: s.id, v: s.version ?? "?", date: s.snapshot_date ?? "?",
       langs: (s.languages ?? []).length > 8 ? t("vw.nLangs", { n: String(s.languages!.length) }) : (s.languages ?? []).join(", "),
-      tier: s.tier ?? "?", lic: s.license ?? "?" });
-    const attr = doc.createElement("div");
-    attr.className = "vt-attr";
-    attr.textContent = s.attribution ?? "";
-    card.append(title, meta, attr);
+      tier: s.tier ?? "?", lic: s.license ?? "?" }));
+    idc.append(title, meta, el("div", "vt-attr ext-row-sub", s.attribution ?? ""));
     // MICRO-PL02 · every version side by side, who brought each, who owns the scheme
     const vers = s.versions ?? [];
     if (vers.length > 1 || (s.carriers ?? []).length) {
-      const v = doc.createElement("div");
-      v.className = "voc-meta";
+      const v = el("div", "voc-meta ext-row-sub", t("vw.vocVersions", { list: versionsLine(s, t) }));
       v.dataset.vwVersions = String(vers.length || 1);
-      v.textContent = t("vw.vocVersions", { list: versionsLine(s, t) });
-      card.appendChild(v);
+      idc.appendChild(v);
     }
     if (s.owner) {
-      const o = doc.createElement("div");
-      o.className = "voc-meta";
+      const o = el("div", "voc-meta ext-row-sub", t("vw.owner", { who: whoName(s.owner, t) }));
       o.dataset.vwOwner = s.owner;
-      o.textContent = t("vw.owner", { who: whoName(s.owner, t) });
-      card.appendChild(o);
+      idc.appendChild(o);
     }
     if (s.orphan) {
       card.dataset.orphan = "1";
-      const p = doc.createElement("p");
-      p.className = "voc-note";
-      p.textContent = t("vw.orphan", { who: (s.removed_carriers ?? []).map((c) => whoName(c, t)).join(", ") });
-      card.appendChild(p);
+      idc.appendChild(el("p", "voc-note", t("vw.orphan", { who: (s.removed_carriers ?? []).map((c) => whoName(c, t)).join(", ") })));
     }
-    if (s.status === "stub") {
-      const p = doc.createElement("p");
-      p.className = "voc-note";
-      p.textContent = t("vw.stub");
-      card.appendChild(p);
-    }
-    if (s.local_copy) {
-      const p = doc.createElement("p");
-      p.className = "voc-note";
-      p.textContent = t("vw.localCopy");
-      card.appendChild(p);
-    }
-    const acts = doc.createElement("div");
-    acts.className = "voc-acts";
+    if (s.status === "stub") idc.appendChild(el("p", "voc-note", t("vw.stub")));
+    if (s.local_copy) idc.appendChild(el("p", "voc-note", t("vw.localCopy")));
+    const stc = el("div", "ext-row-state");
+    stc.appendChild(el("span", "ext-state", s.status === "stub" ? t("vw.stateStub") : t("vw.stateReady")));
+    rh.append(idc, stc);
+    card.appendChild(rh);
+    const acts = el("div", "voc-acts ext-acts");
     if (s.status === "stub") {
       // tier C, phase 1: the source's terms page, then the file downloaded by hand (its digest checked)
       const page = s.fetch?.terms ?? s.fetch?.url;
@@ -426,118 +626,43 @@ export function vocabContent(doc: Document, host: VocabHost, state: VocabState):
       for (const v of vers)
         acts.appendChild(btn(t("vw.removeVersion", { v: v.version ?? "?" }), "remove-version",
           () => void busy(() => state.post("/vocab/remove", { id: s.id, version: v.version }), t("vw.removed", { id: `${s.id} ${v.version ?? ""}` }))));
-    acts.appendChild(btn(t("vw.remove"), "remove", () => void busy(() => state.post("/vocab/remove", { id: s.id }), t("vw.removed", { id: s.id }))));
+    acts.appendChild(btn(t("vw.remove"), "remove", () => void busy(() => state.post("/vocab/remove", { id: s.id }), t("vw.removed", { id: s.id })), "", "danger"));
     card.appendChild(acts);
-    root.appendChild(card);
+    return card;
   }
 
-  // — install
-  root.appendChild(h(t("vw.install")));
-  const inst = doc.createElement("div");
-  inst.className = "voc-acts";
-  inst.appendChild(btn(t("vw.fromCentral"), "central", () => void installFromCatalog(host, state, host.catalogUrl()),
-    host.catalogUrl()));
-  const nodeCat = host.nodeCatalogUrl();
-  if (nodeCat) inst.appendChild(btn(t("vw.fromNode"), "node", () => void installFromCatalog(host, state, nodeCat), nodeCat));
-  inst.appendChild(btn(t("vw.fromFile"), "file", () => void (async () => {
-    const bytes = await host.pickZip(doc);
-    if (!bytes) return;
-    // an .emvocab.zip, or a community package: the bridge hands its [[data.vocabularies]] to the manager
-    const r = await state.post<InstallAnswer>("/vocab/install", { zip_b64: b64(bytes) });
-    if (!r) { host.toast(t("vw.failed", { why: state.error ?? "?" })); return; }
-    host.toast(r.extension ? t("vw.installedFrom", { n: String((r.installed as VocabSummary[]).length), pkg: r.extension })
-                           : t("vw.installedOk"));
-    sayWarnings(host, r.warnings);
-    await state.refresh();
-  })(), t("vw.fromFileTip")));
-  inst.appendChild(btn(t("vw.updates"), "updates", () => void (async () => {
-    const q = new URLSearchParams({ url: host.catalogUrl() });
-    const r = await fetch(`${await host.bridge()}/vocab/updates?${q}`).then((x) => x.json(), () => null) as { updates?: Array<{ id: string; url: string; available: { version: string } }> } | null;
-    if (!r?.updates) { host.toast(t("vw.failed", { why: state.error ?? "?" })); return; }
-    if (!r.updates.length) { host.toast(t("vw.upToDate")); return; }
-    for (const u of r.updates) await busy(() => state.post("/vocab/install", { url: u.url }), t("vw.updated", { id: u.id, v: u.available.version }));
-  })()));
-  root.appendChild(inst);
+  function availableRow(p: CatalogPkg, here: VocabSummary | null): HTMLElement {
+    const row = el("div", "voc-card ext-row voc-avail-row");
+    row.dataset.vwPkg = p.id;
+    row.dataset.state = here ? (here.version === p.version ? "installed" : "older") : "absent";
+    const rh = el("div", "ext-row-h");
+    const idc = el("div", "ext-row-id");
+    const title = el("div", "ext-row-title");
+    title.append(el("span", "ext-name", (p.title && (p.title[lang] ?? p.title.en)) || p.id), el("span", "ext-ver ext-mono", p.version));
+    const langs = p.languages ?? [];
+    idc.append(title, el("div", "ext-row-sub", t("vw.meta", {
+      id: p.id, v: p.version, date: p.snapshot_date ?? p.version,
+      langs: langs.length > 8 ? t("vw.nLangs", { n: String(langs.length) }) : langs.join(", "),
+      tier: p.tier ?? "?", lic: p.license ?? "?" }) + (p.bytes ? ` · ${mbOf(p.bytes)}` : "")));
+    if (p.attribution) idc.appendChild(el("div", "vt-attr ext-row-sub", p.attribution));
+    const stc = el("div", "ext-row-state");
+    if (here && here.version === p.version) stc.appendChild(el("span", "ext-state", t("vw.stateInstalled")));
+    else stc.appendChild(btn(here ? t("vw.updateTo", { v: p.version }) : t("vw.installPkg"), "install-pkg",
+      () => void installFromCatalog(host, state, repoUrl, p.id), t("vw.installWholeTip", { id: p.id }), "primary"));
+    rh.append(idc, stc);
+    row.appendChild(rh);
+    return row;
+  }
+}
 
-  // — alignments (MICRO-PL02): a label through a concept a person VERIFIED
-  root.appendChild(h(t("vw.alignments")));
-  const al = doc.createElement("div");
-  al.className = "voc-alignments";
-  if (!state.alignments.length) {
-    const p = doc.createElement("p");
-    p.className = "voc-note";
-    p.textContent = t("vw.alignmentsNone");
-    al.appendChild(p);
-  }
-  for (const a of state.alignments) {
-    const row = doc.createElement("div");
-    row.className = "voc-used";
-    row.dataset.alignment = a.name;
-    row.textContent = t("vw.alignment", { name: a.name, n: String(a.rows), v: String(a.verified) });
-    row.appendChild(btn(t("vw.remove"), "remove-alignment", () => void busy(() => state.post("/vocab/alignments/remove", { name: a.name }), t("vw.removed", { id: a.name }))));
-    al.appendChild(row);
-  }
-  const alActs = doc.createElement("div");
-  alActs.className = "voc-acts";
-  alActs.appendChild(btn(t("vw.alignmentsFromFile"), "alignments-file", () => void (async () => {
-    const bytes = await (host.pickFile ? host.pickFile(doc, ".yaml,.yml,.json") : host.pickZip(doc));
-    if (!bytes) return;
-    await busy(() => state.post("/vocab/alignments/install", { file_b64: b64(bytes) }), t("vw.alignmentsOk"));
-  })(), t("vw.alignmentsTip")));
-  al.appendChild(alActs);
-  root.appendChild(al);
+const mbOf = (b: number): string => b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`;
 
-  // — what the manager decided (duplicates, a copy replaced by its owner, a package gone)
-  const said = state.log.filter((e) => e.kind === "duplicate_kept" || e.kind === "replaced_by_owner").slice(-5);
-  if (said.length) {
-    root.appendChild(h(t("vw.log")));
-    for (const e of said) {
-      const p = doc.createElement("p");
-      p.className = "voc-note";
-      p.dataset.vwLog = String(e.kind);
-      p.textContent = String((lang.startsWith("it") ? e.message_it : e.message) ?? e.kind);
-      root.appendChild(p);
-    }
-  }
-
-  // — this file
-  const file = host.file();
-  root.appendChild(h(t("vw.thisFile", { name: file?.name ?? "—" })));
-  const used = file?.vocabularies?.used ?? {};
-  const have = state.installedIds();
-  const ids = new Set<string>(Object.keys(used));
-  for (const n of host.nodes()) { const tt = termOf(n); if (tt?.vocabulary) ids.add(tt.vocabulary); }
-  if (!ids.size) {
-    const p = doc.createElement("p");
-    p.className = "voc-note";
-    p.textContent = t("vw.fileNone");
-    root.appendChild(p);
-  }
-  for (const id of [...ids].sort()) {
-    const row = doc.createElement("div");
-    row.className = "voc-used";
-    row.dataset.used = id;
-    const ok = have ? have.has(id) : null;
-    row.dataset.state = ok === null ? "unknown" : ok ? "installed" : "missing";
-    const d = used[id] as Record<string, unknown> | undefined;
-    row.textContent = t(ok === false ? "vw.usedMissing" : "vw.used", {
-      id, v: String((d?.versions_used as string[] | undefined)?.join(", ") ?? d?.version ?? ""),
-      n: String(d?.concepts_used ?? "") });
-    if (ok === false) row.appendChild(btn(t("vw.install1"), "install-missing", () => void installFromCatalog(host, state, host.catalogUrl(), id)));
-    root.appendChild(row);
-  }
-  const emb = doc.createElement("label");
-  emb.className = "voc-embed";
-  const cb = doc.createElement("input");
-  cb.type = "checkbox";
-  cb.dataset.vw = "embed";
-  cb.checked = !!file?.vocabularies?.embed;
-  cb.disabled = !file;
-  cb.addEventListener("change", () => host.setEmbed(cb.checked));
-  emb.append(cb, ` ${t("vw.embed")}`);
-  emb.title = t("vw.embedTip");
-  root.appendChild(emb);
-  return root;
+async function fetchCatalog(host: VocabHost, url: string): Promise<{ packages: CatalogPkg[] | null; error: string | null }> {
+  const q = new URLSearchParams({ url });
+  try {
+    const r = await fetch(`${await host.bridge()}/vocab/catalog?${q}`).then((x) => x.json()) as { packages?: CatalogPkg[]; error?: string };
+    return r?.packages ? { packages: r.packages, error: null } : { packages: null, error: r?.error ?? "?" };
+  } catch (e) { return { packages: null, error: String(e) }; }
 }
 
 async function installFromCatalog(host: VocabHost, state: VocabState, url: string, only?: string): Promise<void> {

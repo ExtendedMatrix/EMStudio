@@ -602,6 +602,8 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
     rails + body + chain + "</svg>";
 }
 
+/** MICRO-UX6 · the legend of the Functional Matrix opened (the session) */
+let legendOpen = false;
 /** Draw the Functional Matrix of THIS window into its body. */
 export function renderFunctionalMatrixInto(body: HTMLElement, winId: string): void {
   if (!host) return;
@@ -611,12 +613,14 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string): vo
   body.textContent = "";
   body.classList.add("fm-body");
   // MICRO-MF03 · the zoom: the slider first; steps 2–4 are the landscape's
+  let zoomBar: HTMLElement | null = null;
   if (zoom) {
     const bar = document.createElement("div");
     bar.className = "fm-zoombar";
     bar.appendChild(zoom.control(winId, () => h.changed()));
     body.appendChild(bar);
     if (zoom.level(winId) > 1) { zoom.draw(body, winId); return; }
+    zoomBar = bar;
   }
   const head = document.createElement("div");
   head.className = "fm-head";
@@ -644,7 +648,16 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string): vo
   count.className = "fm-count-line";
   count.dataset.fmUnits = String(a.units.length);
   count.textContent = t("fm.count", { n: a.units.length });
-  head.append(count, legend);
+  // MICRO-UX6 (E.D., p.61: «questa parte spreca spazio») · the legend folds under
+  // one word, closed until opened (kept open or closed for the session)
+  const fold = document.createElement("details");
+  fold.className = "fm-legend-fold";
+  fold.open = legendOpen;
+  fold.addEventListener("toggle", () => { legendOpen = fold.open; });
+  const sum = document.createElement("summary");
+  sum.textContent = t("fm.legend.title");
+  fold.append(sum, legend);
+  head.append(count);
   // MICRO-MF05 · «Read as…»: the selection read as a functional unit
   if (h.jar) {
     const ra = document.createElement("button");
@@ -656,8 +669,11 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string): vo
     ra.addEventListener("click", () => h.jar?.readAs());
     head.appendChild(ra);
   }
+  head.appendChild(fold);
   if (state.stale) head.classList.add("fm-stale");
-  body.appendChild(head);
+  // …and the zoom, the count, «Read as…» and the legend on ONE line
+  if (zoomBar) { head.classList.add("fm-head-inline"); zoomBar.appendChild(head); }
+  else body.appendChild(head);
   if (!a.units.length) { body.appendChild(note("fm.none")); host.empty?.(body); return; }
   const wrap = document.createElement("div");
   wrap.className = "fm-scroll";

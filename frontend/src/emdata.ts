@@ -1034,7 +1034,11 @@ function issuesTableHtml(rows: ViewCtx["issues"], ctx: ViewCtx, ix: ReturnType<t
       `<button class="tv-act" type="button" data-issues-verb="select">${escapeHtml(t("issues.selectPicked"))}</button>` +
       `<button class="tv-act" type="button" data-issues-verb="clear">${escapeHtml(t("issues.unpick"))}</button></div>`
     : "";
-  return `<div class="tv-pad">${tabs}<p class="tv-lead">${escapeHtml(t("issues.lead"))} ${bulkBtns}</p>${pickBar}` +
+  // MICRO-UX6 (E.D., p.64: «Verify all» «va qui con gli altri pulsanti») · the
+  // gestures for all in ONE group beside the sentence: inside the sentence's
+  // 76ch they wrapped, the last one alone on the next line
+  const bulkBar = bulkBtns.trim() ? `<span class="tv-bulkbar" data-issue-bulkbar>${bulkBtns}</span>` : "";
+  return `<div class="tv-pad">${tabs}<div class="tv-leadrow"><p class="tv-lead">${escapeHtml(t("issues.lead"))}</p>${bulkBar}</div>${pickBar}` +
     `<table class="emdata-table tv-table tv-issues"><thead><tr>` +
     `<th class="tv-pick"><input type="checkbox" data-issue-pick-many="${escapeAttr(shownNodes.join(" "))}"${allShown ? " checked" : ""} aria-label="${escapeAttr(t("issues.pickAll"))}" title="${escapeAttr(t("issues.pickAll"))}"></th>` +
     `<th>${escapeHtml(t("table.fx.sev"))}</th>` +

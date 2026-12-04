@@ -316,11 +316,16 @@ try {
     return [w.type, r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } : null];
   })));
   if (Object.values(box).every(Boolean)) {
-    ok(box.graph.x < box["functional-matrix"].x && box["functional-matrix"].x < box["functional-plan"].x && box.graph.w < box["functional-matrix"].w,
-       "…the Matrix narrow on the left, the Functional Matrix in the centre, the Space on the right");
-    ok(box["functional-plan"].y < box["landscape-cube"].y && Math.abs(box["functional-plan"].x - box["landscape-cube"].x) < 4, "…the Space above, the Cube below");
-    ok(box["functional-proposals"].y > box["functional-matrix"].y + 100 && box["functional-proposals"].x < box.inspector.x && box.inspector.x < box.table.x,
-       "…at the bottom the Proposals · the Inspector · the coherence");
+    // MICRO-UX6 (E.D., p.61) · the plan under the Matrix, the Cube beside the Functional
+    // Matrix, the Proposals and the coherence below, the Inspector a column on the right
+    ok(box.graph.x < box["functional-matrix"].x && box.graph.w < box["functional-matrix"].w,
+       "…the Matrix narrow on the left, the Functional Matrix in the centre");
+    ok(Math.abs(box["functional-plan"].x - box.graph.x) < 4 && box["functional-plan"].y > box.graph.y + 100, "…the Space (plan by horizon) under the Matrix");
+    ok(box["landscape-cube"].x > box["functional-matrix"].x && Math.abs(box["landscape-cube"].y - box["functional-matrix"].y) < 4, "…the Cube beside the Functional Matrix");
+    ok(box["functional-proposals"].y > box["functional-matrix"].y + 100 && box["functional-proposals"].x < box.table.x
+       && Math.abs(box["functional-proposals"].y - box.table.y) < 4, "…below them the Proposals and the coherence, side by side");
+    ok(box.inspector.x > box["landscape-cube"].x && box.inspector.h > box["landscape-cube"].h + box["functional-proposals"].h - 20,
+       "…the Inspector a column down to the bottom, on the right");
   } else ok(false, `the areas' boxes: ${JSON.stringify(box)}`);
   ok(await H(page, () => window.__EM_DRAG__.wins().find((w) => w.type === "table")?.state?.["current.table.sheet"] === "Issues"), "…the coherence is the table on «Issues»");
   // the Functional Matrix of a graph with no unit: the row and its actions
