@@ -292,7 +292,8 @@ try {
   const apps = await H(page, () => Object.fromEntries(["TOMBS", "RUIN", "TEMPLE"].map((id) => [id,
     [...document.querySelectorAll(`.tile-fmbody [data-lm-row="${id}"]`)].map((e) => ({
       in: e.getAttribute("data-lm-in"), app: e.getAttribute("data-lm-appearance"),
-      dashed: [...e.querySelectorAll("path")].every((p) => (p.getAttribute("stroke-dasharray") ?? "").startsWith("3.5 2")) }))])));
+      // MICRO-PT1 · the handle is a bubble now: its circle carries the dash
+      dashed: [...e.querySelectorAll("path, circle.lm-bubble")].every((p) => (p.getAttribute("stroke-dasharray") ?? "").startsWith("3.5 2")) }))])));
   eq(apps.TOMBS.map((a) => [a.in, a.app]), [["H2", null], ["H3", "H2"]],
      "MF09 · «H2–H3?»: drawn in H2 (the master) AND in H3 (an instance of the H2 row)");
   eq(apps.RUIN.map((a) => [a.in, a.app]), [["H4", null], ["H7", "H4"], ["H56", "H4"]],
@@ -336,10 +337,33 @@ try {
   eq(await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-fm-lane]")].map((e) => e.getAttribute("data-fm-lane"))),
      ["H7", "H56", "H4", "H3", "H2", "H1", "H0"], "B · step 1, inside the building: the same lanes, the container's horizons");
   ok(await H(page, () => !!document.querySelector('.tile-fmbody [data-fm-unit="T"] [data-fm-unit="A"]')), "…the temple with its rooms");
+  // MICRO-PT1 · the slider is gone: STEPS, ← closer · the step's name · → farther
+  const level = async () => {
+    await page.waitForFunction(() => !!document.querySelector(".tile-fmbody [data-fm-zoom-label]"), null, { timeout: 20000 });
+    return H(page, () => Number(document.querySelector(".tile-fmbody [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label")));
+  };
   const zoomTo = async (n) => {
-    await page.fill(".tile-fmbody [data-fm-zoom]", String(n));
+    for (let i = 0; i < 4 && (await level()) !== n; i++) {
+      const dir = (await level()) < n ? "whole" : "detail";
+      await page.click(`.tile-fmbody [data-fm-step="${dir}"]`);
+      await page.waitForFunction(([x]) => document.querySelector(".tile-fmbody [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") !== String(x),
+        [await level()], { timeout: 20000 }).catch(() => {});
+    }
     await page.waitForFunction((x) => document.querySelector(".tile-fmbody [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") === String(x), n, { timeout: 20000 });
   };
+  ok(await H(page, () => !document.querySelector('.tile-fmbody input[type="range"]')
+                         && document.querySelector('.tile-fmbody [data-fm-step="detail"]')?.disabled === true
+                         && !!document.querySelector('.tile-fmbody [data-fm-step="whole"]')?.getAttribute("aria-label")),
+     "PT1 · no slider: the steps, ← disabled at the first step of the panel (no Matrix to land on), → named");
+  // the keys ← → when the panel has the focus
+  await page.focus(".tile-fmbody.fm-body");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(() => document.querySelector(".tile-fmbody [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") === "2", null, { timeout: 20000 });
+  ok(true, "PT1 · → on the focused panel: one step farther");
+  await page.focus(".tile-fmbody.fm-body");
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForFunction(() => document.querySelector(".tile-fmbody [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") === "1", null, { timeout: 20000 });
+  ok(true, "PT1 · ← back to step 1");
   await zoomTo(2);
   await page.waitForSelector(".tile-fmbody [data-lm-row]", { timeout: 30000 });
   eq(await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-lm-col]")].map((e) => e.getAttribute("data-lm-code"))), ["S03"],

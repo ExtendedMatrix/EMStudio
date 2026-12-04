@@ -220,8 +220,14 @@ try {
     .map((e) => [e.getAttribute("data-fm-unit"), e.getAttribute("data-fm-evidence")])));
   eq([ev.CASTLE, ev.VILLA, ev.HALL, ev.STORES], ["stratigraphic", "stratigraphic", "symbol", "reconstructive"],
      "the colour of the braces is the evidence (US red, none grey, only USV blue)");
-  const colour = await H(page, () => [...document.querySelectorAll('.tile-fmbody [data-fm-unit="HALL"] > path')].map((p) => p.getAttribute("stroke-dasharray")));
-  ok(colour.length === 2 && colour.every((d) => d), "a symbol's braces are dotted");
+  // MICRO-PT1 · the hall has no member read: an EMPTY bubble («?», no fill),
+  // its border dotted as a symbol's braces were
+  const colour = await H(page, () => [...document.querySelectorAll('.tile-fmbody [data-fm-unit="HALL"] > circle.fm-bubble-disc')]
+    .map((p) => [p.getAttribute("stroke-dasharray"), p.getAttribute("fill")]));
+  ok(colour.length === 1 && colour[0][0] && colour[0][1] === "none", "a symbol's bubble is dotted; content not known: empty");
+  ok(await H(page, () => document.querySelector('.tile-fmbody [data-fm-unit="HALL"]')?.getAttribute("data-fm-empty") === "1"
+                         && document.querySelector('.tile-fmbody [data-fm-unit="HALL"] .fm-count')?.textContent === "?"),
+     "…marked empty, «?» inside (PT1: not the same as a bubble closed by the zoom)");
   ok(await H(page, () => !!document.querySelector('.tile-fmbody [data-fm-unit="CASTLE"] [data-fm-unit="HALL"]')
                          && !!document.querySelector('.tile-fmbody [data-fm-unit="CASTLE"] [data-fm-unit="TOWER"]')),
      "the hall and the tower are braces nested in the castle's");
@@ -235,10 +241,13 @@ try {
      "an instance is the master's glyph, dashed");
   ok(await H(page, () => document.querySelector('.tile-fmbody [data-fm-inst="CASTLE:USM2"]')?.classList.contains("fm-dead")),
      "a member not alive in the unit is marked");
-  // a unit with many members: closed with its number, a click opens it
+  // a unit with many members: closed with its number, a click opens it —
+  // MICRO-PT1: closed, a pattern is a BUBBLE (a circle, its number inside)
   ok(await H(page, () => document.querySelector('.tile-fmbody [data-fm-unit="STORES"]')?.getAttribute("data-fm-collapsed") === "1"
-                         && document.querySelector('.tile-fmbody [data-fm-unit="STORES"] .fm-count')?.textContent === "{ 26 }"),
-     "the stores (26 members) are drawn closed: «{ 26 }»");
+                         && document.querySelector('.tile-fmbody [data-fm-unit="STORES"]')?.getAttribute("data-fm-bubble") === "1"
+                         && !!document.querySelector('.tile-fmbody [data-fm-unit="STORES"] circle.fm-bubble-disc')
+                         && document.querySelector('.tile-fmbody [data-fm-unit="STORES"] .fm-count')?.textContent === "26"),
+     "the stores (26 members) are drawn closed: a bubble with «26» (PT1)");
   await shot(page, "fm-1-castello");
   await page.click('.tile-fmbody [data-fm-unit="STORES"] .fm-count');
   await page.waitForFunction(() => !document.querySelector('.tile-fmbody [data-fm-unit="STORES"]')?.hasAttribute("data-fm-collapsed"));
@@ -287,8 +296,9 @@ try {
   await page.click("#footer-warnings");
   const row = 'tr.tv-issue[data-rule="functional"][data-id="USM2"]';
   await page.waitForSelector(row, { timeout: 30000 });
-  ok(await H(page, (r) => /unità funzionali/.test(document.querySelector(r)?.querySelector(".tv-rule")?.textContent ?? ""), row),
-     "the table of the warnings: the row of the functional units, named");
+  // MICRO-PT1 · «pattern» in place of «unità funzionali» in the texts
+  ok(await H(page, (r) => /^pattern$/.test((document.querySelector(r)?.querySelector(".tv-rule")?.textContent ?? "").trim()), row),
+     "the table of the warnings: the row of the patterns, named «pattern»");
   await page.click(`${row} .tv-msg`);
   await page.waitForFunction(() => window.__EM_DRAG__.selected()[0] === "USM2", null, { timeout: 10000 });
   ok(true, "…and a click on it goes to the member");

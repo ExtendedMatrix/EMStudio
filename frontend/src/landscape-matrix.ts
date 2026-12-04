@@ -27,7 +27,7 @@
  * lanes of each row, the members it takes from the bound graph, its degree,
  * the neighbours of a site. This module asks, keeps the answer, draws it.
  */
-import { bracePath, esc, evidenceColour, fit, type Evidence } from "./functional-matrix";
+import { esc, evidenceColour, fit, type Evidence } from "./functional-matrix";
 import { nodeStyle } from "./palette";
 
 /** the UT's glyph colours (em_visual_rules «UT», a draft: E.D. decides) */
@@ -235,6 +235,11 @@ export function lmColumnsOf(level: ZoomLevel, a: LmAnswer | null = asks.landscap
 
 // ── the drawing ──────────────────────────────────────────────────────────────
 
+/** MICRO-PT1 · the radius of a handle's bubble in a 30 px row (8–13 px) */
+export function lmBubbleRadius(members: number): number {
+  return Math.max(8, Math.min(13, 7 + 1.2 * Math.sqrt(Math.max(0, members))));
+}
+
 const NS = "http://www.w3.org/2000/svg";
 const RAIL = 96;
 const TOP = 30;          // the columns' names
@@ -359,19 +364,25 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
     // MF09 · an instance dashed; a symbol's instance dashed and dotted
     const sym = (r.evidence ?? "symbol") === "symbol";
     const dash = instance ? (sym ? ' stroke-dasharray="3.5 2 1 2"' : ' stroke-dasharray="3.5 2"') : sym ? ' stroke-dasharray="1.5 3"' : "";
+    // MICRO-PT1 · the handle (a pattern seen from far) is a BUBBLE: the radius
+    // grows with its members, the border its evidence (dotted a symbol, dashed
+    // an instance), empty when no member is known; the name beside it, in the
+    // row (a row is 30 px: «nome sotto o dentro» would double the lanes)
     const h = 30, x = p.x, yy = p.y, w = p.w;
+    const R = lmBubbleRadius(r.members);
+    const cx = x + 3 + R, cy = yy + h / 2;
+    const empty = !r.members;
     let label = r.name;
     if (o.counts && r.members) label = `${r.name} · ${r.members}`;
-    body += `<g class="lm-id fm-unit${instance ? " fm-appearance" : ""}" ${attrs}><title>${esc(tip)}</title>` +
-      (selected ? `<rect class="fm-hl" x="${x}" y="${yy}" width="${w}" height="${h}" rx="4"/>` : "") +
+    const tx = x + 2 * R + 10;
+    body += `<g class="lm-id fm-unit${instance ? " fm-appearance" : ""}" ${attrs} data-lm-bubble="1"${empty ? ' data-lm-empty="1"' : ""}><title>${esc(tip)}</title>` +
+      (selected ? `<circle class="fm-hl" cx="${cx}" cy="${cy}" r="${R + 3.5}"/>` : "") +
       `<rect class="fm-hit" x="${x}" y="${yy}" width="${w}" height="${h}" fill="transparent"/>` +
-      `<path d="${bracePath(x + 1, yy, h, 1)}" fill="none" stroke="${col}" stroke-width="1.6"${dash}/>` +
-      `<path d="${bracePath(x + w - 1, yy, h, -1)}" fill="none" stroke="${col}" stroke-width="1.6"${dash}/>` +
-      `<line x1="${x + 12}" y1="${yy + 1.5}" x2="${x + w - 12}" y2="${yy + 1.5}" stroke="${col}" stroke-width="1.6"${dash}/>` +
-      `<line x1="${x + 12}" y1="${yy + h - 1.5}" x2="${x + w - 12}" y2="${yy + h - 1.5}" stroke="${col}" stroke-width="1.6"${dash}/>` +
-      `<text class="fm-label lm-label" x="${x + 12}" y="${yy + 13}">${esc(fit(label + (r.uncertain ? " ?" : ""), w - 22, 5.6))}</text>`;
+      `<circle class="lm-bubble" cx="${cx}" cy="${cy}" r="${R}" fill="${empty ? "none" : col}" fill-opacity="${empty ? 0 : 0.14}" stroke="${col}" stroke-width="1.6"${dash}/>` +
+      (empty ? `<text class="fm-count fm-count-empty" x="${cx}" y="${cy + 3.5}" text-anchor="middle">?</text>` : "") +
+      `<text class="fm-label lm-label" x="${tx}" y="${yy + 13}">${esc(fit(label + (r.uncertain ? " ?" : ""), w - (tx - x) - 4, 5.6))}</text>`;
     if (r.alternative) body += `<text class="lm-alt" x="${x + w - 11}" y="${yy + 25}" text-anchor="end">${esc(t("lm.alternative"))}</text>`;
-    else if (r.scale) body += `<text class="fm-scale" x="${x + 12}" y="${yy + 25}">${esc(t(`fm.scale.${r.scale}`))}</text>`;
+    else if (r.scale) body += `<text class="fm-scale" x="${tx}" y="${yy + 25}">${esc(t(`fm.scale.${r.scale}`))}</text>`;
     if (o.counts && r.rooms.length)
       body += `<text class="lm-rooms" data-lm-rooms="${esc(id)}" x="${x + 12}" y="${yy + 39}">${esc(fit(r.rooms.map((n) => n.split(/[ (]/)[0]).join(" · "), w - 16, 5))}</text>`;
     body += "</g>";
@@ -588,26 +599,58 @@ export function setLmZoom(winId: string, level: number): void {
   zoomOf.set(winId, Math.max(1, Math.min(4, Math.round(level))) as ZoomLevel);
 }
 
-/** The slider of the four steps, for the head of a Functional Matrix. */
-export function zoomControl(winId: string, onChange: () => void): HTMLElement {
+/** MICRO-PT1 (E.D., 2 Dec 2026: «lo slider è inchiodato, funziona male») ·
+ *  the STEPS of the zoom, for the head of a Functional Matrix: ← the step
+ *  closer to the detail, the step's name, → the step farther (the four of
+ *  today: inside the building · the building in time · the site with its
+ *  neighbours · the city). `toMatrix`: the step after «inside the building» —
+ *  the Matrix with its units (the tab Pattern of a graph window). The keys
+ *  ← → when the panel has the focus (functional-matrix.ts). */
+export function zoomControl(winId: string, onChange: () => void, toMatrix?: () => void): HTMLElement {
   const t = host!.t;
-  const lab = document.createElement("label");
-  lab.className = "lm-zoom";
+  const box = document.createElement("span");
+  box.className = "lm-zoom lm-steps";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", t("lm.zoom.aria"));
+  box.title = t("lm.zoom.hint");
+  box.dataset.fmZoom = winId;
   const level = lmZoom(winId);
-  const input = document.createElement("input");
-  input.type = "range"; input.min = "1"; input.max = "4"; input.step = "1";
-  input.value = String(level);
-  input.dataset.fmZoom = winId;
-  input.setAttribute("aria-label", t("lm.zoom.aria"));
+  box.dataset.fmZoomLevel = String(level);
+  const go = (to: number): void => { setLmZoom(winId, to); onChange(); };
+  const arrow = (dir: "detail" | "whole"): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "lm-step";
+    b.dataset.fmStep = dir;
+    b.textContent = dir === "detail" ? "←" : "→";
+    const to = dir === "detail" ? level - 1 : level + 1;
+    let words: string;
+    if (dir === "detail" && to < 1) {
+      if (toMatrix) { words = t("lm.zoom.toMatrix"); b.dataset.fmStepTo = "matrix"; b.addEventListener("click", () => toMatrix()); }
+      else { words = t("lm.zoom.first"); b.disabled = true; }
+    } else if (dir === "whole" && to > 4) {
+      words = t("lm.zoom.last"); b.disabled = true;
+    } else {
+      words = t(dir === "detail" ? "lm.zoom.closer" : "lm.zoom.farther", { step: t(`lm.zoom.${to}`) });
+      b.dataset.fmStepTo = String(to);
+      b.addEventListener("click", () => go(to));
+    }
+    b.title = words;
+    b.setAttribute("aria-label", words);
+    return b;
+  };
   const out = document.createElement("span");
   out.className = "lm-zoom-label";
   out.dataset.fmZoomLabel = String(level);
+  out.setAttribute("aria-live", "polite");
   out.textContent = t(`lm.zoom.${level}`);
-  input.setAttribute("aria-valuetext", out.textContent);
-  input.addEventListener("input", () => { setLmZoom(winId, Number(input.value)); onChange(); });
-  lab.append(document.createTextNode(t("lm.zoom")), input, out);
-  lab.title = t("lm.zoom.hint");
-  return lab;
+  out.title = t("lm.zoom.stepOf", { n: level, of: 4 });
+  const dots = document.createElement("span");
+  dots.className = "lm-step-dots";
+  dots.setAttribute("aria-hidden", "true");
+  dots.textContent = [1, 2, 3, 4].map((n) => (n === level ? "●" : "○")).join("");
+  box.append(arrow("detail"), out, dots, arrow("whole"));
+  return box;
 }
 
 /** Steps 2–4 into the body of a Functional Matrix. */

@@ -244,10 +244,11 @@ async function open(file, { embargo = true, lang = "it", before = null } = {}) {
 }
 const H = (page, fn, arg) => page.evaluate(fn, arg);
 const fo = (page) => H(page, () => window.__EM_DRAG__.functionalOverlay());
-// MICRO-UX3 · the switch «{ }» is the header's segment «Matrix funzionale» now;
-// «Matrix» (the segment beside it) turns it off
-const SW = '[data-mode="functional"]:visible';
-const OFF = '.win-seg [data-mode="matrix"]:visible';
+// MICRO-UX3 · the switch «{ }» became the header's segment «Matrix funzionale»;
+// MICRO-PT1 (E.D., 4 Dec 2026) · it is «Matrix · graffe» now, a SWITCH of the
+// Matrix attached to its segment: a second click turns it off
+const SW = '.win-seg [data-mode="braces"]:visible';
+const OFF = SW;
 
 async function turnOn(page) {
   await page.locator(SW).first().click();
@@ -273,8 +274,11 @@ async function common(page, before, on, what) {
 
 {
   const r = await open(DOC);
-  ok(await r.page.locator(SW).count() > 0, "the segment «Matrix funzionale» is among the Matrix's modes");
-  eq((await r.page.locator(SW).first().textContent()).trim(), "Matrix funzionale", "its name, in Italian");
+  ok(await r.page.locator(SW).count() > 0, "the switch «Matrix · graffe» sits on the Matrix's segment (PT1)");
+  eq([(await r.page.locator(SW).first().textContent()).trim(), await r.page.locator(SW).first().getAttribute("aria-label")],
+     ["graffe", "Matrix · graffe"], "its name, in Italian");
+  eq(await r.page.locator('.win-seg [data-mode="functional"]').count(), 0, "PT1 · no tab «Matrix funzionale» any more");
+  eq(await r.page.locator('.win-seg [data-mode="pattern"]').count() > 0, true, "PT1 · the tab «Pattern» beside Matrix");
   const before = await fo(r.page);
   eq(before.on, false, "off by default");
   const on = await turnOn(r.page);
@@ -311,7 +315,8 @@ async function common(page, before, on, what) {
 }
 {
   const r = await open(DOC, { embargo: false });
-  eq(await r.page.locator('[data-mode="functional"], [data-act="functional-overlay"]').count(), 0, "embargo off: no segment «Matrix funzionale»");
+  eq(await r.page.locator('[data-mode="functional"], [data-mode="braces"], [data-mode="pattern"], [data-act="functional-overlay"]').count(), 0,
+     "embargo off: no «Matrix · graffe», no tab «Pattern»");
   ok(await H(r.page, () => typeof window.__EM_DRAG__.functionalOverlay === "undefined"), "embargo off: no hook");
   await r.ctx.close();
 }
@@ -395,7 +400,7 @@ if (REAL) {
     const on = await fo(r.page);
     eq(on.activityBoxes, 0, "MF06 · v11: no activity box with the overlay on");
     eq(await r.page.locator('[data-fo-activities="off"]').first().getAttribute("data-fo-note"), "empty", "MF06 · v11: the header says «no functional unit»");
-    eq((await row.locator(".fo-empty-say").textContent()).trim(), "Nessuna unità funzionale in questo grafo", "MF06 · v11: the row says it, in the area");
+    eq((await row.locator(".fo-empty-say").textContent()).trim(), "Nessun pattern culturale in questo grafo", "MF06 · v11: the row says it, in the area (PT1: «pattern culturale»)");
     await r.page.locator('.fo-empty-row [data-fo-empty-act="proof"]').waitFor({ state: "visible", timeout: 20000 });
     const acts = await row.locator("[data-fo-empty-act]").evaluateAll((bs) => bs.map((b) => [b.dataset.foEmptyAct, b.textContent.trim()]));
     if (SHOTS) await r.page.screenshot({ path: path.join(SHOTS, "fo-3-v11-senza-unita.png") });

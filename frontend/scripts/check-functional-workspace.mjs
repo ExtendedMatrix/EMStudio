@@ -333,7 +333,7 @@ try {
   await page.waitForSelector('.fw-empty-row [data-fw-empty-act="proof"]', { timeout: 30000 }).catch(() => {});
   eq(await H(page, () => [...document.querySelectorAll(".fw-empty-row [data-fw-empty-act]")].map((b) => b.dataset.fwEmptyAct)), ["proposals", "read-as", "proof"],
      "the Functional Matrix: «Nessuna unità funzionale…» with Proposals, Read as…, the proof file");
-  ok(await H(page, () => /Nessuna unità funzionale/.test(document.querySelector(".fw-empty-row")?.textContent ?? "")), "…in its words");
+  ok(await H(page, () => /Nessun pattern/.test(document.querySelector(".fw-empty-row")?.textContent ?? "")), "…in its words");
   // B · the proposals from the activities
   await page.waitForFunction(() => window.__EM_DRAG__.proposals()?.activities === "ok", null, { timeout: 60000 });
   let s = await fp(page);

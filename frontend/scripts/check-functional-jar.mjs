@@ -426,7 +426,7 @@ try {
   await page.waitForFunction((u) => !!document.querySelector(`.tile-fmbody [data-fm-unit="CASTLE"] [data-fm-unit="${u}"]`),
     await H(page, () => window.__EM_DRAG__.jar().last.unit), { timeout: 20000 });
   ok(true, "…drawn as braces nested in the castle's");
-  await waitToast(page, /Nuova unità funzionale «cappella» con 2 membri · ✓/, "…the toast says it, checked");
+  await waitToast(page, /Nuovo pattern «cappella» con 2 membri · ✓/, "…the toast says it, checked");
   await shot(page, "jar-2-cappella", ".tile-fmbody");
   const nUnits = await H(page, () => window.__EM_DRAG__.allNodes().filter((n) => n.node_type === "FunctionalUnitNodeGroup").length);
   await H(page, () => window.__EM_DRAG__.undo());

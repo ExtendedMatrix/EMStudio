@@ -13773,3 +13773,36 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
    the buttons go to the next line instead */
 .insp-epochs-used .insp-ep-row { flex-wrap: wrap; }
 .insp-epochs-used .insp-ep-name { flex: 1 0 7em; min-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── MICRO-PT1 · EMBARGO (functional-matrix) · the pattern ───────────────────
+   The tab «Pattern» of a graph window: the Functional Matrix's drawing in a
+   layer that takes the canvas's place (the canvas and its minimap hidden, the
+   window's mode stays the Matrix underneath). */
+.tile-area.pt-on > canvas { display: none; }
+.tile-area > .pt-layer { flex: 1 1 auto; min-height: 0; height: auto; position: relative; outline: none; background: var(--bg-panel); }
+.tile-area > .pt-layer:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.tile-fmbody.fm-body { position: relative; }
+/* the bubble: a closed pattern (members collected), an empty one (content not known) */
+.fm-svg .fm-bubble-disc { cursor: pointer; }
+.fm-svg .fm-bubble .fm-count { font-size: 12px; font-weight: 600; fill: var(--text); pointer-events: auto; }
+.fm-svg .fm-count-empty { fill: var(--text-muted); font-weight: 400; }
+.fm-svg .fm-bubble-name { font-size: 10.5px; }
+.fm-svg .fm-sub { cursor: pointer; }
+.fm-svg .fm-hl-holds { fill: none; stroke: var(--accent); stroke-width: 2.4; opacity: .9; }
+.fm-svg .lm-bubble { cursor: pointer; }
+.fm-sw-bubble { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--text-muted); background: color-mix(in srgb, var(--text-muted) 18%, transparent); box-sizing: border-box; margin-right: 4px; vertical-align: middle; }
+.fm-sw-bubble.fm-sw-empty { background: none; }
+.fm-sw-bubble.fm-sw-type { border-style: double; border-width: 3px; background: none; }
+/* the explosion between two steps (prefers-reduced-motion: none, in code) */
+.pt-burst { position: absolute; border: 2px solid; border-radius: 50%; box-sizing: border-box; pointer-events: none; z-index: 5; }
+/* the steps of the zoom: ← the step's name →, the four dots */
+.lm-steps { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); }
+.lm-steps .lm-step { min-width: 28px; height: 24px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-panel); color: var(--text); font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
+.lm-steps .lm-step:hover:not(:disabled) { background: var(--bg-accent-soft); }
+.lm-steps .lm-step:disabled { opacity: .4; cursor: default; }
+.lm-steps .lm-step[data-fm-step-to="matrix"] { border-color: var(--accent); }
+.lm-steps .lm-zoom-label { min-width: 11em; text-align: center; color: var(--text); }
+.lm-steps .lm-step-dots { letter-spacing: 2px; font-size: 9px; color: var(--text-muted); }
+/* «Matrix · braces»: the Matrix's switch, attached to its segment */
+.win-header .win-seg .win-seg-sub { font-size: 11px; padding-left: 6px; padding-right: 7px; opacity: .85; }
+.win-header .win-seg .win-seg-sub[aria-pressed="true"] { opacity: 1; }

@@ -107,6 +107,21 @@ export interface FmHost {
   };
   /** MICRO-MF07 · a graph with no functional unit: the row with its actions */
   empty?(body: HTMLElement): void;
+  /** MICRO-PT1 · the role of a pattern, read from its node: «type» (the
+   *  synthetic pattern, built from several testimonies) is drawn with a double
+   *  border. The datamodel has no such field yet (`data.pattern_role`): the
+   *  style is ready, no data is made. */
+  role?(id: string): "type" | "exemplar" | null;
+}
+
+/** MICRO-PT1 · how one drawing of the Functional Matrix is asked: the tab
+ *  «Pattern» of a graph window draws the same component with the window's
+ *  filter, and its last step towards the detail lands in the Matrix. */
+export interface FmRenderOpts {
+  /** the window's detail filter: a member whose type it hides is not drawn */
+  shows?(type: string | null): boolean;
+  /** the step after «inside the building»: the Matrix of this window */
+  toMatrix?(): void;
 }
 
 let host: FmHost | null = null;
@@ -117,7 +132,7 @@ export function setFunctionalMatrixHost(h: FmHost): void { host = h; }
  *  function is on. Step 1 is this module's drawing. */
 export interface FmZoom {
   level(winId: string): number;
-  control(winId: string, onChange: () => void): HTMLElement;
+  control(winId: string, onChange: () => void, toMatrix?: () => void): HTMLElement;
   draw(body: HTMLElement, winId: string): void;
 }
 let zoom: FmZoom | null = null;
@@ -393,18 +408,144 @@ export function fit(s: string, max: number, px = 5.6): string {
   return s.length > n ? s.slice(0, n - 1) + "…" : s;
 }
 
-interface Box { id: string; w: number; h: number; draw(x: number, y: number): string }
+interface Box { id: string; w: number; h: number; bubble?: boolean; draw(x: number, y: number): string }
 
 interface DrawCtx {
   a: FmAnswer; by: Map<string, FmUnit>; laneName: Map<string, string>;
   lit: FmLit | null; sel: string | null; open: Set<string>; closed: Set<string>;
   t: FmHost["t"]; rects: Map<string, { x: number; y: number; w: number; h: number }>;
+  /** MICRO-PT1 · the members a window's filter shows (absent: all) */
+  shows?: (type: string | null) => boolean;
+  role?: (id: string) => "type" | "exemplar" | null;
 }
 
+/** MICRO-PT1 · a pattern whose content is not known: no member read, no
+ *  sub-pattern (drawn from above, a «descending» identity) — an EMPTY bubble,
+ *  never the same as a bubble closed by the zoom (the content is there) */
+export function fmIsEmpty(u: FmUnit): boolean {
+  return u.count_all === 0 && u.members.length === 0 && u.children.length === 0;
+}
+function closedByDefault(u: FmUnit): boolean { return u.collapsed || fmIsEmpty(u); }
 function isClosed(c: DrawCtx, u: FmUnit): boolean {
   if (c.open.has(u.id)) return false;
   if (c.closed.has(u.id)) return true;
-  return u.collapsed;
+  return closedByDefault(u);
+}
+
+// ── MICRO-PT1 · the symbol: the closed pattern is a bubble ─────────────────
+//
+// E.D. (2 Dec 2026): «una bolla, una pallina». Closed, the pattern is a CIRCLE
+// whose radius grows with its members (a legible minimum); its sub-patterns
+// sit inside as circles in the circle (a simple ring, no physics); the BORDER
+// is the strength of the source (`evidenceColour`, the symbol dotted as the
+// braces); an exemplar a full border, a TYPE a double one. Open, the braces
+// as before. Closed by the zoom (the content is there, collected): a light
+// fill of its colour and the number; the content not known: no fill, «?».
+
+/** the radius of a bubble of `n` members (+ sub-patterns) */
+export function bubbleRadius(n: number): number {
+  return Math.max(14, Math.min(36, 12 + 2.4 * Math.sqrt(Math.max(0, n))));
+}
+
+/** the circles of the sub-patterns inside a circle (centre cx, cy, radius R):
+ *  one in the middle, more on a ring. Pure (exported for the checks). */
+export function ringOf(k: number, cx: number, cy: number, R: number): Array<{ x: number; y: number; r: number }> {
+  if (k <= 0) return [];
+  if (k === 1) return [{ x: cx, y: cy + R * 0.12, r: R * 0.42 }];
+  const rr = R * 0.52;
+  const r = Math.min(R * 0.36, rr * Math.sin(Math.PI / k) * 0.92);
+  return Array.from({ length: k }, (_, i) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / k;
+    return { x: cx + rr * Math.cos(a), y: cy + rr * Math.sin(a) + R * 0.08, r };
+  });
+}
+
+function bubbleDash(u: FmUnit, appearance: boolean): string {
+  return appearance ? (u.evidence === "symbol" ? ' stroke-dasharray="3.5 2 1 2"' : ' stroke-dasharray="3.5 2"')
+    : u.evidence === "symbol" ? ' stroke-dasharray="1.5 3"' : "";
+}
+
+/** the sub-circles of a pattern, and theirs (two levels: a bubble is a sign,
+ *  not a map) */
+function subCircles(c: DrawCtx, u: FmUnit, cx: number, cy: number, R: number, depth: number, path: Set<string>): string {
+  const kids = u.children.filter((k) => c.by.has(k) && !path.has(k)).slice(0, 8);
+  let s = "";
+  ringOf(kids.length, cx, cy, R).forEach((p, i) => {
+    const k = c.by.get(kids[i])!;
+    const col = evidenceColour(k.evidence);
+    const dim = c.lit && !c.lit.fus.has(k.id) ? " fm-dim" : "";
+    const sel = c.sel === k.id;
+    s += `<g class="fm-sub${dim}" data-fm-sub="${esc(k.id)}" data-fm-evidence="${k.evidence}"${sel ? ' data-fm-selected="1"' : ""}><title>${esc(k.name)}</title>` +
+      (sel ? `<circle class="fm-hl" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(p.r + 3).toFixed(1)}"/>` : "") +
+      `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.r.toFixed(1)}" fill="${fmIsEmpty(k) ? "none" : col}" fill-opacity="0.14" ` +
+      `stroke="${col}" stroke-width="1.2"${bubbleDash(k, false)}/>`;
+    if (depth < 2 && p.r > 7) s += subCircles(c, k, p.x, p.y, p.r, depth + 1, new Set([...path, k.id]));
+    s += "</g>";
+  });
+  return s;
+}
+
+function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | null): Box {
+  const u = c.by.get(id)!;
+  const appearance = lane !== null && lane !== u.lane;
+  const empty = fmIsEmpty(u);
+  const kids = u.children.filter((k) => c.by.has(k) && !path.has(k));
+  const R = bubbleRadius(u.count_all + kids.length);
+  const w = Math.max(2 * R + 12, 96);
+  const h = 2 * R + 24;
+  return {
+    id, w, h, bubble: true,
+    draw(x: number, y: number): string {
+      if (!appearance) c.rects.set(id, { x, y, w, h });
+      const col = evidenceColour(u.evidence);
+      const cx = x + w / 2, cy = y + 4 + R;
+      const dash = bubbleDash(u, appearance);
+      const dim = c.lit && !c.lit.fus.has(id) ? " fm-dim" : "";
+      const selected = c.sel === id;
+      // the selection of the Matrix found again inside its bubble (PT1, 3)
+      const holds = !!c.sel && !selected && !!c.lit && c.lit.fus.has(id) && c.lit.units.has(c.sel) &&
+        (u.members.some((m) => m.id === c.sel) || kids.some((k) => c.by.get(k)?.members.some((m) => m.id === c.sel)));
+      const role = c.role?.(id) ?? null;
+      const home = u.lane ? c.laneName.get(u.lane) ?? u.lane : "";
+      const title = `${u.name}${u.scale ? ` · ${c.t(`fm.scale.${u.scale}`)}` : ""} · ${fmSpan(u.life)} · ${c.t(`fm.ev.${u.evidence}`)} · ` +
+        (empty ? c.t("fm.bubble.emptyTitle") : c.t("fm.bubble.title", { n: u.count_all })) +
+        (appearance ? ` · ${c.t("fm.appearance", { lane: home })}` : "");
+      let s = `<g class="fm-unit fm-bubble${dim}${appearance ? " fm-appearance" : ""}" data-fm-unit="${esc(id)}" data-fm-bubble="1"` +
+        ` data-fm-evidence="${u.evidence}" data-fm-lit="${c.lit ? (c.lit.fus.has(id) ? 1 : 0) : ""}" data-fm-collapsed="1"` +
+        `${empty ? ' data-fm-empty="1"' : ""}${role === "type" ? ' data-fm-role="type"' : ""}` +
+        `${lane !== null ? ` data-fm-in="${esc(lane)}"` : ""}${appearance ? ` data-fm-appearance="${esc(u.lane ?? "")}"` : ""}` +
+        `${selected ? ' data-fm-selected="1"' : ""}${holds ? ' data-fm-holds-sel="1"' : ""}` +
+        ` data-fm-cx="${cx.toFixed(1)}" data-fm-cy="${cy.toFixed(1)}" data-fm-r="${R.toFixed(1)}">`;
+      s += `<title>${esc(title)}</title>`;
+      if (selected || holds) s += `<circle class="fm-hl${holds ? " fm-hl-holds" : ""}" cx="${cx}" cy="${cy}" r="${R + 4}"/>`;
+      // the jar: a unit dropped on the bubble enters the pattern (MF05)
+      s += `<circle class="fm-area" cx="${cx}" cy="${cy}" r="${R}" fill="transparent"/>`;
+      s += `<circle class="fm-bubble-disc" data-fm-fold="${esc(id)}" cx="${cx}" cy="${cy}" r="${R}" ` +
+        `fill="${empty ? "none" : col}" fill-opacity="${empty ? 0 : 0.12}" stroke="${col}" stroke-width="1.8"${dash}/>`;
+      if (role === "type")
+        s += `<circle class="fm-bubble-type" cx="${cx}" cy="${cy}" r="${R - 3.5}" fill="none" stroke="${col}" stroke-width="1.2"${dash} pointer-events="none"/>`;
+      if (!empty) s += subCircles(c, u, cx, cy, R, 1, new Set([...path, id]));
+      const n = empty ? "?" : String(u.count_all);
+      const ny = kids.length ? cy - R * 0.62 + 4 : cy + 4;
+      s += `<text class="fm-count${empty ? " fm-count-empty" : ""}" data-fm-fold="${esc(id)}" x="${cx}" y="${ny}" text-anchor="middle">${n}</text>`;
+      s += `<text class="fm-label fm-bubble-name" x="${cx}" y="${cy + R + 14}" text-anchor="middle">${esc(fit(u.name, w - 4))}</text>`;
+      return s + "</g>";
+    },
+  };
+}
+
+/** MICRO-PT1 · boxes in rows: the braces take their width, the bubbles sit
+ *  side by side while they fit */
+function flow(boxes: Box[], width: number, gap: number): Box[][] {
+  const rows: Box[][] = [];
+  let row: Box[] = [], used = 0;
+  for (const b of boxes) {
+    if (row.length && used + gap + b.w > width + 0.5) { rows.push(row); row = []; used = 0; }
+    used += (row.length ? gap : 0) + b.w;
+    row.push(b);
+  }
+  if (row.length) rows.push(row);
+  return rows;
 }
 
 /** MICRO-MF09 · the lanes a unit is DRAWN in: every lane its life touches
@@ -424,11 +565,13 @@ function inLane(u: FmUnit, lane: string | null): boolean {
 function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: string | null = null): Box {
   const u = c.by.get(id)!;
   const closed = isClosed(c, u);
+  if (closed) return bubbleBox(c, id, path, lane);
   const cols = Math.max(1, Math.floor((w - 2 * PAD + GAP) / (IW + GAP)));
   // MICRO-MF09 · a later appearance (another horizon its life touches) is an
   // INSTANCE: dashed braces, only the members alive in that lane
   const appearance = lane !== null && lane !== u.lane;
-  const shown = appearance ? u.members.filter((m) => m.lane === lane || (m.lanes ?? []).includes(lane!)) : u.members;
+  const shown = (appearance ? u.members.filter((m) => m.lane === lane || (m.lanes ?? []).includes(lane!)) : u.members)
+    .filter((m) => !c.shows || c.shows(m.type));
   const n = closed ? 0 : shown.length;
   // a row of instances leaves room above for «↑epoch» when one of them says it
   const RH = IH + GAP + (shown.some((m) => m.from_name) ? 8 : 0);
@@ -443,14 +586,14 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
     const per = w >= 380 ? 2 : 1;
     const cw = (w - 2 * (PAD - 2) - (per - 1) * 8) / per;
     const inner = new Set([...path, id]);
-    for (let i = 0; i < kids.length; i += per) {
-      const row = kids.slice(i, i + per).map((k) => unitBox(c, k, cw, inner, lane !== null && inLane(c.by.get(k)!, lane) ? lane : null));
+    const all = kids.map((k) => unitBox(c, k, cw, inner, lane !== null && inLane(c.by.get(k)!, lane) ? lane : null));
+    for (const row of flow(all, w - 2 * (PAD - 2), 8)) {
       const rh = Math.max(...row.map((b) => b.h));
       rows.push({ row, h: rh });
       chH += rh + 8;
     }
   }
-  const h = closed ? 30 : HEAD + mh + chH + 6;
+  const h = HEAD + mh + chH + 6;
   return {
     id, w, h,
     draw(x: number, y: number): string {
@@ -483,16 +626,12 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
       s += `<line x1="${x + 12}" y1="${y + 1.5}" x2="${x + w - 12}" y2="${y + 1.5}" stroke="${col}" stroke-width="${sw}"${dash}/>`;
       s += `<line x1="${x + 12}" y1="${y + h - 1.5}" x2="${x + w - 12}" y2="${y + h - 1.5}" stroke="${col}" stroke-width="${sw}"${dash}/>`;
       const scale = u.scale ? c.t(`fm.scale.${u.scale}`) : "";
-      const labW = w - 2 * PAD - (scale ? scale.length * 5 + 10 : 0) - (closed ? 40 : 0);
+      const labW = w - 2 * PAD - (scale ? scale.length * 5 + 10 : 0);
       s += `<text class="fm-label" x="${x + PAD + 1}" y="${y + 14}">${esc(fit(u.name, labW))}</text>`;
       if (scale) s += `<text class="fm-scale" x="${x + w - PAD - 1}" y="${y + 14}" text-anchor="end">${esc(scale)}</text>`;
-      if (closed) {
-        s += `<text class="fm-count" data-fm-fold="${esc(id)}" x="${x + w / 2}" y="${y + 24}" text-anchor="middle">{ ${u.count_all} }</text>`;
-      } else if (u.count > 0 || u.children.length) {
-        // an open unit with many members: the way to close it again
-        if (u.collapsed || c.open.has(id))
-          s += `<text class="fm-fold" data-fm-fold="${esc(id)}" x="${x + w - PAD - 1}" y="${y + h - 5}" text-anchor="end">−</text>`;
-      }
+      // MICRO-PT1 · every open pattern can be closed into its bubble («−»)
+      if (u.count > 0 || u.children.length)
+        s += `<text class="fm-fold" data-fm-fold="${esc(id)}" x="${x + w - PAD - 1}" y="${y + h - 5}" text-anchor="end"><title>${esc(c.t("fm.bubble.close"))}</title>−</text>`;
       if (!closed) {
         shown.forEach((m, i) => {
           const mx = x + PAD + (i % cols) * (IW + GAP);
@@ -534,17 +673,18 @@ export function fmToggleFold(winId: string, unitId: string): void {
   const u = a?.units.find((x) => x.id === unitId);
   if (!u) return;
   const f = foldsOf(winId);
-  const closedNow = f.open.has(unitId) ? false : f.closed.has(unitId) ? true : u.collapsed;
+  const closedNow = f.open.has(unitId) ? false : f.closed.has(unitId) ? true : closedByDefault(u);
   f.open.delete(unitId); f.closed.delete(unitId);
   if (closedNow) f.open.add(unitId); else f.closed.add(unitId);
 }
 
 /** The SVG of the whole Matrix (exported for the checks). */
 export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost["t"],
-                      fold: { open: Set<string>; closed: Set<string> } = { open: new Set(), closed: new Set() }): string {
+                      fold: { open: Set<string>; closed: Set<string> } = { open: new Set(), closed: new Set() },
+                      more: { shows?: (type: string | null) => boolean; role?: (id: string) => "type" | "exemplar" | null } = {}): string {
   const by = unitsById(a);
   const c: DrawCtx = { a, by, laneName: new Map(a.lanes.map((l) => [l.id, l.name])), lit: fmLitOf(sel, a), sel,
-                       open: fold.open, closed: fold.closed, t, rects: new Map() };
+                       open: fold.open, closed: fold.closed, t, rects: new Map(), shows: more.shows, role: more.role };
   const W = Math.max(360, width);
   const inner = W - RAIL - 62;   // room on the right for the chain and its kind
   const lanes = [...a.lanes];
@@ -572,8 +712,10 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
   let rails = "";
   lanes.forEach((ln, i) => {
     const boxes = perLane.get(ln.id) ?? [];
+    // MICRO-PT1 · the bubbles of a lane side by side, the braces one a row
+    const laneRows = flow(boxes, inner, 10);
     let h = 10;
-    for (const b of boxes) h += b.h + 10;
+    for (const r of laneRows) h += Math.max(...r.map((b) => b.h)) + 10;
     h = Math.max(LANE_MIN, h + 4);
     rails += `<g class="fm-lane" data-fm-lane="${esc(ln.id === NOLANE ? "" : ln.id)}">` +
       `<rect class="${i % 2 ? "fm-lanebg" : "fm-lanebg2"}" x="0" y="${y}" width="${W}" height="${h}"/>` +
@@ -582,7 +724,11 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
       (ln.start != null || ln.end != null ? `<text class="fm-lanedate" x="8" y="${y + 28}">${esc(fmSpan([ln.start, ln.end]))}</text>` : "") +
       `</g>`;
     let yy = y + 10;
-    for (const b of boxes) { body += b.draw(RAIL + 6, yy); yy += b.h + 10; }
+    for (const r of laneRows) {
+      let xx = RAIL + 6;
+      for (const b of r) { body += b.draw(xx, yy); xx += b.w + 10; }
+      yy += Math.max(...r.map((b) => b.h)) + 10;
+    }
     y += h;
   });
   // the chain of identities: dotted, with its kind, on the right
@@ -602,24 +748,116 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
     rails + body + chain + "</svg>";
 }
 
+// ── MICRO-PT1 · the explosion between two steps ─────────────────────────────
+//
+// E.D. (2 Dec 2026): «palline che esplodono in sottounità» — the animation IS
+// the point, it shows the ontology of the data. Towards the detail the bubble
+// chosen (the selection's, else the one in the middle) grows and bursts while
+// the next step opens from that point; towards the whole the contrary (the
+// content gathers into the point). ~400 ms; `prefers-reduced-motion`: none.
+
+interface StepAnim { dir: 1 | -1; fx: number; fy: number; r: number; col: string }
+const pendingAnim = new Map<string, StepAnim>();
+/** the duration (a check or a picture may slow it: `window.__EM_PT_ANIM_MS__`) */
+function animMs(): number {
+  const v = (globalThis as { __EM_PT_ANIM_MS__?: number }).__EM_PT_ANIM_MS__;
+  return typeof v === "number" && v >= 0 ? v : 400;
+}
+export function reducedMotion(): boolean {
+  try { return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
+}
+/** where the step starts from: the selection drawn in this body, else its middle */
+function focusOf(body: HTMLElement): { fx: number; fy: number; r: number; col: string } {
+  const b = body.getBoundingClientRect();
+  const el = body.querySelector<SVGGraphicsElement>("[data-fm-selected], [data-fm-holds-sel], [data-lm-selected]");
+  const col = el?.querySelector<SVGElement>("circle.fm-bubble-disc, circle.lm-bubble")?.getAttribute("stroke") ?? "var(--accent, #4a7bd0)";
+  if (el) {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height)
+      return { fx: r.left + r.width / 2 - b.left + body.scrollLeft, fy: r.top + r.height / 2 - b.top + body.scrollTop,
+               r: Math.max(12, Math.min(r.width, r.height) / 2), col };
+  }
+  return { fx: body.clientWidth / 2 + body.scrollLeft, fy: Math.min(body.clientHeight, 420) / 2 + body.scrollTop, r: 22, col };
+}
+function recordStep(body: HTMLElement, winId: string, before: number, after: number): void {
+  if (before === after) return;
+  pendingAnim.set(winId, { dir: after < before ? 1 : -1, ...focusOf(body) });
+}
+/** play the explosion (or the gathering) on what was just drawn */
+function playStep(body: HTMLElement, winId: string): void {
+  const p = pendingAnim.get(winId);
+  if (!p) return;
+  pendingAnim.delete(winId);
+  const ms = animMs();
+  if (reducedMotion() || !ms || typeof (body as HTMLElement & { animate?: unknown }).animate !== "function") {
+    body.dataset.ptAnim = "none";
+    return;
+  }
+  body.dataset.ptAnim = p.dir > 0 ? "in" : "out";
+  const content = [...body.children].filter((e) => !e.classList.contains("fm-zoombar")) as HTMLElement[];
+  const burst = document.createElement("div");
+  burst.className = "pt-burst";
+  burst.dataset.ptBurst = p.dir > 0 ? "in" : "out";
+  burst.style.left = `${p.fx - p.r}px`;
+  burst.style.top = `${p.fy - p.r}px`;
+  burst.style.width = burst.style.height = `${2 * p.r}px`;
+  burst.style.borderColor = p.col;
+  body.appendChild(burst);
+  // the ring grows by its size, not by a scale: its border stays a line
+  const big = Math.max(4 * p.r, Math.hypot(body.clientWidth, body.clientHeight));
+  const ring = (r: number, opacity: number): Keyframe => ({ left: `${p.fx - r}px`, top: `${p.fy - r}px`, width: `${2 * r}px`, height: `${2 * r}px`, opacity });
+  const ease = "cubic-bezier(.2,.7,.2,1)";
+  const ba = burst.animate(p.dir > 0
+    ? [ring(p.r, 0.95), ring(big, 0)]
+    : [ring(big, 0), ring(p.r, 0.9), ring(p.r * 0.6, 0)],
+    { duration: ms, easing: ease, fill: "forwards" });
+  for (const el of content) {
+    const r = el.getBoundingClientRect(), b = body.getBoundingClientRect();
+    const ox = p.fx - (r.left - b.left + body.scrollLeft), oy = p.fy - (r.top - b.top + body.scrollTop);
+    el.style.transformOrigin = `${ox}px ${oy}px`;
+    el.animate(p.dir > 0
+      ? [{ transform: "scale(0.3)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }]
+      : [{ transform: "scale(1.8)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }],
+      { duration: ms, easing: ease });
+  }
+  ba.onfinish = () => { burst.remove(); if (body.dataset.ptAnim !== "none") delete body.dataset.ptAnim; };
+}
+
 /** MICRO-UX6 · the legend of the Functional Matrix opened (the session) */
 let legendOpen = false;
-/** Draw the Functional Matrix of THIS window into its body. */
-export function renderFunctionalMatrixInto(body: HTMLElement, winId: string): void {
+/** Draw the Functional Matrix of THIS window into its body (MICRO-PT1: the
+ *  same drawing as the tab «Pattern» of a graph window, `opts`). */
+export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opts: FmRenderOpts = {}): void {
   if (!host) return;
   fmAsk();
   const h = host;
   const t = h.t;
   body.textContent = "";
   body.classList.add("fm-body");
-  // MICRO-MF03 · the zoom: the slider first; steps 2–4 are the landscape's
+  // MICRO-PT1 · ← → step when the panel has the focus (the buttons of the steps)
+  if (!body.dataset.fmKeys) {
+    body.dataset.fmKeys = "1";
+    if (!body.hasAttribute("tabindex")) body.tabIndex = 0;
+    body.addEventListener("keydown", (ev) => {
+      if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+      if ((ev.target as HTMLElement).closest("input, select, textarea, [contenteditable]")) return;
+      const b = body.querySelector<HTMLButtonElement>(ev.key === "ArrowLeft" ? "[data-fm-step=detail]" : "[data-fm-step=whole]");
+      if (!b || b.disabled) return;
+      ev.preventDefault();
+      b.click();
+    });
+  }
+  // MICRO-MF03 · the zoom: the steps first; steps 2–4 are the landscape's
   let zoomBar: HTMLElement | null = null;
   if (zoom) {
+    const z = zoom;
     const bar = document.createElement("div");
     bar.className = "fm-zoombar";
-    bar.appendChild(zoom.control(winId, () => h.changed()));
+    const before = z.level(winId);
+    bar.appendChild(z.control(winId, () => { recordStep(body, winId, before, z.level(winId)); h.changed(); },
+                              opts.toMatrix));
     body.appendChild(bar);
-    if (zoom.level(winId) > 1) { zoom.draw(body, winId); return; }
+    if (z.level(winId) > 1) { z.draw(body, winId); playStep(body, winId); return; }
     zoomBar = bar;
   }
   const head = document.createElement("div");
@@ -642,6 +880,10 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string): vo
   const sw = (ev: Evidence) => `<span class="fm-sw" style="border-color:${evidenceColour(ev)}${ev === "symbol" ? ";border-style:dotted" : ""}"></span>`;
   legend.innerHTML = (["stratigraphic", "documentary", "reconstructive", "symbol"] as Evidence[])
     .map((ev) => `<span class="fm-legend-item" data-fm-legend="${ev}">${sw(ev)}${esc(t(`fm.ev.${ev}`))}</span>`).join("") +
+    // MICRO-PT1 · the bubble: closed, empty (content not known), the type
+    `<span class="fm-legend-item" data-fm-legend="bubble"><span class="fm-sw-bubble"></span>${esc(t("fm.legend.bubble"))}</span>` +
+    `<span class="fm-legend-item" data-fm-legend="empty"><span class="fm-sw-bubble fm-sw-empty"></span>${esc(t("fm.legend.empty"))}</span>` +
+    `<span class="fm-legend-item" data-fm-legend="type"><span class="fm-sw-bubble fm-sw-type"></span>${esc(t("fm.legend.type"))}</span>` +
     `<span class="fm-legend-item">${esc(t("fm.legend.instance"))}</span>` +
     `<span class="fm-legend-item" data-fm-legend="appearance">${esc(t("fm.legend.appearance"))}</span>`;
   const count = document.createElement("span");
@@ -678,14 +920,18 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string): vo
   const wrap = document.createElement("div");
   wrap.className = "fm-scroll";
   const width = Math.max(420, (body.clientWidth || 640) - 8);
-  wrap.innerHTML = fmSvg(a, width, h.selected(), t, foldsOf(winId));
+  wrap.innerHTML = fmSvg(a, width, h.selected(), t, foldsOf(winId), { shows: opts.shows, role: h.role });
   body.appendChild(wrap);
+  playStep(body, winId);
   // MICRO-MF05 · the jar: an instance dragged from its brace to another one
   // moves the membership, Alt (⌥) held at the release copies it
   if (h.jar) armInstanceDrag(wrap, h);
   wrap.addEventListener("click", (ev) => {
     if (dragJustEnded) { dragJustEnded = false; return; }
     const el = ev.target as Element;
+    // MICRO-PT1 · a circle inside a bubble: its sub-pattern, selected
+    const sub = el.closest<SVGElement>("[data-fm-sub]");
+    if (sub) { h.select(sub.getAttribute("data-fm-sub")!); return; }
     const fold = el.closest<SVGElement>("[data-fm-fold]");
     if (fold) {
       fmToggleFold(winId, fold.getAttribute("data-fm-fold")!);

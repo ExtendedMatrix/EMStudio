@@ -584,6 +584,91 @@ function foTurnOn(win: Win): void {
   renderAreaHeaders();
   draw();
 }
+// ── MICRO-PT1 · EMBARGO (functional-matrix) · the tab «Pattern» ───────────
+//
+// E.D. (4 Dec 2026, evening): «la Functional Matrix entra nella finestra del
+// grafo… è una vista tipologica e dentro tiene tutti i tipi di grafo». MOUNTED,
+// NOT MOVED: the same component (`renderFunctionalMatrixInto`) drawn into a
+// layer of the graph window that covers its canvas; the window's mode stays
+// `matrix` underneath (Epochs / Horizons, the filter and the selection are the
+// Matrix's, nothing new in the file), the tab is a per-window switch kept on
+// this machine (`emstudio.pt`), as the braces' (`emstudio.fo`). The panel of
+// the workspace Functional stays as it is.
+const PT_ON = FM_ON;
+const ptWins: Set<string> = PT_ON ? (() => {
+  try { return new Set<string>(JSON.parse(localStorage.getItem("emstudio.pt") ?? "[]")); } catch { return new Set<string>(); }
+})() : new Set<string>();
+function ptOn(winId: string | null | undefined): boolean {
+  return PT_ON && !!winId && ptWins.has(winId);
+}
+function setPtOn(winId: string, on: boolean): void {
+  if (!PT_ON) return;
+  if (on) ptWins.add(winId); else ptWins.delete(winId);
+  try { localStorage.setItem("emstudio.pt", JSON.stringify([...ptWins])); } catch { /* storage refused */ }
+}
+/** the layer of a graph window that holds the tab (created when first on) */
+function ptLayerOf(winId: string): HTMLElement | null {
+  return winAreas.get(winId)?.querySelector<HTMLElement>(":scope > .pt-layer") ?? null;
+}
+/** Draw the tab Pattern of one window (FM_ON: the Functional Matrix's code) */
+function ptPaint(win: Win): void {
+  if (!FM_ON) return;
+  const area = winAreas.get(win.id);
+  if (!area) return;
+  const on = win.type === "graph" && ptOn(win.id);
+  area.classList.toggle("pt-on", on);
+  let layer = ptLayerOf(win.id);
+  if (!on) { layer?.remove(); return; }
+  if (!layer) {
+    layer = document.createElement("div");
+    // `tile-fmbody`: the jar's drop target and the checks find it as the panel
+    layer.className = "tile-fmbody pt-layer";
+    layer.dataset.ptWin = win.id;
+    layer.addEventListener("pointerdown", () => { if (activeWin().id !== win.id) focusThen(win, () => {}); });
+    area.appendChild(layer);
+  }
+  const keep = layer.scrollTop;
+  renderFunctionalMatrixInto(layer, win.id, {
+    // the window's detail filter (the Matrix's): a hidden type is not drawn
+    shows: (type) => { const l = nodeLeaf(type ?? undefined, "matrix"); return !l || leavesOfWin(win.id, "matrix").has(l); },
+    toMatrix: () => ptLand(win),
+  });
+  layer.scrollTop = keep;
+}
+/** every window with the tab on, again (an answer, a selection, a step) */
+function ptRefreshAll(): void {
+  if (!PT_ON) return;
+  for (const w of windowsOf()) if (w.type === "graph" && (ptOn(w.id) || ptLayerOf(w.id))) ptPaint(w);
+}
+/** the selection drawn in the tab, in sight (the Matrix's pick found again) */
+function ptReveal(win: Win): void {
+  const layer = ptLayerOf(win.id);
+  const el = layer?.querySelector<Element>("[data-fm-selected], [data-fm-holds-sel], [data-lm-selected]");
+  el?.scrollIntoView?.({ block: "center", inline: "nearest" });
+}
+/** the tab on: the window to the Matrix underneath, the layer drawn */
+function ptTurnOn(win: Win): void {
+  if (!FM_ON || !PT_ON) return;
+  setPtOn(win.id, true);
+  fmAsk();
+  if (winMode(win) !== "matrix") setWindowMode(win, "matrix");
+  renderAreaHeaders();
+  ptPaint(win);
+  requestAnimationFrame(() => ptReveal(win));
+}
+/** the last step towards the detail: the Matrix, with the selection (PT1, 4) */
+function ptLand(win: Win): void {
+  if (!PT_ON) return;
+  setPtOn(win.id, false);
+  focusThen(win, () => {
+    if (winMode(win) !== "matrix") setWindowMode(win, "matrix");
+    renderAreaHeaders();
+    ptPaint(win);
+    draw();
+    const sel = selectedId;
+    if (sel) requestAnimationFrame(() => { if (activeWin().id === win.id) centerOn(sel); });
+  });
+}
 /** the overlay's scene of a base scene, for the answer it was built from */
 const foScenes = new WeakMap<Scene, { answer: unknown; scene: Scene | null }>();
 import { betaMark } from "./beta";
@@ -2897,7 +2982,21 @@ window.__EM_SCENE__ = () => {
                              others: emtree.slots.filter((x) => x !== sl).map((x) => ({ graphId: graphIdOfSlot(x),
                                composition: lmComposition(lmHeaderOf(x)), dirty: !!emtree.fileOf(x)?.dirty })) } : null;
              })() };
-  }, setZoom: (winId: string, level: number) => { setLmZoom(winId, level); refreshSurfaces("functional-matrix"); } } : {}),
+  }, setZoom: (winId: string, level: number) => { setLmZoom(winId, level); refreshSurfaces("functional-matrix"); if (FM_ON) ptRefreshAll(); } } : {}),
+  // MICRO-PT1 · EMBARGO (functional-matrix) · the tab Pattern of a graph window
+  ...(FM_ON ? {
+    pattern: (winId?: string) => {
+      const w = winId ? winById(winId) : windowsOf().find((x) => x.type === "graph" && ptOn(x.id)) ?? null;
+      return w ? { win: w.id, on: ptOn(w.id), mode: winMode(w), braces: foOn(w.id), layer: !!ptLayerOf(w.id),
+                   zoom: LM_ON ? lmZoom(w.id) : 1 } : null;
+    },
+    setPattern: (winId: string, on: boolean) => {
+      const w = winById(winId);
+      if (!w || w.type !== "graph") return false;
+      if (on) ptTurnOn(w); else ptLand(w);
+      return true;
+    },
+  } : {}),
   ...(FM_ON ? { functionalMatrix: () => {
     const st = fmState();
     const lit = fmLitOf(selectedId);
@@ -4578,6 +4677,7 @@ function select(nodeId: string | null): void {
   selectInSurfaces("sheet", nodeId);   // MICRO-G-SCHEDE · the sheet is OF the selected unit
   // MICRO-MF01 · EMBARGO · the Functional Matrix lights what the pick reads
   if (FM_ON) selectInSurfaces("functional-matrix", nodeId);
+  if (FM_ON) ptRefreshAll();   // MICRO-PT1 · the selection shared with the tab Pattern
   if (LM_ON) selectInSurfaces("landscape-matrix", nodeId);   // MICRO-MF03
   if (LC_ON) selectInSurfaces("landscape-cube", nodeId);     // MICRO-MF04
   if (FW_ON && LC_ON) selectInSurfaces("functional-plan", nodeId);   // MICRO-MF07
@@ -19705,6 +19805,7 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
   t: (k, v) => t(k, v as Record<string, string>),
   changed: () => {
     refreshSurfaces("functional-matrix");
+    if (FM_ON) ptRefreshAll();   // MICRO-PT1 · the tab Pattern is the same drawing
     refreshIssues();
     refreshInspector();
     draw();
@@ -19716,6 +19817,12 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
   },
   // MICRO-MF07 · the graph with no functional unit: the row with its actions
   ...(FM_ON ? { empty: (el: HTMLElement) => fwEmptyRow(el) } : {}),
+  // MICRO-PT1 · exemplar / type: `data.pattern_role` (not in the datamodel yet:
+  // the double border is ready, no data is made)
+  role: (id: string) => {
+    const r = (store?.node(id)?.data as Record<string, unknown> | undefined)?.pattern_role;
+    return r === "type" || r === "exemplar" ? r : null;
+  },
   // MICRO-MF05 · the jar's gestures inside the Functional Matrix
   ...(FM_ON ? { jar: {
     move: (member: string, from: string, to: string, copy: boolean) => jarGesture([member], to, { kind: copy ? "copy" : "move", from }),
@@ -20011,12 +20118,12 @@ if (LM_ON) {
     select: (id) => { select(id); },
     t: (k, v) => t(k, v as Record<string, string>),
     bind: lmBind,
-    changed: () => { refreshSurfaces("landscape-matrix"); refreshSurfaces("functional-matrix"); },
+    changed: () => { refreshSurfaces("landscape-matrix"); refreshSurfaces("functional-matrix"); if (FM_ON) ptRefreshAll(); },
   });
   // the zoom lives in the Functional Matrix (its steps 2–4 are the landscape's)
   if (FM_ON) setFmZoom({
     level: (winId) => lmZoom(winId),
-    control: (winId, onChange) => zoomControl(winId, onChange),
+    control: (winId, onChange, toMatrix) => zoomControl(winId, onChange, toMatrix),   // MICRO-PT1 · ← at step 1: the Matrix
     draw: (body, winId) => renderZoomInto(body, winId),
   });
 }
@@ -24470,6 +24577,8 @@ function writeLeaves(winId: string | null, v: ViewKind, next: Set<string>): void
   recomputeHiddenFromCircles();
   buildScenes();
   draw();
+  // MICRO-PT1 · the window's filter holds for its tab Pattern too
+  if (FM_ON) ptRefreshAll();
 }
 function applyTemplate(t: DetailTemplate): void {
   writeLeaves(filterWinId(), filterView(), new Set(t.leaves));
@@ -71411,6 +71520,20 @@ function buildAreaHeader(win: Win): DocumentFragment {
         b.addEventListener("click", (e) => { e.stopPropagation(); if (!m.current) m.run(); });
       }
       seg.appendChild(b);
+      // MICRO-PT1 · «Matrix · braces»: the Matrix's own switch, beside it
+      if (m.sub) {
+        const sub = m.sub;
+        const s2 = document.createElement("button");
+        s2.type = "button";
+        s2.className = "win-seg-sub";
+        s2.dataset.mode = sub.key;
+        s2.textContent = sub.label;
+        s2.title = sub.title;
+        s2.setAttribute("aria-label", sub.aria);
+        s2.setAttribute("aria-pressed", sub.on ? "true" : "false");
+        s2.addEventListener("click", (e) => { e.stopPropagation(); sub.run(); });
+        seg.appendChild(s2);
+      }
     }
     frag.appendChild(seg);
   } else if (modes) {
@@ -71468,6 +71591,15 @@ function buildAreaHeader(win: Win): DocumentFragment {
         b.addEventListener("click", m.run);
       }
       modeMenu.appendChild(b);
+      if (m.sub) {
+        const sub = m.sub;
+        const s2 = document.createElement("button");
+        s2.dataset.mode = sub.key;
+        s2.textContent = `${sub.on ? "● " : "○ "}${sub.aria}`;
+        s2.title = sub.title;
+        s2.addEventListener("click", sub.run);
+        modeMenu.appendChild(s2);
+      }
     }
     // NIGHT-SPAZIO · the counts are read when the menu OPENS: the header is
     // built once, the rows change under it (the warnings are computed later)
@@ -72108,7 +72240,10 @@ function headerModesOf(win: Win): {
   items: { label: string; current: boolean; run: () => void;
            disabled?: string; group?: string;
            /** NIGHT-SPAZIO · a sheet's rows, and the line that says what it holds */
-           count?: number | null; note?: string; key?: string }[];
+           count?: number | null; note?: string; key?: string;
+           /** MICRO-PT1 · a switch that belongs to this mode («Matrix · braces»),
+            *  drawn attached to it, folded with the modes */
+           sub?: { label: string; aria: string; title: string; on: boolean; key: string; run: () => void } }[];
 } | null {
   if (win.type === "graph") {
     // MICRO-CONTENTS-3 F2 · a Chain shows the chain of the files and nothing else
@@ -72120,25 +72255,50 @@ function headerModesOf(win: Win): {
     // (the window's mode stays `matrix`, the overlay its per-window switch in
     // `emstudio.fo` — nothing new is saved); any other segment turns it off.
     // It was a «{ }» switch that a tight head folded into «⋯».
+    // MICRO-PT1 (E.D., 4 Dec 2026, evening) · the tab «Pattern» (the Functional
+    // Matrix mounted in this window) after Matrix; the braces of UX3 are no
+    // longer a tab but a SWITCH of the Matrix, «Matrix · braces», attached to
+    // its segment (it folds with the modes, never alone into «⋯»). Five tabs:
+    // Matrix [graffe] · Pattern · Graph · DTC · Graphs paradata.
     const fo = FO_ON && !hzWin(win.id);
+    const pt = PT_ON && ptOn(win.id);
     const foNow = fo && cur === "matrix" && foOn(win.id);
     const items: NonNullable<ReturnType<typeof headerModesOf>>["items"] = GRAPH_MODES.map((m) => ({
       label: t(`mode.${m}`),
-      current: m === cur && !foNow,
+      current: m === cur && !pt,
       key: m,
       run: () => focusThen(win, () => {
-        if (fo && foOn(win.id)) { setFoOn(win.id, false); if (m === cur) { renderAreaHeaders(); draw(); return; } }
+        if (pt) {
+          // leaving Pattern: to the Matrix it is the landing (the selection along)
+          if (m === "matrix") { ptLand(win); return; }
+          setPtOn(win.id, false);
+          ptPaint(win);
+        }
+        if (m === cur) { renderAreaHeaders(); draw(); return; }
+        if (fo && foOn(win.id) && m !== "matrix") setFoOn(win.id, false);
         setWindowMode(win, m);
       }),
     }));
-    if (fo) items.splice(1, 0, {
-      label: t("mode.functionalMatrix"),
-      current: foNow,
-      key: "functional",
-      note: t("mode.functionalMatrixTitle"),
-      run: () => focusThen(win, () => foTurnOn(win)),
+    if (fo && cur === "matrix" && !pt) items[0].sub = {
+      label: t("mode.braces"),
+      aria: t("mode.matrixBraces"),
+      title: t("mode.matrixBracesTitle"),
+      on: foNow,
+      key: "braces",
+      run: () => focusThen(win, () => {
+        if (foOn(win.id)) { setFoOn(win.id, false); renderAreaHeaders(); draw(); }
+        else foTurnOn(win);
+      }),
+    };
+    if (PT_ON && !isChainWin(win)) items.splice(1, 0, {
+      label: t("mode.pattern"),
+      current: pt,
+      key: "pattern",
+      note: t("mode.patternTitle"),
+      run: () => focusThen(win, () => ptTurnOn(win)),
     });
-    return { currentLabel: foNow ? t("mode.functionalMatrix") : t(`mode.${cur}`), items };
+    // (PT_ON / FO_ON first: the community build folds the embargo's words away)
+    return { currentLabel: PT_ON && pt ? t("mode.pattern") : FO_ON && foNow ? t("mode.matrixBraces") : t(`mode.${cur}`), items };
   }
   // U1 · every other type with modes reads them from THE registry, so a new mode
   // is one entry in `WINDOW_MODES` and appears here without a branch of its own.
@@ -72596,6 +72756,9 @@ function renderAreaHeaders(): void {
     // MICRO-TIL001 · a head too tight: verbs into «⋯», then the magnifier
     fitHeader(bar);
     headerFitObserver()?.observe(bar);
+    // MICRO-PT1 · the tab Pattern's layer follows its switch (an area rebuilt
+    // lost it; a window turned off keeps none)
+    if (PT_ON && win.type === "graph" && ptOn(win.id) !== !!ptLayerOf(win.id)) ptPaint(win);
   }
   if (typing?.el.isConnected) { typing.el.focus(); typing.el.setSelectionRange(typing.a, typing.b); }
   syncGraphLines();
