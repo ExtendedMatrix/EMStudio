@@ -68,6 +68,99 @@ export function codeProblem(code: string): string | null {
   return null;
 }
 
+/** MICRO-PX11 (E.D., 4 Dec 2026) · the characters a file name cannot hold. A
+ *  unit's name becomes a file (`proxies/<code>/<unit>.glb`): each of them is
+ *  replaced by `_` in the NAME itself, one for one (`30395/30389` →
+ *  `30395_30389`); `=` and `+` stay. The same rule as s3Dgraphy's
+ *  `names.file_safe` and EM Tools' `project_files.file_safe`. */
+export const FILE_SEPARATORS = '/\\:*?"<>|';
+
+export function fileSafeName(name: string): string {
+  let out = "";
+  for (const c of name) out += FILE_SEPARATORS.includes(c) ? "_" : c;
+  return out;
+}
+
+/** The name a unit must have: no space at its ends, no separator. */
+export function cleanUnitName(name: string): string {
+  return fileSafeName(trimName(name));
+}
+
+export interface UnitNamePlan {
+  rename: Array<{ id: string; from: string; to: string }>;
+  /** a unit whose name, without its spaces at the ends, is another unit's:
+   *  it goes INTO that one (E.D.: «the space at the end is always the error») */
+  merge: Array<{ id: string; from: string; into: string }>;
+  /** a separator whose cleaned name is another unit's: kept, said */
+  kept: Array<{ id: string; from: string; clash: string }>;
+}
+
+/** MICRO-PX10 + PX11 · what happens to the units' names at load and at save:
+ *  first the spaces at the ends (trimmed, or the unit goes into its twin
+ *  without them), then the separators (→ `_`, unless the name is taken). The
+ *  same order and outcome as s3Dgraphy's `names.trim_unit_names`. */
+export function unitNamePlan(units: ReadonlyArray<{ id: string; name: string }>): UnitNamePlan {
+  const out: UnitNamePlan = { rename: [], merge: [], kept: [] };
+  const byName = new Map<string, string>();
+  for (const u of units) if (!byName.has(u.name)) byName.set(u.name, u.id);
+  const now = new Map(units.map((u) => [u.id, u.name] as const));
+  const gone = new Set<string>();
+  const rename = (id: string, to: string) => {
+    const cur = now.get(id)!;
+    if (byName.get(cur) === id) byName.delete(cur);
+    now.set(id, to);
+    if (!byName.has(to)) byName.set(to, id);
+  };
+  for (const u of units) {
+    const clean = trimName(u.name);
+    if (clean === u.name || !clean) continue;
+    const twin = byName.get(clean);
+    if (twin !== undefined && twin !== u.id) {
+      out.merge.push({ id: u.id, from: u.name, into: twin });
+      gone.add(u.id);
+      if (byName.get(u.name) === u.id) byName.delete(u.name);
+      continue;
+    }
+    rename(u.id, clean);
+  }
+  for (const u of units) {
+    if (gone.has(u.id)) continue;
+    const cur = now.get(u.id)!;
+    const clean = fileSafeName(cur);
+    if (clean === cur || !clean.replace(/_/g, "")) continue;
+    const twin = byName.get(clean);
+    if (twin !== undefined && twin !== u.id) { out.kept.push({ id: u.id, from: u.name, clash: clean }); continue; }
+    rename(u.id, clean);
+  }
+  for (const u of units) {
+    if (!gone.has(u.id) && now.get(u.id) !== u.name) out.rename.push({ id: u.id, from: u.name, to: now.get(u.id)! });
+  }
+  return out;
+}
+
+/** MICRO-PX11 · the edges a unit `typo` hands to its `twin` when it goes into
+ *  it: each of its edges with the twin in its place, but one the twin already
+ *  has (the same type, the same other end) and one that would join the twin to
+ *  itself. */
+export function mergedEdges<E extends { source: string; target: string; edge_type?: string }>(
+  edges: readonly E[], typo: string, twin: string,
+): Array<E & { source: string; target: string }> {
+  const key = (s: string, t: string, ty?: string) => `${s}\u0000${t}\u0000${ty ?? ""}`;
+  const have = new Set(edges.filter((e) => e.source === twin || e.target === twin)
+    .map((e) => key(e.source, e.target, e.edge_type)));
+  const out: Array<E & { source: string; target: string }> = [];
+  for (const e of edges) {
+    if (e.source !== typo && e.target !== typo) continue;
+    const s = e.source === typo ? twin : e.source;
+    const t = e.target === typo ? twin : e.target;
+    const k = key(s, t, e.edge_type);
+    if (s === t || have.has(k)) continue;
+    have.add(k);
+    out.push({ ...e, source: s, target: t });
+  }
+  return out;
+}
+
 /** MICRO-PX10 (E.D., 4 Dec 2026) · a space at the END (or the beginning) of a
  *  name is a typo and goes by itself; spaces INSIDE a name are allowed by
  *  design. → the name without them. */

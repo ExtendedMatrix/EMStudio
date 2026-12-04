@@ -52,6 +52,9 @@ export interface InspectorCallbacks {
   onChangeCode?: () => void;
   /** MICRO-PX10 · a unit's name was typed with a space at an end: trimmed */
   onNameTrimmed?: (nodeId: string, name: string) => void;
+  /** MICRO-PX11 · a unit's name was typed with a separator a file name cannot
+   *  hold: each became «_» */
+  onNameCleaned?: (nodeId: string, from: string, to: string) => void;
   /** PROPRIETA · the verbs of a unit on its paradata group («Compact the
    *  properties», «Dissolve the group») that apply to it now */
   propertyGroupActions?: (nodeId: string) => Array<{ cmd: string; label: string; title?: string; run: () => void }>;
@@ -624,6 +627,14 @@ export function renderInspector(
       v = v.trim();
       nameInput.value = v;
       cb.onNameTrimmed?.(nodeId, v);
+    }
+    // MICRO-PX11 · a name becomes a file: a separator a file name cannot hold
+    // becomes «_» as it is typed (`30395/30389` → `30395_30389`), said in the Log
+    if (isStratigraphicType(node.node_type) && /[\\/:*?"<>|]/.test(v)) {
+      const was = v;
+      v = v.replace(/[\\/:*?"<>|]/g, "_");
+      nameInput.value = v;
+      cb.onNameCleaned?.(nodeId, was, v);
     }
     store.updateNode(nodeId, { name: v });
   });

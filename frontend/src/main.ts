@@ -376,7 +376,7 @@ import { buildOutlinerTree, loadSpacePrefs, opensFor, renderOutliner, saveSpaceP
 // MICRO-SEG19 · the Space's sidebar of tabs (N) and its toolbar (T), as Blender's
 import { chosenTab, findTab, findTool, loadTabs, panelRegion, rememberTab, sidebarOverlays, sidebarTabs,
          tabOfPanel, toolbarEntries, type CoreTab, type CoreTool, type SidebarTab, type ToolbarEntry } from "./space-sidebar";
-import { codeProblem, patchProxyNodes, proxyPartsOf, proxyRelPath, recodeUrls, trimName, unitBrief } from "./proxy-association";
+import { codeProblem, mergedEdges, patchProxyNodes, proxyPartsOf, proxyRelPath, recodeUrls, unitBrief, unitNamePlan, type UnitNamePlan } from "./proxy-association";
 import { groupNodeIdFor, planMove, planNewGroup, planRemove, RM_GROUP_TYPE, type GroupPlan } from "./rm-groups";
 import { shownModelName } from "./rm-names";
 import { buildChain, type FlowVersion, type VersionMode } from "./lod-flow";
@@ -4968,6 +4968,7 @@ function renderInspectorInto(host: HTMLElement): void {
       crossGraphLinks: (nodeId) => crossGraphLinks(nodeId),
       otherStudyCodes: () => otherStudyCodes(),
       onNameTrimmed: (_id, name) => logInfo(t("names.trimmedOne", { name })),
+      onNameCleaned: (_id, from, to) => logInfo(t("names.cleanedOne", { from, to })),
       // «does a twin already exist for this?» — asked of the Catalog's twin
       // register. Passed through unchanged: `searchTwins` is already total (any
       // failure resolves to NO_REGISTER), and the panel says «no register
@@ -10625,47 +10626,95 @@ function adoptMemberAsSlot(
 /**
  * MICRO-PX10 (E.D., 4 Dec 2026) · spaces INSIDE a unit's name are allowed by
  * design; a space at the END (or the beginning) is a typo and goes by itself,
- * at load and at save, noted only in the Log. A trimmed name another unit
- * already has is left as it is (two units would become one name). The same
- * rule as s3Dgraphy's `names.trim_unit_names` and EM Tools' (objects too).
- * Returns `[{id, from, to}]`.
+ * at load and at save, noted only in the Log.
+ * MICRO-PX11 (E.D., 4 Dec 2026 evening) · a name becomes a file: a separator
+ * a file name cannot hold becomes `_` (`30395/30389` → `30395_30389`); the
+ * space at the end is always the error — a unit «US1 » beside a «US1» goes
+ * INTO it, its relations with it (what the twin leaves empty, description and
+ * data keys, it takes). A separator whose cleaned name another unit has is
+ * kept and said. The same rule as s3Dgraphy's `names.trim_unit_names` and EM
+ * Tools' (objects too). → the plan (`unitNamePlan`).
  */
-function unitNameTrims(nodes: EmNode[]): Array<{ id: string; from: string; to: string }> {
+function unitNameTrims(nodes: EmNode[]): UnitNamePlan {
   const units = nodes.filter((n) => isStratigraphicType(String(n.node_type)) && typeof n.name === "string");
-  const taken = new Set(units.map((n) => String(n.name)));
-  const out: Array<{ id: string; from: string; to: string }> = [];
-  for (const n of units) {
-    const from = String(n.name);
-    const to = trimName(from);
-    if (to === from || !to || taken.has(to)) continue;
-    taken.add(to);
-    out.push({ id: n.id, from, to });
+  return unitNamePlan(units.map((n) => ({ id: n.id, name: String(n.name) })));
+}
+
+function sayTrims(plan: UnitNamePlan, when: "load" | "save", nameOf: (id: string) => string): void {
+  const w = t(when === "load" ? "names.atLoad" : "names.atSave");
+  const trims = plan.rename;
+  if (trims.length) {
+    logInfo(t("names.trimmed", { n: String(trims.length), when: w,
+      names: trims.slice(0, 8).map((x) => `«${x.from}» → «${x.to}»`).join(", ") + (trims.length > 8 ? " …" : "") }));
   }
-  return out;
+  for (const m of plan.merge) logInfo(t("names.merged", { name: m.from, twin: nameOf(m.into), when: w }));
+  for (const k of plan.kept) logInfo(t("names.keptClash", { name: k.from, clash: k.clash, when: w }));
 }
 
-function sayTrims(trims: Array<{ from: string }>, when: "load" | "save"): void {
-  if (!trims.length) return;
-  logInfo(t("names.trimmed", { n: String(trims.length), when: t(when === "load" ? "names.atLoad" : "names.atSave"),
-    names: trims.slice(0, 8).map((x) => `«${x.from}»`).join(", ") + (trims.length > 8 ? " …" : "") }));
+/** What the twin leaves empty (description, data keys) it takes from the typo. */
+function mergedFill(twin: EmNode, typo: EmNode): Partial<EmNode> {
+  const patch: Partial<EmNode> = {};
+  if (!twin.description && typo.description) patch.description = typo.description;
+  const td = (twin.data && typeof twin.data === "object") ? twin.data as Record<string, unknown> : null;
+  const yd = (typo.data && typeof typo.data === "object") ? typo.data as Record<string, unknown> : null;
+  if (yd) {
+    const data: Record<string, unknown> = { ...(td ?? {}) };
+    let changed = false;
+    for (const [k, v] of Object.entries(yd)) {
+      const cur = data[k];
+      if (cur === undefined || cur === null || cur === "" ||
+          (Array.isArray(cur) && !cur.length) ||
+          (typeof cur === "object" && cur && !Array.isArray(cur) && !Object.keys(cur).length)) {
+        data[k] = v; changed = true;
+      }
+    }
+    if (changed) patch.data = data as EmNode["data"];
+  }
+  return patch;
 }
 
-/** The trims on a document not seated yet (the load): in place, no undo. */
+/** The plan on a document not seated yet (the load): in place, no undo. */
 function trimUnitNamesInDoc(d: EmDocument, when: "load" | "save"): void {
-  const trims = unitNameTrims(d.graph.nodes);
-  const by = new Map(trims.map((x) => [x.id, x.to]));
+  const plan = unitNameTrims(d.graph.nodes);
+  if (!plan.rename.length && !plan.merge.length && !plan.kept.length) return;
+  const byId = new Map(d.graph.nodes.map((n) => [n.id, n] as const));
+  for (const m of plan.merge) {
+    const twin = byId.get(m.into), typo = byId.get(m.id);
+    if (!twin || !typo) continue;
+    const added = mergedEdges(d.graph.edges, m.id, m.into);
+    Object.assign(twin, mergedFill(twin, typo));
+    d.graph.edges = d.graph.edges.filter((e) => e.source !== m.id && e.target !== m.id).concat(added);
+    d.graph.nodes = d.graph.nodes.filter((n) => n.id !== m.id);
+  }
+  const by = new Map(plan.rename.map((x) => [x.id, x.to]));
   for (const n of d.graph.nodes) if (by.has(n.id)) n.name = by.get(n.id)!;
-  sayTrims(trims, when);
+  sayTrims(plan, when, (id) => String(byId.get(id)?.name ?? id));
 }
 
-/** The trims on the graphs of a file about to be saved: through the store
+/** The plan on the graphs of a file about to be saved: through the store
  *  (the CRDT and the undo see them), one batch per graph. */
 function trimUnitNamesBeforeSave(file: OpenFile): void {
   for (const sl of emtree.slotsOf(file.id)) {
-    const trims = unitNameTrims(sl.store.doc.graph.nodes);
-    if (!trims.length) continue;
-    sl.store.batch(() => { for (const x of trims) sl.store.updateNode(x.id, { name: x.to }); });
-    sayTrims(trims, "save");
+    const g = sl.store.doc.graph;
+    const plan = unitNameTrims(g.nodes);
+    if (!plan.rename.length && !plan.merge.length && !plan.kept.length) continue;
+    const byId = new Map(g.nodes.map((n) => [n.id, n] as const));
+    sl.store.batch(() => {
+      for (const m of plan.merge) {
+        const twin = byId.get(m.into), typo = byId.get(m.id);
+        if (!twin || !typo) continue;
+        const added = mergedEdges(sl.store.doc.graph.edges, m.id, m.into);
+        const fill = mergedFill(twin, typo);
+        if (Object.keys(fill).length) sl.store.updateNode(m.into, fill);
+        for (const e of added) {
+          const attrs = (e as { attributes?: Record<string, unknown> }).attributes;
+          sl.store.addEdge(e.source, e.target, String(e.edge_type ?? ""), attrs);
+        }
+        sl.store.deleteNode(m.id);
+      }
+      for (const x of plan.rename) sl.store.updateNode(x.id, { name: x.to });
+    });
+    sayTrims(plan, "save", (id) => String(byId.get(id)?.name ?? id));
   }
 }
 

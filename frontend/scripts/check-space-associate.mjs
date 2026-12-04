@@ -49,6 +49,22 @@ eq(A.codeProblem(""), "code.empty", "an empty code");
 eq(A.codeProblem("A:B"), "code.badChar", "a colon in a code");
 eq(A.trimName(" BSL.408994 "), "BSL.408994", "the spaces at the ends go");
 eq(A.trimName("Muro di cinta"), "Muro di cinta", "the spaces inside stay");
+// MICRO-PX11 · a separator a file cannot hold → «_», the space at the end goes into its twin
+eq(A.fileSafeName('30395/30389'), "30395_30389", "a slash in a unit's name → «_»");
+eq(A.fileSafeName('a\\b:c*d?e"f<g>h|i'), "a_b_c_d_e_f_g_h_i", "every separator, one for one");
+eq(A.fileSafeName("409165=409163bis") + " " + A.fileSafeName("409171+409172"), "409165=409163bis 409171+409172", "= and + stay");
+eq(A.cleanUnitName(" 1/2 "), "1_2", "spaces and a separator");
+{
+  const plan = A.unitNamePlan([{ id: "a", name: "30395/30389" }, { id: "b", name: "409029" }, { id: "c", name: "409029 " },
+                               { id: "d", name: "US2 " }, { id: "e", name: "A/B" }, { id: "f", name: "A_B" }, { id: "g", name: "Muro di cinta" }]);
+  eq(JSON.stringify(plan.rename), JSON.stringify([{ id: "a", from: "30395/30389", to: "30395_30389" }, { id: "d", from: "US2 ", to: "US2" }]), "the renames");
+  eq(JSON.stringify(plan.merge), JSON.stringify([{ id: "c", from: "409029 ", into: "b" }]), "«409029 » goes into «409029»");
+  eq(JSON.stringify(plan.kept), JSON.stringify([{ id: "e", from: "A/B", clash: "A_B" }]), "a taken cleaned name: kept");
+  const edges = [{ source: "b", target: "ep", edge_type: "has_first_epoch" }, { source: "c", target: "ep", edge_type: "has_first_epoch" },
+                 { source: "x", target: "c", edge_type: "is_after" }, { source: "c", target: "b", edge_type: "is_after" }];
+  eq(JSON.stringify(A.mergedEdges(edges, "c", "b")), JSON.stringify([{ source: "x", target: "b", edge_type: "is_after" }]),
+     "the typo's relations pass to the twin: not one it has, not one to itself");
+}
 
 // ── MICRO-PROVA-DEV47 p.5 · a proxy taken away; a unit in brief ─────────────
 {
