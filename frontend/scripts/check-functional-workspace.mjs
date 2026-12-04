@@ -525,10 +525,12 @@ try {
     ok(Math.abs(glide - rel.view.rot) > 0.5, `…inertia at the release (${rel.view.rot.toFixed(1)}° → ${glide.toFixed(1)}°)`);
     const g0 = rel.live.gap;
     await o.page.mouse.move(cb.x + cb.width * 0.5, cb.y + cb.height * 0.5);
+    await o.page.keyboard.down("Shift"); // MICRO-ES1 · Shift + the wheel
     await o.page.mouse.wheel(0, 300);
+    await o.page.keyboard.up("Shift");
     await o.page.waitForTimeout(300);
     const g1 = (await H(o.page, (w) => window.__EM_DRAG__.landscapeCube(w), win)).live.gap;
-    ok(g1 < g0, `the wheel: the planes closer (${g0.toFixed(0)} → ${g1.toFixed(0)} px)`);
+    ok(g1 < g0, `Shift + the wheel: the planes closer (${g0.toFixed(0)} → ${g1.toFixed(0)} px)`);
     await o.page.click("[data-lc-reset]");
     await o.page.waitForFunction((w) => window.__EM_DRAG__.landscapeCube(w).view.gap === null, win, { timeout: 10000 });
     ok(true, "⟲: back to the first view");

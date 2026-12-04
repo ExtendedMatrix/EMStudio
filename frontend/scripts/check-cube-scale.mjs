@@ -383,10 +383,12 @@ try {
     // the wheel: the distance between the planes, shared
     const bx = await page.locator(`${body(w)} svg.lc-svg`).boundingBox();
     await page.mouse.move(bx.x + bx.width / 2, bx.y + 30);
+    await page.keyboard.down("Shift"); // MICRO-ES1 · Shift + the wheel
     await page.mouse.wheel(0, -300);
+    await page.keyboard.up("Shift");
     await page.waitForTimeout(300);
     s1 = await cubeOf(page, w); s2 = await cubeOf(page, w2);
-    ok(s1.view.gap != null && s2.view.gap === s1.view.gap, "the wheel parts the planes of both");
+    ok(s1.view.gap != null && s2.view.gap === s1.view.gap, "Shift + the wheel parts the planes of both");
     // the horizon: a click on a plane's name, both windows
     await page.click(`${body(w)} text[data-lc-plane-name="E3"]`, { force: true });
     await waitFor(page, (sel) => /lc-plane-cur/.test(document.querySelector(`${sel} [data-lc-plane="E3"]`)?.getAttribute("class") ?? ""), body(w2), "horizon shared");

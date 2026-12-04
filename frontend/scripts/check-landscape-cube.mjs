@@ -106,6 +106,20 @@ for (const profile of ["community", "none", "lab"]) {
 // ── 2 · the pure drawing ────────────────────────────────────────────────────
 const LC = await load("landscape-cube.ts", "lab", [paletteStub]);
 const tt = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
+// MICRO-ES1 · the wheel alone scrolls the area; Shift + wheel (deltaX on macOS) or a pinch parts the planes
+{
+  const W0 = { shiftKey: false, ctrlKey: false, deltaX: 0, deltaY: -100, deltaMode: 0 };
+  eq(LC.lcWheelGap(W0), null, "ES1: the wheel alone is left to the area's scroll");
+  eq(LC.lcWheelGap({ ...W0, shiftKey: true }), -100, "ES1: Shift + wheel parts the planes (deltaY)");
+  eq(LC.lcWheelGap({ ...W0, shiftKey: true, deltaY: 0, deltaX: -100 }), -100, "ES1: Shift + a mouse wheel on macOS (deltaX) parts them too");
+  eq(LC.lcWheelGap({ ...W0, shiftKey: true, deltaY: 0, deltaX: 0 }), null, "ES1: a zero delta does nothing");
+  eq(LC.lcWheelGap({ ...W0, shiftKey: true, deltaY: -3, deltaMode: 1 }), -48, "ES1: lines read as pixels");
+  eq(LC.lcWheelGap({ ...W0, ctrlKey: true, deltaY: 4 }), 4, "ES1: a pinch keeps parting the planes");
+  eq(LC.lcWheelGap({ ...W0, ctrlKey: true, deltaY: 0, deltaX: 9 }), null, "ES1: a pinch's sideways delta is not a distance");
+  ok(LC.lcGapStep(100, -100) > 100 && LC.lcGapStep(100, 100) < 100, "ES1: up parts, down closes");
+  eq(LC.lcGapStep(13, 1e6), 12, "ES1: the planes touching at the least (12 px)");
+  eq(LC.lcGapStep(500, -1e6), 600, "ES1: at most 600 px");
+}
 const sq = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w]];
 const answer = {
   scale: "building",
@@ -338,7 +352,7 @@ try {
   await page.waitForFunction(() => /lc-lit/.test(document.querySelector('.lc-body .lc-fp[data-lc-unit="F1"][data-lc-lane="E2"]')?.getAttribute("class") ?? ""), null, { timeout: 10000 });
   d = await drawn(page);
   eq(d.filter((x) => /lc-lit/.test(x.cls)).map((x) => `${x.id}@${x.lane}`), ["F1@E2"], "selecting the room «aedes» lights what it reads (F1 on II)");
-  // MICRO-MF07 · the turntable: a drag turns (and tilts), the wheel parts the planes; nothing redrawn meanwhile
+  // MICRO-MF07 · the turntable: a drag turns (and tilts), Shift + the wheel parts the planes (ES1); nothing redrawn meanwhile
   const trE2 = () => H(page, () => document.querySelector('.lc-body [data-lc-plane="E2"]').getAttribute("transform"));
   const hgt = () => H(page, () => Number(document.querySelector(".lc-body svg.lc-svg").getAttribute("height")));
   await page.waitForTimeout(1500);   // the repaints of the selection above settle
@@ -355,10 +369,17 @@ try {
   ok(cs.view.rot !== 30 && cs.view.tilt > 0.34, "…turned and tilted (the vertical drag)");
   const h0 = await hgt();
   await page.mouse.move(bx.x + bx.width / 2, bx.y + 20);
+  // MICRO-ES1 · the wheel alone leaves the distance; Shift + wheel parts the planes
+  const gNone = (await cubeOf(page, w)).view.gap;
   await page.mouse.wheel(0, -400);
+  await page.waitForTimeout(300);
+  eq((await cubeOf(page, w)).view.gap, gNone, "ES1: the wheel alone does not move the planes");
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, -400);
+  await page.keyboard.up("Shift");
   await page.waitForFunction((h) => Number(document.querySelector(".lc-body svg.lc-svg")?.getAttribute("height")) > h, h0, { timeout: 10000 });
   cs = await cubeOf(page, w);
-  ok(cs.view.gap > cs.live.planeH * 0.65, "the wheel parts the planes (the view kept per window)");
+  ok(cs.view.gap > cs.live.planeH * 0.65, "Shift + the wheel parts the planes (the view kept per window)");
   await shot(page, "lc-2-turned");
   eq(errors, [], "no page error");
   await ctx.close();

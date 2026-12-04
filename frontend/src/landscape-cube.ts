@@ -32,7 +32,7 @@
  * horizons' footprints (no big coordinates in the transforms), and a drag
  * changes nothing but the affine transform of each plane (requestAnimationFrame,
  * inertia at the release, the tilt with the vertical drag, the distance
- * between the planes with the wheel). The fit: centred on the envelope of the
+ * between the planes with Shift + the wheel, MICRO-ES1). The fit: centred on the envelope of the
  * footprints (the far outliers left out of the fit), scaled to the area, the
  * planes close (short verticals). And the PLAN BY HORIZON (`renderFunctional
  * PlanInto`, the «Space» of the workspace Functional): the same answer seen
@@ -1036,13 +1036,38 @@ function wireTurntable(live: Live, onClick: (target: Element, at: P2) => void): 
   };
   el.addEventListener("pointerup", end);
   el.addEventListener("pointercancel", end);
+  // MICRO-ES1 (E.D., 4 Dec 2026) · the wheel alone scrolls the area (its
+  // scrollbar, up and down, as any list); Shift + the wheel parts or closes the
+  // planes — the distance between the epochs, the same `gap` the reset and the
+  // lock carry — continuously (one paint per frame). macOS turns a mouse wheel
+  // with Shift into a HORIZONTAL scroll (deltaX), hence `deltaY || deltaX`; a
+  // trackpad's two fingers with Shift give either. A pinch (ctrl-wheel in
+  // Chrome and Firefox) keeps parting the planes as before: the page must not
+  // zoom.
   el.addEventListener("wheel", (e) => {
+    const g = lcWheelGap(e, el.clientHeight || 600);
+    if (g == null) return;
     e.preventDefault();
     const v = vs(live.win);
-    const cur = v.gap ?? live.fit.gap;
-    v.gap = Math.max(GAP_MIN, Math.min(GAP_MAX, cur * Math.exp(-e.deltaY * 0.0015)));
+    v.gap = lcGapStep(v.gap ?? live.fit.gap, g);
     ask();
   }, { passive: false });
+}
+
+/** MICRO-ES1 · the delta of a wheel event that parts the planes (pixels), or
+ *  null when the wheel is left to scroll the area: Shift (the mouse's wheel
+ *  arrives as deltaX on macOS) or a pinch (ctrlKey). Lines and pages read as
+ *  pixels. */
+export function lcWheelGap(e: { shiftKey: boolean; ctrlKey: boolean; deltaX: number; deltaY: number; deltaMode: number }, pageH = 600): number | null {
+  if (!e.shiftKey && !e.ctrlKey) return null;
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? pageH : 1;
+  const d = (e.deltaY || (e.shiftKey ? e.deltaX : 0)) * unit;
+  return d ? d : null;
+}
+/** MICRO-ES1 · the distance between the planes after a wheel's delta: up parts
+ *  them, down brings them closer, from the planes touching (GAP_MIN) to GAP_MAX. */
+export function lcGapStep(gap: number, delta: number): number {
+  return Math.max(GAP_MIN, Math.min(GAP_MAX, gap * Math.exp(-delta * 0.0015)));
 }
 
 /** MICRO-MF08 · the last press on a window's drawing (it may be redrawn before the release) */
@@ -1188,7 +1213,12 @@ export function renderLandscapeCubeInto(body: HTMLElement, winId: string): void 
   const notes = document.createElement("p");
   notes.className = "fm-note lc-foot";
   notes.textContent = "·";
-  foot.append(count, legend, notes);
+  // MICRO-ES1 · the two gestures of the wheel, said once under the drawing
+  const wheelHint = document.createElement("span");
+  wheelHint.className = "fm-count-line lc-wheel-hint";
+  wheelHint.dataset.lcWheelHint = "";
+  wheelHint.textContent = t("lc.wheelHint");
+  foot.append(count, legend, notes, wheelHint);
   body.appendChild(foot);
   // MICRO-MF08 · a narrow area (two Cubes side by side): drawn to its width
   const width = Math.max(200, (wrap.clientWidth || body.clientWidth || 760) - 4);
