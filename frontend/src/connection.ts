@@ -199,6 +199,42 @@ export function wherePhrase(s: ConnectionState): string {
   return t("where.local");
 }
 
+/**
+ * MICRO-UX5 (E.D. 3 Dec 2026, p.68–72) · THE moves between the three places,
+ * decided in one place. dev.165: «In a room» asked for a token pasted by hand,
+ * Cancel entered the room anyway (no token, no network), «On this computer»
+ * did nothing from a room that was reconnecting, and only «With an app» got
+ * out of it. The rules now:
+ *
+ *  · every move LEAVES what it leaves (a room reconnecting is still a room, an
+ *    app waited for is still an app) — so each place can always be left;
+ *  · going into a room goes through the node's ACCESS (ORCID or the node's
+ *    password, «Io»), never a token pasted; a node with no sign-in at all (a
+ *    dev node, open) is entered without one;
+ *  · nothing is left before the room is sure to be entered: a node that does
+ *    not answer, an access not given (Cancel), a room not chosen leave the
+ *    session exactly where it was.
+ *
+ * `now.paired` is a pairing with an app (connected or waited for);
+ * `now.inRoom` a room (connected or reconnecting). For «hub», `f` says what
+ * the page knows of the node; `open` is «the node asks no sign-in»,
+ * `reachable` whether it answered.
+ */
+export type WhereStep = "nothing" | "leave" | "pair-app" | "pick-node" | "pick-room" | "node-silent" | "enter-node" | "join-room";
+export function whereSteps(now: { inRoom: boolean; paired: boolean; room: string | null; connected: boolean },
+                           to: SessionMode,
+                           f: { node?: string; room?: string; token?: boolean; open?: boolean; reachable?: boolean } = {}): WhereStep[] {
+  const somewhere = now.inRoom || now.paired;
+  if (to === "standalone") return somewhere ? ["leave"] : ["nothing"];
+  if (to === "sidecar") return now.paired ? ["nothing"] : [...(now.inRoom ? ["leave" as const] : []), "pair-app"];
+  if (!f.node) return ["pick-node"];
+  if (!f.room) return ["pick-room"];
+  if (now.inRoom && now.room === f.room && now.connected) return ["nothing"];
+  if (f.reachable === false) return ["node-silent"];
+  if (!f.token && !f.open) return ["enter-node"];
+  return [...(somewhere ? ["leave" as const] : []), "join-room"];
+}
+
 export type Health = "ok" | "warn" | "bad";
 
 /**

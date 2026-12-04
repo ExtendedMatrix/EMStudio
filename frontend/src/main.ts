@@ -637,6 +637,7 @@ import { choose, confirmLot, engineChoices, humanBytes, INV_GROUPS, inventoryFro
 import { type HostInfo, type LayoutPayload, SyncClient, SYNC_ACCEPTS, type SyncAccept } from "./sync";
 import { type Access, type ConnectionGestures, type ConnectionState, type NodeApi, type ServiceSeen, type NodeEntry, type Reach, nodeAccessOf, nodeApi,
   renderMyRooms, renderNodeAccess, renderRoomPanel, renderWhereSection, roleBadge, roomStateId, shortNode, unreachableError, whereDetails, whereHealth, wherePhrase,
+  whereSteps,
   type OrphanAsset, type RoomInfo } from "./connection";
 import { stateBadge, stateSign } from "./state-symbols";
 import * as alignment from "./alignment";
@@ -2072,7 +2073,8 @@ function connectionGestures(): ConnectionGestures {
     openNodeSettings: away(() => openNodeSettings()),
     openRoomSettings: () => openRoomPanel(),
     openOnNode: away(() => shareThisRoom()),
-    leaveRoom: away(() => { if (sync.connected) btnSync.click(); }),
+    // MICRO-UX5 · a room without network is left as well as a connected one
+    leaveRoom: away(() => { if (sync.inRoom || sync.connected) leavePlace(); }),
     // R1 · the node's rooms, with this session's access
     listRooms: () => nodeHttp(getSettings().sync.hubUrl.trim()).rooms(),
     // A2 · the same sign-in, straight away; on the way back the menu opens
@@ -2088,10 +2090,14 @@ function connectionGestures(): ConnectionGestures {
     // entering a node: the same sign-ins as before (oidc.ts); on the way back
     // the menu lands on «Il mio spazio» (rooms, space, permissions)
     enterNode: (url, how) => {
+      // MICRO-UX5 · entered because «In a room» asked it: back into that room
+      const rejoin = roomAfterEntry && url.replace(/\/+$/, "") === getSettings().sync.hubUrl.trim().replace(/\/+$/, "")
+        ? roomAfterEntry : undefined;
       closeWhoMenu();
       useNodeAddress(url);
-      if (how === "orcid") void signIntoNode({ idpHint: "orcid", intent: "identity", then: "space" });
-      else void signIntoNode({ intent: "identity", loginHint: currentIdentity()?.orcid || undefined, then: "space" });
+      const then = rejoin ? undefined : "space" as const;
+      if (how === "orcid") void signIntoNode({ idpHint: "orcid", intent: "identity", then, rejoin });
+      else void signIntoNode({ intent: "identity", loginHint: currentIdentity()?.orcid || undefined, then, rejoin });
     },
     useNode: (url) => { useNodeAddress(url); repaintWhoMenu(); },
     retryNode: (url) => {
@@ -10780,7 +10786,8 @@ function newDocument(): void {
  * shows the room's data.
  */
 function leaveHostDocuments(): void {
-  if (sync.connected || sync.retrying) sync.disconnect();
+  // MICRO-UX5 · a room reconnecting is left too (`inRoom`), not only a connected one
+  if (sync.connected || sync.retrying || sync.inRoom) sync.disconnect();
   hostInfo = {};
   hostNotice = null;
   renderSidecarDetail();
@@ -12609,15 +12616,11 @@ function askMoveHere(body: HTMLElement, plan: ReturnType<typeof movePlan>, room:
   });
 }
 
-/** R1 · enter a room picked from the list: it becomes the session's room */
+/** R1 · enter a room picked from the list: it becomes the session's room.
+ *  T1 · changing room is leaving one: its graphs go, through the one door —
+ *  MICRO-UX5 · in `joinHubRoom`, only once the new room is sure to be entered. */
 function enterRoom(roomId: string): void {
-  const s = getSettings();
-  saveSettings({ ...s, sync: { ...s.sync, hubRoom: roomId } });
-  if (sync.connected && sync.room === roomId) return;
-  // T1 · changing room is leaving one: its graphs go, through the one door
-  if (sync.connected || sync.retrying) leaveHostDocuments();
-  hubReconnecting = false;
-  void joinHubRoom();
+  void joinHubRoom(roomId);
 }
 
 /**
@@ -20668,13 +20671,42 @@ btnSync.addEventListener("click", () => {
 // nothing else names them (MICRO-COR08: the hidden Standalone · Sidecar · Hub
 // buttons it used to press are gone). The first two reuse the sync toggle
 // (btnSync) rather than reimplementing it.
+/** MICRO-UX5 · where the session is, for `whereSteps` */
+function whereNow(): { inRoom: boolean; paired: boolean; room: string | null; connected: boolean } {
+  return { inRoom: sync.inRoom, paired: !sync.inRoom && (sync.connected || sync.retrying || sidecarWaiting),
+           room: sync.room, connected: sync.connected };
+}
+/** MICRO-UX5 · leave the app or the room, whatever its state: connected,
+ *  waited for, or reconnecting. dev.165 left only a CONNECTED place (`sync.
+ *  connected || sync.retrying`, and `retrying` is the sidecar's word): a room
+ *  without network could not be left with «On this computer». `disconnect`
+ *  says «closed» only when a socket was there, so the mode is set here. */
+function leavePlace(): void {
+  const wasRoom = sync.inRoom;
+  leaveHostDocuments();
+  sidecarWaiting = false;
+  hubReconnecting = false;
+  if (wasRoom) {
+    setRoomAuthor(null);
+    hubPresence = emptyPresence();
+    renderHubRoster();
+  }
+  document.body.classList.remove("sync-active");
+  btnSync.classList.remove("active");
+  btnSync.textContent = "Sync";
+  setModeIndicator("standalone");
+}
 /** On this computer: leave the app or the room → back to the local document */
 function modeStandalone(): void {
-  if (sync.connected || sync.retrying) btnSync.click();
+  if (whereSteps(whereNow(), "standalone")[0] === "leave") leavePlace();
 }
-/** With an app: live-synced to the host (Blender/EMtools) — ADR-002 */
+/** With an app: live-synced to the host (Blender/EMtools) — ADR-002. From a
+ *  room the room is left first (dev.165: the click from a connected room did
+ *  nothing, from a reconnecting one it replaced the room without saying so). */
 function modeSidecar(): void {
-  if (!sync.connected && !sync.retrying) btnSync.click();
+  const steps = whereSteps(whereNow(), "sidecar");
+  if (steps.includes("leave")) leavePlace();
+  if (steps.includes("pair-app")) btnSync.click();
 }
 const MODES: Record<"standalone" | "sidecar" | "hub", () => void> = {
   standalone: modeStandalone,
@@ -20710,23 +20742,60 @@ zoomSelBtn?.addEventListener("click", () => {
 });
 paintZoomSelection();
 
-/** In a room: the room of Settings on the node of Settings (StratiGraph Server,
- *  P4.2). The TOKEN is asked for and kept in memory only — the same rule the AI
- *  key follows, because a token written to disk is a token that leaks. */
-async function joinHubRoom(): Promise<void> {
+/** In a room: the room of Settings (or the one picked) on the node of Settings
+ *  (StratiGraph Server, P4.2). The token is never asked here.
+ *
+ *  MICRO-UX5 (E.D. 3 Dec 2026, p.68–72) · dev.165 asked «Access token for the
+ *  StratiGraph Server…» in a text box, and Cancel entered the room anyway,
+ *  without token and without network («siamo in un nodo e in una stanza: non ha
+ *  senso»). Now the moves are `whereSteps`'s: without an access the chip's
+ *  menu opens on «Io», on the node's line (ORCID or the node's password), and
+ *  the room opens by itself on the way back (`roomAfterEntry` → `rejoin`); a
+ *  node that does not answer is said and nothing changes; a node with no
+ *  sign-in at all (dev, open) is entered as before. The token stays in memory
+ *  only — the same rule the AI key follows. */
+async function joinHubRoom(roomId?: string): Promise<void> {
   const s = getSettings().sync;
-  if (!s.hubUrl || !s.hubRoom) {
-    toast(t("hub.needsConfig"));
-    openNodeSettings();
+  const node = s.hubUrl.trim().replace(/\/+$/, "");
+  const room = roomId ?? s.hubRoom;
+  const now = whereNow();
+  const first = whereSteps(now, "hub", { node, room, token: !!hubToken })[0];
+  if (first === "pick-node") {
+    whoChooserOpen = true;
+    openWhoMenu("node", t("where.pickNodeFirst"));
+    void paintWhoChooser();
     return;
   }
-  if (sync.room === s.hubRoom && sync.connected) return;   // already there
+  if (first === "pick-room") { openWhoMenu("space", t("where.pickRoomFirst")); return; }
+  if (first === "nothing") return;   // already there
+  // the node asked now, before anything is left: does it answer, does it ask a sign-in
+  const reach = (await probeNode(node)).reach;
+  const open = reach === "reachable" && !hubToken ? !(await loadAuthConfig(node)) : false;
+  const steps = whereSteps(whereNow(), "hub", { node, room, token: !!hubToken, open, reachable: reach === "reachable" });
+  if (steps[0] === "node-silent") {
+    const said = t("where.nodeSilentRoom", { node: shortNode(node), room });
+    logWarn(said);
+    toast(said);
+    return;
+  }
+  if (steps[0] === "enter-node") {
+    logInfo(`room: «${room}» waits for an access to ${node}`);
+    openWhoMenu("node", t("where.enterNodeFirst", { room, node: shortNode(node) }));
+    roomAfterEntry = room;   // after openWhoMenu: opening the menu clears it
+    return;
+  }
+  if (steps[0] === "nothing") return;
+  if (steps.includes("leave")) leavePlace();
+  if (s.hubRoom !== room) saveSettings({ ...getSettings(), sync: { ...getSettings().sync, hubRoom: room } });
   // A4 · the room's socket is opened with the token: a fresh one, if it can be
   await renewIfDueSoon();
-  const token = hubToken ?? (await askText(t("hub.tokenPrompt"))) ?? "";
-  hubToken = token || null;
-  connectToHub(s.hubUrl, s.hubRoom, hubToken);
+  connectToHub(s.hubUrl, room, hubToken);
 }
+/** MICRO-UX5 · the room «In a room» was going into when the node asked for an
+ *  access: the sign-in started from «Io» comes back into it (`rejoin`). Any
+ *  other opening or closing of the menu forgets it. */
+// `var`: `closeWhoMenu` may run while the module is still evaluated (TDZ)
+var roomAfterEntry: string | null = null;
 
 /** The access token for this session. In MEMORY: never localStorage, never the
  *  settings file — a token on disk outlives the reason it was issued. */
@@ -21838,7 +21907,8 @@ function placeSign(p: who.PlaceModel, cls: string): HTMLElement {
   box.appendChild(icon);
   const label = document.createElement("span");
   label.className = "place-label";
-  label.textContent = p.labelKey ? t(p.labelKey) : p.label;
+  // MICRO-UX5 · an app that is off is not «Blender»: it is «waiting for Blender»
+  label.textContent = p.labelKey ? t(p.labelKey) : p.kind === "app" && p.waiting ? t("wplace.appWaiting", { app: p.label }) : p.label;
   box.appendChild(label);
   if (p.kind === "room" && (p.faces.length || p.more)) {
     const faces = document.createElement("span");
@@ -21876,7 +21946,7 @@ function paintChipPlace(): void {
   chip.querySelector(".who-dot")?.before(sign);
   chip.dataset.place = p.kind;
   const said = p.kind === "room" ? t("wplace.chipRoom", { room: p.label, n: String(p.faces.length + p.more) })
-    : p.kind === "app" ? t("wplace.chipApp", { app: p.label }) : t("wplace.computer");
+    : p.kind === "app" ? t(p.waiting ? "wplace.appWaiting" : "wplace.chipApp", { app: p.label }) : t("wplace.computer");
   const base = (chip.title || "").split("\n").filter((l) => !l.startsWith(`${t("who.tab.where")}: `)).join("\n");
   chip.title = `${base}\n${t("who.tab.where")}: ${said}`;
   chip.setAttribute("aria-label", chip.title);
@@ -21934,6 +22004,7 @@ function resumePendingSign(): void {
 }
 
 function closeWhoMenu(): void {
+  roomAfterEntry = null;
   document.getElementById("who-menu")?.remove();
   document.getElementById("ns-who-chip")?.setAttribute("aria-expanded", "false");
   whoMenuFocus = null;
@@ -22106,8 +22177,19 @@ function paintWhoMenu(menu: HTMLElement): void {
   const st = connectionState();
 
   if (whoMenuTab === "me") {
+    // MICRO-UX5 (E.D. p.37: «evidenziare meglio») · what is still to do was only
+    // the tab's tooltip («To do: say who signs, or sign in on a node»): now one
+    // line at the top of «Io», saying WHICH of the two, and its section marked
+    const todo = states.me === "todo" && !whoMenuWhy
+      ? (!f.author ? "author" : !f.node ? "noNode" : !f.signedIn ? "node" : null) : null;
+    if (todo) {
+      const line = el("p", "who-todo", t(`who.todo.${todo}`, { node: f.node ? hostOf(f.node) : "" }));
+      line.dataset.whoTodo = todo;
+      body.appendChild(line);
+    }
     // IO · the author (who signs, on this computer)…
     const a = section("author");
+    if (todo === "author") a.classList.add("todo");
     const acts = el("div", "who-acts");
     if (f.author) {
       const line = el("div", "who-line");
@@ -22130,6 +22212,7 @@ function paintWhoMenu(menu: HTMLElement): void {
 
     // …and the account on the node, its state in ONE line
     const n = section("node", false);
+    if (todo === "node" || todo === "noNode") n.classList.add("todo");
     if (!f.node) n.appendChild(el("p", "who-state who-none", t("who.node.none")));
     else {
       renderNodeAccess(n, { ...st, node: f.node, reach: pf.reach ?? st.reach }, g);
@@ -22151,7 +22234,11 @@ function paintWhoMenu(menu: HTMLElement): void {
     if (f.node) pick.className = "link";
     pick.setAttribute("aria-expanded", String(whoChooserOpen));
     links.appendChild(pick);
+    // MICRO-UX5 (p.37: «mi deve portare ad un elenco di nodi che aggiungo a mano
+    // o ricevo da un elenco ufficiale») · it says where it goes: the list of the
+    // nodes this computer knows, in Settings › Connections
     const manage = btn("manage", t("who.manage"), () => { closeWhoMenu(); openNodeSettings(); });
+    manage.title = t("who.manageTitle");
     manage.className = "link";
     links.appendChild(manage);
     n.appendChild(links);

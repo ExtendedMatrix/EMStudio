@@ -13701,3 +13701,15 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 
 /* MICRO-UX4 p.55 · a blocked row of the queue says why under «blocked» */
 .al-qwhy { display: block; font-size: 11px; color: var(--warn-ink); white-space: normal; max-width: 34ch; line-height: 1.25; }
+
+/* MICRO-UX5 · «Io»: what is still to do, one visible line, and its section marked */
+.who-menu .who-todo {
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--warn-soft);
+  color: var(--text);
+  border: 1px solid var(--warn);
+  font-weight: 600;
+}
+.who-menu .who-sect.todo { border-color: var(--warn); box-shadow: inset 3px 0 0 var(--warn); }
