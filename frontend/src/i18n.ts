@@ -19880,7 +19880,7 @@ const IT: Dict = {
   "al.block.author": "nessuno firma: di' prima chi è l'autore",
   "al.file.in_cloud": "solo online",
   "al.cloud.badge": "in {where}",
-  "al.cloud.whereUnknown": "la cartella cloud",
+  "al.cloud.whereUnknown": "un cloud",
   "al.cloud.offline": "Questo computer non è in rete: {where} ora non può scaricare",
   "al.cloud.badgeTitle": "{v} versioni di questo asset hanno i file solo online in {where}, non su questo computer ({n} file · {mb} MB): mai lette qui, i numeri sono la stima del grafo",
   "al.cloud.versionTitle": "Solo online in {where}, non su questo computer ({mb} MB): mai letta qui, i numeri sono la stima del grafo.\n{path}",
