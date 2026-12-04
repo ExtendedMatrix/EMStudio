@@ -370,8 +370,10 @@ const geoWords = (d: Record<string, unknown> | null): string => {
   const e = d ? epsgOf(d) : null;
   if (!d || e === null) return d && (num(d.shift_x) || num(d.shift_y)) ? `${t("gr.notGeoref")} · ${fmtCoord(num(d.shift_x))}, ${fmtCoord(num(d.shift_y))}` : t("gr.notGeoref");
   const rot = num(d.rotation);
-  return `EPSG:${e} · ${fmtCoord(num(d.shift_x))}, ${fmtCoord(num(d.shift_y))}${rot ? ` · ${fmtCoord(rot)}°` : ""}`
-    + (typeof d.datum_operation === "string" ? ` · ${d.datum_operation}` : "");
+  // MICRO-UX1 p.4 (E.D., dev.163 p.02: «Shift» beside the two numbers) · each
+  // number says what it is: the shift, the transformation between datums
+  return `EPSG:${e} · ${t("ux.shiftWord")} ${fmtCoord(num(d.shift_x))}, ${fmtCoord(num(d.shift_y))}${rot ? ` · ${fmtCoord(rot)}°` : ""}`
+    + (typeof d.datum_operation === "string" ? ` · ${t("ux.datumWord")} ${d.datum_operation}` : "");
 };
 
 /** the patch that makes a GeoPositionNode say what `src` says (a field `src`

@@ -8,7 +8,7 @@ import { edgeStyle, nodeStyle } from "./palette";
 import { dataGlyphLabel, glyphFor, glyphSvg } from "./glyphs";
 import { activeTheme, canvasTheme } from "./theme";
 import { classOf, conceptParts, edgeLabel, isGroupType, isStratigraphicType, isUnnumbered, nodeElementText, nodeElements, propertyLabel, stratigraphicKindLabel, stratigraphicKindOf, typeDescription, typeLabel } from "./rules";
-import { provenanceRows, provHelp } from "./provenance-ui";
+import { provenanceRows } from "./provenance-ui";
 import { renderObliteration } from "./obliteration-ui";
 import { renderProxyStatus } from "./proxy-status-ui";
 import type { AuthorityCandidate, EmEdge, EmNode } from "./types";
@@ -24,7 +24,7 @@ import { renderSitePosition } from "./study-panel";
 import { linksOfGraph } from "./links";
 import { chainCard, isChainNode } from "./hdto-card";
 import { naturalFields, qualeOf, TRANSLATION_TYPE } from "./translation";
-import { isGeometryProperty, propertyValue } from "./paradata-chain";
+import { extractorsOfProperty, isGeometryProperty, propertiesOf, propertyValue, sourceOf } from "./paradata-chain";
 import { isInterpreted } from "./property-value";
 import { ACQUIRED_TYPES, acquiredText, parseAcquired } from "./door";
 import { geometryValueEl } from "./paradata-inspector";
@@ -339,7 +339,7 @@ export function repaintTimeRows(): void {
  */
 function renderTimeRows(host: HTMLElement, store: DocumentStore,
                         c: { status: ChronStatus; entry: ChronEntry | null; stale: boolean },
-                        onJump: (id: string) => void): void {
+                        onJump: (id: string) => void, selfId: string | null = null): void {
   const name = (id: string | null | undefined): string => (id ? String(store.node(id)?.name || id) : "?");
   const note = (text: string): void => {
     const row = el("div", "insp-prop-row insp-prop-time insp-prop-inherited");
@@ -400,6 +400,76 @@ function renderTimeRows(host: HTMLElement, store: DocumentStore,
     }
     row.appendChild(from);
     host.appendChild(row);
+    // MICRO-UX1 p.3 (E.D., dev.163 p.01: «qui il contenuto del nodo che spiega
+    // + link per andare sul documento») · under a dating, the reading that
+    // gives it: the extractor's words, and the document a click away
+    const root = side === "start" ? e.start_root : e.end_root;
+    const holder = rule === "written" ? selfId
+      : (rule === "tpq" || rule === "taq") && root?.rule === "written" ? root.node
+      : rule === "contained" ? (e.contained?.original ?? e.contained?.source ?? null) : null;
+    const why = holder ? explainerOf(store, holder, side) : null;
+    if (why) {
+      const ex = el("div", "insp-time-why");
+      ex.dataset.timeWhy = why.extractor;
+      const xb = el("button", "insp-link insp-time-why-x", why.name) as HTMLButtonElement;
+      xb.type = "button";
+      xb.title = t("ux.timeWhyX");
+      xb.addEventListener("click", () => onJump(why.extractor));
+      ex.appendChild(xb);
+      if (why.text) ex.appendChild(el("span", "insp-time-why-text", why.text));
+      if (why.doc) {
+        const db = el("button", "insp-link insp-time-why-doc", `← ${why.docName}`) as HTMLButtonElement;
+        db.type = "button";
+        db.dataset.go = why.doc;
+        db.title = t("ux.timeWhyDoc");
+        db.addEventListener("click", () => onJump(why.doc!));
+        ex.appendChild(db);
+      }
+      host.appendChild(ex);
+    }
+  }
+}
+
+/** MICRO-UX1 p.3 · the reading that explains a node's start or end: the
+ *  extractor of its `absolute_time_start|end` property (the side's first, else
+ *  the other's), its words, and the document it reads */
+function explainerOf(store: DocumentStore, nodeId: string, side: "start" | "end"):
+    { extractor: string; name: string; text: string; doc: string | null; docName: string } | null {
+  const doc = store.doc;
+  const props = propertiesOf(doc, nodeId).map((id) => store.node(id)).filter((p): p is EmNode => !!p);
+  const kind = (p: EmNode): string => String(((p.data ?? {}) as Record<string, unknown>).property_type ?? p.name ?? "");
+  const want = `absolute_time_${side}`;
+  const ordered = [...props.filter((p) => kind(p) === want),
+    ...props.filter((p) => kind(p).startsWith("absolute_time_") && kind(p) !== want)];
+  for (const p of ordered) {
+    const x = extractorsOfProperty(doc, p.id)[0];
+    if (!x) continue;
+    const xn = store.node(x);
+    const src = sourceOf(doc, x);
+    const dn = src?.kind === "document" ? store.node(src.id) : undefined;
+    return { extractor: x, name: String(xn?.name ?? x), text: String(xn?.description ?? "").trim(),
+             doc: dn ? dn.id : null, docName: String(dn?.name ?? "") };
+  }
+  return null;
+}
+
+/** MICRO-UX1 p.10 · past this many relations «Connections» starts closed */
+export const CONNECTIONS_OPEN_MAX = 20;
+
+/** MICRO-UX1 p.3 · a section drawn by another module, put INSIDE another
+ *  section: its heading becomes a sub-heading (the «?» beside it its tooltip) */
+function demoteHeadings(sec: HTMLElement): void {
+  for (const h of [...sec.querySelectorAll<HTMLElement>("h3.insp-sect")]) {
+    const sub = el("div", "insp-subhead");
+    const tips: string[] = [];
+    for (const g of [...h.querySelectorAll<HTMLElement>(".help-glyph")]) {
+      tips.push(g.dataset.helpTip || g.title || g.getAttribute("aria-label") || "");
+      g.remove();
+    }
+    sub.textContent = (h.textContent ?? "").trim();
+    if (tips.filter(Boolean).length) sub.title = tips.filter(Boolean).join("\n");
+    if (h.dataset.sect) sub.dataset.sub = h.dataset.sect;
+    h.replaceWith(sub);
   }
 }
 
@@ -579,12 +649,16 @@ export function renderInspector(
     nameRow.appendChild(hex);
     hex.dataset.multiField = t("multi.f.colour");
     const ch = multiHint(scope, hasColour);
-    root.appendChild(nameRow);
+    head.insertBefore(nameRow, close);
     if (ch) root.appendChild(ch);
   } else {
     nameRow.appendChild(nameInput);
-    root.appendChild(nameRow);
+    head.insertBefore(nameRow, close);
   }
+  // MICRO-UX1 p.1 (E.D., dev.163 p.01/06: «va nella stessa riga della label») ·
+  // the type's chip, the name and the × are ONE row: the chip said its row
+  // alone, and the name came a line under it (after the warnings)
+  head.classList.add("insp-head-named");
   // MICRO-SPAZIO-3D-3 p.11 · a model: its name without the level suffix, the
   // technical name (the field above) beneath, as for the properties
   const rn = cb.readableName?.(nodeId) ?? null;
@@ -1048,18 +1122,22 @@ export function renderInspector(
     root.appendChild(bar);
   }
 
-  // MICRO-GLIFI-OVERLAY-CONTINUITA p.3 · until when the unit lasts
+  // MICRO-GLIFI-OVERLAY-CONTINUITA p.3 · until when the unit lasts.
+  // MICRO-UX1 p.3 (E.D., dev.163 p.01: «Continuity, Epochs e Time vanno nello
+  // stesso dettaglio "TIME". Il Continuity … è per circoscrivere la "end"») ·
+  // no section of its own: a row of «Time», right under the End it bounds
+  let contRow: HTMLElement | null = null;
   if (nodeId && cb.continuity) {
     const c = cb.continuity(nodeId);
     if (c) {
-      root.appendChild(el("h3", "insp-sect", t("cont.sect")));
-      if (c.state) root.appendChild(el("div", "insp-cont-state", c.state));
-      const bar = el("div", "insp-actions");
-      const b = el("button", "insp-btn", c.label) as HTMLButtonElement;
+      contRow = el("div", "insp-prop-row insp-cont-row");
+      contRow.dataset.time = "continuity";
+      contRow.appendChild(el("span", "insp-prop-rule", t("cont.sect")));
+      contRow.appendChild(el("span", "insp-prop-value insp-cont-state", c.state ?? ""));
+      const b = el("button", "insp-btn insp-cont-btn", c.label) as HTMLButtonElement;
       b.dataset.cmd = c.cmd;
       b.addEventListener("click", () => c.run(b));
-      bar.appendChild(b);
-      root.appendChild(bar);
+      contRow.appendChild(b);
     }
   }
 
@@ -1068,20 +1146,30 @@ export function renderInspector(
     if (sec) root.appendChild(sec);
   }
   // MICRO-UI2 · the section «Time» (start, end: own / inherited) goes after
-  // the last of the epochs' sections — one topic, read together
+  // the last of the epochs' sections — one topic, read together.
+  // MICRO-UX1 p.3 · …and the epochs are IN it: their section becomes the first
+  // sub-heading of «Time» (its moves, its «Clean» unchanged)
+  const timeSec = el("div", "insp-timesect");
   let timeAnchor: HTMLElement | null = null;
+  let epochsBox: HTMLElement | null = null;
   if (nodeId && cb.epochMoves && node.node_type !== "EpochNode") {
     const sec = cb.epochMoves(nodeId);
-    if (sec) { root.appendChild(sec); timeAnchor = sec; }
+    if (sec) {
+      demoteHeadings(sec);
+      epochsBox = sec;
+      // the place of «Time» in the panel: where the epochs were
+      timeAnchor = el("div", "insp-time-anchor");
+      root.appendChild(timeAnchor);
+    }
   }
 
   if (nodeId && cb.endOfUnit && node.node_type === "BR") {
     const sec = cb.endOfUnit(nodeId);
-    if (sec) { root.appendChild(sec); timeAnchor = sec; }
+    if (sec) { if (!timeAnchor) { timeAnchor = el("div", "insp-time-anchor"); root.appendChild(timeAnchor); } root.appendChild(sec); }
   }
   if (nodeId && cb.epochInstances && isStratigraphicType(node.node_type)) {
     const sec = cb.epochInstances(nodeId);
-    if (sec) { root.appendChild(sec); timeAnchor = sec; }
+    if (sec) { if (!timeAnchor) { timeAnchor = el("div", "insp-time-anchor"); root.appendChild(timeAnchor); } root.appendChild(sec); }
   }
 
   // PROPRIETA · a unit's properties into its paradata group, and back.
@@ -1152,9 +1240,17 @@ export function renderInspector(
     // p.1 · the gesture is a short way to where connections are made (the
     // connection panel), not «Connect to Blender» itself: connecting is not a
     // verb of a unit.
+    // MICRO-UX1 p.5 (E.D., dev.163 p.03: the paragraph «Not connected to
+    // Blender…» → a «Tip») · the reason is a ⚠ beside the button (its popover
+    // says it whole, a screen reader hears it), the way out a link after it
     if (blocked) {
-      const why = el("div", "insp-blocked");
-      why.appendChild(el("span", "", blocked));
+      const why = el("div", "insp-blocked insp-blocked-tip");
+      const tip = el("button", "help-glyph info-tip warn-tip", "!") as HTMLButtonElement;
+      tip.type = "button";
+      tip.title = blocked;
+      tip.setAttribute("aria-label", blocked);
+      tip.dataset.blockedWhy = "1";
+      bar.appendChild(tip);
       const fix = cb.commandsFix?.() ?? null;
       if (fix) {
         const go = el("button", "insp-link insp-blocked-fix", fix.label) as HTMLButtonElement;
@@ -1163,7 +1259,7 @@ export function renderInspector(
         go.addEventListener("click", () => fix.run(go));
         why.appendChild(go);
       }
-      host.appendChild(why);
+      if (why.childElementCount) host.appendChild(why);
     }
   }
 
@@ -1536,27 +1632,35 @@ export function renderInspector(
   // a section: start and end go to «Time» (after the epochs), author, licence
   // and embargo to «Rights» (a resource's DTC section when it has one), the
   // georeference to «Position» (above). Each row keeps its mark.
-  const timeSec = el("div", "insp-timesect");
+  const timeHead = (): void => {
+    if (timeSec.querySelector("h3[data-sect=time]")) return;
+    const h = el("h3", "insp-sect", t("pv.timeSect"));
+    h.dataset.sect = "time";
+    h.title = t("pv.help");
+    timeSec.prepend(h);
+  };
+  if (epochsBox) { timeHead(); timeSec.appendChild(epochsBox); }
   if (nodeId && node.node_type !== "EpochNode") {
     const time = provenanceRows(store, nodeId, "time", cb.onJump);
     if (time) {
-      const h = el("h3", "insp-sect", t("pv.timeSect"));
-      h.dataset.sect = "time";
-      h.append(" ", provHelp());
-      timeSec.append(h, time);
+      timeHead();
+      if (epochsBox) timeSec.appendChild(el("div", "insp-subhead", t("ux.timeBounds")));
+      timeSec.appendChild(time);
+      if (contRow) time.appendChild(contRow);
     }
+    if (contRow && !contRow.isConnected) { timeHead(); timeSec.appendChild(contRow); }
     const rights = provenanceRows(store, nodeId, "rights", cb.onJump);
     if (rights && rightsPanel) {
       // the DTC fields are the resource's own act; the rows say what it reads now
       const cap = el("div", "insp-subhead", t("pv.rightsNow"));
-      cap.append(" ", provHelp());
+      cap.title = t("pv.help");
       const hint = rightsPanel.querySelector(":scope > .insp-hint");
       (hint ?? rightsPanel.querySelector("h3"))!.after(cap, rights);
     } else if (rights) {
       const sec = el("div", "insp-rightssect");
       const h = el("h3", "insp-sect", t("pv.rightsSect"));
       h.dataset.sect = "rights";
-      h.append(" ", provHelp());
+      h.title = t("pv.help");
       sec.append(h, rights);
       root.appendChild(sec);
     }
@@ -1566,26 +1670,22 @@ export function renderInspector(
   if (nodeId && isStratigraphicType(node.node_type)) {
     const chron = cb.chronologyOf?.(nodeId) ?? null;
     if (chron) {
-      if (!timeSec.firstChild) {
-        const h = el("h3", "insp-sect", t("pv.timeSect"));
-        h.dataset.sect = "time";
-        timeSec.appendChild(h);
-      }
+      timeHead();
       timeSec.appendChild(el("div", "insp-subhead", t("pv.chronSect")));
       const details = el("div", "insp-propagative");
       const box = el("div", "insp-time");
       box.dataset.node = nodeId;
       details.appendChild(box);
-      renderTimeRows(box, store, chron, cb.onJump);
+      renderTimeRows(box, store, chron, cb.onJump, nodeId);
       const get = cb.chronologyOf!;
-      timeBoxes.add({ box, paint: () => renderTimeRows(box, store, get(nodeId), cb.onJump) });
+      timeBoxes.add({ box, paint: () => renderTimeRows(box, store, get(nodeId), cb.onJump, nodeId) });
       timeSec.appendChild(details);
     }
   }
   if (timeSec.firstChild) {
-    if (timeAnchor?.parentElement === root) timeAnchor.after(timeSec);
+    if (timeAnchor?.parentElement === root) timeAnchor.replaceWith(timeSec);
     else root.appendChild(timeSec);
-  }
+  } else timeAnchor?.remove();
 
   // MICRO-LG6 (E.D., 22 Nov 2026) · «Obliterazione» (was «Visibilità», LG5):
   // normally ONE quiet line «+ Annota un'obliterazione…»; the diary of a unit
@@ -1603,23 +1703,83 @@ export function renderInspector(
   const geoEdited = node.node_type === "geo_position" && !!nodeId && !!cb.geoNodeEditor?.(root, nodeId);
   // extra data fields (read-only)
   const data = (node as EmNode).data;
+  // MICRO-UX1 p.6 (E.D., dev.163 p.17: is_publishable, is_tileset, path, url
+  // «sembrano proprietà da esporre») · the fields that ARE properties of the
+  // object, said in a section of their own with their words — not raw keys
+  const asFields = new Set<string>();
+  if (data && !["resource", "resource_file", "document"].includes(String(node.node_type))) {
+    const d = data as Record<string, unknown>;
+    const rows: HTMLElement[] = [];
+    const say = (key: string, label: string, value: string, mono = false): void => {
+      const r = el("div", "insp-prop-row insp-file-row");
+      r.dataset.fileField = key;
+      r.append(el("span", "insp-prop-rule", label), el("span", `insp-prop-value${mono ? " insp-mono" : ""}`, value));
+      rows.push(r);
+      asFields.add(key);
+    };
+    const url = typeof d.url === "string" ? d.url : "";
+    const tpath = typeof d.tileset_path === "string" ? d.tileset_path : "";
+    const path = typeof d.path === "string" ? d.path : "";
+    if (url) say("url", t("ux.f.url"), url, true);
+    if (tpath) { if (tpath !== url) say("tileset_path", t("ux.f.tileset"), tpath, true); else asFields.add("tileset_path"); }
+    if (path && path !== url) say("path", t("ux.f.path"), path, true);
+    if (typeof d.is_tileset === "boolean") say("is_tileset", t("ux.f.kind"), t(d.is_tileset ? "ux.f.isTileset" : "ux.f.notTileset"));
+    if (typeof d.is_publishable === "boolean") {
+      const r = el("label", "insp-prop-row insp-file-row insp-file-check");
+      r.dataset.fileField = "is_publishable";
+      const cbx = document.createElement("input");
+      cbx.type = "checkbox";
+      cbx.checked = d.is_publishable;
+      cbx.dataset.field = "data.is_publishable";
+      cbx.addEventListener("change", () => store.setField(nodeId, "data.is_publishable", cbx.checked));
+      r.title = t("ux.f.publishableTitle");
+      r.append(el("span", "insp-prop-rule", t("ux.f.publishable")), cbx);
+      rows.push(r);
+      asFields.add("is_publishable");
+    }
+    if (rows.length) {
+      const h = el("h3", "insp-sect", t("ux.fileSect"));
+      h.dataset.sect = "file";
+      root.appendChild(h);
+      const box = el("div", "insp-file");
+      box.append(...rows);
+      root.appendChild(box);
+    }
+  }
   if (data && Object.keys(data).length) {
     const dl = el("dl", "insp-data");
     const tech = el("dl", "insp-data");
     const showIds = getSettings().developer.showNodeIds;
-    const typeLabel = String(node.node_type);
+    const typeName = String(node.node_type);
     for (const [k, v] of Object.entries(data)) {
       if (v === null || v === "" || v === undefined) continue;
       // I3 · said once: the genre is the chip and its element row above, and a
       // `label` that repeats the type or the name is not a second fact
       if (shownAbove.has(k)) continue;
+      // MICRO-UX1 p.6 (E.D., dev.163 p.03/25–32: «ridondante», «sporcizie»,
+      // «dirty») · what the head already says is not said again: a property's
+      // type is its label, its value the field «Value» (a geometry's value is
+      // its shape, said above), a name the name; the fields above have their section
+      if (asFields.has(k)) continue;
+      if (node.node_type === "property" && (k === "property_type" || k === "value")) continue;
+      if ((k === "name" || k === "description") && String(v) === String((k === "name" ? node.name : node.description) ?? "")) continue;
+      // the language of the text is the row of languages under it
+      if (k === "lang" && cb.renderTextLanguages && naturalFields(node).includes("description")) continue;
+      // an epoch's colour is the swatch by its name, its bounds «Temporal bounds»
+      if (node.node_type === "EpochNode" && (k === "color" || k === "start_time" || k === "end_time")) continue;
+      if (k === "color" && hasColor) continue;
+      // a label that is the type's readable name («Special Find» of an SF)
+      if (k === "label" && String(v).toLowerCase() === typeLabel(String(node.node_type)).toLowerCase()) continue;
       if (geoEdited && GEO_EDITED.has(k)) continue;
       // MICRO-PL00 · a model's own georeference is its section «Georeferencing»
       if (k === "frame" && root.querySelector("[data-gr-object]")) continue;
       if (k === "label" && (String(v) === String(node.name ?? "") || /US \(or SU\)/.test(String(v))
-          || String(v).toLowerCase() === typeLabel.toLowerCase())) continue;
+          || String(v).toLowerCase() === typeName.toLowerCase())) continue;
       // I3 · an identifier exists for the developer only, and then out of the way
       if (ID_FIELDS.has(k) && !showIds) continue;
+      // MICRO-UX1 p.6 (E.D., dev.163 p.09 «questo?») · the importer's yEd records
+      // are machinery: shown only with the identifiers (Advanced › node UUIDs)
+      if (k === "instances" && !showIds) continue;
       const into = ID_FIELDS.has(k) || TECH_FIELDS.has(k) ? tech : dl;
       // AUDIT1 · the editorial stamps have their own block below — four raw
       // keys in the technical dump is not "shown", it is buried.
@@ -1748,7 +1908,14 @@ export function renderInspector(
     groups.get(key)!.push({ edge: e, otherId, out });
   }
   if (groups.size) {
-    root.appendChild(el("h3", "insp-sect", t("insp.connections")));
+    const ch = el("h3", "insp-sect", t("insp.connections"));
+    ch.dataset.sect = "connections";
+    // MICRO-UX1 p.10 (E.D., dev.163 p.10: «di default chiuso», 61 extractions) ·
+    // a long list starts closed; opened once, it stays open for that type
+    const nConn = [...groups.values()].reduce((a, l) => a + l.length, 0);
+    if (nConn > CONNECTIONS_OPEN_MAX) ch.dataset.defaultClosed = "1";
+    ch.dataset.count = String(nConn);
+    root.appendChild(ch);
     const nodeById = new Map(doc.graph.nodes.map((n) => [n.id, n]));
     for (const [type, list] of [...groups.entries()].sort()) {
       const es = edgeStyle(type);

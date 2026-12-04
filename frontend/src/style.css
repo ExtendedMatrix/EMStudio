@@ -13573,3 +13573,54 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 #ns-who-chip[data-identity-state="declared"] .who-av { outline-style: dashed; outline-color: var(--text-muted); }
 #ns-who-chip[data-identity-state="accredited"] .who-av { outline-color: var(--ok); outline-width: 2px; }
 #ns-who-chip.id-lost .who-av { outline-color: var(--danger); }
+
+/* ── MICRO-UX1 · the Inspector's common form (E.D., dev.163, 2–3 Dec 2026) ── */
+/* p.1 · the type's chip, the name and the × on ONE row (a long chip wraps the name under it) */
+.insp-head.insp-head-named { flex-wrap: wrap; justify-content: flex-start; gap: 4px 8px; }
+.insp-head-named > .insp-chip { flex: 0 1 auto; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.insp-head-named > .insp-name-row { flex: 1 1 9em; min-width: 8em; }
+.insp-head-named .insp-name-input { margin: 0; }
+.insp-head-named > .insp-close { margin-left: auto; flex: none; }
+/* p.2 · no «?»: a title's explanation is its tooltip, a line's an (i) */
+.insp-has-tip:not(.insp-sect-toggle) { cursor: help; }
+.help-glyph.info-tip { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; }
+.help-glyph.info-tip.warn-tip { font-family: inherit; font-style: normal; color: var(--warn-ink); border-color: var(--warn-ink); }
+.insp-actions .warn-tip { align-self: center; flex: none; }
+.insp-blocked.insp-blocked-tip { padding: 0; background: none; border: 0; margin-top: 2px; }
+/* p.3 · «Time»: the continuity bounds the end, the reading that gives a date */
+.insp-cont-row .insp-cont-state { font-weight: 400; color: var(--text-muted); }
+.insp-btn.insp-cont-btn { flex: 0 0 auto; width: auto; min-width: 0; font-size: 11px; padding: 0 8px; height: 21px; line-height: 19px; margin-left: auto; }
+.insp-time-why { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; font-size: 11.5px; margin: 0 0 4px 76px; color: var(--text-muted); }
+.insp-time-why .insp-link { width: auto; display: inline; padding: 0; font-size: 11.5px; }
+.insp-time-why-text { color: var(--text); font-style: italic; }
+/* p.6 · the fields that are properties of the object */
+.insp-file .insp-mono { font-family: ui-monospace, monospace; font-weight: 400; font-size: 11px; }
+.insp-file-check { cursor: pointer; }
+.insp-file-check input { margin: 0; }
+.insp-field-clear { opacity: 0.45; }
+/* p.7 · the reading in the order of the reasoning; p.9 · the eye beside the document */
+.chain-ar.chain-up { font-weight: 700; }
+.chain-doc { display: inline-flex; align-items: baseline; gap: 3px; }
+.chain-view { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; padding: 0;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: none; color: var(--text-muted); cursor: pointer; align-self: center; }
+.chain-view:hover { color: var(--brand-ink); border-color: var(--brand-ink); background: var(--bg-hover); }
+.chain-view:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* p.8 · ← → of the Inspector */
+.insp-nav { display: inline-flex; gap: 2px; flex: none; }
+.insp-nav .insp-nav-btn { min-width: 24px; padding: 0 5px; }
+.insp-nav .insp-nav-btn:disabled { opacity: 0.35; cursor: default; }
+/* p.11 · own / inherited rows that hold from wide to narrow: wide, one line
+   (name · value · from/via · Make own…); narrow, the value with its button on
+   the first line and «from / via» under the value — never a button alone */
+.insp-provenance { container-type: inline-size; }
+.insp-provenance .insp-prov-row { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto;
+  grid-template-areas: "rule value btn" ". src src"; column-gap: 8px; row-gap: 2px; align-items: baseline; }
+.insp-provenance .insp-prov-row > .insp-prop-rule { grid-area: rule; }
+.insp-provenance .insp-prov-row > .insp-prop-value { grid-area: value; }
+.insp-provenance .insp-prov-row > .insp-prov-src { grid-area: src; justify-self: start; }
+.insp-provenance .insp-prov-row > .insp-prop-source,
+.insp-provenance .insp-prov-row > .insp-prov-own { grid-area: btn; margin-left: 0; justify-self: end; }
+@container (min-width: 460px) {
+  .insp-provenance .insp-prov-row { grid-template-columns: 68px minmax(0, 1fr) auto auto; grid-template-areas: "rule value src btn"; }
+  .insp-provenance .insp-prov-row > .insp-prov-src { justify-self: end; }
+}

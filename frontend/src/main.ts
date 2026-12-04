@@ -4745,6 +4745,7 @@ function renderInspectorInto(host: HTMLElement): void {
   // only ever looked at the study graph would answer "nothing selected" about a
   // node the user can see. One rule, no special case in the panel itself.
   const owning = storeOfNode(selectedId) ?? store;
+  inspHistNote(selectedId);
   renderInspector(
     host,
     owning,
@@ -4950,6 +4951,72 @@ function renderInspectorInto(host: HTMLElement): void {
   readOnlyFields(host);
 }
 
+// ── MICRO-UX1 p.8 · the Inspector's own history: back and forward ────────────
+//
+// Every node the Inspector shows is a step (a click on a link of the
+// Inspector, a pick on the canvas, a search hit…); ← goes to the one before,
+// → to the one after, without adding a step. It is the INSPECTOR's history:
+// the graph window's ← («Indietro», `viewHistory`) gives back a whole view —
+// camera, groups, context — and is untouched. A step whose node is gone (or
+// lives in a document no longer open) is skipped.
+const inspHist: string[] = [];
+let inspHistPos = -1;
+let inspHistMoving = false;
+const INSP_HIST_MAX = 100;
+function inspHistNote(id: string | null): void {
+  if (!id || inspHistMoving) return;
+  if (inspHist[inspHistPos] === id) return;
+  inspHist.splice(inspHistPos + 1);
+  inspHist.push(id);
+  if (inspHist.length > INSP_HIST_MAX) inspHist.shift();
+  inspHistPos = inspHist.length - 1;
+  paintInspNav();
+}
+function inspHistAlive(id: string): boolean { return !!storeOfNode(id)?.node(id); }
+function inspHistStep(dir: -1 | 1): void {
+  let i = inspHistPos + dir;
+  while (i >= 0 && i < inspHist.length && !inspHistAlive(inspHist[i])) i += dir;
+  if (i < 0 || i >= inspHist.length) { paintInspNav(); return; }
+  inspHistPos = i;
+  inspHistMoving = true;
+  try { select(inspHist[i]); } finally { inspHistMoving = false; }
+  paintInspNav();
+}
+function inspHistCan(dir: -1 | 1): boolean {
+  for (let i = inspHistPos + dir; i >= 0 && i < inspHist.length; i += dir) if (inspHistAlive(inspHist[i])) return true;
+  return false;
+}
+function inspNavButtons(): HTMLElement {
+  const box = document.createElement("span");
+  box.className = "win-seg insp-nav";
+  box.dataset.inspNav = "1";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", t("ux.navGroup"));
+  for (const [dir, glyph, key] of [[-1, "←", "ux.navBack"], [1, "→", "ux.navFwd"]] as const) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "win-act insp-nav-btn";
+    b.dataset.inspNav = dir < 0 ? "back" : "forward";
+    b.textContent = glyph;
+    b.setAttribute("aria-label", t(key));
+    b.addEventListener("click", (e) => { e.stopPropagation(); inspHistStep(dir); });
+    box.appendChild(b);
+  }
+  queueMicrotask(paintInspNav);
+  return box;
+}
+function paintInspNav(): void {
+  for (const b of document.querySelectorAll<HTMLButtonElement>("button[data-insp-nav]")) {
+    const dir = b.dataset.inspNav === "back" ? -1 : 1;
+    const can = inspHistCan(dir);
+    b.disabled = !can;
+    const near = can ? inspHist.slice(dir < 0 ? 0 : inspHistPos + 1, dir < 0 ? inspHistPos : undefined) : [];
+    const id = dir < 0 ? near.reverse().find(inspHistAlive) : near.find(inspHistAlive);
+    const nm = id ? String(storeOfNode(id)?.node(id)?.name || id) : "";
+    b.title = can ? t(dir < 0 ? "ux.navBackTo" : "ux.navFwdTo", { name: nm }) : t(dir < 0 ? "ux.navBackNone" : "ux.navFwdNone");
+  }
+}
+
 // ── MICRO-PULIZIA p.6 · the Inspector's sections, its search, its foot ───────
 //
 // Every section of the Inspector is a heading `h3.insp-sect` followed by its
@@ -4982,6 +5049,32 @@ function finishInspector(host: HTMLElement, nodeType: string): void {
       : (firstSect.closest(".insp-alt-labels, section") as HTMLElement | null) ?? firstSect;
     anchor.before(alt);
   }
+  // MICRO-UX1 p.5 (E.D., dev.163 p.02/03: «PROXY … dovrebbe collocarsi sotto
+  // paradata?», PARADATA GROUP «qui») · the paradata group right above the
+  // Paradata, the proxy right under them: the three speak of the unit's paradata
+  const chainSec = host.querySelector<HTMLElement>(".insp-chain");
+  const pdg = host.querySelector<HTMLElement>(".insp-pdgroup");
+  const proxy = host.querySelector<HTMLElement>(".insp-proxy");
+  if (chainSec && chainSec.querySelector("h3[data-sect=paradata]")) {
+    if (pdg) chainSec.before(pdg);
+    if (proxy) chainSec.after(proxy);
+  }
+  // MICRO-UX1 p.2 (E.D., dev.163 p.01: «Rimuovere i punti interrogativi
+  // ovunque») · no «?» in the Inspector: beside a title the explanation is the
+  // title's tooltip; beside a value or a line it is an (i), the same popover
+  for (const g of [...host.querySelectorAll<HTMLElement>(".help-glyph, .win-help")]) {
+    if (g.closest(".win-header")) continue;
+    const text = g.dataset.helpTip || g.title || g.getAttribute("aria-label") || "";
+    const title = g.closest<HTMLElement>("h3.insp-sect, h4, .insp-subhead, .insp-field-label, label, .insp-prop-rule");
+    if (title) {
+      g.remove();
+      if (text) { title.title = title.title ? `${title.title}\n${text}` : text; title.classList.add("insp-has-tip"); }
+      continue;
+    }
+    if (g.classList.contains("warn-tip")) continue;
+    g.classList.add("info-tip");
+    if (g.textContent === "?") g.textContent = "i";
+  }
   // the history's eyebrow is a section heading like the others
   const hist = host.querySelector<HTMLElement>(".insp-history-eyebrow");
   if (hist && hist.tagName !== "H3") {
@@ -5010,14 +5103,19 @@ function finishInspector(host: HTMLElement, nodeType: string): void {
       n = next;
     }
     h.after(body);
-    const label = h.textContent ?? "";
+    const label = (h.textContent ?? "").replace(/\s+$/, "");
     h.dataset.sectLabel = label;
     const key = inspSectKey(h);
-    const closed = state[key] === true;
+    // MICRO-UX1 p.10 · a section that starts closed (a long «Connections»)
+    // stays so until it is opened; the opening is remembered (`false`)
+    const closed = state[key] === true || (state[key] === undefined && h.dataset.defaultClosed === "1");
+    const tip = h.title;
+    h.removeAttribute("title");
     h.textContent = "";
     const tg = document.createElement("button");
     tg.type = "button";
     tg.className = "insp-sect-toggle";
+    if (tip) { tg.title = tip; tg.classList.add("insp-has-tip"); }
     tg.setAttribute("aria-expanded", String(!closed));
     tg.setAttribute("aria-controls", body.id);
     tg.innerHTML = `<span class="insp-sect-tri" aria-hidden="true">${closed ? "▸" : "▾"}</span>`;
@@ -5033,7 +5131,7 @@ function finishInspector(host: HTMLElement, nodeType: string): void {
       (tg.firstElementChild as HTMLElement).textContent = now ? "▸" : "▾";
       const all = inspSectState();
       const mine = (all[nodeType] ??= {});
-      if (now) mine[key] = true; else delete mine[key];
+      if (now) mine[key] = true; else if (h.dataset.defaultClosed === "1") mine[key] = false; else delete mine[key];
       try { localStorage.setItem(INSP_SECT_KEY, JSON.stringify(all)); } catch { /* private mode */ }
     });
   }
@@ -12720,11 +12818,14 @@ function updateVersionIndicator(): void {
   el.classList.remove("hidden");
   // MICRO-PULIZIA p.1 · «Project v17» in the bar; the digest it came from and
   // what the number means go in the tooltip
-  el.textContent = `${t("version.project")} v${projectVersion.number}`;
+  // MICRO-UX1 p.13 (E.D., dev.163 p.01: «Project v4 — che significa?») · the
+  // words say it («Version 4»), the tooltip opens with what the number counts
+  el.textContent = t("ux.projVer", { n: String(projectVersion.number) });
   const at = projectVersion.modified_at
     ? new Date(projectVersion.modified_at).toLocaleString()
     : "";
   el.title = [
+    t("ux.projVerWhat", { n: String(projectVersion.number) }),
     `${t("version.project")} ${versionLabel(projectVersion)}`,
     `${t("version.digest")}: ${projectVersion.id}`,
     projectVersion.was_revision_of
@@ -25707,7 +25808,7 @@ function renderPositionInto(host: HTMLElement, id: string, st: DocumentStore): b
   h.className = "insp-sect";
   h.dataset.sect = "georef";
   h.textContent = t("pos.title");
-  h.append(" ", helpGlyph(t("pos.help"), "position"));
+  h.title = t("pos.help");
   host.appendChild(h);
   if (o) {
     const g = georefGraphOf(st);
@@ -25722,8 +25823,28 @@ function renderPositionInto(host: HTMLElement, id: string, st: DocumentStore): b
     prov.dataset.provenance = id;
     prov.dataset.topic = "position";
     host.appendChild(prov);
-    renderGeorefProvRow(prov, g, o, deps, hooks, t("pos.system"));
-    renderObjectGeoref(host, g, o, deps, () => refreshInspector(), hooks, { heading: false, from: false, fields: !file });
+    const sysRow = renderGeorefProvRow(prov, g, o, deps, hooks, t("pos.system"));
+    const sec = renderObjectGeoref(host, g, o, deps, () => refreshInspector(), hooks, { heading: false, from: false, fields: !file });
+    // MICRO-UX1 p.4 (E.D., dev.163 p.02: System + «In the graph's system» + the
+    // sentence «un po' ridondanti»; the explanation «come tip (i)») · an
+    // inherited system is said ONCE, by its row: the state line and the
+    // sentence under it become the row's (i)
+    if (sysRow.dataset.level === "graph") {
+      const words: string[] = [];
+      const top = sec.querySelector<HTMLElement>(".gr-obj-top");
+      if (top && !top.hidden) { words.push((top.textContent ?? "").trim()); top.hidden = true; top.dataset.uxTip = "1"; }
+      for (const why of [...sec.querySelectorAll<HTMLElement>("p.gr-obj-why")]) {
+        words.push((why.textContent ?? "").trim());
+        why.remove();
+      }
+      const text = words.filter(Boolean).join(" — ");
+      if (text) {
+        const tip = helpGlyph(text, "position-why");
+        tip.classList.add("info-tip");
+        tip.textContent = "i";
+        sysRow.querySelector(".insp-prop-value")?.append(" ", tip);
+      }
+    }
   }
   if (file) {
     const det = document.createElement("details");
@@ -27578,7 +27699,11 @@ function renderWarningsPill(): void {
   // the Matrix's «Check the chronology» says the same count
   document.querySelectorAll<HTMLElement>('.win-chr[data-act="chronology"]').forEach((b) => {
     b.dataset.chrWarn = String(nc);
-    b.textContent = nc ? `${t("hdr.chronology")} ▲ ${nc}` : t("hdr.chronology");
+    // MICRO-UX1 p.13 (E.D., dev.163 p.01: «Chronology ▲5» here and «▲5
+    // chronology» in the status bar, «duplicato») · counted ONCE, in the status
+    // bar; the Matrix's button is the command, its ink says there are some
+    b.textContent = t("hdr.chronology");
+    b.title = nc ? `${t("chr.checkTitle")} · ${t("chr.pillCount", { n: String(nc) })}` : t("chr.checkTitle");
   });
   el.classList.toggle("ok", all.length === 0);
   if (issuesPopOpen) renderWarningsPopover();
@@ -70461,9 +70586,9 @@ function buildAreaHeader(win: Win): DocumentFragment {
       chr.className = "win-act win-chr";
       chr.dataset.act = "chronology";
       const nChr = currentIssues.filter((i) => i.rule === "chronology" && i.sev === "warn").length;
-      chr.textContent = nChr ? `${t("hdr.chronology")} ▲ ${nChr}` : t("hdr.chronology");
+      chr.textContent = t("hdr.chronology");   // MICRO-UX1 p.13 · the count is the status bar's
       chr.dataset.chrWarn = String(nChr);
-      chr.title = t("chr.checkTitle");
+      chr.title = nChr ? `${t("chr.checkTitle")} · ${t("chr.pillCount", { n: String(nChr) })}` : t("chr.checkTitle");
       chr.setAttribute("aria-label", t("chr.checkEllipsis"));
       chr.addEventListener("click", (e) => { e.stopPropagation(); focusThen(win, () => openChronology()); });
       frag.appendChild(chr);
@@ -70684,6 +70809,10 @@ function buildAreaHeader(win: Win): DocumentFragment {
   // can do to it. So they live in one row. The strip is built here, for the
   // focused window and every secondary area alike (one builder, so taking the
   // focus never changes a measurement), and the in-surface strips are gone.
+  // MICRO-UX1 p.8 (E.D., dev.163 p.04: «se ho premuto sullo scritto,
+  // l'inspector si sposta su altro nodo. Avere un paio di frecce per tornare
+  // indietro è molto utile») · ← → of the Inspector: the nodes it showed
+  if (type === "inspector") frag.appendChild(inspNavButtons());
   frag.appendChild(buildHeaderStrip(win));
 
   const spacer = document.createElement("span");

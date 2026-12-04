@@ -216,7 +216,8 @@ M.setLocale?.("it");
     ok(!!btn, "«Applica a tutti i grafi del file…» in the graph's section (a file of more graphs)");
     const plan = M.applyAllPlan(ro, stores);
     eq(plan.map((r) => [r.id, r.effect]), [["paestum", "overwrite"], ["terzo", "georeference"]], "the plan: paestum (32633) will be overwritten, terzo georeferenced; the source not listed");
-    ok(plan[0].from.startsWith("EPSG:32633 · 500400, 4474500") && plan[0].to.startsWith("EPSG:3844 · 327372, 448682"), "…each row: the value now → the new one");
+    // MICRO-UX1 p.4 · the two numbers say they are the shift
+    ok(plan[0].from.startsWith("EPSG:32633 · shift 500400, 4474500") && plan[0].to.startsWith("EPSG:3844 · shift 327372, 448682"), "…each row: the value now → the new one");
     const paBefore = JSON.stringify(pa.store.geoPositionNode());
     const roDepth = ro.store.undoDepth, paDepth = pa.store.undoDepth;
     // Cancel: nothing written
@@ -390,7 +391,7 @@ M.setLocale?.("it");
   paintInsp();
   const pr = () => insp.querySelector(".insp-provenance [data-rule='georef']");
   eq([pr().dataset.level, pr().classList.contains("insp-prov-inherited")], ["graph", true], "RM inherited: among own / inherited, in orange");
-  ok(pr().textContent.includes("dal grafo «Temple»") && pr().textContent.includes("EPSG:3844 · 327372, 448682"), "…«dal grafo «Temple»», its system and shift");
+  ok(pr().textContent.includes("dal grafo «Temple»") && pr().textContent.includes("EPSG:3844 · shift 327372, 448682"), "…«dal grafo «Temple»», its system and shift");
   ok(!!insp.querySelector("h3[data-sect='georef']"), "the section «Georeferenziazione»");
   eq([insp.querySelector("[data-gr-object]").dataset.grState, insp.querySelector("[data-gr-state-label]").textContent], ["graph", "nel sistema del grafo"], "…its state said");
   pr().querySelector("[data-gr-go-graph]").dispatchEvent(new Event("click"));

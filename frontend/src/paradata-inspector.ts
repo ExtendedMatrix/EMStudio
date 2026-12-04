@@ -101,6 +101,9 @@ export function mediumOf(doc: EmNode | undefined, resolve: (id: string) => EmNod
   return null;
 }
 
+/** MICRO-UX1 p.9 · «visualizza»: an eye (currentColor, 14 px) */
+const VIEW_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>`;
+
 const GEO_ICON: Record<string, string> = { region2d: "▭", passage: "¶", point: "⌖", line: "⟷", polyline: "⌇" };
 
 /** The badge of a reading's place: its kind, and for a measure its length. */
@@ -184,20 +187,17 @@ function readingRow(ui: ChainUi, x: string, depth: number, withProperty = false)
   wrap.dataset.extractor = x;
   wrap.style.setProperty("--depth", String(depth));
   const row = el("div", "chain-row");
-  row.appendChild(el("span", "chain-ar", "└"));
+  // MICRO-UX1 p.7 (E.D., dev.163 p.03/25–26: «la definizione viene
+  // dall'estrattore che prende l'informazione dal documento … incolonnare una
+  // sopra l'altra») · the reading in the ORDER OF THE REASONING, under the
+  // value it gives: `↑ D.01.24 ← text only ← D.01 👁` — the extractor, the place
+  // it looked at, the document; each reading a line of its own under the card
+  // (it read `└ D.01 → text only → D.01.24`, the source first)
   const src = sourceOf(doc, x);
+  const from: HTMLElement[] = [];      // the place and the source, read from right to left
   if (src) {
-    row.appendChild(linkBtn(ui, src.id, src.kind));
+    const link = linkBtn(ui, src.id, src.kind);
     if (src.kind === "document") {
-      const m = mediumOf(ui.store.node(src.id), (id) => ui.store.node(id),
-        (id) => doc.graph.edges.filter((e) => e.source === id && e.edge_type === "has_linked_resource").map((e) => e.target));
-      if (m) {
-        const tag = el("span", "chain-medium", MEDIUM_ICON[m]);
-        tag.title = t(`chain.medium.${m}`);
-        row.appendChild(tag);
-      }
-      // the place: where in the document the reading looked
-      row.appendChild(el("span", "chain-ar", "→"));
       const g = geometryOf(doc, x);
       const badge = geometryBadge(g);
       badge.classList.add("chain-place");
@@ -209,25 +209,51 @@ function readingRow(ui: ChainUi, x: string, depth: number, withProperty = false)
         b.dataset.place = g.regionId ?? "";
         b.title = t("chain.openPlace");
         b.addEventListener("click", () => ui.openPlace!(x));
-        row.appendChild(b);
-      } else row.appendChild(badge);
+        from.push(b);
+      } else from.push(badge);
+      const docBox = el("span", "chain-doc");
+      docBox.appendChild(link);
+      const m = mediumOf(ui.store.node(src.id), (id) => ui.store.node(id),
+        (id) => doc.graph.edges.filter((e) => e.source === id && e.edge_type === "has_linked_resource").map((e) => e.target));
+      if (m) {
+        const tag = el("span", "chain-medium", MEDIUM_ICON[m]);
+        tag.title = t(`chain.medium.${m}`);
+        docBox.appendChild(tag);
+      }
+      // MICRO-UX1 p.9 (E.D., dev.163 p.04/30: «se clicco su scritto apro il
+      // nodo, se clicco su Read espongo il contenuto del documento … accanto a
+      // ogni scritto un pulsante con icona "visualizza"») · «Read» is the eye
+      // beside the document's name: the name selects the document, the eye
+      // shows the passage in the Viewer
+      if (ui.openReading) {
+        const a = el("button", "chain-view");
+        a.type = "button";
+        a.innerHTML = VIEW_ICON;
+        const words = ui.readLabel?.() ?? t("chain.read");
+        a.title = `${words} — ${t("chain.readHint")}`;
+        a.setAttribute("aria-label", words);
+        a.dataset.view = x;
+        a.addEventListener("click", () => ui.openReading!(x));
+        docBox.appendChild(a);
+      }
+      from.push(docBox);
     } else if (src.kind === "property") {
       // FONTE · the reading of another unit's property: the master, named
       // with its unit, and what was read (a click on it reaches the master)
-      const link = row.lastElementChild as HTMLElement | null;
-      if (link && ui.composedName) link.textContent = ui.composedName(src.id);
+      if (ui.composedName) link.textContent = ui.composedName(src.id);
       const read = (ui.store.node(x)?.data as Record<string, unknown> | undefined)?.read_value;
-      row.appendChild(el("span", "chain-medium unit", read == null ? t("fonte.fromProperty")
-        : t("fonte.readAs", { v: String(read) })));
-    } else row.appendChild(el("span", "chain-medium unit", t("chain.fromUnit")));
-  } else row.appendChild(el("span", "chain-nosrc", t("chain.noSource")));
-  row.append(el("span", "chain-ar", "→"), linkBtn(ui, x, "x"));
-  const chip = ui.aiChip?.(x);
-  if (chip) row.appendChild(chip);
+      from.push(el("span", "chain-medium unit", read == null ? t("fonte.fromProperty")
+        : t("fonte.readAs", { v: String(read) })), link);
+    } else from.push(el("span", "chain-medium unit", t("chain.fromUnit")), link);
+  } else from.push(el("span", "chain-nosrc", t("chain.noSource")));
   if (withProperty) {
     const p = propertyOfExtractor(doc, x);
-    if (p) row.append(el("span", "chain-ar", "→"), linkBtn(ui, p, "p"));
-  }
+    if (p) row.append(linkBtn(ui, p, "p"), el("span", "chain-ar", "←"));
+  } else row.appendChild(el("span", "chain-ar chain-up", "↑"));
+  row.appendChild(linkBtn(ui, x, "x"));
+  const chip = ui.aiChip?.(x);
+  if (chip) row.appendChild(chip);
+  for (const f of from) row.append(el("span", "chain-ar", "←"), f);
   wrap.appendChild(row);
 
   const desc = el("div", "chain-desc");
@@ -246,13 +272,6 @@ function readingRow(ui: ChainUi, x: string, depth: number, withProperty = false)
   const res = resultOf(doc, x);
   if (res) desc.appendChild(el("b", "chain-result", res.length > 80 ? `${res.slice(0, 80)}…` : res));
   const acts = el("span", "chain-acts");
-  if (src?.kind === "document" && ui.openReading) {
-    const a = el("button", "tv-act", ui.readLabel?.() ?? t("chain.read"));
-    a.type = "button";
-    a.title = t("chain.readHint");
-    a.addEventListener("click", () => ui.openReading!(x));
-    acts.appendChild(a);
-  }
   // MICRO-VIEWER-UNICO p.4 · an extraction of the document that feeds nothing
   // yet: «Interpretazione» says which property it reads
   if (!propertyOfExtractor(doc, x) && ui.linkExtraction) {
@@ -335,7 +354,7 @@ function chainBody(ui: ChainUi, card: HTMLElement, propertyId: string, heir: boo
   const prov = provenanceOf(doc, propertyId);
   for (const c of prov.combiners) {
     const row = el("div", "chain-row comb");
-    row.append(el("span", "chain-ar", "└"), linkBtn(ui, c, "c"));
+    row.append(el("span", "chain-ar chain-up", "↑"), linkBtn(ui, c, "c"));
     const d = String(store.node(c)?.description ?? "");
     if (d) row.appendChild(el("span", "chain-d", d));
     card.appendChild(row);
@@ -400,8 +419,16 @@ export function renderChainSection(host: HTMLElement, ui: ChainUi, nodeId: strin
     sec.appendChild(propertyCard(ui, nodeId, null));
   } else if (ui.canOwnProperty(node.node_type)) {
     const props = propertiesOf(doc, nodeId);
-    sec.appendChild(el("h3", "insp-sect", t("chain.paradata", { n: String(props.length) })));
-    if (!props.length) sec.appendChild(el("p", "chain-note", t("chain.noProperty")));
+    // MICRO-UX1 p.12 (E.D., dev.163 p.07/09: «PARADATA · 0 · No property yet»
+    // on an author, a document: «Non ha senso») · an empty Paradata is drawn
+    // only on a unit, where «Inherit from…» gives it its first property
+    const unit = ui.isUnit(node.node_type);
+    if (props.length || unit) {
+      const ph = el("h3", "insp-sect", t("chain.paradata", { n: String(props.length) }));
+      ph.dataset.sect = "paradata";
+      sec.appendChild(ph);
+    }
+    if (!props.length && unit) sec.appendChild(el("p", "chain-note", t("chain.noProperty")));
     for (const p of props) sec.appendChild(propertyCard(ui, p, nodeId));
     if (ui.isUnit(node.node_type)) {
       const acts = el("div", "chain-card-acts");
@@ -426,7 +453,10 @@ export function renderChainSection(host: HTMLElement, ui: ChainUi, nodeId: strin
       ui.documentExtras?.(sec, nodeId);
     }
   } else return false;
-  const conn = [...host.querySelectorAll("h3.insp-sect")].find((h) => h.textContent === "Connections");
+  if (!sec.childElementCount) return false;
+  // before «Connections» (found by its mark: its words are the language's)
+  const conn = host.querySelector("h3.insp-sect[data-sect=connections]")
+    ?? [...host.querySelectorAll("h3.insp-sect")].find((h) => h.textContent === "Connections");
   if (conn) conn.before(sec);
   else host.appendChild(sec);
   return true;
