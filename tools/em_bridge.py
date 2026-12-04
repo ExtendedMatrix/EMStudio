@@ -10858,6 +10858,21 @@ def main() -> int:
     # two windows twelve): the listen backlog of 5 refused some (ECONNRESET,
     # measured in check-tile-cache)
     ThreadingHTTPServer.request_queue_size = 128
+    # MICRO-PF5 · the warm-up of a document: its tileset's reads (a range of
+    # the .3tz, 1 ms on an idle bridge) and its relocation (/geo/tileset-frame,
+    # 12 ms) waited 0.4-2.4 s behind the routes that compute in Python at the
+    # same moment (/files-state, /validate, /vocab/concepts, /proxy-status):
+    # a thread that wants the GIL waits for the switch interval, 5 ms by
+    # default, at every step of its request. At 0.2 ms the tileset's first
+    # tile came 1.5 s after the graph instead of 6.8 s (Templu Mare 2013,
+    # measured), and those routes did not end later. EM_BRIDGE_SWITCH_MS
+    # gives another value (0 = Python's own).
+    try:
+        _sw = float(os.environ.get("EM_BRIDGE_SWITCH_MS", "0.2"))
+        if _sw > 0:
+            sys.setswitchinterval(_sw / 1000.0)
+    except ValueError:
+        pass
     try:
         httpd = ThreadingHTTPServer((args.host, args.port), handler)
     except OSError as exc:
