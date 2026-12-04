@@ -11276,7 +11276,7 @@ body:not(.tt-comfy) .tile-tablebody .mdl-rm .btn.sm { line-height: 16px; font-si
 .al-tools { flex: 0 0 auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 8px; border-bottom: 1px solid var(--border); font-size: 12px; }
 .al-tools .files-q { width: 180px; }
 .al-num { width: 74px; }
-.al-main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
+.al-main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 6px var(--al-side-w, clamp(380px, 34%, 620px)); }
 .al-table-wrap { overflow: auto; min-height: 0; border-right: 1px solid var(--border); }
 .al-side { overflow: auto; min-height: 0; padding: 6px 8px; background: var(--bg-panel); }
 .al-table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -11769,8 +11769,26 @@ td.al-cloud { color: var(--accent-ink); }
 
 /* MICRO-ASSETS-LIVELLI · the row's panel hidden (the arrow, N), the level
    view, the kinds inside a container, its alternative lit, a drop on it */
-.al-main.al-side-off { grid-template-columns: minmax(0, 1fr) 0; }
-.al-main.al-side-off > .al-side { display: none; }
+.al-main.al-side-off { grid-template-columns: minmax(0, 1fr) 0 0; }
+.al-main.al-side-off > .al-side, .al-main.al-side-off > .al-side-grip { display: none; }
+/* MICRO-UX4 p.57 · the grip on the panel's left edge */
+.al-side-grip { cursor: col-resize; background: var(--border); min-height: 0; touch-action: none; }
+.al-side-grip:hover, .al-side-grip.on { background: var(--accent); }
+/* MICRO-UX4 p.56–57 · readable at every width: the side panel is a container;
+   narrow, each row of its tables is a small card, a header beside each value */
+.al-side { container-type: inline-size; container-name: alside; }
+.al-compare-fold > summary { cursor: pointer; font-size: 12px; color: var(--text-muted); padding: 2px 0; }
+@container alside (max-width: 640px) {
+  table.al-stack, table.al-stack > tbody, table.al-stack > thead { display: block; width: 100%; }
+  table.al-stack tr { display: block; padding: 4px 2px; border-bottom: 1px solid var(--border); }
+  table.al-stack tr.al-stack-head { display: none; }
+  table.al-stack td, table.al-stack th { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+    white-space: normal; overflow-wrap: anywhere; text-align: right; border: 0; padding: 1px 2px; position: static; font-size: 12px; }
+  table.al-stack td[data-label]::before { content: attr(data-label); flex: 0 0 auto; max-width: 45%; text-align: left;
+    color: var(--text-muted); font-size: 11px; overflow-wrap: normal; }
+  table.al-stack td:first-child { text-align: left; font-weight: 600; }
+  table.al-stack td:empty { display: none; }
+}
 .al-side-toggle { margin-left: auto; min-width: 28px; }
 .al-threshold { display: inline-flex; align-items: center; gap: 4px; }
 .al-threshold input { width: 64px; }
@@ -12050,6 +12068,9 @@ body.al-dragging, body.al-dragging * { cursor: grabbing !important; user-select:
   background: var(--bg-sunken); color: var(--text); border: 1px solid var(--border); font-size: 12px; }
 .ccard-chip-x { border: 0; background: none; color: var(--text-muted); cursor: pointer; padding: 0 2px; }
 .ccard-chip-x:hover { color: var(--danger); }
+/* MICRO-UX4 p.49 · the document's authors beside it */
+.ccard-who { color: var(--text-muted); white-space: pre-wrap; }
+.ccard-who-none { font-style: italic; }
 .ccard-sugg { margin: 4px 0; padding: 4px 6px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn-ink); border: 1px solid var(--warn-border); font-size: 12px; }
 .ccard-none { color: var(--text-muted); font-style: italic; }
 .ccard-foot { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; margin-top: 4px; }
@@ -13677,3 +13698,6 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .chain-viewer-acts .chain-open-viewer svg { vertical-align: -2px; }
 .chain-geo.unplaced { font-style: italic; }
 .insp-conn-view { margin-left: 4px; }
+
+/* MICRO-UX4 p.55 · a blocked row of the queue says why under «blocked» */
+.al-qwhy { display: block; font-size: 11px; color: var(--warn-ink); white-space: normal; max-width: 34ch; line-height: 1.25; }

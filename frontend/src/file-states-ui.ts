@@ -4,6 +4,7 @@
 // Contents (Storage), the card of a document, the Inspector of a resource.
 // The gestures on one file and on the group: «Find here…» (relink a missing
 // one), «Upload to the room», «Keep on the disk too», «Open where it is».
+import { cloudSourceOf } from "./cloud-source";
 import { t, tn } from "./i18n";
 import { stateBadge, stateSign } from "./state-symbols";
 import { bucketOf, bucketRows, fileFilter, fileRows, fileStateOf, freeUi, fileStates, fileSummary, filterRows, listFilter,
@@ -99,7 +100,11 @@ export function fileGestures(f: FileState, h: FileHooks): HTMLElement {
   if (f.state === "missing" || f.state === "empty_copy") add(t("fs.findHere"), "find", () => h.onRelink(f));
   if (f.state === "on_disk" && h.inRoom) add(t("fs.upload"), "upload", () => h.onUpload([f]));
   if (f.state === "on_node") add(t("fs.keep"), "keep", () => h.onKeep([f]), t("fs.keepHint"));
-  if (f.state === "in_cloud" && f.cloud_path && h.onHydrate) add(t("al.cloud.fetch"), "hydrate", () => h.onHydrate!([f]), t("fs.hydrateHint"));
+  if (f.state === "in_cloud" && f.cloud_path && h.onHydrate) {
+    // MICRO-UX4 · the cloud client named: «Download from OneDrive and measure»
+    const cs = cloudSourceOf(f.cloud_path);
+    add(t("al.cloud.fetch", { where: cs.short || t("al.cloud.whereUnknown") }), "hydrate", () => h.onHydrate!([f]), t("fs.hydrateHint", { where: cs.label || t("al.cloud.whereUnknown") }));
+  }
   if (f.path) add(t("fs.reveal"), "reveal", () => h.onReveal(f));
   return box;
 }

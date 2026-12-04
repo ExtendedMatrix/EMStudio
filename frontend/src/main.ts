@@ -1,5 +1,6 @@
 import "./style.css";
 // MICRO-SEG13 · first: its guard is the first capture listener of the page
+import { cloudSourcesOf } from "./cloud-source";
 import { floating, floatingOpen, guardFloating } from "./floating";
 import { composeName } from "./person-name";
 import { hdtoDropped, shownCode, studyCode, withCode } from "./hdto";
@@ -61030,6 +61031,11 @@ const assetUi = {
    *  versions ticked in it, the side panel hidden (the arrow, N), the
    *  threshold of triangles under which a mesh is not reduced */
   level: "", verSel: new Set<string>(), sideHidden: false, minTri: AL.MIN_TRIANGLES_DEFAULT as number,
+  /** MICRO-UX4 p.57 · the side panel's width chosen by its grip (px; 0 = the
+   *  default, a third of the window between 380 and 620 px) */
+  sideW: 0,
+  /** MICRO-UX4 p.51 · the versions compared in the detail, folded by default */
+  compareOpen: false,
 };
 /** MICRO-ARCHIVE-ASSET-2 · the forms repeated of the answer, once per answer */
 let alShapes: { ans: AL.AssetListAnswer | null; refused: number; list: AL.Shape[]; index: Map<string, AL.Shape> } = { ans: null, refused: 0, list: [], index: new Map() };
@@ -61049,8 +61055,9 @@ let answeredAt = 0;
   try {
     const v = JSON.parse(localStorage.getItem(ASSET_UI_KEY) ?? "{}") as Partial<{ target: AL.TargetKey; compare: boolean;
       on: AL.TargetKey[]; grouping: AL.Grouping; filter: AL.Filter; sort: AL.SortKey; desc: boolean;
-      sideHidden: boolean; minTri: number }>;
+      sideHidden: boolean; minTri: number; sideW: number }>;
     if (typeof v.sideHidden === "boolean") assetUi.sideHidden = v.sideHidden;
+    if (typeof v.sideW === "number" && v.sideW >= 0) assetUi.sideW = v.sideW;
     if (typeof v.minTri === "number" && v.minTri >= 0) assetUi.minTri = v.minTri;
     if (v.target && AL.TARGET_KEYS.includes(v.target)) assetUi.target = v.target;
     if (typeof v.compare === "boolean") assetUi.compare = v.compare;
@@ -61065,7 +61072,7 @@ function saveAssetUi(): void {
   try {
     localStorage.setItem(ASSET_UI_KEY, JSON.stringify({ target: assetUi.target, compare: assetUi.compare, on: [...assetUi.on],
       grouping: assetUi.grouping, filter: assetUi.filter, sort: assetUi.sort, desc: assetUi.desc,
-      sideHidden: assetUi.sideHidden, minTri: assetUi.minTri }));
+      sideHidden: assetUi.sideHidden, minTri: assetUi.minTri, sideW: assetUi.sideW }));
   } catch { /* storage off */ }
 }
 
@@ -61089,8 +61096,12 @@ function assetDocKey(): string {
 /** Ask the list (the Archive's resolver answers first, as «Consolida per…» did).
  *  ``tilesFull``: «Misura tutto» — every tile of the tilesets, no sample
  *  (MICRO-ASSETS-3TZ). */
+let assetAskSeq = 0;
 async function askAssetList(tilesFull = false): Promise<void> {
   if (!store) return;
+  // MICRO-UX4 p.50 · an answer to an older asking (the graph has changed since:
+  // a bond accepted on the card) never repaints over a newer one
+  const mySeq = ++assetAskSeq;
   assetUi.asking = true;
   assetUi.error = "";
   // MICRO-ARCHIVE-ASSET-2 · the phases, with their counters: never a mute
@@ -61134,6 +61145,7 @@ async function askAssetList(tilesFull = false): Promise<void> {
     void poll();
     const j = await postGraph<AL.AssetListAnswer>("/assets/list", { doc: store.doc, doc_path: currentFilePath ?? "",
       states: statesOf(fileStates()), in_room: !!fileRoom(), progress: token, ...(tilesFull ? { tiles_full: true } : {}) });
+    if (mySeq !== assetAskSeq) return;
     if (!j.ok) { assetUi.error = j.status === 404 ? t("al.oldBridge") : String(j.error ?? j.status); assetUi.ans = null; }
     else {
       // MICRO-BLENDER-SIDECAR p.4a · a tileset out of the band with no master
@@ -61142,7 +61154,11 @@ async function askAssetList(tilesFull = false): Promise<void> {
       assetUi.ans = j; assetUi.docKey = assetDocKey();
       answerSeq++; answeredAt = askedAt;
     }
-  } finally { polling = false; assetUi.asking = false; assetUi.progress = null; renderStorage(); void first; }
+  } finally {
+    polling = false;
+    if (mySeq === assetAskSeq) { assetUi.asking = false; assetUi.progress = null; renderStorage(); }
+    void first;
+  }
 }
 
 /** The phase of the first asking, in words, with its counter and its bar
@@ -61462,7 +61478,7 @@ function assetListView(win: Win): HTMLElement {
     const cn = document.createElement("p");
     cn.className = "files-hint al-cloud-note";
     cn.dataset.alCloud = String(allCloud.versions);
-    cn.textContent = `⤓ ${t("al.cloud.note", { v: fmtN(allCloud.versions), n: fmtN(allCloud.paths.length), mb: fmtMB(allCloud.bytes) })} `;
+    cn.textContent = `⤓ ${t("al.cloud.note", { v: fmtN(allCloud.versions), n: fmtN(allCloud.paths.length), mb: fmtMB(allCloud.bytes), where: cloudWhere(allCloud.paths) })} `;
     cn.appendChild(cloudButton(allCloud, "al-hydrate-all"));
     host.appendChild(cn);
   }
@@ -61546,7 +61562,39 @@ function assetListView(win: Win): HTMLElement {
   tw.className = "al-table-wrap";
   const side = document.createElement("aside");
   side.className = "al-side";
-  main.append(tw, side);
+  // MICRO-UX4 p.57 (E.D.: «il problema è che questa sezione è troppo stretta») ·
+  // the panel is wider by default and its left edge is a grip: drag it, a
+  // double click gives the default back; what it holds stacks when narrow
+  const grip = document.createElement("div");
+  grip.className = "al-side-grip";
+  grip.dataset.alSideGrip = "";
+  grip.title = t("al.sideGrip");
+  const setW = (w: number): void => { if (w > 0) main.style.setProperty("--al-side-w", `${Math.round(w)}px`); else main.style.removeProperty("--al-side-w"); };
+  setW(assetUi.sideW);
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add("on");
+    const box = main.getBoundingClientRect();
+    const move = (ev: PointerEvent): void => {
+      const w = Math.max(300, Math.min(box.width - 360, box.right - ev.clientX));
+      assetUi.sideW = w;
+      setW(w);
+    };
+    const up = (): void => {
+      grip.classList.remove("on");
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", up);
+      saveAssetUi();
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
+  });
+  grip.addEventListener("dblclick", () => { assetUi.sideW = 0; setW(0); saveAssetUi(); });
+  main.append(tw, grip, side);
   host.appendChild(main);
 
   const assets = (): AL.AssetRow[] => AL.visibleAssets(ans.assets, { query: assetUi.query, filter: assetUi.filter, targets, bands });
@@ -61691,7 +61739,7 @@ function assetListView(win: Win): HTMLElement {
     const selCloud = n ? AL.cloudOf(ans.assets.filter((a) => assetUi.sel.has(a.id))) : null;
     if (selCloud?.paths.length) {
       const cbtn = cloudButton(selCloud, "al-hydrate-sel");
-      cbtn.textContent = `${t("al.cloud.fetch")} (${fmtN(selCloud.paths.length)} · ${fmtMB(selCloud.bytes)} MB)`;
+      cbtn.textContent = `${t("al.cloud.fetch", { where: cloudWhere(selCloud.paths, true) })} (${fmtN(selCloud.paths.length)} · ${fmtMB(selCloud.bytes)} MB)`;
       sheet.appendChild(cbtn);
     }
   };
@@ -61791,7 +61839,7 @@ function assetListView(win: Win): HTMLElement {
         const gc = AL.cloudOf(g.assets);
         if (gc.paths.length) {
           const gb = cloudButton(gc, "al-hydrate-group");
-          gb.textContent = `⤓ ${tn("al.cloud.inGroup", gc.paths.length)}`;
+          gb.textContent = `⤓ ${tn("al.cloud.inGroup", gc.paths.length, { where: cloudWhere(gc.paths, true) })}`;
           tn2.append(" ", gb);
         }
         const ttri = document.createElement("td");
@@ -61933,7 +61981,7 @@ function assetListView(win: Win): HTMLElement {
     // MICRO-CODA-VISTA p.2 · the right side is the asset's detail only: the
     // queue is the view «Coda» (and each job shows on its row)
     const a = assetUi.detail ? ans.assets.find((x) => x.id === assetUi.detail) : undefined;
-    if (a) side.appendChild(assetDetail(win, a));
+    if (a) { const d = assetDetail(win, a); stackableTables(d); side.appendChild(d); }
     else { const p = document.createElement("p"); p.className = "files-hint"; p.textContent = t("al.detailHint"); side.appendChild(p); }
   };
   alPick = (id: string): void => {
@@ -62471,8 +62519,8 @@ function assetRows(tb: HTMLElement, a: AL.AssetRow, targets: AL.TargetKey[], b0:
     const cl = document.createElement("span");
     cl.className = "al-cloud";
     cl.dataset.alCloudRow = a.id;
-    cl.textContent = ` ⤓ ${t("al.cloud.badge")}`;
-    cl.title = t("al.cloud.badgeTitle", { v: fmtN(ac.versions), n: fmtN(ac.paths.length), mb: fmtMB(ac.bytes) });
+    cl.textContent = ` ⤓ ${t("al.cloud.badge", { where: cloudWhere(ac.paths, true) })}`;
+    cl.title = t("al.cloud.badgeTitle", { v: fmtN(ac.versions), n: fmtN(ac.paths.length), mb: fmtMB(ac.bytes), where: cloudWhere(ac.paths) });
     tdn.append(cl, " ", cloudButton(ac, "al-hydrate-row", true));
   }
   const ob = coveredRow ? { tri: false, tex: false } : AL.overBand(v, b0);
@@ -62573,7 +62621,7 @@ function assetRows(tb: HTMLElement, a: AL.AssetRow, targets: AL.TargetKey[], b0:
       x.state === "missing" || x.state === "empty_copy" ? "over" : x.in_cloud ? "al-cloud" : "");
     state.colSpan = targets.length;
     if (x.in_cloud && x.cloud_paths?.length) {
-      state.title = t("al.cloud.versionTitle", { mb: fmtMB(x.cloud_bytes ?? 0), path: x.cloud_paths.join("\n") });
+      state.title = t("al.cloud.versionTitle", { mb: fmtMB(x.cloud_bytes ?? 0), path: x.cloud_paths.join("\n"), where: cloudWhere(x.cloud_paths) });
       state.append(" ", cloudButton({ paths: x.cloud_paths, bytes: x.cloud_bytes ?? 0 }, "al-hydrate-version", true));
     }
     // MICRO-E p.2 · «⋯» on every version: «Rimuovi questa versione…» (refused,
@@ -62914,7 +62962,7 @@ interface ContainerDelta extends GraphDelta { edges_removed?: string[]; nodes_re
 
 /** A gesture on the containers (s3Dgraphy's, through the bridge), applied as
  *  ONE step of undo; the list asked again. */
-async function containerOp(op: string, body: Record<string, unknown>, say: string): Promise<boolean> {
+async function containerOp(op: string, body: Record<string, unknown>, say: string, opts: { listLater?: boolean } = {}): Promise<boolean> {
   const st = store;
   if (!st || refuseReadOnly()) return false;
   const j = await postGraph<{ delta: ContainerDelta; warnings: string[]; got: unknown }>("/graph/containers", { doc: st.doc, op, ...body });
@@ -62931,7 +62979,10 @@ async function containerOp(op: string, body: Record<string, unknown>, say: strin
   logInfo(say);
   for (const w of j.warnings ?? []) logWarn(w);
   toastUndo(say, st);
-  await askAssetList();
+  // MICRO-UX4 p.50 · the card does not wait for the list (on a study whose files
+  // are still being read that is minutes: «Accept» looked like nothing happened):
+  // with `listLater` the caller asks it, after what it shows first
+  if (!opts.listLater) await askAssetList();
   return true;
 }
 
@@ -63182,9 +63233,27 @@ async function containerLinksOf(gid: string): Promise<CardLinks | null> {
 /** apply steps on a container: ONE delta, one undo */
 async function cardApply(gid: string, steps: CardStep[], say: string): Promise<boolean> {
   if (!steps.length) return false;
-  const ok = await containerOp("card", { group: gid, steps }, say);
-  if (ok && ccardEl?.dataset.ccard === gid) void openContainerCard(gid);
+  const ok = await containerOp("card", { group: gid, steps }, say, { listLater: true });
+  if (!ok) return ok;
+  // (the full list is asked AFTER the bonds: the bridge answers one at a time)
+  // MICRO-UX4 p.50 (E.D.: «il messaggio sotto appare ma non succede nulla») · the
+  // card and the row «incomplete container» follow the graph AT ONCE: the bonds
+  // asked again (one route, ~1 s) and the list's check of this container patched
+  // with them; the full list arrives after, in its own time
+  const l = await containerLinksOf(gid);
+  if (l) patchContainerCheck(l);
+  if (ccardEl?.dataset.ccard === gid) void openContainerCard(gid, l ?? undefined);
+  void askAssetList();
   return ok;
+}
+
+/** the list's check of a container brought to its bonds as they are now */
+function patchContainerCheck(l: CardLinks): void {
+  const chk = (assetUi.ans?.containers ?? []).find((x) => x.group === l.group);
+  if (!chk) return;
+  chk.documents = l.documents.map((x) => x.id);
+  chk.own = l.epochs.map((x) => x.id);
+  renderStorage();
 }
 
 /** pick a node among a kind (documents, epochs, tilesets, models) */
@@ -63192,10 +63261,10 @@ async function cardPick(title: string, nodes: EmNode[]): Promise<string | null> 
   return pickNodeOf(title, nodes);
 }
 
-async function openContainerCard(gid: string): Promise<void> {
+async function openContainerCard(gid: string, known?: CardLinks): Promise<void> {
   const st = store;
   if (!st) return;
-  const l = await containerLinksOf(gid);
+  const l = known ?? await containerLinksOf(gid);
   if (!l) return;
   const nm = (id: string) => String(st.node(id)?.name ?? id);
   ccardEl?.remove();
@@ -63227,6 +63296,18 @@ async function openContainerCard(gid: string): Promise<void> {
     b.addEventListener("click", (e) => { e.stopPropagation(); run(); });
     return b;
   };
+  // MICRO-UX4 p.49 (E.D.: «Published by non dovrebbe richiedere un attore?») · the
+  // bond is a Document (s3Dgraphy: Document → has_representation_model → container);
+  // the people are that document's authors — said beside it, or said missing
+  const docWho = (did: string): HTMLElement => {
+    const sp = document.createElement("span");
+    sp.className = "ccard-who";
+    sp.dataset.ccardWho = did;
+    const who = st.doc.graph.edges.filter((e) => e.source === did && e.edge_type === "has_author").map((e) => nm(e.target));
+    if (who.length) sp.textContent = ` · ${t("cc.docBy", { who: who.join(", ") })}`;
+    else { sp.textContent = ` · ${t("cc.docNoAuthor")}`; sp.classList.add("ccard-who-none"); sp.title = t("cc.docNoAuthorTitle"); }
+    return sp;
+  };
   const box = (key: "document" | "epoch" | "alternative" | "members", have: { id: string; name: string }[], removeStep: (id: string) => CardStep | null,
                suggestion: { id: string; name: string; why: Record<string, unknown> } | null, acceptStep: (id: string) => CardStep, change: () => void) => {
     const b = document.createElement("section");
@@ -63243,6 +63324,7 @@ async function openContainerCard(gid: string): Promise<void> {
       chip.className = "ccard-chip";
       chip.dataset.ccardHave = x0.id;
       chip.textContent = x0.name;
+      if (key === "document") chip.appendChild(docWho(x0.id));
       const rs = removeStep(x0.id);
       if (rs) chip.appendChild(btn("✕", () => { void cardApply(gid, [rs], t("cc.removed", { what: x0.name, name: l.name })); }, `remove-${key}`, "ccard-chip-x"));
       list.appendChild(chip);
@@ -63255,6 +63337,7 @@ async function openContainerCard(gid: string): Promise<void> {
       sg.className = "ccard-sugg";
       sg.dataset.ccardSugg = key;
       sg.append(t(`cc.sugg.${key}`, { name: suggestion.name, n: String(suggestion.why.n ?? ""), of: String(suggestion.why.of ?? ""), why: t(`cc.why.${String(suggestion.why.code)}`, { n: String(suggestion.why.n ?? ""), of: String(suggestion.why.of ?? ""), document: String(suggestion.why.document ?? "") }) }), " ");
+      if (key === "document") sg.append(docWho(suggestion.id), " ");
       sg.appendChild(btn(t("cc.accept"), () => { void cardApply(gid, [acceptStep(suggestion.id)], t("cc.accepted", { what: suggestion.name, name: l.name })); }, `accept-${key}`));
       b.appendChild(sg);
     }
@@ -63816,8 +63899,13 @@ function blockWords(b: AL.Block): string {
   if (b.code === "unstamped" && b.stamp_of)
     return t(b.stamp_of.master ? "al.block.unstampedMaster" : "al.block.unstampedOther",
       { file: b.path ? baseName(b.path) : "", at: b.stamp_of.at, level: b.stamp_of.level });
+  // MICRO-UX4 p.55 (E.D.: «non si capisce perché è bloccato») · the file named,
+  // and where it is (the cloud client of this computer)
+  if (b.code === "cloud" && b.paths?.length)
+    return t(b.paths.length > 1 ? "al.block.cloudMany" : "al.block.cloud", { file: baseName(b.paths[0]),
+      n: fmtN(b.paths.length), mb: fmtMB(b.bytes ?? 0), where: cloudWhere(b.paths) });
   return t(`al.block.${b.code}`, { addon: b.addon ?? "", file: b.path ? baseName(b.path) : "",
-    n: fmtN(b.paths?.length ?? 0), mb: fmtMB(b.bytes ?? 0) });
+    n: fmtN(b.paths?.length ?? 0), mb: fmtMB(b.bytes ?? 0), where: cloudWhere(b.paths ?? []) });
 }
 
 /** MICRO-CODA-VISTA p.4 · a version the graph says was made (a date in the
@@ -64984,6 +65072,20 @@ function queueRowInto(tr: HTMLTableRowElement, it: AL.QueueItem, held: boolean):
     st.append(cb, " ");
   }
   st.append(toneSign(tone), ` ${t(`al.tone.${tone}`)}`);
+  // MICRO-UX4 p.55 · a blocked row says WHY beside the word, not only at the far
+  // right: the reason in short under «blocked» (whole on the pointer), the
+  // gesture that unblocks it stays in Action
+  if (tone === "block" && it.block && it.block.code !== "checking") {
+    const why = blockWords(it.block);
+    const sm = document.createElement("small");
+    sm.className = "al-qwhy";
+    sm.dataset.alQwhy = it.block.code;
+    sm.textContent = t("al.blockedBecause", { why: it.block.code === "cloud" && it.block.paths?.length
+      ? t("al.blockedCloud", { where: cloudWhere(it.block.paths, true) }) : shortWhy(why) });
+    sm.title = why;
+    st.append(sm);
+    st.title = why;
+  }
   const name = it.shape ? `${t("al.shape", { n: String(it.asset_ids?.length ?? 0) })} ${it.asset ?? ""}` : it.asset ?? it.label;
   const an = c("al-qasset", it.label);
   if (it.asset_id) {
@@ -65260,6 +65362,32 @@ async function runAssetItem(it: AL.QueueItem): Promise<string | null> {
   return runJudged(() => applyUse(src.path, d, ids, src.block || a.name, itemLevel(it, levelFor(d, ids)), params), it);
 }
 
+/** MICRO-UX4 p.56–57 (E.D.: «layout errato», «ancora errore layout»: a word per
+ *  line) · the tables of the side panel carry each header on their cells: when
+ *  the panel is narrow (a container query in style.css) every row becomes a
+ *  small card, «Triangles 3,066» one per line, instead of columns one word
+ *  wide; when it is wide they are tables as before. */
+function stackableTables(root: HTMLElement): void {
+  for (const tb of root.querySelectorAll<HTMLTableElement>("table")) {
+    const rows = [...tb.rows];
+    const headRow = rows.find((r) => r.querySelector("th")) ?? rows[0];
+    if (!headRow) continue;
+    const labels: string[] = [];
+    for (const c of headRow.cells) { const txt = (c.textContent ?? "").trim(); for (let k = 0; k < (c.colSpan || 1); k++) labels.push(txt); }
+    tb.classList.add("al-stack");
+    headRow.classList.add("al-stack-head");
+    for (const r of rows) {
+      if (r === headRow) continue;
+      let i = 0;
+      for (const c of r.cells) {
+        const lab = (c.colSpan || 1) === 1 ? labels[i] : "";
+        if (lab && !c.dataset.label) c.dataset.label = lab;
+        i += c.colSpan || 1;
+      }
+    }
+  }
+}
+
 /** A row clicked: on the right, Ottimizza on that asset (the version it
  *  starts from, the versions compared, the fine parameters) — its actions go
  *  into the same queue — and Info (the card, the preview). */
@@ -65289,7 +65417,17 @@ function assetDetail(win: Win, a: AL.AssetRow): HTMLElement {
   x.onclick = () => { assetUi.detail = ""; renderStorage(); };
   h.append(hb, show, x);
   box.appendChild(h);
-  // the versions compared, side by side
+  // the versions compared, side by side — MICRO-UX4 p.51 (E.D.: «illeggibile e
+  // ridondante?»): the same numbers are the rows under the asset in the table,
+  // so here they are folded, one line said («4 versions: master, lod0…»)
+  const vf = document.createElement("details");
+  vf.className = "al-compare-fold";
+  vf.dataset.alCompareFold = a.id;
+  vf.open = assetUi.compareOpen;
+  vf.addEventListener("toggle", () => { assetUi.compareOpen = vf.open; });
+  const vs = document.createElement("summary");
+  vs.textContent = t("al.compareFold", { n: String(a.versions.length), names: a.versions.map((v) => v.master ? "master" : (/@([^-./]+)/.exec(v.url || v.name)?.[1] ?? (v.level || v.lod_level || v.name))).slice(0, 5).join(", ") + (a.versions.length > 5 ? "…" : "") });
+  vf.appendChild(vs);
   const vt = document.createElement("table");
   vt.className = "al-table al-compare-versions";
   vt.dataset.noTableTools = "";
@@ -65311,7 +65449,8 @@ function assetDetail(win: Win, a: AL.AssetRow): HTMLElement {
     tr.title = v.made_say;
     vt.appendChild(tr);
   }
-  box.appendChild(vt);
+  vf.appendChild(vt);
+  box.appendChild(vf);
   // MICRO-CODA-VISTA p.1 · a version of this asset that is another's (or one
   // of its own registered elsewhere): said, with «Correggi»
   const masterIds = new Set(a.versions.filter((v) => v.master).map((v) => v.id));
@@ -65539,7 +65678,18 @@ async function archiveStates(): Promise<void> {
 // progress with «Annulla», then the Archive and the list are asked again.
 
 interface HydrateState { token: string; state: "running" | "done" | "cancelled"; n: number; total: number;
-  bytes: number; bytes_total: number; current: string; errors: { path: string; error: string }[] }
+  bytes: number; bytes_total: number; current: string; errors: { path: string; error: string }[];
+  /** MICRO-UX4 · the cloud client(s) it downloads from, in words (page only) */
+  where?: string }
+
+/** MICRO-UX4 p.52–53, 58 (E.D.: «ma da dove?») · the cloud client(s) of these
+ *  paths in words — «OneDrive (CNR)», «iCloud Drive» —, else «the cloud client
+ *  of this computer»; `short` for a badge («OneDrive») */
+function cloudWhere(paths: readonly string[], short = false): string {
+  const xs = cloudSourcesOf(paths).map((x) => short ? x.short : x.label).filter(Boolean);
+  const u = [...new Set(xs)];
+  return u.length ? u.join(", ") : t("al.cloud.whereUnknown");
+}
 let alHydrate: HydrateState | null = null;
 
 async function hydrateAndMeasure(want: string[]): Promise<void> {
@@ -65548,12 +65698,16 @@ async function hydrateAndMeasure(want: string[]): Promise<void> {
   const plan = await postGraph<{ n: number; bytes: number; outside: number }>("/fs/hydrate", { paths: want, plan: true });
   if (!plan.ok) { toast(plan.status === 404 ? t("al.cloud.oldBridge") : String(plan.error ?? plan.status)); return; }
   if (!plan.n) { toast(t("al.cloud.nothing")); await afterHydrate(); return; }
-  if (!(await askConfirm(t("al.cloud.ask", { n: fmtN(plan.n), mb: fmtMB(plan.bytes) })
+  // MICRO-UX4 p.53 · from WHERE (the cloud client of this computer, named),
+  // which files; Cancel downloads nothing and queues nothing
+  const where = cloudWhere(want);
+  const files = want.slice(0, 5).map((x) => `• ${baseName(x)}`).join("\n") + (want.length > 5 ? `\n${t("al.removeMore", { n: String(want.length - 5) })}` : "");
+  if (!(await askConfirm(t("al.cloud.ask", { n: fmtN(plan.n), mb: fmtMB(plan.bytes), where, files })
     + (plan.outside ? `\n${tn("al.cloud.outside", plan.outside)}` : ""), { ok: t("al.cloud.go"), kind: "hydrate" }))) return;
   const go = await postGraph<{ token: string; n: number; bytes: number }>("/fs/hydrate", { paths: want });
   if (!go.ok || !go.token) { toast(String(go.error ?? go.status)); return; }
-  alHydrate = { token: go.token, state: "running", n: 0, total: go.n, bytes: 0, bytes_total: go.bytes, current: "", errors: [] };
-  logInfo(t("al.cloud.started", { n: fmtN(go.n), mb: fmtMB(go.bytes) }));
+  alHydrate = { token: go.token, state: "running", n: 0, total: go.n, bytes: 0, bytes_total: go.bytes, current: "", errors: [], where };
+  logInfo(t("al.cloud.started", { n: fmtN(go.n), mb: fmtMB(go.bytes), where }));
   paintHydrate();
   while (alHydrate?.token === go.token && alHydrate.state === "running") {
     await new Promise((r) => setTimeout(r, 500));
@@ -65568,7 +65722,7 @@ async function hydrateAndMeasure(want: string[]): Promise<void> {
   const end = alHydrate;
   if (end?.token !== go.token) return;
   if (end.state === "running") end.state = "cancelled";
-  const say = end.state === "done" ? t("al.cloud.done", { n: fmtN(end.n) }) : t("al.cloud.cancelled", { n: fmtN(end.n), of: fmtN(end.total) });
+  const say = end.state === "done" ? t("al.cloud.done", { n: fmtN(end.n), where }) : t("al.cloud.cancelled", { n: fmtN(end.n), of: fmtN(end.total) });
   toast(say + (end.errors.length ? ` · ${tn("al.cloud.errors", end.errors.length)}` : ""));
   logInfo(say);
   for (const e of end.errors) logWarn(`${baseName(e.path)}: ${e.error}`);
@@ -65601,8 +65755,9 @@ function hydrateBox(): HTMLElement | null {
   const head = document.createElement("div");
   head.className = "files-sec-h";
   const b = document.createElement("b");
-  b.textContent = h.state === "running" ? t("al.cloud.running", { n: fmtN(h.n), of: fmtN(h.total) })
-    : h.state === "done" ? t("al.cloud.done", { n: fmtN(h.n) }) : t("al.cloud.cancelled", { n: fmtN(h.n), of: fmtN(h.total) });
+  const hw = h.where ?? t("al.cloud.whereUnknown");
+  b.textContent = h.state === "running" ? t("al.cloud.running", { n: fmtN(h.n), of: fmtN(h.total), where: hw })
+    : h.state === "done" ? t("al.cloud.done", { n: fmtN(h.n), where: hw }) : t("al.cloud.cancelled", { n: fmtN(h.n), of: fmtN(h.total) });
   head.appendChild(b);
   const grow = document.createElement("span");
   grow.className = "grow";
@@ -65648,10 +65803,19 @@ function cloudButton(c: { paths: string[]; bytes: number }, action: string, shor
   b.className = "ghost al-cloud-go";
   b.dataset.action = action;
   b.dataset.alCloudN = String(c.paths.length);
-  b.textContent = short ? "⤓" : t("al.cloud.fetch");
-  b.title = t("al.cloud.fetchTitle", { n: fmtN(c.paths.length), mb: fmtMB(c.bytes) });
+  const where = cloudWhere(c.paths);
+  b.textContent = short ? "⤓" : t("al.cloud.fetch", { where: cloudWhere(c.paths, true) });
+  b.title = t("al.cloud.fetchTitle", { n: fmtN(c.paths.length), mb: fmtMB(c.bytes), where });
   b.setAttribute("aria-label", b.title);
   b.disabled = alHydrate?.state === "running";
+  // MICRO-UX4 p.52 (E.D.: «download? ma non sono connesso a nulla») · the source is
+  // the cloud client of this computer, which needs the network: offline, no
+  // download is offered (the button stays, grey, saying why)
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    b.disabled = true;
+    b.title = t("al.cloud.offline", { where });
+    b.dataset.alCloudOffline = "1";
+  }
   b.onclick = (e) => { e.stopPropagation(); void hydrateAndMeasure(c.paths); };
   return b;
 }
