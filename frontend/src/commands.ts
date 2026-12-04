@@ -22,7 +22,9 @@ import { envelope, type WireMessage } from "./wire";
 
 // MICRO-BLEND-OFFICINA-1 · `blend_apply`: «Apply» of «Check against the graph»
 // sent to the Blender that has the .blend open (EM Tools' `commands.blend_apply`)
-export const COMMAND_VERBS = ["create_proxy_for_unit", "import_geometry", "blend_apply"] as const;
+// MICRO-PX10 · `graph_code_rename`: the graph's code changed here, the objects
+// `<old>.<unit>` of the Blender at the other end become `<new>.<unit>`
+export const COMMAND_VERBS = ["create_proxy_for_unit", "import_geometry", "blend_apply", "graph_code_rename"] as const;
 export type CommandVerb = (typeof COMMAND_VERBS)[number];
 
 /** The BODY of a `command` message. WIRE 2: the envelope (`v`, `type`,

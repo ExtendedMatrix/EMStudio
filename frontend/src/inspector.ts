@@ -47,6 +47,11 @@ export interface InspectorCallbacks {
   /** the study codes of the other graphs open beside this one: a proposed
    *  code avoids them */
   otherStudyCodes?: () => string[];
+  /** MICRO-PX10 · «Change the graph's code…»: the panel that says the two
+   *  effects (the proxy folder, Blender's objects) and does them */
+  onChangeCode?: () => void;
+  /** MICRO-PX10 · a unit's name was typed with a space at an end: trimmed */
+  onNameTrimmed?: (nodeId: string, name: string) => void;
   /** PROPRIETA · the verbs of a unit on its paradata group («Compact the
    *  properties», «Dissolve the group») that apply to it now */
   propertyGroupActions?: (nodeId: string) => Array<{ cmd: string; label: string; title?: string; run: () => void }>;
@@ -611,9 +616,17 @@ export function renderInspector(
   nameInput.className = "insp-name-input";
   nameInput.value = String(node.name || "");
   nameInput.placeholder = node.id;
-  nameInput.addEventListener("change", () =>
-    store.updateNode(nodeId, { name: nameInput.value }),
-  );
+  // MICRO-PX10 · a unit's name typed with a space at an end: the typo goes
+  // (spaces inside stay, by design); said in the Log, not as an error
+  nameInput.addEventListener("change", () => {
+    let v = nameInput.value;
+    if (isStratigraphicType(node.node_type) && v.trim() && v !== v.trim()) {
+      v = v.trim();
+      nameInput.value = v;
+      cb.onNameTrimmed?.(nodeId, v);
+    }
+    store.updateNode(nodeId, { name: v });
+  });
 
   // Colour swatch next to the name: a round colour-picker + a hex field you can
   // paste into. Shown for epochs (always) and any node that already carries a

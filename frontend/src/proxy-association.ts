@@ -18,9 +18,61 @@ export function proxyFileName(name: string): string {
   return (name.trim() || "proxy").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_");
 }
 
-/** `proxies/<unit>.glb`, relative to the em.json's folder. */
-export function proxyRelPath(unitName: string): string {
-  return `proxies/${proxyFileName(unitName)}.glb`;
+/** MICRO-PX10 · the sub-folder of a graph's proxies: its CODE (`BSL`), when
+ *  it can be a folder name; null otherwise (no code, a separator in it). */
+export function codeFolder(code: string | null | undefined): string | null {
+  const c = String(code ?? "").trim();
+  if (!c || c === "." || c === ".." || /[\\/:*?"<>|\u0000-\u001f]/.test(c)) return null;
+  return c;
+}
+
+/** `proxies/<code>/<unit>.glb`, relative to the em.json's folder (MICRO-PX10,
+ *  E.D. 4 Dec 2026: by the graph's CODE, not by the em.json's name, which
+ *  breaks when the file is renamed); `proxies/<unit>.glb` with no code. */
+export function proxyRelPath(unitName: string, code?: string | null): string {
+  const folder = codeFolder(code);
+  return folder ? `proxies/${folder}/${proxyFileName(unitName)}.glb` : `proxies/${proxyFileName(unitName)}.glb`;
+}
+
+/** MICRO-PX10 · what changing a graph's code from `oldCode` to `newCode` does
+ *  to the urls of its proxies: each `proxies/<old>/<f>.glb` — and each flat
+ *  `proxies/<f>.glb`, not moved yet — becomes `proxies/<new>/<f>.glb`. Other
+ *  urls (another code's folder, models) are not touched. → `[{from, to}]`. */
+export function recodeUrls(urls: string[], oldCode: string | null | undefined, newCode: string): Array<{ from: string; to: string }> {
+  const o = codeFolder(oldCode);
+  const n = codeFolder(newCode);
+  const out: Array<{ from: string; to: string }> = [];
+  const seen = new Set<string>();
+  for (const url of urls) {
+    if (seen.has(url)) continue;
+    seen.add(url);
+    const parts = url.split("/");
+    if (parts[0] !== "proxies" || !url.endsWith(".glb")) continue;
+    let file: string | null = null;
+    if (parts.length === 3 && o && parts[1] === o) file = parts[2];
+    else if (parts.length === 2) file = parts[1];
+    if (!file) continue;
+    const to = n ? `proxies/${n}/${file}` : `proxies/${file}`;
+    if (to !== url) out.push({ from: url, to });
+  }
+  return out;
+}
+
+/** MICRO-PX10 · why `code` cannot be a graph's code, or null: it names a
+ *  folder and prefixes Blender's objects — not empty, no space at its ends,
+ *  nothing a file system refuses. Returns an i18n key. */
+export function codeProblem(code: string): string | null {
+  if (!code.trim()) return "code.empty";
+  if (code !== code.trim()) return "code.spaceAtEnd";
+  if (!codeFolder(code)) return "code.badChar";
+  return null;
+}
+
+/** MICRO-PX10 (E.D., 4 Dec 2026) · a space at the END (or the beginning) of a
+ *  name is a typo and goes by itself; spaces INSIDE a name are allowed by
+ *  design. → the name without them. */
+export function trimName(name: string): string {
+  return name.replace(/^\s+|\s+$/g, "");
 }
 
 /** The nodes the library returned, the proxy's resource told that its file is

@@ -829,12 +829,12 @@
             <label
               ><span data-i18n="settings.blenderGraph">Blender's graph</span>
               <select id="set-blender-graph">
+                <option value="file" data-i18n="settings.blenderGraph.file">The file in EMStudio is the master: Blender sends its proxies (default)</option>
                 <option value="mirror" data-i18n="settings.blenderGraph.mirror">A mirror: opened as «Blender (sync)»</option>
-                <option value="file" data-i18n="settings.blenderGraph.file">The file in EMStudio is the master: Blender sends its proxies</option>
               </select>
             </label>
             <p class="settings-hint" data-i18n="settings.blenderGraphHint">
-              With «the file is the master» a graph already open here from a file is not opened again from Blender; Blender's «Send to EMStudio» writes the selected proxies beside that file and EMStudio takes them into its graph, without reopening it.
+              EMStudio is the master of the graph; Blender uses it and contributes what it does best — complex proxies, the modelling of the reconstruction, textures, shading. A graph already open here from a file is not opened again from Blender; Blender's «Send to EMStudio» writes the selected proxies beside that file and EMStudio takes them into its graph, without reopening it. «A mirror» opens Blender's graph here as «Blender (sync)» — the way to see a graph that exists only in Blender.
             </p>
           </section>
           <!-- MICRO-SEG08 · Preferences ▸ Extensions (it was the window Tools ▸ Extensions…):

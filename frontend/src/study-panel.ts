@@ -54,7 +54,7 @@ import type { InspectorCallbacks } from "./inspector";
  *  This is a TYPE narrowing: the bindings that arrive are the same ones. */
 export type StudyPanelCallbacks = Pick<
   InspectorCallbacks,
-  "resolveAuthority" | "searchTwins" | "onSetSitePosition" | "otherStudyCodes" | "geoSections"
+  "resolveAuthority" | "searchTwins" | "onSetSitePosition" | "otherStudyCodes" | "geoSections" | "onChangeCode"
 >;
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
@@ -518,6 +518,30 @@ export function renderStudyPanel(
   });
   panel.appendChild(idIn);
 
+  // MICRO-PX10 (E.D., 4 Dec 2026) · the graph's CODE, at the top: it names
+  // the proxies' folder (proxies/<code>/) and prefixes Blender's objects
+  // (<code>.US1). Not typed in place: «Change…» opens the panel that says
+  // the two effects first and does them if confirmed.
+  {
+    const cur = store.readHdto();
+    panel.appendChild(el("label", "insp-field-label", t("code.label")));
+    const row = el("div", "insp-code-row");
+    row.dataset.hdto = "code-row";
+    const shown = el("code", "insp-code", cur.studyCode || t("code.none"));
+    shown.dataset.hdto = "code-shown";
+    row.appendChild(shown);
+    if (cur.studyCodeProposed) row.appendChild(el("span", "tag quiet", t("insp.hdtStudyCodeProposed")));
+    if (cb.onChangeCode) {
+      const btn = el("button", "insp-btn", t("code.change"));
+      btn.dataset.hdto = "code-change";
+      btn.title = t("code.words");
+      btn.addEventListener("click", () => cb.onChangeCode?.());
+      row.appendChild(btn);
+    }
+    panel.appendChild(row);
+    panel.appendChild(el("div", "insp-hint", t("code.hint")));
+  }
+
   // ── CANVAS1 · graph-scope metadata (Data Funnel · DP-65) ───────────────
   // MIG1-A: author / licence / embargo are now first-class MEMBER nodes of a
   // graph-scope ParadataNodeGroup owned by the graph-self node — the GLOBAL
@@ -689,6 +713,12 @@ export function renderStudyPanel(
   codeIn.className = "insp-name-input";
   codeIn.dataset.hdto = "code";
   codeIn.value = hdto.studyCode ?? "";
+  // MICRO-PX10 · a written code is changed only by «Change…» at the top
+  // (the folder and Blender's objects follow); an empty one is typed here
+  if (hdto.studyCode && cb.onChangeCode) {
+    codeIn.readOnly = true;
+    codeIn.title = t("code.readOnlyHere");
+  }
   codeIn.addEventListener("change", () => commit());
   panel.appendChild(codeIn);
   if (hdto.studyCodeProposed) {

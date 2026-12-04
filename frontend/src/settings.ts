@@ -43,10 +43,13 @@ export interface SyncSettings {
    *  send theirs (on unless turned off) */
   blendSelection?: boolean;
   /** MICRO-PX8 · what Blender's graph is to EMStudio in a sidecar pairing:
-   *  `mirror` (absent = today's) — its snapshot opens as «Blender (sync)»;
    *  `file` — EMStudio keeps the graph: a snapshot of a graph already open
    *  here from a file is not opened over it, and the proxies Blender SENDS
-   *  («Send to EMStudio», `proxies_sent`) enter that file's graph. */
+   *  («Send to EMStudio», `proxies_sent`) enter that file's graph;
+   *  `mirror` — its snapshot opens as «Blender (sync)».
+   *  MICRO-PX10 (E.D., 4 Dec 2026: «EMStudio è il padrone del grafo; Blender
+   *  è consumatore e contributore verticale») · absent = `file`, the default
+   *  for whoever never chose; a choice is now written by name, both ways. */
   blenderGraph?: "mirror" | "file";
   /** MICRO-DOVE-CHI-MENU p.3/p.5 · the nodes this computer knows (Settings ▸
    *  Connections), `hubUrl` being the active one. Born from `hubUrl` for a

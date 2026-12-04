@@ -4147,6 +4147,13 @@ def make_handler(api):
                 if not self._fs_gate():
                     return
                 self._fs_write(raw)
+            elif route == "/fs/move":
+                # MICRO-PX10 · a proxy file moved when the graph's code changes
+                # (proxies/<old>/x.glb → proxies/<new>/x.glb): both paths INSIDE
+                # the served roots, never over a file that is there
+                if not self._fs_gate():
+                    return
+                self._fs_move(raw)
             elif route == "/fs/stage":
                 # THE OS DIALOG'S OTHER HALF. A browser file input opens the
                 # system picker — which reaches every corner of the machine —
@@ -7058,6 +7065,53 @@ def make_handler(api):
                 return
             self._json({"ok": True, "path": full, "size": len(raw or b""),
                         "sha256": hashlib.sha256(raw or b"").hexdigest()})
+
+        def _fs_move(self, raw):
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+            except Exception as exc:  # noqa: BLE001
+                self._fail(400, f"invalid JSON body: {exc}")
+                return
+            src = os.path.realpath(os.path.expanduser(str(body.get("from") or "")))
+            dst = os.path.realpath(os.path.expanduser(str(body.get("to") or "")))
+            if not body.get("from") or not body.get("to"):
+                self._fail(400, "this route needs «from» and «to»")
+                return
+            if not _fs_inside_roots(src) or not _fs_inside_roots(os.path.dirname(dst)) and not _fs_inside_roots(dst):
+                self._fail(403, "path outside the allowed roots")
+                return
+            if not os.path.isfile(src):
+                self._fail(404, "no file there")
+                return
+            if os.path.exists(dst):
+                self._fail(409, "a file is already there: not overwritten")
+                return
+            # the files that travel with a proxy's glb: its stamp, hints and
+            # previous stamps, by its name or dtcstamp's safe spelling of it
+            sibs = []
+            if body.get("siblings"):
+                name = os.path.basename(src)
+                safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
+                heads = (name + ".", safe + ".")
+                try:
+                    sibs = [f for f in os.listdir(os.path.dirname(src))
+                            if f.startswith(heads)]
+                except OSError:
+                    sibs = []
+            try:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                os.replace(src, dst)
+                for f in sibs:
+                    t = os.path.join(os.path.dirname(dst), f)
+                    if not os.path.exists(t):
+                        os.replace(os.path.join(os.path.dirname(src), f), t)
+                folder = os.path.dirname(src)
+                if body.get("prune") and os.path.isdir(folder) and not os.listdir(folder):
+                    os.rmdir(folder)
+            except OSError as exc:
+                self._fail(500, f"cannot move the file: {exc.strerror}")
+                return
+            self._json({"ok": True, "from": src, "to": dst, "siblings": len(sibs)})
 
         def _fs_stage(self, raw):
             name = urllib.parse.unquote(

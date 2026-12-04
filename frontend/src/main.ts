@@ -376,7 +376,7 @@ import { buildOutlinerTree, loadSpacePrefs, opensFor, renderOutliner, saveSpaceP
 // MICRO-SEG19 · the Space's sidebar of tabs (N) and its toolbar (T), as Blender's
 import { chosenTab, findTab, findTool, loadTabs, panelRegion, rememberTab, sidebarOverlays, sidebarTabs,
          tabOfPanel, toolbarEntries, type CoreTab, type CoreTool, type SidebarTab, type ToolbarEntry } from "./space-sidebar";
-import { patchProxyNodes, proxyPartsOf, proxyRelPath, unitBrief } from "./proxy-association";
+import { codeProblem, patchProxyNodes, proxyPartsOf, proxyRelPath, recodeUrls, trimName, unitBrief } from "./proxy-association";
 import { groupNodeIdFor, planMove, planNewGroup, planRemove, RM_GROUP_TYPE, type GroupPlan } from "./rm-groups";
 import { shownModelName } from "./rm-names";
 import { buildChain, type FlowVersion, type VersionMode } from "./lod-flow";
@@ -4867,6 +4867,7 @@ function renderInspectorInto(host: HTMLElement): void {
       resolveAuthority: resolveAuthority,
       crossGraphLinks: (nodeId) => crossGraphLinks(nodeId),
       otherStudyCodes: () => otherStudyCodes(),
+      onNameTrimmed: (_id, name) => logInfo(t("names.trimmedOne", { name })),
       // «does a twin already exist for this?» — asked of the Catalog's twin
       // register. Passed through unchanged: `searchTwins` is already total (any
       // failure resolves to NO_REGISTER), and the panel says «no register
@@ -10521,6 +10522,53 @@ function adoptMemberAsSlot(
   return emtree.active()!;
 }
 
+/**
+ * MICRO-PX10 (E.D., 4 Dec 2026) · spaces INSIDE a unit's name are allowed by
+ * design; a space at the END (or the beginning) is a typo and goes by itself,
+ * at load and at save, noted only in the Log. A trimmed name another unit
+ * already has is left as it is (two units would become one name). The same
+ * rule as s3Dgraphy's `names.trim_unit_names` and EM Tools' (objects too).
+ * Returns `[{id, from, to}]`.
+ */
+function unitNameTrims(nodes: EmNode[]): Array<{ id: string; from: string; to: string }> {
+  const units = nodes.filter((n) => isStratigraphicType(String(n.node_type)) && typeof n.name === "string");
+  const taken = new Set(units.map((n) => String(n.name)));
+  const out: Array<{ id: string; from: string; to: string }> = [];
+  for (const n of units) {
+    const from = String(n.name);
+    const to = trimName(from);
+    if (to === from || !to || taken.has(to)) continue;
+    taken.add(to);
+    out.push({ id: n.id, from, to });
+  }
+  return out;
+}
+
+function sayTrims(trims: Array<{ from: string }>, when: "load" | "save"): void {
+  if (!trims.length) return;
+  logInfo(t("names.trimmed", { n: String(trims.length), when: t(when === "load" ? "names.atLoad" : "names.atSave"),
+    names: trims.slice(0, 8).map((x) => `«${x.from}»`).join(", ") + (trims.length > 8 ? " …" : "") }));
+}
+
+/** The trims on a document not seated yet (the load): in place, no undo. */
+function trimUnitNamesInDoc(d: EmDocument, when: "load" | "save"): void {
+  const trims = unitNameTrims(d.graph.nodes);
+  const by = new Map(trims.map((x) => [x.id, x.to]));
+  for (const n of d.graph.nodes) if (by.has(n.id)) n.name = by.get(n.id)!;
+  sayTrims(trims, when);
+}
+
+/** The trims on the graphs of a file about to be saved: through the store
+ *  (the CRDT and the undo see them), one batch per graph. */
+function trimUnitNamesBeforeSave(file: OpenFile): void {
+  for (const sl of emtree.slotsOf(file.id)) {
+    const trims = unitNameTrims(sl.store.doc.graph.nodes);
+    if (!trims.length) continue;
+    sl.store.batch(() => { for (const x of trims) sl.store.updateNode(x.id, { name: x.to }); });
+    sayTrims(trims, "save");
+  }
+}
+
 function loadDocument(
   d: EmDocument,
   sourceName: string,
@@ -10532,6 +10580,9 @@ function loadDocument(
     logError(`${sourceName}: not an .em.json document (missing graph.nodes)`);
     return;
   }
+  // MICRO-PX10 · a space at the ends of a unit's name is a typo: it goes at
+  // the load of a FILE (a room's or Blender's copy is theirs), log only
+  if (sourceName !== "Blender (sync)" && !(sync.room && !path)) trimUnitNamesInDoc(d, "load");
   currentFilePath = path ? paths.toPosix(path) : null; // desktop: enables in-place Save; null in browser
   void storageFollowDocument(path);
   // MICRO-PL17 (G19) · event@1: document-opened, once the store is seated
@@ -13347,6 +13398,7 @@ async function saveFile(file: OpenFile): Promise<boolean> {
     return true;
   }
   await askShelfHome(file);
+  trimUnitNamesBeforeSave(file);   // MICRO-PX10 · a space at the ends of a name
   if (isTauri()) {
     if (!file.path) {
       // a file that came from a browser drop or a room has no place on disk yet
@@ -13389,6 +13441,7 @@ async function saveFile(file: OpenFile): Promise<boolean> {
  *  del progetto», or Cancel. Never an em.json with broken urls without saying it. */
 async function saveFileAs(file: OpenFile, defaultPath: string | null = null): Promise<boolean> {
   await askShelfHome(file);
+  trimUnitNamesBeforeSave(file);   // MICRO-PX10 · a space at the ends of a name
   const base = saveBaseOf(file);
   if (isTauri()) {
     try {
@@ -20773,7 +20826,9 @@ btnSync.addEventListener("click", () => {
       // MICRO-PX8 · «the file in EMStudio is the master»: Blender's copy of a
       // graph open here from a file is not opened over it (no twin slot); the
       // selection still follows and the proxies arrive by `proxies_sent`
-      if (getSettings().sync.blenderGraph === "file") {
+      // MICRO-PX10 · E.D., 4 Dec 2026: EMStudio is the master of the graph by
+      // default (absent = «file»); the mirror stays, chosen by name
+      if (getSettings().sync.blenderGraph !== "mirror") {
         const own = emtree.slots.find((x) => x.path && x.originSuffix !== t("sync.fromBlender") && graphIdOfSlot(x) === incomingId);
         if (own) {
           const said = t("sync.blenderFileMaster", { name: slotLabel(own) });
@@ -23230,7 +23285,7 @@ function openSettings(section?: string): void {
   { const el = document.getElementById("set-drop-as-order") as HTMLInputElement | null; if (el) el.checked = s.interaction.dropAsOrder !== false; }
   { const el = document.getElementById("set-system-paradata") as HTMLInputElement | null; if (el) el.checked = !!s.interaction.systemParadata; }
   setStrictDocNames.checked = s.interaction.strictDocumentNames;
-  { const el = document.getElementById("set-blender-graph") as HTMLSelectElement | null; if (el) el.value = s.sync.blenderGraph === "file" ? "file" : "mirror"; }
+  { const el = document.getElementById("set-blender-graph") as HTMLSelectElement | null; if (el) el.value = s.sync.blenderGraph === "mirror" ? "mirror" : "file"; }
   (document.getElementById("set-lot-gap") as HTMLInputElement).value = String(s.interaction.lotGapMinutes);
   (document.getElementById("set-lot-min") as HTMLInputElement).value = String(s.interaction.lotMinPhotos);
   setAiProvider.value = s.ai.provider;
@@ -23961,9 +24016,10 @@ settingsModal.addEventListener("click", (e) => {
       // footer, changed while working. Carried through so saving the endpoint
       // does not silently reset what this client is taking in.
       accept: getSettings().sync.accept,
-      // MICRO-PX8 · Blender's graph: a mirror (absent) or the file here the master
-      ...((v) => (v === "file" ? { blenderGraph: "file" as const } : {}))(
-        (document.getElementById("set-blender-graph") as HTMLSelectElement | null)?.value),
+      // MICRO-PX8 · Blender's graph: a mirror or the file here the master —
+      // MICRO-PX10 · written by name either way (absent = the file, the default)
+      blenderGraph: ((document.getElementById("set-blender-graph") as HTMLSelectElement | null)?.value === "mirror"
+        ? "mirror" : "file") as "mirror" | "file",
       blendSelection: getSettings().sync.blendSelection,
       // MICRO-DOVE-CHI-MENU p.5 · the saved nodes from the list; the active
       // node stays the active one unless it was removed (then the first). The
@@ -40527,7 +40583,7 @@ async function associateFlow(win: Win, sketchIds: string[], unitId: string): Pro
  * again, no reopening. Anything else is said and nothing changes.
  */
 async function takeProxiesFromBlender(p: Record<string, unknown>): Promise<void> {
-  if (getSettings().sync.blenderGraph !== "file") {
+  if (getSettings().sync.blenderGraph === "mirror") {
     logInfo(t("sync.proxiesSentOff"));
     return;
   }
@@ -40599,10 +40655,11 @@ async function takeProxiesFromBlender(p: Record<string, unknown>): Promise<void>
   refreshInspector();
 }
 
-/** A free name under `proxies/` for a unit: `<unit>.glb`, else `<unit>_2.glb`… —
+/** A free name under `proxies/<code>/` for a unit: `<unit>.glb`, else `<unit>_2.glb`… —
  *  a file is never written over (the old proxy's stays, kept as a sketch). */
 function freeProxyRel(unitName: string, taken: Set<string>): string {
-  const base = proxyRelPath(unitName);
+  // MICRO-PX10 · under the graph's code: proxies/<code>/<unit>.glb
+  const base = proxyRelPath(unitName, store ? studyCode(store.doc) : null);
   if (!taken.has(base)) return base;
   for (let k = 2; k < 1000; k++) { const r = base.replace(/\.glb$/, `_${k}.glb`); if (!taken.has(r)) return r; }
   return base.replace(/\.glb$/, `_${Date.now()}.glb`);
@@ -47354,7 +47411,138 @@ function renderStudyInto(body: HTMLElement): void {
     onSetSitePosition: () => openSitePickerOnGraph(),
     geoSections: (h) => renderGeoSections(h, store!),
     otherStudyCodes: () => otherStudyCodes(),
+    onChangeCode: () => { void changeGraphCode(); },
   });
+}
+
+/** MICRO-PX10 · a file moved beside the em.json, never over one that is
+ *  there: «moved», «missing» (nothing at `from`) or «taken» (a file at `to`). */
+async function moveFileHere(from: string, to: string, prune = false): Promise<"moved" | "missing" | "taken"> {
+  if (isTauri()) {
+    const fs = await import("@tauri-apps/plugin-fs");
+    if (!(await fs.exists(paths.toNative(from)))) return "missing";
+    if (await fs.exists(paths.toNative(to))) return "taken";
+    const dir = paths.dirname(to);
+    if (dir && !(await fs.exists(paths.toNative(dir)))) await fs.mkdir(paths.toNative(dir), { recursive: true });
+    // its stamp, hints and previous stamps travel with it (by its name or
+    // dtcstamp's safe spelling: «409171+409172.glb» → «409171_409172.glb…»)
+    const name = paths.basename(from);
+    const heads = [name + ".", name.replace(/[^A-Za-z0-9\-_.]/g, "_") + "."];
+    let sibs: string[] = [];
+    try {
+      sibs = (await fs.readDir(paths.toNative(paths.dirname(from)))).map((e) => e.name)
+        .filter((f): f is string => !!f && heads.some((h) => f.startsWith(h)));
+    } catch { sibs = []; }
+    await fs.rename(paths.toNative(from), paths.toNative(to));
+    for (const f of sibs) {
+      const target = paths.join(paths.dirname(to), f);
+      if (!(await fs.exists(paths.toNative(target))))
+        await fs.rename(paths.toNative(paths.join(paths.dirname(from), f)), paths.toNative(target));
+    }
+    if (prune) {
+      try {
+        const left = await fs.readDir(paths.toNative(paths.dirname(from)));
+        if (!left.length) await fs.remove(paths.toNative(paths.dirname(from)));
+      } catch { /* an empty folder left is harmless */ }
+    }
+    return "moved";
+  }
+  const r = await fetch(`${await bridgeUrl()}/fs/move`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ from, to, prune, siblings: true }) });
+  if (r.status === 404) return "missing";
+  if (r.status === 409) return "taken";
+  if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 160)}`);
+  return "moved";
+}
+
+/**
+ * MICRO-PX10 (E.D., 4 Dec 2026) · «Change the graph's code…». The code is a
+ * name chosen once and changed only for serious reasons: the panel says the
+ * two effects first, and does them if confirmed — (a) the graph's proxy files
+ * `proxies/<old>/` (and the flat `proxies/` ones not moved yet) go to
+ * `proxies/<new>/`, digests unchanged, their urls in the graph follow; (b)
+ * the objects `<old>.<unit>` in Blender become `<new>.<unit>`: asked of the
+ * EM Tools connected as a sidecar (`graph_code_rename`), else said. The code
+ * and the urls are ONE step of undo; the files moved are not moved back.
+ */
+async function changeGraphCode(): Promise<void> {
+  const st = store;
+  const slot = emtree.active();
+  if (!st || !slot) return;
+  const old = studyCode(st.doc) ?? "";
+  const urls = st.doc.graph.nodes.filter((n) => n.node_type === "resource"
+    && ((n.data ?? {}) as Record<string, unknown>).url_type === "proxy_model")
+    .map((n) => String(((n.data ?? {}) as Record<string, unknown>).url ?? "")).filter(Boolean);
+  const blender = !!sync.connected && !!hostInfo.accepts_commands;
+  const message = [
+    t("code.words"),
+    "",
+    t("code.effects", { old: old || "—" }),
+    t("code.effectA", { n: String(recodeUrls(urls, old, "X").length) }),
+    blender ? t("code.effectB", { old: old || "—" }) : t("code.effectBNot", { old: old || "—" }),
+    slot.path ? "" : t("code.noFolder"),
+  ].filter((x, i, a) => x || (i > 0 && a[i - 1])).join("\n");
+  const a = await openDialog({ kind: "graph-code", title: t("code.changeTitle"), message,
+    input: { value: old, label: t("code.newLabel") }, ok: t("code.changeOk"),
+    validate: (v) => {
+      const why = codeProblem(v);
+      if (why) return t(why);
+      return v === old ? t("code.same") : null;
+    } });
+  if (!a.ok) return;
+  const code = a.value;
+  if (codeProblem(code) || code === old) return;
+  // (a) the files, beside the em.json
+  const plan = recodeUrls(urls, old, code);
+  const moved: string[] = [], missing: string[] = [], taken: string[] = [];
+  const base = slot.path ? paths.dirname(slot.path) : "";
+  for (const step of plan) {
+    if (!base) { missing.push(step.from); continue; }
+    const from = paths.join(base, step.from), to = paths.join(base, step.to);
+    try {
+      const got = await moveFileHere(from, to, true);
+      if (got === "moved") moved.push(step.from);
+      else if (got === "missing") missing.push(step.from);
+      else taken.push(step.from);
+    } catch (e) {
+      logWarn(t("code.moveFailed", { file: step.from, why: String(e instanceof Error ? e.message : e) }));
+      taken.push(step.from);
+    }
+  }
+  const to = new Map(plan.filter((p) => !taken.includes(p.from)).map((p) => [p.from, p.to]));
+  // the code and the urls: one step of undo
+  st.batch(() => {
+    const study = st.doc.graph.nodes.find((n) => ((n.data ?? {}) as Record<string, unknown>).hdto_role === "study");
+    if (study) {
+      const d: Record<string, unknown> = { ...((study.data ?? {}) as Record<string, unknown>), code };
+      delete d.code_proposed;
+      st.updateNode(study.id, { data: d } as Partial<EmNode>);
+    } else {
+      st.applyHdto({ ...st.readHdto(), studyCode: code, confirmStudyCode: true, takenCodes: otherStudyCodes() });
+    }
+    for (const n of st.doc.graph.nodes) {
+      if (n.node_type !== "resource") continue;
+      const d = (n.data ?? {}) as Record<string, unknown>;
+      const next = d.url_type === "proxy_model" ? to.get(String(d.url ?? "")) : undefined;
+      if (next) st.updateNode(n.id, { data: { ...d, url: next } } as Partial<EmNode>);
+    }
+  });
+  const said = t("code.done", { old: old || "—", code, moved: String(moved.length), urls: String(to.size),
+    taken: String(taken.length) });
+  logInfo(said);
+  toastUndo(said, st);
+  // (b) Blender's objects
+  if (blender) {
+    const msg = buildCommand("graph_code_rename" as CommandVerb, String(st.doc.graph.graph_id ?? ""), { old, new: code });
+    if (sync.sendCommand(msg)) {
+      pendingCommands.set(msg.payload.cmd_id, { verb: "graph_code_rename", target: String(st.doc.graph.graph_id ?? "") });
+      logInfo(t("code.blenderAsked", { old: old || "—", code }));
+    } else logWarn(t("code.blenderNotSent", { old: old || "—", code }));
+  } else logInfo(t("code.blenderNotSent", { old: old || "—", code }));
+  spaceResident = null;
+  buildScenes();
+  draw();
+  refreshInspector();
 }
 
 /** The graphs of the file the active graph is in — its container — by graph

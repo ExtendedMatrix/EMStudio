@@ -36,6 +36,19 @@ const eq = (got, want, what) => { assert.deepEqual(got, want, `${what} — got $
 eq(A.proxyRelPath("US 12"), "proxies/US 12.glb", "proxies/<unit>.glb, the name as it is");
 eq(A.proxyRelPath("USM5000/A"), "proxies/USM5000_A.glb", "a slash is not a folder");
 eq(A.proxyRelPath("  "), "proxies/proxy.glb", "no name: «proxy»");
+// MICRO-PX10 · by the graph's code, the flat ones moved by a change of code, a code that can be a folder
+eq(A.proxyRelPath("USM487", "BSL"), "proxies/BSL/USM487.glb", "proxies/<code>/<unit>.glb");
+eq(A.proxyRelPath("US1", "A/B"), "proxies/US1.glb", "a code that cannot be a folder: no sub-folder");
+eq(A.proxyRelPath("US1", null), "proxies/US1.glb", "no code: flat");
+eq(JSON.stringify(A.recodeUrls(["proxies/BSL/US1.glb", "proxies/US2.glb", "proxies/OTHER/US3.glb", "RM/x/m.glb", "proxies/BSL/US1.glb"], "BSL", "BSX")),
+   JSON.stringify([{ from: "proxies/BSL/US1.glb", to: "proxies/BSX/US1.glb" }, { from: "proxies/US2.glb", to: "proxies/BSX/US2.glb" }]),
+   "a change of code: its folder and the flat ones, not another code's, not the models");
+eq(A.codeProblem("BSL"), null, "BSL is a code");
+eq(A.codeProblem("BSL "), "code.spaceAtEnd", "a space at the end of a code");
+eq(A.codeProblem(""), "code.empty", "an empty code");
+eq(A.codeProblem("A:B"), "code.badChar", "a colon in a code");
+eq(A.trimName(" BSL.408994 "), "BSL.408994", "the spaces at the ends go");
+eq(A.trimName("Muro di cinta"), "Muro di cinta", "the spaces inside stay");
 
 // ── MICRO-PROVA-DEV47 p.5 · a proxy taken away; a unit in brief ─────────────
 {
