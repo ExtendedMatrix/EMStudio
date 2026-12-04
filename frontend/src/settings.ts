@@ -176,6 +176,9 @@ export interface ViewerSettings {
    *  of their own (`tiles-remote.ts`); off by default — the first half of the
    *  Space in its own thread. Where the browser cannot, the page draws them. */
   spaceWorker?: boolean;
+  /** MICRO-ME5 · the whole Space in that thread, as the person chose it ("on"/"off"); absent = the default of
+   *  this machine (`spaceThreadDefault`: on on a Mac — the desktop app, Safari, Chrome —, off elsewhere) */
+  spaceThread?: "on" | "off";
 }
 
 /** MICRO-3DTILES · the defaults of the three, MEASURED (the MICRO's report,

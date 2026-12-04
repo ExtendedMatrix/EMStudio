@@ -45,10 +45,20 @@ export const STRIP_OVER_PX = 1 << 21;
 export const STRIP_PX = 1 << 20;
 /** the rows of a strip for a picture `w` wide, 0 = whole */
 export const stripRows = (w: number, h: number): number =>
-  w * h > STRIP_OVER_PX ? Math.max(1, Math.min(h, Math.floor(STRIP_PX / Math.max(1, w)))) : 0;
+  w * h > STRIP_OVER_PX ? Math.max(1, Math.min(h, Math.floor(uploadTune.stripPx / Math.max(1, w)))) : 0;
 
 /** the milliseconds a frame may spend uploading (the rest is the frame's own) */
 export const BUDGET_MS = 6;
+
+/** MICRO-ME5 · the queue's knobs, per thread (the Space's worker sets them at its start, `space-tiles-worker.ts`):
+ *  the strip's pixels, the ms a frame may spend, and a hold while the page's wheel or pointer is busy */
+export const uploadTune = { stripPx: STRIP_PX, budgetMs: BUDGET_MS, holdUntil: 0, held: 0 };
+/** the page is being wheeled or dragged: no upload for `ms` (one step at least every `HOLD_MAX_MS`, the queue moves) */
+export const HOLD_MAX_MS = 250;
+export function holdUploads(ms: number): void {
+  const t = (typeof performance !== "undefined" ? performance.now() : Date.now()) + Math.min(ms, HOLD_MAX_MS);
+  if (t > uploadTune.holdUntil) uploadTune.holdUntil = t;
+}
 
 export interface UploadStats {
   /** textures sent (whole + made of strips) */
@@ -102,9 +112,13 @@ function makeUploader(renderer: any): Uploader {
   const gl: any = renderer?.getContext?.() ?? null;
   const canStrip = canStripFor(renderer);
 
+  let lastStep = now();
   const pump = () => {
     scheduled = false;
+    // MICRO-ME5 · held while the page's wheel or pointer is busy (but never longer than HOLD_MAX_MS without a step)
+    if (now() < uploadTune.holdUntil && now() - lastStep < HOLD_MAX_MS) { uploadTune.held++; schedule(); return; }
     lastPump = now();
+    lastStep = lastPump;
     const t0 = now();
     let did = false;
     while (queue.length) {
@@ -118,7 +132,7 @@ function makeUploader(renderer: any): Uploader {
       k.n++; k.ms += d; k.max = Math.max(k.max, d);
       did = true;
       s.done();
-      if (now() - t0 >= BUDGET_MS) break;
+      if (now() - t0 >= uploadTune.budgetMs) break;
     }
     const spent = now() - t0;
     if (did) {

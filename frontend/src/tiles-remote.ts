@@ -26,12 +26,20 @@
  * the ghost groups' matrices: the worker draws the tiles with that camera,
  * a frame later at most.
  */
-import SpaceTilesWorker from "./space-tiles-worker.ts?worker&inline";
-import type { FromWorker, GhostAdd, GhostShow, LayerFrame, RemoteOpenOpts, RemoteSnap, ToWorker } from "./tiles-remote-protocol";
+/** MICRO-ME5 · step 5: the worker's code. The single file (the desktop, `file://`) carries it inline,
+ *  as before; the WEB build (`__EM_LAZY_3D__`) leaves it a file beside the page, fetched only when the
+ *  switch is on — the page no longer pays its 4.8 MB with the switch off. A constant condition: the
+ *  other arm is not in the build. */
+async function spaceWorker(): Promise<Worker> {
+  if (__EM_LAZY_3D__) return new Worker(new URL("./space-tiles-worker.ts", import.meta.url));
+  const W = (await import("./space-tiles-worker.ts?worker&inline")).default;
+  return new W();
+}
+import type { FromWorker, GhostAdd, GhostShow, LayerFrame, MirrorFrame, RemoteOpenOpts, RemoteSnap, ToWorker } from "./tiles-remote-protocol";
 import type { RelocateFn, TilesLayer, TilesStatus } from "./tiles3d";
 import type { ErrorChoice } from "./tiles-error";
 
-export { threadSupport, tilesThread, type ThreadSupport } from "./tiles-remote-protocol";
+export { spaceThreadDefault, spaceThreadWanted, threadSupport, tilesThread, type ThreadSupport } from "./tiles-remote-protocol";
 
 /** the last word of a worker on this machine, for the Preferences' line */
 export const THREAD_RESULT_LS = "emstudio.spaceThread.result";
@@ -51,13 +59,29 @@ export interface RemoteEngine {
   /** the camera and the ghost groups, once per frame the page draws */
   flush(camera: any, w: number, h: number, dpr: number, ceilingMb: number, opacity: number): void;
   dispose(): void;
+  /** MICRO-ME5 · the whole Space drawn by the worker: the page's scene changes (`space-mirror.ts`) */
+  full: boolean;
+  scene(f: MirrorFrame, transfer: Transferable[]): void;
+  /** the page draws from now on: the worker keeps its tiles only */
+  mirrorOff(why: string): void;
+  /** the worker's WebGL extensions (KTX2's `detectSupport` on the page reads them) */
+  exts(): Set<string>;
+  /** what the worker drew in its last frame (the page's `renderer.info`) */
+  info(): Extract<FromWorker, { t: "info" }> | null;
+  /** the worker stopped (a failure): the page must draw */
+  onFail(cb: (why: string) => void): void;
+  /** the page's wheel or pointer is busy: the worker holds its uploads */
+  input(ms: number): void;
+  /** MICRO-ME5 · the scene's ONE cache of tiles, the worker's: its bytes and ceiling (the probes' `__spaceTilesKept`) */
+  cacheState(): { bytes: number; maxBytes: number } | null;
   /** the probe's: the worker's GPU, its last frames, the ghosts' weight */
   stats(): { gpu: string; failed: string | null; layers: number; ghostMeshes: number; ghostGeoms: number; ghostMB: number; sent: number; frames: { n: number; avg: number; max: number } | null };
 }
 
 const box3 = (THREE: any, a: number[] | null | undefined) => a ? new THREE.Box3(new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(a[3], a[4], a[5])) : null;
 
-export function remoteTilesEngine(THREE: any, host: HTMLElement): RemoteEngine {
+export function remoteTilesEngine(THREE: any, host: HTMLElement, o: { full?: boolean } = {}): RemoteEngine {
+  const full = !!o.full;
   const canvas = document.createElement("canvas");
   canvas.className = "scn-tiles-canvas";
   canvas.setAttribute("aria-hidden", "true");
@@ -68,6 +92,8 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement): RemoteEngine {
   let worker: Worker | null = null;
   let failed: string | null = null, gpu = "";
   let sent = 0, lastFrames: RemoteSnap["frameMs"] = null;
+  let exts = new Set<string>(), lastInfo: Extract<FromWorker, { t: "info" }> | null = null, mirrorOn = full;
+  const failCbs: Array<(why: string) => void> = [];
   const post = (m: ToWorker, tr: Transferable[] = []) => { if (worker && !failed) worker.postMessage(m, tr); };
   const facades = new Map<number, ReturnType<typeof makeLayer>>();
   // the scene's ONE cache, as the governor sees it (`governTiles` counts a cache once)
@@ -92,21 +118,26 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement): RemoteEngine {
     canvas.remove();
     host.classList.remove("scn-tiles-worker");
     resolveReady(false);
+    for (const cb of failCbs) { try { cb(why); } catch { /* the caller's */ } }
   };
   let resolveReady!: (ok: boolean) => void;
   const ready = new Promise<boolean>((res) => { resolveReady = res; });
   const tmo = setTimeout(() => fail("timeout"), 15000);
   ready.then(() => clearTimeout(tmo));
-  try {
+  void (async () => {
+   try {
     const off = canvas.transferControlToOffscreen();
-    worker = new SpaceTilesWorker();
+    worker = await spaceWorker();
+    if (failed) { worker.terminate(); return; }
     worker.onerror = (e) => fail(`worker: ${e.message || "error"}`);
     worker.onmessage = (ev: MessageEvent<FromWorker>) => onMessage(ev.data);
     const ls: Array<[string, string]> = [];
     try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith("emstudio.footprint.")) ls.push([k, localStorage.getItem(k) ?? ""]); } } catch { /* none */ }
     worker.postMessage({ t: "init", canvas: off, baseURI: document.baseURI, w: w0, h: h0, dpr: dpr0, ls,
-      ghosts: (globalThis as { __EM_TILES_GHOST__?: boolean }).__EM_TILES_GHOST__ !== false } satisfies ToWorker, [off]);
-  } catch (e) { fail(String((e as Error)?.message ?? e)); }
+      ghosts: (globalThis as { __EM_TILES_GHOST__?: boolean }).__EM_TILES_GHOST__ !== false, full,
+      tune: (globalThis as { __EM_UPLOAD_TUNE__?: { stripPx?: number; budgetMs?: number } }).__EM_UPLOAD_TUNE__ ?? undefined } satisfies ToWorker, [off]);
+   } catch (e) { fail(String((e as Error)?.message ?? e)); }
+  })();
 
   const rpcWait = new Map<number, (v: any) => void>();
   let rpcN = 1;
@@ -125,6 +156,7 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement): RemoteEngine {
       case "ready":
         if (m.ok) {
           gpu = m.gpu;
+          exts = new Set(m.exts ?? []);
           try { localStorage.setItem(THREAD_RESULT_LS, JSON.stringify({ ok: true, gpu: m.gpu, at: new Date().toISOString() })); } catch { /* full */ }
           resolveReady(true);
         } else fail(m.why);
@@ -134,6 +166,11 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement): RemoteEngine {
         const f = facades.get(m.id);
         if (f) f.apply(m.shows, m.hides, m.snap);
         if (m.snap) { refusedAcc += m.snap.guard?.refused ?? 0; lastFrames = m.snap.frameMs ?? lastFrames; }
+        // MICRO-ME5 · what the worker fetched, beside the page's Resource Timing (the probes', capped)
+        if (m.snap?.fetched?.length) {
+          const all = ((globalThis as { __EM_WORKER_FETCHED__?: string[] }).__EM_WORKER_FETCHED__ ??= []);
+          if (all.length < 20000) all.push(...m.snap.fetched.slice(0, 20000 - all.length));
+        }
         return;
       }
       case "drop":
@@ -152,6 +189,7 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement): RemoteEngine {
       case "reply": { const r = rpcWait.get(m.n); rpcWait.delete(m.n); r?.(m.value); return; }
       case "ls": try { localStorage.setItem(m.k, m.v); } catch { /* full */ } return;
       case "error": console.warn("[space-tiles-worker]", m.why); return;
+      case "info": lastInfo = m; return;
     }
   }
 
@@ -237,7 +275,8 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement): RemoteEngine {
         for (let q = object; q; q = q.parent) if (q.visible === false) { vis = false; break; }
         object.parent.updateWorldMatrix(true, false);
         if (object.matrixAutoUpdate) object.updateMatrix();
-        return { id, parent: Array.from(object.parent.matrixWorld.elements), local: object.matrixAutoUpdate ? Array.from(object.matrix.elements) : null, visible: vis, opacity: 1 };
+        // MICRO-ME5 · the tiles' own frame is the worker's (as written or relocated): the page sends only the parent's
+        return { id, parent: Array.from(object.parent.matrixWorld.elements), local: null, visible: vis, opacity: 1 };
       },
       layer: null as unknown as TilesLayer & { thread: "worker" },
     };
@@ -332,8 +371,16 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement): RemoteEngine {
       if (failed) f.failNow(failed);
       return f.layer;
     },
+    full,
+    scene(f, transfer) { if (mirrorOn) post({ t: "scene", ...f }, transfer); },
+    mirrorOff(why) { if (!mirrorOn) return; mirrorOn = false; post({ t: "mirrorOff", why }); },
+    exts: () => exts,
+    info: () => lastInfo,
+    onFail(cb) { failCbs.push(cb); },
+    input(ms) { post({ t: "input", ms }); },
     flush(camera, w, h, dpr, ceilingMb, opacity) {
-      if (failed || !facades.size) return;
+      // MICRO-ME5 · drawing the whole Space, the worker needs the camera with no tileset too
+      if (failed || (!facades.size && !mirrorOn)) return;
       const layers: LayerFrame[] = [];
       for (const f of facades.values()) { const fr = f.frame(); if (fr) { fr.opacity = opacity; layers.push(fr); } }
       camera.updateMatrixWorld();
@@ -355,6 +402,12 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement): RemoteEngine {
       for (const m of ghostMats.values()) m.dispose();
       canvas.remove();
       host.classList.remove("scn-tiles-worker");
+    },
+    cacheState: () => {
+      let bytes = 0, maxBytes = 0, any = false;
+      for (const f of facades.values()) { const sn = f.snap(); if (!sn) continue; any = true;
+        bytes = Math.max(bytes, sn.guard?.used ?? sn.status.bytes ?? 0); maxBytes = Math.max(maxBytes, sn.status.maxBytes ?? 0); }
+      return any ? { bytes, maxBytes } : null;
     },
     stats: () => {
       let meshes = 0;

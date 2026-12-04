@@ -23,6 +23,8 @@
  */
 /// <reference lib="webworker" />
 import type { FromWorker, ToWorker, CamMsg, GhostAdd, GhostShow, RemoteSnap, LayerFrame } from "./tiles-remote-protocol";
+import { createMirrorApply, type MirrorApply } from "./space-mirror-apply";
+import { holdUploads, uploadTune } from "./tile-gpu-upload";
 import { cameraMark, createTilesLayer, guardCache, sameCameraView, tileDistance, type TilesLayer } from "./tiles3d";
 // MICRO-ME4 · every module `tiles3d.ts` (`tilesEngine`) and `three-engine.ts` (`engine`)
 // import dynamically is imported here STATICALLY: in one chunk their `import()`
@@ -99,10 +101,18 @@ let dirty = true, ceilingMb = 0, ghostsOn = true;
 const rpcWait = new Map<number, (v: any) => void>();
 let rpcN = 1;
 let frameMs = { n: 0, sum: 0, max: 0 };
+/** MICRO-ME5 · the page's scene, mirrored (the whole Space drawn here); the worker's own lights stand aside meanwhile */
+let mirror: MirrorApply | null = null;
+let ownLights: any[] = [];
+let infoAt = 0, lastMs = 0;
 
 async function boot(m: Extract<ToWorker, { t: "init" }>): Promise<void> {
   baseURI = m.baseURI;
   ghostsOn = m.ghosts !== false;
+  // MICRO-ME5 · what the worker fetched, for the page's probes (its Resource Timing is the worker's own)
+  try { performance.setResourceTimingBufferSize(20000); } catch { /* old engine */ }
+  // MICRO-ME5 · the GPU queue's knobs in this thread (a probe's, or the defaults)
+  if (m.tune) Object.assign(uploadTune, Object.fromEntries(Object.entries(m.tune).filter(([, v]) => typeof v === "number" && v > 0)));
   for (const [k, v] of m.ls) ls.set(k, v);
   // the engine, bundled INTO the worker (static imports, above: a worker is
   // one IIFE file, never split — whatever the page's build, inline or the web's lazy engine3d.js)
@@ -128,17 +138,22 @@ async function boot(m: Extract<ToWorker, { t: "init" }>): Promise<void> {
   renderer.setPixelRatio(m.dpr);
   renderer.setSize(m.w, m.h, false);
   scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a60, 2.2));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7a60, 2.2);
   const key = new THREE.DirectionalLight(0xffffff, 1.2);
   key.position.set(4, 8, 6);
-  scene.add(key);
+  ownLights = [hemi, key];
+  // MICRO-ME5 · the whole Space here: the page's lights come with its scene
+  if (m.full) { mirror = createMirrorApply(THREE); scene.add(mirror.root); }
+  else scene.add(hemi, key);
   persp = new THREE.PerspectiveCamera(40, m.w / m.h, 0.01, 2000);
   ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 2000);
   for (const c of [persp, ortho]) c.matrixAutoUpdate = false;
   camera = persp;
   let name = "";
   try { const d = gl.getExtension("WEBGL_debug_renderer_info"); name = String(d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); } catch { /* unknown */ }
-  post({ t: "ready", ok: true, gpu: name, raf: typeof requestAnimationFrame === "function" });
+  let exts: string[] = [];
+  try { exts = gl.getSupportedExtensions() ?? []; } catch { /* none */ }
+  post({ t: "ready", ok: true, gpu: name, raf: typeof requestAnimationFrame === "function", exts });
   loop();
 }
 
@@ -193,7 +208,8 @@ function setFrame(wl: WL, f: LayerFrame): void {
   const o = wl.layer.object;
   // a layer that rested (out of the scene, still loaded) comes back
   if (o.parent !== wl.pose) wl.pose.add(o);
-  // the page's pose of the tileset, unless the tiles hold their own frame (a relocation)
+  // the page's pose of the tileset, unless the tiles hold their own frame (MICRO-ME5: the page sends none — a
+  // tileset's pose is its tileset.json's, G / R / S leave it — so the worker's frame always rules)
   if (f.local && o.matrixAutoUpdate) {
     const m = new THREE.Matrix4().fromArray(f.local);
     m.decompose(o.position, o.quaternion, o.scale);
@@ -271,6 +287,13 @@ function sendGeom(mesh: any, adds: GhostAdd[], transfer: Transferable[]): number
   return gid;
 }
 
+/** MICRO-ME5 · the names of the resources fetched since the last status (the page's probes read them) */
+let fetchedN = 0;
+const newFetches = (): string[] => {
+  try { const e = performance.getEntriesByType("resource"); const out = e.slice(fetchedN).map((x) => x.name); fetchedN = e.length; return out; }
+  catch { return []; }
+};
+
 // ── the status the page reads (`TilesLayer`'s synchronous answers) ──
 const box6 = (b: any): number[] | null => (b && !b.isEmpty?.() ? [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z] : null);
 function snapshot(wl: WL, adds: GhostAdd[], transfer: Transferable[]): RemoteSnap {
@@ -307,9 +330,12 @@ function snapshot(wl: WL, adds: GhostAdd[], transfer: Transferable[]): RemoteSna
     drawCalls: l.drawCalls(), focusState: fs, focusMeshes, focusSeq: wl.focusSeq, footprint: l.footprint(), footprintState: l.footprintState(),
     refusals: l.takeRefusals?.() ?? 0,
     guard: (() => { const gd = (l.cache?.() as any)?.__emGuard; return gd ? { used: Number(gd.usedBytes()), refused: Number(gd.takeRefusals()) } : null; })(),
-    // the tiles' own frame (a relocation): the page's ghost group carries it
-    group: o.matrixAutoUpdate ? null : Array.from(o.matrix.elements),
+    // the tiles' own frame — a relocation, or as written (Z-up → Y-up): the page's ghost group carries it.
+    // MICRO-ME5 · always: as written, the page's identity used to overwrite the −90° on X (T1.frame red with the switch on)
+    group: (o.matrixAutoUpdate && o.updateMatrix(), Array.from(o.matrix.elements)),
     frameMs: frameMs.n ? { n: frameMs.n, avg: frameMs.sum / frameMs.n, max: frameMs.max } : null,
+    fetched: newFetches(),
+    tune: { ...uploadTune },
     calls: renderer.info.render.calls, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries,
   };
 }
@@ -328,6 +354,14 @@ function loop(): void {
   renderer.render(scene, camera);
   const ms = performance.now() - t0;
   frameMs.n++; frameMs.sum += ms; frameMs.max = Math.max(frameMs.max, ms);
+  lastMs = ms;
+  // MICRO-ME5 · the page's `renderer.info`, read from here
+  if (mirror && t0 - infoAt > 100) {
+    infoAt = t0;
+    const r = renderer.info.render, mm = renderer.info.memory;
+    post({ t: "info", calls: r.calls, triangles: r.triangles, points: r.points, lines: r.lines, geometries: mm.geometries,
+      textures: mm.textures, programs: renderer.info.programs?.length ?? 0, ms: lastMs, mirror: mirror.count() });
+  }
   // the ghosts, every frame; the status, five times a second or at a change
   const adds: GhostAdd[] = [], transfer: Transferable[] = [];
   const now = performance.now();
@@ -362,6 +396,15 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
         return;
       }
       case "open": openLayer(m); return;
+      case "scene": if (mirror) { mirror.apply(m); dirty = true; } return;
+      case "mirrorOff": {
+        if (!mirror) return;
+        mirror.clear(); mirror.root.removeFromParent(); mirror = null;
+        scene.add(...ownLights);
+        dirty = true;
+        return;
+      }
+      case "input": holdUploads(m.ms); return;
       case "close": { const wl = layers.get(m.id); if (!wl) return; layers.delete(m.id); wl.layer.dispose(); wl.pose.removeFromParent(); return; }
       case "rest": { const wl = layers.get(m.id); if (!wl) return; wl.layer.rest(); wl.pose.visible = false; return; }
       case "reply": { const f = rpcWait.get(m.n); rpcWait.delete(m.n); f?.(m.value); return; }
@@ -383,6 +426,9 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
           return;
         } else if (typeof l[m.m] === "function") value = l[m.m](...m.args);
         wl.changedAt = performance.now(); dirty = true;
+        // MICRO-ME5 · a verb changes what the page's bar shows (asked, level): its listeners fire with the next status
+        // (a resting scene never refreshed the bar: «Meno dettaglio» stayed grey, T1.refine red with the switch on)
+        post({ t: "changed", id: m.id });
         if (m.n) post({ t: "reply", n: m.n, value: value ?? null });
         return;
       }

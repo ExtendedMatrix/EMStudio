@@ -111,6 +111,8 @@ async function open({ doc = "catena", locale = "it", w = 1600, h = 1000, ws, ini
     } catch { /* private mode */ }
   }, [d, locale, init ?? null]);
   if (hook) await p.addInitScript(hook);
+  // MICRO-ME5 · EM_SPACE_THREAD=worker|tiles|page: the Space drawn in its thread (or not) in every page
+  if (process.env.EM_SPACE_THREAD) await p.addInitScript((v) => { globalThis.__EM_SPACE_THREAD__ = v; }, process.env.EM_SPACE_THREAD);
   // PAGE_HOST · the page on another origin than the bridge's (`em.localhost`, as
   // a node serves it: MICRO-COR05 G), the bridge told to admit it
   await p.goto(`http://${process.env.PAGE_HOST ?? "localhost"}:${PORT}/em/studio/?bridge=${encodeURIComponent(BRIDGE)}${query}`);
@@ -3496,8 +3498,10 @@ async function openTilesDoc(docId, { doc = "tiles", mutate, at } = {}) {
   // what the page fetched under testdata/ or /fs/at/: the Resource Timing entries
   // (Playwright's request events do not reach this headless shell's fetches)
   // (`bodies`: only the requests that brought a body — a HEAD brings none)
+  // (MICRO-ME5 · …and the tiles' worker's, when the Space draws in its thread: their names only — with `bodies`
+  // a HEAD of the worker's is not told apart)
   return { ...o, win, fetched: (bodies = false) => o.p.evaluate((b) => performance.getEntriesByType("resource")
-    .filter((e) => !b || e.encodedBodySize > 0).map((e) => e.name)
+    .filter((e) => !b || e.encodedBodySize > 0).map((e) => e.name).concat(globalThis.__EM_WORKER_FETCHED__ ?? [])
     .filter((u) => /testdata\/|\/fs\/at\//.test(u)).map((u) => decodeURIComponent(u.replace(/^.*?(testdata\/|\/fs\/at\/)/, ""))), bodies) };
 }
 const tilesState = (p, win) => p.evaluate((w) => {

@@ -72,6 +72,8 @@ import { fingersOf, trackpadClassifier } from "./wheel-kind";
 import { estimateMb, lighterThatFits, mbSay, roomFor, type Weight } from "./memory-guard";
 import { cutEdges } from "./threed-edges";
 import type { ThreedStyle } from "./palette";
+import { createSceneMirror, type SceneMirror } from "./space-mirror";
+import { spaceRenderer, type SpaceRendererParts } from "./space-renderer";
 
 export interface SceneItem {
   kind: "rm" | "proxy";
@@ -422,6 +424,10 @@ export interface SceneMark {
   path?: boolean;
 }
 
+/** MICRO-ME5 · step 4: the ms the worker holds its uploads after each wheel or pointer of the page
+ *  (0 = never; a probe's `__EM_UPLOAD_HOLD__` wins) — measured in the report, see there */
+export const UPLOAD_HOLD_MS = 0;
+
 /** MICRO-VIEWER-SPAZIO-EMTREE p.4 · what the renderer drew in its last frame */
 export interface SceneStats { triangles: number; vertices: number; objects: number; calls: number; points: number; fps: number }
 
@@ -511,6 +517,10 @@ export interface SpaceSceneOptions {
    *  «Spazio in un thread suo», off by default; a probe's `__EM_SPACE_THREAD__`
    *  "worker" | "page" wins), read when a tileset opens: `tiles-remote.ts` */
   tilesThread?: () => boolean;
+  /** MICRO-ME5 · the WHOLE scene drawn in that thread (the Space only: a scene whose pixels are read back —
+   *  the Narrative's stills — stays on the page); same switch, a probe's `__EM_SPACE_THREAD__` "worker" wins,
+   *  "tiles" = only the tilesets (ME4) */
+  drawThread?: () => boolean;
   /** MICRO-MEMORIA-SESSIONE p.1 · the guard of memory: the scene's ceiling (the
    *  Preferences) and what the machine has free (the bridge; null = unknown),
    *  read at each rebuild; a model gated, and the version the person chose instead */
@@ -688,6 +698,9 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
   let gis: GeoDriver | null = null;
   let plgLayers: GeoDriver | null = null;
   let geoCtx: GeoCtx | null = null;
+  /** MICRO-ME5 · the page draws from now on (the globe has a renderer of its own on the page) */
+  let pageDraws: (why: string) => void = () => undefined;
+  let holdOff: (() => void) | null = null;
   let cursorAt: V3 = [0, 0, 0];
   let cursorSet = false;
   let sketchSel: string | null = null;
@@ -760,7 +773,43 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       let { w, h } = size();
       // MICRO-SPAZIO-3D · a logarithmic depth buffer: the near plane follows the
       // zoom down to a tenth of a millimetre, and the far keeps the whole temple
-      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, logarithmicDepthBuffer: true });
+      // MICRO-ME5 · the whole Space in its worker when wanted and possible: the page keeps the scene as a
+      // model and opens no WebGL (`space-renderer.ts`); else (or as soon as something only the page can
+      // draw comes) the WebGL renderer of always, on the same canvas
+      const forcedThread = (globalThis as { __EM_SPACE_THREAD__?: string }).__EM_SPACE_THREAD__;
+      const wantFull = forcedThread ? forcedThread === "worker" : !!opts.drawThread?.();
+      const sup0 = threadSupport();
+      let fullWhy = !wantFull ? "off" : !(sup0.worker && sup0.offscreen && sup0.transfer) ? "unsupported" : threadFailed() ? "failed" : "worker";
+      let fullRemote: RemoteEngine | null = null;
+      let mirror: SceneMirror | null = null;
+      if (fullWhy === "worker") {
+        fullRemote = remoteTilesEngine(THREE, host, { full: true });
+        if (await fullRemote.ready) mirror = createSceneMirror();
+        else { fullWhy = "failed"; fullRemote.dispose(); fullRemote = null; }
+        if (disposed) { fullRemote?.dispose(); return; }
+      }
+      // what only the page can draw (set below, once the scene's parts exist)
+      let refuseMirror: () => string | null = () => null;
+      const draw: SpaceRendererParts = spaceRenderer(THREE, fullRemote, mirror, () => refuseMirror());
+      if (!fullRemote) draw.toPage(fullWhy);
+      const renderer = draw.renderer;
+      // MICRO-ME5 · step 4: while the page's wheel or pointer is busy (the graph, the Tabular, the Space
+      // itself) the worker holds its texture uploads a moment (`tile-gpu-upload.ts holdUploads`)
+      const holdMs = Number((globalThis as { __EM_UPLOAD_HOLD__?: number }).__EM_UPLOAD_HOLD__ ?? UPLOAD_HOLD_MS);
+      if (fullRemote && holdMs > 0) {
+        const doc = host.ownerDocument;
+        let at = 0;
+        const onInput = (e: Event) => {
+          if (e.type === "pointermove" && !(e as PointerEvent).buttons) return;
+          const n = performance.now();
+          if (n - at < 40) return;
+          at = n;
+          fullRemote?.input(holdMs);
+        };
+        const evs = ["wheel", "pointerdown", "pointermove"];
+        for (const ev of evs) doc.addEventListener(ev, onInput, { capture: true, passive: true });
+        holdOff = () => { for (const ev of evs) doc.removeEventListener(ev, onInput, true); };
+      }
       renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
       renderer.setSize(w, h);
       renderer.domElement.className = "scn-canvas";
@@ -1032,12 +1081,14 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         extra: Set<ReturnType<typeof tilesBar>> };
       const layers = new Map<string, Live>();
       /** MICRO-ME4 · the tiles' worker of this scene (none until a tileset goes there), and why each tileset is where it is */
-      let remote: RemoteEngine | null = null;
+      let remote: RemoteEngine | null = fullRemote;
       const threadWhy = new Map<string, string>();
       (probe as Record<string, unknown>).__spaceThread = () => ({ support: threadSupport(), failed: threadFailed(),
         wanted: !!opts.tilesThread?.(), forced: (globalThis as { __EM_SPACE_THREAD__?: string }).__EM_SPACE_THREAD__ ?? null,
         layers: [...layers.entries()].map(([u, l]) => ({ id: l.itemId, thread: (l.layer as { thread?: string }).thread ?? "page", why: threadWhy.get(u) ?? null })),
-        engine: remote?.stats() ?? null });
+        engine: remote?.stats() ?? null,
+        // MICRO-ME5 · who draws the scene, and why; the mirror's weight
+        draw: { ...draw.state(), wanted: wantFull, start: fullWhy }, mirror: mirror?.stats() ?? null, info: remote?.info?.() ?? null });
       /** MICRO-PX7 · the Gaussian splats drawn, by their file (kept across rebuilds, as a tileset) */
       const splatLayers = new Map<string, { layer: SplatLayer; itemId: string }>();
       let S: any = null;
@@ -1228,7 +1279,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         return { textures: n, compressed, MB: +(bytes / MiB).toFixed(1), compressedMB: +(cbytes / MiB).toFixed(1), maxSide, formats };
       };
       (probe as Record<string, unknown>).__spaceTilesKept = () => ({ resting: [...resting.keys()].map((u) => layers.get(u)?.itemId ?? u),
-        bytes: Number(sceneLru?.cachedBytes ?? 0), maxBytes: Number(sceneLru?.maxBytesSize ?? 0), layers: layers.size });
+        // MICRO-ME5 · with the tilesets in the worker, its cache is the scene's
+        bytes: Number(sceneLru?.cachedBytes ?? remote?.cacheState()?.bytes ?? 0), maxBytes: Number(sceneLru?.maxBytesSize ?? remote?.cacheState()?.maxBytes ?? 0), layers: layers.size });
       // MICRO-ERRORE-GEOMETRICO · ONE governor for the scene's tilesets: the
       // frame's draw calls are the scene's, whoever draws them
       const tilesErr = () => opts.tilesError?.() ?? { hardware: "desktop" as Hardware, choice: "auto" as ErrorChoice };
@@ -1309,6 +1361,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         if (tilesetDeclaresSplats(await readTilesetJson(T, url, archive, source))) {
           try {
             S = S ?? await splatEngine();
+            draw.toPage("Gaussian splats");
             splatRendererFor(S, scene, renderer);
             plugins.push(new S.GaussianSplatPlugin({ minRaycastOpacity: SPLAT_PICK_OPACITY }));
           } catch { /* the tiles as meshes: the renderer says what it cannot read */ }
@@ -1317,7 +1370,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         if (live) { resting.delete(url); live.itemId = itemId; live.layer.relocate(relocate?.key ?? "", relocate?.fn ?? null); return live; }
         // MICRO-ME4 · in a worker of its own when wanted and possible (`tiles-remote.ts`)
         const forced = (globalThis as { __EM_SPACE_THREAD__?: string }).__EM_SPACE_THREAD__;
-        const th = tilesThread({ wanted: forced ? forced === "worker" : !!opts.tilesThread?.(), support: threadSupport(),
+        const th = tilesThread({ wanted: forced ? forced === "worker" || forced === "tiles" : !!opts.tilesThread?.() || !!fullRemote, support: threadSupport(),
           failed: threadFailed(), source: !!source, nodeOwned: ownedByNode(url), splats: plugins.length > 0 });
         threadWhy.set(url, th.why);
         let layer: TilesLayer | null = null;
@@ -1332,6 +1385,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
               errorTarget: governor(te.hardware).state().target }, relocate ?? null);
           } else threadWhy.set(url, "failed");
         }
+        // MICRO-ME5 · a tileset the page draws: the page draws the whole scene from now on
+        if (!layer) draw.toPage(`tiles on the page (${threadWhy.get(url) ?? "?"})`);
         layer ??= createTilesLayer(E, T, url, camera, renderer, { memoryMB: memoryMB ?? opts.tilesMemoryMB, archive, ...(mode ? { mode } : {}),
           ...(plugins.length ? { plugins } : {}),
           ...(source ? { source } : {}), ...(relocate ? { relocate } : {}), ...(errorScale !== undefined ? { errorScale } : {}),
@@ -2624,7 +2679,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
                   return;
                 }
                 if (gen !== generation || disposed) return;
-                splatRendererFor(S, scene, renderer);
+                draw.toPage("Gaussian splats");
+            splatRendererFor(S, scene, renderer);
                 x = splatLayers.get(sUrl);
                 if (!x) {
                   const layer = await createSplatLayer(E, S, sUrl, kind, camera, renderer,
@@ -4924,6 +4980,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         layers.clear();
         remote?.dispose();
         remote = null;
+        holdOff?.();
         for (const x of splatLayers.values()) x.layer.dispose();
         splatLayers.clear();
         try { scene.userData.__emSplatRenderer?.dispose?.(); } catch { /* gone */ }
@@ -5174,7 +5231,14 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           return f;
         },
       };
-      if (geo) geo.attach(geoCtx);
+      pageDraws = (why) => { draw.toPage(why); };
+      // MICRO-ME5 · what the mirror cannot carry: tilesets the page draws, splats (also refused when they come)
+      refuseMirror = () => {
+        if (splatLayers.size) return "Gaussian splats";
+        for (const l of layers.values()) if ((l.layer as { thread?: string }).thread !== "worker") return "tiles on the page";
+        return null;
+      };
+      if (geo) { pageDraws("the globe"); geo.attach(geoCtx); }
       if (gis) gis.attach(geoCtx);
       if (plgLayers) plgLayers.attach(geoCtx);
       rebuild();
@@ -5233,7 +5297,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       if (g === geo) return;
       geo?.detach();
       geo = g;
-      if (g && geoCtx) g.attach(geoCtx);
+      if (g && geoCtx) { pageDraws("the globe"); g.attach(geoCtx); }
     },
     setGis: (g) => {
       if (g === gis) return;

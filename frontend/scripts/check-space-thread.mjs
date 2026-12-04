@@ -1,4 +1,5 @@
 // MICRO-ME4 (E.D., 1 Dec 2026) · the Space's tilesets in a thread of their own.
+// MICRO-ME5 (4 Dec 2026) · …and the whole Space: the scene's mirror, the upload knobs, the web build's worker file.
 //
 //   node scripts/check-space-thread.mjs
 //
@@ -55,5 +56,77 @@ eq(["tiles3d.ts", "three-engine.ts", "tile-image-side.ts", "tile-gpu-upload.ts",
 const ref = await esbuild.build({ entryPoints: [SRC + "embed3d-native.ts"], bundle: true, format: "esm", write: false,
   metafile: true, logLevel: "silent", plugins: [ext] });
 eq(Object.keys(ref.metafile.inputs).some((p) => p.endsWith("three-engine.ts")), true, "embed3d-native re-exports engine() from three-engine.ts");
+
+// ── MICRO-ME5 · the whole Space in the worker: the scene's mirror (space-mirror.ts → space-mirror-apply.ts) ──
+const THREE = await import("three");
+const M = await load(`export * from "./space-mirror"; export * from "./space-mirror-apply"; export * from "./tile-gpu-upload";`);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a60, 2.2));
+const key = new THREE.DirectionalLight(0xffffff, 1.2); key.position.set(4, 8, 6); scene.add(key);
+const box = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 3), new THREE.MeshLambertMaterial({ color: 0xd9822b, transparent: true, opacity: 0.5 }));
+box.position.set(1, 2, 3); scene.add(box);
+const grp = new THREE.Group(); grp.position.x = 10; scene.add(grp);
+const line = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry), new THREE.LineBasicMaterial({ color: 0x7a3d00 })); grp.add(line);
+const tex = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1); tex.needsUpdate = true;
+const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex })); scene.add(plane);
+const ghost = new THREE.Group(); ghost.userData.remoteTiles = 1; ghost.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())); scene.add(ghost);
+const mir = M.createSceneMirror(), app = M.createMirrorApply(THREE);
+const step = () => { scene.updateMatrixWorld(); const mr = mir.collect(scene); if (!mr.refused) app.apply(mr.frame); return mr; };
+let mr = step();
+eq(mr.refused, null, "a scene of the Space (lights, a Lambert proxy, edges, a textured plane): nothing refused");
+eq(app.count(), 5, "five objects in the worker (2 lights, the proxy, its edges, the plane); the ghosts of the worker's own tiles are not sent");
+const wbox = app.root.children.find((o) => o.isMesh && o.geometry.attributes.position.count === box.geometry.attributes.position.count);
+app.root.updateMatrixWorld(true);
+eq(wbox.matrixWorld.elements.map((x) => +x.toFixed(6)), box.matrixWorld.elements.map((x) => +x.toFixed(6)), "the proxy's world matrix, as on the page");
+eq([wbox.material.type, wbox.material.color.getHex(), wbox.material.opacity, wbox.material.transparent], ["MeshLambertMaterial", 0xd9822b, 0.5, true], "its material, type and values");
+const wline = app.root.children.find((o) => o.isLineSegments);
+app.root.updateMatrixWorld(true);
+eq(+wline.matrixWorld.elements[12].toFixed(6), 10, "a child of a moved group carries the group's matrix (flat in the worker)");
+eq(app.root.children.find((o) => o.isMesh && o.material.map)?.material.map.image.data[0], 255, "a data texture, its pixels copied");
+mr = step();
+eq([mr.frame.objs.length, mr.frame.mats.length, mr.frame.geoms.length], [0, 0, 0], "nothing changed: nothing sent");
+box.material.color.set(0x00ff00); mr = step();
+eq([mr.frame.mats.length, mr.frame.objs.length, wbox.material.color.getHex()], [1, 0, 0x00ff00], "a colour changed (no version): the material alone, again");
+box.position.y = 5; mr = step();
+eq([mr.frame.objs.length, mr.frame.geoms.length], [1, 0], "a proxy moved: its matrix alone");
+grp.visible = false; mr = step();
+eq(wline.visible, false, "a hidden group hides its children in the worker");
+box.geometry.attributes.position.needsUpdate = true; mr = step();
+eq(mr.frame.geoms.length, 1, "an attribute's version moved: the geometry sent again");
+const g0 = plane.geometry; scene.remove(plane); g0.dispose(); mr = step();
+eq([mr.frame.gone.length, mr.frame.dropGeoms.length, app.count()], [1, 1, 4], "an object removed and its geometry disposed: gone in the worker too");
+const sh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.ShaderMaterial()); scene.add(sh); mr = step();
+eq(mr.refused, "the material ShaderMaterial", "a shader of its own: refused by name (the page draws from then on)");
+scene.remove(sh);
+const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 2); scene.add(inst); mr = step();
+eq(typeof mr.refused, "string", "an instanced mesh: refused");
+scene.remove(inst);
+eq(M.emptyMirrorFrame(step().frame), true, "back to a scene it carries: an empty frame, no message");
+
+// step 4 · the GPU queue's knobs
+eq(M.stripRows(4096, 4096), 256, "a 4096² picture in strips of 4096 × 256 (1 Mpx, ME2's default)");
+M.uploadTune.stripPx = 1 << 19;
+eq(M.stripRows(4096, 4096), 128, "…of 128 rows with 512 Kpx strips");
+M.uploadTune.stripPx = 1 << 20;
+const t0 = performance.now(); M.holdUploads(10000);
+eq(M.uploadTune.holdUntil - t0 <= M.HOLD_MAX_MS + 5, true, "a hold never longer than HOLD_MAX_MS (the queue moves)");
+
+// step 5 · the worker in the web build is a file beside the page (no static import of the inline one)
+const rem = (await import("node:fs")).readFileSync(SRC + "tiles-remote.ts", "utf8");
+eq(/^import [^\n]*space-tiles-worker\.ts\?worker&inline/m.test(rem), false, "the inline worker is imported only in the single file's arm");
+
+// step 6 · on by default where measured (a Mac: the app, Safari, Chrome/Edge), off elsewhere; a choice wins
+const UA = { app: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+  safari: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+  chrome: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36",
+  firefox: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:148.0) Gecko/20100101 Firefox/148.0",
+  windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36 Edg/146.0.0.0",
+  linux: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)" };
+eq(Object.fromEntries(Object.entries(UA).map(([k, ua]) => [k, P.spaceThreadDefault({ userAgent: ua, maxTouchPoints: 0 })])),
+  { app: true, safari: true, chrome: true, firefox: false, windows: false, linux: false }, "on by default on a Mac (app, Safari, Chrome), off on Firefox, Windows, Linux");
+eq(P.spaceThreadDefault({ userAgent: UA.safari, maxTouchPoints: 5 }), false, "an iPad (it says Macintosh): off, not measured");
+eq([P.spaceThreadWanted({}, true), P.spaceThreadWanted({ spaceWorker: false }, true), P.spaceThreadWanted({ spaceThread: "off" }, true),
+  P.spaceThreadWanted({ spaceWorker: true }, false), P.spaceThreadWanted({ spaceThread: "on" }, false), P.spaceThreadWanted(null, false)],
+  [true, true, false, true, true, false], "the default unless chosen: ME4's false (its default) is no choice, its true is; «off» stays off");
 
 console.log(`check-space-thread: ${n} ok`);
