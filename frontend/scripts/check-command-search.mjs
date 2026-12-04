@@ -96,8 +96,11 @@ for (const platform of ["web", "mac", "win", "linux"]) {
   eq(at(en, "addMenu"), "Matrix header ▸ Add ▾ · ⇧A", "Add node… → the Matrix's Add ▾");
   eq(at(en, "stratiminer"), "File ▸ Bring in… (one of its choices)", "StratiMiner → File ▸ Bring in…");
   eq(at(en, "doorDosco"), "File ▸ Bring in… (one of its choices)", "Read as DosCo… → File ▸ Bring in…");
-  eq(at(en, "uniformSpellings"), "Edit ▸ Clean up", "Normalise spellings… → Edit ▸ Clean up");
-  eq(at(it, "uniformSpellings"), "Modifica ▸ Pulizia", "…Modifica ▸ Pulizia");
+  eq(at(en, "uniformSpellings"), "Edit ▸ Tidy the graph", "Normalise the edges' spellings… → Edit ▸ Tidy the graph (MICRO-UX3)");
+  // MICRO-UX3 · «Open the project folder» left File ▸ External data: F3 says where it is
+  eq(at(en, "revealDoc"), "Status bar · a click on the file's name", "Open the project folder → the status bar's file name");
+  eq(at(en, "reorderProject"), "File ▸ External data", "Arrange the project's folders… → File ▸ External data");
+  eq(at(it, "uniformSpellings"), "Modifica ▸ Riordina il grafo", "…Modifica ▸ Riordina il grafo");
   eq(at(en, "colours"), "Preferences ▸ Colours · the Space's Colours ▾", "Colours… → Preferences");
   eq(at(en, "vocabularies"), "Preferences ▸ Vocabularies · the Inspector's values", "Vocabularies… → Preferences");
   eq(at(en, "extensions"), "Preferences ▸ Extensions", "Extensions… → Preferences");
@@ -123,7 +126,7 @@ for (const platform of ["web", "mac", "win", "linux"]) {
   eq(first(en, "vocab"), "vocabularies", "«vocab» → Vocabularies…");
   eq(first(it, "console"), "console", "«console» → Console Python…");
   eq(first(en, "python console"), "console", "«python console» → Python console…");
-  eq(first(it, "grafie"), "uniformSpellings", "«grafie» → Uniforma le grafie…");
+  eq(first(it, "grafia"), "uniformSpellings", "«grafia» → Uniforma la grafia degli archi…");
   eq(first(en, "stratiminer"), "stratiminer", "«stratiminer» → StratiMiner");
   eq(first(it, "dosco"), "doorDosco", "«dosco» → Leggi come DosCo…");
   eq(first(en, "add node"), "addMenu", "«add node» → Add node…");

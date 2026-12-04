@@ -95,8 +95,11 @@ const FILE_ORDER = ["new", "newProject", "open", "openReplaceBox", "openProject"
   "bringIn", "integrate",
   "import▸", "import/importGraphml", "import/importMapping",
   "export▸", "export/exportSvg", "export/exportTtl", "export/composeFromGraph", "export/consolidate", "export/printSheets", "—",
-  "externalData▸", "externalData/relocate", "externalData/collect", "externalData/revealDoc",
-  "cleanUp▸", "cleanUp/cleanFile", "cleanUp/reorderProject", "—",
+  // MICRO-UX3 (E.D., 2 Dec 2026) · «Reorder by the standard…» beside Collect (it
+  // looked like it); «Open the project folder» is the status bar's click (F3
+  // finds it); «Clean the file…» one command, named by what it takes out
+  "externalData▸", "externalData/relocate", "externalData/collect", "externalData/reorderProject",
+  "cleanFile", "—",
   // MICRO-SEG29 · Georeferencing… back in File (Tools went), with the room
   "georef", "room▸", "room/createRoom", "room/bringIntoRoom",
   // MICRO-BK5 · the bucket's data after the em.json, in the same submenu
@@ -128,9 +131,9 @@ const BEFORE = {
 };
 /** where each moved command is now (menu/…/id), the rest stayed */
 const MOVED = {
-  "file/reorderProject": "file/cleanUp/reorderProject", "file/revealDoc": "file/externalData/revealDoc",
+  "file/reorderProject": "file/externalData/reorderProject", "file/revealDoc": "file/externalData/revealDoc",
   "file/printSheets": "file/export/printSheets", "file/relocate": "file/externalData/relocate",
-  "file/collect": "file/externalData/collect", "file/cleanFile": "file/cleanUp/cleanFile",
+  "file/collect": "file/externalData/collect",
   "file/createRoom": "file/room/createRoom", "file/bringIntoRoom": "file/room/bringIntoRoom",
   "file/consolidate": "file/export/consolidate", "file/composeFromGraph": "file/export/composeFromGraph",
 };
@@ -180,7 +183,7 @@ for (const platform of ["web", "mac", "win", "linux"]) {
   eq(page.window, ["workspaces▸", "scripting", "console", "—", "detachWindow", "returnWindows", "—", "maximizeArea", "areaHeaders"],
      `${platform}: Window — the workspaces, the console, the detached windows, the areas`);
   eq(page.edit, ["undo", "redo", "—", "commandSearch", "—", "graphCleanUp▸", "graphCleanUp/uniformSpellings", "graphCleanUp/sortLanes"],
-     `${platform}: Edit — undo, Search commands…, Clean up ▸ (Normalise spellings…)`);
+     `${platform}: Edit — undo, Search commands…, Tidy the graph ▸ (Normalise the edges' spellings…)`);
   // every item Tools had is still a command, pressing the same button (the console's
   // and DosCo's second button aside: one command each now)
   const TOOLS_BEFORE = { addMenu: "btn-tool-add", stratiminer: "btn-tool-stratiminer", uniformSpellings: "btn-tool-uniform",

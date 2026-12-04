@@ -11929,6 +11929,10 @@ body.al-dragging, body.al-dragging * { cursor: grabbing !important; user-select:
 .ims-thumb, .ims-more { flex: none; width: 48px; height: 48px; padding: 0; border: 1px solid var(--border, #ccc);
   background: var(--bg-hover, #f2f2f2); cursor: pointer; overflow: hidden; border-radius: 3px; }
 .ims-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* MICRO-UX3 · which document each thumbnail is (three that looked the same were three files) */
+.ims-thumb { position: relative; }
+.ims-thumb .ims-tag { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 2px; font-size: 9px; line-height: 12px;
+  background: rgba(0, 0, 0, .62); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; pointer-events: none; }
 .ims-thumb.front { outline: 2px solid var(--brand-ink, #2b6cb0); outline-offset: -2px; }
 .ims-thumb .insp-ui-glyph { width: 100%; height: 100%; font-size: 15px; }
 .ims-more { font-size: 11px; color: var(--muted, #777); }
@@ -13163,12 +13167,26 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .fm-ghost[data-fm-copy="1"]::after { content: " +"; color: var(--accent); }
 .fm-readas { font: inherit; font-size: 12px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text); cursor: pointer; }
 .fm-readas:hover { background: var(--bg-hover); }
-.jar-form { display: grid; gap: 6px; font-size: 13px; min-width: 420px; }
+.jar-form { display: grid; gap: 6px; font-size: 13px; min-width: 0; }
+/* MICRO-UX3 · the dialog of «Read as…» wide enough for its two columns (the
+   card's default max width cut the fields and «Vocabulary…» on the right) */
+.app-dialog[data-app-dialog="jar-read-as"] .modal-card { width: min(600px, 94vw); max-width: min(600px, 94vw); }
+.app-dialog[data-app-dialog="jar-read-as"] .modal-body { overflow-x: hidden; }
 .jar-form .jar-who, .jar-form .jar-note { margin: 0; color: var(--text-muted); }
 .jar-form .jar-refused { margin: 0; color: var(--warning, #b4471f); font-size: 12px; }
 .jar-form .jar-mode { font-weight: 600; margin-top: 4px; }
 .jar-form .jar-grid { display: grid; gap: 5px; padding-left: 20px; }
-.jar-form .jar-field { display: grid; grid-template-columns: 9em 1fr; gap: 8px; align-items: center; }
+.jar-form .jar-field { display: grid; grid-template-columns: 8em minmax(0, 1fr); gap: 8px; align-items: center; }
+/* MICRO-UX3 (E.D.: «il layout lascia a desiderare») · every field the width of its
+   column (the inputs' own width made the dialog scroll sideways and cut «Vocabulary…»),
+   the existing unit's list under its choice, the epoch says where it comes from */
+.jar-form .jar-field > select, .jar-form .jar-field > input, .jar-form .jar-fn input { width: 100%; min-width: 0; box-sizing: border-box; }
+.jar-form .jar-fn { min-width: 0; }
+.jar-form .jar-vocab { flex: none; white-space: nowrap; }
+.jar-form > .jar-unit { margin-left: 20px; width: calc(100% - 20px); box-sizing: border-box; }
+.jar-form .jar-mode { display: flex; align-items: center; gap: 6px; }
+.jar-form .jar-grid { border-left: 2px solid var(--border, #ccc); margin-left: 6px; padding-left: 14px; }
+.jar-form .jar-epoch-from { padding-left: calc(8em + 8px); font-size: 11.5px; color: var(--text-muted); margin-top: -2px; }
 .jar-form .jar-k { color: var(--text-muted); }
 .jar-form .jar-fn { display: flex; gap: 6px; }
 .jar-form .jar-fn input { flex: 1; }

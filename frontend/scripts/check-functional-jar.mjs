@@ -503,14 +503,15 @@ try {
     // here the Functional Matrix reads the landscape's horizons, not this Matrix's lanes
     if (LAND) {
       // (the Matrix's head is narrow here: the switch may sit in its overflow — pressed as the menu would)
-      const press = () => H(r.page, () => { const b = document.querySelector('[data-act="functional-overlay"]'); b?.dispatchEvent(new MouseEvent("click", { bubbles: true })); return !!b; });
-      ok(await press(), "the Matrix of «Funzionale» has the overlay's switch");
+      // MICRO-UX3 · the switch is the segment «Matrix funzionale»; «Matrix» turns it off
+      const press = (mode = "functional") => H(r.page, (m) => { const b = document.querySelector(`.win-seg [data-mode="${m}"]`); b?.dispatchEvent(new MouseEvent("click", { bubbles: true })); return !!b; }, mode);
+      ok(await press(), "the Matrix of «Funzionale» has the segment «Matrix funzionale»");
       await r.page.waitForSelector("[data-fo-note]", { timeout: 30000 });
       await r.page.waitForFunction(() => document.querySelector("[data-fo-note]")?.getAttribute("data-fo-note") === "lanes", null, { timeout: 60000 })
         .catch(() => {});
       const note = await H(r.page, () => { const n = document.querySelector("[data-fo-note]"); return [n?.getAttribute("data-fo-note"), n?.textContent]; });
       eq(note[0], "lanes", `the overlay on, a landscape open: the note says «altre corsie», not «vista per attività spenta» (${note[1]})`);
-      await press();
+      await press("matrix");
     }
     // a real drag: SU007 is in the courtyard; drag USV103 (not read) into the portico
     const cand = a.coherence.coverage ? Object.values(a.coherence.coverage).flatMap((c) => c.unread) : [];

@@ -244,7 +244,10 @@ async function open(file, { embargo = true, lang = "it", before = null } = {}) {
 }
 const H = (page, fn, arg) => page.evaluate(fn, arg);
 const fo = (page) => H(page, () => window.__EM_DRAG__.functionalOverlay());
-const SW = '[data-act="functional-overlay"]:visible';
+// MICRO-UX3 · the switch «{ }» is the header's segment «Matrix funzionale» now;
+// «Matrix» (the segment beside it) turns it off
+const SW = '[data-mode="functional"]:visible';
+const OFF = '.win-seg [data-mode="matrix"]:visible';
 
 async function turnOn(page) {
   await page.locator(SW).first().click();
@@ -270,8 +273,8 @@ async function common(page, before, on, what) {
 
 {
   const r = await open(DOC);
-  ok(await r.page.locator(SW).count() > 0, "the switch «Sovrimpressione funzionale» is in the Matrix's header");
-  eq((await r.page.locator(`${SW} .hdr-long`).first().textContent()).trim(), "Sovrimpressione funzionale", "its name, in Italian");
+  ok(await r.page.locator(SW).count() > 0, "the segment «Matrix funzionale» is among the Matrix's modes");
+  eq((await r.page.locator(SW).first().textContent()).trim(), "Matrix funzionale", "its name, in Italian");
   const before = await fo(r.page);
   eq(before.on, false, "off by default");
   const on = await turnOn(r.page);
@@ -299,7 +302,7 @@ async function common(page, before, on, what) {
   eq(await H(r.page, () => window.__EM_DRAG__.selected()), ["CASTLE"], "a click on the castle's brace selects the castle");
   if (SHOTS) await r.page.screenshot({ path: path.join(SHOTS, "fo-1-villa-castello.png") });
   // off again: the Matrix by activity
-  await r.page.locator(SW).first().click();
+  await r.page.locator(OFF).first().click();
   const off = await fo(r.page);
   ok(!off.on && !off.drawing, "off again: no overlay");
   eq(await r.page.locator('[data-fo-note="activities-off"]').count(), 0, "…and no note");
@@ -308,7 +311,7 @@ async function common(page, before, on, what) {
 }
 {
   const r = await open(DOC, { embargo: false });
-  eq(await r.page.locator('[data-act="functional-overlay"]').count(), 0, "embargo off: no switch");
+  eq(await r.page.locator('[data-mode="functional"], [data-act="functional-overlay"]').count(), 0, "embargo off: no segment «Matrix funzionale»");
   ok(await H(r.page, () => typeof window.__EM_DRAG__.functionalOverlay === "undefined"), "embargo off: no hook");
   await r.ctx.close();
 }
@@ -373,7 +376,7 @@ if (REAL) {
     const note = r.page.locator('[data-fo-activities="off"]').first();
     eq(await note.getAttribute("data-fo-note"), how, `MF06 · ${how}: the header says why there are no braces`);
     ok(!(await note.getAttribute("title")).includes("resta com'è"), `MF06 · ${how}: …and no longer that the Matrix stays as it is`);
-    await r.page.locator(SW).first().click();
+    await r.page.locator(OFF).first().click();
     ok((await fo(r.page)).activityBoxes > 0, `MF06 · ${how}: off again, the boxes come back`);
     eq(r.errors, [], `MF06 · ${how}: no page error`);
     await r.ctx.close();

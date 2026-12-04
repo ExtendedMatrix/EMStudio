@@ -269,6 +269,9 @@ export function readAsForm(o: {
   functions: string[];
   epochs: Array<{ id: string; name: string }>;
   epoch: string | null;
+  /** MICRO-UX3 · how many distinct first epochs the members have (the default
+   *  `epoch` is inherited from them: the form says so) */
+  memberEpochs?: number;
   preferNew: boolean;
   search: ((text: string) => Promise<ReadAsVocabCandidate[]>) | null;
 }): ReadAsForm {
@@ -383,6 +386,20 @@ export function readAsForm(o: {
   for (const e of o.epochs) { const op = el("option", undefined, e.name); op.value = e.id; epoch.appendChild(op); }
   epoch.value = o.epoch ?? "";
   field(t("jar.form.epoch"), epoch);
+  // MICRO-UX3 (E.D.: «dovrebbe ereditarla dalle US») · it IS inherited: the
+  // form says from where, and says it again if the person changes it back
+  const from = el("p", "jar-epoch-from");
+  from.dataset.jarEpochFrom = o.epoch ?? "";
+  const sayFrom = (): void => {
+    const name = o.epochs.find((e) => e.id === o.epoch)?.name ?? "";
+    from.hidden = !o.epoch || epoch.value !== o.epoch;
+    from.textContent = !name ? "" : (o.memberEpochs ?? 1) > 1
+      ? t("jar.form.epochLatest", { n: o.memberEpochs ?? 2, epoch: name })
+      : t("jar.form.epochFrom", { epoch: name });
+  };
+  epoch.addEventListener("change", sayFrom);
+  sayFrom();
+  grid.appendChild(from);
   const parent = el("select");
   parent.dataset.jarParent = "1";
   { const op = el("option", undefined, t("jar.form.noParent")); op.value = ""; parent.appendChild(op); }

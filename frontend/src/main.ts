@@ -568,6 +568,18 @@ function setFoOn(winId: string, on: boolean): void {
   if (on) foWins.add(winId); else foWins.delete(winId);
   try { localStorage.setItem("emstudio.fo", JSON.stringify([...foWins])); } catch { /* storage refused */ }
 }
+/** MICRO-UX3 · the segment «Matrix funzionale»: the window to the Matrix, the
+ *  overlay on, the answer asked (what the old «{ }» switch did when lit) */
+function foTurnOn(win: Win): void {
+  if (!FO_ON) return;
+  setFoOn(win.id, true);
+  fmAsk();
+  const why = foWhy(win.id);
+  toast(why === "bridge" || why === "plan" ? t("fo.noBridge") : t("fo.onToast"));
+  if (winMode(win) !== "matrix") setWindowMode(win, "matrix");
+  renderAreaHeaders();
+  draw();
+}
 /** the overlay's scene of a base scene, for the answer it was built from */
 const foScenes = new WeakMap<Scene, { answer: unknown; scene: Scene | null }>();
 import { betaMark } from "./beta";
@@ -5471,6 +5483,15 @@ function renderAltLabels(host: HTMLElement, st: DocumentStore, nodeId: string): 
  *  strip keeps «Aggiungi immagini…», «Collega per nome…» and is a drop target
  *  (MICRO-FOTO-DOCUMENTI-BBOX). Supersedes the grid «Immagini dell'unità». */
 const STRIP_MAX = 12;
+/** MICRO-UX3 · the short word under a thumbnail: the document it belongs to
+ *  (D.07.05), else the file's name without its extension */
+function mediaTagOf(st: DocumentStore, it: { doc: string | null; name: string; locator: string }): string {
+  const d = it.doc ? st.node(it.doc) : null;
+  const dn = d && d.node_type === "document" ? String(d.name ?? "").trim() : "";
+  if (dn) return dn;
+  const leafName = it.locator ? paths.basename(it.locator).replace(/\.[A-Za-z0-9]{1,5}$/, "") : "";
+  return leafName || it.name;
+}
 function renderMediaStrip(host: HTMLElement, st: DocumentStore, nodeId: string): void {
   const n = st.node(nodeId);
   if (!n) return;
@@ -5528,10 +5549,22 @@ function renderMediaStrip(host: HTMLElement, st: DocumentStore, nodeId: string):
     fig.type = "button";
     fig.className = "ims-thumb" + (it.role === MEDIA_FRONTISPIECE ? " front" : "");
     fig.dataset.msItem = it.key;
-    fig.title = [it.name, it.role ? mediaRoleLabel(st.doc.graph as never, it.role) : ""].filter(Boolean).join(" · ");
+    // MICRO-UX3 (E.D., 2 Dec 2026, USV139: «perché si ripete il documento?») ·
+    // three thumbnails that looked the same were three files (D.07 and its
+    // details D.07.04, D.07.05, each «Link to …»): each says WHICH, under it
+    const tag = mediaTagOf(st, it);
+    fig.title = [tag !== it.name ? `${tag} — ${it.name}` : it.name, it.locator ? paths.basename(it.locator) : "",
+                 it.role ? mediaRoleLabel(st.doc.graph as never, it.role) : ""].filter(Boolean).join(" · ");
     const pic = document.createElement("img");
     pic.alt = it.name;
     fig.appendChild(pic);
+    if (it.medium !== "3d") {
+      const cap = document.createElement("span");
+      cap.className = "ims-tag";
+      cap.dataset.msTag = tag;
+      cap.textContent = tag;
+      fig.appendChild(cap);
+    }
     fig.addEventListener("click", () => openMediaViewer(nodeId, it.key));
     row.appendChild(fig);
     onFirstVisible(fig, () => loadMediaThumb(pic, fig, st, it));
@@ -13003,24 +13036,40 @@ function updateVersionIndicator(): void {
  * already left. The DOI belongs to the Catalog; this is the stable thing it
  * would mint for.
  */
-function pinProjectVersion(): void {
+async function pinProjectVersion(): Promise<void> {
   if (!emtree.slots.length) {
     toast(t("version.pinEmpty"));
     return;
   }
   const doc = projectContainer();              // settles the version first
-  if (!projectVersion) return;
+  const version = projectVersion as ProjectVersion | null;
+  if (!version) return;
   const snapshot = {
-    id: projectVersion.id,
+    id: version.id,
     pinned_at: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
-    version: projectVersion,
+    version,
     document: doc,
   };
   const stem = defaultFileName().replace(/\.em\.json$/i, "").replace(/\.emj$/i, "");
-  browserDownload(JSON.stringify(snapshot, null, 1),
-                  `${stem}-v${projectVersion.number}.pinned.em.json`);
-  logInfo(t("version.pinned", { v: String(projectVersion.number), id: projectVersion.id }));
-  toast(t("version.pinned", { v: String(projectVersion.number), id: projectVersion.id }));
+  const name = `${stem}-v${version.number}.pinned.em.json`;
+  const text = JSON.stringify(snapshot, null, 1);
+  // MICRO-UX3 (E.D., 2 Dec 2026: «non succede nulla») · on the desktop the
+  // blob «download» of a page lands SILENTLY in ~/Downloads (wry without a
+  // download handler, measured in MICRO-COR09): the snapshot was written and
+  // nobody saw where. The desktop asks where, as every other export does.
+  if (isTauri()) {
+    let path: string | null = null;
+    try { path = await saveExportFile(text, name); }
+    catch (e) { toast(t("io.exportFailed", { fmt: "em.json", msg: errorText(e) ?? String(e) })); return; }
+    if (!path) return;                           // cancelled
+    const said = t("version.pinnedTo", { v: String(version.number), path: paths.toNative(path) });
+    logInfo(`${said} (${version.id})`);
+    toast(said);
+    return;
+  }
+  browserDownload(text, name);
+  logInfo(t("version.pinned", { v: String(version.number), id: version.id }));
+  toast(t("version.pinned", { v: String(version.number), id: version.id }));
 }
 
 function paintConflictChip(): void {
@@ -19136,7 +19185,7 @@ document.getElementById("btn-quit")?.addEventListener("click", () => {
 });
 document
   .getElementById("btn-pin-version")
-  ?.addEventListener("click", () => pinProjectVersion());
+  ?.addEventListener("click", () => { void pinProjectVersion(); });
 document.getElementById("btn-relocate-files")?.addEventListener("click", () => { void relocateFiles(); });
 document.getElementById("btn-collect-files")?.addEventListener("click", () => { void collectResources(); });
 // MICRO-ARCHIVE-ASSET · «Consolida per…» goes to Archive › Asset, the target chosen
@@ -19546,6 +19595,7 @@ async function jarReadAs(ids?: string[], o: { preferNew?: boolean } = {}): Promi
     functions: jarFunctionsInUse(st.doc.graph),
     epochs,
     epoch: jarDefaultEpoch(members, (id) => st.firstEpochOf(id), epochs.map((e) => e.id)),
+    memberEpochs: new Set(members.map((id) => st.firstEpochOf(id)).filter(Boolean)).size,
     preferNew: !!o.preferNew,
     search: (text) => vocabState.search(text, getLocale().slice(0, 2), "primary_function"),
   });
@@ -70572,6 +70622,8 @@ function buildAreaHeader(win: Win): DocumentFragment {
       b.type = "button";
       b.textContent = m.label;
       b.setAttribute("aria-pressed", m.current ? "true" : "false");
+      if (m.key) b.dataset.mode = m.key;
+      if (m.note) b.title = m.note;
       if (m.disabled) {
         b.classList.add("dd-disabled");
         b.setAttribute("aria-disabled", "true");
@@ -70878,32 +70930,10 @@ function buildAreaHeader(win: Win): DocumentFragment {
       // MICRO-MF02 · EMBARGO · «Functional overlay»: the braces on this Matrix,
       // a spatial layout; while it is on the view by activity is off, and the
       // header says so beside the switch
+      // MICRO-UX3 · the switch «{ }» is the segment «Matrix funzionale» now
+      // (headerModesOf); the note stays: the header says what the Matrix shows
       if (FO_ON && !hzWin(win.id)) {
         const on = foOn(win.id);
-        const fo = document.createElement("button");
-        fo.type = "button";
-        fo.className = "win-act win-fo";
-        fo.dataset.act = "functional-overlay";
-        fo.dataset.foOn = on ? "1" : "0";
-        fo.setAttribute("aria-pressed", String(on));
-        // a head too tight (fitHeader): the words give way to «{ }», the note goes
-        fo.innerHTML = `<span class="hdr-long">${escapeHtml(t("fo.btn"))}</span><span class="hdr-short" aria-hidden="true">{ }</span>`;
-        fo.dataset.hdrCompact = "1";
-        fo.setAttribute("aria-label", t("fo.btn"));
-        fo.title = t(on ? "fo.btnTitleOn" : "fo.btnTitle");
-        fo.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const now = !foOn(win.id);
-          setFoOn(win.id, now);
-          if (FO_ON && now) {
-            fmAsk();
-            const why = foWhy(win.id);
-            toast(why === "bridge" || why === "plan" ? t("fo.noBridge") : t("fo.onToast"));
-          }
-          renderAreaHeaders();
-          draw();
-        });
-        frag.appendChild(fo);
         if (on) {
           // MICRO-MF05 (C) · the note says what the Matrix shows NOW: the view by
           // activity is off only once the plan is applied; before that, why not
@@ -71306,14 +71336,31 @@ function headerModesOf(win: Win): {
     // MICRO-CONTENTS-3 F2 · a Chain shows the chain of the files and nothing else
     if (isChainWin(win)) return null;
     const cur = winMode(win);
-    return {
-      currentLabel: t(`mode.${cur}`),
-      items: GRAPH_MODES.map((m) => ({
-        label: t(`mode.${m}`),
-        current: m === cur,
-        run: () => focusThen(win, () => setWindowMode(win, m)),
-      })),
-    };
+    // MICRO-UX3 (E.D., 2 Dec 2026: «non ha più senso porre il functional matrix
+    // tra le modalità di questa finestra?») · EMBARGO · the functional overlay
+    // is a fifth SEGMENT: «Matrix funzionale» = this Matrix with the braces
+    // (the window's mode stays `matrix`, the overlay its per-window switch in
+    // `emstudio.fo` — nothing new is saved); any other segment turns it off.
+    // It was a «{ }» switch that a tight head folded into «⋯».
+    const fo = FO_ON && !hzWin(win.id);
+    const foNow = fo && cur === "matrix" && foOn(win.id);
+    const items: NonNullable<ReturnType<typeof headerModesOf>>["items"] = GRAPH_MODES.map((m) => ({
+      label: t(`mode.${m}`),
+      current: m === cur && !foNow,
+      key: m,
+      run: () => focusThen(win, () => {
+        if (fo && foOn(win.id)) { setFoOn(win.id, false); if (m === cur) { renderAreaHeaders(); draw(); return; } }
+        setWindowMode(win, m);
+      }),
+    }));
+    if (fo) items.splice(1, 0, {
+      label: t("mode.functionalMatrix"),
+      current: foNow,
+      key: "functional",
+      note: t("mode.functionalMatrixTitle"),
+      run: () => focusThen(win, () => foTurnOn(win)),
+    });
+    return { currentLabel: foNow ? t("mode.functionalMatrix") : t(`mode.${cur}`), items };
   }
   // U1 · every other type with modes reads them from THE registry, so a new mode
   // is one entry in `WINDOW_MODES` and appears here without a branch of its own.
@@ -76817,7 +76864,7 @@ registerScriptForm("saveAs", async (v) => {
   return path;
 });
 registerScriptForm("saveAll", async () => { await saveAllDocuments(); return true; });
-registerScriptForm("pin", () => { pinProjectVersion(); return true; });
+registerScriptForm("pin", () => { void pinProjectVersion(); return true; });
 const scriptDoor = async (v: Record<string, unknown>): Promise<unknown> => {
   const list = (v.paths as string[] | null) ?? [];
   if (!list.length) {

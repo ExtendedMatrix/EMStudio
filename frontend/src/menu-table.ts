@@ -224,15 +224,20 @@ export const MENUS: MenuDef[] = [
         cmd("relocate", "fs.relocate", "btn-relocate-files", { title: "fs.relocateTitle" }),
         // MICRO-WINDOWS-MODELLI p.5 · Maya's «Collect Files», Blender's «Pack Resources»
         cmd("collect", "fs.collect", "btn-collect-files", { title: "fs.collectTitle" }),
-        // MICRO-SPAZIO-RITOCCHI-2 p.1 · the active em.json's folder
-        cmd("revealDoc", "fs.revealDoc", "btn-reveal-doc", { title: "fs.revealDocTitle" }),
-      ] },
-      // MICRO-TIL003 · Blender's File ▸ Clean Up
-      { kind: "sub", id: "cleanUp", label: "menu.cleanUp", title: "menu.cleanUpTitle", rows: [
-        // MICRO-T · the presentation section out of the file, after saying what it holds
-        cmd("cleanFile", "pres.clean", "btn-clean-file", { title: "pres.cleanTitle" }),
+        // MICRO-UX3 (E.D., 2 Dec 2026: «sembra il Collect resources») · it was
+        // File ▸ Clean up: beside Collect, the two gestures on the project's
+        // files — Collect COPIES in what lies outside, this MOVES what is inside
+        // into the standard's folders — named so they cannot be taken for each other
         cmd("reorderProject", "fs.reorderItem", "btn-reorder-project", { title: "fs.reorderItemTitle" }),
+        // MICRO-SPAZIO-RITOCCHI-2 p.1 · the active em.json's folder
+        // MICRO-UX3 · a second door of the click on the file's name in the
+        // status bar: no menu draws it, F3 finds it and says where it is
+        cmd("revealDoc", "fs.revealDoc", "btn-reveal-doc", { title: "fs.revealDocTitle", only: NOWHERE, home: "cmds.home.statusFile" }),
       ] },
+      // MICRO-T · the presentation section out of the file, after saying what it
+      // holds. MICRO-UX3 · it was File ▸ Clean up ▸ «Clean the file…» («cosa
+      // fa?»): one command, named by what it takes out; «Clean up» is Edit's no more
+      cmd("cleanFile", "pres.clean", "btn-clean-file", { title: "pres.cleanTitle" }),
       sep,
       // MICRO-SEG29 · the card «Georeferencing» (it was in Tools): with the
       // project and the room — the study's own frame, as Blender's Scene
@@ -271,11 +276,13 @@ export const MENUS: MenuDef[] = [
       // the fix of a warning)
       { kind: "sub", id: "graphCleanUp", label: "menu.graphCleanUp", title: "menu.graphCleanUpTitle", rows: [
         cmd("uniformSpellings", "menu.uniformSpellings", "btn-tool-uniform", { title: "menu.uniformSpellingsTitle" }),
-        cmd("sortLanes", "issues.sortLanes", "btn-sort-lanes", { title: "menu.sortLanesTitle" }),
+        cmd("sortLanes", "menu.sortLanes", "btn-sort-lanes", { title: "menu.sortLanesTitle" }),
       ] },
       // MICRO-MF05 · EMBARGO (functional-matrix) · the jar's «Read as…»: the
       // selection read as a functional unit (lab build only, its switch on)
-      ...(LAB ? [cmd("jarReadAs", "jar.readAs", "btn-jar-read-as", { title: "jar.readAsTitle", feature: "functional-matrix" })] : []),
+      // MICRO-UX3 (E.D., 2 Dec 2026: «è più da tasto destro su US o gruppo di US
+      // selezionate») · its home is the right click on the units: no menu draws it
+      ...(LAB ? [cmd("jarReadAs", "jar.readAs", "btn-jar-read-as", { title: "jar.readAsTitle", feature: "functional-matrix", only: NOWHERE, home: "cmds.home.ctxReadAs" })] : []),
       // MICRO-SEG29 · the instruments that live in a window's header now
       // (Blender's Add menu and the Matrix's own verbs): no menu draws them,
       // F3 finds them and says where they are
