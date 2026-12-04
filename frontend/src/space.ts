@@ -145,6 +145,9 @@ export interface SpaceRM {
    *  drawing): the Space draws it as a sheet standing at its transform, not as
    *  a model to fetch (E.D., D.126 «placed at the 3D cursor», nothing there) */
   plate?: boolean;
+  /** MICRO-UX7 §2 · an RMDoc used in no epoch (none of its own, none of its
+   *  document's): the Space shows it in every epoch, and says so */
+  allEpochs?: boolean;
 }
 
 /** MICRO-SPAZIO-3D-3 p.7 · an RM container as the graph has it (EM Tools writes
@@ -555,13 +558,14 @@ export function buildSpace(
     const docFrom = rm.node_type === "representation_model_doc" ? inOf(rm.id, "has_representation_model_doc") : [];
     const documentId = [...from, ...docFrom].find((x) => byId.get(x)?.node_type === "document") ?? null;
     const isDocRm = rm.node_type === "representation_model_doc";
+    let allEpochs = false;
     // an RMDoc with no epoch of its own reads its document's; a document with
     // none either (the usual case: its time is an attribution, not a lane) is
     // seen in every epoch — its place in space does not depend on the epoch shown
     if (isDocRm && !eps.size) {
       const docEps = documentId ? EPOCH_LINKS.flatMap((l) => outOf(documentId, l)).filter((x) => isEpoch(byId.get(x))) : [];
       for (const s of docEps) { const top = topOf(s); if (top) { eps.add(top); exact.add(s); } }
-      if (!eps.size) for (const e of epochs) { eps.add(e.id); exact.add(e.id); }
+      if (!eps.size) { allEpochs = true; for (const e of epochs) { eps.add(e.id); exact.add(e.id); } }
     }
     const dd = dataOf(documentId ? byId.get(documentId) : undefined);
     const own = dataOf(rm);
@@ -584,7 +588,7 @@ export function buildSpace(
     return { id: rm.id, name: str(rm.name) || rm.id, epochs: [...eps], exactEpochs: [...exact], documentId, genre, group,
              resource, choice: chosen?.choice ?? null, ...(uncovered ? { uncovered } : {}), ...(frame ? { frame } : {}),
              ...(resource?.tiles ? { frameHome: assetOf(vg, resource.id) } : {}),
-             tileset: tilesetOf(rm.id), ...(plate ? { plate } : {}),
+             tileset: tilesetOf(rm.id), ...(plate ? { plate } : {}), ...(allEpochs ? { allEpochs } : {}),
              // MICRO-SPAZIO-3D-3 p.10 · its uses, its data (the measures), its file as the scene reads it
              versions: entries.map(versionRow) };
   });

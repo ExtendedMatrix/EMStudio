@@ -241,7 +241,7 @@ import { countUnits, emptyFacts, setSystemParadataShown, type Dim, type Outliner
 import { buildOutline } from "./outline";
 import { epochKind, epochsOf as epochsOfNode, planDoes, planEpochs, type EpochPlan, type EpochVerb } from "./epoch-moves";
 import { mountUnifiedOutliner, outlinerSelector, readOpts, type SpaceRowDeps } from "./unified-outliner";
-import { docKind, documentHoldings, fileKind, holdingCounts, holdingLine, type HoldingCounts, type HoldingWords } from "./archive-tree";
+import { docKind, documentHoldings, holdingCounts, holdingLine, type HoldingCounts, type HoldingWords } from "./archive-tree";
 import { helpGlyph } from "./help-glyph";
 import { installHelpTips } from "./help-tip";
 // MICRO-OUTLINER-EPOCHE-TOOLTIP p.3 · every «?» of the app opens beside itself
@@ -250,7 +250,8 @@ import { gisLayersOf, surfacesOf } from "./gis-scene";
 import { orderContradictions } from "./issues";
 import { issues as computeIssues, unitOfIssue, type Issue, type IssueFixers, type IssueSources } from "./issues";
 import { CARD_VIEWS, COMPUTED_VIEWS, EMDB_SHEETS, type TableView, type ViewCtx } from "./table-views";
-import { iconUrlFor } from "./icons";
+import { iconUrlFor, styleKeyFor } from "./icons";
+import visualRules from "./assets/em_visual_rules.json";
 import { buildOverview, type OverviewApi } from "./overview";
 import { edgeStyle, nodeMaterialRgb, nodeStyle, nodeThreedStyle, placementColour } from "./palette";
 import { glyphMarkupFor, typeIconElement } from "./type-icons";
@@ -384,7 +385,7 @@ import { defaultLevel, isHeavy, levelShort, levelsOf, lightestVersion, type Leve
 import { oneLine } from "./one-line";
 import { findSet, isTilesetData, measureCoverage, planDeclareAlternative, planSubcontainer, SAME_COVERAGE_IOU, type AltMode, type AltPlan, type Box, type TilesetAlternative } from "./alternatives";
 import { FOOT_IN, footprintShare, leafCoverage } from "./tileset-leaves";
-import { ALT_RULE, tilesKindOf } from "./space";
+import { ALT_RULE, EPOCH_LINKS, tilesKindOf } from "./space";
 import { ECEF_HEIGHTS, ecefHeightsOf, frameKey, makeFrame, readFrame, relocation, studyTarget, type EcefHeights, type FileFrame, type Relocation, type RelocationHeights } from "./file-frame";
 import { trackpadClassifier } from "./wheel-kind";
 import { formatBytes as tilesBytes, isTilesetUrl, onEarth, prefetchTilesetRoot, tilesEngine, tilesEngineReady } from "./tiles3d";
@@ -646,7 +647,7 @@ import * as alignment from "./alignment";
 import { buildCommand, type CommandVerb } from "./commands";
 import { addMembers, addResource, fileCounts, foldFiles, makeBlendLocator, materializeMember, memberRows, membersBase, movePointers, packagingLabel, parseBlendLocator, refreshMembersDigest, removeMembers, replaceFile, resourceFiles, resourceLabel, rowsDigest, storeGraph, type MemberRow } from "./resources";
 import { documentSets } from "./doc-sets";
-import { catalogueState, cite, documentOf, groupItems, setTree, isCatalogue, itemIsOf, localRoleId, mediaIndex, mediaOf, mediaRoles, roleLabel, BASE_ROLES, treeRows, unitItemKeys,
+import { carrierOf, catalogueState, cite, documentOf, groupItems, setTree, isCatalogue, itemIsOf, localRoleId, mediaIndex, mediaOf, mediaRoles, roleLabel, BASE_ROLES, treeRows, unitItemKeys,
          FRONTISPIECE as MEDIA_FRONTISPIECE, type CatalogueState, type MediaItem } from "./media";
 import { askWhichPointersMove } from "./resource-panel";
 import { addressMap, chooseModel, needsChoice, startResources, type ModelChoice } from "./representation";
@@ -5501,6 +5502,36 @@ function mediaTagOf(st: DocumentStore, it: { doc: string | null; name: string; l
   const leafName = it.locator ? paths.basename(it.locator).replace(/\.[A-Za-z0-9]{1,5}$/, "") : "";
   return leafName || it.name;
 }
+/** MICRO-UX7 §3 · the sign of WHO carries a thumbnail's file — a document, an
+ *  extractor or a combiner —, drawn with the EM visual language: the node's
+ *  own 2D icon (the Matrix's) on a dark disc ringed with its border colour
+ *  (`em_visual_rules.node_styles`: DOC black, EXT blue, COMB yellow), the word
+ *  in the tooltip. Same sign in every strip: the Inspector's, the media viewer
+ *  (Viewer & card), the Viewer's gallery of a document's parts. */
+const CARRIER_RING: Record<string, string> = { document: "#000000", extractor: "#0033CC", combiner: "#FFCC00" };
+function carrierRing(kind: string): string {
+  const ns = (visualRules as unknown as { node_styles?: Record<string, { style?: { border_color?: string; fill_color?: string } }> }).node_styles;
+  const st = ns?.[styleKeyFor(kind)]?.style;
+  const c = st?.border_color ?? CARRIER_RING[kind] ?? "#888888";
+  // a black border (DOC) would vanish on the dark disc: its fill colour then
+  return /^#0{3}(0{3})?$/i.test(c) ? st?.fill_color ?? "#E0E0E0" : c;
+}
+function carrierBadge(st: DocumentStore, ix: ReturnType<typeof mediaIndex>, id: string): HTMLElement | null {
+  const c = carrierOf(ix, id);
+  if (!c) return null;
+  const b = document.createElement("span");
+  b.className = "ms-carrier";
+  b.dataset.carrier = c.kind;
+  b.dataset.carrierOf = c.id;
+  b.style.setProperty("--carrier-ring", carrierRing(c.kind));
+  const url = iconUrlFor(c.kind);
+  if (url) { const im = document.createElement("img"); im.src = url; im.alt = ""; b.appendChild(im); }
+  else b.textContent = c.kind === "document" ? "D" : c.kind === "extractor" ? "E" : "C";
+  const word = t(`ux7.carrier.${c.kind}`, { name: String(st.node(c.id)?.name ?? c.id) });
+  b.title = word;
+  b.setAttribute("aria-label", word);
+  return b;
+}
 function renderMediaStrip(host: HTMLElement, st: DocumentStore, nodeId: string): void {
   const n = st.node(nodeId);
   if (!n) return;
@@ -5553,6 +5584,7 @@ function renderMediaStrip(host: HTMLElement, st: DocumentStore, nodeId: string):
   sect.appendChild(head);
   const row = document.createElement("div");
   row.className = "ims-row";
+  const cix = mediaIndex(st.doc.graph as never);
   for (const it of items.slice(0, STRIP_MAX)) {
     const fig = document.createElement("button");
     fig.type = "button";
@@ -5561,7 +5593,11 @@ function renderMediaStrip(host: HTMLElement, st: DocumentStore, nodeId: string):
     // MICRO-UX3 (E.D., 2 Dec 2026, USV139: «perché si ripete il documento?») ·
     // three thumbnails that looked the same were three files (D.07 and its
     // details D.07.04, D.07.05, each «Link to …»): each says WHICH, under it
-    const tag = mediaTagOf(st, it);
+    // MICRO-UX7 §3 · an extractor or a combiner that carries the file is named
+    // under it (USV139: D.07.09 carries D.07.05.jpg, the file D.07.05 carries too)
+    const badge = carrierBadge(st, cix, it.id);
+    const carrierName = badge && badge.dataset.carrier !== "document" ? String(st.node(badge.dataset.carrierOf!)?.name ?? "") : "";
+    const tag = carrierName || mediaTagOf(st, it);
     fig.title = [tag !== it.name ? `${tag} — ${it.name}` : it.name, it.locator ? paths.basename(it.locator) : "",
                  it.role ? mediaRoleLabel(st.doc.graph as never, it.role) : ""].filter(Boolean).join(" · ");
     const pic = document.createElement("img");
@@ -5574,6 +5610,7 @@ function renderMediaStrip(host: HTMLElement, st: DocumentStore, nodeId: string):
       cap.textContent = tag;
       fig.appendChild(cap);
     }
+    if (badge) { fig.appendChild(badge); fig.dataset.carrier = badge.dataset.carrier!; fig.title = `${badge.title}\n${fig.title}`; }
     fig.addEventListener("click", () => openMediaViewer(nodeId, it.key));
     row.appendChild(fig);
     onFirstVisible(fig, () => loadMediaThumb(pic, fig, st, it));
@@ -5987,6 +6024,15 @@ function renderMediaViewer(win: Win, stage: HTMLElement, caption: HTMLElement, b
       tags.appendChild(doc);
       if (it.role) { const r = document.createElement("span"); r.className = "mv-role"; r.dataset.mvRole = it.role; r.textContent = mediaRoleLabel(g, it.role); tags.appendChild(r); }
       cell.append(img, label, tags);
+      const badge = carrierBadge(st, ix, it.id);
+      if (badge) { cell.appendChild(badge); cell.dataset.carrier = badge.dataset.carrier!; cell.title = `${badge.title}\n${cell.title}`; }
+      // MICRO-UX7 §3 · a file an extractor or a combiner carries is not «not
+      // censused»: it is in the graph through that reading, said by its name
+      if (!it.doc && badge && badge.dataset.carrier !== "document") {
+        doc.classList.remove("none");
+        doc.dataset.mvCarrier = badge.dataset.carrierOf!;
+        doc.textContent = t(`ux7.mv.in.${badge.dataset.carrier}`, { d: name(badge.dataset.carrierOf!) });
+      }
       cell.addEventListener("click", (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) {
           if (sel.has(it.key)) sel.delete(it.key); else sel.add(it.key);
@@ -14059,6 +14105,7 @@ function unifiedFacts(): ThreeFacts {
   for (const r of sp?.rms ?? []) {
     if (r.resource?.tiles) v.tilesets.add(r.id);
     v.rmEpochs.set(r.id, r.exactEpochs ?? r.epochs);
+    if (r.allEpochs) (v.rmAll ??= new Set()).add(r.id);
     if (r.group) (v.rmGroup ??= new Map()).set(r.id, r.group);
   }
   // no Space (no epochs): a model's epochs as the graph says them
@@ -14202,6 +14249,7 @@ function renderEpochMoves(id: string): HTMLElement | null {
   if (inherited) return inherited;
   const kind = epochKind(n);
   if (!kind) return null;
+  if (n.node_type === "representation_model_doc") return renderRmDocEpochs(st, id);
   const outline = buildOutline(st.doc, st.liveNodes(), () => false);
   if (!outline.epochs.length) return null;
   // what the object is in: a unit's / an RM's own epochs; a container's, its members' and its own
@@ -14300,6 +14348,113 @@ function renderEpochMoves(id: string): HTMLElement | null {
     list.appendChild(row);
   }
   sec.appendChild(host);
+  return sec;
+}
+
+/** MICRO-UX7 §2 (E.D., 4 Dec 2026: «un documento appartiene sì a un'epoca ma
+ *  può essere consumato in diverse epoche perché serve da riferimento») · the
+ *  epochs an RMDoc is USED in. Its own epochs (`has_first_epoch` /
+ *  `survive_in_epoch`, the edges the connections datamodel allows an RMDoc and
+ *  s3Dgraphy's `epoch_scope` reads as its lane); with none of its own it starts
+ *  from its document's; with none at all the Space shows it in every epoch, and
+ *  this says it. The gestures are a unit's (Move here · Extend here too · ✕
+ *  Remove from here); the first gesture on an RMDoc that follows its document
+ *  writes the document's epochs on it too, so adding one never loses them. */
+function rmDocDocument(st: DocumentStore, id: string): string | null {
+  return st.liveEdges().find((e) => e.target === id && (e.edge_type === "has_representation_model_doc" || e.edge_type === "has_representation_model")
+    && st.node(e.source)?.node_type === "document")?.source ?? null;
+}
+function rmDocEpochsOf(st: DocumentStore, id: string): { own: string[]; doc: string | null; docEps: string[] } {
+  const own = epochsOfNode(st.doc, id);
+  const doc = rmDocDocument(st, id);
+  const docEps: string[] = [];
+  if (doc) for (const e of st.liveEdges()) if (e.source === doc && (EPOCH_LINKS as readonly string[]).includes(String(e.edge_type))
+    && st.node(e.target)?.node_type === "EpochNode" && !docEps.includes(e.target)) {
+    if (e.edge_type === "has_first_epoch") docEps.unshift(e.target); else docEps.push(e.target);
+  }
+  return { own, doc, docEps };
+}
+/** the first gesture on an RMDoc that follows its document: the document's
+ *  epochs become its own, and the gesture applies — ONE step of undo */
+function rmDocAdopt(id: string, verb: EpochVerb, epoch: string): void {
+  const st = store;
+  if (!st || refuseReadOnly()) return;
+  const { docEps } = rmDocEpochsOf(st, id);
+  let eps = docEps.slice();
+  if (verb === "move") eps = [epoch];
+  else if (verb === "extend") { if (!eps.includes(epoch)) eps.push(epoch); }
+  else eps = eps.filter((x) => x !== epoch);
+  if (!eps.length) return;
+  st.batch(() => {
+    eps.forEach((ep, i) => { const et = i === 0 ? "has_first_epoch" : "survive_in_epoch"; if (!st.hasEdge(id, ep, et)) st.addEdge(id, ep, et); });
+  });
+  const name = String(st.node(id)?.name ?? id);
+  const msg = t("ux7.ep.adopted", { name, epochs: eps.map((x) => String(st.node(x)?.name ?? x)).join(", ") });
+  logInfo(msg, [id, epoch]);
+  toastUndo(msg, st);
+  refreshInspector();
+}
+function renderRmDocEpochs(st: DocumentStore, id: string): HTMLElement | null {
+  const outline = buildOutline(st.doc, st.liveNodes(), () => false);
+  if (!outline.epochs.length) return null;
+  const { own, doc, docEps } = rmDocEpochsOf(st, id);
+  const follows = !own.length;
+  const shown = follows ? docEps : own;
+  const epName = (x: string) => String(st.node(x)?.name ?? x);
+  const sec = document.createElement("div");
+  sec.className = "insp-epochs insp-epochs-used";
+  sec.dataset.epochMoves = id;
+  sec.dataset.epochsUsed = follows ? (docEps.length ? "document" : "all") : "own";
+  const h = document.createElement("h3");
+  h.className = "insp-sect";
+  h.textContent = t("ux7.ep.sect");
+  h.append(" ", helpGlyph(t("ux7.ep.help"), "epoch-moves"));
+  sec.appendChild(h);
+  const say = document.createElement("p");
+  say.className = "insp-hint insp-ep-used-says" + (follows && !docEps.length ? " insp-ep-all" : "");
+  say.dataset.epochsUsedSays = sec.dataset.epochsUsed;
+  const dn = doc ? epName(doc) : "—";
+  say.textContent = !follows ? t("ux7.ep.own", { n: String(own.length) })
+    : docEps.length ? t("ux7.ep.fromDoc", { doc: dn, epochs: docEps.map(epName).join(", ") })
+    : t("ux7.ep.all", { doc: dn });
+  sec.appendChild(say);
+  const list = document.createElement("div");
+  list.className = "insp-ep-list";
+  const first = follows ? docEps[0] ?? null : st.liveEdges().find((e) => e.source === id && e.edge_type === "has_first_epoch")?.target ?? null;
+  for (const e of outline.epochs) {
+    const row = document.createElement("div");
+    row.className = "insp-ep-row";
+    row.dataset.epoch = e.node.id;
+    row.style.paddingLeft = `${e.depth * 12}px`;
+    const here = shown.includes(e.node.id);
+    const lab = document.createElement("span");
+    lab.className = "insp-ep-name" + (here ? " here" : "");
+    lab.textContent = `${here ? "✓ " : ""}${epName(e.node.id)}`;
+    row.appendChild(lab);
+    if (here) {
+      const s0 = document.createElement("span");
+      s0.className = "insp-ep-state";
+      s0.textContent = follows ? t("ux7.ep.ofDoc") : e.node.id === first ? t("ux7.ep.first") : t("ux7.ep.usedToo");
+      row.appendChild(s0);
+    }
+    const btn = (verb: EpochVerb, label: string) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "insp-btn insp-ep-btn";
+      b.dataset.epochVerb = verb;
+      b.textContent = label;
+      b.title = t(`ux7.ep.title.${verb}`, { epoch: epName(e.node.id) });
+      b.addEventListener("click", () => {
+        if (follows) rmDocAdopt(id, verb, e.node.id);
+        else void (verb === "remove" ? epochGesture(id, verb, e.node.id) : epochMoveSelection([id], e.node.id, verb, { quiet: true }));
+      });
+      row.appendChild(b);
+    };
+    if (!here) { btn("move", t("ep.moveHere")); btn("extend", t("ep.extendHere")); }
+    else if (shown.length > 1) { btn("remove", `✕ ${t("ep.removeHere")}`); row.classList.add("insp-ep-extended"); }
+    list.appendChild(row);
+  }
+  sec.appendChild(list);
   return sec;
 }
 
@@ -14490,16 +14645,49 @@ const MODEL_KINDS: { kind: "RM" | "RMDoc" | "RMSF"; nt: string; cls: string }[] 
   { kind: "RMSF", nt: "representation_model_sf", cls: "RepresentationModelSpecialFindNode" },
 ];
 
-/** MICRO-UX2 p.15 · is this model already 3D (its file a 3D model, a tileset)? */
-function modelIs3d(st: DocumentStore, id: string): boolean {
+/** MICRO-UX7 §1 (E.D., 4 Dec 2026, brain «rm-e-rmdoc», Precisazione 4 dic) ·
+ *  the criterion is not «is it 3D?» but «is it a REPLICA of the place at that
+ *  moment?». A replica (a photogrammetric or laser survey of the place) is an
+ *  RM of the epoch it was acquired in, beside its document, and no RMDoc; what
+ *  is not a replica (total-station points, a DEM, a GIS layer, an orthophoto, a
+ *  2D sheet, sections, a raw point cloud) is an RMDoc, even when it is 3D.
+ *  Read from what the model has — its files and the `geometry` of the
+ *  document that publishes it —, never written: a SUGGESTION beside the kinds,
+ *  each kind stays a choice of the person. `null`: nothing says it. */
+type KindHint = { kind: "RM" | "RMDoc"; why: string };
+const RAW_EXT = new Set(["e57", "las", "laz", "xyz", "pts", "ptx", "pcd", "tif", "tiff", "asc", "dem", "shp", "gpkg", "geojson", "kml", "dxf", "dwg", "svg", "pdf", "jpg", "jpeg", "png", "webp"]);
+const REPLICA_EXT = new Set(["glb", "gltf", "obj", "fbx", "3tz", "b3dm", "usdz", "nxs", "nxz", "dae", "stl", "blend"]);
+function modelKindHint(st: DocumentStore, id: string): KindHint | null {
   const n = st.node(id);
   const d = (n?.data ?? {}) as Record<string, unknown>;
-  if (d.is_tileset === true) return true;
+  const edges = st.liveEdges();
   const urls = [d.url, d.tileset_path, d.path].filter((x): x is string => typeof x === "string" && !!x);
-  const res = st.liveEdges().filter((e) => e.source === id && e.edge_type === "has_linked_resource").map((e) => st.node(e.target)?.data as Record<string, unknown> | undefined);
-  if (res.some((r) => r?.url_type === "3d_model" || String(r?.media_type ?? "").startsWith("model/") || /3tz/.test(String(r?.media_type ?? "")))) return true;
+  const res = edges.filter((e) => e.source === id && e.edge_type === "has_linked_resource").map((e) => st.node(e.target)?.data as Record<string, unknown> | undefined);
   for (const r of res) if (typeof r?.url === "string") urls.push(r.url);
-  return urls.some((u) => fileKind({ url: u, mediaType: "", name: "" }) === "models");
+  const exts = urls.map((u) => (u.split(/[?#]/)[0].match(/\.([a-z0-9]+)$/i)?.[1] ?? "").toLowerCase()).filter(Boolean);
+  const tileset = d.is_tileset === true || urls.some((u) => /tileset\.json$/i.test(u))
+    || res.some((r) => /3tz/.test(String(r?.media_type ?? "")));
+  const mesh = tileset || exts.some((e) => REPLICA_EXT.has(e)) || res.some((r) => String(r?.media_type ?? "").startsWith("model/"));
+  const raw = exts.find((e) => RAW_EXT.has(e));
+  // the document that publishes it (directly, or its container)
+  const groups = edges.filter((e) => e.source === id && e.edge_type === "is_in_representation_model_group").map((e) => e.target);
+  const targets = new Set([id, ...groups]);
+  const docs = edges.filter((e) => targets.has(e.target) && (e.edge_type === "has_representation_model" || e.edge_type === "has_representation_model_doc")
+    && st.node(e.source)?.node_type === "document").map((e) => st.node(e.source)!);
+  const dd = (x: EmNode | undefined): Record<string, unknown> => (x?.data ?? {}) as Record<string, unknown>;
+  const geomDoc = docs.find((x) => typeof dd(x).geometry === "string" || typeof dd(x).certainty_class === "string");
+  const geom = String(dd(geomDoc).geometry ?? "");
+  const cls = String(dd(geomDoc).certainty_class ?? "");
+  const dn = String(geomDoc?.name ?? docs[0]?.name ?? "");
+  // only the clear signals [scelta]: a file of source data, a mesh / tileset of
+  // a reality-based document (a survey: replica), a mesh of a source-based one
+  // (a reconstruction — `em_based` as geometry or as certainty class, or
+  // «reconstructed from documentation»). A mesh placed by hand or symbolic, a
+  // model without a document: nothing is suggested, the rule above decides
+  if (raw && !mesh) return { kind: "RMDoc", why: t("ux7.kindHint.raw", { ext: raw }) };
+  if (mesh && (geom === "em_based" || cls === "em_based" || geom === "observable")) return { kind: "RM", why: t("ux7.kindHint.reconstruction", { doc: dn }) };
+  if (mesh && geom === "reality_based") return { kind: "RM", why: t("ux7.kindHint.replica", { doc: dn }) };
+  return null;
 }
 
 /** the datamodel's criterion of a class, its first sentence after «THE CRITERION» */
@@ -14549,31 +14737,43 @@ function renderModelKind(id: string): HTMLElement | null {
   sec.appendChild(h);
   const bar = document.createElement("div");
   bar.className = "insp-actions insp-kind-bar";
-  // MICRO-UX2 p.15 (E.D., dev.163: «se è un 3D non può avere RMDoc»; node
-  // datamodel, RepresentationModelDocNode: «An asset that is already 3D and
-  // already an RM does NOT generate an RMDoc») · a model whose file is a 3D
-  // model or a tileset is not offered RMDoc; the reason is said beside it
-  const is3d = modelIs3d(st, id);
+  // MICRO-UX7 §1 · RMDoc is never switched off for a 3D file any more (UX2 did):
+  // the criterion is «a replica of the place at that moment?», and the kind
+  // the model's files and its document suggest is marked, with why
+  const hint = modelKindHint(st, id);
   for (const k of MODEL_KINDS) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "insp-btn" + (k.nt === n.node_type ? " insp-btn-current" : "");
+    const sug = hint?.kind === k.kind;
+    b.className = "insp-btn" + (k.nt === n.node_type ? " insp-btn-current" : "") + (sug ? " insp-kind-suggest" : "");
     b.dataset.kind = k.kind;
+    if (sug) b.dataset.suggested = "1";
     b.textContent = k.nt === n.node_type ? `✓ ${k.kind}` : k.kind;
     b.setAttribute("aria-pressed", String(k.nt === n.node_type));
     // MICRO-UX2 p.15 (E.D.: «se cambio cosa succede?») · said BEFORE the click:
     // the criterion, and what the change writes
-    const off = k.kind === "RMDoc" && is3d && k.nt !== n.node_type;
-    b.title = `${kindCriterion(k.cls)}${k.nt !== n.node_type ? `\n\n${t(`ux2.kindTo.${k.kind}`)}` : ""}${off ? `\n\n${t("ux2.kindNoRmdoc")}` : ""}`;
-    if (off) { b.disabled = true; b.dataset.off = "3d"; }
-    else if (k.nt !== n.node_type) b.addEventListener("click", () => { void changeModelKind(id, k.kind); });
+    b.title = `${kindCriterion(k.cls)}${k.nt !== n.node_type ? `\n\n${t(`ux2.kindTo.${k.kind}`)}` : ""}${sug ? `\n\n${t("ux7.kindSuggested")}: ${hint!.why}` : ""}`;
+    if (k.nt !== n.node_type) b.addEventListener("click", () => { void changeModelKind(id, k.kind); });
     bar.appendChild(b);
   }
   sec.appendChild(bar);
+  const rule = document.createElement("p");
+  rule.className = "insp-hint insp-kind-rule";
+  rule.dataset.kindRule = "1";
+  rule.textContent = t("ux7.kindRule");
+  sec.appendChild(rule);
+  if (hint) {
+    const cur = MODEL_KINDS.find((k) => k.nt === n.node_type)?.kind;
+    const s2 = document.createElement("p");
+    s2.className = "insp-hint insp-kind-suggest-says" + (cur !== hint.kind ? " insp-kind-differs" : "");
+    s2.dataset.kindSuggest = hint.kind;
+    s2.textContent = (cur === hint.kind ? t("ux7.kindAgrees", { kind: hint.kind }) : t("ux7.kindDiffers", { kind: hint.kind })) + " " + hint.why;
+    sec.appendChild(s2);
+  }
   const say = document.createElement("p");
   say.className = "insp-hint insp-kind-says";
   say.dataset.kindSays = "1";
-  say.textContent = t("ux2.kindHint") + (is3d ? ` ${t("ux2.kindNoRmdoc")}` : "");
+  say.textContent = t("ux2.kindHint");
   sec.appendChild(say);
   return sec;
 }
@@ -15264,7 +15464,7 @@ function unifiedDeps(win: Win): Parameters<typeof mountUnifiedOutliner>[1] {
                     noSources: t("uo.noSources"),
                     studyOnly: t("gis.studyOnly"),
                     madeOn: t("ux2.madeOn"),
-                    space: { proxies: t("uo.sp.proxies"), models: t("uo.sp.models"), rmdoc: t("uo.sp.rmdoc"), rmsf: t("uo.sp.rmsf"), gis: t("uo.sp.gis"),
+                    space: { proxies: t("uo.sp.proxies"), models: t("uo.sp.models"), rmdoc: t("uo.sp.rmdoc"), rmsf: t("uo.sp.rmsf"), gis: t("uo.sp.gis"), rmAllEpochs: t("ux7.sp.allEpochs"), rmAllEpochsTitle: t("ux7.sp.allEpochsTitle"),
                              x3d: t("uo.sp.x3d"), sketches: t("s3.sketches"), x3dOff: t("uo.x3dGhost"),
                              survives: (from) => t("uo.sp.survives", { from }), survivesMark: "⟲",
                              withoutProxy: (n) => t("uo.sp.withoutProxy", { n: String(n) }), withoutProxyTitle: t("uo.sp.withoutProxyTitle"),
@@ -69675,6 +69875,7 @@ function vwGallery(win: Win, stage: HTMLElement, caption: HTMLElement, st: Docum
   const shown = imgs.filter((x) => !only || mine!.has(x.part.id));
   const groups = new Map<string, typeof shown>();
   for (const x of shown) (groups.get(keyOf(x.part)) ?? groups.set(keyOf(x.part), []).get(keyOf(x.part))!).push(x);
+  let partsIx: ReturnType<typeof mediaIndex> | undefined;
   for (const [key, list] of groups) {
     if (key || groups.size > 1) {
       const head = document.createElement("div");
@@ -69699,6 +69900,8 @@ function vwGallery(win: Win, stage: HTMLElement, caption: HTMLElement, st: Docum
       label.className = "viewer-thumb-label";
       label.textContent = part.name;
       cell.append(img, label);
+      const badge = carrierBadge(st, partsIx ??= mediaIndex(st.doc.graph as never), part.id);
+      if (badge) { cell.appendChild(badge); cell.dataset.carrier = badge.dataset.carrier!; cell.title = `${badge.title}\n${cell.title}`; }
       cell.addEventListener("click", (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) {
           if (sel.has(part.id)) sel.delete(part.id); else sel.add(part.id);

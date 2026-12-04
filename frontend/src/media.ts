@@ -182,6 +182,41 @@ export function documentOf(ix: MediaIx, id: string): string | null {
   return null;
 }
 
+/** MICRO-UX7 §3 (E.D., 4 Dec 2026, USV139: D.07 and its details D.07.04 /
+ *  D.07.05 — «un vecchio tipo di estrattore che lavora come copia totale del
+ *  documento con sopra annotate le cose a penna», a legacy form that «dovrebbe
+ *  entrare di diritto») · WHO carries a thumbnail's file: the nearest document,
+ *  extractor or combiner that links it (`has_linked_resource`, through the sets
+ *  it is in), so a strip can say «a document», «an extractor», «a combiner».
+ *  `null`: a file of the unit itself, of a model, or of nobody. */
+export type CarrierKind = "document" | "extractor" | "combiner";
+const CARRIERS: ReadonlySet<string> = new Set<CarrierKind>(["document", "extractor", "combiner"]);
+export function carrierOf(ix: MediaIx, id: string): { id: string; kind: CarrierKind } | null {
+  const self = ix.byId.get(id);
+  if (self && CARRIERS.has(str(self.node_type))) return { id, kind: str(self.node_type) as CarrierKind };
+  const seen = new Set<string>();
+  const stack = [id];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    const who = ix.inn(cur, "has_linked_resource").map((x) => ix.byId.get(x)).filter((n) => !!n && CARRIERS.has(str(n.node_type)));
+    // an extractor (or a combiner) that carries its own copy of the file wins
+    // over the document that carries the same file: it is the nearer reading
+    // — and among several (two extractors carrying the same file, D.07.05 and
+    // D.07.09 on D.07.05.jpg) the one whose name the file says (legacy DosCo
+    // names a file by its node)
+    const said = `${str(ix.byId.get(cur)?.name)} ${str(dataOf(ix.byId.get(cur)).url)}`;
+    const named = who.filter((n) => str(n!.name) && said.includes(str(n!.name)));
+    const pool = named.length ? named : who;
+    const pick = pool.find((n) => n!.node_type !== "document") ?? pool[0];
+    if (pick) return { id: pick.id, kind: str(pick.node_type) as CarrierKind };
+    stack.push(...parentSets(ix, cur));
+    if (ix.byId.get(cur)?.node_type === "resource_file") stack.push(...ix.inn(cur, "has_file"));
+  }
+  return null;
+}
+
 /** «D.30 · 18383»: the catalogue's name and the entry's; the root is the catalogue itself. */
 export function cite(ix: MediaIx, id: string): string {
   const name = str(ix.byId.get(id)?.name) || id;

@@ -172,6 +172,8 @@ export interface ThreeFacts {
   tilesets: Set<string>;
   /** model → the epochs it depicts */
   rmEpochs: Map<string, string[]>;
+  /** MICRO-UX7 §2 · the RMDocs used in no epoch, shown in every one */
+  rmAll?: Set<string>;
   /** the GIS layers and surfaces of the graph */
   gis: Array<{ id: string; name: string; kind: "layer" | "raster" | "surface";
     /** MICRO-D-GIS-DOCUMENTI · a sheet: the document it is under, and «solo studio» */
@@ -256,7 +258,9 @@ export interface Texts {
     /** MICRO-PL07 p.0 · «Senza proxy (46)» under an epoch, and its tooltip */
     withoutProxy?: (n: number) => string; withoutProxyTitle?: string;
     /** MICRO-GEO16 · the stacks a plugin draws in the Space (`space.layer@1`) */
-    layers?: string; layersCount?: (slices: number, sections: number) => string };
+    layers?: string; layersCount?: (slices: number, sections: number) => string;
+    /** MICRO-UX7 §2 · an RMDoc used in no epoch: shown in every one (note, tooltip) */
+    rmAllEpochs?: string; rmAllEpochsTitle?: string };
   /** MICRO-OUTLINER-EPOCHE-TOOLTIP p.1 · a container's alternative, a member out
    *  of its epoch, a container out of step */
   container?: { alternative: string; livesIn: (epochs: string) => string; outOfStep: (n: number, theirs: string, ref: string) => string; follows: string;
@@ -807,7 +811,8 @@ function graphKids(g: OutlinerGraphIn, b: BuildIn): TNode[] {
       const out2: TNode[] = [];
       for (const o of owners) for (const rid of map.get(o.id) ?? []) {
         const rm = byId.get(rid);
-        if (rm && inEp(rid)) out2.push(leaf(rm, `sp/${at}/${glyph}/${rid}`, true, { eye: `rm:${rid}`, skey: `rm:${rid}`, glyph, desc: nameOf(o) },
+        const all = facts.rmAll?.has(rid) && W.rmAllEpochs ? { note: W.rmAllEpochs, title: W.rmAllEpochsTitle ?? W.rmAllEpochs } : {};
+        if (rm && inEp(rid)) out2.push(leaf(rm, `sp/${at}/${glyph}/${rid}`, true, { eye: `rm:${rid}`, skey: `rm:${rid}`, glyph, desc: nameOf(o), ...all },
           versionRows(rm, `sp/${at}/${glyph}/${rid}`)));
       }
       return out2;

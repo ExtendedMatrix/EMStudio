@@ -46,6 +46,11 @@ export const RM_EPOCH_EDGE = "has_representation_model";
 export const FIRST = "has_first_epoch";
 export const SURVIVE = "survive_in_epoch";
 export const HAT_EDGE = "has_linked_resource";
+/** MICRO-UX7 §2 · the models that go by the LANE (`has_first_epoch` /
+ *  `survive_in_epoch`), as s3Dgraphy's `epoch_scope` reads them and as the
+ *  connections datamodel allows them (`has_representation_model` does not
+ *  reach an RMDoc nor an RMSF): an RMDoc is used in the epochs it is in */
+export const LANE_MODELS: ReadonlySet<string> = new Set(["representation_model_doc", "representation_model_sf"]);
 
 export interface EpochItem {
   id: string;
@@ -164,7 +169,7 @@ function planOne(g: G, id: string, verb: EpochVerb, epoch: string, from: string 
   const after = before.slice();
   const drop = (e: EmEdge) => { if (!plan.remove.includes(e)) plan.remove.push(e); };
   const put = (e: EmEdge) => { if (!plan.add.some((x) => x.id === e.id)) plan.add.push(e); };
-  if (kind === "rm" || kind === "group") {
+  if ((kind === "rm" && !LANE_MODELS.has(String(n?.node_type))) || kind === "group") {
     // the canonical form: epoch → RM (`has_representation_model`)
     const reaching = (ep: string) => [...k.rmIn.filter((e) => e.source === ep), ...k.first.filter((e) => e.target === ep), ...k.survive.filter((e) => e.target === ep)];
     if (verb === "remove") {
@@ -189,7 +194,18 @@ function planOne(g: G, id: string, verb: EpochVerb, epoch: string, from: string 
     }
   } else {
     const first = k.first[0]?.target ?? null;
-    if (verb === "remove") {
+    // MICRO-UX7 §2 · an RMDoc / RMSF has no «first» that holds it in being (its
+    // epochs say where it is USED): its first epoch can be taken back while
+    // another stays, and the next one becomes its first
+    const lane = kind === "rm";
+    if (verb === "remove" && lane && epoch === first) {
+      if (before.length < 2) { plan.refused.push({ id, why: "only-epoch" }); return; }
+      k.first.forEach(drop);
+      const next = k.survive.find((e) => e.target !== epoch);
+      if (next) { drop(next); put(edge(id, next.target, FIRST)); }
+      k.survive.filter((e) => e.target === epoch).forEach(drop);
+      after.splice(after.indexOf(epoch), 1);
+    } else if (verb === "remove") {
       if (epoch === first) { plan.refused.push({ id, why: "first-epoch" }); return; }
       const s = k.survive.filter((e) => e.target === epoch);
       if (!s.length) { plan.refused.push({ id, why: "not-there" }); return; }
@@ -197,7 +213,7 @@ function planOne(g: G, id: string, verb: EpochVerb, epoch: string, from: string 
       after.splice(after.indexOf(epoch), 1);
     } else if (verb === "extend") {
       if (before.includes(epoch)) { plan.refused.push({ id, why: "already" }); return; }
-      put(edge(id, epoch, SURVIVE));
+      put(edge(id, epoch, lane && !first ? FIRST : SURVIVE));
       after.push(epoch);
     } else {
       // move: the first epoch changes (or the survival dragged from)

@@ -93,6 +93,26 @@ const doc = { graph: { nodes: [
   p = M.planEpochs(d3, "G", "move", "Y15");
   ok(p.remove.some((e) => e.id === "XX__has_representation_model__G") && p.add.some((e) => e.source === "Y15" && e.target === "G"), "the container's own epoch moves too");
 }
+// MICRO-UX7 §2 · an RMDoc goes by the LANE (has_first_epoch / survive_in_epoch),
+// as s3Dgraphy's epoch_scope and the connections datamodel want it — never an
+// epoch → has_representation_model → RMDoc; its first epoch can be taken back
+// while another stays (the next becomes its first)
+{
+  const rd = { graph: { nodes: [N("XX", "EpochNode"), N("Y15", "EpochNode"), N("Y13", "EpochNode"), N("RD", "representation_model_doc")], edges: [] } };
+  let p = M.planEpochs(rd, "RD", "extend", "Y15");
+  eq(p.add.map((e) => [e.source, e.edge_type, e.target]), [["RD", "has_first_epoch", "Y15"]], "RMDoc with no epoch, extend: its first epoch (lane)");
+  let d2 = apply(rd, p);
+  p = M.planEpochs(d2, "RD", "extend", "XX");
+  eq(p.add.map((e) => [e.source, e.edge_type, e.target]), [["RD", "survive_in_epoch", "XX"]], "…extend again: survive_in_epoch, not has_representation_model");
+  d2 = apply(d2, p);
+  eq(M.epochsOf(d2, "RD"), ["Y15", "XX"], "…used in both, the first first");
+  p = M.planEpochs(d2, "RD", "remove", "Y15");
+  eq(p.add.map((e) => [e.source, e.edge_type, e.target]), [["RD", "has_first_epoch", "XX"]], "…its first taken back: the next becomes its first");
+  eq(M.epochsOf(apply(d2, p), "RD"), ["XX"], "…and it is used only there");
+  eq(M.planEpochs(apply(d2, p), "RD", "remove", "XX").refused.map((r) => r.why), ["only-epoch"], "…never its only epoch");
+  p = M.planEpochs(d2, "RD", "move", "Y13");
+  ok(p.add.every((e) => e.source === "RD" && e.edge_type !== "has_representation_model"), "RMDoc move: lane edges only");
+}
 // Templu Mare v9 (the file of E.D.'s tries): Survey2015 from XX sec to 2015
 const path = process.argv[2];
 if (path) {
