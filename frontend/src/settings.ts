@@ -42,6 +42,12 @@ export interface SyncSettings {
    *  objects of a .blend opened as a folder follow Blender's selection and
    *  send theirs (on unless turned off) */
   blendSelection?: boolean;
+  /** MICRO-PX8 · what Blender's graph is to EMStudio in a sidecar pairing:
+   *  `mirror` (absent = today's) — its snapshot opens as «Blender (sync)»;
+   *  `file` — EMStudio keeps the graph: a snapshot of a graph already open
+   *  here from a file is not opened over it, and the proxies Blender SENDS
+   *  («Send to EMStudio», `proxies_sent`) enter that file's graph. */
+  blenderGraph?: "mirror" | "file";
   /** MICRO-DOVE-CHI-MENU p.3/p.5 · the nodes this computer knows (Settings ▸
    *  Connections), `hubUrl` being the active one. Born from `hubUrl` for a
    *  settings file written before the list existed. */

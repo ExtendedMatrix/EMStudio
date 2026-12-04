@@ -20770,6 +20770,18 @@ btnSync.addEventListener("click", () => {
       // graph gives its place, instead of a twin slot per snapshot
       if (hostNotice) { hostNotice = null; renderStatusLine(); }
       const incomingId = String((doc.graph as { graph_id?: string }).graph_id ?? "");
+      // MICRO-PX8 · «the file in EMStudio is the master»: Blender's copy of a
+      // graph open here from a file is not opened over it (no twin slot); the
+      // selection still follows and the proxies arrive by `proxies_sent`
+      if (getSettings().sync.blenderGraph === "file") {
+        const own = emtree.slots.find((x) => x.path && x.originSuffix !== t("sync.fromBlender") && graphIdOfSlot(x) === incomingId);
+        if (own) {
+          const said = t("sync.blenderFileMaster", { name: slotLabel(own) });
+          logInfo(said);
+          info.textContent = said;
+          return;
+        }
+      }
       for (const old of emtree.slots.filter((x) => x.originSuffix === t("sync.fromBlender")
         && String((x.store.doc.graph as { graph_id?: string }).graph_id ?? "") === incomingId)) {
         closeSlot(old.id);
@@ -20809,6 +20821,8 @@ btnSync.addEventListener("click", () => {
     // B1 · Blender was asked for its graph and has none loaded: SAID, in the
     // message zone, in the Log and in the Connection panel — and when the graph
     // is loaded there, the snapshot arrives by itself (no reconnection)
+    // MICRO-PX8 · «Send to EMStudio»: the files Blender wrote, into the file's graph
+    onProxiesSent: (p) => { void takeProxiesFromBlender(p); },
     onSnapshotUnavailable: (why) => {
       hostNotice = snapshotUnavailableSentence(why);
       logWarn(hostNotice);
@@ -23216,6 +23230,7 @@ function openSettings(section?: string): void {
   { const el = document.getElementById("set-drop-as-order") as HTMLInputElement | null; if (el) el.checked = s.interaction.dropAsOrder !== false; }
   { const el = document.getElementById("set-system-paradata") as HTMLInputElement | null; if (el) el.checked = !!s.interaction.systemParadata; }
   setStrictDocNames.checked = s.interaction.strictDocumentNames;
+  { const el = document.getElementById("set-blender-graph") as HTMLSelectElement | null; if (el) el.value = s.sync.blenderGraph === "file" ? "file" : "mirror"; }
   (document.getElementById("set-lot-gap") as HTMLInputElement).value = String(s.interaction.lotGapMinutes);
   (document.getElementById("set-lot-min") as HTMLInputElement).value = String(s.interaction.lotMinPhotos);
   setAiProvider.value = s.ai.provider;
@@ -23946,6 +23961,10 @@ settingsModal.addEventListener("click", (e) => {
       // footer, changed while working. Carried through so saving the endpoint
       // does not silently reset what this client is taking in.
       accept: getSettings().sync.accept,
+      // MICRO-PX8 · Blender's graph: a mirror (absent) or the file here the master
+      ...((v) => (v === "file" ? { blenderGraph: "file" as const } : {}))(
+        (document.getElementById("set-blender-graph") as HTMLSelectElement | null)?.value),
+      blendSelection: getSettings().sync.blendSelection,
       // MICRO-DOVE-CHI-MENU p.5 · the saved nodes from the list; the active
       // node stays the active one unless it was removed (then the first). The
       // room is chosen in «Where you are» and carried through untouched. The
@@ -40494,6 +40513,90 @@ async function associateFlow(win: Win, sketchIds: string[], unitId: string): Pro
     if (!ok) break;
   }
   return okAll;
+}
+
+/**
+ * MICRO-PX8 · THE PROXIES BLENDER SENDS (`proxies_sent`, EM Tools «Send to
+ * EMStudio»). Blender wrote `proxies/<unit>.glb` beside ITS em.json and says,
+ * per unit, the url, the digest and the size; EMStudio stays the master of the
+ * graph: with «Blender's graph: the file in EMStudio is the master» (Settings ▸
+ * Connections) it takes them into the slot of the same graph opened from the
+ * SAME folder — a unit with a proxy gets the new digest on its resource, a
+ * unit without one gets the chain by s3Dgraphy (`/geometry-proxies`, the same
+ * uuid5 ids Blender's own graph has) — one step of undo, the units drawn
+ * again, no reopening. Anything else is said and nothing changes.
+ */
+async function takeProxiesFromBlender(p: Record<string, unknown>): Promise<void> {
+  if (getSettings().sync.blenderGraph !== "file") {
+    logInfo(t("sync.proxiesSentOff"));
+    return;
+  }
+  const gid = String(p.graph_id ?? "");
+  const items = (Array.isArray(p.items) ? p.items : []) as Array<Record<string, unknown>>;
+  const want = items.map((x) => ({ unitId: String(x.unit_id ?? ""), name: String(x.unit_name ?? ""), url: String(x.url ?? ""),
+    checksum: String(x.checksum ?? ""), size: Number(x.size_bytes ?? 0) })).filter((x) => x.unitId && x.url && /^sha256:[0-9a-f]{64}$/.test(x.checksum));
+  if (!want.length) return;
+  const slot = emtree.slots.find((x) => x.path && x.originSuffix !== t("sync.fromBlender") && graphIdOfSlot(x) === gid);
+  if (!slot?.path) {
+    const said = t("sync.proxiesNoFile", { n: String(want.length) });
+    logWarn(said); toast(said);
+    return;
+  }
+  const theirs = String(p.emjson ?? "");
+  if (!theirs || pathKey(paths.dirname(theirs)) !== pathKey(paths.dirname(slot.path))) {
+    const said = t("sync.proxiesOtherFolder", { theirs: theirs ? paths.dirname(theirs) : "?", mine: paths.dirname(slot.path) });
+    logWarn(said); toast(said);
+    return;
+  }
+  if (emtree.active() !== slot) activateSlot(slot.id);
+  const st = store;
+  if (!st) return;
+  const g = st.doc.graph as unknown as Parameters<typeof proxyPartsOf>[0];
+  const revise: Array<{ id: string; w: typeof want[number] }> = [];
+  const fresh: typeof want = [];
+  for (const w of want) {
+    if (!st.node(w.unitId)) continue;
+    const rid = proxyPartsOf(g, w.unitId).resourceIds[0];
+    if (rid) revise.push({ id: rid, w }); else fresh.push(w);
+  }
+  let chain: { nodes?: EmNode[]; edges?: EmEdge[] } = {};
+  if (fresh.length) {
+    try {
+      const res = await fetch(`${await bridgeUrl()}/geometry-proxies`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doc: JSON.parse(st.toJSON()), items: fresh.map((w) => ({ unit_id: w.unitId, url: w.url })) }) });
+      const j = await res.json() as { ok?: boolean; error?: string; nodes?: EmNode[]; edges?: EmEdge[] };
+      if (!res.ok || !j.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+      chain = j;
+    } catch (e) {
+      const said = t("sync.proxiesFailed", { why: String(e instanceof Error ? e.message : e) });
+      logWarn(said); toast(said);
+      return;
+    }
+  }
+  const byUrl = new Map(fresh.map((w) => [w.url, w]));
+  const nodes = (chain.nodes ?? []).map((n) => {
+    const d = (n.data ?? {}) as Record<string, unknown>;
+    const w = n.node_type === "resource" && d.url_type === "proxy_model" ? byUrl.get(String(d.url ?? "")) : undefined;
+    return w ? patchProxyNodes([n], w.url, w.checksum.slice(7), w.size)[0] : n;
+  });
+  let changed = 0;
+  st.batch(() => {
+    if (nodes.length) st.addSubgraph(nodes, chain.edges ?? [], { share: true });
+    for (const { id, w } of revise) {
+      const d = (st.node(id)?.data ?? {}) as Record<string, unknown>;
+      if (d.checksum === w.checksum && d.url === w.url) continue;
+      st.updateNode(id, { data: { ...d, url: w.url, checksum: w.checksum, residency: "resident",
+        media_type: "model/gltf-binary", size_bytes: w.size } } as Partial<EmNode>);
+      changed++;
+    }
+  });
+  const said = t("sync.proxiesTaken", { n: String(fresh.length + revise.length), fresh: String(fresh.length), changed: String(changed) });
+  logInfo(said, want.map((w) => w.unitId));
+  toastUndo(said, st);
+  spaceResident = null;
+  buildScenes();
+  draw();
+  refreshInspector();
 }
 
 /** A free name under `proxies/` for a unit: `<unit>.glb`, else `<unit>_2.glb`… —

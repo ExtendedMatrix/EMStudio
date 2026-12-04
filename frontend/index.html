@@ -825,6 +825,17 @@
             <p class="settings-url">
               <span data-i18n="settings.endpoint">Address:</span> <code id="set-sync-url"></code>
             </p>
+            <!-- MICRO-PX8 · what Blender's graph is to EMStudio in a sidecar pairing -->
+            <label
+              ><span data-i18n="settings.blenderGraph">Blender's graph</span>
+              <select id="set-blender-graph">
+                <option value="mirror" data-i18n="settings.blenderGraph.mirror">A mirror: opened as «Blender (sync)»</option>
+                <option value="file" data-i18n="settings.blenderGraph.file">The file in EMStudio is the master: Blender sends its proxies</option>
+              </select>
+            </label>
+            <p class="settings-hint" data-i18n="settings.blenderGraphHint">
+              With «the file is the master» a graph already open here from a file is not opened again from Blender; Blender's «Send to EMStudio» writes the selected proxies beside that file and EMStudio takes them into its graph, without reopening it.
+            </p>
           </section>
           <!-- MICRO-SEG08 · Preferences ▸ Extensions (it was the window Tools ▸ Extensions…):
                the page is drawn by extensions-window.ts into #set-extensions while the tab

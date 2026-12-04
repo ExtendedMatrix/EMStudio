@@ -244,6 +244,9 @@ export interface SyncCallbacks {
   /** MICRO-BLEND-OFFICINA-1 · EM Tools asks EMStudio to open a place
    *  (`{what: "prepare", container, blend, em_json}`) */
   onOpen?: (payload: Record<string, unknown>) => void;
+  /** MICRO-PX8 · Blender wrote proxy files and says which (`proxies_sent`):
+   *  `{graph_id, emjson, folder, items: [{unit_id, unit_name, url, checksum, size_bytes}]}` */
+  onProxiesSent?: (payload: Record<string, unknown>) => void;
   onCommandResult?: (result: {
     cmd_id: string; ok: boolean;
     delta?: { nodes?: unknown[]; edges?: unknown[] };
@@ -529,6 +532,10 @@ export class SyncClient {
         // MICRO-BLEND-OFFICINA-1 · EM Tools' «Prepare in EMStudio»: an explicit
         // ask of the person at Blender, not an echo — not gated
         this.cb?.onOpen?.(payload as Record<string, unknown>);
+      } else if (type === "proxies_sent") {
+        // MICRO-PX8 · it would CHANGE THIS DOCUMENT: the gate of an operation
+        if (!this.acceptsOps) return;
+        this.cb?.onProxiesSent?.(payload as Record<string, unknown>);
       } else if (type === "presence") {
         // P4.3 · awareness, never gated by the sync direction: knowing who is in
         // the room is not an echo of anybody's work.
