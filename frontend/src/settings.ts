@@ -86,6 +86,10 @@ export interface InteractionSettings {
    *  of MICRO-R), so the next «Disponi» keeps it beside that node. Off = the
    *  drop's delta written as it is (the behaviour before). On by default. */
   dropAsOrder: boolean;
+  /** MICRO-UX2 p.22–24 (E.D., dev.163) · the Outliner lists the paradata groups
+   *  of the graph itself and of the epochs (machinery: the graph's rights, an
+   *  epoch's bounds). OFF by default: a unit's own group is always listed. */
+  systemParadata?: boolean;
 }
 
 /**

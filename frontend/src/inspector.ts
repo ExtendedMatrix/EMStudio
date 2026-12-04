@@ -126,6 +126,8 @@ export interface InspectorCallbacks {
   chronologyOf?: (nodeId: string) => { status: ChronStatus; entry: ChronEntry | null; stale: boolean };
   /** P4.1b · empty ONE field, through the act that leaves its tombstone. */
   onClearField?: (nodeId: string, field: string) => void;
+  /** MICRO-UX2 p.21 · open a document in the Viewer, with its extractors */
+  onOpenDocument?: (documentId: string) => void;
   /** DOCUMENTATION · put this asset on the shelf — the study's explicit
    *  SELECTION from what the documentation holds. Absent = the build has no
    *  shelf, and the action is simply not drawn. */
@@ -476,6 +478,9 @@ function demoteHeadings(sec: HTMLElement): void {
 /** MICRO-P-GEOREF-PER-GRAFO · the GeoPositionNode's keys the card's controls edit */
 const GEO_EDITED = new Set(["epsg", "shift_x", "shift_y", "shift_z", "rotation", "rotation_reference", "datum_operation"]);
 
+/** MICRO-UX2 · the chain's «visualizza» eye (paradata-inspector's VIEW_ICON) */
+const EYE_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>`;
+
 export function renderInspector(
   root: HTMLElement,
   store: DocumentStore,
@@ -574,6 +579,13 @@ export function renderInspector(
       if (dl && !kindOf && !pack) chip.lastChild!.textContent = `${node.node_type} · ${dl}`;
     }
   }
+  // MICRO-UX2 p.17 (E.D., dev.163: is_tileset… «proprietà da esporre in apertura
+  // e tipo») · a model that IS a tileset says so in its type
+  if (["representation_model", "representation_model_doc", "representation_model_sf"].includes(String(node.node_type))
+      && ((node.data ?? {}) as Record<string, unknown>).is_tileset === true) {
+    chip.appendChild(document.createTextNode(` · ${t("ux2.chipTileset")}`));
+    chip.dataset.tileset = "1";
+  }
   head.appendChild(chip);
   // MICRO-LG11 · a unit WITHOUT a number says so beside its type: the label is
   // the datamodel's (`node_elements.unnumbered`), its hover the rule — a person
@@ -670,13 +682,16 @@ export function renderInspector(
   }
   // MICRO-BADGE-PD · a property: its readable label over the technical name
   // the field above edits (`rules.propertyLabel`; a free name has none)
+  // MICRO-UX2 p.25–31 (E.D., dev.163: «absolute_position / Absolute Position
+  // absolute_position / Value», «ridondanza») · the readable label is said ONCE,
+  // in the type's chip («property · Absolute Position»); the field is the
+  // technical name, written once
   if (node.node_type === "property") {
     const pl = propertyLabel(node);
     if (pl.term && pl.label !== pl.technical) {
-      const lab = el("div", "insp-prop-label", pl.label);
-      lab.appendChild(el("small", "prop-tech", pl.technical));
-      lab.title = t("insp.propLabelTitle", { term: pl.term });
-      root.appendChild(lab);
+      chip.appendChild(document.createTextNode(` · ${pl.label}`));
+      chip.dataset.propLabel = pl.label;
+      chip.title = [chip.title, t("insp.propLabelTitle", { term: pl.term })].filter(Boolean).join("\n");
     }
   }
   // node UUID is developer-only noise — hidden unless the Developer setting is on
@@ -697,6 +712,61 @@ export function renderInspector(
       (id, v) => store.updateNode(id, { description: v }));
     if (cb.renderTextLanguages && naturalFields(node).includes("description"))
       cb.renderTextLanguages(root, nodeId, "description");
+  }
+  // MICRO-UX2 p.07 (E.D., dev.163: DATA name / orcid / surname / verified «Qui?
+  // aggiungo altro!») · a person is a CARD, not raw data: given name, surname,
+  // ORCID iD (the identity: s3Dgraphy AuthorNode), editable; «verified» is not
+  // typed — it is ORCID's answer, said. An AI author: its model and prompt.
+  const personKeys = new Set<string>();
+  if (node.node_type === "author" || node.node_type === "author_ai") {
+    const ai = node.node_type === "author_ai";
+    const d0 = (node.data ?? {}) as Record<string, unknown>;
+    const h = el("h3", "insp-sect", t(ai ? "ux2.aiSect" : "ux2.personSect"));
+    h.dataset.sect = "person";
+    root.appendChild(h);
+    const card = el("div", "insp-person");
+    card.dataset.personCard = nodeId;
+    // the importers' fillers are «not said», never a name
+    const shown = (k: string): string => {
+      const v = d0[k];
+      return typeof v === "string" && !/^no(orcid|surname|name)$/i.test(v) ? v : "";
+    };
+    const field = (key: string, label: string, ph: string, check?: (v: string) => string | null): void => {
+      personKeys.add(key);
+      const lab = el("label", "insp-field-label", label);
+      const inp = document.createElement("input");
+      inp.className = "insp-name-input";
+      inp.dataset.personField = key;
+      inp.value = shown(key);
+      inp.placeholder = ph;
+      inp.addEventListener("change", () => {
+        const v = inp.value.trim();
+        const bad = v && check ? check(v) : null;
+        inp.classList.toggle("insp-input-bad", !!bad);
+        inp.title = bad ?? "";
+        if (bad) return;
+        if (v === shown(key)) return;              // nothing changed: no write, no undo step
+        if (v) store.setField(nodeId, `data.${key}`, v); else store.clearField(nodeId, `data.${key}`);
+      });
+      card.append(lab, inp);
+    };
+    if (ai) {
+      field("model", t("ux2.aiModel"), "claude-…");
+      field("prompt_reference", t("ux2.aiPrompt"), t("ux2.aiPromptPh"));
+    } else {
+      field("name", t("ux2.givenName"), t("ux2.givenNamePh"));
+      field("surname", t("ux2.surname"), t("ux2.surnamePh"));
+    }
+    field("orcid", t("ux2.orcid"), "0000-0000-0000-0000", (v) => { const pb = orcidProblem(v); return pb ? t("insp.badOrcid", { why: pb }) : null; });
+    personKeys.add("verified");
+    const ok = d0.verified === true;
+    const ver = el("div", `insp-prop-row insp-person-verified${ok ? " ok" : ""}`);
+    ver.dataset.verified = String(ok);
+    ver.append(el("span", "insp-prop-rule", t("ux2.verified")),
+      el("span", "insp-prop-value", t(ok ? "ux2.verifiedYes" : shown("orcid") ? "ux2.verifiedNo" : "ux2.verifiedNone")));
+    ver.title = t("ux2.verifiedTip");
+    card.appendChild(ver);
+    root.appendChild(card);
   }
   // TRADUZIONI · a translation is read and changed in its facing text
   if (node.node_type === TRANSLATION_TYPE && cb.onOpenFacing) {
@@ -761,10 +831,16 @@ export function renderInspector(
   // an ISO date, «2013–2015» a campaign) and UNTIL WHEN it is valid to show the
   // place (`data.valid_until`, empty = still valid). The warning «rilievo con
   // data diversa dal documento» reads `acquired` first.
+  // MICRO-UX2 p.12 (E.D., dev.163: «Acquired / Valid until» and the epochs and
+  // the time of the container, «fonderli») · the two fields are the first lines
+  // of «Time» (assembled below): when it was made, until when it holds, then
+  // the epochs and the start and end it lives in
+  let acqBox: HTMLElement | null = null;
   if (ACQUIRED_TYPES.has(String(node.node_type))) {
     const d = (node.data ?? {}) as Record<string, unknown>;
+    acqBox = el("div", "insp-acquired");
     for (const key of ["acquired", "valid_until"] as const) {
-      root.appendChild(el("label", "insp-field-label", t(`insp.el.${key}`)));
+      acqBox.appendChild(el("label", "insp-field-label", t(`insp.el.${key}`)));
       const inp = document.createElement("input");
       inp.className = "insp-name-input";
       inp.dataset.inspAcquired = key;
@@ -780,7 +856,7 @@ export function renderInspector(
         if (v === null) store.clearField(nodeId, `data.${key}`);
         else store.setField(nodeId, `data.${key}`, v);
       });
-      root.appendChild(inp);
+      acqBox.appendChild(inp);
     }
   }
 
@@ -921,7 +997,15 @@ export function renderInspector(
       if (!empty) root.appendChild(el("div", "insp-hint", t("insp.epochMoveLocked")));
     }
 
-    root.appendChild(el("h3", "insp-sect", t("insp.temporalBounds")));
+    // MICRO-UX2 p.06 (E.D., dev.163: CHRONOLOGY → TEMPORAL BOUNDS «vanno
+    // insieme»; TEMPORAL BOUNDS and TEMPORAL PARADATA «dicono la stessa cosa») ·
+    // ONE section «Time», as on every other node: each bound with, right under
+    // it, the paradata of that bound (its absolute_time_* property's card, moved
+    // here by main.ts's finishInspector), then the chronology's line
+    { const h = el("h3", "insp-sect", t("pv.timeSect"));
+      h.dataset.sect = "time";
+      h.title = t("insp.temporalParadataHelp");
+      root.appendChild(h); }
     const qs = qualiaList();
     const mkField = (
       which: "start" | "end",
@@ -933,13 +1017,16 @@ export function renderInspector(
       const q = qs.find((x) => x.id === qid);
       const lab = el("label", "insp-field-label", which === "start" ? t("insp.boundStart") : t("insp.boundEnd"));
       if (q?.rationale) lab.append(" ", helpGlyph(q.example ? `${q.rationale} ${t("insp.eg")} ${q.example}` : q.rationale, `bound-${which}`));
-      root.appendChild(lab);
+      const box = el("div", "insp-epoch-bound");
+      box.dataset.epochBound = which;
+      box.appendChild(lab);
       const inp = document.createElement("input");
       inp.className = "insp-name-input";
       const cur = ((node as EmNode).data ?? {}) as Record<string, unknown>;
       inp.value = cur[key] != null ? String(cur[key]) : "";
       inp.placeholder = t("insp.boundPlaceholder");
-      root.appendChild(inp);
+      box.appendChild(inp);
+      root.appendChild(box);
       // authoring a bound is what makes its absolute_time_* PropertyNode
       // (F5: in the epoch's group, with has_property) — one undo step
       bindMulti(scope, nodeId, inp, which === "start" ? t("multi.f.epochStart") : t("multi.f.epochEnd"),
@@ -948,35 +1035,9 @@ export function renderInspector(
     mkField("start", "start_time", "absolute_time_start");
     mkField("end", "end_time", "absolute_time_end");
 
-    // Temporal paradata: the absolute_time_start / absolute_time_end
-    // PropertyNodes live in the epoch's ParadataNodeGroup (F5: made when a
-    // bound is written, with has_property from the epoch). Double-click the box in the lane to
-    // open the group and attach a provenance chain to either bound.
-    { const h = el("h3", "insp-sect", t("insp.temporalParadata"));
-      h.append(" ", helpGlyph(t("insp.temporalParadataHelp"), "temporal-paradata"));
-      root.appendChild(h); }
-    const pdgId = store.epochParadataGroup(nodeId);
-    if (pdgId) {
-      const props = store.doc.graph.edges
-        .filter(
-          (e) => e.edge_type === "is_in_paradata_nodegroup" && e.target === pdgId,
-        )
-        .map((e) => store.node(e.source))
-        .filter((n): n is EmNode => !!n && n.node_type === "property");
-      for (const p of props) {
-        const v = p.description; // property value lives in description
-        const row = el("div", "insp-link-row");
-        const b = el(
-          "button",
-          "insp-link",
-          `→ ${p.name || p.id}${v != null && v !== "" ? ` = ${v}` : ""}`,
-        );
-        b.addEventListener("click", () => cb.onJump(p.id));
-        row.appendChild(b);
-        root.appendChild(row);
-      }
-    }
-
+    // MICRO-UX2 p.06 · «Temporal paradata» (the two bounds' properties as
+    // links «→ absolute_time_start = 1801») is gone: the same properties are
+    // the cards under each bound above, with their readings and gestures
     // Phases (sub-epochs): ONLY a top-level epoch manages phases. A phase gets
     // no sub-epochs (E.D.: keep periodisation one level deep for now) — so the
     // whole section (list + "Add phase") is hidden on a phase; "Delete phase"
@@ -1107,7 +1168,7 @@ export function renderInspector(
 
   // group actions
   if (isGroupType(node.node_type)) {
-    const bar = el("div", "insp-actions");
+    const bar = el("div", "insp-actions insp-group-acts");
     const fold = el(
       "button",
       "insp-btn",
@@ -1269,6 +1330,9 @@ export function renderInspector(
   // says; an unavailable tool is `aria-disabled` (still reached by Tab) and its
   // click says why instead of doing nothing. The sentences under each button
   // (three lines out of every node's Inspector) are gone.
+  // MICRO-UX2 p.07 · «Time» stays before «Open with…» on a node with no epochs
+  // to anchor it (a person: Person, then Birth / Death)
+  if (!timeAnchor) { timeAnchor = el("div", "insp-time-anchor"); root.appendChild(timeAnchor); }
   const tools = nodeId && cb.openWith ? cb.openWith(nodeId) : [];
   if (tools.length) {
     root.appendChild(el("h3", "insp-sect", t("openWith.head")));
@@ -1516,7 +1580,10 @@ export function renderInspector(
   // (it joins MICRO-PL00's «Georeferencing» and the tileset's «Frame», which
   // said the same `data.frame` twice; the georeference's row of «Own /
   // inherited» is its first line now)
-  if (nodeId && cb.renderPosition) {
+  // MICRO-UX2 p.29 (E.D., dev.163, POSITION on a geometry property: «non ha
+  // senso: è la shape che ha position») · a property has no place: its shape
+  // has (the link in its value), and the shape's Inspector says where
+  if (nodeId && cb.renderPosition && node.node_type !== "property") {
     const panel = el("div", "insp-canvas insp-position");
     const body = el("div");
     panel.appendChild(body);
@@ -1639,6 +1706,7 @@ export function renderInspector(
     h.title = t("pv.help");
     timeSec.prepend(h);
   };
+  if (acqBox) { timeHead(); timeSec.appendChild(acqBox); }
   if (epochsBox) { timeHead(); timeSec.appendChild(epochsBox); }
   if (nodeId && node.node_type !== "EpochNode") {
     const time = provenanceRows(store, nodeId, "time", cb.onJump);
@@ -1761,6 +1829,9 @@ export function renderInspector(
       // type is its label, its value the field «Value» (a geometry's value is
       // its shape, said above), a name the name; the fields above have their section
       if (asFields.has(k)) continue;
+      if (personKeys.has(k)) continue;           // MICRO-UX2 p.07 · the person's card above
+      // MICRO-UX2 p.09 · a document's geometry is said in its «Kind» line (main.ts)
+      if (node.node_type === "document" && k === "geometry") continue;
       if (node.node_type === "property" && (k === "property_type" || k === "value")) continue;
       if ((k === "name" || k === "description") && String(v) === String((k === "name" ? node.name : node.description) ?? "")) continue;
       // the language of the text is the row of languages under it
@@ -1830,6 +1901,28 @@ export function renderInspector(
       h.dataset.sect = "data";
       root.appendChild(h);
       if (dl.childElementCount) root.appendChild(dl);
+      // MICRO-UX2 p.20–21 (E.D., dev.163, an extractor's companion_ref,
+      // first_pass, former_name, note, source_note: «sembra sprecato, deve
+      // essere possibile pulire questi campi») · the fields shown, emptied at
+      // once: a first click says how many, the second empties them — ONE step
+      // of undo, each through `clearField` (its tombstone, as the single ×)
+      const keys = [...dl.querySelectorAll("dt")].map((d) => d.textContent ?? "").filter(Boolean);
+      if (keys.length >= 2 && cb.onClearField) {
+        const bar = el("div", "insp-actions insp-data-clear");
+        const b = el("button", "insp-btn", t("ux2.clearAll", { n: String(keys.length) })) as HTMLButtonElement;
+        b.type = "button";
+        b.dataset.clearAll = String(keys.length);
+        b.title = t("ux2.clearAllTitle", { fields: keys.join(", ") });
+        let armed = false;
+        b.addEventListener("click", () => {
+          if (!armed) { armed = true; b.textContent = t("ux2.clearAllSure", { n: String(keys.length) }); b.classList.add("danger"); return; }
+          store.batch(() => { for (const k of keys) store.clearField(nodeId!, `data.${k}`); });
+          cb.onClearField!(nodeId!, "");
+        });
+        b.addEventListener("blur", () => { if (armed) { armed = false; b.textContent = t("ux2.clearAll", { n: String(keys.length) }); b.classList.remove("danger"); } });
+        bar.appendChild(b);
+        root.appendChild(bar);
+      }
     }
     if (tech.childElementCount) {
       const det = el("div", "insp-tech");
@@ -1937,6 +2030,20 @@ export function renderInspector(
         b.title = `${otherId} [${nodeById.get(otherId)?.node_type ?? "?"}]`;
         b.addEventListener("click", () => cb.onJump(otherId));
         row.appendChild(b);
+        // MICRO-UX2 p.21 (E.D., dev.163, an extractor's CONNECTIONS: «vanno
+        // previsti gli stessi miglioramenti visti per combiner e per US») · a
+        // document among the connections has the eye of the chain beside it:
+        // the name selects it, the eye opens it in the Viewer with its extractors
+        if (cb.onOpenDocument && nodeById.get(otherId)?.node_type === "document") {
+          const eye = el("button", "chain-view insp-conn-view") as HTMLButtonElement;
+          eye.type = "button";
+          eye.dataset.openViewer = otherId;
+          eye.innerHTML = EYE_ICON;
+          eye.title = t("ux2.openViewer", { doc: String(nodeById.get(otherId)?.name ?? otherId) });
+          eye.setAttribute("aria-label", eye.title);
+          eye.addEventListener("click", () => cb.onOpenDocument!(otherId));
+          row.appendChild(eye);
+        }
         const del = el("button", "insp-edge-del", "×");
         del.title = t("l.deleteConnection");
         del.addEventListener("click", () => cb.onDeleteEdge(edge));

@@ -141,7 +141,13 @@ export function provenanceRows(store: DocumentStore, id: string, topic: ProvTopi
     row.dataset.value = p.value == null ? "" : String(p.value);
     row.dataset.bound = p.bound ?? "";
     row.title = provTitle(ix, rule, p, id);
-    row.appendChild(el("span", "insp-prop-rule", t(`pv.rule.${rule}`)));
+    // MICRO-UX2 p.07 (E.D., dev.163: TIME → «Birth / Death») · a person's
+    // start and end are their birth and death, an AI's its release and its
+    // retirement (node datamodel, AuthorNode.spatiotemporal: «date of death» /
+    // «data di scomparsa»): the same fields, said with their words
+    const who = n.node_type === "author" ? "person" : n.node_type === "author_ai" ? "ai" : null;
+    row.appendChild(el("span", "insp-prop-rule", t(who && (rule === "absolute_time_start" || rule === "absolute_time_end")
+      ? `pv.rule.${who}.${rule === "absolute_time_start" ? "start" : "end"}` : `pv.rule.${rule}`)));
     // the limit of an epoch is not an end: «vive nell'epoca II A.D. · limite
     // dell'epoca II A.D.: 199», a year alone only when it is really a date
     const st = rule === "absolute_time_end" ? statusWords(ix, id, p) : "";

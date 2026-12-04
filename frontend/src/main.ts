@@ -236,11 +236,11 @@ import {
 } from "./theme";
 import { buildNodeList, outlinerMark, type NodeListCallbacks } from "./nodelist";
 // MICRO-OUTLINER-UNICO · the one Outliner (sources → graphs → every dimension)
-import { countUnits, emptyFacts, type Dim, type OutlinerOpts, type OutlinerSourceIn, type ThreeFacts, type URow } from "./outliner-tree";
+import { countUnits, emptyFacts, setSystemParadataShown, type Dim, type OutlinerOpts, type OutlinerSourceIn, type ThreeFacts, type URow } from "./outliner-tree";
 import { buildOutline } from "./outline";
 import { epochKind, epochsOf as epochsOfNode, planDoes, planEpochs, type EpochPlan, type EpochVerb } from "./epoch-moves";
 import { mountUnifiedOutliner, outlinerSelector, readOpts, type SpaceRowDeps } from "./unified-outliner";
-import { documentHoldings, holdingCounts, holdingLine, type HoldingCounts, type HoldingWords } from "./archive-tree";
+import { docKind, documentHoldings, fileKind, holdingCounts, holdingLine, type HoldingCounts, type HoldingWords } from "./archive-tree";
 import { helpGlyph } from "./help-glyph";
 import { installHelpTips } from "./help-tip";
 // MICRO-OUTLINER-EPOCHE-TOOLTIP p.3 · every «?» of the app opens beside itself
@@ -2466,6 +2466,8 @@ setModeIndicator("standalone");
 // sets the canvas palette for the renderer, which cannot read CSS variables.
 // The stored preference wins; with none, `auto` follows the system.
 applyTheme(storedMode());
+// MICRO-UX2 p.22–24 · the Outliner lists the graph's and the epochs' paradata groups only if asked
+setSystemParadataShown(!!getSettings().interaction.systemParadata);
 const setThemeSel = document.getElementById("set-theme") as HTMLSelectElement;
 setThemeSel.value = storedMode();
 setThemeSel.addEventListener("change", () => {
@@ -4908,8 +4910,9 @@ function renderInspectorInto(host: HTMLElement): void {
       renderVersions: (host2, id) => renderVersionsInto(host2, id),
       renderAlternative: (host2, id) => renderAlternativeInto(host2, id),
       readableName: (id) => { const r = rmShown(id); return r && r.shown !== r.technical ? { label: r.shown, chip: r.level, technical: r.technical } : null; },
+      onOpenDocument: (docId) => { requestDoc(docId, { reading: null }); renderDocView(); draw(); },
       onClearField: (nodeId, field) => {
-        (storeOfNode(nodeId) ?? store!).clearField(nodeId, field);
+        if (field) (storeOfNode(nodeId) ?? store!).clearField(nodeId, field);
         refreshInspector();
         buildScenes();
         draw();
@@ -4933,6 +4936,7 @@ function renderInspectorInto(host: HTMLElement): void {
     renderDocumentCard(host, owning, selectedId);        // MICRO-VIEWER-UNICO p.5 · the Doc's fields
     renderHoldingsLine(host, owning, selectedId);        // MICRO-SEG28 · what it holds, the Archive's words
     renderMediaStrip(host, owning, selectedId);          // MICRO-B-DOCUMENTI-MEDIA · its media, the strip
+    renderDocKindLine(host, owning, selectedId);         // MICRO-UX2 p.08 · what kind of document it is (above the strip)
     renderCatalogueLine(host, owning, selectedId);       // …and a catalogue's state
     renderAltLabels(host, owning, selectedId);           // A1 · its other labels
     renderChainSection(host, chainUi(owning), selectedId); // CATENA
@@ -5059,6 +5063,18 @@ function finishInspector(host: HTMLElement, nodeType: string): void {
     if (pdg) chainSec.before(pdg);
     if (proxy) chainSec.after(proxy);
   }
+  // MICRO-UX2 p.06 (E.D., dev.163: CHRONOLOGY → TEMPORAL BOUNDS «vanno
+  // insieme», TEMPORAL BOUNDS / TEMPORAL PARADATA «dicono la stessa cosa») · an
+  // epoch's «Time»: under each bound the card of its absolute_time_* property
+  // (the value is the field above: the card keeps the reading and its gestures),
+  // then the chronology; the «Paradata · 2» that repeated them goes
+  if (nodeType === "EpochNode" && store && selectedId) placeEpochTime(host, storeOfNode(selectedId) ?? store);
+  // MICRO-UX2 p.12–14 · a container: ONE panel of what it holds
+  if (nodeType === "RepresentationModelNodeGroup" && store && selectedId) placeContainerPanel(host, storeOfNode(selectedId) ?? store, selectedId);
+  // MICRO-UX2 p.15–17 · a model: its file and its media at the opening
+  if (MODEL_KINDS.some((k) => k.nt === nodeType)) placeModelFile(host);
+  // MICRO-UX2 p.11 · a document: its dating is the first line of «Time»
+  if (nodeType === "document") placeDocumentDating(host);
   // MICRO-UX1 p.2 (E.D., dev.163 p.01: «Rimuovere i punti interrogativi
   // ovunque») · no «?» in the Inspector: beside a title the explanation is the
   // title's tooltip; beside a value or a line it is an (i), the same popover
@@ -5139,6 +5155,136 @@ function finishInspector(host: HTMLElement, nodeType: string): void {
   // head now (the same query, `inspQuery`): the body keeps only its effect
   if (host.querySelector(".insp-sect") && inspQuery) applyInspSearch(host);
 }
+/** MICRO-UX2 p.12–14 (E.D., dev.163: «Fold / Enter group» and CONTAINER
+ *  «fonderli»; VERSIONS «Non ho capito come funziona qui»; «Serve un pannello
+ *  che elenca i modelli RM che ha in pancia ed l'eventuale tileset alternativo;
+ *  riusa e incorpora #1») · the container's section holds, in this order: its
+ *  bonds (document, epoch, alternative) and «Complete / change…», the models
+ *  it holds (a click selects one), its alternative (Models · Tileset ·
+ *  Automatic), the versions of that alternative (folded, said what they are),
+ *  Fold / Enter, its media. «Alternative» and «Versions» are no sections of
+ *  their own on a container any more. */
+function placeContainerPanel(host: HTMLElement, st: DocumentStore, gid: string): void {
+  const cc = host.querySelector<HTMLElement>(".insp-ccard");
+  const h = cc?.querySelector<HTMLElement>("h3.insp-sect");
+  if (!cc || !h) return;
+  const members = [...new Set(st.liveEdges().filter((e) => e.edge_type === "is_in_representation_model_group" && e.target === gid)
+    .map((e) => e.source))].filter((id) => !!st.node(id))
+    .sort((a, b) => String(st.node(a)?.name ?? a).localeCompare(String(st.node(b)?.name ?? b), undefined, { numeric: true }));
+  h.dataset.sect = "container";
+  const sub = (key: string, n?: number): HTMLElement => {
+    const d = document.createElement("div");
+    d.className = "insp-subhead";
+    d.textContent = n == null ? t(key) : t(key, { n: String(n) });
+    return d;
+  };
+  cc.appendChild(sub("ux2.contModels", members.length));
+  const list = document.createElement("div");
+  list.className = "insp-rm-members";
+  list.dataset.rmModels = String(members.length);
+  if (!members.length) list.appendChild(Object.assign(document.createElement("p"), { className: "insp-hint", textContent: t("ux2.contEmpty") }));
+  for (const id of members) {
+    const n = st.node(id)!;
+    const r = rmShown(id);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "insp-link insp-rm-member";
+    b.dataset.rmMember = id;
+    b.textContent = r?.shown ?? String(n.name ?? id);
+    if (r?.level) b.appendChild(Object.assign(document.createElement("span"), { className: "sol-chip", textContent: r.level }));
+    if (n.node_type !== "representation_model")
+      b.appendChild(Object.assign(document.createElement("small"), { className: "prop-tech", textContent: MODEL_KINDS.find((k) => k.nt === n.node_type)?.kind ?? String(n.node_type) }));
+    b.title = String(n.name ?? id);
+    b.addEventListener("click", () => jumpTo(id));
+    list.appendChild(b);
+  }
+  cc.appendChild(list);
+  const alt = host.querySelector<HTMLElement>(".insp-alt");
+  if (alt) {
+    cc.appendChild(sub("alt.title"));
+    for (const c of [...alt.children]) if (!(c instanceof HTMLElement && c.matches("h3"))) cc.appendChild(c);
+    alt.remove();
+  }
+  const ver = host.querySelector<HTMLElement>(".insp-ver");
+  if (ver) {
+    const det = document.createElement("details");
+    det.className = "insp-cont-ver";
+    det.dataset.contVersions = "1";
+    const sum = document.createElement("summary");
+    sum.textContent = t("ux2.contVersions");
+    det.append(sum, Object.assign(document.createElement("p"), { className: "insp-hint", textContent: t("ux2.contVersionsHint") }));
+    for (const c of [...ver.children]) if (!(c instanceof HTMLElement && c.matches("h3"))) det.appendChild(c);
+    ver.remove();
+    cc.appendChild(det);
+  }
+  const acts = host.querySelector<HTMLElement>(".insp-group-acts");
+  if (acts) cc.appendChild(acts);
+  const strip = host.querySelector<HTMLElement>(".insp-media-strip");
+  if (strip) cc.appendChild(strip);
+  // the section right after the head's block: it is what a container IS
+  const anchor = host.querySelector<HTMLElement>(".insp-timesect, h3.insp-sect");
+  if (anchor && anchor !== h && !cc.contains(anchor)) anchor.before(cc);
+}
+
+/** MICRO-UX2 p.15–17 (E.D., dev.163: the media strip «non va in "versions"?»;
+ *  is_publishable / is_tileset / tileset_path / url «proprietà da esporre in
+ *  apertura e tipo») · a model's «File» is its first section, and its media (the
+ *  file it is made of) is in it, not a strip over the time */
+function placeModelFile(host: HTMLElement): void {
+  const fh = host.querySelector<HTMLElement>("h3.insp-sect[data-sect=file]");
+  const box = fh?.nextElementSibling as HTMLElement | null;
+  const strip = host.querySelector<HTMLElement>(".insp-media-strip");
+  const ver = host.querySelector<HTMLElement>(".insp-ver");
+  if (strip) {
+    if (ver) ver.appendChild(strip);
+    else if (box?.classList.contains("insp-file")) box.appendChild(strip);
+  }
+  if (!fh || !box?.classList.contains("insp-file")) return;
+  const first = host.querySelector<HTMLElement>(".insp-kind, .insp-timesect, h3.insp-sect");
+  if (first && first !== fh) { first.before(fh); fh.after(box); }
+}
+
+/** MICRO-UX2 p.11 (E.D., dev.163: DATING OF THE DOCUMENT «si sovrappone a Epoch
+ *  e start end?») · ONE block of time: the document's dating (its epoch and its
+ *  year) opens «Time», then the epochs and the start and end read from it */
+function placeDocumentDating(host: HTMLElement): void {
+  const dh = host.querySelector<HTMLElement>("h3.insp-sect[data-sect=dating]");
+  const timeH = host.querySelector<HTMLElement>(".insp-timesect h3.insp-sect[data-sect=time]");
+  if (!dh || !timeH) return;
+  const parts: HTMLElement[] = [];
+  for (let n = dh.nextElementSibling; n && !(n instanceof HTMLElement && (n.matches("h3.insp-sect") || n.querySelector("h3.insp-sect"))); n = n.nextElementSibling)
+    parts.push(n as HTMLElement);
+  const sub = document.createElement("div");
+  sub.className = "insp-subhead";
+  sub.dataset.sub = "dating";
+  sub.textContent = dh.textContent ?? "";
+  timeH.after(sub, ...parts);
+  dh.remove();
+}
+
+/** MICRO-UX2 p.06 · the bounds' cards and the chronology into an epoch's «Time» */
+function placeEpochTime(host: HTMLElement, st: DocumentStore): void {
+  const timeH = host.querySelector<HTMLElement>("h3.insp-sect[data-sect=time]");
+  if (!timeH) return;
+  const chainSec = host.querySelector<HTMLElement>(".insp-chain");
+  for (const card of [...(chainSec?.querySelectorAll<HTMLElement>(":scope > .chain-card[data-property]") ?? [])]) {
+    const p = st.node(card.dataset.property ?? "");
+    const pt = String(((p?.data ?? {}) as Record<string, unknown>).property_type ?? p?.name ?? "");
+    const which = pt === "absolute_time_start" ? "start" : pt === "absolute_time_end" ? "end" : null;
+    const box = which ? host.querySelector<HTMLElement>(`[data-epoch-bound=${which}]`) : null;
+    if (!box) continue;
+    card.classList.add("insp-bound-chain");
+    box.appendChild(card);
+  }
+  if (chainSec && !chainSec.querySelector(".chain-card")) chainSec.remove();
+  const chrono = host.querySelector<HTMLElement>(".insp-chrono");
+  const end = host.querySelector<HTMLElement>("[data-epoch-bound=end]");
+  if (chrono && end) {
+    chrono.querySelector(":scope > .insp-sect")?.classList.replace("insp-sect", "insp-subhead");
+    end.after(chrono);
+  }
+}
+
 /** the text a piece of the Inspector says, the values of its fields included */
 function inspText(el: Element): string {
   const vals = [...el.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input:not([type=search]), textarea")]
@@ -5441,6 +5587,18 @@ function loadMediaThumb(pic: HTMLImageElement, fig: HTMLElement, st: DocumentSto
     g.className = "insp-ui-glyph";
     g.textContent = it.medium === "3d" ? "⬡" : it.medium === "drawing" ? "✎" : "▧";
     fig.prepend(g);
+    // MICRO-UX2 p.08 (E.D., dev.163: «Questi sono varianti? Non ha preview») · a
+    // 3D tile says WHICH model it is (its readable name, its level): they are
+    // the document's models, not variants. A rendered preview needs a picture
+    // made once per model (see the MICRO-UX2 report): none is invented here.
+    if (it.medium === "3d") {
+      const r = rmShown(it.id);
+      const cap = document.createElement("span");
+      cap.className = "ims-cap";
+      cap.textContent = r ? `${r.shown}${r.level ? ` · ${r.level}` : ""}` : it.name;
+      fig.appendChild(cap);
+      fig.classList.add("with-cap");
+    }
     return;
   }
   if (it.isNode && st.node(it.id)) {
@@ -13956,6 +14114,27 @@ function renderEpochMoves(id: string): HTMLElement | null {
   const st = store;
   const n = st?.node(id);
   if (!st || !n) return null;
+  // MICRO-UX2 p.07 (E.D., dev.163: EPOCHS, Move here / Extend here too on an
+  // author: «Non ha senso») · a person is not moved through the epochs: when the
+  // graph says in which epochs they act (AuthorNode's lane, has_first_epoch /
+  // survive_in_epoch) it is one line, read; otherwise nothing
+  if (n.node_type === "author" || n.node_type === "author_ai") {
+    const eps = st.doc.graph.edges.filter((e) => e.source === id && (e.edge_type === "has_first_epoch" || e.edge_type === "survive_in_epoch")
+      && st.node(e.target)?.node_type === "EpochNode").map((e) => String(st.node(e.target)?.name ?? e.target));
+    if (!eps.length) return null;
+    const sec = document.createElement("div");
+    sec.className = "insp-epochs";
+    sec.dataset.epochMoves = id;
+    const h = document.createElement("h3");
+    h.className = "insp-sect";
+    h.textContent = t("ep.sect");
+    const p = document.createElement("p");
+    p.className = "insp-hint";
+    p.dataset.personEpochs = String(eps.length);
+    p.textContent = t("ux2.personEpochs", { epochs: eps.join(", ") });
+    sec.append(h, p);
+    return sec;
+  }
   // MICRO-A-PROPRIO-EREDITATO · a servile node shows its master's epochs,
   // inherited, without Move / Extend; a unit the epochs of its LIFE (the
   // continuity rule), read-only, with «perché» — both with «Pulisci» for the
@@ -14252,6 +14431,18 @@ const MODEL_KINDS: { kind: "RM" | "RMDoc" | "RMSF"; nt: string; cls: string }[] 
   { kind: "RMSF", nt: "representation_model_sf", cls: "RepresentationModelSpecialFindNode" },
 ];
 
+/** MICRO-UX2 p.15 · is this model already 3D (its file a 3D model, a tileset)? */
+function modelIs3d(st: DocumentStore, id: string): boolean {
+  const n = st.node(id);
+  const d = (n?.data ?? {}) as Record<string, unknown>;
+  if (d.is_tileset === true) return true;
+  const urls = [d.url, d.tileset_path, d.path].filter((x): x is string => typeof x === "string" && !!x);
+  const res = st.liveEdges().filter((e) => e.source === id && e.edge_type === "has_linked_resource").map((e) => st.node(e.target)?.data as Record<string, unknown> | undefined);
+  if (res.some((r) => r?.url_type === "3d_model" || String(r?.media_type ?? "").startsWith("model/") || /3tz/.test(String(r?.media_type ?? "")))) return true;
+  for (const r of res) if (typeof r?.url === "string") urls.push(r.url);
+  return urls.some((u) => fileKind({ url: u, mediaType: "", name: "" }) === "models");
+}
+
 /** the datamodel's criterion of a class, its first sentence after «THE CRITERION» */
 function kindCriterion(cls: string): string {
   const dm = nodeDatamodel as unknown as Record<string, Record<string, { scope_note?: string; label?: string }>>;
@@ -14299,6 +14490,11 @@ function renderModelKind(id: string): HTMLElement | null {
   sec.appendChild(h);
   const bar = document.createElement("div");
   bar.className = "insp-actions insp-kind-bar";
+  // MICRO-UX2 p.15 (E.D., dev.163: «se è un 3D non può avere RMDoc»; node
+  // datamodel, RepresentationModelDocNode: «An asset that is already 3D and
+  // already an RM does NOT generate an RMDoc») · a model whose file is a 3D
+  // model or a tileset is not offered RMDoc; the reason is said beside it
+  const is3d = modelIs3d(st, id);
   for (const k of MODEL_KINDS) {
     const b = document.createElement("button");
     b.type = "button";
@@ -14306,11 +14502,20 @@ function renderModelKind(id: string): HTMLElement | null {
     b.dataset.kind = k.kind;
     b.textContent = k.nt === n.node_type ? `✓ ${k.kind}` : k.kind;
     b.setAttribute("aria-pressed", String(k.nt === n.node_type));
-    b.title = kindCriterion(k.cls);
-    if (k.nt !== n.node_type) b.addEventListener("click", () => { void changeModelKind(id, k.kind); });
+    // MICRO-UX2 p.15 (E.D.: «se cambio cosa succede?») · said BEFORE the click:
+    // the criterion, and what the change writes
+    const off = k.kind === "RMDoc" && is3d && k.nt !== n.node_type;
+    b.title = `${kindCriterion(k.cls)}${k.nt !== n.node_type ? `\n\n${t(`ux2.kindTo.${k.kind}`)}` : ""}${off ? `\n\n${t("ux2.kindNoRmdoc")}` : ""}`;
+    if (off) { b.disabled = true; b.dataset.off = "3d"; }
+    else if (k.nt !== n.node_type) b.addEventListener("click", () => { void changeModelKind(id, k.kind); });
     bar.appendChild(b);
   }
   sec.appendChild(bar);
+  const say = document.createElement("p");
+  say.className = "insp-hint insp-kind-says";
+  say.dataset.kindSays = "1";
+  say.textContent = t("ux2.kindHint") + (is3d ? ` ${t("ux2.kindNoRmdoc")}` : "");
+  sec.appendChild(say);
   return sec;
 }
 
@@ -14999,6 +15204,7 @@ function unifiedDeps(win: Win): Parameters<typeof mountUnifiedOutliner>[1] {
     texts: () => ({ dim: uoDimWords(), noEpoch: t("uo.noEpoch"), typeLabel: unitTypeLabel, sourceNone: t("uo.noFile"), empty: t("uo.empty"),
                     noSources: t("uo.noSources"),
                     studyOnly: t("gis.studyOnly"),
+                    madeOn: t("ux2.madeOn"),
                     space: { proxies: t("uo.sp.proxies"), models: t("uo.sp.models"), rmdoc: t("uo.sp.rmdoc"), rmsf: t("uo.sp.rmsf"), gis: t("uo.sp.gis"),
                              x3d: t("uo.sp.x3d"), sketches: t("s3.sketches"), x3dOff: t("uo.x3dGhost"),
                              survives: (from) => t("uo.sp.survives", { from }), survivesMark: "⟲",
@@ -17254,6 +17460,9 @@ function chainUi(st: DocumentStore): ChainUi {
     aiChip: aiChipFor,
     documentExtras: (host, docId) => renderDocumentDating(st, host, docId),
     linkExtraction: (x, anchor) => askWhatExtractionReads(st, x, anchor),
+    // MICRO-UX2 p.09 / p.18 · an image or a 3D document; the Viewer on a document
+    graphicDoc: (docId) => { const m = docMediumOf(st, docId); return m === "models" || m === "images" || m === "drawings"; },
+    openDocument: (docId) => { requestDoc(docId, { reading: null }); renderDocView(); draw(); },
     useAsValue: (x) => {
       const p = chain.useAsValue(st, x, readingVerticesById);
       if (!p) return;
@@ -17284,6 +17493,7 @@ function renderDocumentDating(st: DocumentStore, host: HTMLElement, docId: strin
   if (!d) return;
   const h = document.createElement("h3");
   h.className = "insp-sect";
+  h.dataset.sect = "dating";
   h.textContent = t("chain.dating");
   host.appendChild(h);
   const row = document.createElement("div");
@@ -22654,6 +22864,7 @@ function openSettings(section?: string): void {
   setEdgeTips.checked = s.interaction.edgeTooltips;
   { const el = document.getElementById("set-dtc-hover-card") as HTMLInputElement | null; if (el) el.checked = !!s.interaction.dtcHoverCard; }
   { const el = document.getElementById("set-drop-as-order") as HTMLInputElement | null; if (el) el.checked = s.interaction.dropAsOrder !== false; }
+  { const el = document.getElementById("set-system-paradata") as HTMLInputElement | null; if (el) el.checked = !!s.interaction.systemParadata; }
   setStrictDocNames.checked = s.interaction.strictDocumentNames;
   (document.getElementById("set-lot-gap") as HTMLInputElement).value = String(s.interaction.lotGapMinutes);
   (document.getElementById("set-lot-min") as HTMLInputElement).value = String(s.interaction.lotMinPhotos);
@@ -23153,6 +23364,17 @@ function paintPublishFlow(box: HTMLElement): void {
     const name = storyFileName() || String(store.doc.graph?.name ?? "") || t("pubflow.untitled");
     const units = store.liveNodes().length;
     what.appendChild(el("p", "pub-line", t("pubflow.whatLine", { name, n: String(units) })));
+    // MICRO-UX2 p.35 (E.D., dev.163, the flow open over a model's Inspector: «è
+    // un atto della stanza, non so se ha senso qui») · it is the room's act and
+    // nothing of the Inspector opens it (only «Publish…» of the name strip): the
+    // node selected is said NOT to be what goes, and its own switch is named
+    const sel = selectedId ? store.node(selectedId) : undefined;
+    if (sel) {
+      const pub = ((sel.data ?? {}) as Record<string, unknown>).is_publishable;
+      const p = el("p", "pub-line pub-not-node", t(typeof pub === "boolean" ? "ux2.pubNotNodeFlag" : "ux2.pubNotNode", { node: String(sel.name ?? sel.id) }));
+      p.dataset.pubNotNode = sel.id;
+      what.appendChild(p);
+    }
     const held = [...studyOnlyNodes(store.doc).values()];
     if (held.length) {
       const h = el("p", "pub-line pub-held", t("publish.withheld", { n: String(held.length),
@@ -23388,6 +23610,7 @@ settingsModal.addEventListener("click", (e) => {
       edgeTooltips: setEdgeTips.checked,
       dtcHoverCard: !!(document.getElementById("set-dtc-hover-card") as HTMLInputElement | null)?.checked,
       dropAsOrder: (document.getElementById("set-drop-as-order") as HTMLInputElement | null)?.checked ?? true,
+      systemParadata: !!(document.getElementById("set-system-paradata") as HTMLInputElement | null)?.checked,
       strictDocumentNames: setStrictDocNames.checked,
       lotGapMinutes: Number((document.getElementById("set-lot-gap") as HTMLInputElement)?.value) || 30,
       lotMinPhotos: Number((document.getElementById("set-lot-min") as HTMLInputElement)?.value) || 5,
@@ -23449,6 +23672,11 @@ settingsModal.addEventListener("click", (e) => {
   closeSettings();
   void resumeAiPending(resume);
   refreshInspector(); // reflect the UUID-visibility toggle immediately
+  // MICRO-UX2 p.22–24 · the system paradata groups, listed or not, at once
+  if (!!before.interaction.systemParadata !== !!next.interaction.systemParadata) {
+    setSystemParadataShown(!!next.interaction.systemParadata);
+    refreshSurfaces("outliner");
+  }
   // A narrative on screen may hold 3D blocks that were waiting for exactly this.
   refreshNarrativeView();
   // MICRO-COR11 · a tileset from a mesh, Blender from EMStudio: their own
@@ -33724,7 +33952,13 @@ function renderDocumentCard(host: HTMLElement, st: DocumentStore, id: string): v
   note.textContent = t("insp.docCardNote");
   sec.appendChild(note);
   const dati = host.querySelector<HTMLElement>("h3.insp-sect[data-sect-data]");
+  // MICRO-UX2 · a document with no «Data» left (its geometry is its «Kind», its
+  // yEd records machinery): the card right after «Rights», where it was
+  const rights = host.querySelector<HTMLElement>(".insp-rightssect");
+  const later = host.querySelector<HTMLElement>(".insp-chain, h3.insp-sect[data-sect=connections]");
   if (dati) dati.before(sec);
+  else if (rights) rights.after(sec);
+  else if (later) later.before(sec);
   else (host.querySelector(".insp-body") ?? host).appendChild(sec);
 }
 
@@ -40929,6 +41163,18 @@ function renderInSpaceInto(host: HTMLElement, nodeId: string): boolean {
   const line = document.createElement("p");
   line.className = "xf-note";
   line.dataset.inSpace = d ? d.level : "";
+  // MICRO-UX2 p.16 (E.D., dev.163: «Not drawn in the Space now…» on
+  // Survey_2015_egm2008, «in realtà lo è…») · with no Space open in this
+  // workspace nothing can be «drawn now»: the line said a fact about a window
+  // that is not there. It says what the Space draws of it when it is open.
+  const rm = sp.rms.find((r) => r.id === nodeId);
+  if (!d && !sceneHandles.size && rm) {
+    line.dataset.inSpace = "closed";
+    const what = rm.resource?.tiles ? t("tl.section") : rmShown(nodeId, sp)?.level || "";
+    line.textContent = what ? t("ux2.inSpaceClosed", { what }) : t("ux2.inSpaceClosedPlain");
+    host.appendChild(line);
+    return true;
+  }
   line.textContent = !d ? t("insp.inSpaceNone")
     : d.tiles ? t("tl.section")
     : t("insp.inSpaceLine", { what: d.level || "—", size: mbOf(d.bytes) || "—", tris: d.tris != null ? d.tris.toLocaleString(getLocale()) : "—" });
@@ -49660,6 +49906,43 @@ function renderHoldingsLine(host: HTMLElement, st: DocumentStore, id: string): v
   const card = host.querySelector(".insp-doc-card");
   if (card) card.querySelector("h3")?.after(line) ?? card.prepend(line);
   else (host.querySelector(".insp-head") ?? host.firstElementChild)?.after(line);
+}
+
+/** MICRO-UX2 p.08–09 (E.D., dev.163: «manca una parte che dica che tipo è»;
+ *  `geometry: reality_based` in DATA «è il tipo? 3D RB») · a document says what
+ *  it is at its opening: its medium (read off what it holds: models, images,
+ *  a PDF, drawings — `docKind`, the Archive's) and, when written, the metric
+ *  authority of its placement (`data.geometry`, the visual rules' axis). Read,
+ *  not stored: nothing new is written in the document. */
+/** MICRO-UX2 · a document's medium, the Archive's word (models, images…) */
+function docMediumOf(st: DocumentStore, id: string): string {
+  const h = documentHoldings(st.doc.graph, id);
+  return h.all.length + h.models.length + h.tilesets.length ? docKind(h) : "";
+}
+function renderDocKindLine(host: HTMLElement, st: DocumentStore, id: string): void {
+  const d = st.node(id);
+  if (d?.node_type !== "document") return;
+  const data = (d.data ?? {}) as Record<string, unknown>;
+  const h = documentHoldings(st.doc.graph, id);
+  const any = h.all.length + h.models.length + h.tilesets.length;
+  let medium: string = any ? docKind(h) : "";
+  if ((!medium || medium === "other") && typeof data.text === "string" && data.text) medium = "text";
+  const geom = typeof data.geometry === "string" ? data.geometry : "";
+  if (!medium && !geom) return;
+  const line = document.createElement("div");
+  line.className = "insp-prop-row insp-doc-kind";
+  line.dataset.docKind = [medium, geom].filter(Boolean).join("|");
+  const words = [medium ? t(`ux2.medium.${medium}`) : "", geom ? (["reality_based", "em_based"].includes(geom) ? t(`ux2.geom.${geom}`) : t(`space.genre.${geom}`)) : ""].filter(Boolean);
+  line.append(Object.assign(document.createElement("span"), { className: "insp-prop-rule", textContent: t("ux2.docKind") }),
+    Object.assign(document.createElement("span"), { className: "insp-prop-value insp-doc-kind-v", textContent: words.join(" · ") }));
+  line.title = t("ux2.docKindTip");
+  const strip = host.querySelector(".insp-media-strip");
+  const desc = host.querySelector(".insp-desc-input");
+  const langs = desc?.nextElementSibling as HTMLElement | null | undefined;
+  const after = desc && langs?.dataset.trField === "description" ? langs : desc;
+  if (strip) strip.before(line);
+  else if (after) after.after(line);
+  else host.querySelector(".insp-head")?.after(line);
 }
 
 /** MICRO-SEG28 B · at the head of the Shelf in the Archive: the files of the

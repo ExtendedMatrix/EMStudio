@@ -70,6 +70,30 @@ export interface ChainUi {
   /** MICRO-VIEWER-UNICO p.4 · «Interpretazione» on an extraction that feeds no
    *  property yet (born in the Viewer): which property it reads */
   linkExtraction?: (extractorId: string, anchor: HTMLElement) => void;
+  /** MICRO-UX2 p.09 · is this document graphic (an image, a 3D model)? Its
+   *  readings are always places on it: one without a place is «not placed yet» */
+  graphicDoc?: (documentId: string) => boolean;
+  /** MICRO-UX2 p.18 · open a document in the Viewer with its extractions */
+  openDocument?: (documentId: string) => void;
+}
+
+/** MICRO-UX2 p.18–21 (E.D., dev.163, combiner: «Molto importante aggiungere
+ *  pulsante che apre il viewer del documento con gli estrattori dentro») · one
+ *  button per document the node's readings come from */
+function viewerButtons(ui: ChainUi, docIds: string[]): HTMLElement | null {
+  if (!ui.openDocument || !docIds.length) return null;
+  const bar = el("div", "chain-card-acts chain-viewer-acts");
+  for (const d of [...new Set(docIds)]) {
+    const b = el("button", "insp-btn chain-open-viewer");
+    b.type = "button";
+    b.dataset.openViewer = d;
+    b.innerHTML = VIEW_ICON;
+    b.append(" ", t("ux2.openViewer", { doc: String(ui.store.node(d)?.name ?? d) }));
+    b.title = t("ux2.openViewerTitle");
+    b.addEventListener("click", () => ui.openDocument!(d));
+    bar.appendChild(b);
+  }
+  return bar;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -200,6 +224,10 @@ function readingRow(ui: ChainUi, x: string, depth: number, withProperty = false)
     if (src.kind === "document") {
       const g = geometryOf(doc, x);
       const badge = geometryBadge(g);
+      // MICRO-UX2 p.09 (E.D., dev.163: «Questa parte è sempre grafica: immagine o
+      // 3D, hanno sempre estrattori visivi») · on an image or a 3D model a
+      // reading without a place is not «text only»: it is not placed yet
+      if (!g && ui.graphicDoc?.(src.id)) { badge.textContent = t("ux2.geoUnplaced"); badge.classList.add("unplaced"); badge.title = t("ux2.geoUnplacedTitle"); }
       badge.classList.add("chain-place");
       if (g && ui.openPlace) {
         const b = el("button", badge.className);
@@ -396,6 +424,48 @@ function chainBody(ui: ChainUi, card: HTMLElement, propertyId: string, heir: boo
   return card;
 }
 
+/** MICRO-UX2 p.30 · the act that made a proxy: the shape (the proxy), and the
+ *  documents it was made on — one (the extractor's words the comment) or
+ *  several together (the combiner's words the comment, in the chain below) —
+ *  each with what it is and «Open in the Viewer». Nothing said yet: said so. */
+function creationAct(ui: ChainUi, propertyId: string): HTMLElement {
+  const doc = ui.store.doc;
+  const box = el("div", "chain-creation");
+  box.dataset.creationAct = propertyId;
+  const prov = provenanceOf(doc, propertyId);
+  const xs = [...prov.direct, ...prov.combiners.flatMap((c) => prov.combined.get(c) ?? [])];
+  const docs: string[] = [];
+  for (const x of xs) { const s0 = sourceOf(doc, x); if (s0?.kind === "document" && !docs.includes(s0.id)) docs.push(s0.id); }
+  box.appendChild(el("div", "chain-creation-says", !docs.length ? t("ux2.creationNone")
+    : prov.combiners.length ? t("ux2.creationMany", { n: String(docs.length) }) : t("ux2.creationOne")));
+  for (const d of docs) {
+    const n = ui.store.node(d);
+    const row = el("div", "chain-creation-doc");
+    row.dataset.madeOn = d;
+    const m = mediumOf(n, (id) => ui.store.node(id),
+      (id) => doc.graph.edges.filter((e) => e.source === id && e.edge_type === "has_linked_resource").map((e) => e.target));
+    const rms = doc.graph.edges.filter((e) => e.source === d && (e.edge_type === "has_representation_model" || e.edge_type === "has_representation_model_doc")).length;
+    const glyph = el("span", "chain-creation-glyph", rms ? MEDIUM_ICON["3d"] : m ? MEDIUM_ICON[m] : "▧");
+    row.appendChild(glyph);
+    row.appendChild(linkBtn(ui, d));
+    const facts = [rms ? t("ux2.creationModels", { n: String(rms) }) : m ? t(`chain.medium.${m}`) : "",
+      String(n?.description ?? "").slice(0, 70)].filter(Boolean).join(" · ");
+    if (facts) row.appendChild(el("span", "chain-creation-facts", facts));
+    if (ui.openDocument) {
+      const b = el("button", "chain-view");
+      b.type = "button";
+      b.innerHTML = VIEW_ICON;
+      b.dataset.openViewer = d;
+      b.title = t("ux2.openViewer", { doc: String(n?.name ?? d) });
+      b.setAttribute("aria-label", b.title);
+      b.addEventListener("click", () => ui.openDocument!(d));
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  }
+  return box;
+}
+
 /**
  * Draw the chain section for the selected node into the inspector host, just
  * before «Connections». Returns false when the node has no chain to show.
@@ -407,16 +477,35 @@ export function renderChainSection(host: HTMLElement, ui: ChainUi, nodeId: strin
   if (!node) return false;
   const sec = el("section", "insp-chain");
   const doc = store.doc;
+  const docOf = (x: string): string[] => { const s0 = sourceOf(doc, x); return s0?.kind === "document" ? [s0.id] : []; };
   if (node.node_type === "extractor") {
     sec.appendChild(el("h3", "insp-sect", t("chain.reading")));
     sec.appendChild(readingRow(ui, nodeId, 0, true));
+    const vb = viewerButtons(ui, docOf(nodeId));
+    if (vb) sec.appendChild(vb);
   } else if (node.node_type === "combiner") {
     sec.appendChild(el("h3", "insp-sect", t("chain.reasoning")));
+    // the documents its readings come from: open in the Viewer, with the extractors
+    const reads = doc.graph.edges.filter((e) => e.source === nodeId && e.edge_type === "combines").map((e) => e.target);
+    const vb = viewerButtons(ui, reads.flatMap(docOf));
+    if (vb) sec.appendChild(vb);
     const p = doc.graph.edges.find((e) => e.target === nodeId && e.edge_type === "has_data_provenance")?.source;
     if (p) sec.appendChild(propertyCard(ui, p, null));
   } else if (node.node_type === "property") {
-    sec.appendChild(el("h3", "insp-sect", t("chain.chain")));
-    sec.appendChild(propertyCard(ui, nodeId, null));
+    const geo = isGeometryProperty(node);
+    // MICRO-UX2 p.30 (E.D., dev.163: «Un caso DAVVERO importante da mostrare:
+    // l'atto di creazione di un proxy») · a geometry's chain IS the act that
+    // made the proxy: titled so, opened by the documents it was made on
+    const ch = el("h3", "insp-sect", t(geo ? "ux2.creationSect" : "chain.chain"));
+    if (geo) { ch.dataset.sect = "creation"; ch.title = t("ux2.creationTip"); }
+    sec.appendChild(ch);
+    if (geo) sec.appendChild(creationAct(ui, nodeId));
+    // MICRO-UX2 p.25 (E.D., dev.163: the card's head circled with the Inspector's
+    // head, «ridondanza») · on the property's own Inspector its card does not
+    // say its name and value again: the head says them; the chain starts at ↑
+    const own = propertyCard(ui, nodeId, null);
+    own.classList.add("chain-own");
+    sec.appendChild(own);
   } else if (ui.canOwnProperty(node.node_type)) {
     const props = propertiesOf(doc, nodeId);
     // MICRO-UX1 p.12 (E.D., dev.163 p.07/09: «PARADATA · 0 · No property yet»
@@ -448,6 +537,7 @@ export function renderChainSection(host: HTMLElement, ui: ChainUi, nodeId: strin
       const h = el("h3", "insp-sect", t("chain.extractionsOf", { n: String(reads.length) }));
       h.dataset.sect = "extractions";
       sec.appendChild(h);
+      if (reads.length && ui.graphicDoc?.(nodeId)) { const vb = viewerButtons(ui, [nodeId]); if (vb) sec.appendChild(vb); }
       if (!reads.length) sec.appendChild(el("p", "chain-note", t("chain.noExtraction")));
       for (const x of reads) sec.appendChild(readingRow(ui, x, 0, true));
       ui.documentExtras?.(sec, nodeId);

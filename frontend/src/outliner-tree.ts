@@ -102,6 +102,59 @@ export const DEFAULT_OPTS: OutlinerOpts = {
   query: "",
 };
 
+/** MICRO-UX2 p.22–24 (E.D., dev.163: «Graph paradata», «PD_2013», «PD_II A.D.»:
+ *  «mi domando se abbia senso lasciare all'utente interazione con questo nodo
+ *  … magari nei settaggi di EMStudio rendo possibile visualizzarli») · the
+ *  paradata groups the MACHINE keeps — the graph's own (its author, licence,
+ *  embargo, place) and an epoch's (its two bounds) — are not listed unless the
+ *  Preferences say so (`interaction.systemParadata`, main.ts sets it here).
+ *  A unit's group (PD_SU004…) is the unit's paradata and stays. */
+let systemParadataShown = false;
+export function setSystemParadataShown(on: boolean): void { systemParadataShown = on; }
+/** the paradata groups of the graph itself and of the epochs, by their owner */
+export function systemParadataGroups(doc: EmDocument): Set<string> {
+  const byId = new Map(doc.graph.nodes.map((n) => [n.id, n]));
+  const out = new Set<string>();
+  for (const e of doc.graph.edges) {
+    if (e.edge_type !== "has_paradata_nodegroup") continue;
+    const o = byId.get(e.source);
+    if (o && (o.node_type === "EpochNode" || classOf(o.node_type) === "GraphNode")) out.add(e.target);
+  }
+  return out;
+}
+
+/** MICRO-UX2 p.30 · per unit, the documents its GEOMETRY was made on: the
+ *  geometry property's readings (`has_data_provenance` → extractor, or →
+ *  combiner → `combines` → extractors), each `extracted_from` a document or a
+ *  region `is_on_resource` a document. The order of the readings. */
+export function proxyCreationDocs(doc: EmDocument, byId: Map<string, EmNode>): Map<string, EmNode[]> {
+  const out = new Map<string, EmNode[]>();
+  const outE = new Map<string, Array<{ t: string; to: string }>>();
+  for (const e of doc.graph.edges) {
+    if ((e as { attributes?: { removed?: unknown } }).attributes?.removed) continue;
+    const l = outE.get(e.source); const x = { t: String(e.edge_type), to: e.target };
+    if (l) l.push(x); else outE.set(e.source, [x]);
+  }
+  const outs = (id: string, t: string): string[] => (outE.get(id) ?? []).filter((x) => x.t === t).map((x) => x.to);
+  const isGeo = (p: EmNode | undefined): boolean => p?.node_type === "property"
+    && String(((p.data ?? {}) as Record<string, unknown>).property_type ?? p.name ?? "") === "geometry";
+  for (const [uid, list] of outE) {
+    const geos = list.filter((x) => x.t === "has_property" && isGeo(byId.get(x.to))).map((x) => x.to);
+    if (!geos.length) continue;
+    const docs: EmNode[] = [];
+    const add = (id: string): void => { const d = byId.get(id); if (d?.node_type === "document" && !docs.includes(d)) docs.push(d); };
+    for (const g of geos) for (const p of outs(g, "has_data_provenance")) {
+      const xs = byId.get(p)?.node_type === "combiner" ? outs(p, "combines") : [p];
+      for (const x of xs) for (const f of outs(x, "extracted_from")) {
+        if (byId.get(f)?.node_type === "document") add(f);
+        else for (const r of outs(f, "is_on_resource")) add(r);
+      }
+    }
+    if (docs.length) out.set(uid, docs);
+  }
+  return out;
+}
+
 /** paradata shown: the person's choice, else off when synced with the 3D */
 export function paradataShown(o: OutlinerOpts): boolean {
   return o.paradata ?? !o.sync3d;
@@ -192,6 +245,8 @@ export interface Texts {
   noSources?: string;
   /** MICRO-D-GIS-DOCUMENTI · the mark of a GIS sheet «uso di studio, non pubblicabile» */
   studyOnly?: string;
+  /** MICRO-UX2 p.30 · the mark of a document a proxy was made on («made on») */
+  madeOn?: string;
   /** MICRO-SPAZIO-CONTAINER p.8 · the 3D's dimensions under an epoch (the Space) */
   space?: { proxies: string; models: string; rmdoc: string; rmsf: string; gis: string;
     /** MICRO-OUTLINER-EPOCHE-TOOLTIP p.4 */
@@ -380,9 +435,11 @@ function graphKids(g: OutlinerGraphIn, b: BuildIn): TNode[] {
   const byId = new Map(live.map((n) => [n.id, n]));
   const gisIds = new Set(facts.gis.map((x) => x.id));
   const lists = new Map<Dim, EmNode[]>();
+  const sysPd = systemParadataShown ? null : systemParadataGroups(doc);
   for (const n of live) {
     const d = dimOf(n, gisIds);
     if (!d) continue;
+    if (sysPd?.has(n.id)) continue;
     const l = lists.get(d);
     if (l) l.push(n); else lists.set(d, [n]);
   }
@@ -665,7 +722,16 @@ function graphKids(g: OutlinerGraphIn, b: BuildIn): TNode[] {
       }
     }
     const epochOf = (n: EmNode): string[] => lives.get(n.id) ?? [];
-    return grouped("proxies", units, (n) => leaf(n, `proxies/${n.id}`, true, { eye: `proxy:${n.id}` }), epochOf);
+    // MICRO-UX2 p.30 (E.D., dev.163: «l'atto di creazione di un proxy … il proxy
+    // sul documento 3D che lo ha reso possibile … OPPURE più documenti 3D … e il
+    // combiner è il commento. Nell'Outliner si devono vedere insieme») · under a
+    // proxy, the documents its geometry was made on (folded)
+    const made = proxyCreationDocs(doc, byId);
+    return grouped("proxies", units, (n) => {
+      const ds = made.get(n.id) ?? [];
+      const kids = ds.map((d) => leaf(d, `proxies/${n.id}/made/${d.id}`, true, texts.madeOn ? { note: texts.madeOn } : {}));
+      return leaf(n, `proxies/${n.id}`, true, { eye: `proxy:${n.id}` }, kids);
+    }, epochOf);
   };
 
   /** MICRO-D-GIS-DOCUMENTI · the GIS rows: a sheet under its DOCUMENT (a
@@ -713,11 +779,15 @@ function graphKids(g: OutlinerGraphIn, b: BuildIn): TNode[] {
     // a mother epoch gathers its sub-epochs. A survivor says where it comes from.
     const pres = presenceIndex(doc);
     const survFrom = new Map<string, Map<string, string | null>>();
+    // MICRO-UX2 p.30 · …and in the Space's Outliner too: the documents a proxy was made on, under it
+    let madeSp: Map<string, EmNode[]> | null = null;
     const pxLeaf = (u: EmNode, at: string): TNode => {
       const from = survFrom.get(at)?.get(u.id);
       const fromName = from !== undefined ? (from ? nameOf(byId.get(from) ?? ({ id: from } as EmNode)) : "—") : null;
+      madeSp ??= proxyCreationDocs(doc, byId);
+      const kids = (madeSp.get(u.id) ?? []).map((d) => leaf(d, `sp/${at}/px/${u.id}/made/${d.id}`, true, texts.madeOn ? { note: texts.madeOn } : {}));
       return leaf(u, `sp/${at}/px/${u.id}`, true, { eye: `proxy:${u.id}`, skey: `proxy:${u.id}`,
-        ...(fromName != null && W.survives ? { note: W.survivesMark ?? "⟲", noteTitle: W.survives(fromName) } : {}) });
+        ...(fromName != null && W.survives ? { note: W.survivesMark ?? "⟲", noteTitle: W.survives(fromName) } : {}) }, kids);
     };
     // MICRO-OUTLINER-EPOCHE-TOOLTIP p.4 · a model's versions under it (a click on one draws it)
     const versionRows = (n: EmNode, key: string): TNode[] => {
