@@ -4922,6 +4922,7 @@ function renderInspectorInto(host: HTMLElement): void {
       continuity: (id) => continuityAction(id),
       endOfUnit: (id) => renderBrSection(id),
       ...(FM_ON ? { patternRole: (id: string) => renderPatternRole(id) } : {}),
+      ...(FM_ON ? { patternScale: (id: string) => renderPatternScale(id) } : {}),
       epochMoves: (id) => renderEpochMoves(id),
       modelKind: (id) => renderModelKind(id),
       epochInstances: (id) => renderInstancesSection(id),
@@ -19874,6 +19875,15 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
     const r = ((storeOfNode(id) ?? store)?.node(id)?.data as Record<string, unknown> | undefined)?.pattern_role;
     return typeof r === "string" && r.trim() ? r.trim() : null;
   },
+  // MICRO-PT3 p.7 · «the scale from the distance»: the open 3D Space (the
+  // first one shown) measures on its screen what the patterns' members fill
+  ...(FM_ON ? { footprints: (groups: string[][]) => {
+    for (const el of document.querySelectorAll<HTMLElement>(".scn-host[data-scn]:not(.vw-scene):not(.nv-scene-host)")) {
+      const f = (el as unknown as { __spaceFootprints?: (g: string[][]) => Array<number | null> }).__spaceFootprints;
+      if (f && el.getClientRects().length) return f(groups);
+    }
+    return null;
+  } } : {}),
   // MICRO-MF05 · the jar's gestures inside the Functional Matrix
   ...(FM_ON ? { jar: {
     move: (member: string, from: string, to: string, copy: boolean) => jarGesture([member], to, { kind: copy ? "copy" : "move", from }),
@@ -20210,6 +20220,12 @@ function lcContainerLanes(): Array<{ id: string; name: string; start: number | n
 if (LC_ON) {
   setLandscapeCubeHost({
     bridge: bridgeUrl,
+    // MICRO-PT3 · the role of a pattern (an open vocabulary): the Cube draws
+    // the double border of a pattern of comparison, as the Pattern view does
+    role: (id: string) => {
+      const r = ((storeOfNode(id) ?? store)?.node(id)?.data as Record<string, unknown> | undefined)?.pattern_role;
+      return typeof r === "string" && r.trim() ? r.trim() : null;
+    },
     active: () => {
       const sl = emtree.active();
       if (!sl) return null;
@@ -76506,6 +76522,51 @@ function renderPatternRole(nodeId: string): HTMLElement | null {
     if (v === String(was).trim()) return;
     if (v) st.setField(nodeId, "data.pattern_role", v);
     else st.clearField(nodeId, "data.pattern_role");
+    if (FM_ON) ptRefreshAll();
+    refreshSurfaces("functional-matrix");
+  });
+  box.append(lab, sel);
+  return box;
+}
+
+/** MICRO-PT3 (E.D. 5 Dec 2026: «la scala si dichiara») · EMBARGO · the SCALE
+ *  of a pattern in the Inspector: the dimensional class it is attributed to —
+ *  territory, complex, building, room, component, the datamodel's vocabulary
+ *  (FunctionalUnitNodeGroup.properties.scale, CLOSED) — chosen as a unit is
+ *  attributed to an epoch: declared, never derived (a complex is a pattern
+ *  declared complex, never the proximity). «—» = not declared (the key
+ *  removed). One step of the store; the steps by scale follow it. */
+function renderPatternScale(nodeId: string): HTMLElement | null {
+  const st = storeOfNode(nodeId) ?? store;
+  const node = st?.node(nodeId);
+  if (!st || !node) return null;
+  const voc = nodeElementTerms(node.node_type, "scale");
+  if (!voc) return null;
+  const cur = ((node.data ?? {}) as Record<string, unknown>).scale;
+  const now = typeof cur === "string" ? cur.trim() : "";
+  const box = document.createElement("div");
+  box.className = "insp-pattern-role insp-pattern-scale";
+  box.dataset.inspPatternScale = nodeId;
+  const lab = document.createElement("label");
+  lab.className = "insp-field-label";
+  lab.textContent = t("fm.scaleField.title");
+  lab.title = t("fm.scaleField.hint");
+  const sel = document.createElement("select");
+  sel.className = "insp-select";
+  sel.dataset.inspPatternScaleSelect = "1";
+  sel.title = t("fm.scaleField.hint");
+  const opt = (v: string, label: string): void => { const o = document.createElement("option"); o.value = v; o.textContent = label; sel.appendChild(o); };
+  opt("", t("fm.scaleField.none"));
+  for (const k of voc.terms) opt(k, t(`fm.scale.${k}`) === `fm.scale.${k}` ? k : t(`fm.scale.${k}`));
+  // a value the closed vocabulary refuses (written by hand): shown, not lost
+  if (now && !voc.terms.includes(now)) opt(now, t("fm.role.other", { role: now }));
+  sel.value = now;
+  sel.addEventListener("change", () => {
+    const v = sel.value.trim();
+    const was = (((st.node(nodeId)?.data ?? {}) as Record<string, unknown>).scale ?? "") as string;
+    if (v === String(was).trim()) return;
+    if (v) st.setField(nodeId, "data.scale", v);
+    else st.clearField(nodeId, "data.scale");
     if (FM_ON) ptRefreshAll();
     refreshSurfaces("functional-matrix");
   });

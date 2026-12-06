@@ -20,6 +20,10 @@ import { dtcGlyphUrl, iconUrlFor } from "./icons";
  * 2D icon is that icon, a DTC item its kind's glyph, anything else a swatch.
  */
 export function typeIconElement(nodeType: string, kind?: string): HTMLElement {
+  // MICRO-PT3 · a group drawn as a SYMBOL, not as a container (the pattern:
+  // a circle with no title tab) shows its icon file, tinted with the ink
+  const sym = symbolGroupElement(nodeType);
+  if (sym) return sym;
   if (isGroupType(nodeType)) return groupSwatch(nodeType);
   // SHIFT-A fase 6b · a type the datamodel draws from paths is the SAME paths
   // here, inline — sharp, themed, and the file it used to load is not needed
@@ -54,7 +58,37 @@ export function glyphElement(g: Glyph): HTMLElement {
  *  inline paths when the datamodel has them, else null. */
 export function glyphMarkupFor(nodeType: string): string | null {
   const g = glyphByKey(nodeType);
-  return g ? glyphSvg(g, domGlyphInk()) : null;
+  if (g) return glyphSvg(g, domGlyphInk());
+  const url = symbolGroupIconUrl(nodeType);
+  return url ? symbolMaskMarkup(url) : null;
+}
+
+/** MICRO-PT3 (E.D. 6 Dec 2026) · the icon of a group that the visual rules draw
+ *  as a SYMBOL rather than as a container: a group type whose style has no
+ *  title tab (`label_background`) and whose shape is not a box — today the
+ *  pattern (`FunctionalUnitNodeGroup`, a circle; its icon the «tessere»). The
+ *  file is the group convention's (src/2D/<type>.svg, a WHITE glyph meant for
+ *  the coloured header), so in a list it is used as a MASK painted with the
+ *  ink: the same drawing, legible on any theme. Nothing names the type here:
+ *  a new file, or a new type drawn the same way, follows. */
+export function symbolGroupIconUrl(nodeType: string): string | null {
+  if (!isGroupType(nodeType)) return null;
+  const st = nodeStyle(nodeType);
+  if (st.labelBackground || /rect/i.test(st.shape)) return null;
+  return iconUrlFor(nodeType);
+}
+
+function symbolMaskMarkup(url: string): string {
+  const u = url.replace(/"/g, "%22");
+  return `<span class="glyph-inline glyph-mask" data-type-icon="symbol" style="-webkit-mask-image:url(&quot;${u}&quot;);mask-image:url(&quot;${u}&quot;)"></span>`;
+}
+
+function symbolGroupElement(nodeType: string): HTMLElement | null {
+  const url = symbolGroupIconUrl(nodeType);
+  if (!url) return null;
+  const span = document.createElement("span");
+  span.innerHTML = symbolMaskMarkup(url);
+  return span.firstElementChild as HTMLElement;
 }
 
 function swatch(nodeType: string): HTMLCanvasElement {

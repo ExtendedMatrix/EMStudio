@@ -1,3 +1,4 @@
+import { isPatternType, patternCircle, type PatternFacts } from "./pattern-canvas";
 import { glyphContains, glyphFor } from "./glyphs";
 import type { AdornmentBadge } from "./adornments";
 import { nodeStyle } from "./palette";
@@ -48,6 +49,10 @@ export interface SceneNode {
    *  edges come from (G, `lane_from_sources`). Matrix only: a dotted frame,
    *  and the tooltip says it */
   noEpoch?: boolean;
+  /** MICRO-PT3 · a pattern (FunctionalUnitNodeGroup) drawn as a node: what its
+   *  symbol needs (members, evidence, role, content not known), computed by the
+   *  view from the document — nothing saved */
+  pattern?: PatternFacts;
   /** MICRO-GLIFI-OVERLAY-CONTINUITA p.3 · a continuity node (BR) drawn as its
    *  unit's: the unit, and whether it ends a real unit or extends a virtual
    *  one (continuity.ts). Placed by the view above the unit; MICRO-TIL001 ·
@@ -378,6 +383,12 @@ export function hitTest(
 export function visibleBoxOf(n: SceneNode): Box {
   const type = n.node.node_type;
   const data = n.node.data as Record<string, unknown> | undefined;
+  // MICRO-PT3 · a pattern: its circle (the name's band under it is not the
+  // shape — the handle and the halo hug the circle)
+  if (isPatternType(type)) {
+    const c = patternCircle(n, n.pattern);
+    return { x: c.cx - c.r, y: c.cy - c.r, w: 2 * c.r, h: 2 * c.r };
+  }
   if (drawsAsGlyph(type, data)) {
     if (type === "property") return { x: n.x, y: n.y, w: n.w, h: n.h };
     const a = glyphAspect(type, data);
@@ -413,6 +424,11 @@ function hitContext(): CanvasRenderingContext2D | null {
 function pointInNodeShape(n: SceneNode, wx: number, wy: number, tol: number): boolean {
   const type = n.node.node_type;
   const data = n.node.data as Record<string, unknown> | undefined;
+  // MICRO-PT3 · a pattern is touched on its circle
+  if (isPatternType(type)) {
+    const c = patternCircle(n, n.pattern);
+    return Math.hypot(wx - c.cx, wy - c.cy) <= c.r + tol;
+  }
   // the node's data too: a DTC node is a glyph even when its type is not (EM2)
   if (drawsAsGlyph(type, data)) {
     const rect = visibleBoxOf(n);

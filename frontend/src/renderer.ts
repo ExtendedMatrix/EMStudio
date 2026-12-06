@@ -1,3 +1,4 @@
+import { drawPatternNode, isPatternType } from "./pattern-canvas";
 // Single canvas renderer serving both projections (matrix and graph view):
 // one hit-testing model, one style system, styles driven by the EM palette
 // metadata (palette.ts ← em_visual_rules.json). Edges are routed
@@ -1154,6 +1155,29 @@ export function render(
         ctx.strokeRect(n.x - 2, n.y - 2, n.w + 4, n.h + 4);
         ctx.restore();
       }
+      continue;
+    }
+
+    // MICRO-PT3 · a pattern drawn as a node: the symbol of the visual rules (a
+    // circle, its radius from the members, the number inside, the border the
+    // strength of the source, the role's double line, «?» when the content is
+    // not known, the name under it) — no longer the ellipse of its style
+    // stretched over a unit's box
+    if (isPatternType(n.node.node_type)) {
+      const active = n.id === state.selectedId || n.instanceOf === state.selectedId;
+      drawPatternNode(ctx, n, n.pattern, {
+        scale: vp.scale,
+        label: drawLabels ? nodeText(n) : null,
+        ink: canvasTheme().labelInk,
+        muted: canvasTheme().labelMuted,
+        font: (w, px) => canvasFont(w, px),
+        mono,
+        selected: active || isSel(n),
+        hover: n.id === state.hoverId,
+        accent: accentColor(),
+        soft: canvasTheme().selectSoft,
+        paper: canvasTheme().canvasBg,
+      });
       continue;
     }
 
@@ -2607,6 +2631,15 @@ export function render(
       bandLabelHits.push({ id: sb.phaseId, x: chipX, y: ty - 1, w: chipW, h: chipH });
     }
   }
+  // MICRO-PT3 · the braces' names and the EMPTY braces, after the lanes'
+  // cartouches and out of them (screen space: the cartouches stick to the view)
+  if (scene.functional) {
+    ctx.save();
+    ctx.translate(vp.x, vp.y);
+    ctx.scale(vp.scale, vp.scale);
+    drawFunctionalBraceTops(ctx, scene, vp, state, drawLabels0(vp.scale), [...laneChipHits, ...bandLabelHits, ...rmChipHits]);
+    ctx.restore();
+  }
 }
 
 /** MICRO-V · the «senza epoca» mark: a dotted frame in the muted ink, 5 px
@@ -2638,6 +2671,101 @@ function bracePathCanvas(ctx: CanvasRenderingContext2D, x: number, y: number, h:
   ctx.bezierCurveTo(b, y + h - 3, b, y + h, c, y + h);
 }
 
+type ScreenRect = { x: number; y: number; w: number; h: number };
+const overlaps = (a: ScreenRect, b: ScreenRect): boolean =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** MICRO-PT3 (difetto della verifica, 5 Dec 2026) · a brace's NAME never goes
+ *  under a lane's cartouche and an EMPTY brace never covers one: drawn after
+ *  the cartouches (world transform set by the caller), the name moved to the
+ *  right of a cartouche it would meet — or under it, when the brace has no
+ *  room beside — and an empty brace (a pattern whose content is not known: it
+ *  encloses nothing, its place is free) moved right of the cartouche, the shift
+ *  kept on the brace (`shiftX`) for the hit test. `chips` are screen rects. */
+function drawFunctionalBraceTops(ctx: CanvasRenderingContext2D, scene: Scene, vp: Viewport,
+                                 state: RenderState, labels: boolean, chips: ScreenRect[]): void {
+  const fd = scene.functional!;
+  const s = vp.scale;
+  const sel = state.selectedId ?? null;
+  const selIsBrace = !!sel && fd.braces.some((b) => b.unit === sel);
+  const toScreen = (x: number, y: number, w: number, h: number): ScreenRect =>
+    ({ x: x * s + vp.x, y: y * s + vp.y, w: w * s, h: h * s });
+  const hitChip = (r: ScreenRect): ScreenRect | null => chips.find((c) => overlaps(c, r)) ?? null;
+  ctx.save();
+  for (const b of fd.braces) {
+    b.shiftX = 0;
+    if (b.empty) {
+      const r = toScreen(b.x, b.y, b.w, b.h);
+      for (let i = 0; i < 3; i++) {
+        const c = hitChip({ ...r, x: r.x + b.shiftX * s });
+        if (!c) break;
+        b.shiftX = (c.x + c.w + 6 - r.x) / s;
+      }
+      ctx.globalAlpha = selIsBrace && b.unit !== sel ? 0.35 : 1;
+      ctx.strokeStyle = b.colour;
+      ctx.lineWidth = (b.unit === sel ? 2.6 : 1.6) / Math.sqrt(s);
+      ctx.setLineDash(b.instance ? (b.evidence === "symbol" ? [3.5, 2, 1, 2] : [3.5, 2]) : b.evidence === "symbol" ? [1.5, 3] : []);
+      const x = b.x + b.shiftX;
+      ctx.beginPath();
+      bracePathCanvas(ctx, x + 1, b.y, b.h, 1);
+      bracePathCanvas(ctx, x + b.w - 1, b.y, b.h, -1);
+      ctx.moveTo(x + 12, b.y + 1.5); ctx.lineTo(x + b.w - 12, b.y + 1.5);
+      ctx.moveTo(x + 12, b.y + b.h - 1.5); ctx.lineTo(x + b.w - 12, b.y + b.h - 1.5);
+      ctx.stroke();
+    }
+    if (!labels) continue;
+    ctx.globalAlpha = selIsBrace && b.unit !== sel ? 0.35 : 1;
+    ctx.setLineDash([]);
+    const bx = b.x + b.shiftX;
+    ctx.font = canvasFont(600, 10);
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
+    // the scale only where the name keeps at least eight characters beside it
+    const scaleW = b.scaleText ? b.scaleText.length * 5.5 + 8 : 0;
+    const withScale = !!b.scaleText && (b.w - 26 - scaleW) / 5.8 >= Math.min(8, b.name.length);
+    let room = b.w - 26 - (withScale ? scaleW : 0);
+    let max = Math.max(3, Math.floor(room / 5.8));
+    let name = b.name.length > max ? b.name.slice(0, max - 1) + "…" : b.name;
+    let lx = bx + 13, ly = b.y + 4;
+    // the name's place, out of the cartouches: beside, else under
+    for (let i = 0; i < 3; i++) {
+      const tw = ctx.measureText(name).width;
+      const c = hitChip(toScreen(lx, ly, tw, 12));
+      if (!c) break;
+      const right = (c.x + c.w + 4 - vp.x) / s;
+      const roomBeside = bx + b.w - 13 - (withScale ? scaleW : 0) - right;
+      if (roomBeside >= Math.min(tw, 5.8 * 6)) {
+        lx = right;
+        max = Math.max(3, Math.floor(roomBeside / 5.8));
+        name = b.name.length > max ? b.name.slice(0, max - 1) + "…" : b.name;
+      } else {
+        ly = (c.y + c.h + 2 - vp.y) / s;
+        room = b.w - 26;
+        max = Math.max(3, Math.floor(room / 5.8));
+        name = b.name.length > max ? b.name.slice(0, max - 1) + "…" : b.name;
+      }
+    }
+    // a light plate under a name that left the brace's top line, so the lines
+    // under it do not cross the letters
+    if (ly !== b.y + 4 || lx !== bx + 13) {
+      ctx.fillStyle = canvasTheme().canvasBg;
+      ctx.globalAlpha *= 0.85;
+      ctx.fillRect(lx - 2, ly - 1, ctx.measureText(name).width + 4, 13);
+      ctx.globalAlpha = selIsBrace && b.unit !== sel ? 0.35 : 1;
+    }
+    ctx.fillStyle = canvasTheme().labelInk;
+    ctx.fillText(name, lx, ly);
+    b.labelAt = { x: lx, y: ly };
+    if (withScale) {
+      ctx.fillStyle = canvasTheme().labelMuted;
+      ctx.font = canvasFont(500, 9);
+      ctx.textAlign = "right";
+      ctx.fillText(b.scaleText, bx + b.w - 13, b.y + 5);
+    }
+  }
+  ctx.restore();
+}
+
 /** MICRO-MF02 · EMBARGO · the braces of the functional overlay (U6-bis: two
  *  braces and two thin lines above and below, the colour of the degree of
  *  evidence, dotted grey for a symbol); a unit's braces dimmed when another
@@ -2649,6 +2777,9 @@ function drawFunctionalBraces(ctx: CanvasRenderingContext2D, scene: Scene, scale
   const selIsBrace = !!sel && fd.braces.some((b) => b.unit === sel);
   ctx.save();
   for (const b of fd.braces) {
+    // MICRO-PT3 · an empty brace and every name: after the cartouches
+    // (`drawFunctionalBraceTops`), so neither covers one nor goes under one
+    if (b.empty) continue;
     ctx.globalAlpha = selIsBrace && b.unit !== sel ? 0.35 : 1;
     ctx.strokeStyle = b.colour;
     ctx.lineWidth = (b.unit === sel ? 2.6 : 1.6) / Math.sqrt(scale);
@@ -2661,26 +2792,6 @@ function drawFunctionalBraces(ctx: CanvasRenderingContext2D, scene: Scene, scale
     ctx.moveTo(b.x + 12, b.y + 1.5); ctx.lineTo(b.x + b.w - 12, b.y + 1.5);
     ctx.moveTo(b.x + 12, b.y + b.h - 1.5); ctx.lineTo(b.x + b.w - 12, b.y + b.h - 1.5);
     ctx.stroke();
-    if (labels) {
-      ctx.setLineDash([]);
-      ctx.fillStyle = canvasTheme().labelInk;
-      ctx.font = canvasFont(600, 10);
-      ctx.textBaseline = "top";
-      ctx.textAlign = "left";
-      // the scale only where the name keeps at least eight characters beside it
-      const scaleW = b.scaleText ? b.scaleText.length * 5.5 + 8 : 0;
-      const withScale = !!b.scaleText && (b.w - 26 - scaleW) / 5.8 >= Math.min(8, b.name.length);
-      const room = b.w - 26 - (withScale ? scaleW : 0);
-      const max = Math.max(3, Math.floor(room / 5.8));
-      const name = b.name.length > max ? b.name.slice(0, max - 1) + "…" : b.name;
-      ctx.fillText(name, b.x + 13, b.y + 4);
-      if (withScale) {
-        ctx.fillStyle = canvasTheme().labelMuted;
-        ctx.font = canvasFont(500, 9);
-        ctx.textAlign = "right";
-        ctx.fillText(b.scaleText, b.x + b.w - 13, b.y + 5);
-      }
-    }
   }
   ctx.globalAlpha = 1;
   ctx.setLineDash([]);

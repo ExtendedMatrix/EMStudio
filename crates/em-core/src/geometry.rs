@@ -265,9 +265,130 @@ pub fn box_for_node(
     box_for(boxes, node_type, w, h)
 }
 
+/// MICRO-PT3 (E.D. 5–6 Dec 2026) · the box of a node drawn as a SYMBOL whose
+/// size depends on how many things it gathers — the pattern
+/// (`node_styles.FunctionalUnitNodeGroup.pattern`): a circle of radius
+/// `base + per_sqrt_member · √n` clamped to `[min, max]`, `n` = the sources of
+/// `members_edge` into the node, at the top centre of a box `label_band` taller
+/// (its name under it) and at least `min_width` wide (room for the name).
+///
+/// Read from the visual rules like every other box (`canvas_box`): no type and
+/// no number is written here. Until PT3 a pattern took the default 90×32 box and
+/// the canvas stretched its circle into an ellipse over it, the same for every
+/// pattern whatever its members.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PatternBox {
+    pub members_edge: String,
+    pub base: f64,
+    pub per_sqrt_member: f64,
+    pub min: f64,
+    pub max: f64,
+    pub label_band: f64,
+    pub min_width: f64,
+}
+
+impl PatternBox {
+    /// The radius of the circle for `n` members (+ sub-patterns).
+    pub fn radius(&self, n: usize) -> f64 {
+        (self.base + self.per_sqrt_member * (n as f64).sqrt()).clamp(self.min, self.max)
+    }
+    /// `(w, h)` of the box for `n` members.
+    pub fn apply(&self, n: usize) -> (f64, f64) {
+        let d = 2.0 * self.radius(n);
+        (d.max(self.min_width), d + self.label_band)
+    }
+}
+
+/// `node_type` → its pattern box, for the types whose style declares one.
+pub type PatternBoxes = BTreeMap<String, PatternBox>;
+
+/// Parse the pattern boxes out of a visual-rules document. A style counts only
+/// when it declares BOTH `pattern.radius` and `pattern.canvas_box.members_edge`
+/// (a malformed number falls back to nothing, never to a box nobody can click).
+pub fn pattern_boxes_from_json(json: &str) -> PatternBoxes {
+    let mut out = PatternBoxes::new();
+    let Ok(doc) = serde_json::from_str::<serde_json::Value>(json) else { return out };
+    let Some(styles) = doc.get("node_styles").and_then(|v| v.as_object()) else { return out };
+    for (node_type, entry) in styles {
+        let Some(p) = entry.get("pattern") else { continue };
+        let (Some(r), Some(cb)) = (p.get("radius"), p.get("canvas_box")) else { continue };
+        let Some(edge) = cb.get("members_edge").and_then(|v| v.as_str()) else { continue };
+        let num = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite());
+        let (Some(base), Some(per), Some(min), Some(max)) =
+            (num(r, "base"), num(r, "per_sqrt_member"), num(r, "min"), num(r, "max")) else { continue };
+        if !(min > 0.0 && max >= min && max <= 500.0) {
+            continue;
+        }
+        out.insert(node_type.clone(), PatternBox {
+            members_edge: edge.to_string(),
+            base,
+            per_sqrt_member: per,
+            min,
+            max,
+            label_band: num(cb, "label_band").filter(|x| *x >= 0.0 && *x <= 200.0).unwrap_or(0.0),
+            min_width: num(cb, "min_width").filter(|x| *x >= 0.0 && *x <= 2000.0).unwrap_or(0.0),
+        });
+    }
+    out
+}
+
+/// The table for the vendored datamodel.
+pub fn pattern_boxes() -> PatternBoxes {
+    pattern_boxes_from_json(VISUAL_RULES_JSON)
+}
+
+/// Per node id, the box of every node whose type has a pattern box: its
+/// members counted on the graph (every source of the members edge into it).
+pub fn pattern_sizes(
+    boxes: &PatternBoxes,
+    graph: &crate::model::Graph,
+) -> std::collections::HashMap<String, (f64, f64)> {
+    let mut out = std::collections::HashMap::new();
+    if boxes.is_empty() {
+        return out;
+    }
+    let mut count: std::collections::HashMap<(&str, &str), usize> = std::collections::HashMap::new();
+    for e in &graph.edges {
+        *count.entry((e.edge_type.as_str(), e.target.as_str())).or_insert(0) += 1;
+    }
+    for n in &graph.nodes {
+        if let Some(pb) = boxes.get(n.node_type.as_str()) {
+            let k = count.get(&(pb.members_edge.as_str(), n.id.as_str())).copied().unwrap_or(0);
+            out.insert(n.id.clone(), pb.apply(k));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pattern_box_follows_the_rules_and_its_members() {
+        let boxes = pattern_boxes();
+        let pb = boxes.get("FunctionalUnitNodeGroup").expect("the pattern declares its canvas box");
+        assert_eq!(pb.members_edge, "is_in_functional_unit");
+        // no member: the minimum circle (r 14), the name's width
+        assert_eq!(pb.apply(0), (pb.min_width.max(28.0), 28.0 + pb.label_band));
+        // 26 members (the stores of the castle): r = 12 + 2.4·√26 ≈ 24.2
+        let (w, h) = pb.apply(26);
+        assert!((h - pb.label_band - 2.0 * (12.0 + 2.4 * 26f64.sqrt())).abs() < 1e-9);
+        assert!(w >= h - pb.label_band);
+        // clamped: a pattern of a thousand members is not a planet
+        assert_eq!(pb.apply(10_000).1, 72.0 + pb.label_band);
+        // a type without a pattern has none
+        assert!(boxes.get("US").is_none());
+    }
+
+    #[test]
+    fn a_pattern_box_needs_radius_and_edge() {
+        let j = r#"{"node_styles":{"P":{"pattern":{"radius":{"base":12,"per_sqrt_member":2,"min":14,"max":36}}},
+                   "Q":{"pattern":{"radius":{"base":12,"per_sqrt_member":2,"min":14,"max":36},"canvas_box":{"members_edge":"m"}}}}}"#;
+        let b = pattern_boxes_from_json(j);
+        assert!(b.get("P").is_none());
+        assert_eq!(b.get("Q").unwrap().apply(0), (28.0, 28.0));
+    }
 
     #[test]
     fn the_vendored_rules_are_readable_and_declare_br() {

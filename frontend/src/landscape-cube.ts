@@ -78,6 +78,8 @@
  * keeps the answer, draws it.
  */
 import { esc, evidenceColour, fit, type Evidence } from "./functional-matrix";
+import { patternRole } from "./pattern-rules";
+import { roleInnerStyle } from "./pattern-canvas";
 
 // ── the answer of the bridge (s3dgraphy.functional_cube) ────────────────────
 
@@ -175,6 +177,27 @@ export interface LcHost {
   lasso?(units: string[]): void;
   /** MICRO-MF08 · a new Cube area beside this one; its window id */
   besides?(winId: string): string | null;
+  /** MICRO-PT3 · the role of a pattern (`data.pattern_role`, open vocabulary) */
+  role?(id: string): string | null;
+}
+
+/** MICRO-PT3 (E.D. 5 Dec 2026: «il bordo doppio del tipo anche nel Cubo») · the
+ *  inner line of a pattern of comparison drawn on its hull: the same ring drawn
+ *  again a little inside (towards its centroid), dashed / dotted as the role's
+ *  `inner_style` says (em_visual_rules 1.6.52: type solid, variety dashed,
+ *  variant dotted); an exemplar, a role not said or one the rules do not list:
+ *  nothing. Returns the polygon's attributes, or null. */
+function roleInner(fu: string, col: string): { attrs: string; k: number } | null {
+  const role = host?.role?.(fu) ?? null;
+  const rl = patternRole(role);
+  if (rl.line !== "double") return null;
+  const st = roleInnerStyle(role);
+  const dash = st === "dashed" ? ' stroke-dasharray="4 2.5"' : st === "dotted" ? ' stroke-dasharray="1.2 2"' : "";
+  return { k: 0.9, attrs: `class="lc-role-inner" data-lc-fu="${esc(fu)}" data-lc-role="${esc(role ?? "")}" fill="none" stroke="${col}" stroke-width="${rl.width}"${dash}` };
+}
+function insetRing(rr: P2[], k: number): P2[] {
+  const c = centroidOf(rr);
+  return rr.map((p) => [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k] as P2);
 }
 
 let host: LcHost | null = null;
@@ -594,7 +617,9 @@ export function lcBuildingGeometry(a: LcBuilding, t: LcHost["t"], sc?: LcScope |
         shownFus.add(s.fu);
         under.push({ ring: rr, layer: "sym", attrs: `class="lc-sym-hull lc-vol" data-lc-fu="${esc(s.fu)}" data-lc-lane="${esc(pl.lane)}" data-lc-scale="${esc(s.scale ?? "")}"` +
           ` data-lc-evidence="${esc(s.evidence ?? "symbol")}" fill="${col}" fill-opacity="0.16" stroke="${col}" stroke-width="1.6"` +
-          `><title>${esc(`${s.name} · ${t(`fm.scale.${s.scale ?? "building"}`)} · ${s.members.length}`)}</title` });
+          `${roleInner(s.fu, col) ? ' data-lc-double="1"' : ""}><title>${esc(`${s.name} · ${t(`fm.scale.${s.scale ?? "building"}`)} · ${s.members.length}`)}</title` });
+        const ri = roleInner(s.fu, col);
+        if (ri) under.push({ ring: insetRing(rr, ri.k), layer: "sym", attrs: ri.attrs });
         const z = s.z_range;
         const hgt = z ? Math.max(0.5, Math.min(60, z[1] - z[0])) : 0;
         if (hgt > 0) {
@@ -614,7 +639,9 @@ export function lcBuildingGeometry(a: LcBuilding, t: LcHost["t"], sc?: LcScope |
         polys.push({ ring: rr, layer: "sym", attrs: `class="lc-sym-hull" data-lc-fu="${esc(s.fu)}" data-lc-lane="${esc(pl.lane)}"` +
           ` data-lc-evidence="${esc(s.evidence ?? "symbol")}"${s.container ? ' data-lc-container=""' : ""} fill="${col}"` +
           ` fill-opacity="${s.container ? 0.05 : 0.14}" stroke="${col}" stroke-width="1.5"${s.container ? ' stroke-dasharray="6 3"' : ""}` +
-          `><title>${esc(`${s.name} · ${s.members.length}`)}</title` });
+          `${roleInner(s.fu, col) ? ' data-lc-double="1"' : ""}><title>${esc(`${s.name} · ${s.members.length}`)}</title` });
+        const ri = roleInner(s.fu, col);
+        if (ri) polys.push({ ring: insetRing(rr, ri.k), layer: "sym", attrs: ri.attrs });
       }
       const at = centroidOf(rr);
       symAt.set(`${s.fu}@${i}`, { i, at });

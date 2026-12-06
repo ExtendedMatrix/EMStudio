@@ -300,8 +300,16 @@ async function common(page, before, on, what) {
   eq(await H(r.page, (id) => window.__EM_DRAG__.stored(id), m.id), stored, "…and stores nothing");
   // a click on the label row of a brace selects its functional unit
   const b = br.CASTLE;
+  // MICRO-PT3 · the brace framed first: the patterns' boxes (em-core
+  // `canvas_box`) change the layout's extent and the view's first centre — the
+  // castle's corner may start off the canvas (a click there lands elsewhere)
+  await H(r.page, ([x, y, w, h]) => window.__EM_DRAG__.frameWorld(x, y, w, h, 40), [b.x - 20, b.y - 20, b.w + 40, b.h + 40]);
+  await r.page.waitForTimeout(600);
   const now = await fo(r.page);
-  const cx = now.canvas.left + (b.x + 40) * now.vp.scale + now.vp.x, cy = now.canvas.top + (b.y + 6) * now.vp.scale + now.vp.y;
+  // …on its name where it is drawn (PT3: beside a lane's cartouche when it would fall under it)
+  const nb = now.drawing.braces.find((x) => x.unit === "CASTLE") ?? b;
+  const lx0 = nb.labelAt ? nb.labelAt.x + 10 : b.x + 40, ly0 = nb.labelAt ? nb.labelAt.y + 4 : b.y + 6;
+  const cx = now.canvas.left + lx0 * now.vp.scale + now.vp.x, cy = now.canvas.top + ly0 * now.vp.scale + now.vp.y;
   await r.page.mouse.click(cx, cy);
   eq(await H(r.page, () => window.__EM_DRAG__.selected()), ["CASTLE"], "a click on the castle's brace selects the castle");
   if (SHOTS) await r.page.screenshot({ path: path.join(SHOTS, "fo-1-villa-castello.png") });

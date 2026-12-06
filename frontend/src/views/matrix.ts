@@ -19,6 +19,7 @@ import { isRemoved } from "../crdt";
 import { ownerMap } from "../followers";
 import { epochRmCounts } from "../rm-chips";
 import { t } from "../i18n";
+import { labelBand, patternFactsOf, patternMinWidth, patternRadius } from "../pattern-canvas";
 import { ancestorsOf, endReasonLabel, isContinuityType, isVirtualType } from "../rules";
 import { continuityKind, continuityLinks, continuityPlace, endReasonOf, endReasonWritten } from "../continuity";
 
@@ -282,6 +283,49 @@ export function buildMatrixScene(
     return { x: at.x, y: at.y, ...size };
   };
 
+  // MICRO-PT3 · the patterns drawn as nodes: their symbol's facts (members,
+  // evidence, role), and a PROVISIONAL place for a pattern born after the
+  // archival layout (read on the desk, in the jar, by the bridge): it had no
+  // stored position, and a node without one was never drawn — the nine
+  // patterns of Templu Mare fu-prova were in the document and not in the
+  // Matrix. It takes, for the view only, a place at the END of the lane of its
+  // first epoch (after everything the lane draws: it covers nothing), sized as
+  // em-core would size it; «Disponi» gives it its real place. Nothing is written.
+  const patFacts = patternFactsOf(doc);
+  const patPlace = new Map<string, { x: number; y: number; w: number; h: number }>();
+  if (patFacts.size) {
+    const firstEpoch = new Map<string, string>();
+    for (const e of doc.graph.edges)
+      if (e.edge_type === "has_first_epoch" && patFacts.has(e.source) && !firstEpoch.has(e.source)) firstEpoch.set(e.source, e.target);
+    const lanesById = new Map(scene.lanes.map((l) => [l.id, l]));
+    const laneEnd = new Map<string, number>();
+    for (const [id, f] of patFacts) {
+      if (positions[id]) continue;
+      let ep = firstEpoch.get(id);
+      // a sub-epoch's lane is its top epoch's
+      for (let i = 0; ep && !lanesById.has(ep) && i < 24; i++) {
+        const up = doc.graph.edges.find((e) => e.edge_type === "has_sub_epoch" && e.target === ep);
+        ep = up?.source;
+      }
+      const lane = ep ? lanesById.get(ep) : undefined;
+      if (!lane) continue;
+      if (!laneEnd.has(lane.id)) {
+        let end = -Infinity;
+        for (const [nid, r] of Object.entries(positions)) {
+          const cy = r.y + r.h / 2;
+          if (cy >= lane.y && cy < lane.y + lane.height && nodeById.has(nid)) end = Math.max(end, r.x + r.w);
+        }
+        laneEnd.set(lane.id, Number.isFinite(end) ? end + 40 : 160);
+      }
+      const nt = nodeById.get(id)?.node_type ?? "";
+      const rr = patternRadius(f.sources);
+      const w = Math.max(2 * rr, patternMinWidth(nt)), h = 2 * rr + labelBand(nt);
+      const x = laneEnd.get(lane.id)!;
+      patPlace.set(id, { x, y: lane.y + Math.max(8, (lane.height - h) / 2), w, h });
+      laneEnd.set(lane.id, x + w + 30);
+    }
+  }
+
   // base placement from the stored layout
   const relocateIds: string[] = [];
   const outlineIds: string[] = [];
@@ -296,7 +340,7 @@ export function buildMatrixScene(
     // B1 (#25) · a place is not drawn in the time projection, even when a
     // layout saved before the rule still holds a position for it
     if (ancestorsOf(node.node_type).includes("LocationNodeGroup")) continue;
-    const r = positions[node.id] ?? provisional(node.id);
+    const r = positions[node.id] ?? provisional(node.id) ?? patPlace.get(node.id);
     if (!r) continue;
     const sn: SceneNode = {
       id: node.id,
@@ -311,6 +355,7 @@ export function buildMatrixScene(
       // PD1/BUGFIX-PDG · a folded PDG shown as a bottom-left tablet is never a
       // node: mark it so drawing, the connect handle and hit-testing skip it.
       collapsed: isCollapsedTablet(node.id),
+      ...(patFacts.has(node.id) ? { pattern: patFacts.get(node.id)! } : {}),
       // FONTE · a trace the view kept (a live chain still reads it)
       ...(isRemoved(node as unknown as Record<string, unknown>) ? { trace: true } : {}),
     };

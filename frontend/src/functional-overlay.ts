@@ -69,6 +69,13 @@ export interface FoBrace {
   instance: boolean;
   /** what the renderer paints: the colour of the degree, the scale in words */
   colour: string; scaleText: string;
+  /** MICRO-PT3 · a brace that encloses nothing (the content of the pattern is
+   *  not known): it never covers a lane's cartouche — the renderer moves it */
+  empty?: boolean;
+  /** MICRO-PT3 · the renderer's shift of an empty brace (world units), read by
+   *  the hit test; the name's drawn place (world) */
+  shiftX?: number;
+  labelAt?: { x: number; y: number };
 }
 export interface FoBorder { units: [string, string]; x: number; y: number; w: number; h: number }
 export interface FoDrawing {
@@ -231,6 +238,7 @@ export function overlayScene(base: Scene, answer: FoAnswer | null, opt: FoOption
       const y0 = Math.min(...rs.map((r) => r.y)), y1 = Math.max(...rs.map((r) => r.y + r.h));
       braces.push({ unit: b.unit, name: u.name, scale: u.scale, evidence: u.evidence, lane: lane.id, depth: b.depth,
                     instance: !!b.instance,
+                    empty: b.slots.every((i) => !slots[i]?.length),
                     colour: opt.colour(u.evidence), scaleText: opt.scaleText(u.scale),
                     x: x0 - FO_PAD(b.depth), y: y0 - FO_TOP(b.depth), w: x1 - x0 + 2 * FO_PAD(b.depth),
                     h: y1 - y0 + FO_TOP(b.depth) + FO_BOTTOM(b.depth) });
@@ -298,7 +306,8 @@ export function hitBrace(scene: Scene, wx: number, wy: number): FoBrace | null {
   const bs = scene.functional?.braces ?? [];
   let best: FoBrace | null = null;
   for (const b of bs) {
-    if (wx < b.x || wx > b.x + b.w || wy < b.y || wy > b.y + 16) continue;
+    const x = b.x + (b.shiftX ?? 0);
+    if (wx < x || wx > x + b.w || wy < b.y || wy > b.y + 16) continue;
     if (!best || b.depth < best.depth) best = b;
   }
   return best;

@@ -28,7 +28,7 @@
  * the neighbours of a site. This module asks, keeps the answer, draws it.
  */
 import { esc, evidenceColour, fit, type Evidence } from "./functional-matrix";
-import { patternRole, patternRules } from "./pattern-rules";
+import { patternRole, patternRules, roleInnerDash } from "./pattern-rules";
 import { nodeStyle } from "./palette";
 
 /** the UT's glyph colours (em_visual_rules «UT», a draft: E.D. decides) */
@@ -385,7 +385,7 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
       `<rect class="fm-hit" x="${x}" y="${yy}" width="${w}" height="${h}" fill="transparent"/>` +
       `<circle class="lm-bubble" cx="${cx}" cy="${cy}" r="${R}" fill="${empty ? "none" : col}" fill-opacity="${empty ? 0 : pr.closedFillOpacity}" stroke="${col}" stroke-width="1.6"${dash}/>` +
       // the role (PT2, role_modifiers): a type a double border, here too
-      (patternRole(r.role).line === "double" ? `<circle class="fm-bubble-type" data-lm-double="1" cx="${cx}" cy="${cy}" r="${Math.max(3, R - Math.min(patternRole(r.role).gap, R / 3))}" fill="none" stroke="${col}" stroke-width="1" pointer-events="none"${dash}/>` : "") +
+      (patternRole(r.role).line === "double" ? `<circle class="fm-bubble-type" data-lm-double="1" cx="${cx}" cy="${cy}" r="${Math.max(3, R - Math.min(patternRole(r.role).gap, R / 3))}" fill="none" stroke="${col}" stroke-width="1" pointer-events="none"${roleInnerDash(r.role, dash)}/>` : "") +
       (empty ? `<text class="fm-count fm-count-empty" x="${cx}" y="${cy + 3.5}" text-anchor="middle">${esc(pr.unknownLabel)}</text>` : "") +
       `<text class="fm-label lm-label" x="${tx}" y="${yy + 13}">${esc(fit(label + (r.uncertain ? " ?" : ""), w - (tx - x) - 4, 5.6))}</text>`;
     if (r.alternative) body += `<text class="lm-alt" x="${x + w - 11}" y="${yy + 25}" text-anchor="end">${esc(t("lm.alternative"))}</text>`;

@@ -8237,6 +8237,11 @@ body.gesturing-resize * {
 /* SHIFT-A fase 6b · a glyph drawn inline from `2d_glyphs` (menus, outliner, search) */
 .glyph-inline { display: inline-flex; align-items: center; justify-content: center; }
 .glyph-inline > svg { width: 100%; height: 100%; display: block; }
+/* MICRO-PT3 · a group drawn as a symbol (the pattern): its white header icon
+   used as a mask, painted with the ink of the list it sits in */
+.glyph-inline.glyph-mask { width: 16px; height: 16px; flex: none; background-color: currentColor;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain; }
 .addm-ic > .glyph-inline { width: 24px; height: 14px; }
 .nl-dot.nl-glyph { background: none !important; border: 0 !important; border-radius: 0; width: 16px; height: 16px; margin-top: 0; }
 /* G9 · the glyph in the Inspector's type chip: 16 px, before the type */
@@ -13344,6 +13349,12 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .fm-zoombar { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; padding-right: 84px; flex-wrap: wrap; }
 /* MICRO-UX6 · the zoom, the count, «Read as…» and the folded legend on one line */
 .fm-zoombar > .fm-head-inline { margin: 0; padding-right: 0; flex: 1 1 auto; }
+/* MICRO-PT3 p.7 · «Scale: manual · from the distance», discreet */
+.fm-scale-mode { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--text-muted); }
+.fm-scale-mode-btn { background: none; border: 0; padding: 1px 3px; font: inherit; color: var(--text-muted); cursor: pointer; border-radius: 3px; }
+.fm-scale-mode-btn[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.fm-scale-mode-btn:hover { background: var(--hover, rgba(127,127,127,0.12)); }
+.fm-scale-mode[data-fm-scale-mode-space="0"] [data-fm-scale-mode-to="distance"] { opacity: 0.6; }
 .fm-legend-fold { font-size: 12px; color: var(--text-muted); }
 .fm-legend-fold > summary { cursor: pointer; user-select: none; }
 .fm-legend-fold[open] { flex-basis: 100%; }

@@ -750,6 +750,11 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
      *  study and its files are not touched — and a unit's centre on the screen */
     __spaceProxyOrigins?: (to: "centre") => number;
     __spaceUnitScreen?: (unitId: string, down?: number) => { x: number; y: number; origin: number[] } | null;
+    /** MICRO-PT3 p.7 · «the scale from the distance»: per group of units (a
+     *  pattern's members), the diagonal of the box their proxies
+     *  make on the screen, a share of the canvas diagonal — 1e9 when the camera is inside it or the box crosses
+     *  behind it (as close as it gets), null when none of them has a proxy */
+    __spaceFootprints?: (groups: string[][]) => Array<number | null>;
   };
   probe.__spaceSelected = () => ({ selected: items.filter((i) => i.selected).map((i) => `${i.kind}:${i.id}`),
     active: items.find((i) => i.active) ? `${items.find((i) => i.active)!.kind}:${items.find((i) => i.active)!.id}` : null });
@@ -3359,6 +3364,33 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         const r = renderer.domElement.getBoundingClientRect();
         const o = new THREE.Vector3().setFromMatrixPosition(hit.matrixWorld);
         return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height, origin: [o.x, o.y, o.z] };
+      };
+      probe.__spaceFootprints = (groups: string[][]) => {
+        const want = new Set(groups.flat());
+        const boxes = new Map<string, any>();
+        content.updateMatrixWorld(true);
+        content.traverseVisible((o: any) => {
+          const u = o.userData?.unitId;
+          if (!o.isMesh || !u || !want.has(u)) return;
+          const bb = boxes.get(u) ?? new THREE.Box3();
+          bb.expandByObject(o);
+          boxes.set(u, bb);
+        });
+        const r = renderer.domElement.getBoundingClientRect();
+        return groups.map((g) => {
+          const bb = new THREE.Box3();
+          for (const u of g) { const b = boxes.get(u); if (b) bb.union(b); }
+          if (bb.isEmpty()) return null;
+          if (bb.containsPoint(camera.position)) return 1e9;
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+          for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
+            const p = new THREE.Vector3(cx, cy, cz).project(camera);
+            if (p.z > 1 || p.z < -1) return 1e9;
+            const x = (p.x + 1) / 2 * r.width, y = (1 - p.y) / 2 * r.height;
+            x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+          }
+          return Math.round(Math.hypot(x1 - x0, y1 - y0) / Math.max(1, Math.hypot(r.width, r.height)) * 1000) / 1000;
+        });
       };
       probe.__spaceOverlays = () => Object.fromEntries((["s3_labels_rm", "s3_labels_proxy", "s3_labels_sketch", "s3_proxies", "s3_proxy_wire", "s3_rm", "s3_tiles",
         "s3_grid", "s3_axis_x", "s3_axis_y", "s3_axis_z", "s3_navgizmo", "s3_epoch_box", "s3_sel_outline", "s3_gizmo", "s3_cursor", "s3_sketches"] as OverlayKey[]).map((k) => [k, ov(k)]));

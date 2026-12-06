@@ -21,7 +21,7 @@ export interface PatternRules {
   evidence: Record<string, { color: string | null; from: string | null; style: string | null }>;
   symbolGrey: string;
   /** keyed on data.pattern_role (an OPEN vocabulary): a role not listed = exemplar */
-  roles: Record<string, { line: "single" | "double"; gap: number; width: number }>;
+  roles: Record<string, { line: "single" | "double"; gap: number; width: number; style: string | null }>;
   unknownLabel: string;
   sharedMin: number;
 }
@@ -33,7 +33,7 @@ export function patternRules(): PatternRules {
       closed?: { fill_opacity?: number }; open?: { border_width?: number };
       sub_patterns?: { fill_opacity?: number; max_per_ring?: number; max_depth?: number } };
     evidence_modifiers?: Record<string, { border_from?: string; border_color?: string; border_style?: string }>;
-    role_modifiers?: Record<string, { border_line?: string; inner_gap?: number; inner_width?: number }>;
+    role_modifiers?: Record<string, { border_line?: string; inner_gap?: number; inner_width?: number; inner_style?: string }>;
     content_modifiers?: { unknown?: { label_inside?: string } };
     shared_member?: { min_patterns?: number } };
   const raw = (((rules as unknown as { node_styles?: Record<string, Raw> }).node_styles ?? {}).FunctionalUnitNodeGroup ?? {}) as Raw;
@@ -50,7 +50,9 @@ export function patternRules(): PatternRules {
   const rm = raw.role_modifiers ?? { exemplar: { border_line: "single" }, type: { border_line: "double", inner_gap: 3.5, inner_width: 1.2 } };
   for (const [k, v] of Object.entries(rm)) {
     if (k.startsWith("_") || !v || typeof v !== "object") continue;
-    roles[k] = { line: v.border_line === "double" ? "double" : "single", gap: num(v.inner_gap, 3.5), width: num(v.inner_width, 1.2) };
+    roles[k] = { line: v.border_line === "double" ? "double" : "single", gap: num(v.inner_gap, 3.5), width: num(v.inner_width, 1.2),
+      // MICRO-PT3 (1.6.52) · the inner line: type solid, variety dashed, variant dotted
+      style: typeof v.inner_style === "string" ? v.inner_style : null };
   }
   patternCache = {
     radius: { base: num(r.base, 12), perSqrtMember: num(r.per_sqrt_member, 2.4), min: num(r.min, 14), max: num(r.max, 36) },
@@ -72,7 +74,14 @@ export function patternRules(): PatternRules {
 
 /** MICRO-PT2 · how a pattern of role `role` is bordered (an open vocabulary:
  *  a role the rules do not list is drawn as an exemplar). */
-export function patternRole(role: string | null | undefined): { line: "single" | "double"; gap: number; width: number } {
+export function patternRole(role: string | null | undefined): { line: "single" | "double"; gap: number; width: number; style: string | null } {
   const roles = patternRules().roles;
-  return (role && roles[role]) || roles.exemplar || { line: "single", gap: 3.5, width: 1.2 };
+  return (role && roles[role]) || roles.exemplar || { line: "single", gap: 3.5, width: 1.2, style: null };
+}
+
+/** MICRO-PT3 · the SVG dash of a role's inner line (`inner_style`), or `fallback`
+ *  (the outer line's own dash) when the role draws it solid or says nothing */
+export function roleInnerDash(role: string | null | undefined, fallback: string): string {
+  const st = patternRole(role).style;
+  return st === "dashed" ? ' stroke-dasharray="4 2.5"' : st === "dotted" ? ' stroke-dasharray="1.2 2"' : fallback;
 }

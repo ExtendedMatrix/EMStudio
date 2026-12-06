@@ -53,7 +53,11 @@ const keys = ["mode.pattern", "mode.patternTitle", "mode.braces", "mode.matrixBr
   "lm.zoom.closer", "lm.zoom.farther", "lm.zoom.toMatrix", "lm.zoom.first", "lm.zoom.last", "lm.zoom.stepOf",
   "fm.bubble.title", "fm.bubble.emptyTitle", "fm.bubble.close", "fm.legend.bubble", "fm.legend.empty", "fm.legend.type",
   "fm.legend.shared", "fm.shared", "fm.steps.aria", "fm.steps.hint", "fm.steps.widest", "fm.role.title", "fm.role.hint",
-  "fm.role.none", "fm.role.exemplar", "fm.role.type", "fm.role.other"];
+  "fm.role.none", "fm.role.exemplar", "fm.role.type", "fm.role.other",
+  // MICRO-PT3 · the two roles more, the scale's field, the double scale
+  "fm.role.variety", "fm.role.variant", "fm.scaleField.title", "fm.scaleField.hint", "fm.scaleField.none",
+  "fm.scaleMode.label", "fm.scaleMode.aria", "fm.scaleMode.manual", "fm.scaleMode.manualHint", "fm.scaleMode.distance",
+  "fm.scaleMode.distanceHint", "fm.scaleMode.noSpace"];
 eq(keys.filter((k) => !(labBlocks.length === 2 && labBlocks.every((b) => b.includes(`"${k}":`)))), [], "PT1's texts in both LAB_TEXTS blocks (EN + IT)");
 eq(keys.filter((k) => openI18n.includes(`"${k}"`)), [], "…and none in the open dictionaries");
 // A · the name: no «functional unit» left in a visible text of the embargo
@@ -65,15 +69,17 @@ ok(!/type = "range"/.test(read("frontend/src/landscape-matrix.ts")), "C · the z
 // MICRO-PT2 · the symbol is the rules', not a view's
 const rules = JSON.parse(read("frontend/src/assets/em_visual_rules.json"));
 const fuRule = rules.node_styles?.FunctionalUnitNodeGroup;
-ok(rules.version >= "1.6.51" && !!fuRule && !!rules.edge_style?.is_in_functional_unit,
-   "PT2 · em_visual_rules ≥ 1.6.51 vendored: node_styles.FunctionalUnitNodeGroup and edge_style.is_in_functional_unit");
+ok(rules.version >= "1.6.52" && !!fuRule && !!rules.edge_style?.is_in_functional_unit,
+   "PT2/PT3 · em_visual_rules ≥ 1.6.52 vendored: node_styles.FunctionalUnitNodeGroup and edge_style.is_in_functional_unit");
 const fmSrc = read("frontend/src/functional-matrix.ts");
 ok(!/#8c8c8c/i.test(fmSrc) && !/fill-opacity="0\.1[24]"/.test(fmSrc) && /patternRules\(\)/.test(fmSrc),
    "PT2 · functional-matrix.ts draws from patternRules() (no symbol grey, no veil, no radius cabled)");
 ok(/node_styles[\s\S]{0,200}FunctionalUnitNodeGroup/.test(read("frontend/src/pattern-rules.ts")), "PT2 · pattern-rules.ts reads node_styles.FunctionalUnitNodeGroup");
 const dmNodes = JSON.parse(read("frontend/src/assets/s3Dgraphy_node_datamodel.json"));
 const roleRule = dmNodes.group_nodes.GroupNode.subtypes.FunctionalUnitNodeGroup.properties.pattern_role;
-eq([Object.keys(roleRule.values), roleRule.open], [["exemplar", "type"], true], "PT2 · the role: an open vocabulary of the datamodel (exemplar, type)");
+eq([Object.keys(roleRule.values), roleRule.open], [["exemplar", "type", "variety", "variant"], true], "PT2/PT3 · the role: an open vocabulary of the datamodel (exemplar, type, variety, variant)");
+eq(["type", "variety", "variant"].map((k) => fuRule.role_modifiers[k].inner_style), ["solid", "dashed", "dotted"],
+   "PT3 · the inner line of the double border: type solid, variety dashed, variant dotted (role_modifiers.inner_style)");
 
 // ── 2 · 3 · the page ─────────────────────────────────────────────────────────
 const S3D = process.env.S3D ?? path.resolve(ROOT, "../s3Dgraphy");
@@ -374,7 +380,7 @@ try {
     await H(page, () => window.__EM_DRAG__.select("STORES"));
     const roleSel = '[data-insp-pattern-role="STORES"] select';
     await page.waitForSelector(roleSel, { timeout: 20000 });
-    eq(await H(page, (q) => [...document.querySelector(q).options].map((o) => o.value), roleSel), ["", "exemplar", "type"],
+    eq(await H(page, (q) => [...document.querySelector(q).options].map((o) => o.value), roleSel), ["", "exemplar", "type", "variety", "variant"],
        "4b · the Inspector's role: «— not said» and the terms of the datamodel's vocabulary");
     await page.selectOption(roleSel, "type");
     await page.waitForSelector('.pt-layer [data-fm-unit="STORES"][data-fm-double="1"] circle.fm-bubble-type', { timeout: 20000 });
@@ -384,6 +390,35 @@ try {
     await page.selectOption(roleSel, "");
     await page.waitForFunction(() => !document.querySelector('.pt-layer [data-fm-unit="STORES"][data-fm-double="1"]'), null, { timeout: 20000 });
     ok(true, "4b · «— not said»: the key removed, a single border again");
+    // 4d · MICRO-PT3 · «variety»: the double border, the inner line dashed
+    await page.selectOption(roleSel, "variety");
+    await page.waitForSelector('.pt-layer [data-fm-unit="STORES"][data-fm-double="1"] circle.fm-bubble-type', { timeout: 20000 });
+    eq(await H(page, () => document.querySelector('.pt-layer [data-fm-unit="STORES"] circle.fm-bubble-type').getAttribute("stroke-dasharray")), "4 2.5",
+       "4d · PT3 · «varietà»: the double border, the inner line dashed");
+    await shot(page, "pt3-4d-varieta", '.pt-layer [data-fm-unit="CASTLE"]');
+    await page.selectOption(roleSel, "");
+    // 4e · MICRO-PT3 · the scale's field in the Inspector of the pattern
+    const scaleSel = '[data-insp-pattern-scale="STORES"] select';
+    await page.waitForSelector(scaleSel, { timeout: 20000 });
+    eq(await H(page, (q) => [...document.querySelector(q).options].map((o) => o.value), scaleSel), ["", "territory", "complex", "building", "room", "component"],
+       "4e · PT3 · the Inspector's scale: «— not declared» and the five classes of the datamodel");
+    eq(await H(page, (q) => document.querySelector(q).value, scaleSel), "room", "4e · …showing the declared scale of the stores");
+    // 4f · MICRO-PT3 · «Scale: manual · from the distance» in the tab's row
+    const sw = await H(page, () => { const b = document.querySelector(".pt-layer [data-fm-scale-mode]");
+      return b ? { mode: b.dataset.fmScaleMode, space: b.dataset.fmScaleModeSpace, to: [...b.querySelectorAll("[data-fm-scale-mode-to]")].map((x) => x.dataset.fmScaleModeTo) } : null; });
+    eq(sw, { mode: "manual", space: "0", to: ["manual", "distance"] }, "4f · PT3 · the switch of the row: manual by default, no Space open");
+    const pick = await H(page, async () => {
+      const m = await import("/em/studio/src/functional-matrix.ts");
+      const st = ["building", "room", "component"];
+      return [m.fmStepFromShares(st, { building: [0.9], room: [0.5, 0.3], component: [0.4] }, null),
+              m.fmStepFromShares(st, { building: [0.6], room: [0.3], component: [0.1] }, null),
+              m.fmStepFromShares(st, { building: [0.3], room: [0.1], component: [0.02] }, null),
+              m.fmStepFromShares(st, { building: [0.1], room: [0.03], component: [0.01] }, null),
+              m.fmStepFromShares(st, { building: [0.6], room: [0.22], component: [0.1] }, "room"),
+              m.fmStepFromShares(st, { building: [0.6], room: [0.27], component: [0.27] }, "room")];
+    });
+    eq(pick, ["component", "room", "building", "building", "room", "room"],
+       "4f · PT3 · the step from the screen: the narrowest scale filling a quarter, a margin around the current one");
     eq(errors, [], "4a–4b: no page error");
     await ctx.close();
   }

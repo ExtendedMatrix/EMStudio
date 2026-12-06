@@ -28,7 +28,7 @@
  * answer in memory, and draws it. The document receives nothing.
  */
 import { nodeStyle } from "./palette";
-import { patternRole, patternRules } from "./pattern-rules";
+import { patternRole, patternRules, roleInnerDash } from "./pattern-rules";
 import { polygonOf } from "./shape-geom";
 
 // ── the answer of the bridge (s3dgraphy.functional_matrix) ──────────────────
@@ -112,6 +112,10 @@ export interface FmHost {
   };
   /** MICRO-MF07 · a graph with no functional unit: the row with its actions */
   empty?(body: HTMLElement): void;
+  /** MICRO-PT3 p.7 · «the scale from the distance»: per group of units, the
+   *  share of the open 3D Space's diagonal their proxies fill on the screen
+   *  (null for a group with no proxy); null altogether when no Space is open */
+  footprints?(groups: string[][]): Array<number | null> | null;
   /** MICRO-PT1/PT2 · the role of a pattern, read from its node
    *  (`data.pattern_role`, node datamodel 1.6.60, an OPEN vocabulary): «type»
    *  (the synthetic pattern) is drawn with a double border
@@ -567,7 +571,7 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
         `fill="${empty ? "none" : col}" fill-opacity="${empty ? 0 : pr.closedFillOpacity}" stroke="${col}" stroke-width="${pr.borderWidth}"${dash}/>`;
       // the role (em_visual_rules role_modifiers): a type a double border
       if (rl.line === "double")
-        s += `<circle class="fm-bubble-type" cx="${cx}" cy="${cy}" r="${R - rl.gap}" fill="none" stroke="${col}" stroke-width="${rl.width}"${dash} pointer-events="none"/>`;
+        s += `<circle class="fm-bubble-type" cx="${cx}" cy="${cy}" r="${R - rl.gap}" fill="none" stroke="${col}" stroke-width="${rl.width}"${roleInnerDash(role, dash)} pointer-events="none"/>`;
       if (!empty) s += subCircles(c, u, cx, cy, R, 1, new Set([...path, id]));
       const n = empty ? pr.unknownLabel : String(u.count_all);
       const ny = kids.length ? cy - R * 0.62 + 4 : cy + 4;
@@ -757,6 +761,138 @@ export function fmScaleStep(winId: string, steps: string[] = fmScaleSteps(state.
   return cur && steps.includes(cur) ? cur : steps[0];
 }
 export function setFmScaleStep(winId: string, scale: string): void { scaleStepOf.set(winId, scale); }
+
+// ── MICRO-PT3 p.7 · THE DOUBLE SCALE ──────────────────────────────────────
+// Two ways, per window: «manual» (the arrows, the base case, with or without
+// the 3D Space) and «from the distance» (the camera of the open Space chooses
+// the step). The thresholds are not distances: a step is legible when its
+// patterns, on the Space's screen, still fill a share of it [scelta PT3].
+export type FmScaleMode = "manual" | "distance";
+const scaleModeOf = new Map<string, FmScaleMode>();
+export function fmScaleMode(winId: string): FmScaleMode { return scaleModeOf.get(winId) ?? "manual"; }
+/** the share of the Space's diagonal the median pattern of a step must fill
+ *  to be the step; ± the margin against flicker at the threshold [scelta PT3] */
+export const FM_DISTANCE_SHARE = 0.25;
+const FM_DISTANCE_MARGIN = 0.05;
+/** the member units of a pattern, through its sub-patterns (distinct) */
+function unitsUnder(by: Map<string, FmUnit>, id: string): string[] {
+  const out = new Set<string>();
+  const seen = new Set<string>();
+  const todo = [id];
+  while (todo.length) {
+    const u = by.get(todo.pop()!);
+    if (!u || seen.has(u.id)) continue;
+    seen.add(u.id);
+    for (const m of u.members) out.add(m.id);
+    todo.push(...u.children);
+  }
+  return [...out];
+}
+/** The step the distance gives (pure: the checks call it). `shares[scale]`:
+ *  the shares of the step's patterns on the screen (those with a proxy). The
+ *  narrowest step whose median pattern fills at least the threshold; none →
+ *  the widest. Around the current step the threshold has a margin: closer by
+ *  `+margin` to go down, farther by `−margin` to go up. */
+export function fmStepFromShares(steps: string[], shares: Record<string, number[]>, cur: string | null,
+                                 share = FM_DISTANCE_SHARE, margin = FM_DISTANCE_MARGIN): string | null {
+  if (!steps.length) return null;
+  const med = (xs: number[] | undefined): number | null => {
+    if (!xs?.length) return null;
+    const v = [...xs].sort((p, q) => p - q);
+    return v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+  };
+  const ci = cur ? steps.indexOf(cur) : -1;
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const m = med(shares[steps[i]]);
+    if (m == null) continue;
+    // narrower than the current: it must be clearly legible; the current
+    // stays while it is not clearly too small
+    const need = ci < 0 ? share : i > ci ? share + margin : i === ci ? share - margin : share;
+    if (m >= need) return steps[i];
+  }
+  return steps[0];
+}
+/** the shares of every step's patterns in the open Space (null: no Space) */
+function sharesNow(a: FmAnswer, steps: string[]): Record<string, number[]> | null {
+  if (!host?.footprints) return null;
+  const by = unitsById(a);
+  const groups: string[][] = [];
+  const of: string[] = [];
+  for (const sc of steps) for (const id of fmScaleRoots(a, sc)) { groups.push(unitsUnder(by, id)); of.push(sc); }
+  const got = host.footprints(groups);
+  if (!got) return null;
+  const out: Record<string, number[]> = {};
+  got.forEach((v, i) => { if (v != null) (out[of[i]] ??= []).push(v); });
+  return out;
+}
+/** what the last reading said, per window (the checks' `fmDistanceLog`) */
+const distanceLog = new Map<string, Array<{ at: number; step: string | null; shares: Record<string, number> }>>();
+export function fmDistanceLog(winId: string): Array<{ at: number; step: string | null; shares: Record<string, number> }> {
+  return [...(distanceLog.get(winId) ?? [])];
+}
+let distanceTimer: number | null = null;
+function distanceTick(): void {
+  const a = state.answer;
+  const wins = [...scaleModeOf].filter(([, m]) => m === "distance").map(([w]) => w);
+  if (!wins.length || !host) { if (distanceTimer != null) { clearInterval(distanceTimer); distanceTimer = null; } return; }
+  if (!a) return;
+  const steps = fmScaleSteps(a);
+  const shares = sharesNow(a, steps);
+  if (!shares) return;
+  let moved = false;
+  for (const w of wins) {
+    if (!document.querySelector(`[data-fm-zoom="${CSS.escape(w)}"]`)) continue;
+    const cur = fmScaleStep(w, steps);
+    const next = fmStepFromShares(steps, shares, cur);
+    if (next && next !== cur) {
+      setFmScaleStep(w, next);
+      moved = true;
+      const medians: Record<string, number> = {};
+      for (const [k, v] of Object.entries(shares)) medians[k] = Math.round(v.sort((p, q) => p - q)[Math.floor(v.length / 2)] * 1000) / 1000;
+      const log = distanceLog.get(w) ?? [];
+      log.push({ at: Date.now(), step: next, shares: medians });
+      distanceLog.set(w, log.slice(-50));
+    }
+  }
+  if (moved) host.changed();
+}
+export function setFmScaleMode(winId: string, mode: FmScaleMode): void {
+  scaleModeOf.set(winId, mode);
+  if (mode === "distance" && distanceTimer == null) distanceTimer = window.setInterval(distanceTick, 300);
+  if (mode === "distance") distanceTick();
+}
+/** «Scale: manual · from the distance» — the discreet switch of the row */
+function scaleModeSwitch(winId: string, t: FmHost["t"], changed: () => void): HTMLElement {
+  const mode = fmScaleMode(winId);
+  const space = !!host?.footprints && host.footprints([]) !== null;
+  const box = document.createElement("span");
+  box.className = "fm-scale-mode";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", t("fm.scaleMode.aria"));
+  box.dataset.fmScaleMode = mode;
+  box.dataset.fmScaleModeSpace = space ? "1" : "0";
+  const lab = document.createElement("span");
+  lab.className = "fm-scale-mode-label";
+  lab.textContent = t("fm.scaleMode.label");
+  box.appendChild(lab);
+  (["manual", "distance"] as FmScaleMode[]).forEach((m, i) => {
+    if (i) { const dot = document.createElement("span"); dot.className = "fm-scale-mode-dot"; dot.textContent = "·"; box.appendChild(dot); }
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "fm-scale-mode-btn";
+    b.dataset.fmScaleModeTo = m;
+    b.textContent = t(`fm.scaleMode.${m}`);
+    b.setAttribute("aria-pressed", String(mode === m));
+    b.title = m === "distance" && !space ? t("fm.scaleMode.noSpace") : t(`fm.scaleMode.${m}Hint`);
+    b.addEventListener("click", () => {
+      if (fmScaleMode(winId) === m) return;
+      setFmScaleMode(winId, m);
+      changed();
+    });
+    box.appendChild(b);
+  });
+  return box;
+}
 
 /** ← · scale label · ●○○ · → — the same control as the steps of PT1
  *  (`data-fm-step`, the keys ← →), its steps the declared scales */
@@ -1024,11 +1160,15 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
     bar.appendChild(scaleControl(winId, steps, scaleStep, t, (sc) => {
       if (landStep && sc === "territory") zoom!.set?.(winId, 4);
       else { if (landStep) zoom!.set?.(winId, 1); setFmScaleStep(winId, sc); }
+      // MICRO-PT3 p.7 · an arrow is the manual scale again [scelta PT3]
+      if (fmScaleMode(winId) === "distance") scaleModeOf.set(winId, "manual");
       recordStep(body, winId, before, levelOf(sc));
       h.changed();
     }, opts.toMatrix,
     // the landscape's own steps 2–3 (reached by the hook `setZoom` only) keep their names
     onLand && lmLevel < 4 ? t(`lm.zoom.${lmLevel}`) : undefined));
+    // MICRO-PT3 p.7 · «Scale: manual · from the distance» (the declared scales only)
+    if (own.length > 1 && !onLand) bar.appendChild(scaleModeSwitch(winId, t, () => h.changed()));
     body.appendChild(bar);
     if (onLand) {
       bar.querySelector<HTMLElement>("[data-fm-zoom]")!.dataset.fmLandscape = String(lmLevel);

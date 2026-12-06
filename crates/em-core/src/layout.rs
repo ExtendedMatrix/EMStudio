@@ -54,6 +54,9 @@ pub struct LayoutOptions {
     /// three deliveries (CLI, WASM, desktop) compute the same boxes — the
     /// determinism contract does not survive a table each caller supplies.
     pub type_boxes: crate::geometry::TypeBoxes,
+    /// MICRO-PT3 · the types drawn as a symbol sized by their members (the
+    /// pattern): their box comes from the rules and the graph, per node.
+    pub pattern_boxes: crate::geometry::PatternBoxes,
     // Crossing-minimisation sweeps (v5: down and up alternately, the best kept)
     pub barycenter_sweeps: u32,
     /// v5 · a row of leaves wider than this folds onto rows inserted below it;
@@ -138,6 +141,7 @@ impl Default for LayoutOptions {
             default_node_w: 90.0,
             default_node_h: 32.0,
             type_boxes: crate::geometry::type_boxes(),
+            pattern_boxes: crate::geometry::pattern_boxes(),
             barycenter_sweeps: 8,
             wrap_width: 0.0,
             group_weight: 1,
@@ -198,8 +202,19 @@ pub fn compute(graph: &Graph, opts: &LayoutOptions) -> Layout {
 /// a layout, it is a correction of four numbers per node.
 pub fn reassert_sizes(graph: &Graph, sketch: &Layout, opts: &LayoutOptions) -> Layout {
     let mut out = sketch.clone();
+    let patterns = crate::geometry::pattern_sizes(&opts.pattern_boxes, graph);
     for node in &graph.nodes {
         let Some(rect) = out.positions.get_mut(&node.id) else { continue };
+        // MICRO-PT3 · a pattern's box is its circle's and its name's: re-asserted
+        // around the same CENTRE (x of the middle, y of the top), so nothing moves
+        if let Some(&(w, h)) = patterns.get(&node.id) {
+            if (rect.w, rect.h) != (w, h) {
+                rect.x += (rect.w - w) / 2.0;
+                rect.w = w;
+                rect.h = h;
+            }
+            continue;
+        }
         // a GROUP box is sized by what it contains, not by its type — leave it to
         // the real layout, which is the only thing that knows its members
         let kind = node
@@ -734,10 +749,15 @@ pub fn compute_with_sketch(
         .collect();
     // node index → the box it is drawn with as a LEAF (its type's geometry, or
     // the square glyph box when the node draws a glyph of its own: EM1/EM2)
+    let pattern_sizes = crate::geometry::pattern_sizes(&opts.pattern_boxes, graph);
     let leaf_box: Vec<(f64, f64)> = graph
         .nodes
         .iter()
         .map(|nd| {
+            // MICRO-PT3 · a pattern: the box of its circle and its name
+            if let Some(&wh) = pattern_sizes.get(&nd.id) {
+                return wh;
+            }
             let kind = nd
                 .data
                 .get(crate::geometry::GLYPH_BY_DATA_KEY)

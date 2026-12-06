@@ -67,6 +67,9 @@ export interface InspectorCallbacks {
   /** MICRO-PT2 · the role of a pattern (data.pattern_role, an open vocabulary),
    *  editable — given only where the pattern is (the lab, embargo) */
   patternRole?: (nodeId: string) => HTMLElement | null;
+  /** MICRO-PT3 · the SCALE of a pattern (data.scale, the dimensional class it is
+   *  attributed to, declared as an epoch is), a choice — the lab, embargo */
+  patternScale?: (nodeId: string) => HTMLElement | null;
   /** MICRO-OUTLINER-EPOCHE-TOOLTIP p.2 · the epochs of a unit, a model or a
    *  container, each with «Sposta qui» / «Estendi anche qui» / «Togli da qui» */
   epochMoves?: (nodeId: string) => HTMLElement | null;
@@ -825,6 +828,12 @@ export function renderInspector(
       const box = cb.patternRole(nodeId);
       if (box) { shownAbove.add(key); root.appendChild(box); }
       continue;
+    }
+    // MICRO-PT3 · the scale of a pattern: declared here, empty too (until PT3 it
+    // was a read-only line, and only when somebody had written it elsewhere)
+    if (rule.field === "scale" && cb.patternScale) {
+      const box = cb.patternScale(nodeId);
+      if (box) { shownAbove.add(key); root.appendChild(box); continue; }
     }
     const raw = ((node.data ?? {}) as Record<string, unknown>)[key];
     if (raw === undefined || raw === null || raw === "") continue;
