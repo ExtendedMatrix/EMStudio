@@ -10034,7 +10034,8 @@ tr.tv-sel-act > td { background: color-mix(in srgb, var(--accent) 42%, transpare
 .scn-label.u.k-proxy.sel.act { background: #ffaa40; color: #2a1600; }
 /* the menu's groups fold, as Blender's panels */
 .ov-group-head .ov-fold { border: 0; background: none; padding: 0 4px 0 0; cursor: pointer; color: inherit; font: inherit; }
-.ov-group.folded > :not(.ov-group-head) { display: none; }
+/* MICRO-SP6 p.1 · with the panel's id: `#overlay-panel .ov-row { display: flex }` won before */
+.ov-group.folded > :not(.ov-group-head), #overlay-panel .ov-group.folded > :not(.ov-group-head) { display: none; }
 .ov-range { display: grid; grid-template-columns: 1fr 9ch; gap: 2px 8px; align-items: center; padding: 2px 0 2px 22px; font-size: 0.78rem; }
 .ov-range input[type="range"] { grid-column: 1 / -1; width: 100%; }
 .ov-range output { text-align: right; font-variant-numeric: tabular-nums; }
@@ -13355,6 +13356,13 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .fm-scale-mode-btn[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .fm-scale-mode-btn:hover { background: var(--hover, rgba(127,127,127,0.12)); }
 .fm-scale-mode[data-fm-scale-mode-space="0"] [data-fm-scale-mode-to="distance"] { opacity: 0.6; }
+/* MICRO-SP6 p.3 · one declared scale: the switch off, the reason and «create one…» beside it */
+.fm-scale-mode[data-fm-scale-mode-off] .fm-scale-mode-btn { opacity: 0.45; cursor: default; text-decoration: none; font-weight: 400; }
+.fm-scale-mode[data-fm-scale-mode-off] .fm-scale-mode-btn:hover { background: none; }
+.fm-scale-why-row { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; padding: 2px 8px 4px; font-size: 11px; color: var(--text-muted); }
+.fm-scale-mode-why { font-style: italic; }
+.fm-scale-mode-create { background: none; border: 0; padding: 1px 3px; font: inherit; color: var(--accent); cursor: pointer; white-space: nowrap; }
+.fm-scale-mode-create:hover { text-decoration: underline; }
 .fm-legend-fold { font-size: 12px; color: var(--text-muted); }
 .fm-legend-fold > summary { cursor: pointer; user-select: none; }
 .fm-legend-fold[open] { flex-basis: 100%; }
@@ -13861,3 +13869,7 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .fp-nothere { margin: 8px 0 2px; font-size: 12px; color: var(--text-muted); }
 .fp-nothere summary { cursor: pointer; }
 .fp-nothere .fp-sub { margin: 4px 0 0 14px; line-height: 1.4; }
+
+/* MICRO-SP6 p.2 · «Hide when far»: the opacity a far decorator is given follows
+   the distance; the short transition smooths a jump of the camera */
+.scn-label, .scn-mark, .scn-mark-label { transition: opacity 0.2s ease; }

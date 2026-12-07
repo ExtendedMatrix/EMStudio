@@ -450,6 +450,26 @@ try {
     });
     eq(pick, ["component", "room", "building", "building", "room", "room"],
        "4f · PT3 · the step from the screen: the narrowest scale filling a quarter, a margin around the current one");
+    // MICRO-SP6 p.3 · above the widest declared scale the landscape's city
+    // (a first step that measures nothing): every declared scale is passed
+    // first, the city under HALF the threshold, a margin to come back
+    const land = await H(page, async () => {
+      const m = await import("/em/studio/src/functional-matrix.ts");
+      const st = ["territory", "building", "room", "component"];
+      return [m.fmStepFromShares(st, { building: [0.2], room: [0.1], component: [0.02] }, "room"),
+              m.fmStepFromShares(st, { building: [0.1], room: [0.04], component: [0.01] }, "building"),
+              m.fmStepFromShares(st, { building: [0.15], room: [0.05], component: [0.01] }, "territory"),
+              m.fmStepFromShares(st, { building: [0.2], room: [0.07], component: [0.01] }, "territory"),
+              m.fmStepFromShares(["room"], { room: [0.01] }, "room"),
+              m.fmScaleMode("no-such-window"), m.fmScaleModeChosen("no-such-window")];
+    });
+    eq(land, ["building", "territory", "territory", "building", "room", "manual", false],
+       "4f · SP6 · from the distance: room → building before the city; the city under half the threshold, back with a margin; one scale stays; no Space open → manual, not chosen");
+    // MICRO-SP6 p.3 · ONE declared scale (the stores of the villa are «room», the castle «building»: two; here a
+    // single-scale answer is read on the switch's words): the switch's reason and «create one…» exist in both languages
+    ok(await H(page, async () => { const i = await import("/em/studio/src/i18n.ts");
+      return ["fm.scaleMode.singleLine", "fm.scaleMode.single", "fm.scaleMode.create"].every((k) => i.t(k) !== k); }),
+       "4f · SP6 · the off switch's words are there");
     eq(errors, [], "4a–4b: no page error");
     await ctx.close();
   }

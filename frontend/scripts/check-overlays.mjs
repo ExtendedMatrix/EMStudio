@@ -227,4 +227,24 @@ ok(O.overlayShown(null, "warning"), "no state → drawn (a renderer without over
   eq(O.drawnOverlayCounts(), {}, "a new paint starts from zero");
 }
 
+// ── MICRO-SP6 · the triangle of the sections, «Hide when far» ────────────────
+{
+  const main = readFileSync(`${SRC}main.ts`, "utf8");
+  const css = readFileSync(`${SRC}style.css`, "utf8");
+  const s3d = readFileSync(`${SRC}scene3d.ts`, "utf8");
+  ok(/#overlay-panel \.ov-group\.folded > :not\(\.ov-group-head\)\s*[,{]/.test(css) || /, #overlay-panel \.ov-group\.folded > :not\(\.ov-group-head\) \{ display: none; \}/.test(css),
+    "SP6 p.1 · a folded section hides its rows with the panel's id (`#overlay-panel .ov-row { display: flex }` won before)");
+  ok(/sessionStorage\.getItem\(OV_FOLDED_KEY\)/.test(main) && /sessionStorage\.setItem\(OV_FOLDED_KEY/.test(main),
+    "SP6 p.1 · the folded sections are the session's");
+  ok(/dataset\.ov = "s3_hide_far"/.test(main) && /g\.key === "space3d_decor"/.test(main),
+    "SP6 p.2 · «Hide when far» is a row of the Space's decorators");
+  ok(O.farGlyphsHidden(O.defaultOverlays("space")), "SP6 p.2 · «Hide when far» is on by default");
+  ok(!O.farGlyphsHidden(O.withHideFar(O.defaultOverlays("space"), false)), "SP6 p.2 · …and switched off it is kept (keepFar)");
+  ok(O.farGlyphsHidden(O.withHideFar(O.withHideFar(O.defaultOverlays("space"), false), true)), "SP6 p.2 · …and on again");
+  eq(O.withHideFar(O.withHideFar(O.defaultOverlays("space"), false), true), O.defaultOverlays("space"), "SP6 p.2 · on again = untouched, nothing kept");
+  ok(/hideFar: \(\) => \{ const st = overlaysOfWin\(win\.id, "space"\)/.test(main), "SP6 p.2 · the Space's window passes its own switch to the scene");
+  ok(/export const FAR_SHOW = 0\.1;/.test(s3d) && /export const FAR_GONE = 0\.06;/.test(s3d), "SP6 p.2 · the thresholds: whole at a tenth of the diagonal, gone at 6 %");
+  mem.clear();
+}
+
 console.log(`check-overlays: ${checks} checks OK`);

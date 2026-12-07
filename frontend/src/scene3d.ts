@@ -428,6 +428,22 @@ export interface SceneMark {
  *  (0 = never; a probe's `__EM_UPLOAD_HOLD__` wins) — measured in the report, see there */
 export const UPLOAD_HOLD_MS = 0;
 
+/** MICRO-SP6 p.2 (E.D., 7 Dec 2026: «una opzione di autohide per i
+ *  decoratori, attiva di default») · the threshold is a SHARE of the Space's
+ *  diagonal, as the scale from the distance of PT3 (`FM_DISTANCE_SHARE`), not
+ *  metres: a decorator is whole while its object fills at least `FAR_SHOW` of
+ *  it on the screen, fades between, and is gone under `FAR_GONE` [scelta SP6,
+ *  measured in the report] */
+export const FAR_SHOW = 0.1;
+export const FAR_GONE = 0.06;
+/** the opacity of a decorator whose object fills `share` (pure: the checks call it) */
+export function farAlpha(share: number | null, show = FAR_SHOW, gone = FAR_GONE): number {
+  if (share == null || !Number.isFinite(share)) return 1;
+  if (share >= show) return 1;
+  if (share <= gone) return 0;
+  return Math.round(((share - gone) / (show - gone)) * 100) / 100;
+}
+
 /** MICRO-VIEWER-SPAZIO-EMTREE p.4 · what the renderer drew in its last frame */
 export interface SceneStats { triangles: number; vertices: number; objects: number; calls: number; points: number; fps: number }
 
@@ -458,6 +474,11 @@ export interface SpaceSceneOptions {
   onTool?: (hit: ToolHit | null, dbl: boolean) => boolean;
   /** …the marks to draw, read at every frame (cheap: a few points), and a click on one */
   marks?: () => SceneMark[];
+  /** MICRO-SP6 p.2 · «Hide when far» (the Overlays' decorators, on by default):
+   *  a mark (dot + label) and a label of a proxy / a model fade out when their
+   *  object fills less than `FAR_SHOW` of the Space's diagonal on the screen,
+   *  and are gone under `FAR_GONE`. Not asked = never hidden (the Viewer, a story) */
+  hideFar?: () => boolean;
   onMark?: (id: string) => void;
   /** MICRO-RITOCCHI-CHIARI p.3 · the point mark that G (or a drag of its label)
    *  moves now — the selected 3D extractor with a point anchor — and where it is */
@@ -3146,6 +3167,71 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       // MICRO-GIZMO-ASSI · the sketches' labels (their name, over their box),
       // an overlay of their own; kept across rebuilds, as the sketches
       const sketchLabels = new Map<string, { el: HTMLElement; p: any }>();
+      // ── MICRO-SP6 p.2 · «Hide when far» ──────────────────────────────────
+      // the world boxes of the drawn objects (models and proxies; a tileset or
+      // a splat is a territory, never a decorator's object [scelta SP6]),
+      // weighed again once a second — not at every frame
+      let farBoxes = new Map<string, any>();
+      let farBoxesAt = -1e9;
+      // read at every placement (an object lookup): a switch of the panel is seen at the next frame
+      const farOn = (): boolean => !!opts.hideFar?.();
+      const farBoxesNow = (): Map<string, any> => {
+        const n = performance.now();
+        if (n - farBoxesAt < 1000) return farBoxes;
+        farBoxesAt = n;
+        const out = new Map<string, any>();
+        for (const [k, o] of roots) {
+          if (!(k.startsWith("rm:") || k.startsWith("proxy:"))) continue;
+          const it = drawn.get(k)?.item;
+          if (it?.tiles || it?.splat || !o.visible) continue;
+          o.updateMatrixWorld(true);
+          const b = new THREE.Box3().setFromObject(o);
+          if (!b.isEmpty()) out.set(k, b);
+        }
+        farBoxes = out;
+        return out;
+      };
+      /** the share of the Space's diagonal a world box fills on the screen
+       *  (1e9: the camera inside it, or the box crossing behind it) */
+      const shareOfBox = (bb: any, W: number, H: number): number => {
+        if (bb.containsPoint(camera.position)) return 1e9;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        const p = new THREE.Vector3();
+        for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
+          p.set(cx, cy, cz).project(camera);
+          if (p.z > 1 || p.z < -1) return 1e9;
+          const x = (p.x + 1) / 2 * W, y = (1 - p.y) / 2 * H;
+          x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+        }
+        return Math.hypot(x1 - x0, y1 - y0) / Math.max(1, Math.hypot(W, H));
+      };
+      /** a mark's object: the smallest drawn model or proxy whose box holds
+       *  its first point (a little larger); none → the whole content, so a
+       *  mark alone in the void goes only when everything is far [scelta SP6] */
+      const farMarkObj = new Map<string, { sig: string; at: number; box: any }>();
+      const markBox = (m: SceneMark): any => {
+        const v = m.vertices[0];
+        const sig = `${v[0]},${v[1]},${v[2]}`;
+        farBoxesNow();
+        const kept = farMarkObj.get(m.id);
+        if (kept && kept.sig === sig && kept.at === farBoxesAt) return kept.box;
+        const pt = new THREE.Vector3(v[0], v[1], v[2]);
+        let best: any = null, bestVol = Infinity;
+        for (const b of farBoxesNow().values()) {
+          const sz = b.getSize(new THREE.Vector3());
+          const pad = Math.max(0.25, 0.02 * Math.max(sz.x, sz.y, sz.z));
+          if (!b.clone().expandByScalar(pad).containsPoint(pt)) continue;
+          const vol = Math.max(sz.x, 1e-3) * Math.max(sz.y, 1e-3) * Math.max(sz.z, 1e-3);
+          if (vol < bestVol) { bestVol = vol; best = b; }
+        }
+        const box = best ?? extent();
+        farMarkObj.set(m.id, { sig, at: farBoxesAt, box });
+        return box;
+      };
+      /** what the probe reads: per decorator its share and opacity */
+      const farSeen = new Map<string, { share: number; alpha: number }>();
+      (probe as Record<string, unknown>).__spaceFar = () => ({ on: farOn(), show: FAR_SHOW, gone: FAR_GONE,
+        items: Object.fromEntries([...farSeen].map(([k, v]) => [k, { share: Math.round(v.share * 1000) / 1000, alpha: v.alpha }])) });
       const sketchAnchors = (): Array<{ el: HTMLElement; p: any }> => {
         const on = ov("s3_labels_sketch") && sketchGroup.visible;
         const names = on ? new Map(listSketches().map((s: Sketch) => [s.id, s.name])) : new Map<string, string>();
@@ -3189,11 +3275,25 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           // nearest (the selected first) is shown, with «+N» for the others
           // under it; the others come back as the view gets nearer
           const vis: Array<{ a: typeof anchors[number]; x: number; y: number; z: number; w: number; h: number; pri: number }> = [];
+          const far = farOn();
           for (const a of [...anchors, ...skA]) {
             const kd = a.el.classList.contains("k-proxy") ? "proxy" : a.el.classList.contains("k-sketch") ? "sketch" : "rm";
             if (kd !== "sketch" && !kinds[kd]) { a.el.style.display = "none"; continue; }
             const v = a.p.clone().project(camera);
             if (!(v.z < 1)) { a.el.style.display = "none"; continue; }
+            // MICRO-SP6 p.2 · a label of a proxy or a model whose object is small on
+            // the screen fades out (the selected one stays; a label with no
+            // object drawn — a file missing — says something, and stays)
+            if (kd !== "sketch") {
+              const fk = `${kd}:${a.el.dataset.id ?? ""}`;
+              const bb = far && !a.el.classList.contains("sel") ? farBoxesNow().get(fk) : null;
+              const alpha = bb ? farAlpha(shareOfBox(bb, W, H)) : 1;
+              if (bb) farSeen.set(`label:${fk}`, { share: shareOfBox(bb, W, H), alpha });
+              else farSeen.delete(`label:${fk}`);
+              const op = alpha < 1 ? String(alpha) : "";
+              if (a.el.style.opacity !== op) a.el.style.opacity = op;
+              if (alpha <= 0) { a.el.style.display = "none"; continue; }
+            }
             const x = ((v.x + 1) / 2) * W, y = ((1 - v.y) / 2) * H;
             a.el.style.left = `${x}px`;
             a.el.style.top = `${y}px`;
@@ -3754,11 +3854,22 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         const groups = [...marksEl.children] as SVGGElement[];
         const labs = [...markLabels.children] as HTMLElement[];
         let li = 0;
+        const far = farOn();
         ms.forEach((m, k) => {
           const g = groups[k];
           if (!g) return;
           const pts = (markMove && markMove.id === m.id ? [markMove.cur] : m.vertices).map(proj);
-          const ok = pts.every(Boolean);
+          // MICRO-SP6 p.2 · a decorator far away (its object small on the screen)
+          // fades and goes; the selected one, the one being traced or moved stay
+          let alpha = 1;
+          if (far && !m.selected && !m.draft && !(markMove && markMove.id === m.id) && m.vertices.length) {
+            const sh = shareOfBox(markBox(m), W, H);
+            alpha = farAlpha(sh);
+            farSeen.set(`mark:${m.id}`, { share: sh, alpha });
+          } else farSeen.delete(`mark:${m.id}`);
+          const ok = pts.every(Boolean) && alpha > 0;
+          const op = alpha < 1 ? String(alpha) : "";
+          if (g.style.opacity !== op) g.style.opacity = op;
           g.style.display = ok ? "" : "none";
           if (ok) {
             const shape = g.querySelector("polyline, polygon");
@@ -3767,7 +3878,11 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           }
           if (!m.draft && m.label) {
             const l = labs[li++];
-            if (l) { l.style.display = ok ? "" : "none"; if (ok) { l.style.left = `${pts[0]!.x}px`; l.style.top = `${pts[0]!.y}px`; } }
+            if (l) {
+              l.style.display = ok ? "" : "none";
+              if (l.style.opacity !== op) l.style.opacity = op;
+              if (ok) { l.style.left = `${pts[0]!.x}px`; l.style.top = `${pts[0]!.y}px`; }
+            }
           }
         });
       };

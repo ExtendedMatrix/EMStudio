@@ -121,6 +121,10 @@ export interface FmHost {
    *  (the synthetic pattern) is drawn with a double border
    *  (em_visual_rules `role_modifiers`), any other role as an exemplar. */
   role?(id: string): string | null;
+  /** MICRO-SP6 p.3 · a graph with ONE declared scale has no step above it:
+   *  «create one» — the creation of a pattern (MICRO-PT5's when it is there,
+   *  the jar's «New pattern…» meanwhile) on the patterns `of` that step */
+  createWider?(of: string[], scale: string): void;
 }
 
 /** MICRO-PT1 · how one drawing of the Functional Matrix is asked: the tab
@@ -789,7 +793,16 @@ export function setFmScaleStep(winId: string, scale: string): void { scaleStepOf
 // patterns, on the Space's screen, still fill a share of it [scelta PT3].
 export type FmScaleMode = "manual" | "distance";
 const scaleModeOf = new Map<string, FmScaleMode>();
-export function fmScaleMode(winId: string): FmScaleMode { return scaleModeOf.get(winId) ?? "manual"; }
+/** MICRO-SP6 p.3 (E.D., 7 Dec 2026: «se mi allontano mi aspetto automatismo
+ *  nel grafo pattern») · a window that has not chosen is «from the distance»
+ *  while a 3D Space is open beside it, manual otherwise; an arrow (or the
+ *  switch) writes the window's own choice, which then holds */
+function spaceOpenNow(): boolean { return !!host?.footprints && host.footprints([]) !== null; }
+export function fmScaleMode(winId: string): FmScaleMode {
+  return scaleModeOf.get(winId) ?? (spaceOpenNow() ? "distance" : "manual");
+}
+/** the window chose (true) or follows the default (false) — the checks read it */
+export function fmScaleModeChosen(winId: string): boolean { return scaleModeOf.has(winId); }
 /** the share of the Space's diagonal the median pattern of a step must fill
  *  to be the step; ± the margin against flicker at the threshold [scelta PT3] */
 export const FM_DISTANCE_SHARE = 0.25;
@@ -830,6 +843,16 @@ export function fmStepFromShares(steps: string[], shares: Record<string, number[
     const need = ci < 0 ? share : i > ci ? share + margin : i === ci ? share - margin : share;
     if (m >= need) return steps[i];
   }
+  // MICRO-SP6 p.3 · the first step measures nothing (the landscape's city, or
+  // a widest scale whose patterns have no proxy): the step under it holds
+  // until its patterns are clearly small — under HALF the threshold — so
+  // that, moving away, every declared scale is passed before the city
+  // [scelta SP6; measured: room → building → city, not room → city]
+  if (steps.length > 1 && med(shares[steps[0]]) == null) {
+    const m1 = med(shares[steps[1]]);
+    const need = ci === 0 ? share / 2 + margin : share / 2;
+    if (m1 != null && m1 >= need) return steps[1];
+  }
   return steps[0];
 }
 /** the shares of every step's patterns in the open Space (null: no Space) */
@@ -851,21 +874,35 @@ export function fmDistanceLog(winId: string): Array<{ at: number; step: string |
   return [...(distanceLog.get(winId) ?? [])];
 }
 let distanceTimer: number | null = null;
+/** the windows drawing steps now (their selector is on the page) */
+function stepWindows(): string[] {
+  return [...new Set([...document.querySelectorAll<HTMLElement>("[data-fm-zoom]")].map((e) => e.dataset.fmZoom ?? "").filter(Boolean))];
+}
+/** MICRO-SP6 p.3 · the poll runs while a window is «from the distance» (its
+ *  own choice or the default with a Space open), and stops by itself */
+function ensureDistanceTimer(): void {
+  if (distanceTimer == null) distanceTimer = window.setInterval(distanceTick, 300);
+}
 function distanceTick(): void {
   const a = state.answer;
-  const wins = [...scaleModeOf].filter(([, m]) => m === "distance").map(([w]) => w);
+  const wins = host ? stepWindows().filter((w) => fmScaleMode(w) === "distance") : [];
   if (!wins.length || !host) { if (distanceTimer != null) { clearInterval(distanceTimer); distanceTimer = null; } return; }
   if (!a) return;
-  const steps = fmScaleSteps(a);
-  const shares = sharesNow(a, steps);
-  if (!shares) return;
+  const own = fmScaleSteps(a);
+  const shares = sharesNow(a, own);
+  // no Space, or none of the patterns has a proxy in it: nothing to read, the step stays [scelta SP6]
+  if (!shares || !Object.keys(shares).length) return;
   let moved = false;
   for (const w of wins) {
-    if (!document.querySelector(`[data-fm-zoom="${CSS.escape(w)}"]`)) continue;
-    const cur = fmScaleStep(w, steps);
-    const next = fmStepFromShares(steps, shares, cur);
+    // MICRO-SP6 p.3 · above the widest declared scale the landscape's city
+    // (PT2's «territory» step) when a landscape is open; else the step stays
+    const m = stepModel(w);
+    if (!m.scaleStep) continue;
+    const cur = m.scaleStep;
+    const next = fmStepFromShares(m.steps, shares, cur);
     if (next && next !== cur) {
-      setFmScaleStep(w, next);
+      if (m.landStep && next === "territory") zoom!.set?.(w, 4);
+      else { if (m.onLand) zoom!.set?.(w, 1); setFmScaleStep(w, next); }
       moved = true;
       const medians: Record<string, number> = {};
       for (const [k, v] of Object.entries(shares)) medians[k] = Math.round(v.sort((p, q) => p - q)[Math.floor(v.length / 2)] * 1000) / 1000;
@@ -878,19 +915,24 @@ function distanceTick(): void {
 }
 export function setFmScaleMode(winId: string, mode: FmScaleMode): void {
   scaleModeOf.set(winId, mode);
-  if (mode === "distance" && distanceTimer == null) distanceTimer = window.setInterval(distanceTick, 300);
-  if (mode === "distance") distanceTick();
+  if (mode === "distance") { ensureDistanceTimer(); distanceTick(); }
 }
 /** «Scale: manual · from the distance» — the discreet switch of the row */
-function scaleModeSwitch(winId: string, t: FmHost["t"], changed: () => void): HTMLElement {
-  const mode = fmScaleMode(winId);
-  const space = !!host?.footprints && host.footprints([]) !== null;
+function scaleModeSwitch(winId: string, t: FmHost["t"], changed: () => void,
+                         single: { scale: string; of: string[] } | null = null): HTMLElement {
+  const space = spaceOpenNow();
+  // MICRO-SP6 p.3 · ONE declared scale and no landscape: nothing to climb to —
+  // the switch is there but off, and says why (with the way to create a step)
+  const mode: FmScaleMode = single ? "manual" : fmScaleMode(winId);
+  if (!single && mode === "distance") ensureDistanceTimer();
   const box = document.createElement("span");
   box.className = "fm-scale-mode";
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", t("fm.scaleMode.aria"));
   box.dataset.fmScaleMode = mode;
   box.dataset.fmScaleModeSpace = space ? "1" : "0";
+  box.dataset.fmScaleModeChosen = scaleModeOf.has(winId) ? "1" : "0";
+  if (single) box.dataset.fmScaleModeOff = "single";
   const lab = document.createElement("span");
   lab.className = "fm-scale-mode-label";
   lab.textContent = t("fm.scaleMode.label");
@@ -903,15 +945,47 @@ function scaleModeSwitch(winId: string, t: FmHost["t"], changed: () => void): HT
     b.dataset.fmScaleModeTo = m;
     b.textContent = t(`fm.scaleMode.${m}`);
     b.setAttribute("aria-pressed", String(mode === m));
-    b.title = m === "distance" && !space ? t("fm.scaleMode.noSpace") : t(`fm.scaleMode.${m}Hint`);
+    b.title = single ? t("fm.scaleMode.single", { scale: t(`fm.scale.${single.scale}`) })
+      : m === "distance" && !space ? t("fm.scaleMode.noSpace") : t(`fm.scaleMode.${m}Hint`);
+    if (single) b.disabled = true;
     b.addEventListener("click", () => {
-      if (fmScaleMode(winId) === m) return;
+      if (fmScaleMode(winId) === m && scaleModeOf.has(winId)) return;
       setFmScaleMode(winId, m);
       changed();
     });
     box.appendChild(b);
   });
   return box;
+}
+
+/** MICRO-SP6 p.3 · ONE declared scale and no landscape: the line under the
+ *  tab's head that says why the distance has nothing to climb to, with the
+ *  way to create a wider pattern (the head is too narrow for it: there the
+ *  switch is off and its tip says the same) */
+function singleScaleRow(winId: string, t: FmHost["t"]): HTMLElement | null {
+  const m = stepModel(winId);
+  if (m.own.length !== 1 || m.landStep || !state.answer) return null;
+  const scale = m.own[0];
+  const of = fmScaleRoots(state.answer, scale);
+  const row = document.createElement("div");
+  row.className = "fm-scale-why-row";
+  row.dataset.fmScaleModeWhy = "single";
+  const why = document.createElement("span");
+  why.className = "fm-scale-mode-why";
+  why.textContent = t("fm.scaleMode.singleLine");
+  why.title = t("fm.scaleMode.single", { scale: t(`fm.scale.${scale}`) });
+  row.appendChild(why);
+  if (host?.createWider) {
+    const mk = document.createElement("button");
+    mk.type = "button";
+    mk.className = "fm-scale-mode-create";
+    mk.dataset.fmScaleCreate = scale;
+    mk.textContent = t("fm.scaleMode.create");
+    mk.title = t("fm.scaleMode.createHint");
+    mk.addEventListener("click", (e) => { e.stopPropagation(); host?.createWider?.(of, scale); });
+    row.appendChild(mk);
+  }
+  return row;
 }
 
 /** ← · scale label · ●○○ · → — the same control as the steps of PT1
@@ -1037,8 +1111,12 @@ function stepControls(winId: string, m: StepModel, opts: FmRenderOpts, bodyOf: (
     m.onLand && m.lmLevel < 4 ? t(`lm.zoom.${m.lmLevel}`) : undefined, inHead);
     if (m.onLand) ctl.dataset.fmLandscape = String(m.lmLevel);
     out.push(ctl);
-    // MICRO-PT3 p.7 · «Scale: manual · from the distance» (the declared scales only)
-    if (m.own.length > 1 && !m.onLand) out.push(scaleModeSwitch(winId, t, after));
+    // MICRO-PT3 p.7 · «Scale: manual · from the distance» (the declared scales only).
+    // MICRO-SP6 p.3 · also on the landscape's step (the distance climbs there
+    // and comes back); with ONE scale and no landscape, off with its reason
+    if (m.own.length > 1 || m.landStep) out.push(scaleModeSwitch(winId, t, after));
+    else if (m.own.length === 1)
+      out.push(scaleModeSwitch(winId, t, after, { scale: m.own[0], of: state.answer ? fmScaleRoots(state.answer, m.own[0]) : [] }));
   } else if (zoom) {
     // MICRO-MF03 · the zoom: the steps first; steps 2–4 are the landscape's
     const z = zoom;
@@ -1400,6 +1478,8 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   // …and the zoom, the count, «Read as…» and the legend on ONE line
   if (zoomBar) { head.classList.add("fm-head-inline"); zoomBar.appendChild(head); }
   else body.appendChild(head);
+  // MICRO-SP6 p.3 · one declared scale: why the distance does not climb, and «create one…»
+  if (opts.tab) { const why = singleScaleRow(winId, t); if (why) body.appendChild(why); }
   if (!a.units.length) { body.appendChild(note("fm.none")); host.empty?.(body); return; }
   const wrap = document.createElement("div");
   wrap.className = "fm-scroll";

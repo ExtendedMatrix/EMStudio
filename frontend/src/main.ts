@@ -20038,6 +20038,11 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
     }
     return null;
   } } : {}),
+  // MICRO-SP6 p.3 · ONE declared scale: «create one» above it — the jar's
+  // «New pattern…» on the patterns of that step, whose form asks the name,
+  // the scale and the epoch [scelta SP6]; MICRO-PT5's «Group into a
+  // pattern…» takes this place when it lands (this hook, nothing else)
+  ...(FM_ON ? { createWider: (of: string[]) => { void jarReadAs(of, { preferNew: true }); } } : {}),
   // MICRO-MF05 · the jar's gestures inside the Functional Matrix
   ...(FM_ON ? { jar: {
     move: (member: string, from: string, to: string, copy: boolean) => jarGesture([member], to, { kind: copy ? "copy" : "move", from }),
@@ -25484,15 +25489,21 @@ btnOverlays.addEventListener("click", (e) => {
 function overlayViewName(v: OverlayView): string {
   return v === "soloing" ? t("ov.view.soloing") : v === "space" ? t("ov.view.space") : t(`mode.${v}`);
 }
-/** MICRO-GIZMO-ASSI · the menu's folded groups, on this machine */
+/** MICRO-GIZMO-ASSI · the menu's folded groups. MICRO-SP6 p.1 (E.D., 7 Dec
+ *  2026: «il triangolo non funziona») · the triangle folded nothing — the
+ *  rule hiding a folded group's rows lost to `#overlay-panel .ov-row` (an id
+ *  beats two classes), so the state flipped and the rows stayed. Now the
+ *  state is the SESSION's (sessionStorage) [scelta SP6]; what the old
+ *  machine-wide key kept is dropped once, it hid nothing anyway. */
 const OV_FOLDED_KEY = "emstudio.overlayGroupsFolded";
+try { localStorage.removeItem(OV_FOLDED_KEY); } catch { /* private mode */ }
 function overlayGroupsFolded(): Set<string> {
-  try { const v = JSON.parse(localStorage.getItem(OV_FOLDED_KEY) ?? "[]"); return new Set(Array.isArray(v) ? v.map(String) : []); } catch { return new Set(); }
+  try { const v = JSON.parse(sessionStorage.getItem(OV_FOLDED_KEY) ?? "[]"); return new Set(Array.isArray(v) ? v.map(String) : []); } catch { return new Set(); }
 }
 function setOverlayGroupFolded(g: string, folded: boolean): void {
   const s = overlayGroupsFolded();
   if (folded) s.add(g); else s.delete(g);
-  try { localStorage.setItem(OV_FOLDED_KEY, JSON.stringify([...s])); } catch { /* private mode */ }
+  try { sessionStorage.setItem(OV_FOLDED_KEY, JSON.stringify([...s])); } catch { /* private mode */ }
 }
 function renderOverlayPanel(): void {
   const v = overlayPanelView();
@@ -25581,6 +25592,27 @@ function renderOverlayPanel(): void {
     gh.append(gl);
     if (items.length) gh.append(allB, noneB);
     sec.appendChild(gh);
+    // MICRO-SP6 p.2 (E.D., 7 Dec 2026: «una opzione di autohide per i
+    // decoratori, attiva di default») · the Space's decorators: «Hide when far»,
+    // on unless switched off (the state's `keepFar`, as the graph's glyphs).
+    // Not an item of the group: «All» / «None» do not touch it [scelta SP6]
+    if (v === "space" && g.key === "space3d_decor") {
+      const row = document.createElement("label");
+      row.className = "ov-row ov-far";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = farGlyphsHidden(st);
+      cb.dataset.ov = "s3_hide_far";
+      cb.addEventListener("change", () => setOverlays(v, withHideFar(overlaysOfWin(owner, v), cb.checked), owner));
+      const ic = document.createElement("span");
+      ic.className = "ov-glyph ov-glyph-s3_hide_far";
+      ic.textContent = "◌";
+      const lab = document.createElement("span");
+      lab.textContent = t("ov.s3HideFar");
+      row.title = t("ov.s3HideFarTip");
+      row.append(cb, ic, lab);
+      sec.appendChild(row);
+    }
     for (const it of values) {
       const row = document.createElement("label");
       row.className = "ov-range";
@@ -44749,6 +44781,8 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     tilesError: () => { const p = tilesErrorPrefs(); return { hardware: p.hardware, choice: p.errorChoice }; },
     isFocused: () => activeWin().id === win.id,
     overlay: (k) => space3dShown(k, win.id),
+    // MICRO-SP6 p.2 · «Hide when far» (on by default; the general switch off = everything as drawn)
+    hideFar: () => { const st = overlaysOfWin(win.id, "space"); return st.master && farGlyphsHidden(st); },
     overlayValue: (k) => overlayValue(overlaysOfWin(win.id, "space"), k),
     edgeAngle: () => edgeAngleOverride(overlaysOfWin(win.id, "space")),
     locked: () => new Set(space3dPrefs().locked),
