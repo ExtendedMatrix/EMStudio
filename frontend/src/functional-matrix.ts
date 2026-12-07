@@ -65,6 +65,11 @@ export interface FmUnit {
    *  POINT or an areal in the graph's CRS, with its source); null/absent when
    *  not declared or an older bridge */
   representation?: FmRep | null;
+  /** MICRO-PT8 · the point a pattern has from afar when it declares nothing:
+   *  the barycentre climbing up over its sub-patterns and its members' own
+   *  footprints (s3Dgraphy pattern_representation.derived_points), drawn
+   *  lighter and dotted; null when no geometry anywhere below */
+  representation_derived?: { point: number[]; crs: string | null; from: string[]; rule: string } | null;
 }
 export interface FmRep {
   form: "point" | "areal" | null; crs: string | null; wkt: string | null;
@@ -72,6 +77,9 @@ export interface FmRep {
   property_id: string; method: string | null;
   source: { id: string; name: string; type: string | null; extractor: string } | null;
   error?: string;
+  /** MICRO-PT8 · the CRS the declared one was reprojected from (pyproj, in
+   *  the bridge) when it was written in another one; absent: same grid */
+  reprojected_from?: string | null;
 }
 export interface FmProposedLife {
   life: Span; from: string[]; rule: string; lanes: string[]; present?: FmPresent[]; lane: string | null;
@@ -79,19 +87,29 @@ export interface FmProposedLife {
   epochs: { first: string | null; last: string | null };
 }
 /** MICRO-PT6 · a relation between two patterns (s3Dgraphy functional_relations) */
-export type FmRelKind = "order" | "same_time" | "succession" | "contact";
+export type FmRelKind = "order" | "same_time" | "succession" | "contact" | "comparison";
 export type FmRelStatus = "derived" | "declared" | "consolidated" | "conflict";
 export interface FmRelation {
   id: string; kind: FmRelKind; a: string; b: string; status: FmRelStatus; reason: string | null;
   derived: { before?: string | null; mixed?: boolean; ab?: number; ba?: number; evidence?: string[];
-             shared?: string[]; physical?: string[]; n_physical?: number } | null;
+             shared?: string[]; physical?: string[]; n_physical?: number;
+             /** MICRO-PT8 · the order through intermediate patterns: steps, path */
+             direct?: number; transitive?: boolean; steps?: number | null; paths?: string[][] } | null;
   declared: { edge_id: string; edge_type: string; origin: string | null;
-              source: { id: string; name: string; type: string | null; found: boolean } | null } | null;
+              source: { id: string; name: string; type: string | null; found: boolean } | null;
+              /** MICRO-PT8 · is_comparable_to: the role (an OPEN vocabulary) and the side it was drawn from */
+              role?: string | null; drawn_from?: string | null } | null;
 }
+/** MICRO-PT8 · a cycle: two patterns ordered both ways (transitively), or a
+ *  cycle among the units — an error, with its path for the warnings */
+export interface FmCycle { id: string; kind: "patterns" | "units"; a: string; b: string; paths: string[][]; text: string }
 export interface FmRelations {
   relations: FmRelation[];
   conflicts: Array<{ id: string; a: string; b: string; kind: FmRelKind; reason: string | null; text: string }>;
   rule: string;
+  cycles?: FmCycle[];
+  /** the depth the transitive order climbed to (s3Dgraphy TRANSITIVE_DEPTH) */
+  depth?: number;
 }
 export interface FmChain { edge_id: string; latter: string; former: string; change_type: string | null;
                            transformation_kind: string | null; label: string }
@@ -118,6 +136,10 @@ export interface FmAnswer {
   chain: FmChain[]; coherence: FmCoherence; how: Record<string, FmHow>;
   /** MICRO-PT6 · the relations between patterns (absent: an older bridge) */
   relations?: FmRelations;
+  /** MICRO-PT8 · «rappresentazione senza fonte», «pattern senza luogo» */
+  representation_issues?: Array<{ id: string; node: string; kind: "no_source" | "no_place"; text: string }>;
+  /** MICRO-PT8 · the roles of a comparison (suggested + those in the graph) */
+  comparison_roles?: string[];
 }
 
 export type FmStatus = "idle" | "loading" | "ok" | "off" | "missing" | "error";
@@ -433,6 +455,14 @@ export function fmIssues(name: (id: string) => string): FmIssue[] {
   for (const x of a.relations?.conflicts ?? [])
     out.push({ id: `functional:relation:${x.id}`, node: x.b, sev: "warn", rule: "functional",
                txt: t("fm.issue.relation", { text: x.text }) });
+  // MICRO-PT8 · a cycle (a transitive «mixed»): an error, with its path
+  for (const x of a.relations?.cycles ?? [])
+    out.push({ id: `functional:${x.id}`, node: x.a, sev: "warn", rule: "functional",
+               txt: t("pt8.issue.cycle", { text: x.text, path: (x.paths[0] ?? []).map(name).join(" → ") }) });
+  // MICRO-PT8 · a representation without a source, a pattern without a place
+  for (const x of a.representation_issues ?? [])
+    out.push({ id: `functional:${x.id}`, node: x.node, sev: x.kind === "no_source" ? "warn" : "info", rule: "functional",
+               txt: x.text });
   const hasUnits = a.units.length > 0;
   if (hasUnits) {
     for (const [ep, c] of Object.entries(a.coherence.coverage)) {
@@ -1434,12 +1464,15 @@ export function fmRelationText(r: FmRelation, name: (id: string) => string, t: F
                                      : t("fm.rel.order", { a, b }))
     : r.kind === "same_time" ? t("fm.rel.sameTime", { a, b })
     : r.kind === "succession" ? t("fm.rel.succession", { a, b })
+    : r.kind === "comparison" ? t("pt8.rel.comparison", { a, b, role: r.declared?.role || "—" })
     : t("fm.rel.contact", { a, b, shared: r.derived?.shared?.length ?? 0, phys: r.derived?.n_physical ?? 0 });
   const n = (r.derived?.ab ?? 0) + (r.derived?.ba ?? 0);
   const src = r.declared?.source ? t("fm.rel.source", { s: r.declared.source.name }) : r.declared ? t("fm.rel.noSource") : "";
   const st = r.kind === "contact" ? t("fm.rel.st.derivedContact")
     : t(`fm.rel.st.${r.status}`, { n, src });
-  return `${head} · ${st}`;
+  const via = r.kind === "order" && r.derived?.transitive && r.derived.paths?.[0]
+    ? " · " + t("pt8.rel.via", { steps: r.derived.steps ?? 0, path: r.derived.paths[0].map(name).join(" → ") }) : "";
+  return `${head} · ${st}${via}`;
 }
 
 /** the lines of the relations between the patterns drawn at this step */
@@ -1479,6 +1512,9 @@ function relationsSvg(c: DrawCtx): string {
       const p2 = `${(x2 - ax * 7 + ay * 3.5).toFixed(1)},${(y2 - ay * 7 - ax * 3.5).toFixed(1)}`;
       s += `<polygon class="fm-rel-head" points="${x2.toFixed(1)},${y2.toFixed(1)} ${p1} ${p2}"/>`;
     }
+    // MICRO-PT8 · a comparison: no arrow, its role written at the middle
+    if (r.kind === "comparison" && r.declared?.role)
+      s += `<text class="fm-rel-role" x="${mx.toFixed(1)}" y="${(my - 3).toFixed(1)}" text-anchor="middle">${esc(r.declared.role)}</text>`;
     if (mixed) s += `<text class="fm-rel-q" x="${mx.toFixed(1)}" y="${(my + 3).toFixed(1)}" text-anchor="middle">?</text>`;
     s += "</g>";
   }
@@ -1747,6 +1783,7 @@ export function fmLegendSection(t: FmHost["t"]): HTMLElement {
     (["derived", "declared", "consolidated", "conflict"] as const).map((k) =>
       `<span class="fm-legend-item" data-fm-legend="rel-${k}"><svg class="fm-sw-rel" width="26" height="8"><line class="fm-rel-line fm-rel-sw-${k}" x1="1" y1="4" x2="25" y2="4"/></svg>${esc(t(`fm.legend.rel.${k}`))}</span>`).join("") +
     `<span class="fm-legend-item" data-fm-legend="rel-succession"><svg class="fm-sw-rel" width="26" height="8"><line class="fm-chainline" x1="1" y1="4" x2="25" y2="4"/></svg>${esc(t("fm.legend.rel.succession"))}</span>` +
+    `<span class="fm-legend-item" data-fm-legend="rel-comparison"><svg class="fm-sw-rel" width="26" height="8"><line class="fm-rel-line fm-rel-sw-comparison" x1="1" y1="4" x2="25" y2="4"/></svg>${esc(t("pt8.legend.comparison"))}</span>` +
     `<span class="fm-legend-item" data-fm-legend="proposed"><span class="fm-sw-proposed"></span>${esc(t("fm.legend.proposed"))}</span>`;
   return legend;
 }

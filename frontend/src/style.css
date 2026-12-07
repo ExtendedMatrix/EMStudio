@@ -10364,6 +10364,21 @@ tr.tt-hidden { display: none; }
 .scn-rep-name { font-size: 11px; padding: 1px 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.9); color: #111;
   border: 1px solid var(--rep-color, #8c8c8c); }
 .scn-rep-point.sel .scn-rep-name { border-color: #f15800; background: #fff3e0; }
+/* MICRO-PT8 · the AUTOMATIC point (derived: climbing up, or s3Dgraphy's barycentre) is
+   lighter and dotted (visual rules pattern.representation.derived); points near on the
+   screen gather into their container's point or a cluster with their number */
+.scn-rep-point.derived { opacity: var(--rep-derived-opacity, 0.55); }
+.scn-rep-point.derived .scn-rep-icon { border-style: dotted; }
+.scn-rep-point.derived .scn-rep-name { border-style: dotted; font-style: italic; }
+.scn-rep-point.rep-gathered { visibility: hidden; pointer-events: none; }
+.scn-rep-cluster { position: absolute; display: inline-flex; align-items: center; gap: 5px; transform: translate(-13px, -50%);
+  pointer-events: auto; cursor: zoom-in; white-space: nowrap; }
+.scn-rep-count { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 4px;
+  box-sizing: border-box; border-radius: 13px; border: 2px solid var(--rep-color, #555); background: rgba(255, 255, 255, 0.95);
+  color: #111; font: 600 11px/1 system-ui, sans-serif; }
+.scn-rep-cluster.into .scn-rep-count { border-style: dotted; }
+.scn-rep-cluster .scn-rep-name { font-size: 11px; padding: 1px 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.9); color: #111;
+  border: 1px dotted var(--rep-color, #555); }
 .chain-interpret { display: inline-flex; align-items: center; gap: 4px; }
 .chain-interpret .chain-glyph, .chain-interpret .chain-glyph svg { width: 14px; height: 14px; flex: 0 0 14px; }
 .vw-scene.tracing .scn-mark-label { pointer-events: none; }
@@ -13242,6 +13257,10 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .fm-sw-rel .fm-rel-sw-declared { stroke-dasharray: 5 3; }
 .fm-sw-rel .fm-rel-sw-consolidated { stroke-width: 2.2; }
 .fm-sw-rel .fm-rel-sw-conflict { stroke: var(--danger); stroke-dasharray: 5 3; }
+/* MICRO-PT8 · is_comparable_to (em_visual_rules edge_style: violet, dashed, no arrow, the role written) */
+.fm-svg .fm-rel-comparison .fm-rel-line { stroke: #8E5BB5; stroke-dasharray: 6 4; stroke-width: 1.5; }
+.fm-svg .fm-rel-role { font-size: 9px; fill: #8E5BB5; pointer-events: none; }
+.fm-sw-rel .fm-rel-sw-comparison { stroke: #8E5BB5; stroke-dasharray: 6 4; }
 .fm-sw-rel .fm-chainline { stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0.1 4; }
 /* MICRO-PT6 · the proposed life: a dashed band in the proposed lane */
 .fm-svg .fm-proposed-band { fill: none; stroke: var(--text); stroke-width: 1; stroke-dasharray: 5 4; opacity: .55; }

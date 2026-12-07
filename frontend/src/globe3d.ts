@@ -786,6 +786,12 @@ export function createGlobe(o: GlobeOptions): GlobeApi {
         const hit = ray.intersectObject(tiles.group, true).find((h: any) => shown(h.object));
         return hit ? toEcef(arr(hit.point)) : null;
       };
+      // MICRO-PT8 · «Punto sul globo»: the ground under a client point in the
+      // scene's LOCAL frame (three's axes), what main.ts turns into the CRS
+      (c.host as unknown as { __geoPickLocal?: unknown }).__geoPickLocal = (cx: number, cy: number) => {
+        const P = ((c.host as unknown as { __geoPickAt?: (x: number, y: number) => V3 | null }).__geoPickAt)?.(cx, cy) ?? null;
+        return P ? toLocal(P) : null;
+      };
       (c.host as unknown as { __geoScreenOf?: unknown }).__geoScreenOf = (P: V3) => {
         if (!ctx) return null;
         const dom = ctx.renderer.domElement as HTMLElement;

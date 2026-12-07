@@ -74,7 +74,20 @@ def functional_matrix_answer(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]
     lanes = body.get("lanes")
     lang = "it" if str(body.get("lang") or "en").lower().startswith("it") else "en"
     graph, warnings = api.load_emjson(doc)
-    out = FM.functional_matrix(graph, lanes=lanes if isinstance(lanes, list) and lanes else None, lang=lang)
+    # MICRO-PT8 · the steps of the transitive order (relations_depth) and the
+    # scene's CRS the declared representations are carried into — asked of an
+    # s3Dgraphy that knows them, else the answer of before
+    import inspect  # noqa: PLC0415
+    kw: Dict[str, Any] = {}
+    params = inspect.signature(FM.functional_matrix).parameters
+    if "relations_depth" in params and body.get("relations_depth"):
+        try:
+            kw["relations_depth"] = max(1, int(body.get("relations_depth")))
+        except (TypeError, ValueError):
+            pass
+    if "scene_crs" in params and body.get("scene_crs"):
+        kw["scene_crs"] = str(body.get("scene_crs"))
+    out = FM.functional_matrix(graph, lanes=lanes if isinstance(lanes, list) and lanes else None, lang=lang, **kw)
     out["ok"] = True
     out["warnings"] = [w for w in warnings if "functional" in str(w).lower()]
     return 200, out

@@ -554,7 +554,7 @@ import { FU_TYPE as JAR_FU_TYPE, MEMBER_EDGE as JAR_MEMBER_EDGE, defaultEpoch as
 import { SCALES as PT5_SCALES } from "./functional-jar";
 import { fmScaleMode, setFmScaleStep } from "./functional-matrix";
 // MICRO-PT7 · EMBARGO (functional-matrix) · the representation of a pattern in the Space
-import { pointWkt as ptPointWkt, polygonWkt as ptPolygonWkt } from "./pattern-representation";
+import { pointWkt as ptPointWkt, polygonWkt as ptPolygonWkt, repRingDiag, repScaleFromSize } from "./pattern-representation";
 import { patternRules } from "./pattern-rules";
 import { freeName as pt5FreeName, groupForm as pt5GroupForm, nestedIn as pt5NestedIn, parentChoices as pt5ParentChoices,
          parentsOf as pt5ParentsOf, proposedScale as pt5ProposedScale, searchChoices as pt5SearchChoices } from "./pattern-create";
@@ -1451,10 +1451,15 @@ let sketchesOf: DocumentStore | null = null;
 let sketchWriteTimer = 0;
 function dropSketchSel(): void {
   if (spaceSelWriting || (!spaceSketchSet.size && !spaceSketchSel)) return;
+  // MICRO-PT8 · the sketch let go by selecting a node is remembered: «Areale
+  // dallo schizzo» of the pattern then selected still finds it
+  ptLastSketch = spaceSketchSel ?? [...spaceSketchSet][0] ?? ptLastSketch;
   spaceSketchSet = new Set();
   spaceSketchSel = null;
   for (const h of sceneHandles.values()) h.setSketchSelection([], null);
 }
+/** MICRO-PT8 · the last sketch selected in a Space (dropSketchSel keeps it) */
+let ptLastSketch: string | null = null;
 // Connector (edge) hover/selection is separate from node selection: the
 // selected edge is stored as the document edge (survives scene rebuilds, and
 // is what Delete removes); hover is a transient index into the current scene.
@@ -4952,7 +4957,7 @@ function renderInspectorInto(host: HTMLElement): void {
       ...(FM_ON ? { patternRole: (id: string) => renderPatternRole(id) } : {}),
       ...(FM_ON ? { patternScale: (id: string) => renderPatternScale(id) } : {}),
       epochMoves: (id) => renderEpochMoves(id),
-      modelKind: (id) => renderModelKind(id),
+      modelKind: (id) => renderModelKind(id) ?? (FM_ON ? pt8GisLayerSection(id) : null),
       epochInstances: (id) => renderInstancesSection(id),
       onAddPhase: (epochId) => {
         const ph = store!.addPhase(epochId, (n) => t("l.phaseDefault", { n }));
@@ -20414,6 +20419,9 @@ function ptMenuItems(item: (label: string, run: () => void) => HTMLButtonElement
     item(t("pt6.putIntoMore", { n: into.length - MAX }), () => { select(id); }).dataset.cmd = "pt6-into-more";
   for (const p of pt5ParentsOf(g, id))
     item(t("pt6.takeOut", { unit: jarName(p) }), () => { ptUnnest(id, p); }).dataset.cmd = `pt6-out:${p}`;
+  // MICRO-PT8 · a representation, a comparison
+  item(t("pt8.give"), () => { void pt8GiveRepresentation(id); }).dataset.cmd = "pt8-give";
+  item(t("pt8.compare"), () => { void pt8Compare(id); }).dataset.cmd = "pt8-compare";
 }
 /** MICRO-PT6 (E.D., 7 Dec 2026: «Raggruppa… non è intuitivo») · the right
  *  click on a pattern of the tab Pattern: «Group into a pattern…» (the
@@ -20603,8 +20611,15 @@ function ptRepPatterns(winId: string): ScenePatterns | null {
         declared = { ring };
       }
     }
+    // MICRO-PT8 · s3Dgraphy's derived point (the barycentre climbing up), in three's axes
+    let derivedPoint: ScenePattern["derivedPoint"] = null;
+    const dp = u.representation_derived;
+    if (FM_ON && !declared && dp?.point && frame && ptRepSameCrs(dp.crs, frame.epsg)) {
+      const t3 = gisToThree(frame, dp.point[0], dp.point[1], 0);
+      derivedPoint = [t3[0], null, t3[2]];
+    }
     items.push({ id: u.id, name: u.name, color: evidenceColour(u.evidence), roleLine, children: u.children,
-      units: [...new Set(unitsOf(u.id))], declared, selected: selectedId === u.id });
+      units: [...new Set(unitsOf(u.id))], declared, derivedPoint, selected: selectedId === u.id });
   }
   if (skipped) logWarn(t("pt7.otherCrs", { n: String(skipped) }));
   const ids = new Set(items.map((i) => i.id));
@@ -20614,7 +20629,7 @@ function ptRepPatterns(winId: string): ScenePatterns | null {
   return val;
 }
 /** write (or take away) the declared representation: one undo step */
-async function ptRepWrite(fuId: string, body: { wkt?: string; method?: string; source?: string | null; feature?: string | null; feature_key?: string | null } | null): Promise<boolean> {
+async function ptRepWrite(fuId: string, body: { wkt?: string; method?: string; source?: string | null; feature?: string | null; feature_key?: string | null; derived?: boolean } | null): Promise<boolean> {
   const st = store;
   if (!FM_ON || !st || refuseReadOnly()) return false;
   if (body === null) {
@@ -20662,7 +20677,9 @@ function ptRepClick(hit: ToolHit | null): boolean {
   // three's axes → the data's (x east, y = −z north) → the CRS (rotation, shift)
   const geo = (st.doc.graph.nodes.find((n) => n.node_type === "geo_position")?.data ?? {}) as Record<string, unknown>;
   const [X, Y] = localToCrs(geo, x, -z);
-  void ptRepWrite(fu, { wkt: ptPointWkt(`EPSG:${frame.epsg}`, [X, Y, y + frame.z]), method: "point" });
+  const wkt = ptPointWkt(`EPSG:${frame.epsg}`, [X, Y, y + frame.z]);
+  // MICRO-PT8 · the source is always asked (empty allowed: «rappresentazione senza fonte»)
+  void pt8AskSource(t("pt8.sourceTitle", { unit: jarName(fu) })).then((s) => { if (s.ok) void ptRepWrite(fu, { wkt, method: "point", source: s.source }); });
   return true;
 }
 /** «Areale da un livello GIS…»: a polygon of a layer of the graph, the layer its source */
@@ -20708,7 +20725,10 @@ async function ptRepFromGis(fuId: string): Promise<void> {
   };
   ls.addEventListener("change", () => { void load(); });
   const row = (lab: string, el: HTMLElement) => { const r = document.createElement("label"); r.className = "pt7-row"; const s2 = document.createElement("span"); s2.textContent = lab; r.append(s2, el); return r; };
-  body.append(row(t("pt7.gisLayer"), ls), row(t("pt7.gisFeature"), fsel), note);
+  // MICRO-PT8 · the source: the layer by default, another one or none may be chosen
+  const srcSel = pt8SourceSelect(st, ls.value);
+  ls.addEventListener("change", () => { srcSel.value = ls.value; });
+  body.append(row(t("pt7.gisLayer"), ls), row(t("pt7.gisFeature"), fsel), row(t("pt8.source"), srcSel), note);
   void load();
   const ans = await openDialog({ title: t("pt7.gisTitle", { unit: jarName(fuId) }), body, ok: t("pt7.gisOk"), kind: "pt7-gis" });
   if (!ans.ok || store !== st) return;
@@ -20716,7 +20736,7 @@ async function ptRepFromGis(fuId: string): Promise<void> {
   if (!pick) { toast(t("pt7.noPolygon")); return; }
   const l = layers.find((x) => x.id === ls.value)!;
   await ptRepWrite(fuId, { wkt: ptPolygonWkt(`EPSG:${frame.epsg}`, pick.ring.map((q) => [q[0], q[1]])), method: "gis_layer",
-    source: l.id, feature: pick.label, feature_key: l.featureKey });
+    source: srcSel.value || null, feature: pick.label, feature_key: l.featureKey });
 }
 /** «Areale dallo schizzo»: the outline in plan of the selected sketch */
 function ptRepFromSketch(fuId: string): void {
@@ -20724,13 +20744,17 @@ function ptRepFromSketch(fuId: string): void {
   if (!FM_ON || !st) return;
   const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
   if (!frame) { toast(t("pt7.noGeoref")); return; }
-  const key = spaceSel().keys.find((k) => k.startsWith("sketch:"));
+  // the sketch selected in the Space, else the last one selected (selecting the
+  // pattern in the graph lets the sketch's selection go: MICRO-PT8)
+  const key = spaceSel().keys.find((k) => k.startsWith("sketch:"))
+    ?? (ptLastSketch && sketchById(ptLastSketch) ? `sketch:${ptLastSketch}` : undefined);
   const h = [...sceneHandles.values()][0];
   const hull = key && h?.planHull ? h.planHull(key) : null;
   if (!hull) { toast(t("pt7.noSketch")); return; }
   const geo = (st.doc.graph.nodes.find((n) => n.node_type === "geo_position")?.data ?? {}) as Record<string, unknown>;
   const ring = hull.ring.map(([x, z]) => localToCrs(geo, x, -z));
-  void ptRepWrite(fuId, { wkt: ptPolygonWkt(`EPSG:${frame.epsg}`, ring), method: "sketch" });
+  const wkt = ptPolygonWkt(`EPSG:${frame.epsg}`, ring);
+  void pt8AskSource(t("pt8.sourceTitle", { unit: jarName(fuId) })).then((s) => { if (s.ok) void ptRepWrite(fuId, { wkt, method: "sketch", source: s.source }); });
 }
 /** the Inspector of a pattern: «Representation» — how it is represented now, and the gestures */
 function renderPatternRepresentation(nodeId: string): HTMLElement | null {
@@ -20751,7 +20775,9 @@ function renderPatternRepresentation(nodeId: string): HTMLElement | null {
   const src = rep?.source ? t("fm.rel.source", { s: rep.source.name }) : t("fm.rel.noSource");
   line.textContent = rep?.form
     ? t(rep.form === "point" ? "pt7.stDeclaredPoint" : "pt7.stDeclaredAreal", { src, how: t(`pt7.method.${rep.method ?? "other"}`) })
+    : u?.representation_derived ? t("pt8.stDerivedPoint", { n: u.representation_derived.from.length })
     : t((u?.count_all ?? 0) > 0 ? "pt7.stDerived" : "pt7.stNone");
+  if (rep?.reprojected_from) line.textContent += " · " + t("pt8.reprojected", { crs: rep.reprojected_from });
   const btns = document.createElement("div");
   btns.className = "pt7-btns";
   const btn = (k: string, label: string, hint: string, run: () => void) => {
@@ -20764,9 +20790,365 @@ function renderPatternRepresentation(nodeId: string): HTMLElement | null {
   btn("point", t("pt7.putPoint"), t("pt7.putPointHint"), () => ptRepArmPoint(nodeId));
   btn("gis", t("pt7.fromGis"), t("pt7.fromGisHint"), () => { void ptRepFromGis(nodeId); });
   btn("sketch", t("pt7.fromSketch"), t("pt7.fromSketchHint"), () => ptRepFromSketch(nodeId));
+  // MICRO-PT8 · the globe; the derived one made declared; the comparison
+  btn("globe", t("pt8.globePoint"), t("pt8.globePointHint"), () => pt8ArmGlobe(nodeId));
+  if (!rep?.form && (u?.representation_derived || (u?.count_all ?? 0) > 0))
+    btn("derived", t("pt8.declareDerived"), t("pt8.declareDerivedHint"), () => { void pt8DeclareDerived(nodeId); });
+  btn("compare", t("pt8.compare"), t("pt8.compareHint"), () => { void pt8Compare(nodeId); });
   if (rep?.form) btn("remove", t("pt7.remove"), t("pt7.removeHint"), () => { void ptRepWrite(nodeId, null); });
   box.append(lab, line, btns);
   return box;
+}
+
+// ── MICRO-PT8 · EMBARGO (functional-matrix) · geometries ↔ patterns at every scale ──
+// (E.D., 7 Dec 2026). A → «Dai una rappresentazione…»: a point in the Space or on
+// the globe, an areal from a sketch or a GIS layer, the derived one made
+// declared; the SOURCE is always asked (it may stay empty: the warnings say
+// «rappresentazione senza fonte»). B → «Crea un pattern da questa geometria…»
+// (a sketch, a feature) and «Crea un pattern per ogni feature…» (a vector
+// layer, one step). D → «Confronta con…» (is_comparable_to, P130, a role).
+/** the pattern whose point the next click ON THE GLOBE puts (null: none armed) */
+let pt8GlobeArmed: string | null = null;
+/** the sources a representation may cite: the graph's documents and GIS layers */
+function pt8SourceChoices(st: DocumentStore): Array<{ id: string; name: string; kind: string }> {
+  const out: Array<{ id: string; name: string; kind: string }> = [];
+  for (const n of st.doc.graph.nodes) if (n.node_type === "document") out.push({ id: n.id, name: String(n.name || n.id), kind: "doc" });
+  for (const l of gisLayersOf(st.doc as Parameters<typeof gisLayersOf>[0])) out.push({ id: l.id, name: l.name, kind: "gis" });
+  return out;
+}
+/** a select of the sources (the first row: none) */
+function pt8SourceSelect(st: DocumentStore, def: string | null): HTMLSelectElement {
+  const sel = document.createElement("select");
+  sel.className = "insp-select";
+  sel.dataset.pt8Source = "1";
+  const none = document.createElement("option"); none.value = ""; none.textContent = t("pt8.noSource"); sel.appendChild(none);
+  for (const c of pt8SourceChoices(st)) {
+    const o = document.createElement("option");
+    o.value = c.id; o.textContent = `${c.name} · ${t(c.kind === "gis" ? "pt8.srcGis" : "pt8.srcDoc")}`;
+    sel.appendChild(o);
+  }
+  sel.value = def && [...sel.options].some((o) => o.value === def) ? def : "";
+  return sel;
+}
+/** «Da quale fonte?» — asked for every representation; empty is allowed */
+async function pt8AskSource(title: string, def: string | null = null): Promise<{ ok: boolean; source: string | null }> {
+  const st = store;
+  if (!st) return { ok: false, source: null };
+  const body = document.createElement("div");
+  body.className = "pt8-source";
+  const sel = pt8SourceSelect(st, def);
+  const lab = document.createElement("label"); lab.className = "pt7-row";
+  const sp = document.createElement("span"); sp.textContent = t("pt8.source"); lab.append(sp, sel);
+  const note = document.createElement("p"); note.className = "pt7-note"; note.textContent = t("pt8.sourceHint");
+  body.append(lab, note);
+  const ans = await openDialog({ title, body, ok: t("pt8.sourceOk"), kind: "pt8-source" });
+  return { ok: ans.ok && store === st, source: sel.value || null };
+}
+/** the Spaces whose globe is attached (globe3d's host hook; not the mode buttons) */
+function pt8GlobeHosts(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>("[data-geo-mode]")]
+    .filter((h) => h.tagName !== "BUTTON" && typeof (h as unknown as { __geoPickLocal?: unknown }).__geoPickLocal === "function");
+}
+/** the press in a Space with the globe on, while «Punto sul globo» is armed:
+ *  the ground of the tiles under it, in the scene's frame → the CRS. Read at
+ *  the PRESS (capture), before the globe's hands move the camera, and the
+ *  click after it swallowed */
+let pt8SwallowClick = false;
+function pt8GlobeDown(e: PointerEvent): void {
+  const fu = pt8GlobeArmed;
+  if (!fu || e.button !== 0) return;
+  const host = pt8GlobeHosts().find((h) => h.contains(e.target as Node | null));
+  const pick = (host as unknown as { __geoPickLocal?: (x: number, y: number) => number[] | null } | undefined)?.__geoPickLocal;
+  if (!host || !pick) return;
+  if ((e.target as HTMLElement | null)?.closest("button, .scn-nav, .scn-geo-col")) return;
+  e.preventDefault(); e.stopPropagation();
+  pt8SwallowClick = true;
+  const st = store;
+  const frame = st ? gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]) : null;
+  if (!st || !frame) { pt8GlobeArmed = null; return; }
+  const p = pick(e.clientX, e.clientY);
+  if (!p) { toast(t("pt8.globeNoGround")); return; }
+  pt8GlobeArmed = null;
+  const geo = (st.doc.graph.nodes.find((n) => n.node_type === "geo_position")?.data ?? {}) as Record<string, unknown>;
+  const [X, Y] = localToCrs(geo, p[0], -p[2]);
+  // [scelta PT8] a point on the globe is written in plan (X, Y): its height is the
+  // ground of tiles read from afar (coarse levels, hundreds of metres off), not a measure
+  const wkt = ptPointWkt(`EPSG:${frame.epsg}`, [X, Y]);
+  void pt8AskSource(t("pt8.sourceTitle", { unit: jarName(fu) })).then((s) => { if (s.ok) void ptRepWrite(fu, { wkt, method: "globe", source: s.source }); });
+}
+if (FM_ON) window.addEventListener("pointerdown", pt8GlobeDown, true);
+if (FM_ON) window.addEventListener("click", (e) => { if (pt8SwallowClick) { pt8SwallowClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
+if (FM_ON) window.addEventListener("keydown", (e) => { if (e.key === "Escape" && pt8GlobeArmed) pt8GlobeArmed = null; });
+/** «Punto sul globo»: the next click on the globe's ground */
+function pt8ArmGlobe(fuId: string): void {
+  if (!FM_ON) return;
+  if (!gisFrameOf(store?.doc as Parameters<typeof gisFrameOf>[0])) { toast(t("pt7.noGeoref")); return; }
+  if (!pt8GlobeHosts().length) { toast(t("pt8.globeNone")); return; }
+  pt8GlobeArmed = fuId;
+  toast(t("pt8.globeArmed", { unit: jarName(fuId) }));
+}
+/** «Rendi dichiarata la rappresentazione ricavata»: what the Space draws now
+ *  (the hull of its proxies, else its automatic point; s3Dgraphy's derived
+ *  point when no Space draws it), written as declared — one step */
+async function pt8DeclareDerived(fuId: string): Promise<void> {
+  const st = store;
+  if (!FM_ON || !st) return;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  if (!frame) { toast(t("pt7.noGeoref")); return; }
+  const geo = (st.doc.graph.nodes.find((n) => n.node_type === "geo_position")?.data ?? {}) as Record<string, unknown>;
+  let wkt = "";
+  for (const h of sceneHandles.values()) {
+    const g = h.patternHull?.(fuId);
+    if (!g) continue;
+    if (g.ring.length >= 3) wkt = ptPolygonWkt(`EPSG:${frame.epsg}`, g.ring.map(([x, z]) => localToCrs(geo, x, -z)));
+    else if (g.point) { const [X, Y] = localToCrs(geo, g.point[0], -g.point[2]); wkt = ptPointWkt(`EPSG:${frame.epsg}`, [X, Y]); }
+    if (wkt) break;
+  }
+  const s = await pt8AskSource(t("pt8.sourceTitle", { unit: jarName(fuId) }));
+  if (!s.ok) return;
+  await ptRepWrite(fuId, { ...(wkt ? { wkt } : {}), method: "derived", source: s.source, derived: true });
+}
+/** «Dai una rappresentazione…»: the ways, in one dialog */
+async function pt8GiveRepresentation(fuId: string): Promise<void> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return;
+  const body = document.createElement("div");
+  body.className = "pt8-give";
+  const ways: Array<[string, string]> = [["point", t("pt7.putPoint")], ["globe", t("pt8.globePoint")], ["sketch", t("pt7.fromSketch")],
+    ["gis", t("pt7.fromGis")], ["derived", t("pt8.declareDerived")]];
+  for (const [k, label] of ways) {
+    const l = document.createElement("label"); l.className = "pt8-way";
+    const r = document.createElement("input"); r.type = "radio"; r.name = "pt8-way"; r.value = k; r.dataset.pt8Way = k;
+    if (k === "point") r.checked = true;
+    l.append(r, " ", label);
+    body.appendChild(l);
+  }
+  const ans = await openDialog({ title: t("pt8.giveTitle", { unit: jarName(fuId) }), body, ok: t("pt8.giveOk"), kind: "pt8-give" });
+  if (!ans.ok || store !== st) return;
+  const k = body.querySelector<HTMLInputElement>("input[name=pt8-way]:checked")?.value ?? ans.choice ?? "point";
+  if (k === "point") ptRepArmPoint(fuId);
+  else if (k === "globe") pt8ArmGlobe(fuId);
+  else if (k === "sketch") ptRepFromSketch(fuId);
+  else if (k === "gis") void ptRepFromGis(fuId);
+  else void pt8DeclareDerived(fuId);
+}
+/** the size of a ring in metres (its diagonal; a geographic CRS: approx.) */
+function pt8RingSize(ring: number[][]): number {
+  return repRingDiag(ring);
+}
+/** «Crea un pattern da questa geometria…»: the PT5 form, the scale proposed
+ *  from the size, the geometry declared, its source the layer or the sketch */
+async function pt8PatternFromGeometry(g: { wkt: string; ring: number[][] | null; method: "sketch" | "gis_layer";
+                                           source: string | null; feature?: string | null; featureKey?: string | null; label: string }): Promise<string | null> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return null;
+  const size = g.ring ? pt8RingSize(g.ring) : null;
+  const proposed = repScaleFromSize(size) ?? "building";
+  const epochs = jarEpochs(st);
+  const form = pt5GroupForm({
+    doc: document, t: (k, v) => t(k, v as Record<string, string>), members: [], refused: [],
+    scale: proposed, memberScales: [], epochs, epoch: null,
+    parents: pt5ParentChoices(st.doc.graph, null),
+    namePlaceholder: g.label || pt5FreeName(st.doc.graph, t("pt5.stem")),
+  });
+  const why = document.createElement("p");
+  why.className = "jar-epoch-from pt8-from-size";
+  why.dataset.pt8Proposed = proposed;
+  why.textContent = t("pt8.scaleFromSize", { m: size != null ? Math.round(size) : "—", scale: t(`fm.scale.${proposed}`) });
+  form.body.querySelector("[data-pt5-field=scale]")?.after(why);
+  const srcSel = pt8SourceSelect(st, g.source);
+  const srow = document.createElement("label"); srow.className = "jar-field"; srow.dataset.pt5Field = "source";
+  const sk = document.createElement("span"); sk.className = "jar-k"; sk.textContent = t("pt8.source"); srow.append(sk, srcSel);
+  form.body.querySelector(".jar-grid")?.appendChild(srow);
+  const ans = await openDialog({ title: t("pt8.fromGeomTitle", { what: g.label }), body: form.body, ok: t("pt5.form.okNew"), kind: "pt8-from-geometry" });
+  if (!ans.ok || store !== st) return null;
+  const c = form.choice();
+  const name = c.name || g.label || pt5FreeName(st.doc.graph, t("pt5.stem"));
+  const j = await postGraph<{ delta?: GraphDelta; fu_id?: string; scale?: string }>("/graph/pattern-from-geometry",
+    { doc: st.doc, doc_path: currentFilePath ?? "", wkt: g.wkt, name, scale: c.scale, role: c.role, parent: c.parent, epoch: c.epoch,
+      method: g.method, source: srcSel.value || null, feature: g.feature ?? null, feature_key: g.featureKey ?? null });
+  if (j.status === 404 && !j.error) { toast(t("pt7.bridgeOld")); return null; }
+  if (!j.ok || !j.delta || !j.fu_id) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return null; }
+  applyBlendDelta(j.delta, "pt8.fromGeomWritten");
+  logInfo(t("pt8.fromGeomDone", { unit: name, scale: t(`fm.scale.${j.scale ?? c.scale}`) }), [j.fu_id]);
+  ptRepCache = null;
+  select(j.fu_id);
+  if (FM_ON) fmAsk();
+  refreshSurfaces("functional-matrix");
+  return j.fu_id;
+}
+/** «Crea un pattern da questo schizzo…» (the sketch's outline in plan) */
+function pt8PatternFromSketch(skId: string): void {
+  const st = store;
+  if (!FM_ON || !st) return;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  if (!frame) { toast(t("pt7.noGeoref")); return; }
+  const h = [...sceneHandles.values()][0];
+  const hull = h?.planHull ? h.planHull(`sketch:${skId}`) : null;
+  if (!hull) { toast(t("pt7.noSketch")); return; }
+  const geo = (st.doc.graph.nodes.find((n) => n.node_type === "geo_position")?.data ?? {}) as Record<string, unknown>;
+  const ring = hull.ring.map(([x, z]) => localToCrs(geo, x, -z));
+  void pt8PatternFromGeometry({ wkt: ptPolygonWkt(`EPSG:${frame.epsg}`, ring), ring, method: "sketch", source: null,
+    label: String(sketchById(skId)?.name ?? "") });
+}
+/** a vector layer's features (the scene's CRS), its fields (a dry run of the bridge) */
+async function pt8LayerFeatures(l: ReturnType<typeof gisLayersOf>[number], epsg: number) {
+  return postGraph<{ features?: Array<{ type: string; label: string | null; coords: number[][][] }> }>("/gis/features",
+    { path: gisFileOf(l.url, currentFilePath), scene_crs: `EPSG:${epsg}`, layer: l.layer, feature_key: l.featureKey, crs: l.crs });
+}
+/** «Crea un pattern da una feature…» of a vector layer */
+async function pt8PatternFromFeature(layerId: string): Promise<void> {
+  const st = store;
+  if (!FM_ON || !st) return;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  if (!frame) { toast(t("pt7.noGeoref")); return; }
+  const l = gisLayersOf(st.doc as Parameters<typeof gisLayersOf>[0]).find((x) => x.id === layerId);
+  if (!l) return;
+  const j = await pt8LayerFeatures(l, frame.epsg);
+  if (!j.ok) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return; }
+  const polys = (j.features ?? []).map((f, i) => ({ f, i })).filter(({ f }) => f.type === "Polygon" && Array.isArray(f.coords) && f.coords.length);
+  if (!polys.length) { toast(t("pt7.noPolygon")); return; }
+  const body = document.createElement("div");
+  const sel = document.createElement("select"); sel.className = "insp-select"; sel.dataset.pt8Feature = "1";
+  polys.forEach(({ f, i }, k) => { const o = document.createElement("option"); o.value = String(k); o.textContent = f.label ?? t("pt7.featureN", { n: String(i + 1) }); sel.appendChild(o); });
+  const row = document.createElement("label"); row.className = "pt7-row";
+  const sp = document.createElement("span"); sp.textContent = t("pt7.gisFeature"); row.append(sp, sel); body.appendChild(row);
+  const ans = await openDialog({ title: t("pt8.pickFeature", { layer: l.name }), body, ok: t("pt8.next"), kind: "pt8-pick-feature" });
+  if (!ans.ok || store !== st) return;
+  const { f, i } = polys[Number(sel.value)] ?? polys[0];
+  const area = (r: number[][]) => Math.abs(r.reduce((s2, q, k) => { const n = r[(k + 1) % r.length]; return s2 + q[0] * n[1] - n[0] * q[1]; }, 0)) / 2;
+  const ring = [...f.coords].sort((a2, b2) => area(b2) - area(a2))[0];
+  const label = f.label ?? `${l.name} ${i + 1}`;
+  await pt8PatternFromGeometry({ wkt: ptPolygonWkt(`EPSG:${frame.epsg}`, ring.map((q) => [q[0], q[1]])), ring, method: "gis_layer",
+    source: l.id, feature: label, featureKey: l.featureKey, label });
+}
+/** «Crea un pattern per ogni feature…»: a name field, a scale (or «from the
+ *  size»), an optional parent; one step, one Undo. No name: the layer's name
+ *  and a number (never a US number invented) */
+async function pt8PatternsFromLayer(layerId: string): Promise<void> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  if (!frame) { toast(t("pt7.noGeoref")); return; }
+  const l = gisLayersOf(st.doc as Parameters<typeof gisLayersOf>[0]).find((x) => x.id === layerId);
+  if (!l) return;
+  const base = { doc: st.doc, doc_path: currentFilePath ?? "", layer_id: l.id, scene_crs: `EPSG:${frame.epsg}`, crs: l.crs, layer_name: l.name };
+  const dry = await postGraph<{ fields?: string[]; count?: number; scales?: Record<string, number> }>("/graph/patterns-from-layer", { ...base, dry: true });
+  if (dry.status === 404 && !dry.error) { toast(t("pt7.bridgeOld")); return; }
+  if (!dry.ok) { toast(t("pt7.failed", { why: String(dry.error ?? dry.status) })); return; }
+  if (!dry.count) { toast(t("pt7.noPolygon")); return; }
+  const body = document.createElement("div");
+  body.className = "jar-form pt8-bulk";
+  const grid = document.createElement("div"); grid.className = "jar-grid";
+  const field = (label: string, el: HTMLElement, key: string) => {
+    const r = document.createElement("label"); r.className = "jar-field"; r.dataset.pt8Field = key;
+    const k = document.createElement("span"); k.className = "jar-k"; k.textContent = label; r.append(k, el); grid.appendChild(r);
+  };
+  const nameSel = document.createElement("select"); nameSel.dataset.pt8NameField = "1";
+  { const o = document.createElement("option"); o.value = ""; o.textContent = t("pt8.nameNone", { layer: l.name }); nameSel.appendChild(o); }
+  for (const f of dry.fields ?? []) { const o = document.createElement("option"); o.value = f; o.textContent = f; nameSel.appendChild(o); }
+  if (l.featureKey && (dry.fields ?? []).includes(l.featureKey)) nameSel.value = l.featureKey;
+  field(t("pt8.nameField"), nameSel, "name");
+  const scaleSel = document.createElement("select"); scaleSel.dataset.pt8Scale = "1";
+  { const o = document.createElement("option"); o.value = ""; o.textContent = t("pt8.scaleBySize"); scaleSel.appendChild(o); }
+  for (const s of ["component", "room", "building", "complex", "territory", "region"]) {
+    const o = document.createElement("option"); o.value = s; o.textContent = t(`fm.scale.${s}`); scaleSel.appendChild(o);
+  }
+  field(t("pt5.form.scale"), scaleSel, "scale");
+  const parSel = document.createElement("select"); parSel.dataset.pt8Parent = "1";
+  { const o = document.createElement("option"); o.value = ""; o.textContent = t("jar.form.noParent"); parSel.appendChild(o); }
+  for (const p of pt5ParentChoices(st.doc.graph, null)) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.name; parSel.appendChild(o); }
+  field(t("pt5.form.parent"), parSel, "parent");
+  body.appendChild(grid);
+  const sc = Object.entries(dry.scales ?? {}).map(([s, n]) => `${t(`fm.scale.${s}`)} ${n}`).join(", ");
+  const note = document.createElement("p"); note.className = "jar-note"; note.dataset.pt8Scales = JSON.stringify(dry.scales ?? {});
+  note.textContent = t("pt8.bulkNote", { n: dry.count, scales: sc || "—" });
+  body.appendChild(note);
+  const ans = await openDialog({ title: t("pt8.bulkTitle", { layer: l.name, n: dry.count }), body, ok: t("pt8.bulkOk"), kind: "pt8-bulk" });
+  if (!ans.ok || store !== st) return;
+  const j = await postGraph<{ delta?: GraphDelta; made?: Array<{ fu_id: string; name: string; scale: string }>; skipped?: unknown[] }>("/graph/patterns-from-layer",
+    { ...base, name_field: nameSel.value || null, scale: scaleSel.value || null, parent: parSel.value || null });
+  if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return; }
+  applyBlendDelta(j.delta, "pt8.bulkWritten");
+  const n = j.made?.length ?? 0;
+  logInfo(t("pt8.bulkDone", { n, layer: l.name, skipped: j.skipped?.length ?? 0 }), (j.made ?? []).map((m) => m.fu_id));
+  ptRepCache = null;
+  if (FM_ON) fmAsk();
+  refreshSurfaces("functional-matrix");
+}
+/** the Inspector of a vector GIS layer (lab): the two roads geometry → pattern */
+function pt8GisLayerSection(id: string): HTMLElement | null {
+  const st = store;
+  if (!FM_ON || !st) return null;
+  const l = gisLayersOf(st.doc as Parameters<typeof gisLayersOf>[0]).find((x) => x.id === id);
+  if (!l || l.raster || l.format === "geotiff" || l.format === "worldfile_image") return null;
+  const sec = document.createElement("div");
+  sec.className = "insp-pattern-rep pt8-gis";
+  sec.dataset.pt8Gis = id;
+  const h = document.createElement("h3"); h.className = "insp-sect"; h.textContent = t("pt8.gisSect");
+  const btns = document.createElement("div"); btns.className = "pt7-btns";
+  const btn = (k: string, label: string, run: () => void) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "tv-link"; b.dataset.pt8 = k; b.textContent = label;
+    b.addEventListener("click", run); btns.appendChild(b);
+  };
+  btn("from-feature", t("pt8.fromFeature"), () => { void pt8PatternFromFeature(id); });
+  btn("bulk", t("pt8.bulk"), () => { void pt8PatternsFromLayer(id); });
+  sec.append(h, btns);
+  return sec;
+}
+/** «Confronta con…»: is_comparable_to (P130), a role from an OPEN vocabulary
+ *  (the suggested ones and those in the graph; a new word is allowed), a source */
+async function pt8Compare(fuId: string): Promise<void> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return;
+  const others = st.doc.graph.nodes.filter((n) => n.node_type === JAR_FU_TYPE && n.id !== fuId)
+    .map((n) => ({ id: n.id, name: String(n.name || n.id), scale: String(((n.data ?? {}) as Record<string, unknown>).scale ?? "") || null }));
+  if (!others.length) { toast(t("pt8.compareNone")); return; }
+  const body = document.createElement("div");
+  body.className = "jar-form pt8-compare";
+  const grid = document.createElement("div"); grid.className = "jar-grid";
+  const field = (label: string, el: HTMLElement, key: string) => {
+    const r = document.createElement("label"); r.className = "jar-field"; r.dataset.pt8Field = key;
+    const k = document.createElement("span"); k.className = "jar-k"; k.textContent = label; r.append(k, el); grid.appendChild(r);
+  };
+  const q = document.createElement("input"); q.type = "search"; q.placeholder = t("pt8.compareSearch"); q.dataset.pt8CompareQ = "1";
+  const sel = document.createElement("select"); sel.dataset.pt8CompareWith = "1"; sel.size = Math.min(8, others.length);
+  const fill = () => {
+    sel.textContent = "";
+    for (const o of pt5SearchChoices(others, q.value, (s) => t(`fm.scale.${s}`))) {
+      const op = document.createElement("option"); op.value = o.id; op.textContent = `${o.name}${o.scale ? ` · ${t(`fm.scale.${o.scale}`)}` : ""}`; sel.appendChild(op);
+    }
+    if (sel.options.length) sel.selectedIndex = 0;
+  };
+  q.addEventListener("input", fill); fill();
+  field(t("pt8.compareWith"), q, "q");
+  grid.appendChild(sel);
+  const role = document.createElement("input"); role.type = "text"; role.dataset.pt8Role = "1"; role.setAttribute("list", "pt8-roles");
+  const dl = document.createElement("datalist"); dl.id = "pt8-roles";
+  for (const r of (FM_ON ? fmState().answer?.comparison_roles : null) ?? ["type", "variety", "variant"]) { const o = document.createElement("option"); o.value = r; dl.appendChild(o); }
+  role.placeholder = t("pt8.roleHint");
+  field(t("pt8.role"), role, "role");
+  grid.appendChild(dl);
+  const src = pt8SourceSelect(st, null);
+  field(t("pt8.source"), src, "source");
+  body.appendChild(grid);
+  const note = document.createElement("p"); note.className = "jar-note"; note.textContent = t("pt8.compareNote"); body.appendChild(note);
+  const ans = await openDialog({ title: t("pt8.compareTitle", { unit: jarName(fuId) }), body, ok: t("pt8.compareOk"), kind: "pt8-compare" });
+  if (!ans.ok || store !== st) return;
+  const other = sel.value;
+  if (!other || !st.node(other)) return;
+  if (st.doc.graph.edges.some((e) => e.edge_type === "is_comparable_to" && ((e.source === fuId && e.target === other) || (e.source === other && e.target === fuId)))) {
+    toast(t("pt8.compareTwice")); return;
+  }
+  const attributes: Record<string, string> = {};
+  if (role.value.trim()) attributes.role = role.value.trim();
+  if (src.value) attributes.source = src.value;
+  st.batch(() => { st.addEdge(fuId, other, "is_comparable_to", attributes); });
+  const msg = t("pt8.compared", { a: jarName(fuId), b: jarName(other), role: attributes.role ?? "—" });
+  toastUndo(msg, st);
+  logInfo(`${t("log.edit.prefix")}: ${msg}`, [fuId, other]);
+  if (FM_ON) fmAsk();
+  refreshSurfaces("functional-matrix");
 }
 
 /** The lasso of the Space: armed from its menu; at the release the proxies
@@ -40986,6 +41368,7 @@ function sceneMenu(win: Win, h: SpaceSceneHandle, m: SceneMenuRequest): void {
       // Shift+D in the Space yet)
       { label: t("s3.associate"), act: "associate", run: () => revealAssociate() },
       { label: t("s3.createUnit"), act: "create-unit", run: () => { void createUnitFromSketch(win, sk.id); } },
+      ...(FM_ON ? [{ label: t("pt8.fromGeom"), act: "pt8-from-geometry", run: () => pt8PatternFromSketch(sk.id) }] : []),
       "sep",
       // MICRO-RIFINITURE p.4 · the cube as a detail
       { label: t("det.blender"), act: "blender-detail", run: () => { void blenderOnDetail(win, sk.id); } },
@@ -45330,6 +45713,8 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     // MICRO-PT7 · the patterns as volume, areal, point by the distance (lab, Overlays ▸ Pattern)
     patterns: FM_ON ? () => ptRepPatterns(win.id) : undefined,
     onPatternPick: FM_ON ? (id) => { select(id); refreshInspector(); } : undefined,
+    // MICRO-PT8 · the right click on a pattern's point: its menu (a representation, a comparison…)
+    onPatternMenu: FM_ON ? (id, x, y) => { select(id); ptMenu(id, x, y, () => {}, false); } : undefined,
     overlayValue: (k) => overlayValue(overlaysOfWin(win.id, "space"), k),
     edgeAngle: () => edgeAngleOverride(overlaysOfWin(win.id, "space")),
     locked: () => new Set(space3dPrefs().locked),

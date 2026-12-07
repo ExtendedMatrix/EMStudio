@@ -135,4 +135,50 @@ const node = (id, share, children = [], pointOnly = false) => [id, { id, share, 
   ok(main.includes("ptRepWrite") && main.includes("renderPatternRepresentation"), "the Inspector's «Representation»");
 }
 
+// 6 · MICRO-PT8 · the automatic point, the clusters, the scale from the size, the gestures
+{
+  const P = M.repPt8Rules();
+  const r8 = rules.node_styles.FunctionalUnitNodeGroup.pattern.representation;
+  ok(rules.version >= "1.6.54", `visual rules 1.6.54 or later (${rules.version})`);
+  ok(P.cluster.overlapPx === r8.cluster.overlap_px && P.cluster.minCount === r8.cluster.min_count, "the cluster's threshold is the rules'");
+  ok(P.derived.opacity === r8.derived.opacity && P.derived.borderStyle === r8.derived.border_style, "the derived point: the rules' opacity and border");
+  ok(M.repScaleFromSize(3) === "component" && M.repScaleFromSize(80) === "building" && M.repScaleFromSize(500) === "complex", "the scale from the size: 3 m component, 80 m building, 500 m complex");
+  ok(M.repScaleFromSize(5000) === "territory" && M.repScaleFromSize(1e6) === "region" && M.repScaleFromSize(null) === null, "…5 km territory, beyond the last bound region, nothing measured: null");
+  const places = new Map([
+    ["PROV", { id: "PROV", children: ["CITY", "VILLA"], own: null }],
+    ["CITY", { id: "CITY", children: ["T"], own: null }],
+    ["T", { id: "T", children: [], own: [10, 0, 10] }],
+    ["VILLA", { id: "VILLA", children: [], own: [30, 0, 30] }],
+    ["EMPTY", { id: "EMPTY", children: [], own: null }],
+  ]);
+  const A = M.repAutoPoints(places);
+  ok(A.get("PROV") && A.get("PROV").point[0] === 20 && A.get("PROV").point[2] === 20, "the province: the barycentre of what is below, climbing up");
+  ok(A.get("CITY")?.single === true, "a pattern with ONE placed sub-pattern: no point of its own (single)");
+  ok(!A.has("EMPTY") && !A.has("T"), "nothing below: no point; a placed one keeps its own");
+  const C = M.repClusters([{ id: "a", x: 0, y: 0 }, { id: "b", x: 10, y: 0 }, { id: "c", x: 500, y: 0 }], (id) => (id === "a" || id === "b" ? ["PARENT"] : []));
+  ok(C.length === 1 && C[0].ids.length === 2 && C[0].into === "PARENT", "two near points of one container gather into it; a far one stays alone");
+  const C2 = M.repClusters([{ id: "a", x: 0, y: 0 }, { id: "b", x: 10, y: 0 }], () => []);
+  ok(C2.length === 1 && C2[0].into === null, "near points with no common container: a numbered cluster");
+  const i18n = read("../src/i18n.ts"), main = read("../src/main.ts"), scene = read("../src/scene3d.ts"), globe = read("../src/globe3d.ts"), bridge = read("../../tools/em_bridge.py");
+  ok(/__geoPickLocal = /.test(globe), "the globe gives the ground under a click in the scene's frame");
+  ok(/patternHull: \(id: string\) =>/.test(scene) && /onPatternMenu\?: \(id: string, x: number, y: number\) => void;/.test(scene), "the Space: a pattern's derived hull, the right click on its point");
+  ok(/"\/graph\/pattern-from-geometry"/.test(bridge) && /"\/graph\/patterns-from-layer"/.test(bridge) && /PRp\.declare_derived\(/.test(bridge), "the bridge routes of PT8 (through s3Dgraphy)");
+  for (const f of ["pt8AskSource", "pt8ArmGlobe", "pt8DeclareDerived", "pt8GiveRepresentation", "pt8PatternFromGeometry", "pt8PatternsFromLayer", "pt8Compare", "pt8GisLayerSection"])
+    ok(new RegExp(`function ${f}\\(`).test(main), `main.ts: ${f}`);
+  ok(/if \(!FM_ON \|\| !st \|\| refuseReadOnly\(\)\) return;\n\s+const others = /.test(main), "«Compare with…» only in the lab, refused read-only");
+  ok(/st\.addEdge\(fuId, other, "is_comparable_to", attributes\)/.test(main), "the comparison is one edge with its role and source");
+  ok(/onPatternMenu: FM_ON \?/.test(main) && /modelKind: \(id\) => renderModelKind\(id\) \?\? \(FM_ON \? pt8GisLayerSection\(id\) : null\)/.test(main), "the menus behind FM_ON");
+  const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n {2}\} : \{\}\),/g)].map((m) => m[1]);
+  const keys = [...new Set([...i18n.matchAll(/"(pt8\.[\w.]+)":/g)].map((m) => m[1]))];
+  ok(keys.length >= 40, `the PT8 keys (${keys.length})`);
+  for (const k of keys) {
+    const inLab = labBlocks.filter((b) => b.includes(`"${k}":`)).length;
+    const all = (i18n.match(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g")) ?? []).length;
+    ok(inLab === 2 && all === 2, `${k}: in two LAB blocks (EN + IT), nowhere else (${inLab}/${all})`);
+  }
+  const used = [...new Set([...(main + read("../src/functional-matrix.ts")).matchAll(/"(pt8\.[\w.]+)"/g)].map((m) => m[1]))];
+  const missing = used.filter((k) => !keys.includes(k));
+  ok(!missing.length, `every pt8 key used has its text (${missing.join(", ")})`);
+}
+
 console.log(`check-pattern-representation: ${checks} checks passed`);

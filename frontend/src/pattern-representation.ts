@@ -189,3 +189,126 @@ export function polygonWkt(crs: string, ring: number[][]): string {
   if (r.length && (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1])) r.push(r[0]);
   return `<${iriOf(crs)}> POLYGON ((${r.map((q) => `${fmt(q[0])} ${fmt(q[1])}`).join(", ")}))`;
 }
+
+// ── MICRO-PT8 · the automatic point, the clusters, the scale from the size ───
+// (E.D., 7 Dec 2026: «Serve qualche automatismo se la resa di un sito come un
+// punto nel paesaggio quando è troppo piccolo»). Rules: visual rules 1.6.54
+// `pattern.representation.derived` / `.cluster` / `.scale_from_size`.
+
+export interface RepPt8Rules {
+  derived: { opacity: number; borderStyle: string };
+  cluster: { overlapPx: number; minCount: number };
+  scaleBounds: Array<[string, number]>;
+  scaleAbove: string;
+}
+let cache8: RepPt8Rules | null = null;
+export function repPt8Rules(): RepPt8Rules {
+  if (cache8) return cache8;
+  type Raw = { derived?: { opacity?: number; border_style?: string }; cluster?: { overlap_px?: number; min_count?: number };
+    scale_from_size?: { bounds?: Array<[string, number]>; above?: string } };
+  const ns = (rules as unknown as { node_styles?: Record<string, { pattern?: { representation?: Raw } }> }).node_styles ?? {};
+  const r: Raw = ns.FunctionalUnitNodeGroup?.pattern?.representation ?? {};
+  const num = (v: unknown, d: number): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
+  const bounds = Array.isArray(r.scale_from_size?.bounds) && r.scale_from_size!.bounds!.length
+    ? r.scale_from_size!.bounds!.map(([s, b]) => [String(s), Number(b)] as [string, number])
+    : [["component", 5], ["room", 30], ["building", 150], ["complex", 1000], ["territory", 30000]] as Array<[string, number]>;
+  cache8 = {
+    derived: { opacity: num(r.derived?.opacity, 0.55), borderStyle: r.derived?.border_style ?? "dotted" },
+    cluster: { overlapPx: num(r.cluster?.overlap_px, 28), minCount: num(r.cluster?.min_count, 2) },
+    scaleBounds: bounds, scaleAbove: r.scale_from_size?.above ?? "region",
+  };
+  return cache8;
+}
+
+/** the scale a geometry of `diagM` metres PROPOSES (never imposes); null for a
+ *  point or an unknown size. The twin of s3Dgraphy `scale_from_size`. */
+export function repScaleFromSize(diagM: number | null | undefined, r: RepPt8Rules = repPt8Rules()): string | null {
+  if (diagM == null || !Number.isFinite(diagM) || diagM <= 0) return null;
+  for (const [s, top] of r.scaleBounds) if (diagM <= top) return s;
+  return r.scaleAbove;
+}
+
+/** a pattern as the automatic point sees it: its own place (a point in three's
+ *  axes, from a declared one, from its members' proxies, or s3Dgraphy's derived
+ *  point), its sub-patterns */
+export interface RepPlace { id: string; children: string[]; own: [number, number, number] | null }
+/** THE AUTOMATIC POINT, climbing up: a pattern with no place of its own gets the
+ *  barycentre of the places of its sub-patterns (their own, else their
+ *  automatic one, recursively) — `from` the sub-patterns used, `spread` the
+ *  points it gathers (for its extent). [scelta PT8] A pattern under which only
+ *  ONE sub-pattern has a place takes no point of its own (`single`: the
+ *  sub-pattern speaks, the two would sit on one spot). A network: a cycle is cut. */
+export function repAutoPoints(places: Map<string, RepPlace>): Map<string, { point: [number, number, number]; from: string[]; spread: Array<[number, number, number]>; single: boolean }> {
+  const out = new Map<string, { point: [number, number, number]; from: string[]; spread: Array<[number, number, number]>; single: boolean }>();
+  const memo = new Map<string, Array<[number, number, number]> | null>();
+  const leaves = (id: string, path: Set<string>): Array<[number, number, number]> | null => {
+    if (memo.has(id)) return memo.get(id)!;
+    const p = places.get(id);
+    if (!p) return null;
+    if (p.own) { memo.set(id, [p.own]); return [p.own]; }
+    const pts: Array<[number, number, number]> = [];
+    const from: string[] = [];
+    for (const c of p.children) {
+      if (path.has(c)) continue;
+      const sub = leaves(c, new Set([...path, c]));
+      if (sub && sub.length) { pts.push(...sub); from.push(c); }
+    }
+    if (!pts.length) { memo.set(id, null); return null; }
+    const n = pts.length;
+    const point: [number, number, number] = [pts.reduce((s, q) => s + q[0], 0) / n, pts.reduce((s, q) => s + q[1], 0) / n, pts.reduce((s, q) => s + q[2], 0) / n];
+    out.set(id, { point, from, spread: pts, single: from.length < 2 });
+    memo.set(id, pts);
+    return pts;
+  };
+  for (const id of places.keys()) leaves(id, new Set([id]));
+  return out;
+}
+
+/** a point drawn on the screen */
+export interface RepScreenPoint { id: string; x: number; y: number }
+/** THE POINTS NEAR: points whose centres are closer than `overlapPx` gather.
+ *  Greedy, in the order given (the larger patterns first is the caller's
+ *  choice). Each group of at least `minCount`: into the pattern that contains
+ *  them all when there is one (`into`, the nearest common container among
+ *  `parentsOf`), else a cluster with their number (`into` null). */
+export function repClusters(points: RepScreenPoint[], parentsOf: (id: string) => string[],
+                            r: RepPt8Rules = repPt8Rules()): Array<{ ids: string[]; x: number; y: number; into: string | null }> {
+  const R2 = r.cluster.overlapPx * r.cluster.overlapPx;
+  const left = points.slice();
+  const groups: Array<{ ids: string[]; x: number; y: number; into: string | null }> = [];
+  while (left.length) {
+    const seed = left.shift()!;
+    const g = [seed];
+    // grow: any point near ANY of the group's (a chain of near points is one place on the screen)
+    for (let grew = true; grew;) {
+      grew = false;
+      for (let i = 0; i < left.length; i++) {
+        const q = left[i];
+        if (g.some((p) => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 < R2)) { g.push(q); left.splice(i, 1); i--; grew = true; }
+      }
+    }
+    if (g.length < r.cluster.minCount) continue;
+    const anc = (id: string): Map<string, number> => {
+      const d = new Map<string, number>();
+      const todo: Array<[string, number]> = parentsOf(id).map((p) => [p, 1]);
+      while (todo.length) { const [p, k] = todo.shift()!; if (d.has(p)) continue; d.set(p, k); for (const q of parentsOf(p)) todo.push([q, k + 1]); }
+      return d;
+    };
+    const maps = g.map((p) => anc(p.id));
+    let into: string | null = null, best = Infinity;
+    for (const c of maps[0].keys()) {
+      if (!maps.every((m) => m.has(c))) continue;
+      const depth = Math.max(...maps.map((m) => m.get(c)!));
+      if (depth < best) { best = depth; into = c; }
+    }
+    groups.push({ ids: g.map((p) => p.id), x: g.reduce((s, p) => s + p.x, 0) / g.length, y: g.reduce((s, p) => s + p.y, 0) / g.length, into });
+  }
+  return groups;
+}
+
+/** the diagonal in metres of a ring (open or closed) in a projected CRS */
+export function repRingDiag(ring: number[][]): number {
+  if (!ring.length) return 0;
+  const xs = ring.map((q) => q[0]), ys = ring.map((q) => q[1]);
+  return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+}

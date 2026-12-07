@@ -4314,7 +4314,8 @@ def make_handler(api):
                 status, out = fn(body if isinstance(body, dict) else {})
                 self._json(out, status)
             elif route in ("/gis/features", "/gis/surface", "/graph/gis-ingest", "/graph/site-footprint",
-                           "/graph/pattern-representation",
+                           "/graph/pattern-representation", "/graph/pattern-from-geometry",
+                           "/graph/patterns-from-layer",
                            "/graph/landscape-surface", "/graph/gis-contours", "/gis/raster-grid",
                            "/graph/gis-document", "/graph/publishable", "/graph/door",
                            "/graph/door-dosco"):
@@ -8496,6 +8497,14 @@ def make_handler(api):
                     try:
                         if body.get("remove"):
                             got, delta = self._gis_delta(graph, lambda: {"removed": PRp.remove_declared(graph, fu_id)})
+                        elif body.get("derived"):
+                            # MICRO-PT8 · «Make the derived representation declared»: the hull the
+                            # Space derived (wkt), else s3Dgraphy's automatic point; one step
+                            if not hasattr(PRp, "declare_derived"):
+                                return 501, {"ok": False, "error": "this s3dgraphy cannot declare a derived representation (MICRO-PT8)"}
+                            got, delta = self._gis_delta(graph, lambda: PRp.declare_derived(
+                                graph, fu_id, str(body.get("wkt") or ""), source=body.get("source") or None,
+                                author=body.get("author") or None))
                         else:
                             got, delta = self._gis_delta(graph, lambda: PRp.write_declared(
                                 graph, fu_id, str(body.get("wkt") or ""), method=str(body.get("method") or "other"),
@@ -8504,6 +8513,78 @@ def make_handler(api):
                     except (PRp.RepresentationRefused, KeyError, ValueError) as exc:
                         return 422, {"ok": False, "error": str(exc)}
                     return 200, {"ok": True, **(got or {}), "delta": delta}
+                if route == "/graph/pattern-from-geometry":
+                    # MICRO-PT8 · a NEW pattern whose declared representation is a geometry
+                    # (a feature of a layer, a sketch, a point), the scale proposed from the
+                    # size (s3Dgraphy pattern_representation.pattern_from_geometry); one delta
+                    try:
+                        from s3dgraphy import pattern_representation as PRp
+                        PRp.pattern_from_geometry  # noqa: B018 — MICRO-PT8 or later
+                    except (ImportError, AttributeError) as exc:
+                        return 501, {"ok": False, "error": f"this s3dgraphy cannot make a pattern from a geometry (MICRO-PT8): {exc}"}
+                    try:
+                        got, delta = self._gis_delta(graph, lambda: PRp.pattern_from_geometry(
+                            graph, str(body.get("wkt") or ""), name=str(body.get("name") or ""),
+                            scale=body.get("scale") or None, role=str(body.get("role") or "exemplar"),
+                            parent=body.get("parent") or None, epoch=body.get("epoch") or None,
+                            method=str(body.get("method") or "gis_layer"), source=body.get("source") or None,
+                            feature=body.get("feature"), feature_key=body.get("feature_key") or None,
+                            author=body.get("author") or None))
+                    except (PRp.RepresentationRefused, KeyError, ValueError) as exc:
+                        return 422, {"ok": False, "error": str(exc)}
+                    return 200, {"ok": True, **got, "delta": delta}
+                if route == "/graph/patterns-from-layer":
+                    # MICRO-PT8 · «Create a pattern for every feature…»: the layer's file read
+                    # here, its features carried into the scene's CRS (em_gis.transformer:
+                    # one grid = untouched, else pyproj), one pattern each; {dry: true}
+                    # answers the fields, the count and the scales the sizes propose
+                    try:
+                        from s3dgraphy import pattern_representation as PRp
+                        PRp.patterns_from_features  # noqa: B018
+                        from s3dgraphy.gis import read_features
+                    except (ImportError, AttributeError) as exc:
+                        return 501, {"ok": False, "error": f"this s3dgraphy cannot make patterns from a layer (MICRO-PT8): {exc}"}
+                    lid = str(body.get("layer_id") or "")
+                    path, ld = self._gis_path_of(graph, lid, em_folder)
+                    got0 = read_features(path, layer=ld.get("layer") or None, z_field=ld.get("z_field") or None)
+                    src_crs = body.get("crs") or ld.get("crs") or got0.get("crs")
+                    scene_crs = body.get("scene_crs") or src_crs
+                    fn, how = GI.transformer(src_crs, scene_crs)
+
+                    def carried(c):
+                        if c and isinstance(c[0], (int, float)):
+                            X, Y = fn([c[0]], [c[1]])
+                            return [X[0], Y[0]] + list(c[2:3])
+                        if c and c and isinstance(c[0], list) and c[0] and isinstance(c[0][0], (int, float)):
+                            X, Y = fn([p[0] for p in c], [p[1] for p in c])
+                            return [[x, y] for x, y in zip(X, Y)]
+                        return [carried(p) for p in c]
+                    feats = [{**f, "coords": carried(f.get("coords") or [])} for f in got0.get("features") or []]
+                    fields = sorted({k for f in feats for k in (f.get("attributes") or {})})
+                    layer_name = str(body.get("layer_name") or "") or str(graph.find_node_by_id(lid).name or lid)
+                    if body.get("dry"):
+                        sizes = []
+                        for f in feats[:2000]:
+                            w = PRp._feature_wkt(f, scene_crs)
+                            sizes.append(PRp.scale_from_size(PRp.extent_m(w)) if w else None)
+                        counts = {}
+                        for sc in sizes:
+                            counts[sc or "none"] = counts.get(sc or "none", 0) + 1
+                        return 200, {"ok": True, "fields": fields, "count": len(feats), "scales": counts,
+                                     "feature_key": ld.get("feature_key"), "crs": src_crs, "how": how,
+                                     "geometry_type": got0.get("geometry_type"), "layer_name": layer_name}
+                    try:
+                        got, delta = self._gis_delta(graph, lambda: PRp.patterns_from_features(
+                            graph, feats, crs=scene_crs, layer_name=layer_name,
+                            name_field=body.get("name_field") or None, scale=body.get("scale") or None,
+                            parent=body.get("parent") or None, source=lid,
+                            feature_key=ld.get("feature_key") or None, epoch=body.get("epoch") or None,
+                            author=body.get("author") or None))
+                    except (PRp.RepresentationRefused, KeyError, ValueError) as exc:
+                        return 422, {"ok": False, "error": str(exc)}
+                    return 200, {"ok": True, "made": [{k: m[k] for k in ("fu_id", "name", "scale", "scale_proposed", "extent_m")}
+                                                      for m in got["made"]],
+                                 "skipped": got["skipped"], "how": how, "delta": delta}
                 if route == "/graph/landscape-surface":
                     step = float(body["step_m"]) if body.get("step_m") else None
                     got, delta = self._gis_delta(graph, lambda: SG.add_landscape_surface(

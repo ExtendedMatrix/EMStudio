@@ -74,7 +74,7 @@ import { cutEdges } from "./threed-edges";
 import type { ThreedStyle } from "./palette";
 import { createSceneMirror, type SceneMirror } from "./space-mirror";
 import { convexHull } from "./footprint";
-import { repChoose, repMembersOpacity, repRules, type RepForm, type RepNode } from "./pattern-representation";
+import { repAutoPoints, repChoose, repClusters, repMembersOpacity, repPt8Rules, repRules, type RepForm, type RepNode, type RepPlace } from "./pattern-representation";
 import { spaceRenderer, type SpaceRendererParts } from "./space-renderer";
 
 export interface SceneItem {
@@ -319,6 +319,9 @@ export interface SpaceSceneHandle {
    *  vertices (a sketch, a proxy, a model), world frame, and its heights; null
    *  when not drawn — the areal a sketch declares for a pattern */
   planHull?(key: string): { ring: Array<[number, number]>; y0: number; y1: number } | null;
+  /** MICRO-PT8 · a pattern's DERIVED place as drawn now (three's x, z ring;
+   *  its point), null when it is declared or not drawn */
+  patternHull?(id: string): { ring: Array<[number, number]>; y0: number; y1: number; point: V3 | null } | null;
   /** MICRO-PROVA-DEV48 p.2 · a tileset model's leaf tiles (`rm:<id>`), in the
    *  scene's frame; null when the scene has no layer for it */
   leavesOf(key: string): Promise<{ boxes: [V3, V3][]; tiles: number; leaves: number; unread: string[]; regions: number } | null>;
@@ -446,6 +449,10 @@ export interface ScenePattern {
   units: string[];
   /** DECLARED (the quale footprint on the pattern): a point, or a ring in plan (x, z) — wins over the derived */
   declared?: { point?: [number, number | null, number]; ring?: Array<[number, number]> } | null;
+  /** MICRO-PT8 · s3Dgraphy's AUTOMATIC point (the barycentre of what its
+   *  sub-patterns and members declare), three's axes: used when the Space
+   *  derives nothing (no proxy drawn) and nothing is declared */
+  derivedPoint?: [number, number | null, number] | null;
   selected?: boolean;
 }
 export interface ScenePatterns { sig: string; roots: string[]; items: ScenePattern[] }
@@ -511,6 +518,8 @@ export interface SpaceSceneOptions {
   patterns?: () => ScenePatterns | null;
   /** …a click on a pattern's point (its icon or its name) */
   onPatternPick?: (id: string) => void;
+  /** MICRO-PT8 · the right click on a pattern's point (its menu: «Dai una rappresentazione…», «Confronta con…») */
+  onPatternMenu?: (id: string, x: number, y: number) => void;
   onMark?: (id: string) => void;
   /** MICRO-RITOCCHI-CHIARI p.3 · the point mark that G (or a drag of its label)
    *  moves now — the selected 3D extractor with a point anchor — and where it is */
@@ -3572,7 +3581,9 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         return out;
       };
       /** per pattern: the geometry it would be drawn with, and its box */
-      interface RepGeo { ring: Array<[number, number]>; y0: number; y1: number; declaredRing: boolean; point: [number, number, number] | null; box: any | null; pointOnly: boolean }
+      interface RepGeo { ring: Array<[number, number]>; y0: number; y1: number; declaredRing: boolean; point: [number, number, number] | null; box: any | null; pointOnly: boolean;
+        /** MICRO-PT8 · the point is DERIVED (automatic: climbing up, or s3Dgraphy's) */
+        auto?: boolean }
       const repGeoOf = (p: ScenePattern, hulls: Map<string, { pts: Array<[number, number]>; y0: number; y1: number }>, ground: number): RepGeo => {
         const pts: Array<[number, number]> = [];
         let y0 = Infinity, y1 = -Infinity;
@@ -3600,6 +3611,11 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       /** the proxies faded now (unit → the factor), to give them back */
       let repFaded = new Map<string, number>();
       let repSigDrawn = "";
+      /** MICRO-PT8 · the clusters of near points drawn now */
+      let repClusterEls: HTMLElement[] = [];
+      /** MICRO-PT8 · the places computed last (the derived hull «Rendi dichiarata» writes) */
+      let repGeoLast = new Map<string, RepGeo>();
+      let repClusterSeen: Array<{ ids: string[]; into: string | null; x: number; y: number }> = [];
       const repDispose = (id: string) => {
         const d = repDrawn.get(id);
         if (!d) return;
@@ -3629,8 +3645,9 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         const outer: "solid" | "dashed" = declared && r.declaredStyle === "dashed" ? "dashed" : "solid";
         if (form === "point") {
           const el = document.createElement("div");
-          el.className = `scn-rep-point${p.roleLine ? ` role-${p.roleLine}` : ""}${declared ? " declared" : ""}${p.selected ? " sel" : ""}`;
+          el.className = `scn-rep-point${p.roleLine ? ` role-${p.roleLine}` : ""}${declared ? " declared" : ""}${geo.auto ? " derived" : ""}${p.selected ? " sel" : ""}`;
           el.dataset.rep = p.id;
+          if (geo.auto) { el.dataset.repDerived = "1"; el.style.setProperty("--rep-derived-opacity", String(repPt8Rules().derived.opacity)); }
           el.style.setProperty("--rep-color", p.color);
           el.style.setProperty("--rep-size", `${r.point.size}px`);
           const ic = document.createElement("span");
@@ -3642,6 +3659,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           el.append(ic, nm);
           el.addEventListener("pointerdown", (e) => e.stopPropagation());
           el.addEventListener("click", (e) => { e.stopPropagation(); opts.onPatternPick?.(p.id); });
+          el.addEventListener("contextmenu", (e) => { if (!opts.onPatternMenu) return; e.preventDefault(); e.stopPropagation(); opts.onPatternMenu(p.id, e.clientX, e.clientY); });
           repLayer.appendChild(el);
           return { obj: null, el };
         }
@@ -3733,6 +3751,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         repSigDrawn = set?.sig ?? "";
         if (!set || !set.items.length) {
           for (const id of [...repDrawn.keys()]) repDispose(id);
+          for (const c of repClusterEls) c.remove();
+          repClusterEls = []; repClusterSeen = [];
           repForms.clear(); repSeen.clear();
           if (repFaded.size) repFade(new Map());
           return;
@@ -3744,11 +3764,40 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         const byId = new Map(set.items.map((p) => [p.id, p]));
         const geos = new Map<string, RepGeo>();
         const nodes = new Map<string, RepNode>();
+        for (const p of set.items) geos.set(p.id, repGeoOf(p, hulls, ground));
+        repGeoLast = geos;
+        // MICRO-PT8 · THE AUTOMATIC POINT: a pattern with no place of its own (nothing
+        // declared, no proxy drawn) takes s3Dgraphy's derived point, else the
+        // barycentre of its sub-patterns' places, climbing up (pattern-representation
+        // repAutoPoints); its extent is the spread of what it gathers, and like a
+        // declared point it takes over from its sub-patterns when that falls small
+        const places = new Map<string, RepPlace>();
         for (const p of set.items) {
-          const g = repGeoOf(p, hulls, ground);
-          geos.set(p.id, g);
-          nodes.set(p.id, { id: p.id, children: p.children, share: g.box ? shareOfBox(g.box, W, H) : null, pointOnly: g.pointOnly,
-            declaredPoint: !!p.declared?.point && !g.declaredRing, declaredAreal: g.declaredRing });
+          const g = geos.get(p.id)!;
+          let own = g.point;
+          if (!own && p.derivedPoint) {
+            own = [p.derivedPoint[0], p.derivedPoint[1] ?? ground, p.derivedPoint[2]];
+            g.point = own; g.pointOnly = true; g.auto = true;
+          }
+          places.set(p.id, { id: p.id, children: p.children, own });
+        }
+        const autos = repAutoPoints(places);
+        const spreadShare = new Map<string, number>();
+        for (const [id, a] of autos) {
+          const g = geos.get(id);
+          if (!g || g.point || a.single) continue;
+          g.point = a.point; g.auto = true;
+          const b = new THREE.Box3();
+          for (const q of a.spread) b.expandByPoint(new THREE.Vector3(q[0], q[1], q[2]));
+          spreadShare.set(id, shareOfBox(b, W, H));
+        }
+        for (const p of set.items) {
+          const g = geos.get(p.id)!;
+          const spread = spreadShare.get(p.id);
+          nodes.set(p.id, spread != null
+            ? { id: p.id, children: p.children, share: spread, declaredPoint: true }
+            : { id: p.id, children: p.children, share: g.box ? shareOfBox(g.box, W, H) : null, pointOnly: g.pointOnly,
+                declaredPoint: !!p.declared?.point && !g.declaredRing, declaredAreal: g.declaredRing });
         }
         const chosen = repChoose(nodes, set.roots, repForms);
         repForms.clear();
@@ -3779,12 +3828,58 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
             if (ok) { d.el.style.left = `${((v.x + 1) / 2) * W}px`; d.el.style.top = `${((1 - v.y) / 2) * H}px`; }
           }
         }
+        // MICRO-PT8 · POINTS NEAR: gathered into the point of the pattern that contains
+        // them (when the set has it), else into a cluster with their number; a click frames them
+        for (const c of repClusterEls) c.remove();
+        repClusterEls = [];
+        repClusterSeen = [];
+        const pts: Array<{ id: string; x: number; y: number }> = [];
+        for (const [id, d] of repDrawn) {
+          if (!d.el || d.el.style.display === "none") continue;
+          d.el.classList.remove("rep-gathered");
+          pts.push({ id, x: parseFloat(d.el.style.left), y: parseFloat(d.el.style.top) });
+        }
+        const parentsOf = new Map<string, string[]>();
+        for (const p of set.items) for (const c of p.children) { const l = parentsOf.get(c); if (l) l.push(p.id); else parentsOf.set(c, [p.id]); }
+        for (const gr of repClusters(pts, (id) => parentsOf.get(id) ?? [])) {
+          for (const id of gr.ids) repDrawn.get(id)?.el?.classList.add("rep-gathered");
+          const into = gr.into && byId.has(gr.into) ? byId.get(gr.into)! : null;
+          const el = document.createElement("div");
+          el.className = `scn-rep-cluster${into ? " into" : ""}`;
+          el.dataset.repCluster = gr.ids.join(",");
+          if (into) el.dataset.repInto = into.id;
+          el.style.left = `${gr.x}px`; el.style.top = `${gr.y}px`;
+          el.style.setProperty("--rep-color", into?.color ?? "#555");
+          const n = document.createElement("span");
+          n.className = "scn-rep-count";
+          n.textContent = String(gr.ids.length);
+          el.appendChild(n);
+          if (into) { const nm = document.createElement("span"); nm.className = "scn-rep-name"; nm.textContent = into.name; el.appendChild(nm); }
+          el.title = gr.ids.map((i) => byId.get(i)?.name ?? i).join(" · ");
+          el.addEventListener("pointerdown", (e) => e.stopPropagation());
+          el.addEventListener("click", (e) => {
+            e.stopPropagation();
+            // «the click opens it»: the camera on the points it gathers
+            const b = new THREE.Box3();
+            for (const i of gr.ids) { const q = geos.get(i)?.point; if (q) b.expandByPoint(new THREE.Vector3(...q)); else { const bb = geos.get(i)?.box; if (bb) b.union(bb); } }
+            if (b.isEmpty()) return;
+            const sz = b.getSize(new THREE.Vector3());
+            const pad = Math.max(sz.x, sz.z, 20) * 0.25;
+            b.expandByScalar(pad);
+            frameBox(b, true);
+            if (into) opts.onPatternPick?.(into.id);
+          });
+          repLayer.appendChild(el);
+          repClusterEls.push(el);
+          repClusterSeen.push({ ids: gr.ids, into: into?.id ?? null, x: Math.round(gr.x), y: Math.round(gr.y) });
+        }
       };
       (probe as Record<string, unknown>).__spacePatterns = () => {
         const out: Record<string, unknown> = {};
         for (const [id, x] of repSeen) {
           const el = repDrawn.get(id)?.el;
-          out[id] = { ...x, point: el && el.style.display !== "none" ? { x: parseFloat(el.style.left), y: parseFloat(el.style.top) } : null };
+          out[id] = { ...x, point: el && el.style.display !== "none" ? { x: parseFloat(el.style.left), y: parseFloat(el.style.top) } : null,
+            derived: el?.dataset.repDerived === "1", gathered: !!el?.classList.contains("rep-gathered") };
         }
         // what is drawn (the group's holders, their boxes) and how a faded proxy is now
         const drawn = repGroup.children.map((h: any) => { const b = new THREE.Box3().setFromObject(h);
@@ -3793,7 +3888,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         const mats: unknown[] = [];
         (u0 ? repObjsOf(u0) : []).forEach((x: any) => { if (mats.length < 4)
           mats.push({ mesh: !!x.isMesh, unitId: x.userData?.unitId ?? null, keys: Object.keys(x.userData ?? {}), opacity: x.material?.opacity, transparent: x.material?.transparent, visible: x.visible }); });
-        return { patterns: out, faded: Object.fromEntries(repFaded), rules: repRules(), drawn, groupVisible: repGroup.visible, sample: { unit: u0 ?? null, mats } };
+        return { patterns: out, faded: Object.fromEntries(repFaded), rules: repRules(), drawn, groupVisible: repGroup.visible, sample: { unit: u0 ?? null, mats },
+          clusters: repClusterSeen };
       };
       probe.__spaceOverlays = () => Object.fromEntries((["s3_labels_rm", "s3_labels_proxy", "s3_labels_sketch", "s3_proxies", "s3_proxy_wire", "s3_rm", "s3_tiles",
         "s3_grid", "s3_axis_x", "s3_axis_y", "s3_axis_z", "s3_navgizmo", "s3_epoch_box", "s3_sel_outline", "s3_gizmo", "s3_cursor", "s3_sketches"] as OverlayKey[]).map((k) => [k, ov(k)]));
@@ -5614,6 +5710,14 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           const l = [...layers.values()].find((x) => `rm:${x.itemId}` === k);
           return l ? l.layer.leaves() as Promise<any> : Promise.resolve(null);
         },
+        // MICRO-PT8 · the DERIVED place of a pattern as drawn now (the hull of its
+        // proxies in plan, else its automatic point); null when declared or not drawn
+        patternHull: (id: string) => {
+          const g = repGeoLast.get(id);
+          if (!g || g.declaredRing || (!g.ring.length && !g.point)) return null;
+          return { ring: g.ring.map((q) => [q[0], q[1]] as [number, number]), y0: g.y0, y1: g.y1,
+                   point: g.point ? [g.point[0], g.point[1], g.point[2]] as V3 : null };
+        },
         planHull: (k: string) => {
           const [kind, ...rest] = k.split(":");
           const id = rest.join(":");
@@ -5753,6 +5857,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
     localCentre: (k) => api.localCentre?.(k) ?? null,
     boxOf: (k) => api.boxOf?.(k) ?? null,
     planHull: (k) => api.planHull?.(k) ?? null,
+    patternHull: (id) => api.patternHull?.(id) ?? null,
     leavesOf: (k) => api.leavesOf?.(k) ?? Promise.resolve(null),
     surfaceTriangles: (k, b) => api.surfaceTriangles?.(k, b) ?? null,
     focusTiles: (k, b) => api.focusTiles?.(k, b) ?? null,
