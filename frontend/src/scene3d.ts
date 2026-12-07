@@ -457,6 +457,20 @@ export interface ScenePattern {
 }
 export interface ScenePatterns { sig: string; roots: string[]; items: ScenePattern[] }
 
+/** MICRO-PT9 · EMBARGO (lab) · the palaeosurface of the epoch in front, already in
+ *  three's axes and coloured by the render mode (main.ts + paleosurface.ts): the
+ *  interpolated surfaces (a mesh per USV/s), the spot heights (a glyph of CONSTANT
+ *  screen size, the gradient's halo on the ground), the cores (a cylinder per
+ *  tract, a minimum radius on screen). A `sig` that changes only when it changes. */
+export interface ScenePaleo {
+  sig: string;
+  surfaces: Array<{ id: string; positions: Float32Array; colors: Float32Array; indices: Uint32Array; opacity: number }>;
+  glyphs: Array<{ id: string; p: V3; color: string; shape: string; hollow: boolean; neutral: boolean; title: string }>;
+  halos: Array<{ p: V3; r: number; color: string; opacity: number }>;
+  cores: Array<{ id: string; x: number; z: number; tracts: Array<{ y0: number; y1: number; color: string; inView: boolean }>; collarY: number | null; bottomY: number | null }>;
+  glyphPx: number; coreRadiusM: number; coreMinPx: number;
+}
+
 /** MICRO-ME5 · step 4: the ms the worker holds its uploads after each wheel or pointer of the page
  *  (0 = never; a probe's `__EM_UPLOAD_HOLD__` wins) — measured in the report, see there */
 export const UPLOAD_HOLD_MS = 0;
@@ -520,6 +534,12 @@ export interface SpaceSceneOptions {
   onPatternPick?: (id: string) => void;
   /** MICRO-PT8 · the right click on a pattern's point (its menu: «Dai una rappresentazione…», «Confronta con…») */
   onPatternMenu?: (id: string, x: number, y: number) => void;
+  /** MICRO-PT9 · the palaeosurface of the epoch in front (null: the overlay off, the community build) */
+  paleo?: () => ScenePaleo | null;
+  /** …a click on an interpolated surface: its USV/s and the point (three's axes) */
+  onPaleoPick?: (unitId: string, p: V3) => void;
+  /** …a click on a spot height's glyph: its extractor */
+  onPaleoSpot?: (extractorId: string) => void;
   onMark?: (id: string) => void;
   /** MICRO-RITOCCHI-CHIARI p.3 · the point mark that G (or a drag of its label)
    *  moves now — the selected 3D extractor with a point anchor — and where it is */
@@ -3891,6 +3911,169 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         return { patterns: out, faded: Object.fromEntries(repFaded), rules: repRules(), drawn, groupVisible: repGroup.visible, sample: { unit: u0 ?? null, mats },
           clusters: repClusterSeen };
       };
+      // ── MICRO-PT9 · EMBARGO (lab) · the palaeosurface ──────────────────────
+      // (E.D., 7 Dec 2026: «una superficie … se è binaria … rende invisibili i
+      // punti quota»). Drawn from what main.ts prepared (ScenePaleo): nothing of
+      // the grammar is decided here, only the drawing of a render mode.
+      const paleoGroup = new THREE.Group();
+      paleoGroup.name = "paleosurface";
+      paleoGroup.userData.helper = true;
+      scene.add(paleoGroup);
+      const paleoLayer = document.createElement("div");
+      paleoLayer.className = "scn-paleo-layer";
+      let paleoSigDrawn = "";
+      let paleoGlyphEls: Array<{ el: HTMLElement; p: V3 }> = [];
+      let paleoCoreMeshes: Array<{ mesh: any; x: number; z: number; yMid: number }> = [];
+      let paleoHaloTex: any = null;
+      const paleoSeen = { surfaces: 0, triangles: 0, glyphs: 0, glyphsShown: 0, halos: 0, cores: 0, tracts: 0, coreRadiusDrawn: 0 as number, sig: "" };
+      const paleoHaloTexture = () => {
+        if (paleoHaloTex) return paleoHaloTex;
+        const c = document.createElement("canvas");
+        c.width = c.height = 64;
+        const g2 = c.getContext("2d")!;
+        const gr = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
+        gr.addColorStop(0, "rgba(255,255,255,1)");
+        gr.addColorStop(1, "rgba(255,255,255,0)");
+        g2.fillStyle = gr; g2.fillRect(0, 0, 64, 64);
+        paleoHaloTex = new THREE.CanvasTexture(c);
+        return paleoHaloTex;
+      };
+      const paleoClear = () => {
+        for (const o of [...paleoGroup.children]) {
+          paleoGroup.remove(o);
+          o.traverse?.((x: any) => { x.geometry?.dispose?.(); if (x.material && !Array.isArray(x.material)) x.material.dispose?.(); });
+        }
+        for (const g3 of paleoGlyphEls) g3.el.remove();
+        paleoGlyphEls = []; paleoCoreMeshes = [];
+      };
+      const paleoBuild = (set: ScenePaleo) => {
+        paleoClear();
+        let tris = 0;
+        for (const sf of set.surfaces) {
+          const geo3 = new THREE.BufferGeometry();
+          geo3.setAttribute("position", new THREE.BufferAttribute(sf.positions, 3));
+          geo3.setAttribute("color", new THREE.BufferAttribute(sf.colors, 3));
+          geo3.setIndex(new THREE.BufferAttribute(sf.indices, 1));
+          geo3.computeVertexNormals();
+          const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: sf.opacity < 1, opacity: sf.opacity });
+          const m = new THREE.Mesh(geo3, mat);
+          m.userData.paleoSurface = sf.id;
+          m.renderOrder = 2;
+          paleoGroup.add(m);
+          tris += sf.indices.length / 3;
+        }
+        const tex = set.halos.length ? paleoHaloTexture() : null;
+        for (const h of set.halos) {
+          const disc = new THREE.Mesh(new THREE.CircleGeometry(h.r, 40),
+            new THREE.MeshBasicMaterial({ color: h.color, map: tex, transparent: true, opacity: h.opacity, depthWrite: false, side: THREE.DoubleSide }));
+          disc.rotation.x = -Math.PI / 2;
+          disc.position.set(h.p[0], h.p[1] + 0.02, h.p[2]);
+          disc.renderOrder = 3;
+          disc.userData.paleoHalo = true;
+          paleoGroup.add(disc);
+        }
+        const cyl = new THREE.CylinderGeometry(1, 1, 1, 14, 1);
+        let tracts = 0;
+        for (const c of set.cores) {
+          const holder = new THREE.Group();
+          holder.userData.paleoCore = c.id;
+          for (const tr of c.tracts) {
+            const hgt = Math.max(Math.abs(tr.y1 - tr.y0), 0.05);
+            const m = new THREE.Mesh(cyl, new THREE.MeshLambertMaterial({ color: tr.color, transparent: !tr.inView, opacity: tr.inView ? 1 : 0.45 }));
+            const yMid = (tr.y0 + tr.y1) / 2;
+            m.position.set(c.x, yMid, c.z);
+            m.scale.set(set.coreRadiusM, hgt, set.coreRadiusM);
+            m.userData.paleoCore = c.id;
+            holder.add(m);
+            paleoCoreMeshes.push({ mesh: m, x: c.x, z: c.z, yMid });
+            tracts++;
+          }
+          if (c.collarY != null && c.bottomY != null) {
+            const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(c.x, c.collarY, c.z), new THREE.Vector3(c.x, c.bottomY, c.z)]);
+            holder.add(new THREE.Line(lg, new THREE.LineBasicMaterial({ color: "#5A5A5A", transparent: true, opacity: 0.8 })));
+          }
+          paleoGroup.add(holder);
+        }
+        for (const gl of set.glyphs) {
+          const el = document.createElement("div");
+          el.className = `scn-paleo-glyph pg-${gl.shape}${gl.hollow ? " pg-hollow" : ""}${gl.neutral ? " pg-neutral" : ""}`;
+          el.dataset.paleoSpot = gl.id;
+          el.style.setProperty("--pg-color", gl.color);
+          el.style.setProperty("--pg-size", `${set.glyphPx}px`);
+          el.title = gl.title;
+          el.addEventListener("pointerdown", (e) => e.stopPropagation());
+          el.addEventListener("click", (e) => { e.stopPropagation(); opts.onPaleoSpot?.(gl.id); });
+          paleoLayer.appendChild(el);
+          paleoGlyphEls.push({ el, p: gl.p });
+        }
+        Object.assign(paleoSeen, { surfaces: set.surfaces.length, triangles: tris, glyphs: set.glyphs.length, halos: set.halos.length,
+          cores: set.cores.length, tracts, sig: set.sig });
+      };
+      const placePaleo = () => {
+        const set = opts.paleo?.() ?? null;
+        if ((set?.sig ?? "") !== paleoSigDrawn) {
+          paleoSigDrawn = set?.sig ?? "";
+          if (!set) { paleoClear(); Object.assign(paleoSeen, { surfaces: 0, triangles: 0, glyphs: 0, glyphsShown: 0, halos: 0, cores: 0, tracts: 0, sig: "" }); }
+          else paleoBuild(set);
+        }
+        if (!set) return;
+        const W = renderer.domElement.clientWidth || w, H = renderer.domElement.clientHeight || h;
+        let shown = 0;
+        const v = new THREE.Vector3();
+        for (const g3 of paleoGlyphEls) {
+          v.set(g3.p[0], g3.p[1], g3.p[2]).project(camera);
+          const ok = v.z < 1 && v.z > -1 && Math.abs(v.x) <= 1.05 && Math.abs(v.y) <= 1.05;
+          g3.el.style.display = ok ? "" : "none";
+          if (ok) { shown++; g3.el.style.left = `${((v.x + 1) / 2) * W}px`; g3.el.style.top = `${((1 - v.y) / 2) * H}px`; }
+        }
+        paleoSeen.glyphsShown = shown;
+        // the cores: a radius on the ground, never under the minimum on screen
+        const fov = camera.isPerspectiveCamera ? camera.fov : 50;
+        let rDrawn = 0;
+        for (const c of paleoCoreMeshes) {
+          let ppm: number;
+          if (camera.isPerspectiveCamera) {
+            const d = camera.position.distanceTo(v.set(c.x, c.yMid, c.z));
+            ppm = H / (2 * Math.max(d, 1e-6) * Math.tan((fov * Math.PI) / 360));
+          } else {
+            ppm = H / Math.max((camera.top - camera.bottom) / (camera.zoom || 1), 1e-6);
+          }
+          const r = Math.max(set.coreRadiusM, ppm > 0 ? set.coreMinPx / ppm : set.coreRadiusM);
+          c.mesh.scale.x = r; c.mesh.scale.z = r;
+          rDrawn = Math.max(rDrawn, r);
+        }
+        paleoSeen.coreRadiusDrawn = Math.round(rDrawn * 1000) / 1000;
+      };
+      // a click on a surface: its USV/s and the point (the picking of the scene keeps its own)
+      {
+        let down: { x: number; y: number } | null = null;
+        renderer.domElement.addEventListener("pointerdown", (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; });
+        renderer.domElement.addEventListener("pointerup", (e: PointerEvent) => {
+          if (!down || !opts.onPaleoPick || !paleoGroup.children.length) return;
+          const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+          down = null;
+          if (moved > 4 || e.button !== 0) return;
+          const r = renderer.domElement.getBoundingClientRect();
+          const nd = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+          const rc = new THREE.Raycaster();
+          rc.setFromCamera(nd, camera);
+          const meshes = paleoGroup.children.filter((o: any) => o.userData?.paleoSurface);
+          const hit = rc.intersectObjects(meshes, false)[0];
+          if (!hit) return;
+          const id = hit.object.userData.paleoSurface as string;
+          const p: V3 = [hit.point.x, hit.point.y, hit.point.z];
+          // after the scene's own pick (which may select nothing and clear the Inspector)
+          setTimeout(() => opts.onPaleoPick?.(id, p), 0);
+        });
+      }
+      (probe as Record<string, unknown>).__spacePaleo = () => ({ ...paleoSeen, groupVisible: paleoGroup.visible,
+        glyphs: paleoGlyphEls.slice(0, 400).map((g3) => ({ id: g3.el.dataset.paleoSpot, cls: g3.el.className, shown: g3.el.style.display !== "none",
+          x: parseFloat(g3.el.style.left), y: parseFloat(g3.el.style.top) })) });
+      (probe as Record<string, unknown>).__spacePaleoProject = (p: V3) => {
+        const q = new THREE.Vector3(p[0], p[1], p[2]).project(camera);
+        const r = renderer.domElement.getBoundingClientRect();
+        return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height };
+      };
       probe.__spaceOverlays = () => Object.fromEntries((["s3_labels_rm", "s3_labels_proxy", "s3_labels_sketch", "s3_proxies", "s3_proxy_wire", "s3_rm", "s3_tiles",
         "s3_grid", "s3_axis_x", "s3_axis_y", "s3_axis_z", "s3_navgizmo", "s3_epoch_box", "s3_sel_outline", "s3_gizmo", "s3_cursor", "s3_sketches"] as OverlayKey[]).map((k) => [k, ov(k)]));
       // ── MICRO-SPAZIO-3D-3 p.10 · the flow of LOD ─────────────────────────
@@ -4501,7 +4684,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         const live0 = liveLayers();
         const busy = loading(live0);
         if (!busy && !statsOn && !splatLayers.size && now0 >= wakeUntil && now0 - drawnAt < KEEP_MS && sceneMut.n === drawnMut
-            && !anim && !modal && !handleDrag && !drag && !camMoved() && (opts.patterns?.()?.sig ?? "") === repSigDrawn) {
+            && !anim && !modal && !handleDrag && !drag && !camMoved() && (opts.paleo?.()?.sig ?? "") === paleoSigDrawn
+            && (opts.patterns?.()?.sig ?? "") === repSigDrawn) {
           restStats.rested++;
           if (!rested) {
             // the last word of the bars and the chip, as the scene stops
@@ -4536,6 +4720,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         }
         if (live.length && ++frames % 20 === 0) { for (const l of live) { l.bar.refresh(); for (const b of l.extra) b.refresh(); } chipTick(); if (resting.size) trimResting(); }
         placePreview();
+        // MICRO-PT9 · the palaeosurface, its points and cores
+        placePaleo();
         // MICRO-PT7 · the patterns' forms and the members' fade, before the render
         placePatterns();
         // the camera moved in this frame (the damping, a passage, the globe's hands): a few more
@@ -5510,6 +5696,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       host.appendChild(labels);
       host.append(marksEl, markLabels, handlesEl);
       host.appendChild(repLayer);
+      host.appendChild(paleoLayer);
       host.appendChild(strips);
       host.append(tchip);
       host.append(cursorEl, modalEl, boxEl, lassoEl, viewEl, statsEl, guides, vptr, navEl);

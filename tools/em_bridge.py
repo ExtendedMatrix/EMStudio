@@ -4316,6 +4316,8 @@ def make_handler(api):
             elif route in ("/gis/features", "/gis/surface", "/graph/gis-ingest", "/graph/site-footprint",
                            "/graph/pattern-representation", "/graph/pattern-from-geometry",
                            "/graph/patterns-from-layer",
+                           "/graph/paleosurface", "/graph/paleo-interpolate", "/graph/paleo-surface-import",
+                           "/graph/boreholes-table", "/graph/boreholes-import",
                            "/graph/landscape-surface", "/graph/gis-contours", "/gis/raster-grid",
                            "/graph/gis-document", "/graph/publishable", "/graph/door",
                            "/graph/door-dosco"):
@@ -8274,6 +8276,10 @@ def make_handler(api):
                     return 400, {"ok": False, "error": "the graph open in EMStudio is wanted ('doc')"}
                 from s3dgraphy import gis as SG
                 graph, em_folder = self._graph_of(body)
+                if route.startswith(("/graph/paleo", "/graph/boreholes")):
+                    # MICRO-PT9 · the palaeosurface of an epoch, the spot heights, the
+                    # interpolation, the boreholes table (s3dgraphy.paleosurface)
+                    return self._paleo_post(route, body, graph, em_folder)
                 if route == "/graph/gis-ingest":
                     path = self._geo_inside(body.get("path"))
                     if not path or not os.path.exists(_long_path(path)):
@@ -8627,6 +8633,186 @@ def make_handler(api):
                 return 501, {"ok": False, "error": f"a dependency is missing in this bridge ({exc})"}
             except ValueError as exc:
                 return 422, {"ok": False, "error": str(exc)}
+
+        def _paleo_post(self, route, body, graph, em_folder):
+            """MICRO-PT9 (E.D., 7 Dec 2026) · the palaeosurface and the gradient of evidence.
+
+            ``/graph/paleosurface {doc, doc_path, epoch, scene_crs}`` → the
+            palaeosurface of the epoch (DERIVED, nothing written): its portions
+            by family, the spot heights of its units, the surfaces of its USV/s
+            produced by a combiner (the grid, the cited and the excluded points),
+            the boreholes as cores (a render mode: every tract, from the table),
+            the categories with their PQ codes, the render modes of the visual
+            rules. Positions are carried into the scene's CRS (em_gis.transformer).
+            ``/graph/paleo-interpolate {doc, extractors | category, admitted,
+            method, params, epoch, name, polygons_layer?, dry?}`` → a combiner +
+            its USV/s, one delta (dry: the cross-validation and the checks only).
+            ``/graph/paleo-surface-import {doc, doc_path, path, category, epoch,
+            tool, params, admitted}`` → a surface computed elsewhere, declared.
+            ``/graph/boreholes-table {path}`` → the fields, the guessed categories,
+            the count; ``/graph/boreholes-import {doc, path, mapping, crs}`` → the
+            documents, extractors and USD, one delta."""
+            try:
+                from s3dgraphy import paleosurface as PS
+            except ImportError as exc:
+                return 501, {"ok": False, "error": f"this s3dgraphy has no paleosurface (MICRO-PT9): {exc}"}
+            import em_gis as GI
+            scene_crs = body.get("scene_crs") or None
+
+            def carry(crs):
+                """(x, y) → the scene's CRS, from ``crs`` (identity when one is missing)"""
+                if not scene_crs or not crs:
+                    return (lambda xs, ys: (list(xs), list(ys))), "same"
+                return GI.transformer(crs, scene_crs)
+
+            def spots_by_category():
+                cats = {}
+                for s in PS.spot_heights(graph):
+                    c = cats.setdefault(str(s.get("category") or "—"), {"key": str(s.get("category") or "—"), "n": 0, "codes": {}, "extractors": []})
+                    c["n"] += 1
+                    code = s.get("code") or "—"
+                    c["codes"][code] = c["codes"].get(code, 0) + 1
+                    c["extractors"].append(s["extractor"])
+                return cats
+
+            if route == "/graph/paleosurface":
+                epoch = str(body.get("epoch") or "")
+                if graph.find_node_by_id(epoch) is None:
+                    return 404, {"ok": False, "error": f"no epoch {epoch!r} in this graph"}
+                ans = PS.epoch_paleosurface(graph, epoch)
+                fam = {p["unit"]: p["family"] for p in ans["portions"]}
+                all_spots = PS.spot_heights(graph)
+                in_view = {p["unit"] for p in ans["portions"]}
+                surfaces, cited_any, excluded_of = [], set(), {}
+                for p in ans["portions"]:
+                    if p.get("role") != "surface":
+                        continue
+                    it = PS.interpolation_of(graph, p["interpolation"]["combiner"])
+                    grid = PS.surface_of(graph, p["unit"], base_dir=em_folder)
+                    if not grid:
+                        continue
+                    fn, how = carry(it.get("crs"))
+                    nx, ny, c = int(grid["nx"]), int(grid["ny"]), float(grid["cell"])
+                    # the grid's nodes carried into the scene's CRS (a reprojection bends the grid: every node)
+                    xs = [grid["origin"][0] + i * c for j in range(ny) for i in range(nx)]
+                    ys = [grid["origin"][1] + j * c for j in range(ny) for i in range(nx)]
+                    X, Y = fn(xs, ys) if how == "reprojected" else (None, None)
+                    cited = list(it.get("cited") or [])
+                    cited_any.update(cited)
+                    for x in (it.get("filter") or {}).get("excluded_extractors") or []:
+                        excluded_of.setdefault(x, []).append(p["unit"])
+                    surfaces.append({"unit": p["unit"], "name": p["name"], "combiner": it["combiner"],
+                                     "combiner_name": it.get("name"), "method": it.get("method"), "tool": it.get("tool"),
+                                     "params": it.get("params"), "filter": it.get("filter"), "category": it.get("category"),
+                                     "cross_validation": it.get("cross_validation"), "checks": it.get("checks"),
+                                     "unstable": it.get("unstable"), "overshoot_m": it.get("overshoot_m"),
+                                     "result": it.get("result"), "cited": cited,
+                                     "grid": {"origin": grid["origin"], "cell": c, "nx": nx, "ny": ny, "z": grid["z"],
+                                              "x": X, "y": Y, "step": grid.get("step")}, "how": how})
+                pts = []
+                for s in all_spots:
+                    mine = [u for u in s["units"] if u in in_view]
+                    if not mine and s["extractor"] not in cited_any:
+                        continue
+                    fn, how = carry(s.get("crs"))
+                    X, Y = fn([s["position"][0]], [s["position"][1]])
+                    pts.append({**s, "x": X[0], "y": Y[0], "family": fam.get(mine[0]) if mine else "documentary",
+                                "cited": s["extractor"] in cited_any, "excluded_from": excluded_of.get(s["extractor"], [])})
+                # the cores: every borehole document with its tracts (a render mode, from the table)
+                cores = {}
+                for s in all_spots:
+                    if not s.get("document"):
+                        continue
+                    fn, how = carry(s.get("crs"))
+                    X, Y = fn([s["position"][0]], [s["position"][1]])
+                    k = cores.setdefault(s["document"], {"document": s["document"], "name": s.get("document_name"),
+                                                        "x": X[0], "y": Y[0], "collar": s.get("collar"), "tracts": []})
+                    top = s.get("z_max") if s.get("z_max") is not None else s.get("z_min")
+                    bot = s.get("z_min") if s.get("z_min") is not None else top
+                    k["tracts"].append({"extractor": s["extractor"], "category": s.get("category"), "top": top, "bottom": bot,
+                                        "units": s["units"], "in_view": any(u in in_view for u in s["units"]),
+                                        "code_top": s.get("type_max"), "code_bottom": s.get("type_min"),
+                                        "relation": s.get("relation"), "group": s.get("group")})
+                from s3dgraphy.nodes.base_node import load_json_mapping
+                rules = load_json_mapping("em_visual_rules.json")
+                return 200, {"ok": True, "epoch": epoch, "name": ans["name"], "horizon": ans["horizon"],
+                             "portions": ans["portions"], "covered": ans["covered"], "undated": len(ans["undated"]),
+                             "points": pts, "surfaces": surfaces, "cores": list(cores.values()),
+                             "categories": list(spots_by_category().values()), "scene_crs": scene_crs,
+                             "render_modes": rules.get("render_modes") or {}, "rules_version": rules.get("version"),
+                             "spot_types": PS.SPOT_TYPES, "spot_types_version": PS.SPOT_TYPES_VERSION}
+            if route == "/graph/paleo-interpolate":
+                ids = [str(x) for x in body.get("extractors") or []]
+                if not ids and body.get("category"):
+                    ids = spots_by_category().get(str(body["category"]), {}).get("extractors", [])
+                if not ids:
+                    return 422, {"ok": False, "error": "no spot height to interpolate (a category, or extractors)"}
+                polys, psrc = None, None
+                if body.get("polygons_layer"):
+                    lid = str(body["polygons_layer"])
+                    from s3dgraphy.gis import read_features
+                    path, ld = self._gis_path_of(graph, lid, em_folder)
+                    got0 = read_features(path, layer=ld.get("layer") or None)
+                    polys = [{"id": (f.get("attributes") or {}).get(ld.get("feature_key") or "") or str(i + 1),
+                              "rings": f.get("coords")} for i, f in enumerate(got0.get("features") or [])
+                             if str(f.get("type") or got0.get("geometry_type") or "").endswith("Polygon")]
+                    psrc = lid
+                kw = dict(method=str(body.get("method") or "rst"), params=body.get("params") or None,
+                          admitted=body.get("admitted") or None, category=body.get("category") or None,
+                          epoch=body.get("epoch") or None, name=body.get("name") or None, polygons=polys,
+                          polygons_source=psrc, author=body.get("author") or None)
+                try:
+                    if body.get("dry"):
+                        import copy
+                        g2 = copy.deepcopy(graph)
+                        got = PS.write_interpolation(g2, ids, **kw)
+                        return 200, {"ok": True, "dry": True, "cited": got["cited"], "excluded": got["excluded"],
+                                     "cross_validation": {k: v for k, v in got["cross_validation"].items() if k != "residuals"},
+                                     "checks": got["checks"], "unstable": got["unstable"], "overshoot_m": got["overshoot_m"]}
+                    got, delta = self._gis_delta(graph, lambda: PS.write_interpolation(graph, ids, **kw))
+                except (KeyError, ValueError, RuntimeError) as exc:
+                    return 422, {"ok": False, "error": str(exc)}
+                return 200, {"ok": True, "combiner_id": got["combiner_id"], "unit_id": got["unit_id"],
+                             "cited": got["cited"], "excluded": got["excluded"],
+                             "cross_validation": {k: v for k, v in got["cross_validation"].items() if k != "residuals"},
+                             "checks": got["checks"], "unstable": got["unstable"], "delta": delta}
+            if route == "/graph/paleo-surface-import":
+                path = self._geo_inside(body.get("path"))
+                if not path or not os.path.isfile(_long_path(path)):
+                    return 404, {"ok": False, "error": "no such raster (or outside the served roots)"}
+                ids = [str(x) for x in body.get("extractors") or []]
+                if not ids and body.get("category"):
+                    ids = spots_by_category().get(str(body["category"]), {}).get("extractors", [])
+                try:
+                    got, delta = self._gis_delta(graph, lambda: PS.import_surface(
+                        graph, path, extractor_ids=ids, tool=str(body.get("tool") or "v.surf.rst (GRASS)"),
+                        params=body.get("params") or None, admitted=body.get("admitted") or None,
+                        category=body.get("category") or None, epoch=body.get("epoch") or None,
+                        name=body.get("name") or None, crs=body.get("crs") or None, base_dir=em_folder or None))
+                except (KeyError, ValueError) as exc:
+                    return 422, {"ok": False, "error": str(exc)}
+                return 200, {"ok": True, **{k: got[k] for k in ("combiner_id", "unit_id", "cited", "fit_on_cited", "checks")},
+                             "delta": delta}
+            if route in ("/graph/boreholes-table", "/graph/boreholes-import"):
+                path = self._geo_inside(body.get("path"))
+                if not path or not os.path.isfile(_long_path(path)):
+                    return 404, {"ok": False, "error": "no such table (or outside the served roots)"}
+                tab = PS.read_table(path)
+                if route == "/graph/boreholes-table":
+                    return 200, {"ok": True, "fields": tab["fields"], "count": len(tab["rows"]),
+                                 "has_geometry": tab["has_geometry"],
+                                 "categories": PS.guess_categories(tab["fields"], rows=tab["rows"]),
+                                 "sample": [{k: v for k, v in r.items() if not str(k).startswith("_")} for r in tab["rows"][:3]]}
+                mapping = body.get("mapping") if isinstance(body.get("mapping"), dict) else {}
+                try:
+                    got, delta = self._gis_delta(graph, lambda: PS.import_boreholes(
+                        graph, tab["rows"], mapping, crs=body.get("crs") or None,
+                        prefix=str(body.get("prefix") or "sond")))
+                except (KeyError, ValueError) as exc:
+                    return 422, {"ok": False, "error": str(exc)}
+                return 200, {"ok": True, "documents": len(set(got["documents"])), "extractors": len(got["extractors"]),
+                             "units": len(got["units"]), "skipped": got["skipped"], "delta": delta}
+            return 404, {"ok": False, "error": "unknown paleosurface route"}
 
         def _geo_inside(self, raw):
             """A folder or file named by the page, inside the served roots."""

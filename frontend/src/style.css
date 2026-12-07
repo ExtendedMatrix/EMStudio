@@ -10351,6 +10351,30 @@ tr.tt-hidden { display: none; }
    colour of its source, the role a second ring (solid / dashed / dotted), a declared
    one dashed; its name beside (visual rules pattern.representation.point) */
 .scn-rep-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+/* MICRO-PT9 · the palaeosurface: the spot heights as glyphs of CONSTANT screen size
+   (render_modes.point_glyph / spot_glyphs), their colour the family's */
+.scn-paleo-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; overflow: hidden; }
+.scn-paleo-glyph { position: absolute; width: var(--pg-size, 10px); height: var(--pg-size, 10px); transform: translate(-50%, -50%);
+  pointer-events: auto; cursor: pointer; box-sizing: border-box; }
+.scn-paleo-glyph.pg-disc { border-radius: 50%; background: var(--pg-color); border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.scn-paleo-glyph.pg-square { background: var(--pg-color); border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.scn-paleo-glyph.pg-ring { border-radius: 50%; border: 2px solid var(--pg-color); background: rgba(255,255,255,.6); }
+.scn-paleo-glyph.pg-arrow_up, .scn-paleo-glyph.pg-arrow_down { width: 0; height: 0; border-left: calc(var(--pg-size) * .6) solid transparent;
+  border-right: calc(var(--pg-size) * .6) solid transparent; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px rgba(0,0,0,.4)); }
+.scn-paleo-glyph.pg-arrow_up { border-bottom: calc(var(--pg-size) * 1.1) solid var(--pg-color); }
+.scn-paleo-glyph.pg-arrow_down { border-top: calc(var(--pg-size) * 1.1) solid var(--pg-color); }
+.scn-paleo-glyph.pg-hollow.pg-disc, .scn-paleo-glyph.pg-hollow.pg-square { background: rgba(255,255,255,.85); border: 2px solid var(--pg-color); box-shadow: none; }
+.scn-paleo-glyph.pg-hollow.pg-arrow_up, .scn-paleo-glyph.pg-hollow.pg-arrow_down { opacity: .7; }
+.scn-paleo-glyph.pg-neutral { opacity: .85; }
+.pt9-legend { display: flex; flex-direction: column; gap: 2px; font-size: 11px; margin: 4px 0 2px; }
+.pt9-legend .pt9-ramp { height: 10px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); }
+.pt9-legend .pt9-ends { display: flex; justify-content: space-between; color: var(--fg-muted, #777); }
+.pt9-ctl { display: flex; align-items: center; gap: 6px; font-size: 11px; margin: 2px 0; }
+.pt9-ctl input[type=range] { flex: 1; min-width: 60px; }
+.pt9-btns { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.pt9-insp { font-size: 12px; }
+.pt9-insp dt { color: var(--fg-muted, #777); }
+.pt9-cats td, .pt9-cats th { padding: 1px 4px; font-size: 11px; }
 .scn-rep-point { position: absolute; display: inline-flex; align-items: center; gap: 5px; transform: translate(calc(var(--rep-size, 22px) / -2), -50%);
   pointer-events: auto; cursor: pointer; white-space: nowrap; }
 .scn-rep-icon { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;

@@ -87,13 +87,16 @@ export type OverlayKey =
   | "s3_dec_epoch"
   /** MICRO-PT7 · the patterns' representation in the Space (lab: the pattern is under embargo) */
   | "s3_patterns"
+  /** MICRO-PT9 · the palaeosurface of the epoch in front (lab: under embargo) — the
+   *  interpolated surfaces, the spot heights, the cores */
+  | "s3_paleo" | "s3_paleo_points" | "s3_paleo_cores"
   // Drawing
   | "genre"
   | "lock"
   | "fold_count";
 
 export type OverlayGroupKey = "rights" | "paradata" | "time" | "checks" | "threed" | "drawing"
-  | "s3_guides" | "s3_text" | "s3_objects" | "space3d_decor" | "s3_geometry" | "s3_categories" | "s3_patterns";
+  | "s3_guides" | "s3_text" | "s3_objects" | "space3d_decor" | "s3_geometry" | "s3_categories" | "s3_patterns" | "s3_paleo";
 
 /** MICRO-GIZMO-ASSI · a value of a view's overlays, not a switch: a slider of
  *  the «Geometry» group (Blender's Overlays ▸ Geometry) */
@@ -237,6 +240,16 @@ export const OVERLAY_GROUPS: readonly OverlayGroup[] = [
   // patterns as volume, areal, point by the distance: a section of its own,
   // on in the lab; the community build has neither the section nor its texts
   ...(LAB ? [{ key: "s3_patterns" as OverlayGroupKey, items: [{ key: "s3_patterns" as OverlayKey, kind: "FunctionalUnitNodeGroup" }] }] : []),
+  // MICRO-PT9 (E.D., 7 Dec 2026: «mi serve una modalità di visualizzazione in
+  // cui si vede il gradiente tra punti con verità documentaria e
+  // interpolazione») · the palaeosurface of the epoch: a section of its own,
+  // on in the lab (the mode, the radius, the curve, the legend and the actions
+  // are drawn by main.ts under the switches); the community build has neither
+  ...(LAB ? [{ key: "s3_paleo" as OverlayGroupKey, items: [
+    { key: "s3_paleo" as OverlayKey, kind: "USVs" },
+    { key: "s3_paleo_points" as OverlayKey, kind: "USD" },
+    { key: "s3_paleo_cores" as OverlayKey, text: "▮" },
+  ] }] : []),
 ];
 
 export const OVERLAY_VALUES: readonly OverlayValueItem[] = OVERLAY_GROUPS.flatMap((g) => g.values ?? []);
@@ -315,7 +328,7 @@ export function withValue(st: OverlayState, key: OverlayValueKey, v: number): Ov
 }
 
 /** The Space's items (a group of their own). */
-const SPACE_GROUPS = new Set<OverlayGroupKey>(["s3_guides", "s3_text", "s3_objects", "space3d_decor", "s3_geometry", "s3_categories", "s3_patterns"]);
+const SPACE_GROUPS = new Set<OverlayGroupKey>(["s3_guides", "s3_text", "s3_objects", "space3d_decor", "s3_geometry", "s3_categories", "s3_patterns", "s3_paleo"]);
 const SPACE_KEYS = new Set<OverlayKey>(OVERLAY_GROUPS.filter((g) => SPACE_GROUPS.has(g.key)).flatMap((g) => g.items.map((i) => i.key)));
 
 /** The items a view can draw: the liquid Graph draws only its own few. */

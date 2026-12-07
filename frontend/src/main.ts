@@ -252,6 +252,8 @@ import { issues as computeIssues, unitOfIssue, type Issue, type IssueFixers, typ
 import { CARD_VIEWS, COMPUTED_VIEWS, EMDB_SHEETS, type TableView, type ViewCtx } from "./table-views";
 import { iconUrlFor, styleKeyFor } from "./icons";
 import visualRules from "./assets/em_visual_rules.json";
+import { evidenceWeight as paleoEvidenceWeight, familyColours, fromThree as paleoFromThree, glyphOf, hexRgb, mixRgb, pointReading as paleoReading,
+  surfaceMesh, thickness, type PaleoAnswer, type PaleoCurve, type PaleoMode, type PaleoSpot, type RenderModes } from "./paleosurface";
 import { buildOverview, type OverviewApi } from "./overview";
 import { edgeStyle, nodeMaterialRgb, nodeStyle, nodeThreedStyle, placementColour } from "./palette";
 import { glyphMarkupFor, typeIconElement } from "./type-icons";
@@ -346,7 +348,7 @@ import { cardModelsOf, chooseGraph, geoObjectOf, modelStateWords, renderGeorefCa
 import { hasTrouble, loadTrouble, viewportSize, type LoadTrouble, type ViewportSize } from "./compact-viewport";
 import { LEGEND_ROWS, boxesMeet, legendForm, legendRowsShown, loadLegendPref, nearestCorner, saveLegendPref, type LegendForm, type LegendPref } from "./space-legend";
 import { mountSpaceScene, type SceneItem, type SceneStats, type SceneMark, type SceneMenuRequest, type SceneView, type SpaceSceneHandle, type ToolHit,
-         type SceneHandle, type SceneHandleEvent, type ScenePreview as SceneSolid, type ScenePattern, type ScenePatterns } from "./scene3d";
+         type SceneHandle, type SceneHandleEvent, type ScenePreview as SceneSolid, type ScenePattern, type ScenePatterns, type ScenePaleo } from "./scene3d";
 import { ladderOf, versionChoices, viewerSourceLine, viewerTargetOf,
          type VersionChoice, type ViewerPart, type ViewerTarget, type WeighedVersion } from "./viewer-node";
 import { alignmentOfRegion, CLICKS, readingOf as reading3dOf, toZUp, VIEWER_3D_TOOLS, type Alignment, type ReadTexts, type Viewer3dTool } from "./viewer-annot";
@@ -3037,6 +3039,15 @@ window.__EM_SCENE__ = () => {
     // MICRO-PT5 · creating a pattern: the dialog opened (answered by the page),
     // the last creation, nesting and un-nesting by hand
     pt5Group: (ids?: string[] | null) => { void ptCreate(ids ?? null); return true; },
+    // MICRO-PT9 · the palaeosurface (lab): the answer, the view, the gestures without their dialogs
+    pt9: () => ({ epoch: pt9Epoch(), view: { ...pt9View }, answer: pt9Answers.get(pt9Epoch() ?? "")?.val ?? null, error: pt9LastError,
+      pick: pt9Pick ? { ...pt9Pick } : null }),
+    pt9SetView: (v: Partial<Pt9View>) => { pt9SetView(v); return { ...pt9View }; },
+    pt9Interpolate: (o: Parameters<typeof pt9Interpolate>[0]) => pt9Interpolate({ ...(o ?? {}), auto: true }),
+    pt9ImportBoreholes: (o: Parameters<typeof pt9ImportBoreholes>[0]) => pt9ImportBoreholes({ ...(o ?? {}), auto: true }),
+    pt9ImportSurface: (o: Parameters<typeof pt9ImportSurface>[0]) => pt9ImportSurface({ ...(o ?? {}), auto: true }),
+    pt9PickAt: (unit: string, X: number, Y: number) => { pt9Pick = { unit, X, Y, Z: null }; select(unit); refreshInspector(); return true; },
+    pt9Weight: (d: number | null, r: number, c?: PaleoCurve) => paleoEvidenceWeight(d, r, c),
     pt5New: (parent?: string | null) => { void ptCreate(null, { empty: true, parent: parent ?? null }); return true; },
     pt5Last: () => pt5Last,
     pt5Nest: (member: string, into: string) => ptNest(member, into),
@@ -4957,7 +4968,7 @@ function renderInspectorInto(host: HTMLElement): void {
       ...(FM_ON ? { patternRole: (id: string) => renderPatternRole(id) } : {}),
       ...(FM_ON ? { patternScale: (id: string) => renderPatternScale(id) } : {}),
       epochMoves: (id) => renderEpochMoves(id),
-      modelKind: (id) => renderModelKind(id) ?? (FM_ON ? pt8GisLayerSection(id) : null),
+      modelKind: (id) => renderModelKind(id) ?? (FM_ON ? pt8GisLayerSection(id) : null) ?? (FM_ON ? pt9InspectorSection(id) : null),
       epochInstances: (id) => renderInstancesSection(id),
       onAddPhase: (epochId) => {
         const ph = store!.addPhase(epochId, (n) => t("l.phaseDefault", { n }));
@@ -21096,6 +21107,486 @@ function pt8GisLayerSection(id: string): HTMLElement | null {
   sec.append(h, btns);
   return sec;
 }
+// ── MICRO-PT9 · EMBARGO (lab) · the palaeosurface of an epoch and the gradient of evidence ──
+// (decisions of E.D., 7 Dec 2026, evening). The palaeosurface is DERIVED by s3Dgraphy
+// (paleosurface.epoch_paleosurface: the units in view in the epoch, by family; the
+// USV/s a combiner interpolated from the spot heights); the Space draws it under
+// Overlays ▸ «Paleosuperficie» by a RENDER MODE of the visual rules (binary by
+// families · the gradient of evidence · the fill map), never written in the graph.
+// The spot heights are glyphs of constant screen size (their relation with the
+// interface: em-spot-height-type), the boreholes cores (from the table).
+interface Pt9View { mode: PaleoMode; radius: number; curve: PaleoCurve; bottom: string | null }
+const PT9_VIEW_KEY = "emstudio.pt9.view";
+function pt9Rules(): RenderModes { return ((visualRules as unknown as { render_modes?: RenderModes }).render_modes ?? {}); }
+function pt9LoadView(): Pt9View {
+  const eg = pt9Rules().evidence_gradient ?? {};
+  const def: Pt9View = { mode: "binary", radius: Number(eg.radius_m ?? 25), curve: (eg.curve ?? "smoothstep") as PaleoCurve, bottom: null };
+  try { return { ...def, ...(JSON.parse(localStorage.getItem(PT9_VIEW_KEY) ?? "{}") as Partial<Pt9View>) }; } catch { return def; }
+}
+let pt9View: Pt9View = pt9LoadView();
+function pt9SetView(v: Partial<Pt9View>): void {
+  if (v.mode && !["binary", "gradient", "fill"].includes(v.mode)) delete v.mode;
+  pt9View = { ...pt9View, ...v };
+  try { localStorage.setItem(PT9_VIEW_KEY, JSON.stringify(pt9View)); } catch { /* private mode */ }
+  pt9SceneCache = null;
+  refreshSurfaces("scene");
+  if (overlayPanel.isConnected && overlayPanel.dataset.view === "space") pt9RefreshExtras();
+}
+/** the answers of the bridge, by epoch (the epoch in front, and the bottom of a fill map) */
+const pt9Answers = new Map<string, { key: string; val: PaleoAnswer | null; asking: boolean; at: number }>();
+let pt9SceneCache: { key: string; val: ScenePaleo | null } | null = null;
+/** the point of a surface the person clicked (the Inspector reads it) */
+let pt9Pick: { unit: string; X: number; Y: number; Z: number | null } | null = null;
+let pt9LastError = "";
+function pt9Epoch(): string | null {
+  const sp = currentSpace();
+  const e = sp ? spaceEpochOf(sp) : null;
+  return e && store?.node(e) ? e : null;
+}
+function pt9Key(epoch: string): string {
+  const st = store!;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  return `${st.rev}|${epoch}|${frame?.epsg ?? ""}`;
+}
+/** the palaeosurface of an epoch: the cached answer, asked again when the graph changed */
+function pt9Answer(epoch: string | null): PaleoAnswer | null {
+  if (!FM_ON || !store || !epoch) return null;
+  const key = pt9Key(epoch);
+  const got = pt9Answers.get(epoch);
+  if (got?.key === key) return got.val;
+  if (got?.asking && performance.now() - got.at < 15000) return got.val;
+  const st = store;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  pt9Answers.set(epoch, { key: got?.key ?? "", val: got?.val ?? null, asking: true, at: performance.now() });
+  void postGraph<PaleoAnswer>("/graph/paleosurface", { doc: st.doc, doc_path: currentFilePath ?? "", epoch,
+    scene_crs: frame ? `EPSG:${frame.epsg}` : null }).then((j) => {
+    if (store !== st) return;
+    pt9LastError = j.ok ? "" : String(j.error ?? j.status);
+    pt9Answers.set(epoch, { key, val: j.ok ? (j as PaleoAnswer) : null, asking: false, at: performance.now() });
+    pt9SceneCache = null;
+    refreshSurfaces("scene");
+    if (overlayPanel.isConnected && overlayPanel.dataset.view === "space") pt9RefreshExtras();
+  });
+  return got?.val ?? null;
+}
+/** the palaeosurface as the Space draws it (null: the overlay off, no answer, no georeference) */
+function pt9Scene(winId: string): ScenePaleo | null {
+  if (!FM_ON || !store) return null;
+  const surf = space3dShown("s3_paleo", winId), pts = space3dShown("s3_paleo_points", winId), cores = space3dShown("s3_paleo_cores", winId);
+  if (!surf && !pts && !cores) return null;
+  const epoch = pt9Epoch();
+  const a = pt9Answer(epoch);
+  if (!a || !epoch) return null;
+  const frame = gisFrameOf(store.doc as Parameters<typeof gisFrameOf>[0]);
+  if (!frame) return null;
+  const bottom = pt9View.mode === "fill" && pt9View.bottom && pt9View.bottom !== epoch ? pt9Answer(pt9View.bottom) : null;
+  const key = `${pt9Answers.get(epoch)?.key}|${bottom ? pt9Answers.get(pt9View.bottom!)?.key : ""}|${surf}${pts}${cores}|${JSON.stringify(pt9View)}`;
+  if (pt9SceneCache?.key === key) return pt9SceneCache.val;
+  const rules = a.render_modes ?? pt9Rules();
+  const cols = familyColours(rules, (visualRules as unknown as { node_styles?: Record<string, { style?: { border_color?: string } }> }).node_styles);
+  const to3 = (X: number, Y: number, Z: number) => gisToThree(frame, X, Y, Z) as [number, number, number];
+  const byId = new Map(a.points.map((p) => [p.extractor, p]));
+  const surfaces: ScenePaleo["surfaces"] = [];
+  if (surf) {
+    for (const s of a.surfaces) {
+      const anchors = s.cited.map((x) => byId.get(x)).filter((p): p is PaleoSpot => !!p).map((p) => ({ x: p.x, y: p.y }));
+      let fill: Parameters<typeof surfaceMesh>[0]["fill"] = null;
+      if (pt9View.mode === "fill" && bottom?.surfaces.length) {
+        const th = thickness(s.grid, bottom.surfaces[0].grid);
+        fill = { ...th, ramp: rules.fill_map?.ramp ?? [], negative: rules.fill_map?.negative };
+      }
+      const mode: PaleoMode = pt9View.mode === "fill" && !fill ? "binary" : pt9View.mode;
+      const m = surfaceMesh({ grid: s.grid, toThree: to3, mode, colours: cols, anchors, radius: pt9View.radius, curve: pt9View.curve,
+        exponent: rules.evidence_gradient?.exponent ?? 1, fill });
+      surfaces.push({ id: s.unit, positions: m.positions, colors: m.colors, indices: m.indices, opacity: 0.92 });
+    }
+  }
+  const glyphs: ScenePaleo["glyphs"] = [];
+  const halos: ScenePaleo["halos"] = [];
+  const anySurface = a.surfaces.length > 0;
+  if (pts) {
+    for (const p of a.points) {
+      const g = glyphOf(p, rules, anySurface);
+      const colour = g.neutral ? (rules.spot_glyphs?.undefined?.colour ?? "#8A8A8A") : cols.documentary;
+      const z = p.z ?? 0;
+      const at = to3(p.x, p.y, z);
+      const where = [p.code ?? "—", p.z != null ? `${p.z.toFixed(2)} m` : "", p.document_name ?? ""].filter(Boolean).join(" · ");
+      glyphs.push({ id: p.extractor, p: at, color: colour, shape: g.shape, hollow: g.hollow, neutral: g.neutral,
+        title: `${p.name ?? p.extractor} — ${where}${g.warning ? ` — ${t("pt9.pqUndefined")}` : ""}${g.hollow ? ` — ${t("pt9.excludedTip")}` : ""}` });
+      if (pt9View.mode === "gradient" && rules.point_glyph?.halo !== false && !g.hollow && !g.neutral)
+        halos.push({ p: at, r: pt9View.radius, color: cols.documentary, opacity: Number(rules.point_glyph?.halo_opacity ?? 0.35) });
+    }
+  }
+  const coresOut: ScenePaleo["cores"] = [];
+  if (cores) {
+    const dark = mixRgb([0, 0, 0], hexRgb(cols.documentary), 0.35);
+    const darkHex = `#${dark.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`;
+    for (const c of a.cores) {
+      const tracts = c.tracts.filter((tr) => tr.top != null && tr.bottom != null && tr.top !== tr.bottom).map((tr) => ({
+        y0: to3(c.x, c.y, tr.bottom!)[1], y1: to3(c.x, c.y, tr.top!)[1],
+        color: tr.group === "structure" ? darkHex : tr.group === "undefined" ? "#8A8A8A" : cols.documentary, inView: tr.in_view }));
+      const lows = c.tracts.map((tr) => tr.bottom ?? tr.top).filter((v): v is number => v != null);
+      const [px, , pz] = to3(c.x, c.y, 0);
+      coresOut.push({ id: c.document, x: px, z: pz, tracts,
+        collarY: c.collar != null ? to3(c.x, c.y, c.collar)[1] : null, bottomY: lows.length ? to3(c.x, c.y, Math.min(...lows))[1] : null });
+    }
+  }
+  const val: ScenePaleo = { sig: key, surfaces, glyphs, halos, cores: coresOut,
+    glyphPx: Number(rules.point_glyph?.size_px ?? 10), coreRadiusM: Number(rules.core?.radius_m ?? 0.5), coreMinPx: Number(rules.core?.min_radius_px ?? 3) };
+  pt9SceneCache = { key, val };
+  return val;
+}
+/** a click on an interpolated surface: its USV/s selected, the point kept for the Inspector */
+function pt9OnPick(unit: string, p: [number, number, number]): void {
+  const frame = store ? gisFrameOf(store.doc as Parameters<typeof gisFrameOf>[0]) : null;
+  if (!frame) return;
+  const [X, Y, Z] = paleoFromThree(frame, p);
+  pt9Pick = { unit, X, Y, Z };
+  select(unit);
+  refreshInspector();
+}
+/** the Inspector (lab): a point of a surface, a USV/s with its interpolation, a spot height */
+function pt9InspectorSection(id: string): HTMLElement | null {
+  if (!FM_ON || !store) return null;
+  const epoch = pt9Epoch();
+  const a = epoch ? pt9Answers.get(epoch)?.val ?? null : null;
+  const sf = a?.surfaces.find((s) => s.unit === id || s.combiner === id) ?? null;
+  const spot = a?.points.find((p) => p.extractor === id) ?? null;
+  if (!sf && !spot) return null;
+  const sec = document.createElement("div");
+  sec.className = "insp-pattern-rep pt9-insp";
+  sec.dataset.pt9Insp = id;
+  const h = document.createElement("h3"); h.className = "insp-sect"; h.textContent = t("pt9.inspSect"); sec.appendChild(h);
+  const dl = document.createElement("dl");
+  const row = (k: string, v: string, key: string) => {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v; dd.dataset.pt9 = key;
+    dl.append(dt, dd);
+  };
+  const fam = (f: string | null | undefined) => t(`pt9.family.${f ?? "documentary"}`);
+  if (sf) {
+    if (pt9Pick && pt9Pick.unit === sf.unit) {
+      const r = paleoReading(sf, a!.points, pt9Pick.X, pt9Pick.Y, pt9View.radius, pt9View.curve);
+      const sub = document.createElement("div"); sub.className = "insp-sub"; sub.dataset.pt9Point = "1";
+      sub.textContent = t("pt9.pointAt", { x: pt9Pick.X.toFixed(2), y: pt9Pick.Y.toFixed(2), z: r.z != null ? r.z.toFixed(2) : "—" });
+      sec.appendChild(sub);
+      row(t("pt9.family"), `${fam(r.family)} (${t("pt9.weight", { w: Math.round(r.weight * 100) })})`, "family");
+      row(t("pt9.distance"), r.distance != null ? `${r.distance.toFixed(1)} m` : "—", "distance");
+      if (r.spot) {
+        row(t("pt9.extractor"), `${r.spot.name ?? r.spot.extractor} (${r.spot.code ?? "—"})`, "extractor");
+        row(t("pt9.document"), r.spot.document_name ?? r.spot.document ?? "—", "document");
+      }
+    }
+    row(t("pt9.method"), `${sf.method ?? "—"} · ${Object.entries(sf.params ?? {}).map(([k, v]) => `${k} ${v}`).join(", ")}`, "method");
+    if (sf.tool) row(t("pt9.tool"), sf.tool, "tool");
+    row(t("pt9.filter"), t("pt9.filterSays", { adm: (sf.filter?.admitted ?? []).join(", ") || "—", exc: (sf.filter?.excluded ?? []).join(", ") || "—",
+      n: sf.cited.length, m: sf.filter?.excluded_extractors?.length ?? 0 }), "filter");
+    const cv = sf.cross_validation;
+    if (cv?.rmse != null) row(t("pt9.cv"), t("pt9.cvSays", { k: cv.k ?? 0, rmse: cv.rmse.toFixed(2), mae: (cv.mae ?? 0).toFixed(2), max: (cv.max_abs ?? 0).toFixed(2) }), "cv");
+    const tv = (sf.checks ?? []).filter((c) => c.status === "to_verify");
+    row(t("pt9.checks"), t("pt9.checksSays", { n: tv.length, of: (sf.checks ?? []).length }), "checks");
+    if (sf.unstable) row(t("pt9.unstable"), t("pt9.unstableSays", { m: (sf.overshoot_m ?? 0).toFixed(1) }), "unstable");
+    if (tv.length) {
+      const ul = document.createElement("ul"); ul.dataset.pt9ToVerify = String(tv.length);
+      for (const c of tv.slice(0, 12)) {
+        const li = document.createElement("li");
+        li.textContent = t("pt9.toVerify", { name: c.name ?? c.extractor, code: c.code ?? "—", gap: (c.gap ?? 0).toFixed(2) });
+        ul.appendChild(li);
+      }
+      sec.append(dl, ul);
+      return sec;
+    }
+  } else if (spot) {
+    row(t("pt9.code"), `${spot.code ?? "—"} — ${t(`pt9.rel.${spot.known ? spot.relation : "undefined"}`)}`, "code");
+    row(t("pt9.height"), [spot.z_max, spot.z_min].filter((v) => v != null).map((v) => `${Number(v).toFixed(2)} m`).join(" → ") || "—", "height");
+    row(t("pt9.document"), spot.document_name ?? spot.document ?? "—", "document");
+    if (spot.collar != null) row(t("pt9.collar"), `${spot.collar.toFixed(2)} m`, "collar");
+    row(t("pt9.cited"), spot.cited ? t("pt9.yes") : (spot.excluded_from.length ? t("pt9.excludedTip") : t("pt9.no")), "cited");
+  }
+  sec.appendChild(dl);
+  return sec;
+}
+/** the controls under the switches of the section «Paleosuperficie» (Overlays of the Space) */
+let pt9ExtrasHost: HTMLElement | null = null;
+function pt9RefreshExtras(): void { if (pt9ExtrasHost?.isConnected) pt9FillExtras(pt9ExtrasHost); }
+function pt9FillExtras(box: HTMLElement): void {
+  box.textContent = "";
+  const rules = pt9Rules();
+  const cols = familyColours(rules, (visualRules as unknown as { node_styles?: Record<string, { style?: { border_color?: string } }> }).node_styles);
+  const mode = document.createElement("label"); mode.className = "pt9-ctl";
+  const ms = document.createElement("select"); ms.dataset.pt9Mode = "1";
+  for (const m of ["binary", "gradient", "fill"] as PaleoMode[]) { const o = document.createElement("option"); o.value = m; o.textContent = t(`pt9.mode.${m}`); ms.appendChild(o); }
+  ms.value = pt9View.mode;
+  ms.addEventListener("change", () => pt9SetView({ mode: ms.value as PaleoMode }));
+  mode.append(t("pt9.modeLabel"), ms); box.appendChild(mode);
+  if (pt9View.mode === "gradient") {
+    const rg = rules.evidence_gradient?.radius_range_m ?? [1, 500];
+    const rad = document.createElement("label"); rad.className = "pt9-ctl";
+    const r = document.createElement("input"); r.type = "range"; r.min = String(rg[0]); r.max = String(rg[1]); r.step = "1"; r.value = String(pt9View.radius); r.dataset.pt9Radius = "1";
+    const out = document.createElement("output"); out.textContent = `${pt9View.radius} m`;
+    r.addEventListener("input", () => { out.textContent = `${r.value} m`; });
+    r.addEventListener("change", () => pt9SetView({ radius: Number(r.value) }));
+    rad.append(t("pt9.radius"), r, out); box.appendChild(rad);
+    const cv = document.createElement("label"); cv.className = "pt9-ctl";
+    const cs = document.createElement("select"); cs.dataset.pt9Curve = "1";
+    for (const c of (rules.evidence_gradient?.curves ?? ["linear", "smoothstep", "exponential"])) { const o = document.createElement("option"); o.value = c; o.textContent = t(`pt9.curve.${c}`); cs.appendChild(o); }
+    cs.value = pt9View.curve;
+    cs.addEventListener("change", () => pt9SetView({ curve: cs.value as PaleoCurve }));
+    cv.append(t("pt9.curveLabel"), cs); box.appendChild(cv);
+    // the legend: «documentary truth → interpolation»
+    const lg = document.createElement("div"); lg.className = "pt9-legend"; lg.dataset.pt9Legend = "gradient";
+    const ramp = document.createElement("div"); ramp.className = "pt9-ramp";
+    ramp.style.background = `linear-gradient(90deg, ${cols.documentary}, ${cols.reconstructive})`;
+    const ends = document.createElement("div"); ends.className = "pt9-ends";
+    const a1 = document.createElement("span"); a1.textContent = t("pt9.legendFrom");
+    const a2 = document.createElement("span"); a2.textContent = t("pt9.legendTo", { r: pt9View.radius });
+    ends.append(a1, a2);
+    const cap = document.createElement("span"); cap.textContent = t("pt9.legend");
+    lg.append(cap, ramp, ends); box.appendChild(lg);
+  } else if (pt9View.mode === "fill") {
+    const st = store;
+    const bl = document.createElement("label"); bl.className = "pt9-ctl";
+    const bs = document.createElement("select"); bs.dataset.pt9Bottom = "1";
+    { const o = document.createElement("option"); o.value = ""; o.textContent = t("pt9.bottomNone"); bs.appendChild(o); }
+    for (const n of st?.doc.graph.nodes ?? []) if (n.node_type === "EpochNode" && n.id !== pt9Epoch()) { const o = document.createElement("option"); o.value = n.id; o.textContent = String(n.name ?? n.id); bs.appendChild(o); }
+    bs.value = pt9View.bottom ?? "";
+    bs.addEventListener("change", () => pt9SetView({ bottom: bs.value || null }));
+    bl.append(t("pt9.bottom"), bs); box.appendChild(bl);
+    const lg = document.createElement("div"); lg.className = "pt9-legend"; lg.dataset.pt9Legend = "fill";
+    const ramp = document.createElement("div"); ramp.className = "pt9-ramp";
+    ramp.style.background = `linear-gradient(90deg, ${(rules.fill_map?.ramp ?? ["#FFFFCC", "#253494"]).join(", ")})`;
+    const cap = document.createElement("span"); cap.textContent = t("pt9.fillLegend");
+    lg.append(cap, ramp); box.appendChild(lg);
+  } else {
+    const lg = document.createElement("div"); lg.className = "pt9-legend"; lg.dataset.pt9Legend = "binary";
+    const ramp = document.createElement("div"); ramp.className = "pt9-ramp";
+    ramp.style.background = `linear-gradient(90deg, ${cols.stratigraphic} 0 33%, ${cols.documentary} 33% 66%, ${cols.reconstructive} 66%)`;
+    const ends = document.createElement("div"); ends.className = "pt9-ends";
+    for (const f of ["stratigraphic", "documentary", "reconstructive"]) { const s2 = document.createElement("span"); s2.textContent = t(`pt9.family.${f}`); ends.appendChild(s2); }
+    lg.append(ramp, ends); box.appendChild(lg);
+  }
+  // what the epoch's palaeosurface holds
+  const epoch = pt9Epoch();
+  const a = epoch ? pt9Answers.get(epoch)?.val ?? null : null;
+  const say = document.createElement("div"); say.className = "ov-note"; say.dataset.pt9Summary = "1";
+  if (!store || !gisFrameOf(store.doc as Parameters<typeof gisFrameOf>[0])) say.textContent = t("pt7.noGeoref");
+  else if (!epoch) say.textContent = t("pt9.noEpoch");
+  else if (!a) say.textContent = pt9LastError ? t("pt7.failed", { why: pt9LastError }) : t("pt9.asking");
+  else {
+    const by: Record<string, number> = {};
+    for (const p of a.portions) by[p.family ?? "—"] = (by[p.family ?? "—"] ?? 0) + 1;
+    say.textContent = t("pt9.summary", { epoch: a.name ?? epoch, s: by.stratigraphic ?? 0, d: by.documentary ?? 0, r: by.reconstructive ?? 0,
+      pts: a.points.length, surf: a.surfaces.length, cores: a.cores.length });
+    say.dataset.pt9Counts = JSON.stringify({ ...by, points: a.points.length, surfaces: a.surfaces.length, cores: a.cores.length });
+  }
+  box.appendChild(say);
+  const btns = document.createElement("div"); btns.className = "pt9-btns";
+  const btn = (k: string, label: string, run: () => void) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "tv-link"; b.dataset.pt9Act = k; b.textContent = label;
+    b.addEventListener("click", run); btns.appendChild(b);
+  };
+  btn("interpolate", t("pt9.interpolate"), () => { void pt9Interpolate(); });
+  btn("boreholes", t("pt9.importBoreholes"), () => { void pt9ImportBoreholes(); });
+  btn("surface", t("pt9.importSurface"), () => { void pt9ImportSurface(); });
+  box.appendChild(btns);
+}
+function pt9OverlayExtras(sec: HTMLElement): void {
+  const box = document.createElement("div");
+  box.className = "pt9-extras"; box.dataset.pt9Extras = "1";
+  pt9ExtrasHost = box;
+  pt9FillExtras(box);
+  sec.appendChild(box);
+}
+/** the categories of spot heights of the graph (from the answer of the epoch in front, else asked) */
+async function pt9Categories(): Promise<PaleoAnswer["categories"]> {
+  const st = store!;
+  const epoch = pt9Epoch() ?? st.doc.graph.nodes.find((n) => n.node_type === "EpochNode")?.id ?? null;
+  if (!epoch) return [];
+  const j = await postGraph<PaleoAnswer>("/graph/paleosurface", { doc: st.doc, doc_path: currentFilePath ?? "", epoch });
+  return j.ok ? j.categories : [];
+}
+function pt9Select(options: Array<[string, string]>, value: string, key: string): HTMLSelectElement {
+  const s = document.createElement("select"); s.dataset.pt9Field = key;
+  for (const [v, l] of options) { const o = document.createElement("option"); o.value = v; o.textContent = l; s.appendChild(o); }
+  s.value = value;
+  return s;
+}
+function pt9Epochs(): Array<[string, string]> {
+  return [["", t("pt9.noEpochPick")], ...(store?.doc.graph.nodes ?? []).filter((n) => n.node_type === "EpochNode").map((n) => [n.id, String(n.name ?? n.id)] as [string, string])];
+}
+/** «Interpola i punti quota…» (lab): the category, the PQ filter (boxes), the method
+ *  and its parameters, the epoch, the polygons; a combiner + its USV/s, one Undo */
+async function pt9Interpolate(pre?: { category?: string; admitted?: string[]; method?: string; params?: Record<string, number>; epoch?: string; name?: string; polygons_layer?: string; auto?: boolean }): Promise<boolean> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return false;
+  const cats = await pt9Categories();
+  if (!cats.length) { toast(t("pt9.noSpots")); return false; }
+  const body = document.createElement("div"); body.className = "jar-form pt9-interp";
+  const grid = document.createElement("div"); grid.className = "jar-grid";
+  const field = (label: string, el: HTMLElement, key: string) => {
+    const r = document.createElement("label"); r.className = "jar-field"; r.dataset.pt9Row = key;
+    const k = document.createElement("span"); k.className = "jar-k"; k.textContent = label; r.append(k, el); grid.appendChild(r);
+  };
+  const cat = pt9Select(cats.map((c) => [c.key, `${c.key} (${c.n})`]), pre?.category ?? cats[0].key, "category");
+  field(t("pt9.category"), cat, "category");
+  const boxes = document.createElement("div"); boxes.className = "pt9-pq"; boxes.dataset.pt9Pq = "1";
+  const drawBoxes = () => {
+    boxes.textContent = "";
+    const c = cats.find((x) => x.key === cat.value);
+    for (const [code, n] of Object.entries(c?.codes ?? {}).sort()) {
+      const l = document.createElement("label");
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.value = code; cb.dataset.pt9Code = code;
+      cb.checked = pre?.admitted ? pre.admitted.includes(code) : code === "PQ1";
+      const rel = (pt9Answers.get(pt9Epoch() ?? "")?.val?.spot_types ?? {})[code]?.relation ?? (code === "PQ1" ? "on_interface" : "undefined");
+      l.append(cb, ` ${code} (${n}) — ${t(`pt9.rel.${rel}`)}`);
+      boxes.appendChild(l);
+    }
+  };
+  drawBoxes();
+  cat.addEventListener("change", drawBoxes);
+  field(t("pt9.filterPick"), boxes, "filter");
+  const meth = pt9Select([["rst", t("pt9.method.rst")], ["idw", t("pt9.method.idw")]], pre?.method ?? "rst", "method");
+  field(t("pt9.method"), meth, "method");
+  const ten = document.createElement("input"); ten.type = "number"; ten.min = "1"; ten.step = "1"; ten.value = String(pre?.params?.tension ?? 200); ten.dataset.pt9Field = "tension";
+  const smo = document.createElement("input"); smo.type = "number"; smo.min = "0"; smo.step = "0.01"; smo.value = String(pre?.params?.smooth ?? 0); smo.dataset.pt9Field = "smooth";
+  const pow = document.createElement("input"); pow.type = "number"; pow.min = "0.5"; pow.step = "0.5"; pow.value = String(pre?.params?.power ?? 2); pow.dataset.pt9Field = "power";
+  field(t("pt9.tension"), ten, "tension"); field(t("pt9.smooth"), smo, "smooth"); field(t("pt9.power"), pow, "power");
+  const showParams = () => { for (const [k, on] of [["tension", meth.value === "rst"], ["smooth", meth.value === "rst"], ["power", meth.value === "idw"]] as Array<[string, boolean]>)
+    (grid.querySelector(`[data-pt9-row="${k}"]`) as HTMLElement).style.display = on ? "" : "none"; };
+  showParams(); meth.addEventListener("change", showParams);
+  const ep = pt9Select(pt9Epochs(), pre?.epoch ?? pt9Epoch() ?? "", "epoch");
+  field(t("pt9.epoch"), ep, "epoch");
+  const layers = gisLayersOf(st.doc as Parameters<typeof gisLayersOf>[0]).filter((l) => !l.raster && l.format !== "geotiff" && l.format !== "worldfile_image");
+  const poly = pt9Select([["", t("pt9.noPolygons")], ...layers.map((l) => [l.id, l.name] as [string, string])], pre?.polygons_layer ?? "", "polygons");
+  field(t("pt9.polygons"), poly, "polygons");
+  const nm = document.createElement("input"); nm.type = "text"; nm.value = pre?.name ?? ""; nm.placeholder = t("pt9.namePh"); nm.dataset.pt9Field = "name";
+  field(t("pt5.form.name"), nm, "name");
+  body.appendChild(grid);
+  const note = document.createElement("p"); note.className = "jar-note"; note.textContent = t("pt9.interpNote"); body.appendChild(note);
+  const preview = document.createElement("p"); preview.className = "jar-note"; preview.dataset.pt9Preview = "1"; body.appendChild(preview);
+  const req = () => ({ doc: st.doc, doc_path: currentFilePath ?? "", category: cat.value,
+    admitted: [...boxes.querySelectorAll<HTMLInputElement>("input[data-pt9-code]")].filter((b) => b.checked).map((b) => b.value),
+    method: meth.value, params: meth.value === "rst" ? { tension: Number(ten.value), smooth: Number(smo.value) } : { power: Number(pow.value) },
+    epoch: ep.value || null, name: nm.value.trim() || null, polygons_layer: poly.value || null });
+  if (!pre?.auto) {
+    const ans = await openDialog({ title: t("pt9.interpTitle"), body, ok: t("pt9.interpOk"), kind: "pt9-interpolate" });
+    if (!ans.ok || store !== st) return false;
+  }
+  const j = await postGraph<{ delta?: GraphDelta; unit_id?: string; cited?: string[]; excluded?: string[]; cross_validation?: { rmse?: number; k?: number };
+    checks?: Array<{ status: string }>; unstable?: boolean }>("/graph/paleo-interpolate", req());
+  if (j.status === 404 && !j.error) { toast(t("pt7.bridgeOld")); return false; }
+  if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return false; }
+  applyBlendDelta(j.delta, "pt9.interpWritten");
+  const tv = (j.checks ?? []).filter((c) => c.status === "to_verify").length;
+  logInfo(t("pt9.interpDone", { n: j.cited?.length ?? 0, m: j.excluded?.length ?? 0, rmse: (j.cross_validation?.rmse ?? 0).toFixed(2), tv }), j.unit_id ? [j.unit_id] : []);
+  if (j.unstable) logWarn(t("pt9.unstableWarn"));
+  pt9Answers.clear(); pt9SceneCache = null;
+  refreshSurfaces("scene");
+  return true;
+}
+/** «Importa sondaggi…» (lab): a table (CSV, DBF, shapefile), its columns mapped
+ *  (name, position or the geometry, collar, depths or heights, the categories on
+ *  epochs); documents, extractors and USD, one Undo */
+async function pt9ImportBoreholes(pre?: { path?: string; crs?: string; epochs?: Record<string, string>; only?: string[]; auto?: boolean }): Promise<boolean> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return false;
+  let path = pre?.path ?? "";
+  if (!pre?.auto) {
+    const a0 = await openDialog({ title: t("pt9.bhTitle"), message: t("pt9.bhPathMsg"), input: { value: path, placeholder: "/…/sondaggi.shp" },
+      ok: t("pt8.next"), kind: "pt9-bh-path" });
+    if (!a0.ok || store !== st) return false;
+    path = String(a0.value ?? "").trim();
+  }
+  if (!path) return false;
+  const tab = await postGraph<{ fields?: string[]; count?: number; has_geometry?: boolean; categories?: Array<{ key: string; max: string | null; min: string | null; type_max: string | null; type_min: string | null }> }>(
+    "/graph/boreholes-table", { doc: st.doc, doc_path: currentFilePath ?? "", path });
+  if (!tab.ok) { toast(t("pt7.failed", { why: String(tab.error ?? tab.status) })); return false; }
+  const fields = tab.fields ?? [];
+  const opt = (none: boolean): Array<[string, string]> => [...(none ? [["", "—"] as [string, string]] : []), ...fields.map((f) => [f, f] as [string, string])];
+  const body = document.createElement("div"); body.className = "jar-form pt9-bh";
+  const grid = document.createElement("div"); grid.className = "jar-grid";
+  const field = (label: string, el: HTMLElement, key: string) => {
+    const r = document.createElement("label"); r.className = "jar-field"; r.dataset.pt9Row = key;
+    const k = document.createElement("span"); k.className = "jar-k"; k.textContent = label; r.append(k, el); grid.appendChild(r);
+  };
+  const guess = (re: RegExp) => fields.find((f) => re.test(f)) ?? "";
+  const nameF = pt9Select(opt(false), guess(/^(nome|name|id|sigla)$/i) || fields[0] || "", "name"); field(t("pt9.bhName"), nameF, "name");
+  const xF = pt9Select([["", tab.has_geometry ? t("pt9.bhGeometry") : "—"], ...opt(false)], tab.has_geometry ? "" : guess(/^(x|est|east)$/i), "x"); field("X", xF, "x");
+  const yF = pt9Select([["", tab.has_geometry ? t("pt9.bhGeometry") : "—"], ...opt(false)], tab.has_geometry ? "" : guess(/^(y|nord|north)$/i), "y"); field("Y", yF, "y");
+  const collarF = pt9Select(opt(true), guess(/^(boccaf|boccaforo|collar|quota)$/i), "collar"); field(t("pt9.bhCollar"), collarF, "collar");
+  const depth = document.createElement("input"); depth.type = "checkbox"; depth.dataset.pt9Field = "depths"; field(t("pt9.bhDepths"), depth, "depths");
+  const crs = document.createElement("input"); crs.type = "text"; crs.value = pre?.crs ?? ""; crs.placeholder = "EPSG:3004"; crs.dataset.pt9Field = "crs"; field("CRS", crs, "crs");
+  body.appendChild(grid);
+  const tbl = document.createElement("table"); tbl.className = "pt9-cats"; tbl.dataset.pt9Cats = "1";
+  const hr = document.createElement("tr");
+  for (const h of ["", t("pt9.category"), "max", "min", t("pt9.bhType"), t("pt9.epoch")]) { const th = document.createElement("th"); th.textContent = h; hr.appendChild(th); }
+  tbl.appendChild(hr);
+  const rows: Array<{ cb: HTMLInputElement; ep: HTMLSelectElement; c: NonNullable<typeof tab.categories>[number] }> = [];
+  for (const c of tab.categories ?? []) {
+    const tr = document.createElement("tr"); tr.dataset.pt9Cat = c.key;
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = pre?.only ? pre.only.includes(c.key) : true;
+    const ep = pt9Select(pt9Epochs(), pre?.epochs?.[c.key] ?? "", `epoch-${c.key}`);
+    for (const v of [cb, c.key, c.max ?? "—", c.min ?? "—", [c.type_max, c.type_min].filter(Boolean).join(" / ") || "—", ep]) {
+      const td = document.createElement("td");
+      if (typeof v === "string") td.textContent = v; else td.appendChild(v);
+      tr.appendChild(td);
+    }
+    tbl.appendChild(tr);
+    rows.push({ cb, ep, c });
+  }
+  body.appendChild(tbl);
+  const note = document.createElement("p"); note.className = "jar-note"; note.textContent = t("pt9.bhNote", { n: tab.count ?? 0 }); body.appendChild(note);
+  if (!pre?.auto) {
+    const ans = await openDialog({ title: t("pt9.bhTitle"), body, ok: t("pt9.bhOk"), kind: "pt9-boreholes" });
+    if (!ans.ok || store !== st) return false;
+  }
+  const mapping = { name: nameF.value, x: xF.value || null, y: yF.value || null, collar: collarF.value || null, depths: depth.checked,
+    categories: rows.filter((r) => r.cb.checked).map((r) => ({ ...r.c, epoch: r.ep.value || null })) };
+  const j = await postGraph<{ delta?: GraphDelta; documents?: number; extractors?: number; units?: number; skipped?: unknown[] }>("/graph/boreholes-import",
+    { doc: st.doc, doc_path: currentFilePath ?? "", path, mapping, crs: crs.value.trim() || null });
+  if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return false; }
+  applyBlendDelta(j.delta, "pt9.bhWritten");
+  logInfo(t("pt9.bhDone", { d: j.documents ?? 0, x: j.extractors ?? 0, u: j.units ?? 0, s: j.skipped?.length ?? 0 }));
+  pt9Answers.clear(); pt9SceneCache = null;
+  refreshSurfaces("scene");
+  return true;
+}
+/** «Importa una superficie calcolata…» (lab): a raster (ASCII grid, GeoTIFF) as the
+ *  result of a combiner DECLARED with its tool and parameters (GRASS v.surf.rst) */
+async function pt9ImportSurface(pre?: { path?: string; category?: string; epoch?: string; tool?: string; params?: Record<string, number>; auto?: boolean }): Promise<boolean> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return false;
+  const cats = await pt9Categories();
+  const body = document.createElement("div"); body.className = "jar-form pt9-surf";
+  const grid = document.createElement("div"); grid.className = "jar-grid";
+  const field = (label: string, el: HTMLElement, key: string) => {
+    const r = document.createElement("label"); r.className = "jar-field"; r.dataset.pt9Row = key;
+    const k = document.createElement("span"); k.className = "jar-k"; k.textContent = label; r.append(k, el); grid.appendChild(r);
+  };
+  const path = document.createElement("input"); path.type = "text"; path.value = pre?.path ?? ""; path.placeholder = "/…/surf_geo.asc"; path.dataset.pt9Field = "path";
+  field(t("pt9.rasterPath"), path, "path");
+  const cat = pt9Select([["", "—"], ...cats.map((c) => [c.key, `${c.key} (${c.n})`] as [string, string])], pre?.category ?? "", "category"); field(t("pt9.category"), cat, "category");
+  const tool = document.createElement("input"); tool.type = "text"; tool.value = pre?.tool ?? "v.surf.rst (GRASS)"; tool.dataset.pt9Field = "tool"; field(t("pt9.tool"), tool, "tool");
+  const ten = document.createElement("input"); ten.type = "number"; ten.value = String(pre?.params?.tension ?? ""); ten.dataset.pt9Field = "tension"; field(t("pt9.tension"), ten, "tension");
+  const smo = document.createElement("input"); smo.type = "number"; smo.step = "0.01"; smo.value = String(pre?.params?.smooth ?? ""); smo.dataset.pt9Field = "smooth"; field(t("pt9.smooth"), smo, "smooth");
+  const ep = pt9Select(pt9Epochs(), pre?.epoch ?? pt9Epoch() ?? "", "epoch"); field(t("pt9.epoch"), ep, "epoch");
+  body.appendChild(grid);
+  if (!pre?.auto) {
+    const ans = await openDialog({ title: t("pt9.surfTitle"), body, ok: t("pt9.surfOk"), kind: "pt9-surface" });
+    if (!ans.ok || store !== st) return false;
+  }
+  const params: Record<string, number> = {};
+  if (ten.value !== "") params.tension = Number(ten.value);
+  if (smo.value !== "") params.smooth = Number(smo.value);
+  const j = await postGraph<{ delta?: GraphDelta; unit_id?: string; fit_on_cited?: { rmse?: number } | null }>("/graph/paleo-surface-import",
+    { doc: st.doc, doc_path: currentFilePath ?? "", path: path.value.trim(), category: cat.value || null, epoch: ep.value || null, tool: tool.value.trim(), params });
+  if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return false; }
+  applyBlendDelta(j.delta, "pt9.surfWritten");
+  logInfo(t("pt9.surfDone", { rmse: j.fit_on_cited?.rmse != null ? j.fit_on_cited.rmse.toFixed(2) : "—" }), j.unit_id ? [j.unit_id] : []);
+  pt9Answers.clear(); pt9SceneCache = null;
+  refreshSurfaces("scene");
+  return true;
+}
 /** «Confronta con…»: is_comparable_to (P130), a role from an OPEN vocabulary
  *  (the suggested ones and those in the graph; a new word is allowed), a source */
 async function pt8Compare(fuId: string): Promise<void> {
@@ -26584,6 +27075,8 @@ function renderOverlayPanel(): void {
       row.append(cb, ic, lab);
       sec.appendChild(row);
     }
+    // MICRO-PT9 · the palaeosurface's mode, radius, curve, legend and actions
+    if (FM_ON && v === "space" && g.key === "s3_paleo") pt9OverlayExtras(sec);
     overlayPanel.appendChild(sec);
   }
   const note = document.createElement("div");
@@ -45715,6 +46208,10 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     onPatternPick: FM_ON ? (id) => { select(id); refreshInspector(); } : undefined,
     // MICRO-PT8 · the right click on a pattern's point: its menu (a representation, a comparison…)
     onPatternMenu: FM_ON ? (id, x, y) => { select(id); ptMenu(id, x, y, () => {}, false); } : undefined,
+    // MICRO-PT9 · the palaeosurface of the epoch in front (lab, Overlays ▸ Paleosuperficie)
+    paleo: FM_ON ? () => pt9Scene(win.id) : undefined,
+    onPaleoPick: FM_ON ? (unit, p) => pt9OnPick(unit, p) : undefined,
+    onPaleoSpot: FM_ON ? (xid) => { pt9Pick = null; select(xid); refreshInspector(); } : undefined,
     overlayValue: (k) => overlayValue(overlaysOfWin(win.id, "space"), k),
     edgeAngle: () => edgeAngleOverride(overlaysOfWin(win.id, "space")),
     locked: () => new Set(space3dPrefs().locked),
@@ -47189,7 +47686,11 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     // MICRO-D-GIS-DOCUMENTI · GIS layers shown are something: the empty state
     // (its gradient over the canvas) would hide a cadastre drawn alone
     const gisShown = gisLayersOf(st.doc as Parameters<typeof gisLayersOf>[0]).some((l) => gisSpace.shown(l.id));
-    const nothing = !sum.rms.length && !sum.withProxy.length && !previewItem && !listSketches().length && !gisShown;
+    // MICRO-PT9 · a palaeosurface (or its points) drawn is something too (lab)
+    const paleoShown = FM_ON && (() => { const a = pt9Answers.get(pt9Epoch() ?? "")?.val;
+      return !!a && (a.surfaces.length > 0 || a.points.length > 0) && !!gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0])
+        && (space3dShown("s3_paleo") || space3dShown("s3_paleo_points") || space3dShown("s3_paleo_cores")); })();
+    const nothing = !sum.rms.length && !sum.withProxy.length && !previewItem && !listSketches().length && !gisShown && !paleoShown;
     empty.classList.toggle("hidden", !nothing);
     if (nothing) {
       // MICRO-OUTLINER-UNICO · an empty state is one line: the title; how a
