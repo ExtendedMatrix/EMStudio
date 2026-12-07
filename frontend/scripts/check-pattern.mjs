@@ -438,8 +438,8 @@ try {
     // 4e · MICRO-PT3 · the scale's field in the Inspector of the pattern
     const scaleSel = '[data-insp-pattern-scale="STORES"] select';
     await page.waitForSelector(scaleSel, { timeout: 20000 });
-    eq(await H(page, (q) => [...document.querySelector(q).options].map((o) => o.value), scaleSel), ["", "region", "territory", "complex", "building", "room", "component"],
-       "4e · PT3 · the Inspector's scale: «— not declared» and the six classes of the datamodel (PT6: «region» above territory)");
+    eq(await H(page, (q) => [...document.querySelector(q).options].map((o) => o.value), scaleSel), ["", "region", "territory", "settlement", "complex", "building", "room", "component"],
+       "4e · PT3 · the Inspector's scale: «— not declared» and the seven classes of the datamodel (PT6: «region» above territory; PT10, deliberate: «settlement» between territory and complex)");
     eq(await H(page, (q) => document.querySelector(q).value, scaleSel), "room", "4e · …showing the declared scale of the stores");
     // 4f · MICRO-PT3 · «Scale: manual · from the distance» in the tab's row
     const sw = await H(page, () => { const b = document.querySelector(".pt-on [data-fm-scale-mode]");

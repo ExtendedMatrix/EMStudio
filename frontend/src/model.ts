@@ -3891,6 +3891,41 @@ export class DocumentStore {
     this.emit();
   }
 
+  /**
+   * MICRO-PT10 (E.D., 7 Dec 2026: «non posso spostare i nodi nel canvas») ·
+   * where the hand put the patterns of the tab Pattern: a VIEW layer of the
+   * layout, apart from the semantics (never in the nodes' data, ignored by the
+   * RDF export), per view and per step of scale, per lane:
+   * `layout.views.pattern[<step>][<lane>][<pattern id>] = {x, dy}` (x in the
+   * drawing, dy from the top of the lane). `null` takes a pin away; `clear`
+   * the whole step («Rearrange»). ONE step of the store (undo / redo).
+   */
+  setPatternPins(step: string, pins: Array<{ lane: string; id: string; at: { x: number; dy: number } | null }>,
+                 opts: { clear?: boolean } = {}): void {
+    this.checkpoint();
+    const layout = (this.doc.layout ??= {});
+    const views = ((layout.views ??= {}) as Record<string, Record<string, Record<string, Record<string, { x: number; dy: number }>>>>);
+    const pv = (views.pattern ??= {});
+    if (opts.clear) delete pv[step];
+    for (const p of pins) {
+      const lanes = (pv[step] ??= {});
+      const lane = (lanes[p.lane] ??= {});
+      if (p.at) lane[p.id] = { x: Math.round(p.at.x * 10) / 10, dy: Math.round(p.at.dy * 10) / 10 };
+      else delete lane[p.id];
+      if (!Object.keys(lane).length) delete lanes[p.lane];
+    }
+    if (pv[step] && !Object.keys(pv[step]).length) delete pv[step];
+    if (!Object.keys(pv).length) delete views.pattern;
+    if (!Object.keys(views).length) delete layout.views;
+    this.emit();
+  }
+
+  /** MICRO-PT10 · the pins of a step of the tab Pattern (see `setPatternPins`) */
+  patternPins(step: string): Record<string, Record<string, { x: number; dy: number }>> {
+    const v = (this.doc.layout?.views as Record<string, Record<string, unknown>> | undefined)?.pattern?.[step];
+    return (v && typeof v === "object" ? v : {}) as Record<string, Record<string, { x: number; dy: number }>>;
+  }
+
   /** Replace the layout (recompute), preserving fold state + group spaces. */
   setLayout(layout: import("./types").EmLayout,
             opts: { rearrange?: (groupId: string) => boolean; initial?: boolean } = {}): void {
@@ -3902,6 +3937,9 @@ export class DocumentStore {
     if (!opts.initial) this.checkpoint();
     const old = this.doc.layout;
     if (old?.folded_groups?.length) layout.folded_groups = old.folded_groups;
+    // MICRO-PT10 · the view layer (the tab Pattern's pins) is not the Matrix's
+    // arrangement: a «Layout» of the Matrix keeps it
+    if (old?.views && typeof old.views === "object" && !layout.views) layout.views = old.views;
     if (old?.group_spaces && Object.keys(old.group_spaces).length) {
       // MICRO-AUTORI-LAYOUT p.2 · «Layout» arranges everything: the groups it
       // rearranges lose the hand's positions inside them (the rule's order back)

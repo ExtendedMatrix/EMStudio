@@ -143,7 +143,8 @@ const node = (id, share, children = [], pointOnly = false) => [id, { id, share, 
   ok(P.cluster.overlapPx === r8.cluster.overlap_px && P.cluster.minCount === r8.cluster.min_count, "the cluster's threshold is the rules'");
   ok(P.derived.opacity === r8.derived.opacity && P.derived.borderStyle === r8.derived.border_style, "the derived point: the rules' opacity and border");
   ok(M.repScaleFromSize(3) === "component" && M.repScaleFromSize(80) === "building" && M.repScaleFromSize(500) === "complex", "the scale from the size: 3 m component, 80 m building, 500 m complex");
-  ok(M.repScaleFromSize(5000) === "territory" && M.repScaleFromSize(1e6) === "region" && M.repScaleFromSize(null) === null, "…5 km territory, beyond the last bound region, nothing measured: null");
+  // MICRO-PT10 (deliberate): the new step «settlement» (≤ 5 km) between complex and territory
+  ok(M.repScaleFromSize(5000) === "settlement" && M.repScaleFromSize(20000) === "territory" && M.repScaleFromSize(1e6) === "region" && M.repScaleFromSize(null) === null, "…5 km settlement (PT10), 20 km territory, beyond the last bound region, nothing measured: null");
   const places = new Map([
     ["PROV", { id: "PROV", children: ["CITY", "VILLA"], own: null }],
     ["CITY", { id: "CITY", children: ["T"], own: null }],

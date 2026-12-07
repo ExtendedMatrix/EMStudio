@@ -448,7 +448,9 @@ export interface ScenePattern {
   /** the units (recursively) whose proxies a DERIVED representation is the hull of */
   units: string[];
   /** DECLARED (the quale footprint on the pattern): a point, or a ring in plan (x, z) — wins over the derived */
-  declared?: { point?: [number, number | null, number]; ring?: Array<[number, number]> } | null;
+  declared?: { point?: [number, number | null, number]; ring?: Array<[number, number]>;
+               /** MICRO-PT10 · the inner rings of a declared areal (holes) */
+               holes?: Array<Array<[number, number]>> } | null;
   /** MICRO-PT8 · s3Dgraphy's AUTOMATIC point (the barycentre of what its
    *  sub-patterns and members declare), three's axes: used when the Space
    *  derives nothing (no proxy drawn) and nothing is declared */
@@ -3667,6 +3669,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           const el = document.createElement("div");
           el.className = `scn-rep-point${p.roleLine ? ` role-${p.roleLine}` : ""}${declared ? " declared" : ""}${geo.auto ? " derived" : ""}${p.selected ? " sel" : ""}`;
           el.dataset.rep = p.id;
+          // MICRO-PT10 · the status of its representation (a sign on the icon: full = declared, frame = derived)
+          el.dataset.repStatus = declared ? "declared" : "derived";
           if (geo.auto) { el.dataset.repDerived = "1"; el.style.setProperty("--rep-derived-opacity", String(repPt8Rules().derived.opacity)); }
           el.style.setProperty("--rep-color", p.color);
           el.style.setProperty("--rep-size", `${r.point.size}px`);
@@ -3687,14 +3691,27 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         if (ring.length < 3) return { obj: null, el: null };
         const holder = new THREE.Group();
         holder.userData.pattern = p.id;
+        // MICRO-PT10 · the DERIVED container: a light dotted outline around its
+        // sub-patterns, a little outside them (a halo), no fill, nothing hidden
+        if (form === "frame") {
+          holder.userData.repFrame = true;
+          const ol = repOutline(ring, geo.y0 + 0.05, color, "dotted", 1.08);
+          (ol.material as any).opacity = 0.55;
+          holder.add(ol);
+          repGroup.add(holder);
+          return { obj: holder, el: null };
+        }
         const flat = form === "areal";
         const yb = flat ? geo.y0 + 0.05 : geo.y0;
         const yt = flat ? yb : Math.max(geo.y1, geo.y0 + 0.1);
         // the faces: the top (and the bottom) as triangles of the ring, the sides as quads
         const contour = ring.map((q) => new THREE.Vector2(q[0], q[1]));
-        const tris = THREE.ShapeUtils.triangulateShape(contour, []);
+        // MICRO-PT10 p.12 · the holes of a declared areal (only on its own ring)
+        const holes = geo.declaredRing ? (p.declared?.holes ?? []) : [];
+        const tris = THREE.ShapeUtils.triangulateShape(contour, holes.map((h) => h.map((q) => new THREE.Vector2(q[0], q[1]))));
+        const all = [...ring, ...holes.flat()];
         const pos: number[] = [];
-        const face = (y: number) => { for (const t of tris) for (const k of t) pos.push(ring[k][0], y, ring[k][1]); };
+        const face = (y: number) => { for (const t of tris) for (const k of t) pos.push(all[k][0], y, all[k][1]); };
         face(yt);
         if (!flat) {
           face(yb);
@@ -3711,6 +3728,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         fill.userData.helper = true;
         holder.add(fill);
         holder.add(repOutline(ring, yt, color, outer));
+        for (const hr of holes) holder.add(repOutline(hr, yt, color, outer));
         if (!flat) {
           holder.add(repOutline(ring, yb, color, outer));
           const vs: number[] = [];
@@ -3811,13 +3829,26 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           for (const q of a.spread) b.expandByPoint(new THREE.Vector3(q[0], q[1], q[2]));
           spreadShare.set(id, shareOfBox(b, W, H));
         }
+        // MICRO-PT10 · the points of the sub-patterns gather when the container's
+        // extent on the screen is under the cluster's distance (PT8)
+        const gatherPx = repPt8Rules().cluster.overlapPx;
+        const diagPx = Math.max(1, Math.hypot(W, H));
+        const inSet = new Set(set.items.map((q) => q.id));
         for (const p of set.items) {
           const g = geos.get(p.id)!;
           const spread = spreadShare.get(p.id);
-          nodes.set(p.id, spread != null
+          const node: RepNode = spread != null
             ? { id: p.id, children: p.children, share: spread, declaredPoint: true }
             : { id: p.id, children: p.children, share: g.box ? shareOfBox(g.box, W, H) : null, pointOnly: g.pointOnly,
-                declaredPoint: !!p.declared?.point && !g.declaredRing, declaredAreal: g.declaredRing });
+                declaredPoint: !!p.declared?.point && !g.declaredRing, declaredAreal: g.declaredRing,
+                bare: !!g.declaredRing && !p.units.some((u) => hulls.has(u)) && !p.children.some((c) => inSet.has(c)) };
+          // MICRO-PT10 · nothing declared and sub-patterns drawn: a DERIVED frame
+          if (!p.declared && p.children.some((c) => inSet.has(c))) {
+            node.derivedFrame = true;
+            node.gathered = node.share != null && node.share * diagPx <= gatherPx;
+            if (node.declaredPoint && spread != null) node.declaredPoint = false;
+          }
+          nodes.set(p.id, node);
         }
         const chosen = repChoose(nodes, set.roots, repForms);
         repForms.clear();
@@ -3827,7 +3858,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         for (const p of set.items) {
           const f = chosen.get(p.id) ?? null;
           const share = nodes.get(p.id)!.share;
-          const mo = f ? repMembersOpacity(share) : 1;
+          // MICRO-PT10 · a derived frame does not fade what it surrounds
+          const mo = f && f !== "frame" ? repMembersOpacity(share) : 1;
           repSeen.set(p.id, { share: share == null ? null : Math.round(Math.min(share, 99) * 1000) / 1000, form: f, members: mo, declared: !!p.declared });
           if (f) for (const u of p.units) fade.set(u, Math.min(fade.get(u) ?? 1, mo));
         }

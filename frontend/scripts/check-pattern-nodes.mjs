@@ -54,8 +54,9 @@ for (const [file, re] of [["frontend/src/functional-matrix.ts", /FM_SCALES = \[(
                           ["frontend/src/functional-jar.ts", /export const SCALES = \[([^\]]+)\]/],
                           ["frontend/src/landscape-cube.ts", /LC_FSCALES: readonly LcFScale\[\] = \[([^\]]+)\]/]]) {
   const m = re.exec(read(file));
-  eq(m && m[1].replace(/\s|"/g, "").split(","), ["region", "territory", "complex", "building", "room", "component"],
-     `${file}: the scales from «region»`);
+  // MICRO-PT10 · «settlement» between territory and complex (adjusted on purpose)
+  eq(m && m[1].replace(/\s|"/g, "").split(","), ["region", "territory", "settlement", "complex", "building", "room", "component"],
+     `${file}: the scales from «region», «settlement» between territory and complex (PT10)`);
 }
 ok(/RANK: Record<LcFScale, number> = \{ region: 0, territory: 1,/.test(read("frontend/src/landscape-cube.ts")), "the Cube's ranks follow its list (region 0)");
 ok(/"fm\.scale\.region": "region"/.test(i18n) && /"fm\.scale\.region": "regione"/.test(i18n), "«region» / «regione» are words");

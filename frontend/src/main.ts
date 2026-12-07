@@ -530,7 +530,8 @@ const SITE_ON = featureOn("site");
 // MICRO-MF01 · EMBARGO · the Functional Matrix, the lab build only: every use
 // below is behind FM_ON (`LAB` first, so the community build folds it away)
 import { evidenceColour, fmAsk, fmInspectorInto, fmIssues, fmLegendSection, fmLitOf, fmMatrixHead, fmMatrixLit, fmMemberTypes,
-         fmState, fmStepHead, renderFunctionalMatrixInto, setFunctionalMatrixHost, type FmRenderOpts } from "./functional-matrix";
+         fmState, fmStepHead, renderFunctionalMatrixInto, setFunctionalMatrixHost, type FmRenderOpts,
+         fmView, setFmView, fmRepStatus, repStatusSign, repStatusWords } from "./functional-matrix";
 const FM_ON = LAB && featureOn("functional-matrix");
 // MICRO-MF02 · EMBARGO · the functional overlay on the Matrix (the braces on the
 // Matrix itself, a spatial layout, the view by activity off): behind FO_ON
@@ -556,9 +557,9 @@ import { FU_TYPE as JAR_FU_TYPE, MEMBER_EDGE as JAR_MEMBER_EDGE, defaultEpoch as
 import { SCALES as PT5_SCALES } from "./functional-jar";
 import { fmScaleMode, setFmScaleStep } from "./functional-matrix";
 // MICRO-PT7 · EMBARGO (functional-matrix) · the representation of a pattern in the Space
-import { pointWkt as ptPointWkt, polygonWkt as ptPolygonWkt, repRingDiag, repScaleFromSize } from "./pattern-representation";
+import { inRing as ptInRing, pointWkt as ptPointWkt, polygonRingsWkt as ptPolygonRingsWkt, polygonWkt as ptPolygonWkt, repRingDiag, repScaleFromSize } from "./pattern-representation";
 import { patternRules } from "./pattern-rules";
-import { freeName as pt5FreeName, groupForm as pt5GroupForm, nestedIn as pt5NestedIn, parentChoices as pt5ParentChoices,
+import { freeName as pt5FreeName, groupForm as pt5GroupForm, nestedIn as pt5NestedIn, parentChoices as pt5ParentChoices, wouldCycle as pt5WouldCycle,
          parentsOf as pt5ParentsOf, proposedScale as pt5ProposedScale, searchChoices as pt5SearchChoices } from "./pattern-create";
 // MICRO-MF04 · EMBARGO · the Cube: the real footprints of the proxies stacked by
 // horizon (an area), at the scale of the building or of the landscape: behind LC_ON
@@ -606,6 +607,8 @@ function foTurnOn(win: Win): void {
 // this machine (`emstudio.pt`), as the braces' (`emstudio.fo`). The panel of
 // the workspace Functional stays as it is.
 const PT_ON = FM_ON;
+/** MICRO-PT10 · the last pins drawn (the layout's view layer), to repaint on an Undo */
+let ptPinsSig = "null";
 const ptWins: Set<string> = PT_ON ? (() => {
   try { return new Set<string>(JSON.parse(localStorage.getItem("emstudio.pt") ?? "[]")); } catch { return new Set<string>(); }
 })() : new Set<string>();
@@ -3050,6 +3053,11 @@ window.__EM_SCENE__ = () => {
     pt9Weight: (d: number | null, r: number, c?: PaleoCurve) => paleoEvidenceWeight(d, r, c),
     pt5New: (parent?: string | null) => { void ptCreate(null, { empty: true, parent: parent ?? null }); return true; },
     pt5Last: () => pt5Last,
+    // MICRO-PT10 · the view layer of the tab Pattern (the pins) and the document as it would be saved
+    pt10: () => ({ views: (store?.doc.layout as { views?: unknown } | undefined)?.views ?? null, undo: store?.undoDepth ?? 0 }),
+    pt10Json: () => store?.toJSON() ?? null,
+    pt10View: (winId: string) => (FM_ON ? fmView(winId) : null),
+    pt10SetView: (winId: string, v: { k?: number; x?: number; y?: number }) => { if (FM_ON) setFmView(winId, v); },
     pt5Nest: (member: string, into: string) => ptNest(member, into),
     pt5Unnest: (member: string, from: string) => ptUnnest(member, from),
     jarLasso: (winId: string, poly: Array<{ x: number; y: number }>) => {
@@ -9038,6 +9046,12 @@ function wireStore(s: DocumentStore): void {
     // that would be the canvas flickering to a graph nobody selected.
     if (s !== store) return;
     lastTouchedStore = s;  // …and undo now knows which stack the user means
+    // MICRO-PT10 · the tab Pattern's pins changed (a move, «Rearrange», their
+    // Undo / Redo): the tab drawn again — the bridge is not asked (layout only)
+    if (FM_ON) {
+      const pv = JSON.stringify((s.doc.layout as { views?: unknown } | undefined)?.views ?? null);
+      if (pv !== ptPinsSig) { ptPinsSig = pv; requestAnimationFrame(() => ptRefreshAll()); }
+    }
     // TOCCARE · a change marks the scenes dirty and queues ONE refresh for the
     // next frame: three writes in a gesture are one rebuild, not three
     perfCount("onChange");
@@ -20110,6 +20124,26 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
     menu: (id: string, x: number, y: number, fold: () => void, open: boolean) => ptMenu(id, x, y, fold, open),
     unnest: (member: string, from: string) => ptUnnest(member, from),
     acceptLife: (id: string, first: string, last: string | null) => ptAcceptLife(id, first, last),
+    // MICRO-PT10 · no cycle: never inside itself or one of its descendants
+    canNest: (member: string, into: string) => !!store && !pt5WouldCycle(store.doc.graph, member, into),
+  } } : {}),
+  // MICRO-PT10 · the places the hand gave the patterns of the tab: the
+  // layout's view layer (`layout.views.pattern`), one step of the store
+  ...(FM_ON ? { pins: {
+    get: (step: string) => store?.patternPins(step) ?? {},
+    set: (step: string, pins: Array<{ lane: string; id: string; at: { x: number; dy: number } | null }>) => {
+      const st = store;
+      if (!st || refuseReadOnly()) { ptRefreshAll(); return; }
+      st.setPatternPins(step, pins);
+      ptRefreshAll();
+    },
+    clear: (step: string) => {
+      const st = store;
+      if (!st || refuseReadOnly()) return;
+      st.setPatternPins(step, [], { clear: true });
+      toastUndo(t("pt10.rearranged"), st);
+      ptRefreshAll();
+    },
   } } : {}),
   // MICRO-MF05 · the jar's gestures inside the Functional Matrix
   ...(FM_ON ? { jar: {
@@ -20355,8 +20389,14 @@ async function ptCreate(ids: string[] | null, o: { empty?: boolean; parent?: str
     doc: document, t: (k, v) => t(k, v as Record<string, string>),
     members: members.map((id) => ({ id, name: jarName(id) })), refused,
     // a pattern with no member: the step above the widest scale the graph declares [scelta PT5]
-    scale: pt5ProposedScale(st.doc.graph, members, pt5ProposedScale(st.doc.graph,
-      st.doc.graph.nodes.filter((n) => n.node_type === JAR_FU_TYPE).map((n) => n.id), "building")),
+    // MICRO-PT10 · «New pattern inside this one…»: the step BELOW its container's
+    // (the list «Part of» offers only wider scales, so the container stays chosen)
+    scale: (() => {
+      const ps = o.parent ? pt5ScaleOf(st, o.parent) : null;
+      if (ps && !members.length) return PT5_SCALES[Math.min(PT5_SCALES.length - 1, PT5_SCALES.indexOf(ps as typeof PT5_SCALES[number]) + 1)];
+      return pt5ProposedScale(st.doc.graph, members, pt5ProposedScale(st.doc.graph,
+        st.doc.graph.nodes.filter((n) => n.node_type === JAR_FU_TYPE).map((n) => n.id), "building"));
+    })(),
     memberScales,
     epochs,
     epoch: members.length ? jarDefaultEpoch(members, (id) => st.firstEpochOf(id), epochs.map((e) => e.id)) : null,
@@ -20616,10 +20656,12 @@ function ptRepPatterns(winId: string): ScenePatterns | null {
       } else if (rep.form === "areal" && rep.polygons?.length) {
         // the outer ring of the largest polygon [scelta PT7: a MULTIPOLYGON is drawn by its largest part]
         const area = (r: number[][]) => Math.abs(r.reduce((s2, q, i) => { const n = r[(i + 1) % r.length]; return s2 + q[0] * n[1] - n[0] * q[1]; }, 0)) / 2;
-        const outer = rep.polygons.map((p) => p[0]).sort((x, y) => area(y) - area(x))[0];
-        const ring = outer.slice(0, outer.length > 1 && outer[0][0] === outer[outer.length - 1][0] && outer[0][1] === outer[outer.length - 1][1] ? -1 : undefined)
+        const big = rep.polygons.slice().sort((x, y) => area(y[0]) - area(x[0]))[0];
+        const open = (r0: number[][]) => r0.slice(0, r0.length > 1 && r0[0][0] === r0[r0.length - 1][0] && r0[0][1] === r0[r0.length - 1][1] ? -1 : undefined)
           .map((q) => { const t3 = gisToThree(frame, q[0], q[1], 0); return [t3[0], t3[2]] as [number, number]; });
-        declared = { ring };
+        // MICRO-PT10 p.12 · an areal with a hole (the suburb: the ring outside the
+        // walls): its inner rings are drawn as holes
+        declared = { ring: open(big[0]), holes: big.slice(1).map(open).filter((h) => h.length >= 3) };
       }
     }
     // MICRO-PT8 · s3Dgraphy's derived point (the barycentre climbing up), in three's axes
@@ -20767,6 +20809,75 @@ function ptRepFromSketch(fuId: string): void {
   const wkt = ptPolygonWkt(`EPSG:${frame.epsg}`, ring);
   void pt8AskSource(t("pt8.sourceTitle", { unit: jarName(fuId) })).then((s) => { if (s.ok) void ptRepWrite(fuId, { wkt, method: "sketch", source: s.source }); });
 }
+/** MICRO-PT10 p.12 · «Aggiungi un buco…»: the sketch selected in the Space
+ *  becomes an INNER ring of the pattern's declared areal (the city inside the
+ *  walls, the suburb as the ring outside them) — every vertex inside the
+ *  outer ring; written as the declared one with its source (one step) */
+async function pt10AddHole(fuId: string): Promise<void> {
+  const st = store;
+  if (!FM_ON || !st) return;
+  const rep = fmState().answer?.units.find((u) => u.id === fuId)?.representation;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  if (!frame) { toast(t("pt7.noGeoref")); return; }
+  if (rep?.form !== "areal" || !rep.polygons?.length) { toast(t("pt7.noneDeclared")); return; }
+  const key = spaceSel().keys.find((k) => k.startsWith("sketch:"))
+    ?? (ptLastSketch && sketchById(ptLastSketch) ? `sketch:${ptLastSketch}` : undefined);
+  const h = [...sceneHandles.values()][0];
+  const hull = key && h?.planHull ? h.planHull(key) : null;
+  if (!hull) { toast(t("pt7.noSketch")); return; }
+  const geo = (st.doc.graph.nodes.find((n) => n.node_type === "geo_position")?.data ?? {}) as Record<string, unknown>;
+  const hole = hull.ring.map(([x, z]) => localToCrs(geo, x, -z));
+  const poly = rep.polygons.find((pg) => hole.every((q) => ptInRing(q, pg[0])));
+  if (!poly) { toast(t("pt10.holeOutside")); return; }
+  const rings = [...poly.map((r0) => r0.map((q) => [q[0], q[1]])), hole];
+  const others = rep.polygons.filter((pg) => pg !== poly);
+  const wkt = others.length
+    ? ptPolygonRingsWkt(`EPSG:${frame.epsg}`, rings).replace(/POLYGON \((.*)\)$/s, (_m, inner) =>
+        `MULTIPOLYGON ((${inner}), ${others.map((pg) => `(${pg.map((r0) => `(${r0.map((q) => `${q[0]} ${q[1]}`).join(", ")})`).join(", ")})`).join(", ")})`)
+    : ptPolygonRingsWkt(`EPSG:${frame.epsg}`, rings);
+  await ptRepWrite(fuId, { wkt, method: rep.method ?? "sketch", source: rep.source?.id ?? null });
+}
+/** MICRO-PT10 p.12 · «Ritaglia con…»: this pattern's declared areal (the city)
+ *  clipped by another one's (the circuit of the walls): the INSIDE (∩, intra
+ *  moenia) and the OUTSIDE (−, extra moenia, a hole when the walls lie
+ *  inside) become two NEW patterns inside this one, each citing the sources
+ *  of both (s3Dgraphy clip_areals, the bridge's /graph/pattern-clip). One step. */
+async function pt10Clip(fuId: string): Promise<void> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return;
+  const a = fmState().answer;
+  const others = (a?.units ?? []).filter((u) => u.id !== fuId && u.representation?.form === "areal");
+  if (!others.length) { toast(t("pt10.clipNone")); return; }
+  const body = document.createElement("div");
+  body.className = "jar-form pt10-clip";
+  const row = (label: string, el: HTMLElement): void => {
+    const l = document.createElement("label"); l.className = "pt7-row";
+    const sp = document.createElement("span"); sp.textContent = label; l.append(sp, el); body.appendChild(l);
+  };
+  const sel = document.createElement("select"); sel.dataset.pt10ClipWith = "1"; sel.className = "insp-select";
+  for (const u of others) { const o = document.createElement("option"); o.value = u.id; o.textContent = `${u.name}${u.scale ? ` · ${t(`fm.scale.${u.scale}`)}` : ""}`; sel.appendChild(o); }
+  row(t("pt10.clipWith"), sel);
+  const nm = jarName(fuId);
+  const inN = document.createElement("input"); inN.type = "text"; inN.dataset.pt10ClipInside = "1"; inN.placeholder = t("pt10.clipInsideName", { unit: nm });
+  const outN = document.createElement("input"); outN.type = "text"; outN.dataset.pt10ClipOutside = "1"; outN.placeholder = t("pt10.clipOutsideName", { unit: nm });
+  row(t("pt10.clipInside"), inN);
+  row(t("pt10.clipOutside"), outN);
+  const note = document.createElement("p"); note.className = "pt7-note"; note.textContent = t("pt10.clipNote");
+  body.appendChild(note);
+  const ans = await openDialog({ title: t("pt10.clipTitle", { unit: nm }), body, ok: t("pt10.clipOk"), kind: "pt10-clip" });
+  if (!ans.ok || store !== st) return;
+  const j = await postGraph<{ delta?: GraphDelta; inside?: { empty: boolean }; outside?: { empty: boolean } }>("/graph/pattern-clip",
+    { doc: st.doc, doc_path: currentFilePath ?? "", a: fuId, b: sel.value,
+      inside_name: inN.value.trim() || t("pt10.clipInsideName", { unit: nm }),
+      outside_name: outN.value.trim() || t("pt10.clipOutsideName", { unit: nm }) });
+  if (j.status === 404 && !j.error) { toast(t("pt7.bridgeOld")); return; }
+  if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return; }
+  applyBlendDelta(j.delta, "pt10.clipped");
+  logInfo(t("pt10.clipped"), [fuId, sel.value]);
+  ptRepCache = null;
+  if (FM_ON) fmAsk();
+  refreshSurfaces("functional-matrix");
+}
 /** the Inspector of a pattern: «Representation» — how it is represented now, and the gestures */
 function renderPatternRepresentation(nodeId: string): HTMLElement | null {
   const st = storeOfNode(nodeId) ?? store;
@@ -20780,6 +20891,17 @@ function renderPatternRepresentation(nodeId: string): HTMLElement | null {
   lab.title = t("pt7.fieldHint");
   const u = fmState().answer?.units.find((x) => x.id === nodeId);
   const rep = u?.representation ?? null;
+  // MICRO-PT10 (E.D.: «mi serve che sia esplicito se il nodo NON ha
+  // visualizzazione… o se si appoggia a geometrie degli elementi che contiene»)
+  // · the status first, with its sign: declared · derived · none
+  const status = u ? fmRepStatus(u) : { status: "none" as const };
+  const head = document.createElement("div");
+  head.className = "pt10-rep-status";
+  head.dataset.pt10RepStatus = status.status;
+  if (FM_ON) head.innerHTML = `<svg width="14" height="14" class="fm-sw-rep">${repStatusSign(status.status, 7, 7, u ? evidenceColour(u.evidence) : "#888")}</svg>`;
+  const words = document.createElement("span");
+  words.textContent = FM_ON && u ? repStatusWords(u, (k, v) => t(k, v as Record<string, string>), (i) => jarName(i)) : t("pt10.rep.none");
+  head.appendChild(words);
   const line = document.createElement("div");
   line.className = "pt7-state";
   line.dataset.pt7State = rep?.form ? `declared-${rep.form}` : "derived";
@@ -20807,7 +20929,13 @@ function renderPatternRepresentation(nodeId: string): HTMLElement | null {
     btn("derived", t("pt8.declareDerived"), t("pt8.declareDerivedHint"), () => { void pt8DeclareDerived(nodeId); });
   btn("compare", t("pt8.compare"), t("pt8.compareHint"), () => { void pt8Compare(nodeId); });
   if (rep?.form) btn("remove", t("pt7.remove"), t("pt7.removeHint"), () => { void ptRepWrite(nodeId, null); });
-  box.append(lab, line, btns);
+  // MICRO-PT10 p.12 · the inside and the outside (the walls): a hole from a
+  // sketch in the declared areal; «Clip with…» another declared areal
+  if (rep?.form === "areal") {
+    btn("hole", t("pt10.hole"), t("pt10.holeHint"), () => { void pt10AddHole(nodeId); });
+    btn("clip", t("pt10.clip"), t("pt10.clipHint"), () => { void pt10Clip(nodeId); });
+  }
+  box.append(lab, head, line, btns);
   return box;
 }
 
@@ -21062,7 +21190,7 @@ async function pt8PatternsFromLayer(layerId: string): Promise<void> {
   field(t("pt8.nameField"), nameSel, "name");
   const scaleSel = document.createElement("select"); scaleSel.dataset.pt8Scale = "1";
   { const o = document.createElement("option"); o.value = ""; o.textContent = t("pt8.scaleBySize"); scaleSel.appendChild(o); }
-  for (const s of ["component", "room", "building", "complex", "territory", "region"]) {
+  for (const s of ["component", "room", "building", "complex", "settlement", "territory", "region"]) {
     const o = document.createElement("option"); o.value = s; o.textContent = t(`fm.scale.${s}`); scaleSel.appendChild(o);
   }
   field(t("pt5.form.scale"), scaleSel, "scale");
@@ -21070,6 +21198,11 @@ async function pt8PatternsFromLayer(layerId: string): Promise<void> {
   { const o = document.createElement("option"); o.value = ""; o.textContent = t("jar.form.noParent"); parSel.appendChild(o); }
   for (const p of pt5ParentChoices(st.doc.graph, null)) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.name; parSel.appendChild(o); }
   field(t("pt5.form.parent"), parSel, "parent");
+  // MICRO-PT10 (E.D., answer to PT8: yes) · «First epoch», optional, empty by default (as in PT5)
+  const epSel = document.createElement("select"); epSel.dataset.pt8Epoch = "1";
+  { const o = document.createElement("option"); o.value = ""; o.textContent = t("pt5.form.noEpochEmpty"); epSel.appendChild(o); }
+  for (const e of jarEpochs(st)) { const o = document.createElement("option"); o.value = e.id; o.textContent = e.name; epSel.appendChild(o); }
+  field(t("pt5.form.epoch"), epSel, "epoch");
   body.appendChild(grid);
   const sc = Object.entries(dry.scales ?? {}).map(([s, n]) => `${t(`fm.scale.${s}`)} ${n}`).join(", ");
   const note = document.createElement("p"); note.className = "jar-note"; note.dataset.pt8Scales = JSON.stringify(dry.scales ?? {});
@@ -21078,7 +21211,7 @@ async function pt8PatternsFromLayer(layerId: string): Promise<void> {
   const ans = await openDialog({ title: t("pt8.bulkTitle", { layer: l.name, n: dry.count }), body, ok: t("pt8.bulkOk"), kind: "pt8-bulk" });
   if (!ans.ok || store !== st) return;
   const j = await postGraph<{ delta?: GraphDelta; made?: Array<{ fu_id: string; name: string; scale: string }>; skipped?: unknown[] }>("/graph/patterns-from-layer",
-    { ...base, name_field: nameSel.value || null, scale: scaleSel.value || null, parent: parSel.value || null });
+    { ...base, name_field: nameSel.value || null, scale: scaleSel.value || null, parent: parSel.value || null, epoch: epSel.value || null });
   if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return; }
   applyBlendDelta(j.delta, "pt8.bulkWritten");
   const n = j.made?.length ?? 0;
@@ -73542,6 +73675,8 @@ function buildAreaHeader(win: Win): DocumentFragment {
   // MICRO-OUTLINER-UNICO · the selector and the search, in this one row
   if (type === "outliner") { frag.append(unifiedHeader(win)[0], helpMark(t("uo.help"))); }
   if (type === "viewer") { const q = helpMark(t("vw.gestures")); q.dataset.gestures = "viewer"; frag.appendChild(q); }
+  // MICRO-PT10 · the tab Pattern has its own «?»: move, ⌥ put inside, lasso, pan, zoom
+  if (FM_ON && type === "graph" && ptOn(win.id)) { const q = helpMark(t("pt10.help")); q.dataset.helpOf = "pattern"; q.dataset.gestures = "pattern"; frag.appendChild(q); }
   if (type === "graph") {
     // MICRO-PULIZIA p.4 · the «+» left the bar: «Aggiungi» is ⇧A and Tools ▸
     // Add node… (the same menu, at the cursor)

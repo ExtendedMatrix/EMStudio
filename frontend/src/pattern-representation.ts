@@ -25,7 +25,10 @@
  */
 import rules from "./assets/em_visual_rules.json";
 
-export type RepForm = "members" | "volume" | "areal" | "point";
+/** MICRO-PT10 · «frame»: a pattern whose representation is only DERIVED from
+ *  its sub-patterns is drawn as a light dashed outline around them, and does
+ *  not hide them (E.D., 7 Dec 2026: the City took the Temple's place too soon) */
+export type RepForm = "members" | "volume" | "areal" | "point" | "frame";
 
 export interface RepRules {
   volumeFrom: number; arealFrom: number; pointFrom: number; hysteresis: number; membersMin: number;
@@ -95,6 +98,17 @@ export interface RepNode {
   /** a declared AREAL (a polygon, no height of its own): never a volume —
    *  where its extent would ask for one, the areal is drawn */
   declaredAreal?: boolean;
+  /** MICRO-PT10 · a declared areal with NOTHING under it (no member drawn, no
+   *  sub-pattern): «members» would draw nothing, so close up it keeps its areal
+   *  (intra / extra moenia from «Clip with…») */
+  bare?: boolean;
+  /** MICRO-PT10 · nothing declared and sub-patterns below: its place is
+   *  DERIVED from them — a frame around them, never hiding them, a point only
+   *  once their points gather (`gathered`) */
+  derivedFrame?: boolean;
+  /** MICRO-PT10 · its extent on the screen is under the distance at which
+   *  the points of its sub-patterns are gathered (the cluster of PT8) */
+  gathered?: boolean;
 }
 
 /** TOP-DOWN: a pattern drawn in one of the three forms stands for its
@@ -114,6 +128,20 @@ export function repChoose(nodes: Map<string, RepNode>, roots: string[], prev: Ma
     const n = nodes.get(id);
     if (!n) return;
     if (n.share == null && !n.pointOnly) { for (const c of n.children) visit(c); return; }
+    // MICRO-PT10 · a representation DERIVED from the sub-patterns: a frame
+    // around them while they are legible (they are visited), the point of the
+    // container only when their points gather; a DECLARED one follows PT7's thresholds
+    if (n.derivedFrame && !n.gathered) {
+      if (n.share != null && repFormFor(n.share, null, r) !== "members") out.set(id, "frame");
+      for (const c of n.children) visit(c);
+      return;
+    }
+    if (n.derivedFrame && n.gathered) {
+      out.set(id, "point");
+      const st0 = [...n.children];
+      while (st0.length) { const c = st0.pop()!; if (seen.has(c)) continue; seen.add(c); st0.push(...(nodes.get(c)?.children ?? [])); }
+      return;
+    }
     let f: RepForm;
     if (n.share == null) f = "point";
     else if (n.declaredPoint) {
@@ -126,6 +154,7 @@ export function repChoose(nodes: Map<string, RepNode>, roots: string[], prev: Ma
       f = repFormFor(n.share, n.declaredAreal && was === "areal" && n.share >= r.arealFrom ? "volume" : was, r);
       if (n.declaredAreal && f === "volume") f = "areal";
     }
+    if (f === "members" && n.bare && n.declaredAreal) f = "areal";
     if (f === "members") { for (const c of n.children) visit(c); return; }
     out.set(id, f);
     // its sub-patterns are inside it: not drawn, never measured on their own now
@@ -190,6 +219,22 @@ export function polygonWkt(crs: string, ring: number[][]): string {
   return `<${iriOf(crs)}> POLYGON ((${r.map((q) => `${fmt(q[0])} ${fmt(q[1])}`).join(", ")}))`;
 }
 
+/** MICRO-PT10 p.12 · an areal with holes: the outer ring first, then the inner
+ *  ones → `<CRS> POLYGON ((outer), (hole), …)`, every ring closed */
+export function polygonRingsWkt(crs: string, rings: number[][][]): string {
+  const close = (ring: number[][]) => { const r = ring.slice(); if (r.length && (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1])) r.push(r[0]); return r; };
+  return `<${iriOf(crs)}> POLYGON (${rings.map((ring) => `(${close(ring).map((q) => `${fmt(q[0])} ${fmt(q[1])}`).join(", ")})`).join(", ")})`;
+}
+/** MICRO-PT10 p.12 · is the point inside the ring (even-odd)? */
+export function inRing(p: number[], ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 // ── MICRO-PT8 · the automatic point, the clusters, the scale from the size ───
 // (E.D., 7 Dec 2026: «Serve qualche automatismo se la resa di un sito come un
 // punto nel paesaggio quando è troppo piccolo»). Rules: visual rules 1.6.54
@@ -211,7 +256,7 @@ export function repPt8Rules(): RepPt8Rules {
   const num = (v: unknown, d: number): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
   const bounds = Array.isArray(r.scale_from_size?.bounds) && r.scale_from_size!.bounds!.length
     ? r.scale_from_size!.bounds!.map(([s, b]) => [String(s), Number(b)] as [string, number])
-    : [["component", 5], ["room", 30], ["building", 150], ["complex", 1000], ["territory", 30000]] as Array<[string, number]>;
+    : [["component", 5], ["room", 30], ["building", 150], ["complex", 1000], ["settlement", 5000], ["territory", 30000]] as Array<[string, number]>;
   cache8 = {
     derived: { opacity: num(r.derived?.opacity, 0.55), borderStyle: r.derived?.border_style ?? "dotted" },
     cluster: { overlapPx: num(r.cluster?.overlap_px, 28), minCount: num(r.cluster?.min_count, 2) },

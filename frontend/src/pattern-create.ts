@@ -73,17 +73,35 @@ export function nestedIn(doc: JarDoc, unit: string): Set<string> {
 
 /**
  * The patterns a node may be put INSIDE (the Inspector's «Part of…», the
- * dialog's «Inside»): every pattern but the node itself, those nested in it
- * (a cycle) and those it is already in. Sorted by scale (the widest first),
- * then by name.
+ * dialog's «Inside», the menu's «Put inside…»): every pattern but the node
+ * itself, ALL those nested in it (a cycle) and those it is already in. Sorted
+ * by scale (the widest first), then by name.
+ *
+ * MICRO-PT10 (E.D., 7 Dec 2026, Templu v14: «Fa parte di» offered Columnade,
+ * Courtyard, Temple… — patterns inside TempluMare, which the new pattern
+ * holds: a cycle) · `higherThan`: by default only the patterns of a strictly
+ * WIDER scale than that one (a pattern that declares no scale stays offered:
+ * nothing to compare [scelta PT10]); `banned`: more nodes whose descendants
+ * are excluded too (the members of a pattern being made).
  */
-export function parentChoices(doc: JarDoc, node: string | null): Array<{ id: string; name: string; scale: string | null }> {
+export function parentChoices(doc: JarDoc, node: string | null,
+                              o: { higherThan?: string | null; banned?: readonly string[] } = {}): Array<{ id: string; name: string; scale: string | null }> {
   const banned = node ? nestedIn(doc, node) : new Set<string>();
+  for (const b of o.banned ?? []) for (const x of nestedIn(doc, b)) banned.add(x);
   const already = new Set(node ? parentsOf(doc, node) : []);
   const rank = (s: string | null) => (s ? (SCALES as readonly string[]).indexOf(s) : SCALES.length);
+  const by = new Map(doc.nodes.map((n) => [n.id, n]));
+  const floor = o.higherThan !== undefined ? o.higherThan : node ? scaleOf(by.get(node)) : null;
+  const fr = floor ? (SCALES as readonly string[]).indexOf(floor) : -1;
   return doc.nodes.filter((n) => isFu(n) && !banned.has(n.id) && !already.has(n.id))
     .map((n) => ({ id: n.id, name: String(n.name ?? n.id), scale: scaleOf(n) }))
+    .filter((c) => fr < 0 || !c.scale || rank(c.scale) < fr)
     .sort((a, b) => rank(a.scale) - rank(b.scale) || a.name.localeCompare(b.name));
+}
+
+/** MICRO-PT10 · would `member` inside `into` close a cycle (into is member, or nested in it)? */
+export function wouldCycle(doc: JarDoc, member: string, into: string): boolean {
+  return nestedIn(doc, member).has(into);
 }
 
 /** the first match of `q` among `choices` (by name, then by scale's word) */
@@ -197,12 +215,26 @@ export function groupForm(o: {
   field(t("pt5.form.epoch"), epoch, "epoch");
   const parent = el("select");
   parent.dataset.pt5Parent = "1";
-  { const op = el("option", undefined, t("jar.form.noParent")); op.value = ""; parent.appendChild(op); }
-  for (const u of o.parents) {
-    const op = el("option", undefined, `${u.name}${u.scale ? ` · ${t(`fm.scale.${u.scale}`)}` : ""}`);
-    op.value = u.id;
-    parent.appendChild(op);
-  }
+  // MICRO-PT10 · «Part of» offers only the patterns of a WIDER scale than the
+  // one chosen (the list follows the scale select); the descendants of the
+  // members are never in `parents` (a cycle)
+  const rankOf = (s: string | null): number => (s ? (SCALES as readonly string[]).indexOf(s) : -1);
+  const fillParents = (): void => {
+    const keep = parent.value;
+    parent.textContent = "";
+    { const op = el("option", undefined, t("jar.form.noParent")); op.value = ""; parent.appendChild(op); }
+    const fr = rankOf(scale.value);
+    for (const u of o.parents) {
+      if (fr >= 0 && u.scale && rankOf(u.scale) >= fr) continue;
+      const op = el("option", undefined, `${u.name}${u.scale ? ` · ${t(`fm.scale.${u.scale}`)}` : ""}`);
+      op.value = u.id;
+      parent.appendChild(op);
+    }
+    parent.value = [...parent.options].some((x) => x.value === keep) ? keep : "";
+    parent.dataset.pt10Higher = scale.value;
+  };
+  fillParents();
+  scale.addEventListener("change", fillParents);
   field(t("pt5.form.parent"), parent, "parent");
   body.appendChild(grid);
   body.appendChild(el("p", "jar-note", t(o.members.length ? "pt5.form.note" : "pt5.form.noteEmpty")));

@@ -4314,7 +4314,7 @@ def make_handler(api):
                 status, out = fn(body if isinstance(body, dict) else {})
                 self._json(out, status)
             elif route in ("/gis/features", "/gis/surface", "/graph/gis-ingest", "/graph/site-footprint",
-                           "/graph/pattern-representation", "/graph/pattern-from-geometry",
+                           "/graph/pattern-representation", "/graph/pattern-from-geometry", "/graph/pattern-clip",
                            "/graph/patterns-from-layer",
                            "/graph/paleosurface", "/graph/paleo-interpolate", "/graph/paleo-surface-import",
                            "/graph/boreholes-table", "/graph/boreholes-import",
@@ -8519,6 +8519,29 @@ def make_handler(api):
                     except (PRp.RepresentationRefused, KeyError, ValueError) as exc:
                         return 422, {"ok": False, "error": str(exc)}
                     return 200, {"ok": True, **(got or {}), "delta": delta}
+                if route == "/graph/pattern-clip":
+                    # MICRO-PT10 · «Clip with…»: from two DECLARED areals (the city, the
+                    # walls) the inside (∩) and the outside (−) as new patterns, each
+                    # citing the sources of both (s3Dgraphy clip_areals; shapely, the
+                    # geo extra); {dry: true} answers the areals without writing. One delta.
+                    try:
+                        from s3dgraphy import pattern_representation as PRp
+                        PRp.clip_areals  # noqa: B018 — MICRO-PT10 or later
+                    except (ImportError, AttributeError) as exc:
+                        return 501, {"ok": False, "error": f"this s3dgraphy cannot clip areals (MICRO-PT10): {exc}"}
+                    a_id, b_id = str(body.get("a") or ""), str(body.get("b") or "")
+                    kw = dict(inside_name=body.get("inside_name") or None, outside_name=body.get("outside_name") or None,
+                              parent=body.get("parent", "a"), scale=body.get("scale") or None, author=body.get("author") or None)
+                    try:
+                        if body.get("dry"):
+                            got, delta = PRp.clip_areals(graph, a_id, b_id, write=False, **kw), None
+                        else:
+                            got, delta = self._gis_delta(graph, lambda: PRp.clip_areals(graph, a_id, b_id, write=True, **kw))
+                    except (PRp.RepresentationRefused, KeyError, ValueError) as exc:
+                        return 422, {"ok": False, "error": str(exc)}
+                    except Exception as exc:  # noqa: BLE001 — shapely missing (MissingDependency) and its kin
+                        return 501, {"ok": False, "error": str(exc)}
+                    return 200, {"ok": True, **got, "delta": delta}
                 if route == "/graph/pattern-from-geometry":
                     # MICRO-PT8 · a NEW pattern whose declared representation is a geometry
                     # (a feature of a layer, a sketch, a point), the scale proposed from the

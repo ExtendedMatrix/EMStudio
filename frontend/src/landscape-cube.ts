@@ -102,9 +102,10 @@ export interface LcItem {
 }
 /** MICRO-MF08 · the functional scales of the datamodel, from the widest */
 // MICRO-PT6 · «region» above «territory» (s3Dgraphy node datamodel 1.6.62)
-export type LcFScale = "region" | "territory" | "complex" | "building" | "room" | "component";
-export const LC_FSCALES: readonly LcFScale[] = ["region", "territory", "complex", "building", "room", "component"];
-const RANK: Record<LcFScale, number> = { region: 0, territory: 1, complex: 2, building: 3, room: 4, component: 5 };
+// MICRO-PT10 · «settlement» between territory and complex
+export type LcFScale = "region" | "territory" | "settlement" | "complex" | "building" | "room" | "component";
+export const LC_FSCALES: readonly LcFScale[] = ["region", "territory", "settlement", "complex", "building", "room", "component"];
+const RANK: Record<LcFScale, number> = { region: 0, territory: 1, settlement: 2, complex: 3, building: 4, room: 5, component: 6 };
 /** MICRO-MF08 · a functional unit alive in a plane with no outline there */
 export interface LcAbsent { fu: string; name: string; scale: LcFScale | null; evidence: Evidence | null; why: "no_members" | "no_outline"; ancestors: string[] }
 /** MICRO-MF07 · the symbolic layer: the hull of a functional unit's members in a plane */

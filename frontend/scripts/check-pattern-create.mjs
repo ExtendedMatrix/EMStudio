@@ -176,8 +176,10 @@ try {
     });
     eq(pure.scale, ["building", "complex", "region", "room", "complex"],
        "2 · the scale proposed: the step above the widest member (rooms → building, a building → complex), a territory → region (PT6), units → room, none → the fallback");
-    eq([pure.choicesR1, pure.choicesT, pure.parentsR1], [["T", "R2"], ["R2"], ["B"]],
-       "2 · «Part of…»: never itself, never what it holds (a cycle), never twice; the widest first");
+    // MICRO-PT10 (deliberate, E.D.): by default only WIDER scales are offered — R2 (a room
+    // like R1) is no longer a choice for R1, nor for T (a territory) anything narrower
+    eq([pure.choicesR1, pure.choicesT, pure.parentsR1], [["T"], [], ["B"]],
+       "2 · «Part of…»: never itself, never what it holds (a cycle), never twice, only a wider scale (PT10); the widest first");
     eq([pure.free, pure.search], ["Pattern 1", ["T"]], "2 · a free name; the search by name or by the scale's word");
     const echo = await H(page, async () => {
       const m = await import("/em/studio/src/functional-matrix.ts");
@@ -233,7 +235,10 @@ try {
     await page.click('.addm [data-key="pt5-new-pattern"]');
     await page.waitForSelector(`${DLG} [data-pt5-form="new"]`, { timeout: 10000 });
     const d2 = await dialogSeen(page);
-    eq([d2.who, d2.scale], ["0", "territory"], "3 · an empty pattern: no member, the step above the widest of the graph proposed (territory)");
+    // MICRO-PT10 (deliberate): the step above «complex» is now «settlement»
+    eq([d2.who, d2.scale], ["0", "settlement"], "3 · an empty pattern: no member, the step above the widest of the graph proposed (settlement since PT10)");
+    // MICRO-PT10 (deliberate): «settlement» is proposed now; the flow keeps «città» a territory
+    await page.selectOption(`${DLG} [data-pt5-scale]`, "territory");
     await page.fill(`${DLG} [data-pt5-name]`, "città");
     await page.click(`${DLG} [data-dialog-ok]`);
     await waitUnits(page, 8);
@@ -255,10 +260,11 @@ try {
     const at = (id) => H(page, (x) => { const r = document.querySelector(`.pt-layer [data-fm-unit="${x}"][data-fm-bubble] .fm-bubble-disc`).getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, id);
     const a = await at(citta), z = await at(prov);
-    await page.mouse.move(a.x, a.y); await page.mouse.down();
+    // MICRO-PT10 (deliberate): a plain drag MOVES a circle (and pins it); ⌥ + drag puts it inside
+    await page.mouse.move(a.x, a.y); await page.keyboard.down("Alt"); await page.mouse.down();
     for (let k = 1; k <= 10; k++) { await page.mouse.move(a.x + (z.x - a.x) * k / 10, a.y + (z.y - a.y) * k / 10); await W(page, 25); }
-    eq(await H(page, (x) => document.querySelector(`.pt-layer [data-fm-unit="${x}"]`)?.getAttribute("data-fm-drop"), prov), "1", "3 · dragging «città»: «provincia» lights up");
-    await page.mouse.up();
+    eq(await H(page, (x) => document.querySelector(`.pt-layer [data-fm-unit="${x}"]`)?.getAttribute("data-fm-drop"), prov), "1", "3 · ⌥ + dragging «città»: «provincia» lights up");
+    await page.mouse.up(); await page.keyboard.up("Alt");
     await page.waitForFunction(([c, p]) => window.__EM_DRAG__.functionalMatrix().answer.units.find((u) => u.id === c)?.parents?.includes(p), [citta, prov], { timeout: 15000 });
     ok(true, "3 · dropped: «città» inside «provincia» (is_in_functional_unit)");
     await shot(page, "pt5-3-territory");

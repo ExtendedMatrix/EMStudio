@@ -13980,3 +13980,30 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 /* MICRO-SP6 p.2 · «Hide when far»: the opacity a far decorator is given follows
    the distance; the short transition smooths a jump of the camera */
 .scn-label, .scn-mark, .scn-mark-label { transition: opacity 0.2s ease; }
+
+/* MICRO-PT10 · the tab Pattern is a canvas: no text selected by a drag, the
+   whole height of the panel, no inner scroll bars (pan and zoom move it) */
+.fm-svg, .fm-scroll, .fm-canvas { -webkit-user-select: none; user-select: none; }
+.tile-fmbody.fm-body-canvas { display: flex; flex-direction: column; overflow: hidden; }
+.tile-fmbody.fm-body-canvas > :not(.fm-canvas) { flex: 0 0 auto; }
+.tile-fmbody.fm-body-canvas > .fm-canvas { flex: 1 1 auto; min-height: 120px; overflow: clip; position: relative; touch-action: none; }
+.fm-canvas > svg.fm-svg { will-change: transform; }
+.fm-canvas.fm-panning { cursor: grabbing; }
+.fm-canvas.fm-nesting, .fm-canvas.fm-nesting * { cursor: copy !important; }
+.fm-svg .fm-box.fm-moving { opacity: .88; cursor: grabbing; }
+.fm-svg .fm-box.fm-moving .fm-bubble-disc { filter: drop-shadow(0 2px 4px rgba(0,0,0,.25)); }
+/* at the lane's edge the moved circle stops: the lane's border says it */
+.fm-svg .fm-lane[data-fm-lane-edge] > .fm-laneline { stroke: var(--accent); stroke-width: 2; }
+.fm-svg .fm-lane[data-fm-lane-edge] > rect { fill: var(--accent); opacity: .08; }
+.fm-ghost[data-fm-nest-ok="0"] { border-color: var(--danger); color: var(--danger); }
+.fm-head .fm-foldall:disabled { opacity: .45; cursor: default; }
+.fm-svg [data-fm-drop="no"] > .fm-area { fill: var(--danger); fill-opacity: .10; stroke: var(--danger); stroke-width: 2; stroke-dasharray: 2 3; }
+.fm-svg .fm-rep-q { font-size: 7px; font-weight: 700; fill: var(--text-faint); }
+.fm-sw-rep { vertical-align: -3px; margin-right: 3px; }
+.fm-sw-rep .fm-rep-q { font-size: 7px; font-weight: 700; fill: #888; }
+/* MICRO-PT10 · the status of a pattern's representation in the Space: a small
+   sign on the point's icon — full = declared, a dotted ring = derived */
+.scn-rep-point .scn-rep-icon { position: relative; }
+.scn-rep-point[data-rep-status] .scn-rep-icon::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
+.scn-rep-point[data-rep-status="declared"] .scn-rep-icon::after { background: var(--rep-color, #8c8c8c); border: 1.2px solid #fff; }
+.scn-rep-point[data-rep-status="derived"] .scn-rep-icon::after { background: #fff; border: 1.4px dotted var(--rep-color, #8c8c8c); }
