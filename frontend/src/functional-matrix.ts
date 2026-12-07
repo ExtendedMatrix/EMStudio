@@ -60,6 +60,18 @@ export interface FmUnit {
    *  and members AS A PROPOSAL (s3Dgraphy functional_relations.proposed_life),
    *  never written — drawn dashed in its proposed lane; null/absent otherwise */
   life_proposed?: FmProposedLife | null;
+  /** MICRO-PT7 · the DECLARED representation in space (s3Dgraphy
+   *  pattern_representation.declared: the quale footprint on the pattern, a
+   *  POINT or an areal in the graph's CRS, with its source); null/absent when
+   *  not declared or an older bridge */
+  representation?: FmRep | null;
+}
+export interface FmRep {
+  form: "point" | "areal" | null; crs: string | null; wkt: string | null;
+  point?: number[]; polygons?: number[][][][]; centroid?: number[] | null;
+  property_id: string; method: string | null;
+  source: { id: string; name: string; type: string | null; extractor: string } | null;
+  error?: string;
 }
 export interface FmProposedLife {
   life: Span; from: string[]; rule: string; lanes: string[]; present?: FmPresent[]; lane: string | null;

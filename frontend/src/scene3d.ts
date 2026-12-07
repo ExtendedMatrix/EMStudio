@@ -73,6 +73,8 @@ import { estimateMb, lighterThatFits, mbSay, roomFor, type Weight } from "./memo
 import { cutEdges } from "./threed-edges";
 import type { ThreedStyle } from "./palette";
 import { createSceneMirror, type SceneMirror } from "./space-mirror";
+import { convexHull } from "./footprint";
+import { repChoose, repMembersOpacity, repRules, type RepForm, type RepNode } from "./pattern-representation";
 import { spaceRenderer, type SpaceRendererParts } from "./space-renderer";
 
 export interface SceneItem {
@@ -313,6 +315,10 @@ export interface SpaceSceneHandle {
   localCentre(key: string): V3 | null;
   /** the world box of a drawn object (three's axes), null when not drawn */
   boxOf(key: string): [V3, V3] | null;
+  /** MICRO-PT7 · the convex hull in plan (three's x, z) of a drawn object's
+   *  vertices (a sketch, a proxy, a model), world frame, and its heights; null
+   *  when not drawn — the areal a sketch declares for a pattern */
+  planHull?(key: string): { ring: Array<[number, number]>; y0: number; y1: number } | null;
   /** MICRO-PROVA-DEV48 p.2 · a tileset model's leaf tiles (`rm:<id>`), in the
    *  scene's frame; null when the scene has no layer for it */
   leavesOf(key: string): Promise<{ boxes: [V3, V3][]; tiles: number; leaves: number; unread: string[]; regions: number } | null>;
@@ -424,6 +430,26 @@ export interface SceneMark {
   path?: boolean;
 }
 
+/** MICRO-PT7 · a pattern as the Space may represent it (volume, areal, point
+ *  by the distance: `pattern-representation.ts`). The caller gives what the
+ *  graph says; the scene measures and draws. Coordinates in three's axes. */
+export interface ScenePattern {
+  id: string;
+  name: string;
+  /** the strength of the source (evidenceColour), a CSS colour */
+  color: string;
+  /** the inner line of the role: null = exemplar (single outline) */
+  roleLine: "solid" | "dashed" | "dotted" | null;
+  /** its sub-patterns */
+  children: string[];
+  /** the units (recursively) whose proxies a DERIVED representation is the hull of */
+  units: string[];
+  /** DECLARED (the quale footprint on the pattern): a point, or a ring in plan (x, z) — wins over the derived */
+  declared?: { point?: [number, number | null, number]; ring?: Array<[number, number]> } | null;
+  selected?: boolean;
+}
+export interface ScenePatterns { sig: string; roots: string[]; items: ScenePattern[] }
+
 /** MICRO-ME5 · step 4: the ms the worker holds its uploads after each wheel or pointer of the page
  *  (0 = never; a probe's `__EM_UPLOAD_HOLD__` wins) — measured in the report, see there */
 export const UPLOAD_HOLD_MS = 0;
@@ -479,6 +505,12 @@ export interface SpaceSceneOptions {
    *  object fills less than `FAR_SHOW` of the Space's diagonal on the screen,
    *  and are gone under `FAR_GONE`. Not asked = never hidden (the Viewer, a story) */
   hideFar?: () => boolean;
+  /** MICRO-PT7 · the patterns to represent (null: none — the overlay off, the
+   *  community build); read at every drawn frame, so the caller keeps it cheap
+   *  (a `sig` that changes only when what it says changes) */
+  patterns?: () => ScenePatterns | null;
+  /** …a click on a pattern's point (its icon or its name) */
+  onPatternPick?: (id: string) => void;
   onMark?: (id: string) => void;
   /** MICRO-RITOCCHI-CHIARI p.3 · the point mark that G (or a drag of its label)
    *  moves now — the selected 3D extractor with a point anchor — and where it is */
@@ -3492,6 +3524,277 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           return Math.round(Math.hypot(x1 - x0, y1 - y0) / Math.max(1, Math.hypot(r.width, r.height)) * 1000) / 1000;
         });
       };
+      // ── MICRO-PT7 · the patterns' representation: volume, areal, point ─────
+      // (E.D., 7 Dec 2026: «il tempio da lontano è un punto»). The caller says
+      // which patterns, their units, their declared geometry; the scene
+      // measures the share of the view each fills (as `__spaceFootprints`, the
+      // scale from the distance) and chooses the form top-down
+      // (`repChoose`): a pattern drawn stands for its sub-patterns. The members'
+      // proxies fade as the pattern takes over (their material's opacity,
+      // never their visibility: the footprints and the picking still see them).
+      const repGroup = new THREE.Group();
+      repGroup.name = "pattern-representation";
+      repGroup.userData.helper = true;
+      scene.add(repGroup);
+      const repLayer = document.createElement("div");
+      repLayer.className = "scn-rep-layer";
+      /** the hull in plan (x, z) and the heights of a unit's proxy, world frame, weighed once a second */
+      let repHulls = new Map<string, { pts: Array<[number, number]>; y0: number; y1: number }>();
+      let repHullsAt = -1e9;
+      const repHullsNow = (want: Set<string>): Map<string, { pts: Array<[number, number]>; y0: number; y1: number }> => {
+        const n = performance.now();
+        if (n - repHullsAt < 1000 && [...want].every((u) => repHulls.has(u) || repHulls.has(`?${u}`))) return repHulls;
+        repHullsAt = n;
+        const raw = new Map<string, { pts: Array<[number, number]>; y0: number; y1: number }>();
+        content.updateMatrixWorld(true);
+        const v = new THREE.Vector3();
+        content.traverse((o: any) => {
+          const u = o.userData?.unitId;
+          if (!o.isMesh || !u || !want.has(u) || !o.visible || !o.geometry?.getAttribute) return;
+          // the object visible up its parents (an epoch's proxies hidden by their group are not drawn)
+          for (let q = o.parent; q; q = q.parent) if (q.visible === false) return;
+          const pos = o.geometry.getAttribute("position");
+          if (!pos) return;
+          const e = raw.get(u) ?? { pts: [], y0: Infinity, y1: -Infinity };
+          const step = Math.max(1, Math.floor(pos.count / 4000));
+          for (let i = 0; i < pos.count; i += step) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+            e.pts.push([v.x, v.z]);
+            if (v.y < e.y0) e.y0 = v.y;
+            if (v.y > e.y1) e.y1 = v.y;
+          }
+          raw.set(u, e);
+        });
+        const out = new Map<string, { pts: Array<[number, number]>; y0: number; y1: number }>();
+        for (const [u, e] of raw) out.set(u, { pts: convexHull(e.pts), y0: e.y0, y1: e.y1 });
+        for (const u of want) if (!out.has(u)) out.set(`?${u}`, { pts: [], y0: 0, y1: 0 });
+        repHulls = out;
+        return out;
+      };
+      /** per pattern: the geometry it would be drawn with, and its box */
+      interface RepGeo { ring: Array<[number, number]>; y0: number; y1: number; declaredRing: boolean; point: [number, number, number] | null; box: any | null; pointOnly: boolean }
+      const repGeoOf = (p: ScenePattern, hulls: Map<string, { pts: Array<[number, number]>; y0: number; y1: number }>, ground: number): RepGeo => {
+        const pts: Array<[number, number]> = [];
+        let y0 = Infinity, y1 = -Infinity;
+        for (const u of p.units) { const h = hulls.get(u); if (!h || !h.pts.length) continue; pts.push(...h.pts); y0 = Math.min(y0, h.y0); y1 = Math.max(y1, h.y1); }
+        const derived = pts.length >= 3 ? convexHull(pts) : [];
+        const d = p.declared ?? null;
+        let ring = derived as Array<[number, number]>;
+        let declaredRing = false;
+        if (d?.ring && d.ring.length >= 3) { ring = d.ring; declaredRing = true; }
+        if (!Number.isFinite(y0)) { y0 = ground; y1 = ground; }
+        let point: [number, number, number] | null = null;
+        if (d?.point) point = [d.point[0], d.point[1] ?? y1, d.point[2]];
+        else if (ring.length) { let cx = 0, cz = 0; for (const q of ring) { cx += q[0]; cz += q[1]; } point = [cx / ring.length, y1, cz / ring.length]; }
+        let box: any = null;
+        if (ring.length) {
+          box = new THREE.Box3();
+          for (const q of ring) { box.expandByPoint(new THREE.Vector3(q[0], y0, q[1])); box.expandByPoint(new THREE.Vector3(q[0], y1, q[1])); }
+        }
+        return { ring, y0, y1, declaredRing, point, box, pointOnly: !box && !!point };
+      };
+      const repForms = new Map<string, RepForm>();
+      const repSeen = new Map<string, { share: number | null; form: RepForm | null; members: number; declared: boolean }>();
+      /** what is drawn now per pattern: its signature, its objects, its point element */
+      const repDrawn = new Map<string, { sig: string; obj: any | null; el: HTMLElement | null }>();
+      /** the proxies faded now (unit → the factor), to give them back */
+      let repFaded = new Map<string, number>();
+      let repSigDrawn = "";
+      const repDispose = (id: string) => {
+        const d = repDrawn.get(id);
+        if (!d) return;
+        if (d.obj) { repGroup.remove(d.obj); d.obj.traverse((o: any) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); }
+        d.el?.remove();
+        repDrawn.delete(id);
+      };
+      /** a closed outline at height y, dashed when asked (declared, or the role's inner line) */
+      const repOutline = (ring: Array<[number, number]>, y: number, color: any, style: "solid" | "dashed" | "dotted", scaleIn = 1) => {
+        let cx = 0, cz = 0; for (const q of ring) { cx += q[0]; cz += q[1]; } cx /= ring.length; cz /= ring.length;
+        const pts = ring.map((q) => new THREE.Vector3(cx + (q[0] - cx) * scaleIn, y, cz + (q[1] - cz) * scaleIn));
+        pts.push(pts[0].clone());
+        const g = new THREE.BufferGeometry().setFromPoints(pts);
+        const span = Math.max(1e-3, Math.hypot(...(() => { const b = new THREE.Box3().setFromPoints(pts); const sz = b.getSize(new THREE.Vector3()); return [sz.x, sz.z]; })()));
+        const m = style === "solid" ? new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false })
+          : new THREE.LineDashedMaterial({ color, transparent: true, opacity: 0.95, depthTest: false,
+            dashSize: style === "dotted" ? span / 160 : span / 40, gapSize: style === "dotted" ? span / 120 : span / 70 });
+        const l = new THREE.Line(g, m);
+        if (style !== "solid") l.computeLineDistances();
+        l.renderOrder = 7;
+        return l;
+      };
+      const repBuild = (p: ScenePattern, form: RepForm, geo: RepGeo): { obj: any | null; el: HTMLElement | null } => {
+        const r = repRules();
+        const color = new THREE.Color(p.color);
+        const declared = !!p.declared && (geo.declaredRing || !!p.declared.point);
+        const outer: "solid" | "dashed" = declared && r.declaredStyle === "dashed" ? "dashed" : "solid";
+        if (form === "point") {
+          const el = document.createElement("div");
+          el.className = `scn-rep-point${p.roleLine ? ` role-${p.roleLine}` : ""}${declared ? " declared" : ""}${p.selected ? " sel" : ""}`;
+          el.dataset.rep = p.id;
+          el.style.setProperty("--rep-color", p.color);
+          el.style.setProperty("--rep-size", `${r.point.size}px`);
+          const ic = document.createElement("span");
+          ic.className = "scn-rep-icon";
+          if (opts.glyph) { try { ic.appendChild(opts.glyph(r.point.icon)); } catch { /* the circle alone */ } }
+          const nm = document.createElement("span");
+          nm.className = "scn-rep-name";
+          nm.textContent = p.name;
+          el.append(ic, nm);
+          el.addEventListener("pointerdown", (e) => e.stopPropagation());
+          el.addEventListener("click", (e) => { e.stopPropagation(); opts.onPatternPick?.(p.id); });
+          repLayer.appendChild(el);
+          return { obj: null, el };
+        }
+        const ring = geo.ring;
+        if (ring.length < 3) return { obj: null, el: null };
+        const holder = new THREE.Group();
+        holder.userData.pattern = p.id;
+        const flat = form === "areal";
+        const yb = flat ? geo.y0 + 0.05 : geo.y0;
+        const yt = flat ? yb : Math.max(geo.y1, geo.y0 + 0.1);
+        // the faces: the top (and the bottom) as triangles of the ring, the sides as quads
+        const contour = ring.map((q) => new THREE.Vector2(q[0], q[1]));
+        const tris = THREE.ShapeUtils.triangulateShape(contour, []);
+        const pos: number[] = [];
+        const face = (y: number) => { for (const t of tris) for (const k of t) pos.push(ring[k][0], y, ring[k][1]); };
+        face(yt);
+        if (!flat) {
+          face(yb);
+          for (let i = 0; i < ring.length; i++) {
+            const a = ring[i], b = ring[(i + 1) % ring.length];
+            pos.push(a[0], yb, a[1], b[0], yb, b[1], b[0], yt, b[1], a[0], yb, a[1], b[0], yt, b[1], a[0], yt, a[1]);
+          }
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        const fill = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, depthWrite: false,
+          opacity: flat ? r.areal.fillOpacity : r.volume.fillOpacity }));
+        fill.renderOrder = 6;
+        fill.userData.helper = true;
+        holder.add(fill);
+        holder.add(repOutline(ring, yt, color, outer));
+        if (!flat) {
+          holder.add(repOutline(ring, yb, color, outer));
+          const vs: number[] = [];
+          for (const q of ring) vs.push(q[0], yb, q[1], q[0], yt, q[1]);
+          const vg = new THREE.BufferGeometry();
+          vg.setAttribute("position", new THREE.Float32BufferAttribute(vs, 3));
+          const vl = new THREE.LineSegments(vg, outer === "solid" ? new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.6, depthTest: false })
+            : new THREE.LineDashedMaterial({ color, transparent: true, opacity: 0.6, depthTest: false, dashSize: (yt - yb) / 8, gapSize: (yt - yb) / 10 }));
+          if (outer !== "solid") vl.computeLineDistances();
+          vl.renderOrder = 7;
+          holder.add(vl);
+        }
+        // the role: a second outline inside, solid / dashed / dotted (type · variety · variant)
+        if (p.roleLine) holder.add(repOutline(ring, yt, color, p.roleLine, 0.94));
+        repGroup.add(holder);
+        return { obj: holder, el: null };
+      };
+      /** the drawn objects of each unit (its proxy, its parts, its shapes: all tagged
+       *  `userData.unitId`, wherever they hang) — indexed at most once a second */
+      let repObjs = new Map<string, any[]>();
+      let repObjsAt = -1e9;
+      const repObjsOf = (u: string): any[] => {
+        const n = performance.now();
+        if (n - repObjsAt > 1000) {
+          repObjsAt = n;
+          repObjs = new Map();
+          content.traverse((x: any) => { const id = x.userData?.unitId; if (id && (x.isMesh || x.isLineSegments)) { const l = repObjs.get(id); if (l) l.push(x); else repObjs.set(id, [x]); } });
+        }
+        return repObjs.get(u) ?? [];
+      };
+      const repFade = (want: Map<string, number>) => {
+        const base = proxyOpacity();
+        const touch = (u: string, f: number) => {
+          {
+            for (const x of repObjsOf(u)) {
+              if (x.isMesh && x.userData.unitId && x.material && !Array.isArray(x.material)) {
+                // an opaque proxy (opacity 1) ignores its opacity: transparent while faded, given back after
+                const m = x.material;
+                if (m.userData.repTransparent === undefined) m.userData.repTransparent = !!m.transparent;
+                const want = f < 1 || m.userData.repTransparent;
+                if (m.transparent !== want) { m.transparent = want; m.needsUpdate = true; }
+                m.opacity = base * (m.userData.typeOpacity ?? 1) * f;
+              } else if (x.isLineSegments && x.material && !Array.isArray(x.material)) {
+                if (x.material.userData.repBase === undefined) x.material.userData.repBase = x.material.opacity ?? 1;
+                x.material.transparent = true;
+                x.material.opacity = x.material.userData.repBase * f;
+              }
+            }
+          }
+        };
+        // every frame drawn (a few units): «Overlays ▸ Geometry» gives the proxies their opacity back meanwhile
+        for (const [u, f] of want) touch(u, f);
+        for (const u of repFaded.keys()) if (!want.has(u)) touch(u, 1);
+        repFaded = want;
+      };
+      const placePatterns = () => {
+        const set = opts.patterns?.() ?? null;
+        repSigDrawn = set?.sig ?? "";
+        if (!set || !set.items.length) {
+          for (const id of [...repDrawn.keys()]) repDispose(id);
+          repForms.clear(); repSeen.clear();
+          if (repFaded.size) repFade(new Map());
+          return;
+        }
+        const W = renderer.domElement.clientWidth || w, H = renderer.domElement.clientHeight || h;
+        const want = new Set(set.items.flatMap((p) => p.units));
+        const hulls = repHullsNow(want);
+        const ground = extent().min.y;
+        const byId = new Map(set.items.map((p) => [p.id, p]));
+        const geos = new Map<string, RepGeo>();
+        const nodes = new Map<string, RepNode>();
+        for (const p of set.items) {
+          const g = repGeoOf(p, hulls, ground);
+          geos.set(p.id, g);
+          nodes.set(p.id, { id: p.id, children: p.children, share: g.box ? shareOfBox(g.box, W, H) : null, pointOnly: g.pointOnly,
+            declaredPoint: !!p.declared?.point && !g.declaredRing, declaredAreal: g.declaredRing });
+        }
+        const chosen = repChoose(nodes, set.roots, repForms);
+        repForms.clear();
+        for (const [k, v] of chosen) repForms.set(k, v);
+        repSeen.clear();
+        const fade = new Map<string, number>();
+        for (const p of set.items) {
+          const f = chosen.get(p.id) ?? null;
+          const share = nodes.get(p.id)!.share;
+          const mo = f ? repMembersOpacity(share) : 1;
+          repSeen.set(p.id, { share: share == null ? null : Math.round(Math.min(share, 99) * 1000) / 1000, form: f, members: mo, declared: !!p.declared });
+          if (f) for (const u of p.units) fade.set(u, Math.min(fade.get(u) ?? 1, mo));
+        }
+        for (const [u, f] of [...fade]) if (f >= 1) fade.delete(u);
+        repFade(fade);
+        // draw: only what changed is built again
+        for (const id of [...repDrawn.keys()]) if (!chosen.has(id)) repDispose(id);
+        for (const [id, form] of chosen) {
+          const p = byId.get(id)!;
+          const g = geos.get(id)!;
+          const sig = `${set.sig}|${form}|${g.ring.length}|${g.ring.map((q) => `${q[0].toFixed(2)},${q[1].toFixed(2)}`).join(";")}|${g.y0.toFixed(2)}|${g.y1.toFixed(2)}`;
+          if (repDrawn.get(id)?.sig !== sig) { repDispose(id); repDrawn.set(id, { sig, ...repBuild(p, form, g) }); }
+          const d = repDrawn.get(id)!;
+          if (d.el && g.point) {
+            const v = new THREE.Vector3(...g.point).project(camera);
+            const ok = v.z < 1 && v.z > -1;
+            d.el.style.display = ok ? "" : "none";
+            if (ok) { d.el.style.left = `${((v.x + 1) / 2) * W}px`; d.el.style.top = `${((1 - v.y) / 2) * H}px`; }
+          }
+        }
+      };
+      (probe as Record<string, unknown>).__spacePatterns = () => {
+        const out: Record<string, unknown> = {};
+        for (const [id, x] of repSeen) {
+          const el = repDrawn.get(id)?.el;
+          out[id] = { ...x, point: el && el.style.display !== "none" ? { x: parseFloat(el.style.left), y: parseFloat(el.style.top) } : null };
+        }
+        // what is drawn (the group's holders, their boxes) and how a faded proxy is now
+        const drawn = repGroup.children.map((h: any) => { const b = new THREE.Box3().setFromObject(h);
+          return { pattern: h.userData.pattern, visible: h.visible, parts: h.children.length, min: b.min.toArray().map((v: number) => Math.round(v * 100) / 100), max: b.max.toArray().map((v: number) => Math.round(v * 100) / 100) }; });
+        const u0 = [...repFaded.keys()].find((u) => repObjsOf(u).length);
+        const mats: unknown[] = [];
+        (u0 ? repObjsOf(u0) : []).forEach((x: any) => { if (mats.length < 4)
+          mats.push({ mesh: !!x.isMesh, unitId: x.userData?.unitId ?? null, keys: Object.keys(x.userData ?? {}), opacity: x.material?.opacity, transparent: x.material?.transparent, visible: x.visible }); });
+        return { patterns: out, faded: Object.fromEntries(repFaded), rules: repRules(), drawn, groupVisible: repGroup.visible, sample: { unit: u0 ?? null, mats } };
+      };
       probe.__spaceOverlays = () => Object.fromEntries((["s3_labels_rm", "s3_labels_proxy", "s3_labels_sketch", "s3_proxies", "s3_proxy_wire", "s3_rm", "s3_tiles",
         "s3_grid", "s3_axis_x", "s3_axis_y", "s3_axis_z", "s3_navgizmo", "s3_epoch_box", "s3_sel_outline", "s3_gizmo", "s3_cursor", "s3_sketches"] as OverlayKey[]).map((k) => [k, ov(k)]));
       // ── MICRO-SPAZIO-3D-3 p.10 · the flow of LOD ─────────────────────────
@@ -4102,7 +4405,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         const live0 = liveLayers();
         const busy = loading(live0);
         if (!busy && !statsOn && !splatLayers.size && now0 >= wakeUntil && now0 - drawnAt < KEEP_MS && sceneMut.n === drawnMut
-            && !anim && !modal && !handleDrag && !drag && !camMoved()) {
+            && !anim && !modal && !handleDrag && !drag && !camMoved() && (opts.patterns?.()?.sig ?? "") === repSigDrawn) {
           restStats.rested++;
           if (!rested) {
             // the last word of the bars and the chip, as the scene stops
@@ -4137,6 +4440,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         }
         if (live.length && ++frames % 20 === 0) { for (const l of live) { l.bar.refresh(); for (const b of l.extra) b.refresh(); } chipTick(); if (resting.size) trimResting(); }
         placePreview();
+        // MICRO-PT7 · the patterns' forms and the members' fade, before the render
+        placePatterns();
         // the camera moved in this frame (the damping, a passage, the globe's hands): a few more
         if (camMoved()) wakeScene(300);
         // MICRO-ME4 · the camera to the tiles' worker: it draws them under this frame
@@ -5108,6 +5413,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       host.prepend(renderer.domElement);
       host.appendChild(labels);
       host.append(marksEl, markLabels, handlesEl);
+      host.appendChild(repLayer);
       host.appendChild(strips);
       host.append(tchip);
       host.append(cursorEl, modalEl, boxEl, lassoEl, viewEl, statsEl, guides, vptr, navEl);
@@ -5308,6 +5614,27 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           const l = [...layers.values()].find((x) => `rm:${x.itemId}` === k);
           return l ? l.layer.leaves() as Promise<any> : Promise.resolve(null);
         },
+        planHull: (k: string) => {
+          const [kind, ...rest] = k.split(":");
+          const id = rest.join(":");
+          const obj = kind === "sketch" ? sketchMeshes.get(id) : roots.get(k);
+          if (!obj) return null;
+          obj.updateMatrixWorld(true);
+          const pts: Array<[number, number]> = [];
+          let y0 = Infinity, y1 = -Infinity;
+          const v = new THREE.Vector3();
+          obj.traverse((o: any) => {
+            const pos = o.isMesh ? o.geometry?.getAttribute?.("position") : null;
+            if (!pos) return;
+            const step = Math.max(1, Math.floor(pos.count / 20000));
+            for (let i = 0; i < pos.count; i += step) {
+              v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+              pts.push([v.x, v.z]); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+            }
+          });
+          const ring = convexHull(pts);
+          return ring.length >= 3 ? { ring, y0, y1 } : null;
+        },
         boxOf: (k: string) => {
           // a tileset: the volume its tileset.json DECLARES (the root's
           // boundingVolume, as the automatic choice reads it), not the content
@@ -5425,6 +5752,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
     drawnUrl: (k) => api.drawnUrl?.(k),
     localCentre: (k) => api.localCentre?.(k) ?? null,
     boxOf: (k) => api.boxOf?.(k) ?? null,
+    planHull: (k) => api.planHull?.(k) ?? null,
     leavesOf: (k) => api.leavesOf?.(k) ?? Promise.resolve(null),
     surfaceTriangles: (k, b) => api.surfaceTriangles?.(k, b) ?? null,
     focusTiles: (k, b) => api.focusTiles?.(k, b) ?? null,

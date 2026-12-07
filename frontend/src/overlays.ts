@@ -18,6 +18,7 @@
 //
 // Pure: no DOM, no store — checked in node (scripts/check-overlays.mjs).
 import type { ViewKind } from "./types";
+import { LAB } from "./features";
 
 export type OverlayKey =
   // Authorship and rights (BADGE1 · FUNNEL1)
@@ -84,13 +85,15 @@ export type OverlayKey =
   | "s3_dec_pd"
   | "s3_dec_warning"
   | "s3_dec_epoch"
+  /** MICRO-PT7 · the patterns' representation in the Space (lab: the pattern is under embargo) */
+  | "s3_patterns"
   // Drawing
   | "genre"
   | "lock"
   | "fold_count";
 
 export type OverlayGroupKey = "rights" | "paradata" | "time" | "checks" | "threed" | "drawing"
-  | "s3_guides" | "s3_text" | "s3_objects" | "space3d_decor" | "s3_geometry" | "s3_categories";
+  | "s3_guides" | "s3_text" | "s3_objects" | "space3d_decor" | "s3_geometry" | "s3_categories" | "s3_patterns";
 
 /** MICRO-GIZMO-ASSI · a value of a view's overlays, not a switch: a slider of
  *  the «Geometry» group (Blender's Overlays ▸ Geometry) */
@@ -230,6 +233,10 @@ export const OVERLAY_GROUPS: readonly OverlayGroup[] = [
     // def = the rules' threed_style.defaults.edges.feature_angle_deg (check-overlays compares)
     { key: "s3_edge_angle", min: 1, max: 90, step: 1, def: 30, unit: "°" },
   ] },
+  // MICRO-PT7 (E.D., 7 Dec 2026: «il tempio da lontano è un punto») · the
+  // patterns as volume, areal, point by the distance: a section of its own,
+  // on in the lab; the community build has neither the section nor its texts
+  ...(LAB ? [{ key: "s3_patterns" as OverlayGroupKey, items: [{ key: "s3_patterns" as OverlayKey, kind: "FunctionalUnitNodeGroup" }] }] : []),
 ];
 
 export const OVERLAY_VALUES: readonly OverlayValueItem[] = OVERLAY_GROUPS.flatMap((g) => g.values ?? []);
@@ -308,7 +315,7 @@ export function withValue(st: OverlayState, key: OverlayValueKey, v: number): Ov
 }
 
 /** The Space's items (a group of their own). */
-const SPACE_GROUPS = new Set<OverlayGroupKey>(["s3_guides", "s3_text", "s3_objects", "space3d_decor", "s3_geometry", "s3_categories"]);
+const SPACE_GROUPS = new Set<OverlayGroupKey>(["s3_guides", "s3_text", "s3_objects", "space3d_decor", "s3_geometry", "s3_categories", "s3_patterns"]);
 const SPACE_KEYS = new Set<OverlayKey>(OVERLAY_GROUPS.filter((g) => SPACE_GROUPS.has(g.key)).flatMap((g) => g.items.map((i) => i.key)));
 
 /** The items a view can draw: the liquid Graph draws only its own few. */

@@ -246,7 +246,7 @@ import { helpGlyph } from "./help-glyph";
 import { installHelpTips } from "./help-tip";
 // MICRO-OUTLINER-EPOCHE-TOOLTIP p.3 · every «?» of the app opens beside itself
 installHelpTips();
-import { gisLayersOf, surfacesOf } from "./gis-scene";
+import { gisLayersOf, surfacesOf, fileOf as gisFileOf, frameOf as gisFrameOf, toThree as gisToThree } from "./gis-scene";
 import { orderContradictions } from "./issues";
 import { issues as computeIssues, unitOfIssue, type Issue, type IssueFixers, type IssueSources } from "./issues";
 import { CARD_VIEWS, COMPUTED_VIEWS, EMDB_SHEETS, type TableView, type ViewCtx } from "./table-views";
@@ -334,7 +334,7 @@ import { mountGeoSpace, type GeoSpaceDeps } from "./geo-space";
 import { mountGisSpace, type GisDocumentAsk, type GisSpace, type GisSpaceDeps } from "./gis-space";
 import { horizontalsOf, layerKey, layersOfValues, mountLayerSpace, verticalsOf, type LayerSpace, type LayerTool, type PluginLayer } from "./plugin-layers";
 import { STUDY_ONLY, studyOnlyNodes } from "./study-only";
-import { dataToThree, epsgOf, fmtCoord, frameOffset, georefSummary, gridToScene, isIdentity4, mul4, parseShiftTxt, translation } from "./georef";
+import { dataToThree, epsgOf, fmtCoord, frameOffset, georefSummary, gridToScene, isIdentity4, localToCrs, mul4, parseShiftTxt, translation } from "./georef";
 import {
   actFor, documentNode, documentsOf, effective, entering, frameData, newIngress, stampParameters,
   type IngressAsset, type IngressState, type PointsFit, type V3 as IngressV3,
@@ -346,7 +346,7 @@ import { cardModelsOf, chooseGraph, geoObjectOf, modelStateWords, renderGeorefCa
 import { hasTrouble, loadTrouble, viewportSize, type LoadTrouble, type ViewportSize } from "./compact-viewport";
 import { LEGEND_ROWS, boxesMeet, legendForm, legendRowsShown, loadLegendPref, nearestCorner, saveLegendPref, type LegendForm, type LegendPref } from "./space-legend";
 import { mountSpaceScene, type SceneItem, type SceneStats, type SceneMark, type SceneMenuRequest, type SceneView, type SpaceSceneHandle, type ToolHit,
-         type SceneHandle, type SceneHandleEvent, type ScenePreview as SceneSolid } from "./scene3d";
+         type SceneHandle, type SceneHandleEvent, type ScenePreview as SceneSolid, type ScenePattern, type ScenePatterns } from "./scene3d";
 import { ladderOf, versionChoices, viewerSourceLine, viewerTargetOf,
          type VersionChoice, type ViewerPart, type ViewerTarget, type WeighedVersion } from "./viewer-node";
 import { alignmentOfRegion, CLICKS, readingOf as reading3dOf, toZUp, VIEWER_3D_TOOLS, type Alignment, type ReadTexts, type Viewer3dTool } from "./viewer-annot";
@@ -553,6 +553,9 @@ import { FU_TYPE as JAR_FU_TYPE, MEMBER_EDGE as JAR_MEMBER_EDGE, defaultEpoch as
 // too: «Group into a pattern…», «New pattern…», «Part of…» — behind FM_ON
 import { SCALES as PT5_SCALES } from "./functional-jar";
 import { fmScaleMode, setFmScaleStep } from "./functional-matrix";
+// MICRO-PT7 · EMBARGO (functional-matrix) · the representation of a pattern in the Space
+import { pointWkt as ptPointWkt, polygonWkt as ptPolygonWkt } from "./pattern-representation";
+import { patternRules } from "./pattern-rules";
 import { freeName as pt5FreeName, groupForm as pt5GroupForm, nestedIn as pt5NestedIn, parentChoices as pt5ParentChoices,
          parentsOf as pt5ParentsOf, proposedScale as pt5ProposedScale, searchChoices as pt5SearchChoices } from "./pattern-create";
 // MICRO-MF04 · EMBARGO · the Cube: the real footprints of the proxies stacked by
@@ -20534,6 +20537,235 @@ function renderPatternParents(nodeId: string): HTMLElement | null {
   q.addEventListener("focus", show);
   q.addEventListener("blur", () => setTimeout(show, 0));
   box.append(q, found);
+  return box;
+}
+
+// ── MICRO-PT7 · EMBARGO (functional-matrix) · the representation of a pattern ──
+// (E.D., 7 Dec 2026: «più che un proxy penso a una rappresentazione. Il tempio
+// da lontano è un punto»). The Space draws a pattern as a volume, an areal or a
+// point by the distance (scene3d `patterns`, pattern-representation.ts); here:
+// which patterns, their units, their declared geometry turned into three's
+// axes, and the gestures that DECLARE one (a point clicked in the Space, a
+// polygon of a GIS layer, a sketch) through the bridge (s3Dgraphy
+// pattern_representation: the quale footprint on the pattern, its source).
+let ptRepCache: { key: string; val: ScenePatterns | null } | null = null;
+let ptRepAskAt = 0;
+/** the pattern whose point the next click in a Space puts (null: none armed) */
+let ptRepArmed: string | null = null;
+/** a CRS code the graph's frame reads as its own (31700 ↔ 3844: one grid, two codes) */
+function ptRepSameCrs(crs: string | null | undefined, epsg: number): boolean {
+  const m = /^EPSG:(\d+)$/i.exec(String(crs ?? ""));
+  if (!m) return false;
+  const a = Number(m[1]);
+  const same = (x: number) => (x === 31700 ? 3844 : x);
+  return same(a) === same(epsg);
+}
+/** the patterns the Space represents (null: the overlay off, the switch off, no answer) */
+function ptRepPatterns(winId: string): ScenePatterns | null {
+  if (!FM_ON || !store) return null;
+  if (!space3dShown("s3_patterns", winId)) return null;
+  const fs = fmState();
+  const a = fs.answer;
+  // the Space alone (no Pattern tab open) still needs the answer: asked, at most every 3 s
+  if ((!a || fs.stale) && fs.status !== "loading" && performance.now() - ptRepAskAt > 3000) { ptRepAskAt = performance.now(); fmAsk(); }
+  if (!a) return null;
+  const st = store;
+  const key = `${fmSeq().landed}|${st.rev}|${selectedId ?? ""}|${a.units.length}`;
+  if (ptRepCache?.key === key) return ptRepCache.val;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  const byId = new Map(a.units.map((u) => [u.id, u]));
+  const unitsOf = (id: string, seen = new Set<string>()): string[] => {
+    if (seen.has(id)) return [];
+    seen.add(id);
+    const u = byId.get(id);
+    if (!u) return [];
+    return [...u.members.map((m) => m.id), ...u.children.flatMap((c) => unitsOf(c, seen))];
+  };
+  const roles = patternRules().roles;
+  const items: ScenePattern[] = [];
+  let skipped = 0;
+  for (const u of a.units) {
+    const rl = roles[u.role ?? "exemplar"];
+    const roleLine = rl?.line === "double" ? ((rl.style === "dashed" || rl.style === "dotted") ? rl.style : "solid") : null;
+    let declared: ScenePattern["declared"] = null;
+    const rep = u.representation;
+    if (rep?.form && frame) {
+      if (!ptRepSameCrs(rep.crs, frame.epsg)) skipped++;
+      else if (rep.form === "point" && rep.point) {
+        const t3 = gisToThree(frame, rep.point[0], rep.point[1], rep.point[2] ?? 0);
+        declared = { point: [t3[0], rep.point.length > 2 ? t3[1] : null, t3[2]] };
+      } else if (rep.form === "areal" && rep.polygons?.length) {
+        // the outer ring of the largest polygon [scelta PT7: a MULTIPOLYGON is drawn by its largest part]
+        const area = (r: number[][]) => Math.abs(r.reduce((s2, q, i) => { const n = r[(i + 1) % r.length]; return s2 + q[0] * n[1] - n[0] * q[1]; }, 0)) / 2;
+        const outer = rep.polygons.map((p) => p[0]).sort((x, y) => area(y) - area(x))[0];
+        const ring = outer.slice(0, outer.length > 1 && outer[0][0] === outer[outer.length - 1][0] && outer[0][1] === outer[outer.length - 1][1] ? -1 : undefined)
+          .map((q) => { const t3 = gisToThree(frame, q[0], q[1], 0); return [t3[0], t3[2]] as [number, number]; });
+        declared = { ring };
+      }
+    }
+    items.push({ id: u.id, name: u.name, color: evidenceColour(u.evidence), roleLine, children: u.children,
+      units: [...new Set(unitsOf(u.id))], declared, selected: selectedId === u.id });
+  }
+  if (skipped) logWarn(t("pt7.otherCrs", { n: String(skipped) }));
+  const ids = new Set(items.map((i) => i.id));
+  const roots = items.filter((i) => !(byId.get(i.id)?.parents ?? []).some((p) => ids.has(p))).map((i) => i.id);
+  const val: ScenePatterns = { sig: key, roots, items };
+  ptRepCache = { key, val };
+  return val;
+}
+/** write (or take away) the declared representation: one undo step */
+async function ptRepWrite(fuId: string, body: { wkt?: string; method?: string; source?: string | null; feature?: string | null; feature_key?: string | null } | null): Promise<boolean> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return false;
+  if (body === null) {
+    const rep = fmState().answer?.units.find((u) => u.id === fuId)?.representation;
+    const pid = rep?.property_id;
+    if (!pid || !st.node(pid)) { toast(t("pt7.noneDeclared")); return false; }
+    const xs = st.doc.graph.edges.filter((e) => e.source === pid && e.edge_type === "has_data_provenance").map((e) => e.target);
+    st.batch(() => {
+      st.deleteNode(pid);
+      for (const x of xs) if (!st.doc.graph.edges.some((e) => e.target === x && e.edge_type === "has_data_provenance")) st.deleteNode(x);
+    });
+    toastUndo(t("pt7.removed", { unit: jarName(fuId) }), st);
+    ptRepCache = null;
+    refreshSurfaces("functional-matrix");
+    refreshInspector();
+    return true;
+  }
+  const j = await postGraph<{ delta?: GraphDelta; form?: string }>("/graph/pattern-representation",
+    { doc: st.doc, doc_path: currentFilePath ?? "", fu_id: fuId, ...body });
+  if (j.status === 404 && !j.error) { toast(t("pt7.bridgeOld")); return false; }
+  if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return false; }
+  applyBlendDelta(j.delta, "pt7.written");
+  logInfo(t(j.form === "point" ? "pt7.pointWritten" : "pt7.arealWritten", { unit: jarName(fuId) }), [fuId]);
+  ptRepCache = null;
+  refreshSurfaces("functional-matrix");
+  return true;
+}
+/** «Metti il punto del pattern»: the next plain click on a surface of a Space */
+function ptRepArmPoint(fuId: string): void {
+  if (!FM_ON) return;
+  if (!gisFrameOf(store?.doc as Parameters<typeof gisFrameOf>[0])) { toast(t("pt7.noGeoref")); return; }
+  ptRepArmed = fuId;
+  toast(t("pt7.pointArmed", { unit: jarName(fuId) }));
+}
+/** the click of a Space while a point is armed (onTool): true = taken */
+function ptRepClick(hit: ToolHit | null): boolean {
+  const fu = ptRepArmed;
+  if (!fu) return false;
+  const st = store;
+  const frame = st ? gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]) : null;
+  if (!st || !frame) { ptRepArmed = null; return false; }
+  if (!hit) { toast(t("pt7.pointNoSurface")); return true; }
+  ptRepArmed = null;
+  const [x, y, z] = hit.point;
+  // three's axes → the data's (x east, y = −z north) → the CRS (rotation, shift)
+  const geo = (st.doc.graph.nodes.find((n) => n.node_type === "geo_position")?.data ?? {}) as Record<string, unknown>;
+  const [X, Y] = localToCrs(geo, x, -z);
+  void ptRepWrite(fu, { wkt: ptPointWkt(`EPSG:${frame.epsg}`, [X, Y, y + frame.z]), method: "point" });
+  return true;
+}
+/** «Areale da un livello GIS…»: a polygon of a layer of the graph, the layer its source */
+async function ptRepFromGis(fuId: string): Promise<void> {
+  const st = store;
+  if (!FM_ON || !st) return;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  if (!frame) { toast(t("pt7.noGeoref")); return; }
+  const layers = gisLayersOf(st.doc as Parameters<typeof gisLayersOf>[0]).filter((l) => !l.raster && l.format !== "geotiff" && l.format !== "worldfile_image");
+  if (!layers.length) { toast(t("pt7.noLayer")); return; }
+  const body = document.createElement("div");
+  body.className = "pt7-gis";
+  const ls = document.createElement("select");
+  ls.className = "insp-select";
+  ls.dataset.pt7Layer = "1";
+  for (const l of layers) { const o = document.createElement("option"); o.value = l.id; o.textContent = l.name; ls.appendChild(o); }
+  const fsel = document.createElement("select");
+  fsel.className = "insp-select";
+  fsel.dataset.pt7Feature = "1";
+  const note = document.createElement("div");
+  note.className = "pt7-note";
+  const rings: Array<{ label: string; ring: number[][] }> = [];
+  const load = async () => {
+    fsel.textContent = ""; rings.length = 0; note.textContent = t("pt7.gisLoading");
+    const l = layers.find((x) => x.id === ls.value)!;
+    const j = await postGraph<{ features?: Array<{ type: string; label: string | null; coords: number[][][] }> }>("/gis/features",
+      { path: gisFileOf(l.url, currentFilePath), scene_crs: `EPSG:${frame.epsg}`, layer: l.layer, feature_key: l.featureKey, crs: l.crs });
+    if (!j.ok) { note.textContent = t("pt7.failed", { why: String(j.error ?? j.status) }); return; }
+    let k = 0;
+    for (const f of j.features ?? []) {
+      k++;
+      if (f.type !== "Polygon" || !Array.isArray(f.coords)) continue;
+      // the largest part: the outer ring [scelta PT7]
+      const parts = f.coords.filter((p) => Array.isArray(p) && p.length >= 3);
+      if (!parts.length) continue;
+      const area = (r: number[][]) => Math.abs(r.reduce((s2, q, i) => { const n = r[(i + 1) % r.length]; return s2 + q[0] * n[1] - n[0] * q[1]; }, 0)) / 2;
+      const ring = parts.sort((a2, b2) => area(b2) - area(a2))[0];
+      const label = f.label ?? t("pt7.featureN", { n: String(k) });
+      rings.push({ label, ring });
+      const o = document.createElement("option"); o.value = String(rings.length - 1); o.textContent = label; fsel.appendChild(o);
+    }
+    note.textContent = rings.length ? "" : t("pt7.noPolygon");
+  };
+  ls.addEventListener("change", () => { void load(); });
+  const row = (lab: string, el: HTMLElement) => { const r = document.createElement("label"); r.className = "pt7-row"; const s2 = document.createElement("span"); s2.textContent = lab; r.append(s2, el); return r; };
+  body.append(row(t("pt7.gisLayer"), ls), row(t("pt7.gisFeature"), fsel), note);
+  void load();
+  const ans = await openDialog({ title: t("pt7.gisTitle", { unit: jarName(fuId) }), body, ok: t("pt7.gisOk"), kind: "pt7-gis" });
+  if (!ans.ok || store !== st) return;
+  const pick = rings[Number(fsel.value)];
+  if (!pick) { toast(t("pt7.noPolygon")); return; }
+  const l = layers.find((x) => x.id === ls.value)!;
+  await ptRepWrite(fuId, { wkt: ptPolygonWkt(`EPSG:${frame.epsg}`, pick.ring.map((q) => [q[0], q[1]])), method: "gis_layer",
+    source: l.id, feature: pick.label, feature_key: l.featureKey });
+}
+/** «Areale dallo schizzo»: the outline in plan of the selected sketch */
+function ptRepFromSketch(fuId: string): void {
+  const st = store;
+  if (!FM_ON || !st) return;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  if (!frame) { toast(t("pt7.noGeoref")); return; }
+  const key = spaceSel().keys.find((k) => k.startsWith("sketch:"));
+  const h = [...sceneHandles.values()][0];
+  const hull = key && h?.planHull ? h.planHull(key) : null;
+  if (!hull) { toast(t("pt7.noSketch")); return; }
+  const geo = (st.doc.graph.nodes.find((n) => n.node_type === "geo_position")?.data ?? {}) as Record<string, unknown>;
+  const ring = hull.ring.map(([x, z]) => localToCrs(geo, x, -z));
+  void ptRepWrite(fuId, { wkt: ptPolygonWkt(`EPSG:${frame.epsg}`, ring), method: "sketch" });
+}
+/** the Inspector of a pattern: «Representation» — how it is represented now, and the gestures */
+function renderPatternRepresentation(nodeId: string): HTMLElement | null {
+  const st = storeOfNode(nodeId) ?? store;
+  if (!FM_ON || !st || st !== store || st.node(nodeId)?.node_type !== JAR_FU_TYPE) return null;
+  const box = document.createElement("div");
+  box.className = "insp-pattern-role insp-pattern-rep";
+  box.dataset.inspPatternRep = nodeId;
+  const lab = document.createElement("label");
+  lab.className = "insp-field-label";
+  lab.textContent = t("pt7.field");
+  lab.title = t("pt7.fieldHint");
+  const u = fmState().answer?.units.find((x) => x.id === nodeId);
+  const rep = u?.representation ?? null;
+  const line = document.createElement("div");
+  line.className = "pt7-state";
+  line.dataset.pt7State = rep?.form ? `declared-${rep.form}` : "derived";
+  const src = rep?.source ? t("fm.rel.source", { s: rep.source.name }) : t("fm.rel.noSource");
+  line.textContent = rep?.form
+    ? t(rep.form === "point" ? "pt7.stDeclaredPoint" : "pt7.stDeclaredAreal", { src, how: t(`pt7.method.${rep.method ?? "other"}`) })
+    : t((u?.count_all ?? 0) > 0 ? "pt7.stDerived" : "pt7.stNone");
+  const btns = document.createElement("div");
+  btns.className = "pt7-btns";
+  const btn = (k: string, label: string, hint: string, run: () => void) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "tv-link"; b.dataset.pt7 = k;
+    b.textContent = label; b.title = hint;
+    b.addEventListener("click", run);
+    btns.appendChild(b);
+  };
+  btn("point", t("pt7.putPoint"), t("pt7.putPointHint"), () => ptRepArmPoint(nodeId));
+  btn("gis", t("pt7.fromGis"), t("pt7.fromGisHint"), () => { void ptRepFromGis(nodeId); });
+  btn("sketch", t("pt7.fromSketch"), t("pt7.fromSketchHint"), () => ptRepFromSketch(nodeId));
+  if (rep?.form) btn("remove", t("pt7.remove"), t("pt7.removeHint"), () => { void ptRepWrite(nodeId, null); });
+  box.append(lab, line, btns);
   return box;
 }
 
@@ -44979,6 +45211,8 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     // MICRO-GEO13 · a layer's tool armed: the click on a plane of the stack is its.
     // MICRO-SEG19 · the toolbar's 3D cursor: a click on a surface puts the cursor there
     onTool: (hit, dbl) => {
+      // MICRO-PT7 · «Metti il punto del pattern» armed: this click is its
+      if (FM_ON && ptRepArmed && !dbl && ptRepClick(hit)) return true;
       if (layerSpaces.get(win.id)?.toolClick(hit, dbl)) return true;
       // MICRO-PX1 · «Muro da pianta»: a corner, a point of the head; a double click closes the phase
       if (spaceCoreTools.get(win.id) === WALL_TOOL) return wallClick(win, hit, dbl);
@@ -45093,6 +45327,9 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     overlay: (k) => space3dShown(k, win.id),
     // MICRO-SP6 p.2 · «Hide when far» (on by default; the general switch off = everything as drawn)
     hideFar: () => { const st = overlaysOfWin(win.id, "space"); return st.master && farGlyphsHidden(st); },
+    // MICRO-PT7 · the patterns as volume, areal, point by the distance (lab, Overlays ▸ Pattern)
+    patterns: FM_ON ? () => ptRepPatterns(win.id) : undefined,
+    onPatternPick: FM_ON ? (id) => { select(id); refreshInspector(); } : undefined,
     overlayValue: (k) => overlayValue(overlaysOfWin(win.id, "space"), k),
     edgeAngle: () => edgeAngleOverride(overlaysOfWin(win.id, "space")),
     locked: () => new Set(space3dPrefs().locked),
@@ -77120,10 +77357,12 @@ function renderPatternScale(nodeId: string): HTMLElement | null {
   box.append(lab, sel);
   // MICRO-PT5 p.3 · under the scale, «Part of…»: the patterns it is inside
   const parents = FM_ON ? renderPatternParents(nodeId) : null;
-  if (!parents) return box;
+  // MICRO-PT7 · …and its representation in space
+  const rep = FM_ON ? renderPatternRepresentation(nodeId) : null;
+  if (!parents && !rep) return box;
   const wrap = document.createElement("div");
   wrap.className = "insp-pattern-wrap";
-  wrap.append(box, parents);
+  wrap.append(box, ...(parents ? [parents] : []), ...(rep ? [rep] : []));
   return wrap;
 }
 

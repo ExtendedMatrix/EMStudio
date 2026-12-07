@@ -4314,6 +4314,7 @@ def make_handler(api):
                 status, out = fn(body if isinstance(body, dict) else {})
                 self._json(out, status)
             elif route in ("/gis/features", "/gis/surface", "/graph/gis-ingest", "/graph/site-footprint",
+                           "/graph/pattern-representation",
                            "/graph/landscape-surface", "/graph/gis-contours", "/gis/raster-grid",
                            "/graph/gis-document", "/graph/publishable", "/graph/door",
                            "/graph/door-dosco"):
@@ -8480,6 +8481,29 @@ def make_handler(api):
                     got, delta = self._gis_delta(graph, lambda: GI.site_footprint(
                         graph, site_id, names, em_folder, inside=self._geo_inside))
                     return 200, {"ok": True, **got, "delta": delta}
+                if route == "/graph/pattern-representation":
+                    # MICRO-PT7 · the DECLARED representation of a pattern (a point clicked
+                    # in the Space, a polygon of a GIS layer, a sketch): s3Dgraphy's
+                    # pattern_representation writes the quale footprint on the pattern with
+                    # its source; {remove: true} takes it away. One delta, one undo step.
+                    try:
+                        from s3dgraphy import pattern_representation as PRp
+                    except ImportError as exc:
+                        return 501, {"ok": False, "error": f"this s3dgraphy has no pattern_representation (MICRO-PT7): {exc}"}
+                    fu_id = str(body.get("fu_id") or "")
+                    if graph.find_node_by_id(fu_id) is None:
+                        return 404, {"ok": False, "error": "no such pattern in this graph"}
+                    try:
+                        if body.get("remove"):
+                            got, delta = self._gis_delta(graph, lambda: {"removed": PRp.remove_declared(graph, fu_id)})
+                        else:
+                            got, delta = self._gis_delta(graph, lambda: PRp.write_declared(
+                                graph, fu_id, str(body.get("wkt") or ""), method=str(body.get("method") or "other"),
+                                source=body.get("source") or None, feature=body.get("feature"),
+                                feature_key=body.get("feature_key") or None, author=body.get("author") or None))
+                    except (PRp.RepresentationRefused, KeyError, ValueError) as exc:
+                        return 422, {"ok": False, "error": str(exc)}
+                    return 200, {"ok": True, **(got or {}), "delta": delta}
                 if route == "/graph/landscape-surface":
                     step = float(body["step_m"]) if body.get("step_m") else None
                     got, delta = self._gis_delta(graph, lambda: SG.add_landscape_surface(

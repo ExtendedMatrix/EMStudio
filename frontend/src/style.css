@@ -10347,6 +10347,23 @@ tr.tt-hidden { display: none; }
 .scn-mark-label { position: absolute; transform: translate(8px, -50%); pointer-events: auto; font-size: 11px; padding: 1px 5px;
   border: 1px solid #222; border-radius: 3px; background: rgba(255, 255, 255, 0.9); color: #111; cursor: pointer; white-space: nowrap; }
 .scn-mark-label.sel { border-color: #f15800; background: #fff3e0; }
+/* MICRO-PT7 · a pattern seen from afar: its icon (the «tessere») in a ring of the
+   colour of its source, the role a second ring (solid / dashed / dotted), a declared
+   one dashed; its name beside (visual rules pattern.representation.point) */
+.scn-rep-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+.scn-rep-point { position: absolute; display: inline-flex; align-items: center; gap: 5px; transform: translate(calc(var(--rep-size, 22px) / -2), -50%);
+  pointer-events: auto; cursor: pointer; white-space: nowrap; }
+.scn-rep-icon { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  width: var(--rep-size, 22px); height: var(--rep-size, 22px); border-radius: 50%; border: 2px solid var(--rep-color, #8c8c8c);
+  background: rgba(255, 255, 255, 0.92); color: var(--rep-color, #8c8c8c); }
+.scn-rep-icon > * { width: 70%; height: 70%; }
+.scn-rep-point.role-solid .scn-rep-icon { outline: 1.2px solid var(--rep-color, #8c8c8c); outline-offset: -6px; }
+.scn-rep-point.role-dashed .scn-rep-icon { outline: 1.2px dashed var(--rep-color, #8c8c8c); outline-offset: -6px; }
+.scn-rep-point.role-dotted .scn-rep-icon { outline: 1.2px dotted var(--rep-color, #8c8c8c); outline-offset: -6px; }
+.scn-rep-point.declared .scn-rep-icon { border-style: dashed; }
+.scn-rep-name { font-size: 11px; padding: 1px 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.9); color: #111;
+  border: 1px solid var(--rep-color, #8c8c8c); }
+.scn-rep-point.sel .scn-rep-name { border-color: #f15800; background: #fff3e0; }
 .chain-interpret { display: inline-flex; align-items: center; gap: 4px; }
 .chain-interpret .chain-glyph, .chain-interpret .chain-glyph svg { width: 14px; height: 14px; flex: 0 0 14px; }
 .vw-scene.tracing .scn-mark-label { pointer-events: none; }
