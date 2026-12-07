@@ -549,6 +549,12 @@ import { FU_TYPE as JAR_FU_TYPE, MEMBER_EDGE as JAR_MEMBER_EDGE, defaultEpoch as
          functionProperty as jarFunctionProperty, functionalUnits as jarUnits, functionsInUse as jarFunctionsInUse,
          jarCandidates, planJar, readAsForm as jarReadAsForm, readingOfToday as jarReadingOfToday, today as jarToday,
          unitsOfSpaceKeys as jarUnitsOfSpaceKeys, type JarRefusal } from "./functional-jar";
+// MICRO-PT5 · EMBARGO (functional-matrix) · creating a pattern, of a wider scale
+// too: «Group into a pattern…», «New pattern…», «Part of…» — behind FM_ON
+import { SCALES as PT5_SCALES } from "./functional-jar";
+import { fmScaleMode, setFmScaleStep } from "./functional-matrix";
+import { freeName as pt5FreeName, groupForm as pt5GroupForm, nestedIn as pt5NestedIn, parentChoices as pt5ParentChoices,
+         parentsOf as pt5ParentsOf, proposedScale as pt5ProposedScale, searchChoices as pt5SearchChoices } from "./pattern-create";
 // MICRO-MF04 · EMBARGO · the Cube: the real footprints of the proxies stacked by
 // horizon (an area), at the scale of the building or of the landscape: behind LC_ON
 import { lcAnswerOf, lcAsk, lcBesides, lcEnter, lcScaleOf, lcScaleStep, renderLandscapeCubeInto, setLandscapeCubeHost, setLcView, type LcFScale, type LcHorizon } from "./landscape-cube";
@@ -3020,6 +3026,13 @@ window.__EM_SCENE__ = () => {
     jarAdd: (ids: string[], unit: string) => jarGesture(ids, unit, { kind: "add" }),
     jarMove: (member: string, from: string, to: string, copy = false) => jarGesture([member], to, { kind: copy ? "copy" : "move", from }),
     jarReadAs: (ids?: string[], preferNew = false) => { void jarReadAs(ids, { preferNew }); return true; },
+    // MICRO-PT5 · creating a pattern: the dialog opened (answered by the page),
+    // the last creation, nesting and un-nesting by hand
+    pt5Group: (ids?: string[] | null) => { void ptCreate(ids ?? null); return true; },
+    pt5New: (parent?: string | null) => { void ptCreate(null, { empty: true, parent: parent ?? null }); return true; },
+    pt5Last: () => pt5Last,
+    pt5Nest: (member: string, into: string) => ptNest(member, into),
+    pt5Unnest: (member: string, from: string) => ptUnnest(member, from),
     jarLasso: (winId: string, poly: Array<{ x: number; y: number }>) => {
       const h = sceneHandles.get(winId);
       const keys = h?.lassoKeys?.(poly) ?? [];
@@ -4764,6 +4777,8 @@ function toggleSelect(nodeId: string): void {
   refreshInspector();
   nodeList.setSelected(selectedId);
   draw();
+  // MICRO-PT5 · the multiple selection marked in the tab Pattern too
+  if (FM_ON) ptRefreshAll();
   if (!applyingRemoteSelect) sync.sendSelect(selectedId, [...selectedIds]);
 }
 
@@ -18798,6 +18813,24 @@ function openAddMenu(
       label: t("add.newEpoch"),
       run: () => addEpochEmMode(),
     });
+  // MICRO-PT5 p.2 · «New pattern…»: a pattern drawn from above (empty, its
+  // content not known) — in the Matrix and on its tab Pattern (the same head)
+  if (FM_ON && ctx === "matrix" && !opts.linkedOnly)
+    extra.push({
+      key: "pt5-new-pattern",
+      label: t("pt5.newPattern"),
+      alias: "pattern FunctionalUnitNodeGroup",
+      description: t("pt5.newPatternHint"),
+      run: () => { void ptCreate(null, { empty: true }); },
+    });
+  if (FM_ON && ctx === "matrix" && !opts.linkedOnly && selectedIds.size > 1
+      && jarCandidates(store.doc.graph, [...selectedIds], jarCanBeMember).length)
+    extra.push({
+      key: "pt5-group",
+      label: t("pt5.group"),
+      description: t("pt5.groupHint"),
+      run: () => { void ptCreate(null); },
+    });
   // SHIFT-A fase 3 · the right-click on empty space ends with the Layout of
   // today, under its new name
   if (opts.reflowAll) {
@@ -20038,11 +20071,21 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
     }
     return null;
   } } : {}),
-  // MICRO-SP6 p.3 · ONE declared scale: «create one» above it — the jar's
-  // «New pattern…» on the patterns of that step, whose form asks the name,
-  // the scale and the epoch [scelta SP6]; MICRO-PT5's «Group into a
-  // pattern…» takes this place when it lands (this hook, nothing else)
-  ...(FM_ON ? { createWider: (of: string[]) => { void jarReadAs(of, { preferNew: true }); } } : {}),
+  // MICRO-SP6 p.3 · ONE declared scale: «create one» above it — MICRO-PT5's
+  // «Group into a pattern…» on the patterns of that step (the scale proposed:
+  // the step above theirs)
+  ...(FM_ON ? { createWider: (of: string[]) => { void ptCreate(of); } } : {}),
+  // MICRO-PT5 · the tab's own commands: «Group into a pattern…» on the
+  // selection, «New pattern…» (empty), a circle dropped on a circle (nesting),
+  // the multiple selection (⇧ / ⌘ click)
+  ...(FM_ON ? { create: {
+    group: () => { void ptCreate(null); },
+    empty: () => { void ptCreate(null, { empty: true }); },
+    nest: (member: string, into: string) => ptNest(member, into),
+    toggle: (id: string) => toggleSelect(id),
+    selection: () => [...selectedIds],
+    canGroup: () => !!store && jarCandidates(store.doc.graph, [...selectedIds], jarCanBeMember).length > 0,
+  } } : {}),
   // MICRO-MF05 · the jar's gestures inside the Functional Matrix
   ...(FM_ON ? { jar: {
     move: (member: string, from: string, to: string, copy: boolean) => jarGesture([member], to, { kind: copy ? "copy" : "move", from }),
@@ -20226,6 +20269,169 @@ async function jarReadAs(ids?: string[], o: { preferNew?: boolean } = {}): Promi
   return true;
 }
 const plan0 = (r: Array<{ id: string; why: JarRefusal }>) => r.map((x) => ({ id: x.id, why: x.why }));
+
+// ── MICRO-PT5 · EMBARGO · CREATING A PATTERN, OF A WIDER SCALE TOO ─────────
+//
+// E.D. (7 Dec 2026, dev.169, Templu Mare v13 with six patterns of «room»):
+// «Come posso creare nuovi pattern o scale più alte? Ad esempio "Tempio",
+// Città, Provincia Romana». «Group into a pattern…» (patterns or units
+// selected) and «New pattern…» (none: drawn from above, its content not
+// known) ask name, scale, role, epoch and the pattern it is inside
+// (pattern-create.ts); ONE step of the store each. Afterwards a pattern goes
+// inside another one by a circle dropped on a circle (the jar's «add», MF05)
+// or by the Inspector's «Part of…», and comes out from the Inspector.
+/** the last creation (the checks read it) */
+let pt5Last: { id: string; members: string[]; scale: string; role: string; epoch: string | null; parent: string | null; name: string } | null = null;
+const pt5ScaleOf = (st: DocumentStore, id: string): string | null => {
+  const s = ((st.node(id)?.data ?? {}) as Record<string, unknown>).scale;
+  return typeof s === "string" ? s : null;
+};
+/** «Group into a pattern…» (`ids`, else the selection) or, with `empty`,
+ *  «New pattern…». Gives back the new pattern's id (null: nothing made). */
+async function ptCreate(ids: string[] | null, o: { empty?: boolean; parent?: string | null } = {}): Promise<string | null> {
+  const st = store;
+  if (!FM_ON || !st) { if (!st) toast(t("toast.openADocument")); return null; }
+  if (refuseReadOnly()) return null;
+  const pick = o.empty ? [] : (ids ?? (selectedIds.size ? [...selectedIds] : selectedId ? [selectedId] : []));
+  const members = jarCandidates(st.doc.graph, pick, jarCanBeMember);
+  const refused = pick.filter((id) => !members.includes(id))
+    .map((id) => ({ id, name: jarName(id), why: (st.node(id) ? "type" : "missing") as JarRefusal }));
+  if (!o.empty && !members.length) { toast(t("pt5.noneSelected")); return null; }
+  const epochs = jarEpochs(st);
+  // a pattern inside one of its own members would close a cycle: those are not offered
+  const banned = new Set<string>(members.flatMap((m) => [...pt5NestedIn(st.doc.graph, m)]));
+  const memberScales = PT5_SCALES.filter((s) => members.some((m) => pt5ScaleOf(st, m) === s));
+  const form = pt5GroupForm({
+    doc: document, t: (k, v) => t(k, v as Record<string, string>),
+    members: members.map((id) => ({ id, name: jarName(id) })), refused,
+    // a pattern with no member: the step above the widest scale the graph declares [scelta PT5]
+    scale: pt5ProposedScale(st.doc.graph, members, pt5ProposedScale(st.doc.graph,
+      st.doc.graph.nodes.filter((n) => n.node_type === JAR_FU_TYPE).map((n) => n.id), "building")),
+    memberScales,
+    epochs,
+    epoch: members.length ? jarDefaultEpoch(members, (id) => st.firstEpochOf(id), epochs.map((e) => e.id)) : null,
+    parents: pt5ParentChoices(st.doc.graph, null).filter((p) => !banned.has(p.id)),
+    namePlaceholder: pt5FreeName(st.doc.graph, t("pt5.stem")),
+  });
+  if (o.parent) (form.body.querySelector<HTMLSelectElement>("[data-pt5-parent]") ?? { value: "" }).value = o.parent;
+  const ans = await openDialog({
+    title: members.length ? t("pt5.dlgGroup", { n: members.length }) : t("pt5.dlgNew"),
+    body: form.body, ok: t(members.length ? "pt5.form.okGroup" : "pt5.form.okNew"), kind: "pt5-create",
+  });
+  if (!ans.ok || store !== st) return null;
+  const c = form.choice();
+  const name = c.name || pt5FreeName(st.doc.graph, t("pt5.stem"));
+  let fu = "";
+  st.batch(() => {
+    fu = st.newId();
+    // [scelta PT5] the role is written as chosen, the exemplar too: declared, as the scale
+    st.addNode({ id: fu, node_type: JAR_FU_TYPE, name, description: "", data: { scale: c.scale, pattern_role: c.role } } as EmNode);
+    if (c.epoch) st.addEdge(fu, c.epoch, "has_first_epoch");
+    if (c.parent) st.addEdge(fu, c.parent, JAR_MEMBER_EDGE);
+    for (const m of members) st.addEdge(m, fu, JAR_MEMBER_EDGE);
+  });
+  const msg = members.length
+    ? t("pt5.created", { unit: name, scale: t(`fm.scale.${c.scale}`), n: members.length })
+    : t("pt5.createdEmpty", { unit: name, scale: t(`fm.scale.${c.scale}`) });
+  pt5Last = { id: fu, members, scale: c.scale, role: c.role, epoch: c.epoch, parent: c.parent, name };
+  toastUndo(msg, st);
+  logInfo(`${t("log.edit.prefix")}: ${msg}`, [fu, ...members]);
+  // [scelta PT5] the windows on the tab Pattern in MANUAL go to the new
+  // pattern's step, so that it is seen where it was made (from the distance
+  // the camera keeps choosing)
+  if (FM_ON) for (const w of windowsOf()) if (w.type === "graph" && ptOn(w.id) && fmScaleMode(w.id) === "manual") setFmScaleStep(w.id, c.scale);
+  select(fu);
+  fmAsk();
+  renderAreaHeaders();
+  return fu;
+}
+/** a pattern (or a unit) put INSIDE the pattern `into`: the jar's «add» (one
+ *  step, refused with its reason when it would close a cycle) */
+function ptNest(member: string, into: string): boolean {
+  if (!FM_ON || !store || refuseReadOnly()) return false;
+  return jarGesture([member], into, { kind: "add" });
+}
+/** the membership `member → from` taken away (one step, «Undo» in the toast) */
+function ptUnnest(member: string, from: string): boolean {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return false;
+  const e = st.doc.graph.edges.find((ed) => ed.edge_type === JAR_MEMBER_EDGE && ed.source === member && ed.target === from);
+  if (!e) return false;
+  st.batch(() => st.deleteEdge(e));
+  const msg = t("pt5.unnested", { name: jarName(member), unit: jarName(from) });
+  toastUndo(msg, st);
+  logInfo(`${t("log.edit.prefix")}: ${msg}`, [member, from]);
+  fmAsk();
+  return true;
+}
+/** MICRO-PT5 p.3 · the Inspector of a pattern: «Part of…» — the patterns it is
+ *  inside (each a link, each with ✕ that takes it out) and a search among the
+ *  patterns it may enter (no cycle, not twice) */
+function renderPatternParents(nodeId: string): HTMLElement | null {
+  const st = storeOfNode(nodeId) ?? store;
+  if (!FM_ON || !st || st !== store || st.node(nodeId)?.node_type !== JAR_FU_TYPE) return null;
+  const g = st.doc.graph;
+  const box = document.createElement("div");
+  box.className = "insp-pattern-role insp-pattern-parents";
+  box.dataset.inspPatternParents = nodeId;
+  const lab = document.createElement("label");
+  lab.className = "insp-field-label";
+  lab.textContent = t("pt5.partOf");
+  lab.title = t("pt5.partOfHint");
+  box.appendChild(lab);
+  const list = document.createElement("div");
+  list.className = "pt5-parents";
+  const cur = pt5ParentsOf(g, nodeId);
+  if (!cur.length) { const n = document.createElement("span"); n.className = "pt5-none"; n.textContent = t("pt5.partOfNone"); list.appendChild(n); }
+  for (const p of cur) {
+    const chip = document.createElement("span");
+    chip.className = "pt5-parent";
+    chip.dataset.pt5Parent = p;
+    const go = document.createElement("button");
+    go.type = "button"; go.className = "tv-link"; go.dataset.fmGo = p;
+    const sc = pt5ScaleOf(st, p);
+    go.textContent = `${jarName(p)}${sc ? ` · ${t(`fm.scale.${sc}`)}` : ""}`;
+    go.addEventListener("click", () => select(p));
+    const x = document.createElement("button");
+    x.type = "button"; x.className = "pt5-remove"; x.dataset.pt5Remove = p;
+    x.textContent = "✕";
+    x.title = t("pt5.partOfRemove", { unit: jarName(p) });
+    x.addEventListener("click", () => { if (ptUnnest(nodeId, p)) refreshInspector(); });
+    chip.append(go, x);
+    list.appendChild(chip);
+  }
+  box.appendChild(list);
+  const choices = pt5ParentChoices(g, nodeId);
+  const q = document.createElement("input");
+  q.type = "search";
+  q.className = "insp-input pt5-search";
+  q.dataset.pt5Search = "1";
+  q.placeholder = t(choices.length ? "pt5.partOfSearch" : "pt5.partOfNoChoice");
+  q.disabled = !choices.length;
+  const found = document.createElement("div");
+  found.className = "pt5-found";
+  found.dataset.pt5Found = "1";
+  const show = (): void => {
+    found.textContent = "";
+    if (!q.value.trim() && document.activeElement !== q) return;
+    const hits = FM_ON ? pt5SearchChoices(choices, q.value, (s) => t(`fm.scale.${s}`)).slice(0, 8) : [];
+    if (!hits.length) { const n = document.createElement("span"); n.className = "pt5-none"; n.textContent = t("pt5.partOfNothing"); found.appendChild(n); return; }
+    for (const h of hits) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "pt5-choice"; b.dataset.pt5Choice = h.id;
+      b.textContent = `${h.name}${h.scale ? ` · ${t(`fm.scale.${h.scale}`)}` : ""}`;
+      // mousedown: before the input's blur empties the list
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("click", () => { if (FM_ON && ptNest(nodeId, h.id)) refreshInspector(); });
+      found.appendChild(b);
+    }
+  };
+  q.addEventListener("input", show);
+  q.addEventListener("focus", show);
+  q.addEventListener("blur", () => setTimeout(show, 0));
+  box.append(q, found);
+  return box;
+}
 
 /** The lasso of the Space: armed from its menu; at the release the proxies
  *  inside are selected and the person is asked «New functional unit» / «Read
@@ -76808,7 +77014,13 @@ function renderPatternScale(nodeId: string): HTMLElement | null {
     refreshSurfaces("functional-matrix");
   });
   box.append(lab, sel);
-  return box;
+  // MICRO-PT5 p.3 · under the scale, «Part of…»: the patterns it is inside
+  const parents = FM_ON ? renderPatternParents(nodeId) : null;
+  if (!parents) return box;
+  const wrap = document.createElement("div");
+  wrap.className = "insp-pattern-wrap";
+  wrap.append(box, parents);
+  return wrap;
 }
 
 function renderBrSection(brId: string): HTMLElement | null {
@@ -76987,6 +77199,9 @@ function showContextMenu(clientX: number, clientY: number, win?: Win): void {
   // MICRO-MF05 · EMBARGO · the jar: «Read as…» on the selection
   if (FM_ON && ids.some((id) => jarCanBeMember(store!.node(id)?.node_type)))
     item(t("jar.readAs"), () => { void jarReadAs(ids); }).dataset.cmd = "jar-read-as";
+  // MICRO-PT5 · «Group into a pattern…»: a new pattern over the selection
+  if (FM_ON && ids.some((id) => jarCanBeMember(store!.node(id)?.node_type)))
+    item(t("pt5.group"), () => { void ptCreate(ids); }).dataset.cmd = "pt5-group";
   if (units.length) {
     if (compactableUnits(store.doc).some((u) => units.includes(u)))
       item(t("compact.cmd"), () => runCompact(units)).dataset.cmd = "compact";

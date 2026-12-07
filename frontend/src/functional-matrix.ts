@@ -125,6 +125,21 @@ export interface FmHost {
    *  «create one» — the creation of a pattern (MICRO-PT5's when it is there,
    *  the jar's «New pattern…» meanwhile) on the patterns `of` that step */
   createWider?(of: string[], scale: string): void;
+  /** MICRO-PT5 · creating a pattern (main.ts writes it, one step of the store):
+   *  «Group into a pattern…» on the selection, «New pattern…» (empty), a
+   *  circle dropped on another one (nesting), the multiple selection */
+  create?: {
+    group(): void;
+    empty(): void;
+    /** `member` (a pattern) put inside `into`; false: refused or nothing */
+    nest(member: string, into: string): boolean;
+    /** ⇧ / ⌘ click: in or out of the multiple selection */
+    toggle(id: string): void;
+    /** the multiple selection (all of it) */
+    selection(): string[];
+    /** something selected can enter a pattern */
+    canGroup(): boolean;
+  };
 }
 
 /** MICRO-PT1 · how one drawing of the Functional Matrix is asked: the tab
@@ -449,7 +464,11 @@ interface DrawCtx {
   /** MICRO-PT4 · the tab Pattern's default for the patterns of the step: closed
    *  (circles) or open (braces); null: the panel's rule (PT1/PT2) */
   def?: FmFoldDefault | null;
+  /** MICRO-PT5 · the rest of the multiple selection (⇧ / ⌘ click), marked too */
+  selAll?: Set<string>;
 }
+/** MICRO-PT5 · the node is the selection or in the multiple selection */
+const isSel = (c: DrawCtx, id: string): boolean => c.sel === id || !!c.selAll?.has(id);
 
 /** MICRO-PT1 · a pattern whose content is not known: no member read, no
  *  sub-pattern (drawn from above, a «descending» identity) — an EMPTY bubble,
@@ -540,8 +559,8 @@ function subCircles(c: DrawCtx, u: FmUnit, cx: number, cy: number, R: number, de
   ringOf(kids.length, cx, cy, R).forEach((p, i) => {
     const k = c.by.get(kids[i])!;
     const col = evidenceColour(k.evidence);
-    const dim = c.lit && !c.lit.fus.has(k.id) ? " fm-dim" : "";
-    const sel = c.sel === k.id;
+    const dim = c.lit && !c.lit.fus.has(k.id) && !isSel(c, k.id) ? " fm-dim" : "";
+    const sel = isSel(c, k.id);
     // MICRO-PT2 · a selected unit read by this sub-pattern: its circle is ringed
     // too (a network: every pattern holding it says so)
     const holds = !sel && holdsUnit(c, k.id);
@@ -570,8 +589,8 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
       const col = evidenceColour(u.evidence);
       const cx = x + w / 2, cy = y + 4 + R;
       const dash = bubbleDash(u, appearance);
-      const dim = c.lit && !c.lit.fus.has(id) ? " fm-dim" : "";
-      const selected = c.sel === id;
+      const dim = c.lit && !c.lit.fus.has(id) && !isSel(c, id) ? " fm-dim" : "";
+      const selected = isSel(c, id);
       // the selection of the Matrix found again inside its bubble (PT1, 3)
       const holds = !selected && holdsUnit(c, id);
       const role = c.role?.(id) ?? u.role ?? null;
@@ -597,7 +616,9 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
       if (rl.line === "double")
         s += `<circle class="fm-bubble-type" cx="${cx}" cy="${cy}" r="${R - rl.gap}" fill="none" stroke="${col}" stroke-width="${rl.width}"${roleInnerDash(role, dash)} pointer-events="none"/>`;
       if (!empty) s += subCircles(c, u, cx, cy, R, 1, new Set([...path, id]));
-      const n = empty ? pr.unknownLabel : String(u.count_all);
+      // MICRO-PT5 · a pattern holding only patterns whose units are not known
+      // (a province over an empty city): no unit counted is «?», not «0»
+      const n = empty || u.count_all === 0 ? pr.unknownLabel : String(u.count_all);
       const ny = kids.length ? cy - R * 0.62 + 4 : cy + 4;
       s += `<text class="fm-count${empty ? " fm-count-empty" : ""}" data-fm-fold="${esc(id)}" x="${cx}" y="${ny}" text-anchor="middle">${n}</text>`;
       s += `<text class="fm-label fm-bubble-name" x="${cx}" y="${cy + R + 14}" text-anchor="middle">${esc(fit(u.name, w - 4))}</text>`;
@@ -675,8 +696,8 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
       // MF09 · an instance dashed; a symbol's instance dashed and dotted
       const dash = bubbleDash(u, appearance);
       const share = lane !== null ? u.present?.find((p) => p.id === lane)?.share ?? null : null;
-      const dim = c.lit && !c.lit.fus.has(id) ? " fm-dim" : "";
-      const selected = c.sel === id;
+      const dim = c.lit && !c.lit.fus.has(id) && !isSel(c, id) ? " fm-dim" : "";
+      const selected = isSel(c, id);
       const home = u.lane ? c.laneName.get(u.lane) ?? u.lane : "";
       const title = `${u.name}${u.scale ? ` · ${c.t(`fm.scale.${u.scale}`)}` : ""} · ${fmSpan(u.life)} · ${c.t(`fm.ev.${u.evidence}`)}` +
         (appearance ? ` · ${c.t("fm.appearance", { lane: home })}` : "") +
@@ -848,6 +869,27 @@ export function fmStepFromShares(steps: string[], shares: Record<string, number[
   // until its patterns are clearly small — under HALF the threshold — so
   // that, moving away, every declared scale is passed before the city
   // [scelta SP6; measured: room → building → city, not room → city]
+  // MICRO-PT5 · an ECHO: a wider step that measures only what the step under
+  // it measures (Templu v13: «Tempio» over six rooms of which one only has
+  // proxies, a «City» whose only known content is the temple, a «Province»
+  // over the city — the same proxies, the same share). The distance cannot
+  // tell them apart, so they come one after the other: an echo holds down to
+  // HALF its narrower step's threshold (a quarter for the echo of an echo…)
+  // [scelta PT5; measured: room → building → territory, not room → territory].
+  // Equal = within 2 %. The widest step is the fallback anyway.
+  const mm = steps.map((sc) => med(shares[sc]));
+  const echo = mm.map((m, i) => {
+    const n = i + 1 < mm.length ? mm[i + 1] : null;
+    return m != null && n != null && Math.abs(m - n) <= 0.02 * Math.max(m, n);
+  });
+  for (let i = steps.length - 2; i >= 1; i--) {
+    if (!echo[i]) continue;
+    let k = 0;
+    for (let j = i; j < steps.length && echo[j]; j++) k++;
+    const base = share / 2 ** k;
+    const need = ci === i ? base - margin / 2 : ci >= 0 && ci < i ? base + margin / 2 : base;
+    if (mm[i]! >= need) return steps[i];
+  }
   if (steps.length > 1 && med(shares[steps[0]]) == null) {
     const m1 = med(shares[steps[1]]);
     const need = ci === 0 ? share / 2 + margin : share / 2;
@@ -1212,11 +1254,12 @@ export function fmToggleFold(winId: string, unitId: string): void {
 export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost["t"],
                       fold: { open: Set<string>; closed: Set<string> } = { open: new Set(), closed: new Set() },
                       more: { shows?: (type: string | null) => boolean; role?: (id: string) => string | null;
-                              scaleStep?: string | null; def?: FmFoldDefault | null } = {}): string {
+                              scaleStep?: string | null; def?: FmFoldDefault | null; selAll?: string[] } = {}): string {
   const by = unitsById(a);
   const c: DrawCtx = { a, by, laneName: new Map(a.lanes.map((l) => [l.id, l.name])), lit: fmLitOf(sel, a), sel,
                        open: fold.open, closed: fold.closed, t, rects: new Map(), shows: more.shows, role: more.role,
-                       readers: a.readers, scaleStep: more.scaleStep ?? null, def: more.def ?? null };
+                       readers: a.readers, scaleStep: more.scaleStep ?? null, def: more.def ?? null,
+                       selAll: more.selAll && more.selAll.length > 1 ? new Set(more.selAll) : undefined };
   const W = Math.max(360, width);
   const inner = W - RAIL - 62;   // room on the right for the chain and its kind
   const lanes = [...a.lanes];
@@ -1456,6 +1499,27 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
     ra.addEventListener("click", () => h.jar?.readAs());
     head.appendChild(ra);
   }
+  // MICRO-PT5 · «Group into a pattern…» (the selection: ⇧ / ⌘ click adds) and
+  // «New pattern…» (empty: drawn from above, its content not known)
+  if (h.create) {
+    const cr = h.create;
+    const g = document.createElement("button");
+    g.type = "button";
+    g.className = "fm-readas fm-pt5";
+    g.dataset.pt5Group = "1";
+    g.textContent = t("pt5.group");
+    g.title = t("pt5.groupHint");
+    g.disabled = !cr.canGroup();
+    g.addEventListener("click", () => cr.group());
+    const nw = document.createElement("button");
+    nw.type = "button";
+    nw.className = "fm-readas fm-pt5";
+    nw.dataset.pt5New = "1";
+    nw.textContent = t("pt5.newPattern");
+    nw.title = t("pt5.newPatternHint");
+    nw.addEventListener("click", () => cr.empty());
+    head.append(g, nw);
+  }
   // MICRO-PT4 · «Open all» · «Close all» (+ / − with the focus on the tab)
   if (opts.tab) {
     const cur = fmFoldDefault(winId);
@@ -1484,7 +1548,8 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   const wrap = document.createElement("div");
   wrap.className = "fm-scroll";
   const width = Math.max(420, (body.clientWidth || 640) - 8);
-  wrap.innerHTML = fmSvg(a, width, h.selected(), t, foldsOf(winId), { shows: opts.shows, role: h.role, scaleStep, def });
+  wrap.innerHTML = fmSvg(a, width, h.selected(), t, foldsOf(winId), { shows: opts.shows, role: h.role, scaleStep, def,
+                                                                       selAll: h.create?.selection() });
   if (scaleStep) wrap.dataset.fmScaleStep = scaleStep;
   if (def) wrap.dataset.fmFoldDefault = def;
   body.appendChild(wrap);
@@ -1525,9 +1590,19 @@ function afterDraw(body: HTMLElement, wrap: HTMLElement, winId: string, h: FmHos
   // MICRO-MF05 · the jar: an instance dragged from its brace to another one
   // moves the membership, Alt (⌥) held at the release copies it
   if (h.jar) armInstanceDrag(wrap, h);
+  // MICRO-PT5 p.3 · a circle dropped on another one: the pattern inside it
+  if (h.create) armBubbleDrag(wrap, h);
   wrap.addEventListener("click", (ev) => {
     if (dragJustEnded) { dragJustEnded = false; return; }
     const el = ev.target as Element;
+    // MICRO-PT5 · ⇧ / ⌘ click: a pattern (or a member) in or out of the
+    // multiple selection, which «Group into a pattern…» reads
+    if ((ev.shiftKey || ev.metaKey || ev.ctrlKey) && h.create) {
+      const hit = el.closest<SVGElement>("[data-fm-sub]")?.getAttribute("data-fm-sub")
+        ?? el.closest<SVGElement>("[data-fm-member]")?.getAttribute("data-fm-member")
+        ?? el.closest<SVGElement>("[data-fm-unit]")?.getAttribute("data-fm-unit");
+      if (hit) { h.create.toggle(hit); return; }
+    }
     // MICRO-PT1 · a circle inside a bubble: its sub-pattern, selected
     const sub = el.closest<SVGElement>("[data-fm-sub]");
     if (sub) { h.select(sub.getAttribute("data-fm-sub")!); return; }
@@ -1626,6 +1701,67 @@ function armInstanceDrag(wrap: HTMLElement, h: FmHost): void {
       (ghost as HTMLElement | null)?.remove();
       inst.classList.remove("fm-dragging");
       fmDropHover(null);
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("keydown", esc, true);
+  });
+}
+
+/** MICRO-PT5 p.3 · the drag of a pattern's CIRCLE (a closed pattern of the
+ *  step, or a sub-pattern's circle inside one) onto another pattern (its
+ *  circle or its braces): the pattern goes INSIDE it (`is_in_functional_unit`,
+ *  added: a network — it stays where it already is). Esc: nothing. */
+function armBubbleDrag(wrap: HTMLElement, h: FmHost): void {
+  wrap.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.shiftKey || ev.metaKey || ev.ctrlKey) return;
+    const el = ev.target as Element;
+    if (el.closest("[data-fm-inst]")) return;
+    const sub = el.closest<SVGElement>("[data-fm-sub]");
+    const bub = sub ? null : el.closest<SVGElement>("[data-fm-bubble]");
+    const member = sub?.getAttribute("data-fm-sub") ?? bub?.getAttribute("data-fm-unit") ?? null;
+    if (!member) return;
+    const label = sub?.querySelector("title")?.textContent ?? bub?.querySelector(".fm-bubble-name")?.textContent ?? member;
+    const x0 = ev.clientX, y0 = ev.clientY;
+    let ghost: HTMLElement | null = null;
+    const end = (): void => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("keydown", esc, true);
+      ghost?.remove();
+      fmDropHover(null);
+    };
+    const target = (e: PointerEvent): string | null => {
+      const to = fmDropTargetAt(e.clientX, e.clientY);
+      return to && to !== member ? to : null;
+    };
+    const move = (e: PointerEvent): void => {
+      if (!ghost && Math.hypot(e.clientX - x0, e.clientY - y0) < DRAG_PX) return;
+      if (!ghost) {
+        ghost = document.createElement("div");
+        ghost.className = "fm-ghost fm-ghost-pattern";
+        ghost.dataset.fmGhost = member;
+        ghost.dataset.pt5Ghost = member;
+        ghost.textContent = `◯ ${label}`;
+        document.body.appendChild(ghost);
+      }
+      ghost.style.left = `${e.clientX + 10}px`;
+      ghost.style.top = `${e.clientY + 8}px`;
+      fmDropHover(target(e));
+    };
+    const up = (e: PointerEvent): void => {
+      const dragged = !!ghost;
+      end();
+      if (!dragged) return;
+      dragJustEnded = true;
+      setTimeout(() => { dragJustEnded = false; }, 0);
+      const to = target(e);
+      if (to) h.create?.nest(member, to);
+    };
+    const esc = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      end();
     };
     window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", up, true);
