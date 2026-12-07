@@ -451,7 +451,9 @@ const BUILTIN_WORKSPACES: WorkspacePreset[] = [
         // MICRO-CONTENTS-3 F1 F2 F18 · the chain of the files: a graph window on
         // the DTC — MICRO-PT4 · a graph window with its tabs, on the tab DTC (the
         // Chain as a type of window is gone)
-        { name: "chain", type: "graph", state: { mode: "dtc" } },
+        // MICRO-PT6 (E.D., 7 Dec 2026) · ONLY HERE the other tabs are hidden: the
+        // Archive's «giusto solo DTC» (`chain` keeps the head without views)
+        { name: "chain", type: "graph", state: { mode: "dtc", chain: true } },
       ],
       active: "files",
       // MICRO-ARCHIVIO-2 · V3 = «sotto la finestra File» (E.D., 27 Oct 2026):
@@ -961,6 +963,10 @@ function seedRegistry(): Registry {
  * status bar now, and the Inspector has one panel. Pure, and idempotent: a
  * window already migrated passes through unchanged.
  */
+/** MICRO-PT6 · the Archive's window on the DTC: the one graph window whose
+ *  other tabs are hidden (`state.chain`, `isChainWin`) */
+export const ARCHIVE_DTC_WIN = "assets:chain";
+
 export function migrateWin(w: Win): Win {
   const state = { ...(w.state ?? {}) };
   // AUDIT N4 · ONE TRACER: the Annotator is the Doc window now. The type stays
@@ -983,7 +989,8 @@ export function migrateWin(w: Win): Win {
   // MICRO-PT4 (E.D., 7 Dec 2026, p.8) · THE CHAIN IS GONE as a type of window:
   // a saved «Transformation chain (DTC)» opens as the graph window it was
   // built on, on its tab DTC
-  if (w.type === "graph" && state["chain"] !== undefined) {
+  // MICRO-PT6 · …except the Archive's own DTC window, whose other tabs stay hidden
+  if (w.type === "graph" && state["chain"] !== undefined && w.id !== ARCHIVE_DTC_WIN) {
     delete state["chain"];
     state["mode"] = "dtc";
     return { ...w, state };
@@ -1158,9 +1165,16 @@ function loadRegistry(): Registry {
       if (wins.length !== entry.wins.length) migratedOnLoad = true;
       if (!wins.length) continue;
       const migrated = wins.map((w) => migrateWin({ ...w, state: w.state ?? {} }));
+      // MICRO-PT6 · the Archive's DTC window saved by PT4 (its tabs shown): hidden again
+      if (preset.id === "assets") for (const w of migrated)
+        if (w.id === ARCHIVE_DTC_WIN && w.type === "graph" && w.state["mode"] === "dtc" && w.state["chain"] === undefined) {
+          w.state["chain"] = true;
+          migratedOnLoad = true;
+        }
       // (MICRO-CONTENTS-3 F1 made the Archive's DTC window a Chain here;
       // MICRO-PT4 · the Chain is gone: `migrateWin` gives it back its tabs)
-      if (migrated.some((w, i) => w.type !== wins[i].type || (wins[i].state ?? {})["chain"] !== undefined ||
+      if (migrated.some((w, i) => w.type !== wins[i].type
+          || ((wins[i].state ?? {})["chain"] !== undefined) !== (w.state["chain"] !== undefined) ||
           w.state["current.panel"] !== (wins[i].state ?? {})["current.panel"] ||
           w.state["current.table.sheet"] !== (wins[i].state ?? {})["current.table.sheet"]))
         migratedOnLoad = true;

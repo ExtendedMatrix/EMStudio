@@ -217,9 +217,16 @@ try {
     // MICRO-PT4 · the patterns of the step are CIRCLES until opened
     ok(await H(page, () => !!document.querySelector('.pt-layer [data-fm-unit="CASTLE"][data-fm-bubble="1"]') && !document.querySelector('.pt-layer .fm-scroll[data-fm-fold-default="closed"] [data-fm-unit="CASTLE"]:not([data-fm-bubble])')),
        "PT4 · at «edificio» the castle is a circle (the patterns of the step closed by default)");
+    // MICRO-PT6 (E.D.: the circles are nodes) · ONE click selects the circle, it stays a circle
     await H(page, () => document.querySelector('.pt-layer [data-fm-unit="CASTLE"] .fm-bubble-disc').dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await page.waitForSelector('.pt-layer [data-fm-unit="CASTLE"][data-fm-bubble="1"][data-fm-selected="1"]', { timeout: 10000 });
+    ok(true, "PT6 · a click on the circle SELECTS it (a node like a unit), it stays a circle");
+    // …two clicks in time open it into its braces (the selection redraws: the double click by time)
+    await H(page, () => { for (let i = 0; i < 2; i++) document.querySelector('.pt-layer [data-fm-unit="CASTLE"] .fm-bubble-disc')?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     await page.waitForSelector('.pt-layer [data-fm-unit="CASTLE"]:not([data-fm-bubble])', { timeout: 10000 });
-    ok(true, "PT4 · a click on the circle opens it into its braces");
+    ok(true, "PT6 · two clicks on the circle (a double click) open it into its braces");
+    // the clicks selected the castle: the Matrix's selection (USM1) back for what follows
+    await H(page, () => window.__EM_DRAG__.select("USM1"));
     await page.locator('.pt-layer [data-fm-fold-all="close"]').click();
     await page.waitForSelector('.pt-layer [data-fm-unit="CASTLE"][data-fm-bubble="1"]', { timeout: 10000 });
     ok(true, "PT4 · «Close all»: the castle a circle again");
@@ -431,8 +438,8 @@ try {
     // 4e · MICRO-PT3 · the scale's field in the Inspector of the pattern
     const scaleSel = '[data-insp-pattern-scale="STORES"] select';
     await page.waitForSelector(scaleSel, { timeout: 20000 });
-    eq(await H(page, (q) => [...document.querySelector(q).options].map((o) => o.value), scaleSel), ["", "territory", "complex", "building", "room", "component"],
-       "4e · PT3 · the Inspector's scale: «— not declared» and the five classes of the datamodel");
+    eq(await H(page, (q) => [...document.querySelector(q).options].map((o) => o.value), scaleSel), ["", "region", "territory", "complex", "building", "room", "component"],
+       "4e · PT3 · the Inspector's scale: «— not declared» and the six classes of the datamodel (PT6: «region» above territory)");
     eq(await H(page, (q) => document.querySelector(q).value, scaleSel), "room", "4e · …showing the declared scale of the stores");
     // 4f · MICRO-PT3 · «Scale: manual · from the distance» in the tab's row
     const sw = await H(page, () => { const b = document.querySelector(".pt-on [data-fm-scale-mode]");

@@ -33,7 +33,8 @@
 export const MEMBER_EDGE = "is_in_functional_unit";
 export const FU_TYPE = "FunctionalUnitNodeGroup";
 /** the scales of a functional unit (LG2, `data.scale`), from the widest */
-export const SCALES = ["territory", "complex", "building", "room", "component"] as const;
+// MICRO-PT6 · «region» above «territory» (s3Dgraphy node datamodel 1.6.62)
+export const SCALES = ["region", "territory", "complex", "building", "room", "component"] as const;
 
 export interface JarNode { id: string; node_type?: string; name?: string | null; data?: unknown; description?: string | null }
 export interface JarEdge { id?: string; edge_type?: string; source: string; target: string }

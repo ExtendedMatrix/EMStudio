@@ -20085,6 +20085,12 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
     toggle: (id: string) => toggleSelect(id),
     selection: () => [...selectedIds],
     canGroup: () => !!store && jarCandidates(store.doc.graph, [...selectedIds], jarCanBeMember).length > 0,
+    // MICRO-PT6 · the circles as nodes: the lasso, the right click, out by a drag,
+    // «Accept the proposed life»
+    selectMany: (ids: string[], add: boolean) => { selectMany(add ? [...new Set([...selectedIds, ...ids])] : ids); },
+    menu: (id: string, x: number, y: number, fold: () => void, open: boolean) => ptMenu(id, x, y, fold, open),
+    unnest: (member: string, from: string) => ptUnnest(member, from),
+    acceptLife: (id: string, first: string, last: string | null) => ptAcceptLife(id, first, last),
   } } : {}),
   // MICRO-MF05 · the jar's gestures inside the Functional Matrix
   ...(FM_ON ? { jar: {
@@ -20286,6 +20292,31 @@ const pt5ScaleOf = (st: DocumentStore, id: string): string | null => {
   const s = ((st.node(id)?.data ?? {}) as Record<string, unknown>).scale;
   return typeof s === "string" ? s : null;
 };
+/** MICRO-PT6 · members that are patterns with a PROPOSED life (no declared
+ *  one): the creation dialog says it and «Accept the proposed life» sets the epoch. */
+function pt6ProposeLife(body: HTMLElement, members: string[]): void {
+  if (!FM_ON) return;
+  const ans0 = fmState().answer;
+  const props = members.map((m) => ans0?.units.find((u) => u.id === m)?.life_proposed ?? null)
+    .filter((p): p is NonNullable<typeof p> => !!p && !!p.epochs.first);
+  const sel = body.querySelector<HTMLSelectElement>("[data-pt5-epoch]");
+  if (props.length && sel && !sel.value) {
+    props.sort((x, y) => (x.life[0] ?? Infinity) - (y.life[0] ?? Infinity));
+    const p0 = props[0];
+    const row = document.createElement("p");
+    row.className = "jar-epoch-from pt6-proposed";
+    row.dataset.pt6Proposed = p0.epochs.first!;
+    row.textContent = t("pt6.dlgProposed", { span: `${p0.life[0] ?? "…"}–${p0.life[1] ?? "…"}`, epoch: jarName(p0.epochs.first!) }) + " ";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "fm-accept-life";
+    b.dataset.pt6AcceptLife = "1";
+    b.textContent = t("fm.proposed.accept");
+    b.addEventListener("click", () => { sel.value = p0.epochs.first!; b.disabled = true; });
+    row.appendChild(b);
+    sel.closest("label, .jar-field, div")?.after(row);
+  }
+}
 /** «Group into a pattern…» (`ids`, else the selection) or, with `empty`,
  *  «New pattern…». Gives back the new pattern's id (null: nothing made). */
 async function ptCreate(ids: string[] | null, o: { empty?: boolean; parent?: string | null } = {}): Promise<string | null> {
@@ -20314,6 +20345,7 @@ async function ptCreate(ids: string[] | null, o: { empty?: boolean; parent?: str
     namePlaceholder: pt5FreeName(st.doc.graph, t("pt5.stem")),
   });
   if (o.parent) (form.body.querySelector<HTMLSelectElement>("[data-pt5-parent]") ?? { value: "" }).value = o.parent;
+  if (FM_ON) pt6ProposeLife(form.body, members);
   const ans = await openDialog({
     title: members.length ? t("pt5.dlgGroup", { n: members.length }) : t("pt5.dlgNew"),
     body: form.body, ok: t(members.length ? "pt5.form.okGroup" : "pt5.form.okNew"), kind: "pt5-create",
@@ -20363,6 +20395,78 @@ function ptUnnest(member: string, from: string): boolean {
   logInfo(`${t("log.edit.prefix")}: ${msg}`, [member, from]);
   fmAsk();
   return true;
+}
+/** MICRO-PT6 · the verbs of a pattern in a menu (`item` adds a button): «Put
+ *  inside…» (the patterns it may enter: no cycle, not twice) and «Take out
+ *  of…» (the patterns it is in), each one step of the store */
+function ptMenuItems(item: (label: string, run: () => void) => HTMLButtonElement, id: string): void {
+  const st = store;
+  if (!FM_ON || !st) return;
+  const g = st.doc.graph;
+  const into = pt5ParentChoices(g, id);
+  const MAX = 10;
+  for (const p of into.slice(0, MAX))
+    item(t("pt6.putInto", { unit: p.name, scale: p.scale ? t(`fm.scale.${p.scale}`) : "—" }), () => { ptNest(id, p.id); }).dataset.cmd = `pt6-into:${p.id}`;
+  if (into.length > MAX)
+    item(t("pt6.putIntoMore", { n: into.length - MAX }), () => { select(id); }).dataset.cmd = "pt6-into-more";
+  for (const p of pt5ParentsOf(g, id))
+    item(t("pt6.takeOut", { unit: jarName(p) }), () => { ptUnnest(id, p); }).dataset.cmd = `pt6-out:${p}`;
+}
+/** MICRO-PT6 (E.D., 7 Dec 2026: «Raggruppa… non è intuitivo») · the right
+ *  click on a pattern of the tab Pattern: «Group into a pattern…» (the
+ *  selection when the pattern is in it, else the pattern alone), «New
+ *  pattern…» (an empty one INSIDE it [scelta PT6]), «Put inside…», «Take out
+ *  of…», «Open / Close» */
+function ptMenu(id: string, clientX: number, clientY: number, fold: () => void, open: boolean): void {
+  hideContextMenu();
+  const st = store;
+  if (!FM_ON || !st || !st.node(id)) return;
+  if (!selectedIds.has(id)) select(id);
+  const menu = document.createElement("div");
+  menu.className = "ctx-menu pt6-menu";
+  menu.dataset.pt6Menu = id;
+  menu.style.left = Math.min(clientX, innerWidth - 230) + "px";
+  menu.style.top = clientY + "px";
+  const header = document.createElement("div");
+  header.className = "ctx-header";
+  header.textContent = jarName(id);
+  menu.appendChild(header);
+  const item = (label: string, run: () => void): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => { hideContextMenu(); run(); };
+    menu.appendChild(b);
+    return b;
+  };
+  const sep = (): void => { const d = document.createElement("div"); d.className = "ctx-sep"; menu.appendChild(d); };
+  const ids = selectedIds.has(id) && selectedIds.size > 1 ? [...selectedIds] : [id];
+  item(t("pt5.group"), () => { void ptCreate(ids); }).dataset.cmd = "pt6-group";
+  const isPattern = st.node(id)?.node_type === JAR_FU_TYPE;
+  if (isPattern) item(t("pt6.newInside"), () => { void ptCreate(null, { empty: true, parent: id }); }).dataset.cmd = "pt6-new";
+  else item(t("pt5.newPattern"), () => { void ptCreate(null, { empty: true }); }).dataset.cmd = "pt6-new";
+  if (isPattern) {
+    sep();
+    ptMenuItems(item, id);
+    sep();
+    item(t(open ? "pt6.close" : "pt6.open"), fold).dataset.cmd = "pt6-fold";
+  }
+  document.body.appendChild(menu);
+  ctxMenuEl = ctxFloating(keepOnScreen(menu));
+}
+/** MICRO-PT6 · «Accept the proposed life»: the epochs that declare it written
+ *  (`has_first_epoch`, and `survive_in_epoch` for the epoch of its end when it
+ *  is another one) — one step, «Undo» in the toast */
+function ptAcceptLife(id: string, first: string, last: string | null): void {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly() || !st.node(id) || !st.node(first)) return;
+  st.batch(() => {
+    st.addEdge(id, first, "has_first_epoch");
+    if (last && last !== first && st.node(last)) st.addEdge(id, last, "survive_in_epoch");
+  });
+  const msg = t("pt6.lifeAccepted", { unit: jarName(id), first: jarName(first), last: last ? jarName(last) : "—" });
+  toastUndo(msg, st);
+  logInfo(`${t("log.edit.prefix")}: ${msg}`, [id, first, ...(last ? [last] : [])]);
+  fmAsk();
 }
 /** MICRO-PT5 p.3 · the Inspector of a pattern: «Part of…» — the patterns it is
  *  inside (each a link, each with ✕ that takes it out) and a search among the
@@ -77202,6 +77306,9 @@ function showContextMenu(clientX: number, clientY: number, win?: Win): void {
   // MICRO-PT5 · «Group into a pattern…»: a new pattern over the selection
   if (FM_ON && ids.some((id) => jarCanBeMember(store!.node(id)?.node_type)))
     item(t("pt5.group"), () => { void ptCreate(ids); }).dataset.cmd = "pt5-group";
+  // MICRO-PT6 · a pattern in the Matrix / Liquid Graph is a node like the others:
+  // «Put inside…», «Take out of…» there too
+  if (FM_ON && ids.length === 1 && store.node(ids[0])?.node_type === JAR_FU_TYPE) ptMenuItems(item, ids[0]);
   if (units.length) {
     if (compactableUnits(store.doc).some((u) => units.includes(u)))
       item(t("compact.cmd"), () => runCompact(units)).dataset.cmd = "compact";

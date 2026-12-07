@@ -101,9 +101,10 @@ export interface LcItem {
   by_scale?: Partial<Record<LcFScale, string>>;
 }
 /** MICRO-MF08 · the functional scales of the datamodel, from the widest */
-export type LcFScale = "territory" | "complex" | "building" | "room" | "component";
-export const LC_FSCALES: readonly LcFScale[] = ["territory", "complex", "building", "room", "component"];
-const RANK: Record<LcFScale, number> = { territory: 0, complex: 1, building: 2, room: 3, component: 4 };
+// MICRO-PT6 · «region» above «territory» (s3Dgraphy node datamodel 1.6.62)
+export type LcFScale = "region" | "territory" | "complex" | "building" | "room" | "component";
+export const LC_FSCALES: readonly LcFScale[] = ["region", "territory", "complex", "building", "room", "component"];
+const RANK: Record<LcFScale, number> = { region: 0, territory: 1, complex: 2, building: 3, room: 4, component: 5 };
 /** MICRO-MF08 · a functional unit alive in a plane with no outline there */
 export interface LcAbsent { fu: string; name: string; scale: LcFScale | null; evidence: Evidence | null; why: "no_members" | "no_outline"; ancestors: string[] }
 /** MICRO-MF07 · the symbolic layer: the hull of a functional unit's members in a plane */
@@ -404,7 +405,8 @@ export function lcMatchLane(hz: LcHorizon | null | undefined, lanes: ReadonlyArr
 
 /** the next scale down (entering) or up; null past the ends */
 export function lcStep(fs: LcFScale | "all", dir: 1 | -1): LcFScale | null {
-  if (fs === "all") return dir > 0 ? "territory" : null;
+  // MICRO-PT6 · down from «all»: the region when the graph has one, else the territory as before
+  if (fs === "all") return dir > 0 ? (scaleHas("region") ? "region" : "territory") : null;
   const i = LC_FSCALES.indexOf(fs) + dir;
   return i >= 0 && i < LC_FSCALES.length ? LC_FSCALES[i] : null;
 }

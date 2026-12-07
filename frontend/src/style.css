@@ -13201,6 +13201,40 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .fm-svg .fm-appearance > .fm-label { font-style: italic; }
 .fm-svg .fm-hl { fill: var(--accent); opacity: .28; }
 .fm-svg .fm-chainline { stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0.1 5; }
+/* MICRO-PT6 · the relations between patterns: derived light, declared dashed,
+   consolidated solid, conflict red; the succession (the chain) by its status */
+.fm-svg .fm-rel-line { stroke: var(--text); stroke-width: 1.4; opacity: .85; }
+.fm-svg .fm-rel-hit { stroke: transparent; stroke-width: 9; pointer-events: stroke; }
+.fm-svg .fm-rel-head { fill: var(--text); opacity: .85; }
+.fm-svg .fm-rel-derived .fm-rel-line { stroke-width: 1; opacity: .38; }
+.fm-svg .fm-rel-derived .fm-rel-head { opacity: .38; }
+.fm-svg .fm-rel-declared .fm-rel-line { stroke-dasharray: 6 4; }
+.fm-svg .fm-rel-consolidated .fm-rel-line { stroke-width: 2; opacity: 1; }
+.fm-svg .fm-rel-conflict .fm-rel-line { stroke: var(--danger); stroke-dasharray: 6 4; stroke-width: 1.8; opacity: 1; }
+.fm-svg .fm-rel-conflict .fm-rel-head { fill: var(--danger); opacity: 1; }
+.fm-svg .fm-rel-contact .fm-rel-line { stroke-dasharray: 1 3; opacity: .3; }
+.fm-svg .fm-rel-mixed .fm-rel-line { stroke-dasharray: 2 3; }
+.fm-svg .fm-rel-q { font: 700 10px var(--font-ui, system-ui); fill: var(--muted, #888); }
+.fm-svg .fm-rel.fm-dim { opacity: .25; }
+.fm-svg .fm-chain[data-fm-rel-status="consolidated"] .fm-chainline { stroke-width: 2.6; }
+.fm-svg .fm-chain[data-fm-rel-status="declared"] .fm-chainline { opacity: .6; }
+.fm-svg .fm-chain[data-fm-rel-status="conflict"] .fm-chainline { stroke: var(--danger); }
+.fm-sw-rel { vertical-align: middle; margin-right: 4px; overflow: visible; }
+.fm-sw-rel line { stroke: var(--text); stroke-width: 1.6; }
+.fm-sw-rel .fm-rel-sw-derived { stroke-width: 1; opacity: .4; }
+.fm-sw-rel .fm-rel-sw-declared { stroke-dasharray: 5 3; }
+.fm-sw-rel .fm-rel-sw-consolidated { stroke-width: 2.2; }
+.fm-sw-rel .fm-rel-sw-conflict { stroke: var(--danger); stroke-dasharray: 5 3; }
+.fm-sw-rel .fm-chainline { stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0.1 4; }
+/* MICRO-PT6 · the proposed life: a dashed band in the proposed lane */
+.fm-svg .fm-proposed-band { fill: none; stroke: var(--text); stroke-width: 1; stroke-dasharray: 5 4; opacity: .55; }
+.fm-svg .fm-proposed-txt { font: italic 9.5px var(--font-ui, system-ui); fill: var(--text); opacity: .7; }
+.fm-sw-proposed { display: inline-block; width: 18px; height: 10px; border: 1px dashed currentColor; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+.fm-kv-proposed .fm-v { font-style: italic; }
+.fm-accept-life { margin-left: 6px; font-size: 11px; padding: 1px 7px; cursor: pointer; }
+/* MICRO-PT6 · the lasso of the tab Pattern */
+.fm-lasso { position: fixed; z-index: 9999; pointer-events: none; border: 1px dashed var(--accent, #4a8fe7);
+            background: color-mix(in srgb, var(--accent, #4a8fe7) 10%, transparent); }
 .fm-svg .fm-chaintxt { font-size: 9.5px; fill: var(--text-muted); }
 @media (prefers-reduced-motion: reduce) { .fm-svg .fm-dim { transition: none; } }
 .fm-insp .fm-kv { display: grid; grid-template-columns: minmax(7em, auto) 1fr; gap: 2px 10px; font-size: 12px; margin: 2px 0; }

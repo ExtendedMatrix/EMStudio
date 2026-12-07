@@ -174,8 +174,8 @@ try {
         search: m.searchChoices(m.parentChoices(doc, null), "terr", (s) => ({ territory: "territorio" }[s] ?? s)).map((c) => c.id),
       };
     });
-    eq(pure.scale, ["building", "complex", "territory", "room", "complex"],
-       "2 · the scale proposed: the step above the widest member (rooms → building, a building → complex), territory stays territory, units → room, none → the fallback");
+    eq(pure.scale, ["building", "complex", "region", "room", "complex"],
+       "2 · the scale proposed: the step above the widest member (rooms → building, a building → complex), a territory → region (PT6), units → room, none → the fallback");
     eq([pure.choicesR1, pure.choicesT, pure.parentsR1], [["T", "R2"], ["R2"], ["B"]],
        "2 · «Part of…»: never itself, never what it holds (a cycle), never twice; the widest first");
     eq([pure.free, pure.search], ["Pattern 1", ["T"]], "2 · a free name; the search by name or by the scale's word");
@@ -242,6 +242,10 @@ try {
     eq(empty, ["?"], "3 · «città»: the empty circle with «?» (the content not known) at its step");
     await page.click(".pt-layer [data-pt5-new]");
     await page.waitForSelector(`${DLG} [data-pt5-form="new"]`, { timeout: 10000 });
+    // MICRO-PT6: above a territory the vocabulary has «region», and the dialog proposes it
+    eq((await dialogSeen(page)).scale, "region", "3 · a second empty pattern above «città» (territory): «region» proposed (PT6)");
+    // …chosen «territory» here, so the two sit on the same step for the drop that follows
+    await page.selectOption(`${DLG} [data-pt5-scale]`, "territory");
     await page.fill(`${DLG} [data-pt5-name]`, "provincia");
     await page.click(`${DLG} [data-dialog-ok]`);
     await waitUnits(page, 9);

@@ -279,7 +279,8 @@ function bodyOf(src, signature) {
       "layouts for a word nobody sees");
   // MICRO-CONTENTS-3 F1 · …a graph window FIXED on the DTC: the Chain
   // MICRO-PT4 · the Chain as a type of window is gone: a graph window on the tab DTC
-  ok(/name: "chain", type: "graph", state: \{ mode: "dtc" \}/.test(preset),
+  // MICRO-PT6 · …and only there its other tabs hidden (`chain: true`)
+  ok(/name: "chain", type: "graph", state: \{ mode: "dtc", chain: true \}/.test(preset),
     "…and the arrangement gains the CHAIN, so the story being written is " +
       "visible while it is written — the other half of yesterday's reading. " +
       "The key is the BARE `mode`: a graph window's slot has always been that " +

@@ -56,6 +56,30 @@ export interface FmUnit {
   /** MICRO-PT2 · data.pattern_role (node datamodel 1.6.60, an OPEN vocabulary:
    *  exemplar · type · a term it does not list); absent: an older bridge */
   role?: string | null;
+  /** MICRO-PT6 · a pattern that declares no life: the life of its sub-patterns
+   *  and members AS A PROPOSAL (s3Dgraphy functional_relations.proposed_life),
+   *  never written — drawn dashed in its proposed lane; null/absent otherwise */
+  life_proposed?: FmProposedLife | null;
+}
+export interface FmProposedLife {
+  life: Span; from: string[]; rule: string; lanes: string[]; present?: FmPresent[]; lane: string | null;
+  /** the epochs that would DECLARE it («Accept the proposed life») */
+  epochs: { first: string | null; last: string | null };
+}
+/** MICRO-PT6 · a relation between two patterns (s3Dgraphy functional_relations) */
+export type FmRelKind = "order" | "same_time" | "succession" | "contact";
+export type FmRelStatus = "derived" | "declared" | "consolidated" | "conflict";
+export interface FmRelation {
+  id: string; kind: FmRelKind; a: string; b: string; status: FmRelStatus; reason: string | null;
+  derived: { before?: string | null; mixed?: boolean; ab?: number; ba?: number; evidence?: string[];
+             shared?: string[]; physical?: string[]; n_physical?: number } | null;
+  declared: { edge_id: string; edge_type: string; origin: string | null;
+              source: { id: string; name: string; type: string | null; found: boolean } | null } | null;
+}
+export interface FmRelations {
+  relations: FmRelation[];
+  conflicts: Array<{ id: string; a: string; b: string; kind: FmRelKind; reason: string | null; text: string }>;
+  rule: string;
 }
 export interface FmChain { edge_id: string; latter: string; former: string; change_type: string | null;
                            transformation_kind: string | null; label: string }
@@ -80,6 +104,8 @@ export interface FmCoherence {
 export interface FmAnswer {
   lanes: FmLane[]; units: FmUnit[]; roots: string[]; readers: Record<string, string[]>;
   chain: FmChain[]; coherence: FmCoherence; how: Record<string, FmHow>;
+  /** MICRO-PT6 · the relations between patterns (absent: an older bridge) */
+  relations?: FmRelations;
 }
 
 export type FmStatus = "idle" | "loading" | "ok" | "off" | "missing" | "error";
@@ -139,6 +165,16 @@ export interface FmHost {
     selection(): string[];
     /** something selected can enter a pattern */
     canGroup(): boolean;
+    /** MICRO-PT6 · the lasso: these ids become the selection (`add`: added to it) */
+    selectMany?(ids: string[], add: boolean): void;
+    /** MICRO-PT6 · the right click on a pattern (a circle, its braces): the menu
+     *  «Group into a pattern…», «New pattern…», «Put inside…», «Take out of…»,
+     *  «Open / Close» at the page point */
+    menu?(id: string, x: number, y: number, fold: () => void, open: boolean): void;
+    /** MICRO-PT6 · `member` taken out of the pattern `from` (dragged out of it) */
+    unnest?(member: string, from: string): boolean;
+    /** MICRO-PT6 · «Accept the proposed life»: the epochs written (one step) */
+    acceptLife?(id: string, first: string, last: string | null): void;
   };
 }
 
@@ -381,6 +417,10 @@ export function fmIssues(name: (id: string) => string): FmIssue[] {
     id: `functional:child:${x.child}:${x.parent}:${i}`, node: x.child, sev: "warn", rule: "functional",
     txt: t("fm.issue.childOutside", { child: name(x.child), parent: name(x.parent), c: fmSpan(x.child_life), p: fmSpan(x.parent_life) }),
   }));
+  // MICRO-PT6 · a declared relation the units contradict: «to verify»
+  for (const x of a.relations?.conflicts ?? [])
+    out.push({ id: `functional:relation:${x.id}`, node: x.b, sev: "warn", rule: "functional",
+               txt: t("fm.issue.relation", { text: x.text }) });
   const hasUnits = a.units.length > 0;
   if (hasUnits) {
     for (const [ep, c] of Object.entries(a.coherence.coverage)) {
@@ -453,7 +493,7 @@ interface Box { id: string; w: number; h: number; bubble?: boolean; draw(x: numb
 interface DrawCtx {
   a: FmAnswer; by: Map<string, FmUnit>; laneName: Map<string, string>;
   lit: FmLit | null; sel: string | null; open: Set<string>; closed: Set<string>;
-  t: FmHost["t"]; rects: Map<string, { x: number; y: number; w: number; h: number }>;
+  t: FmHost["t"]; rects: Map<string, { x: number; y: number; w: number; h: number; cx?: number; cy?: number; r?: number }>;
   /** MICRO-PT1 · the members a window's filter shows (absent: all) */
   shows?: (type: string | null) => boolean;
   role?: (id: string) => string | null;
@@ -585,9 +625,9 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
   return {
     id, w, h, bubble: true,
     draw(x: number, y: number): string {
-      if (!appearance) c.rects.set(id, { x, y, w, h });
       const col = evidenceColour(u.evidence);
       const cx = x + w / 2, cy = y + 4 + R;
+      if (!appearance) c.rects.set(id, { x, y, w, h, cx, cy, r: R });
       const dash = bubbleDash(u, appearance);
       const dim = c.lit && !c.lit.fus.has(id) && !isSel(c, id) ? " fm-dim" : "";
       const selected = isSel(c, id);
@@ -771,7 +811,8 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
 // ones sit inside as bubbles — ← explodes them into the next step.
 
 /** the scales, from the widest (s3Dgraphy FUNCTIONAL_SCALES) */
-export const FM_SCALES = ["territory", "complex", "building", "room", "component"] as const;
+// MICRO-PT6 · «region» (the province of several towns) above «territory» (node datamodel 1.6.62)
+export const FM_SCALES = ["region", "territory", "complex", "building", "room", "component"] as const;
 
 /** the scales the patterns of an answer DECLARE, from the widest; [] = none
  *  declared (the steps of PT1) */
@@ -1276,6 +1317,15 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
   for (const r of roots) {
     const u = by.get(r)!;
     const where = fmLanesOf(u).filter((l) => c.laneName.has(l));
+    // MICRO-PT6 · a pattern that declares no life: drawn in the lane of its
+    // PROPOSED life (its sub-patterns' and members'), a dashed band — never
+    // written; the declared life always wins (then `life_proposed` is null)
+    const pl = !where.length && u.life_proposed?.lane && c.laneName.has(u.life_proposed.lane) ? u.life_proposed.lane : null;
+    if (pl) {
+      const box = proposedBox(c, u, unitBox(c, r, inner - 8, new Set(), null));
+      (perLane.get(pl) ?? perLane.set(pl, []).get(pl)!).push(box);
+      continue;
+    }
     if (!where.length) where.push(NOLANE);
     for (const lane of where) {
       const box = unitBox(c, r, inner, new Set(), lane === NOLANE ? null : lane);
@@ -1320,8 +1370,117 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
       `<path d="M${ra.x + ra.w},${ya} C${x + 26},${ya} ${x + 26},${yb} ${rb.x + rb.w},${yb}" fill="none" class="fm-chainline"/>` +
       `<text class="fm-chaintxt" x="${x + 34}" y="${mid}" transform="rotate(90 ${x + 34} ${mid})" text-anchor="middle">${esc(ch.label)}</text></g>`;
   }
+  // MICRO-PT6 · the relations between the patterns drawn (order, same time,
+  // contact; the succession is the chain above, marked by its status)
+  const rels = relationsSvg(c);
+  if (a.relations) chain = markChain(chain, a.relations);
   return `<svg xmlns="${NS}" class="fm-svg" width="${W}" height="${y + 4}" viewBox="0 0 ${W} ${y + 4}" role="img" aria-label="${esc(t("fm.title"))}">` +
-    rails + body + chain + "</svg>";
+    rails + body + chain + rels + "</svg>";
+}
+
+// ── MICRO-PT6 · the proposed life, the relations between patterns ──────────
+//
+// E.D. (7 Dec 2026): a pattern with no declared life takes its sub-patterns'
+// and members' AS A PROPOSAL — drawn different (a dashed band in its proposed
+// lane), never written; «Accept the proposed life» (Inspector) writes it.
+// The four bonds between patterns: containment (the nesting), succession (the
+// dotted chain), order in time, comparison (no edge yet). DERIVED from the
+// units when the patterns have them: a light line, computed; DECLARED with
+// their source when not: dashed; both and the same: solid (consolidated);
+// both and against: red, in the warnings («to verify»). s3Dgraphy computes,
+// the page draws (`functional_relations`).
+
+function proposedBox(c: DrawCtx, u: FmUnit, inner: Box): Box {
+  const p = u.life_proposed!;
+  const h = inner.h + 16;
+  const w = inner.w + 8;
+  return {
+    id: inner.id, w, h, bubble: inner.bubble,
+    draw(x: number, y: number): string {
+      const tip = c.t("fm.proposed.title", { span: fmSpan(p.life), n: p.from.length });
+      return `<g class="fm-proposed" data-fm-proposed="${esc(u.id)}" data-fm-proposed-life="${esc(fmSpan(p.life))}">` +
+        `<rect class="fm-proposed-band" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"><title>${esc(tip)}</title></rect>` +
+        `<text class="fm-proposed-txt" x="${x + 6}" y="${y + 11}">${esc(c.t("fm.proposed.band", { span: fmSpan(p.life) }))}</text>` +
+        inner.draw(x + 4, y + 14) + "</g>";
+    },
+  };
+}
+
+/** where a line meets a drawn pattern: its circle's centre, else the middle of
+ *  its braces' head */
+function anchorOf(c: DrawCtx, id: string): { x: number; y: number; r: number } | null {
+  const b = c.rects.get(id);
+  if (!b) return null;
+  if (b.cx != null && b.cy != null) return { x: b.cx, y: b.cy, r: b.r ?? 0 };
+  return { x: b.x + b.w / 2, y: b.y + HEAD / 2, r: 0 };
+}
+
+/** the words of a relation (its title) */
+export function fmRelationText(r: FmRelation, name: (id: string) => string, t: FmHost["t"]): string {
+  const a = name(r.a), b = name(r.b);
+  const head = r.kind === "order" ? (r.derived?.mixed && r.status === "derived" ? t("fm.rel.mixed", { a, b, ab: r.derived.ab ?? 0, ba: r.derived.ba ?? 0 })
+                                     : t("fm.rel.order", { a, b }))
+    : r.kind === "same_time" ? t("fm.rel.sameTime", { a, b })
+    : r.kind === "succession" ? t("fm.rel.succession", { a, b })
+    : t("fm.rel.contact", { a, b, shared: r.derived?.shared?.length ?? 0, phys: r.derived?.n_physical ?? 0 });
+  const n = (r.derived?.ab ?? 0) + (r.derived?.ba ?? 0);
+  const src = r.declared?.source ? t("fm.rel.source", { s: r.declared.source.name }) : r.declared ? t("fm.rel.noSource") : "";
+  const st = r.kind === "contact" ? t("fm.rel.st.derivedContact")
+    : t(`fm.rel.st.${r.status}`, { n, src });
+  return `${head} · ${st}`;
+}
+
+/** the lines of the relations between the patterns drawn at this step */
+function relationsSvg(c: DrawCtx): string {
+  const R = c.a.relations;
+  if (!R) return "";
+  const name = (id: string) => c.by.get(id)?.name ?? id;
+  const ordered = new Set<string>();
+  const key = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  for (const r of R.relations) if (r.kind !== "contact") ordered.add(key(r.a, r.b));
+  let s = "";
+  for (const r of R.relations) {
+    if (r.kind === "succession") continue;   // the chain draws it
+    if (r.kind === "contact" && ordered.has(key(r.a, r.b))) continue;
+    const pa = anchorOf(c, r.a), pb = anchorOf(c, r.b);
+    if (!pa || !pb) continue;
+    const dx = pb.x - pa.x, dy = pb.y - pa.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len, uy = dy / len;
+    const x1 = pa.x + ux * (pa.r + 3), y1 = pa.y + uy * (pa.r + 3);
+    const x2 = pb.x - ux * (pb.r + 3), y2 = pb.y - uy * (pb.r + 3);
+    // a slight bend, so that two lines between neighbours do not lie on each other
+    const mx = (x1 + x2) / 2 - uy * 14, my = (y1 + y2) / 2 + ux * 14;
+    const dim = c.lit && !(c.lit.fus.has(r.a) && c.lit.fus.has(r.b)) ? " fm-dim" : "";
+    const mixed = r.kind === "order" && r.status === "derived" && !!r.derived?.mixed;
+    s += `<g class="fm-rel fm-rel-${r.kind} fm-rel-${r.status}${mixed ? " fm-rel-mixed" : ""}${dim}" data-fm-rel="${esc(r.id)}"` +
+      ` data-fm-rel-kind="${r.kind}" data-fm-rel-status="${r.status}" data-fm-rel-a="${esc(r.a)}" data-fm-rel-b="${esc(r.b)}">` +
+      `<title>${esc(fmRelationText(r, name, c.t))}</title>` +
+      `<path class="fm-rel-hit" d="M${x1.toFixed(1)},${y1.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}" fill="none"/>` +
+      `<path class="fm-rel-line" d="M${x1.toFixed(1)},${y1.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}" fill="none"/>`;
+    // the order: an arrowhead at the LATER one (a before b)
+    if (r.kind === "order" && !mixed) {
+      const tx = x2 - mx, ty = y2 - my;
+      const tl = Math.hypot(tx, ty) || 1;
+      const ax = tx / tl, ay = ty / tl;
+      const p1 = `${(x2 - ax * 7 - ay * 3.5).toFixed(1)},${(y2 - ay * 7 + ax * 3.5).toFixed(1)}`;
+      const p2 = `${(x2 - ax * 7 + ay * 3.5).toFixed(1)},${(y2 - ay * 7 - ax * 3.5).toFixed(1)}`;
+      s += `<polygon class="fm-rel-head" points="${x2.toFixed(1)},${y2.toFixed(1)} ${p1} ${p2}"/>`;
+    }
+    if (mixed) s += `<text class="fm-rel-q" x="${mx.toFixed(1)}" y="${(my + 3).toFixed(1)}" text-anchor="middle">?</text>`;
+    s += "</g>";
+  }
+  return s;
+}
+
+/** the chain (succession) marked with the status of its relation */
+function markChain(chain: string, R: FmRelations): string {
+  for (const r of R.relations) {
+    if (r.kind !== "succession" || !r.declared) continue;
+    const at = `data-fm-chain="${esc(r.declared.edge_id)}"`;
+    chain = chain.replace(at, `${at} data-fm-rel-status="${r.status}"`);
+  }
+  return chain;
 }
 
 // ── MICRO-PT1 · the explosion between two steps ─────────────────────────────
@@ -1508,8 +1667,9 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
     g.className = "fm-readas fm-pt5";
     g.dataset.pt5Group = "1";
     g.textContent = t("pt5.group");
-    g.title = t("pt5.groupHint");
     g.disabled = !cr.canGroup();
+    // MICRO-PT6 · grey: its title says how to select (⇧ / ⌘ click, the lasso, the right click)
+    g.title = g.disabled ? t("pt5.groupHowTo") : t("pt5.groupHint");
     g.addEventListener("click", () => cr.group());
     const nw = document.createElement("button");
     nw.type = "button";
@@ -1570,7 +1730,12 @@ export function fmLegendSection(t: FmHost["t"]): HTMLElement {
     `<span class="fm-legend-item" data-fm-legend="type"><span class="fm-sw-bubble fm-sw-type"></span>${esc(t("fm.legend.type"))}</span>` +
     `<span class="fm-legend-item" data-fm-legend="shared"><span class="fm-sw-shared">2</span>${esc(t("fm.legend.shared"))}</span>` +
     `<span class="fm-legend-item">${esc(t("fm.legend.instance"))}</span>` +
-    `<span class="fm-legend-item" data-fm-legend="appearance">${esc(t("fm.legend.appearance"))}</span>`;
+    `<span class="fm-legend-item" data-fm-legend="appearance">${esc(t("fm.legend.appearance"))}</span>` +
+    // MICRO-PT6 · the relations between patterns and the proposed life
+    (["derived", "declared", "consolidated", "conflict"] as const).map((k) =>
+      `<span class="fm-legend-item" data-fm-legend="rel-${k}"><svg class="fm-sw-rel" width="26" height="8"><line class="fm-rel-line fm-rel-sw-${k}" x1="1" y1="4" x2="25" y2="4"/></svg>${esc(t(`fm.legend.rel.${k}`))}</span>`).join("") +
+    `<span class="fm-legend-item" data-fm-legend="rel-succession"><svg class="fm-sw-rel" width="26" height="8"><line class="fm-chainline" x1="1" y1="4" x2="25" y2="4"/></svg>${esc(t("fm.legend.rel.succession"))}</span>` +
+    `<span class="fm-legend-item" data-fm-legend="proposed"><span class="fm-sw-proposed"></span>${esc(t("fm.legend.proposed"))}</span>`;
   return legend;
 }
 
@@ -1591,7 +1756,24 @@ function afterDraw(body: HTMLElement, wrap: HTMLElement, winId: string, h: FmHos
   // moves the membership, Alt (⌥) held at the release copies it
   if (h.jar) armInstanceDrag(wrap, h);
   // MICRO-PT5 p.3 · a circle dropped on another one: the pattern inside it
+  // MICRO-PT6 · …dragged out of its pattern, out of it
   if (h.create) armBubbleDrag(wrap, h);
+  // MICRO-PT6 · the lasso on the empty, the right click on a pattern
+  if (h.create) armLasso(wrap, h);
+  if (h.create?.menu) {
+    const cr = h.create;
+    wrap.addEventListener("contextmenu", (ev) => {
+      const el = ev.target as Element;
+      if (el.closest("[data-fm-member]")) return;
+      const g = el.closest<SVGElement>("[data-fm-sub]") ?? el.closest<SVGElement>("[data-fm-unit]");
+      const id = g?.getAttribute("data-fm-sub") ?? g?.getAttribute("data-fm-unit");
+      if (!id) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const open = !!g && g.hasAttribute("data-fm-unit") && !g.hasAttribute("data-fm-collapsed");
+      cr.menu!(id, ev.clientX, ev.clientY, () => { fmToggleFold(winId, id); h.changed(); }, open);
+    });
+  }
   wrap.addEventListener("click", (ev) => {
     if (dragJustEnded) { dragJustEnded = false; return; }
     const el = ev.target as Element;
@@ -1606,6 +1788,25 @@ function afterDraw(body: HTMLElement, wrap: HTMLElement, winId: string, h: FmHos
     // MICRO-PT1 · a circle inside a bubble: its sub-pattern, selected
     const sub = el.closest<SVGElement>("[data-fm-sub]");
     if (sub) { h.select(sub.getAttribute("data-fm-sub")!); return; }
+    // MICRO-PT6 (E.D., 7 Dec 2026: «non li possiamo considerare come dei nodi?»)
+    // · a circle behaves as a unit: a click SELECTS it; it opens with a double
+    // click or «Open / Close» of its menu (the «−» of the braces still closes)
+    const disc = el.closest<SVGElement>("[data-fm-bubble]");
+    if (disc && !el.closest(".fm-fold")) {
+      const id = disc.getAttribute("data-fm-unit")!;
+      // the selection redraws the circle, so the native dblclick never comes:
+      // two clicks on the same circle within DOUBLE_MS open it
+      const now = performance.now();
+      if (lastDisc && lastDisc.id === id && now - lastDisc.t < DOUBLE_MS) {
+        lastDisc = null;
+        fmToggleFold(winId, id);
+        h.changed();
+        return;
+      }
+      lastDisc = { id, t: now };
+      h.select(id);
+      return;
+    }
     const fold = el.closest<SVGElement>("[data-fm-fold]");
     if (fold) {
       fmToggleFold(winId, fold.getAttribute("data-fm-fold")!);
@@ -1620,6 +1821,8 @@ function afterDraw(body: HTMLElement, wrap: HTMLElement, winId: string, h: FmHos
   wrap.addEventListener("dblclick", (ev) => {
     const unit = (ev.target as Element).closest<SVGElement>("[data-fm-unit]");
     if (!unit || (ev.target as Element).closest("[data-fm-member]")) return;
+    // MICRO-PT6 · a circle opens by two clicks in time (the click handler)
+    if ((ev.target as Element).closest("[data-fm-bubble]")) return;
     fmToggleFold(winId, unit.getAttribute("data-fm-unit")!);
     h.changed();
   });
@@ -1646,6 +1849,9 @@ export function fmDropHover(unit: string | null, ok = true): void {
 
 let dragJustEnded = false;
 const DRAG_PX = 5;
+/** MICRO-PT6 · the last click on a circle (its double click, by time) */
+let lastDisc: { id: string; t: number } | null = null;
+const DOUBLE_MS = 450;
 
 /** The drag of an instance inside the Functional Matrix (pointer events: the
  *  SVG is drawn again on every answer, so the listeners live on the wrap). */
@@ -1719,9 +1925,15 @@ function armBubbleDrag(wrap: HTMLElement, h: FmHost): void {
     if (el.closest("[data-fm-inst]")) return;
     const sub = el.closest<SVGElement>("[data-fm-sub]");
     const bub = sub ? null : el.closest<SVGElement>("[data-fm-bubble]");
-    const member = sub?.getAttribute("data-fm-sub") ?? bub?.getAttribute("data-fm-unit") ?? null;
+    // MICRO-PT6 · open braces are taken by their head (the name row)
+    const brace = sub || bub || !el.closest(".fm-hit") ? null : el.closest<SVGElement>("[data-fm-unit]");
+    const member = sub?.getAttribute("data-fm-sub") ?? bub?.getAttribute("data-fm-unit") ?? brace?.getAttribute("data-fm-unit") ?? null;
     if (!member) return;
-    const label = sub?.querySelector("title")?.textContent ?? bub?.querySelector(".fm-bubble-name")?.textContent ?? member;
+    // MICRO-PT6 · the pattern it is drawn inside (a sub-circle's bubble, the
+    // braces around nested braces): dropped OUTSIDE it, it is taken out
+    const holder = (sub ?? bub ?? brace)?.parentElement?.closest<SVGElement>("[data-fm-unit]")?.getAttribute("data-fm-unit") ?? null;
+    const label = sub?.querySelector("title")?.textContent ?? bub?.querySelector(".fm-bubble-name")?.textContent
+      ?? brace?.querySelector(".fm-label")?.textContent ?? member;
     const x0 = ev.clientX, y0 = ev.clientY;
     let ghost: HTMLElement | null = null;
     const end = (): void => {
@@ -1755,8 +1967,79 @@ function armBubbleDrag(wrap: HTMLElement, h: FmHost): void {
       if (!dragged) return;
       dragJustEnded = true;
       setTimeout(() => { dragJustEnded = false; }, 0);
+      const raw = fmDropTargetAt(e.clientX, e.clientY);
+      if (raw === member) return;                       // dropped on itself
       const to = target(e);
-      if (to) h.create?.nest(member, to);
+      if (to && to !== holder) { h.create?.nest(member, to); return; }
+      // MICRO-PT6 · out of the pattern it was drawn in, onto no pattern: out of it
+      if (!to && holder) h.create?.unnest?.(member, holder);
+    };
+    const esc = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      end();
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("keydown", esc, true);
+  });
+}
+
+/** MICRO-PT6 · the LASSO: a drag on the empty of the drawing selects the
+ *  patterns (circles, braces, sub-circles) and the members whose centre falls
+ *  inside; ⇧ / ⌘ held adds to the selection. */
+function armLasso(wrap: HTMLElement, h: FmHost): void {
+  wrap.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    const el = ev.target as Element;
+    if (el.closest("[data-fm-unit], [data-fm-sub], [data-fm-member], [data-fm-rel], [data-fm-chain], button, a, input, select")) return;
+    if (!el.closest("svg.fm-svg")) return;
+    const x0 = ev.clientX, y0 = ev.clientY;
+    const add = ev.shiftKey || ev.metaKey || ev.ctrlKey;
+    let box: HTMLElement | null = null;
+    const rect = (e: PointerEvent) => ({ l: Math.min(x0, e.clientX), t: Math.min(y0, e.clientY),
+                                         r: Math.max(x0, e.clientX), b: Math.max(y0, e.clientY) });
+    const end = (): void => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("keydown", esc, true);
+      box?.remove();
+    };
+    const move = (e: PointerEvent): void => {
+      if (!box && Math.hypot(e.clientX - x0, e.clientY - y0) < DRAG_PX) return;
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "fm-lasso";
+        box.dataset.fmLasso = "1";
+        document.body.appendChild(box);
+      }
+      const r = rect(e);
+      Object.assign(box.style, { left: `${r.l}px`, top: `${r.t}px`, width: `${r.r - r.l}px`, height: `${r.b - r.t}px` });
+    };
+    const up = (e: PointerEvent): void => {
+      const drawn = !!box;
+      end();
+      if (!drawn) return;
+      dragJustEnded = true;
+      setTimeout(() => { dragJustEnded = false; }, 0);
+      const r = rect(e);
+      const inside = (b: DOMRect) => {
+        const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+        return b.width > 0 && cx >= r.l && cx <= r.r && cy >= r.t && cy <= r.b;
+      };
+      const ids: string[] = [];
+      const push = (id: string | null) => { if (id && !ids.includes(id)) ids.push(id); };
+      for (const g of wrap.querySelectorAll<SVGGElement>("[data-fm-unit]:not([data-fm-appearance])")) {
+        const shape = g.querySelector<SVGGraphicsElement>(":scope > .fm-bubble-disc") ?? g.querySelector<SVGGraphicsElement>(":scope > .fm-area");
+        if (shape && inside(shape.getBoundingClientRect())) push(g.getAttribute("data-fm-unit"));
+      }
+      for (const g of wrap.querySelectorAll<SVGGElement>("[data-fm-sub]")) {
+        const c0 = g.querySelector<SVGGraphicsElement>(":scope > circle:not(.fm-hl)");
+        if (c0 && inside(c0.getBoundingClientRect())) push(g.getAttribute("data-fm-sub"));
+      }
+      for (const g of wrap.querySelectorAll<SVGGElement>("[data-fm-member]"))
+        if (inside(g.getBoundingClientRect())) push(g.getAttribute("data-fm-member"));
+      h.create?.selectMany?.(ids, add);
     };
     const esc = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
@@ -1857,6 +2140,34 @@ export function fmInspectorInto(hostEl: HTMLElement, nodeId: string): void {
     }
     if (u && !u.members.every((m) => m.alive))
       row(box, t("fm.how.check"), t("fm.how.notAliveN", { n: u.members.filter((m) => !m.alive).length })).dataset.fmRow = "check";
+    // MICRO-PT6 · the proposed life (no declared one): «Accept the proposed life» writes it
+    const p = u?.life_proposed;
+    if (p) {
+      const what: Array<string | Node> = [fmSpan(p.life), t("fm.proposed.from", { list: p.from.slice(0, 6).map(name).join(", ") + (p.from.length > 6 ? "…" : "") })];
+      const acc = h.create?.acceptLife;
+      if (acc && p.epochs.first) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "fm-accept-life";
+        b.dataset.fmAcceptLife = nodeId;
+        b.textContent = t("fm.proposed.accept");
+        const ep = (id: string) => a.lanes.find((l) => l.id === id)?.name ?? h.doc()?.nodes.find((n) => n.id === id)?.name ?? id;
+        b.title = t("fm.proposed.acceptTitle", { first: ep(p.epochs.first), last: p.epochs.last ? ep(p.epochs.last) : "—" });
+        b.addEventListener("click", () => acc(nodeId, p.epochs.first!, p.epochs.last));
+        what.push(b);
+      } else if (!p.epochs.first) what.push(t("fm.proposed.noEpoch"));
+      const r = row(box, t("fm.proposed.label"), ...what);
+      r.dataset.fmRow = "proposed";
+      r.classList.add("fm-kv-proposed");
+    }
+    // MICRO-PT6 · its relations with the other patterns
+    for (const rel of a.relations?.relations ?? []) {
+      if (rel.a !== nodeId && rel.b !== nodeId) continue;
+      const other = rel.a === nodeId ? rel.b : rel.a;
+      const r = row(box, t(`fm.rel.kind.${rel.kind}`), link(other, name(other)), fmRelationText(rel, name, t));
+      r.dataset.fmRow = "relation";
+      r.dataset.fmRelStatus = rel.status;
+    }
     return;
   }
   const readers = a.readers[nodeId];

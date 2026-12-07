@@ -249,9 +249,10 @@ try {
                          && document.querySelector('.tile-fmbody [data-fm-unit="STORES"] .fm-count')?.textContent === "26"),
      "the stores (26 members) are drawn closed: a bubble with «26» (PT1)");
   await shot(page, "fm-1-castello");
-  await page.click('.tile-fmbody [data-fm-unit="STORES"] .fm-count');
+  // MICRO-PT6: one click SELECTS the circle (a node), two in time open it
+  await H(page, () => { for (let i = 0; i < 2; i++) document.querySelector('.tile-fmbody [data-fm-unit="STORES"] .fm-count')?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
   await page.waitForFunction(() => !document.querySelector('.tile-fmbody [data-fm-unit="STORES"]')?.hasAttribute("data-fm-collapsed"));
-  eq(await H(page, () => document.querySelectorAll('.tile-fmbody [data-fm-inst^="STORES:"]').length), 26, "a click on the number opens them");
+  eq(await H(page, () => document.querySelectorAll('.tile-fmbody [data-fm-inst^="STORES:"]').length), 26, "two clicks on the number (a double click, PT6) open them");
   await page.click('.tile-fmbody [data-fm-unit="STORES"] .fm-fold');
   await page.waitForFunction(() => document.querySelector('.tile-fmbody [data-fm-unit="STORES"]')?.getAttribute("data-fm-collapsed") === "1");
   ok(true, "…and «−» closes them again");
