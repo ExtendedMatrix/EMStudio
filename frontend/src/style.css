@@ -13824,3 +13824,40 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 /* «Matrix · braces»: the Matrix's switch, attached to its segment */
 .win-header .win-seg .win-seg-sub { font-size: 11px; padding-left: 6px; padding-right: 7px; opacity: .85; }
 .win-header .win-seg .win-seg-sub[aria-pressed="true"] { opacity: 1; }
+
+/* ── MICRO-PT4 (E.D., 7 Dec 2026) · the graph window's head: the scale selector
+   and the epoch selector in the Space's form (← name ▾ →, one framed control),
+   the Epochs | Horizons switch by its initials (E | H) ─────────────────────── */
+.win-header .win-scale { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.win-header .win-scale .fm-scale-head { gap: 0; border: 1px solid var(--border-strong); border-radius: var(--radius); overflow: hidden; background: var(--bg-panel); }
+.win-header .win-scale .fm-scale-head .lm-step { min-width: 0; height: auto; padding: 1px 7px; border: 0; border-radius: 0; background: none; font-size: 12px; }
+.win-header .win-scale .fm-scale-head .lm-step:disabled { opacity: 0.4; cursor: default; }
+.win-header .win-scale .fm-scale-pick { min-width: 0; max-width: 16ch; border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+  background: var(--accent); color: var(--on-accent); font: 500 12px var(--font-sans); padding: 1px 4px; text-align: left; cursor: pointer; }
+.win-header .win-scale .fm-scale-matrix .fm-scale-pick { background: var(--bg-panel); color: var(--text); }
+.win-header .win-scale .fm-scale-pick option { background: var(--bg-panel); color: var(--text); }
+.win-header .win-scale .fm-scale-mode { font-size: 10.5px; opacity: 0.85; }
+.win-header .win-scale.hdr-compact .fm-scale-mode-label { display: none; }
+.win-header .win-bands-short .hdr-long { display: none; }
+.win-header .win-bands-short .hdr-short { display: inline; }
+.win-header .win-bands-short .win-bands-seg button { padding: 3px 7px; }
+.win-header .win-ep { align-items: stretch; }
+.win-header .win-ep .win-ep-step { padding: 1px 7px; }
+.win-header .win-ep .win-ep-step:disabled { opacity: 0.4; cursor: default; }
+.win-header .win-ep .win-ep-pick { border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border); background: var(--accent); color: var(--on-accent);
+  font: 500 12px var(--font-sans); padding: 1px 4px; max-width: 18ch; cursor: pointer; }
+.win-header .win-ep .win-ep-pick option { background: var(--bg-panel); color: var(--text); }
+.win-header .win-ep.hdr-compact .win-ep-pick { max-width: 76px; }
+/* the tab Pattern: «Open all» · «Close all» on the line of the count */
+.fm-head .fm-foldall { margin-left: 6px; padding: 1px 7px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-panel); color: var(--text); font: inherit; font-size: 11.5px; cursor: pointer; }
+.fm-head .fm-foldall + .fm-foldall { margin-left: 2px; }
+.fm-head .fm-foldall:hover { background: var(--bg-hover); }
+/* the legend panel's section «Pattern»: one item a line */
+.graph-legend .gl-section { padding: 2px 10px 6px; overflow: auto; min-height: 0; flex: 0 1 auto; }
+.graph-legend .gl-section .fm-legend { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; line-height: 1.3; }
+.graph-legend .gl-section .fm-legend-item { display: flex; align-items: flex-start; gap: 6px; }
+.graph-legend .gl-section .fm-legend-item > span:first-child { flex: none; margin-top: 2px; }
+/* the detail panel on the tab Pattern: what the view does not draw, by name */
+.fp-nothere { margin: 8px 0 2px; font-size: 12px; color: var(--text-muted); }
+.fp-nothere summary { cursor: pointer; }
+.fp-nothere .fp-sub { margin: 4px 0 0 14px; line-height: 1.4; }

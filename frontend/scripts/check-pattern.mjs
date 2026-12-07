@@ -175,9 +175,16 @@ const shot = async (page, name, sel = ".pt-layer") => {
     return r && r.width && r.height ? { x: Math.max(0, r.x), y: Math.max(0, r.y), width: r.width, height: r.height } : null; }, sel);
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`), ...(box ? { clip: box } : {}) });
 };
+// MICRO-PT4 · the tab opens on circles: «Open all» gives the braces of PT1–PT3
+const openAll = async (page) => {
+  const b = page.locator('.pt-layer [data-fm-fold-all="open"]').first();
+  if (!(await b.count())) return;
+  await b.click();
+  await page.waitForSelector('.pt-layer .fm-scroll[data-fm-fold-default="open"], .pt-layer [data-lm-row]', { timeout: 10000 }).catch(() => {});
+};
 const tab = (key) => `.win-seg [data-mode="${key}"]`;
-const level = (page) => H(page, () => document.querySelector(".pt-layer [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") ?? null);
-const waitStep = (page, x, timeout = 20000) => page.waitForFunction((v) => document.querySelector(".pt-layer [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") === v, x, { timeout });
+const level = (page) => H(page, () => document.querySelector(".pt-on [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") ?? null);
+const waitStep = (page, x, timeout = 20000) => page.waitForFunction((v) => document.querySelector(".pt-on [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") === v, x, { timeout });
 
 try {
   // ── 2 · the page ──
@@ -199,12 +206,34 @@ try {
        "…the canvas of the Matrix hidden under it");
     eq(await page.locator(tab("pattern")).first().getAttribute("aria-pressed"), "true", "…the tab pressed");
     // MICRO-PT2 · the steps are the scales the patterns declare, from the widest
-    eq(await H(page, () => document.querySelector(".pt-layer [data-fm-scale-steps]")?.getAttribute("data-fm-scale-steps")), "building room",
+    eq(await H(page, () => document.querySelector(".pt-on [data-fm-scale-steps]")?.getAttribute("data-fm-scale-steps")), "building room",
        "PT2 · villa → castle: two steps, «edificio» and «ambiente» (the scales declared)");
-    eq([await level(page), (await page.locator(".pt-layer .lm-zoom-label").first().textContent()).trim()], ["building", "edificio"],
+    eq([await level(page), await H(page, () => { const e = document.querySelector(".pt-on .lm-zoom-label"); return (e?.tagName === "SELECT" ? e.selectedOptions[0]?.textContent : e?.textContent)?.trim(); })], ["building", "edificio"],
        "…the first one the widest, named by the vocabulary (fm.scale.building)");
+    // MICRO-PT4 · the scale selector in the window's HEAD (← name ▾ →), none left in the layer
+    ok(await H(page, () => !!document.querySelector(".pt-on .tile-bar [data-fm-head-steps] select[data-fm-scale-pick]") && !document.querySelector(".pt-layer .fm-zoombar")),
+       "PT4 · the scale selector is in the window's head (a list between ← and →), the layer has no row of steps");
+    ok(await H(page, () => !document.querySelector(".pt-layer .fm-legend-fold")), "PT4 · no legend strip in the layer (it is a section of the legend panel)");
+    // MICRO-PT4 · the patterns of the step are CIRCLES until opened
+    ok(await H(page, () => !!document.querySelector('.pt-layer [data-fm-unit="CASTLE"][data-fm-bubble="1"]') && !document.querySelector('.pt-layer .fm-scroll[data-fm-fold-default="closed"] [data-fm-unit="CASTLE"]:not([data-fm-bubble])')),
+       "PT4 · at «edificio» the castle is a circle (the patterns of the step closed by default)");
+    await H(page, () => document.querySelector('.pt-layer [data-fm-unit="CASTLE"] .fm-bubble-disc').dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await page.waitForSelector('.pt-layer [data-fm-unit="CASTLE"]:not([data-fm-bubble])', { timeout: 10000 });
+    ok(true, "PT4 · a click on the circle opens it into its braces");
+    await page.locator('.pt-layer [data-fm-fold-all="close"]').click();
+    await page.waitForSelector('.pt-layer [data-fm-unit="CASTLE"][data-fm-bubble="1"]', { timeout: 10000 });
+    ok(true, "PT4 · «Close all»: the castle a circle again");
+    await page.focus(".pt-layer");
+    await page.keyboard.press("+");
+    await page.waitForSelector('.pt-layer .fm-scroll[data-fm-fold-default="open"] [data-fm-unit="CASTLE"]:not([data-fm-bubble])', { timeout: 10000 });
+    ok(true, "PT4 · + (the focus on the tab) = «Open all»: every pattern of the step in its braces");
+    // the legend panel: its section «Pattern», no relations
+    await page.locator(".pt-on .graph-legend-btn").first().click();
+    await page.waitForSelector('.pt-on .graph-legend [data-gl-section="pattern"] [data-fm-legend="bubble"]', { timeout: 10000 });
+    ok(await H(page, () => !document.querySelector(".pt-on .graph-legend .gl-list")), "PT4 · the legend panel has the section «Pattern» (the strip's items), no relations listed");
+    await page.locator(".pt-on .graph-legend .gl-close").click();
     ok(await H(page, () => document.querySelectorAll('.pt-layer [data-fm-unit="HALL"][data-fm-bubble="1"], .pt-layer [data-fm-unit="TOWER"][data-fm-bubble="1"]').length === 2),
-       "…at «edificio» the rooms are bubbles inside the castle (← explodes them)");
+       "…opened, at «edificio» the rooms are bubbles inside the castle (← explodes them)");
     ok(await H(page, () => document.querySelectorAll('.pt-layer [data-fm-member="USM1"][data-fm-selected="1"]').length >= 2),
        "the selection of the Matrix found in the tab: USM1 marked in each brace that reads it (villa, castle)");
     // a member of a closed pattern: found in its bubble
@@ -232,12 +261,12 @@ try {
       ok(true, "…and back with the filter");
     } else ok(false, `the hooks of the filter (lens ${!!lens}, leafOf ${usvLeaf})`);
     // ← from «edificio»: «ambiente»; then ← is the Matrix, the selection along
-    await page.locator('.pt-layer [data-fm-step="detail"]').first().click();
+    await page.locator('.pt-on [data-fm-step="detail"]').first().click();
     await waitStep(page, "room");
     await page.waitForFunction(() => !document.querySelector(".pt-layer")?.dataset.ptAnim, null, { timeout: 10000 });
     ok(await H(page, () => !!document.querySelector('.pt-layer [data-fm-unit="TOWER"]:not([data-fm-bubble])') || !!document.querySelector('.pt-layer [data-fm-unit="STORES"]:not([data-fm-bubble])')),
        "PT2 · ← «ambiente»: the rooms are the roots now, open with their members");
-    const back = page.locator('.pt-layer [data-fm-step="detail"]').first();
+    const back = page.locator('.pt-on [data-fm-step="detail"]').first();
     eq(await back.getAttribute("data-fm-step-to"), "matrix", "at the closest scale, ← is «the Matrix with its units»");
     ok(/Matrix/.test(await back.getAttribute("aria-label")), "…and says so");
     await H(page, () => window.__EM_DRAG__.select("USM2"));
@@ -250,16 +279,16 @@ try {
        "…the Matrix's canvas back");
     // → a step farther, with the explosion
     await page.locator(tab("pattern")).first().click();
-    await page.waitForSelector(".pt-layer [data-fm-step]", { timeout: 20000 });
+    await page.waitForSelector(".pt-on [data-fm-step]", { timeout: 20000 });
     await H(page, () => { window.__EM_PT_ANIM_MS__ = 1600; });
-    await page.locator('.pt-layer [data-fm-step="whole"]').first().click();
+    await page.locator('.pt-on [data-fm-step="whole"]').first().click();
     await page.waitForFunction(() => document.querySelector(".pt-layer")?.dataset.ptAnim === "out", null, { timeout: 10000 });
     ok(await H(page, () => !!document.querySelector(".pt-layer .pt-burst")), "→ a step farther: the gathering plays (data-pt-anim out, the burst)");
     eq(await level(page), "building", "…on «edificio»");
     await page.waitForFunction(() => !document.querySelector(".pt-layer")?.dataset.ptAnim, null, { timeout: 10000 });
     ok(true, "…and ends");
     // ← towards the detail: the explosion, three frames
-    await page.locator('.pt-layer [data-fm-step="detail"]').first().click();
+    await page.locator('.pt-on [data-fm-step="detail"]').first().click();
     await page.waitForFunction(() => document.querySelector(".pt-layer")?.dataset.ptAnim === "in", null, { timeout: 10000 });
     ok(true, "← towards the detail: the explosion (data-pt-anim in)");
     for (const [i, ms] of [[1, 120], [2, 600], [3, 1100]]) {
@@ -289,8 +318,8 @@ try {
     const { ctx, page, errors } = await open([DOC], { reduced: true });
     await page.waitForSelector(tab("pattern"), { timeout: 60000 });
     await page.locator(tab("pattern")).first().click();
-    await page.waitForSelector(".pt-layer [data-fm-step]", { timeout: 20000 });
-    await page.locator('.pt-layer [data-fm-step="detail"]').first().click();
+    await page.waitForSelector(".pt-on [data-fm-step]", { timeout: 20000 });
+    await page.locator('.pt-on [data-fm-step="detail"]').first().click();
     await page.waitForFunction(() => document.querySelector(".pt-layer")?.dataset.ptAnim === "none", null, { timeout: 10000 });
     ok(await H(page, () => !document.querySelector(".pt-layer .pt-burst")), "prefers-reduced-motion: the step at once, no burst");
     eq(errors, [], "reduced motion: no page error");
@@ -314,6 +343,7 @@ try {
     const win = await H(page, () => window.__EM_DRAG__.activeWinId());
     await H(page, (w) => window.__EM_DRAG__.setPattern(w, true), win);
     await page.waitForSelector(".pt-layer [data-fm-unit]", { timeout: 120000 });
+    await openAll(page);   // MICRO-PT4 · the old cases read the patterns of the step open
     const a = (await H(page, () => window.__EM_DRAG__.functionalMatrix())).answer;
     const id = Object.fromEntries(a.units.map((u) => [u.name, u.id]));
     // a pattern with sub-patterns, closed: the temple's bubble with its rooms inside
@@ -332,9 +362,9 @@ try {
     await H(page, (t) => window.__EM_DRAG__.select(t), id.tempio);
     // MICRO-PT2 · Templu Mare declares building · room · component; the landscape
     // open gives the territory (its city), as the Cube does
-    eq(await H(page, () => document.querySelector(".pt-layer [data-fm-scale-steps]")?.getAttribute("data-fm-scale-steps")),
+    eq(await H(page, () => document.querySelector(".pt-on [data-fm-scale-steps]")?.getAttribute("data-fm-scale-steps")),
        "territory building room component", "PT2 · Templu Mare in Sarmizegetusa: territorio (the landscape) · edificio · ambiente · componente");
-    await page.locator('.pt-layer [data-fm-step="whole"]').first().click();
+    await page.locator('.pt-on [data-fm-step="whole"]').first().click();
     await waitStep(page, "territory", 60000);
     await page.waitForSelector(".pt-layer [data-lm-row]", { timeout: 120000 });
     await page.waitForFunction(() => !document.querySelector(".pt-layer")?.dataset.ptAnim, null, { timeout: 10000 });
@@ -342,13 +372,13 @@ try {
     await shot(page, "pt-5-passo-territorio");
     eq(await H(page, () => document.querySelectorAll(".pt-layer [data-lm-col]").length), 25, "«territorio», the city: the 25 sites of Sarmizegetusa");
     for (const [sc, name] of [["building", "edificio"], ["room", "ambiente"], ["component", "componente"]]) {
-      await page.locator('.pt-layer [data-fm-step="detail"]').first().click();
+      await page.locator('.pt-on [data-fm-step="detail"]').first().click();
       await waitStep(page, sc, 60000);
       await page.waitForFunction(() => !document.querySelector(".pt-layer")?.dataset.ptAnim, null, { timeout: 10000 });
       ok(await H(page, (x) => !!document.querySelector(`.pt-layer .fm-scroll[data-fm-scale-step="${x}"] [data-fm-unit]`), sc), `← «${name}»: its patterns drawn`);
       await shot(page, `pt-5-passo-${name}`);
     }
-    eq(await page.locator('.pt-layer [data-fm-step="detail"]').first().getAttribute("data-fm-step-to"), "matrix", "…and after «componente» the Matrix");
+    eq(await page.locator('.pt-on [data-fm-step="detail"]').first().getAttribute("data-fm-step-to"), "matrix", "…and after «componente» the Matrix");
     eq(r.errors, [], "the real case: no page error");
     await r.ctx.close();
   } else {
@@ -364,6 +394,7 @@ try {
     const win = await H(page, () => window.__EM_DRAG__.activeWinId());
     await H(page, (w) => window.__EM_DRAG__.setPattern(w, true), win);
     await page.waitForSelector('.pt-layer [data-fm-unit="CASTLE"]', { timeout: 60000 });
+    await openAll(page);   // MICRO-PT4 · the old cases read the patterns of the step open
     const look = await H(page, () => Object.fromEntries(["HALL", "TOWER", "STORES"].map((u) => {
       const g = document.querySelector(`.pt-layer [data-fm-unit="${u}"][data-fm-bubble="1"]`);
       const disc = g?.querySelector("circle.fm-bubble-disc");
@@ -404,7 +435,7 @@ try {
        "4e · PT3 · the Inspector's scale: «— not declared» and the five classes of the datamodel");
     eq(await H(page, (q) => document.querySelector(q).value, scaleSel), "room", "4e · …showing the declared scale of the stores");
     // 4f · MICRO-PT3 · «Scale: manual · from the distance» in the tab's row
-    const sw = await H(page, () => { const b = document.querySelector(".pt-layer [data-fm-scale-mode]");
+    const sw = await H(page, () => { const b = document.querySelector(".pt-on [data-fm-scale-mode]");
       return b ? { mode: b.dataset.fmScaleMode, space: b.dataset.fmScaleModeSpace, to: [...b.querySelectorAll("[data-fm-scale-mode-to]")].map((x) => x.dataset.fmScaleModeTo) } : null; });
     eq(sw, { mode: "manual", space: "0", to: ["manual", "distance"] }, "4f · PT3 · the switch of the row: manual by default, no Space open");
     const pick = await H(page, async () => {
@@ -428,6 +459,7 @@ try {
     const win = await H(page, () => window.__EM_DRAG__.activeWinId());
     await H(page, (w) => window.__EM_DRAG__.setPattern(w, true), win);
     await page.waitForSelector(".pt-layer [data-fm-unit]", { timeout: 120000 });
+    await openAll(page);   // MICRO-PT4 · the old cases read the patterns of the step open
     const a = (await H(page, () => window.__EM_DRAG__.functionalMatrix())).answer;
     const real = JSON.parse(fs.readFileSync(REAL.temple, "utf8"));
     const byName = Object.fromEntries(Object.values(real.graphs)[0].nodes.map((n) => [n.name, n.id]));
@@ -450,7 +482,7 @@ try {
     await shot(page, "pt2-4c-condivisa-edificio");
     // the explosion treats it as one unit: ONE burst
     await H(page, () => { window.__EM_PT_ANIM_MS__ = 1600; });
-    await page.locator('.pt-layer [data-fm-step="detail"]').first().click();
+    await page.locator('.pt-on [data-fm-step="detail"]').first().click();
     await page.waitForFunction(() => document.querySelector(".pt-layer")?.dataset.ptAnim === "in", null, { timeout: 10000 });
     eq(await H(page, () => document.querySelectorAll(".pt-layer .pt-burst").length), 1, "4c · ← with the shared unit selected: one burst, not one per drawing");
     await page.waitForFunction(() => !document.querySelector(".pt-layer")?.dataset.ptAnim, null, { timeout: 10000 });
@@ -459,9 +491,9 @@ try {
     ok(inst.length >= 2, `4c · «ambiente»: SU003 in the portico and in the courtyard, lit in both (${inst.length})`);
     await shot(page, "pt2-4c-condivisa-ambiente");
     // and the landing: ONE unit in the Matrix
-    await page.locator('.pt-layer [data-fm-step="detail"]').first().click();
+    await page.locator('.pt-on [data-fm-step="detail"]').first().click();
     await waitStep(page, "component");
-    await page.locator('.pt-layer [data-fm-step="detail"]').first().click();
+    await page.locator('.pt-on [data-fm-step="detail"]').first().click();
     await page.waitForFunction((w) => !window.__EM_DRAG__.pattern(w).on, win, { timeout: 10000 });
     eq(await H(page, () => window.__EM_DRAG__.selected()), [su003], "4c · the landing in the Matrix: SU003, one unit, selected");
     eq(errors, [], "4c: no page error");
@@ -472,14 +504,15 @@ try {
     const { ctx, page, errors } = await open([PORTA_COPY]);
     const win = await H(page, () => window.__EM_DRAG__.activeWinId());
     await H(page, (w) => window.__EM_DRAG__.setPattern(w, true), win);
-    await page.waitForSelector(".pt-layer [data-fm-scale-steps]", { timeout: 120000 });
-    eq(await H(page, () => document.querySelector(".pt-layer [data-fm-scale-steps]").getAttribute("data-fm-scale-steps")), "complex building component",
+    await page.waitForSelector(".pt-on [data-fm-scale-steps]", { timeout: 120000 });
+    await openAll(page);   // MICRO-PT4 · the old cases read the patterns of the step open
+    eq(await H(page, () => document.querySelector(".pt-on [data-fm-scale-steps]").getAttribute("data-fm-scale-steps")), "complex building component",
        "4d · Porta Nord: complesso · edificio · componente");
     const a = (await H(page, () => window.__EM_DRAG__.functionalMatrix())).answer;
     const shared = Object.entries(a.readers).filter(([, r]) => r.length > 1);
     console.log(`  measure · Porta Nord: ${shared.length} units in more than one pattern (max ${Math.max(0, ...shared.map(([, r]) => r.length))})`);
     for (const [sc, name] of [["complex", "complesso"], ["building", "edificio"], ["component", "componente"]]) {
-      if (sc !== "complex") { await page.locator('.pt-layer [data-fm-step="detail"]').first().click(); await waitStep(page, sc); }
+      if (sc !== "complex") { await page.locator('.pt-on [data-fm-step="detail"]').first().click(); await waitStep(page, sc); }
       await page.waitForFunction(() => !document.querySelector(".pt-layer")?.dataset.ptAnim, null, { timeout: 10000 });
       await shot(page, `pt2-4d-porta-${name}`);
     }
@@ -495,11 +528,12 @@ try {
     const { ctx, page, errors } = await open([REAL.land]);
     const win = await H(page, () => window.__EM_DRAG__.activeWinId());
     await H(page, (w) => window.__EM_DRAG__.setPattern(w, true), win);
-    await page.waitForSelector(".pt-layer [data-fm-scale-steps]", { timeout: 120000 });
-    const steps = (await H(page, () => document.querySelector(".pt-layer [data-fm-scale-steps]").getAttribute("data-fm-scale-steps"))).split(" ");
+    await page.waitForSelector(".pt-on [data-fm-scale-steps]", { timeout: 120000 });
+    await openAll(page);   // MICRO-PT4 · the old cases read the patterns of the step open
+    const steps = (await H(page, () => document.querySelector(".pt-on [data-fm-scale-steps]").getAttribute("data-fm-scale-steps"))).split(" ");
     eq(steps.slice(0, 2), ["territory", "complex"], `4e · Sarmizegetusa declares the high scales: ${steps.join(" · ")}`);
     for (const [i, sc] of steps.entries()) {
-      if (i) { await page.locator('.pt-layer [data-fm-step="detail"]').first().click(); await waitStep(page, sc, 60000); }
+      if (i) { await page.locator('.pt-on [data-fm-step="detail"]').first().click(); await waitStep(page, sc, 60000); }
       await page.waitForFunction(() => !document.querySelector(".pt-layer")?.dataset.ptAnim, null, { timeout: 10000 });
       ok(await H(page, (x) => document.querySelectorAll(`.pt-layer .fm-scroll[data-fm-scale-step="${x}"] [data-fm-unit]`).length > 0, sc), `4e · «${sc}»: its patterns`);
       await shot(page, `pt2-4e-sarmizegetusa-${sc}`);

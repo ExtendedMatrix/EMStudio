@@ -527,8 +527,8 @@ import { APP_NAME, EMBARGO_ON, LAB, embargoStored, featureOn, featuresOf, featur
 const SITE_ON = featureOn("site");
 // MICRO-MF01 · EMBARGO · the Functional Matrix, the lab build only: every use
 // below is behind FM_ON (`LAB` first, so the community build folds it away)
-import { evidenceColour, fmAsk, fmInspectorInto, fmIssues, fmLitOf, fmMatrixLit, fmState, renderFunctionalMatrixInto,
-         setFunctionalMatrixHost } from "./functional-matrix";
+import { evidenceColour, fmAsk, fmInspectorInto, fmIssues, fmLegendSection, fmLitOf, fmMatrixHead, fmMatrixLit, fmMemberTypes,
+         fmState, fmStepHead, renderFunctionalMatrixInto, setFunctionalMatrixHost, type FmRenderOpts } from "./functional-matrix";
 const FM_ON = LAB && featureOn("functional-matrix");
 // MICRO-MF02 · EMBARGO · the functional overlay on the Matrix (the braces on the
 // Matrix itself, a spatial layout, the view by activity off): behind FO_ON
@@ -628,12 +628,21 @@ function ptPaint(win: Win): void {
     area.appendChild(layer);
   }
   const keep = layer.scrollTop;
-  renderFunctionalMatrixInto(layer, win.id, {
+  renderFunctionalMatrixInto(layer, win.id, ptOpts(win));
+  layer.scrollTop = keep;
+}
+/** MICRO-PT4 · how the tab Pattern of a window is drawn: the window's filter,
+ *  the Matrix as the closest step, the steps in its head, the legend in its
+ *  legend panel, the patterns of the step circles until opened */
+function ptOpts(win: Win): FmRenderOpts {
+  return {
     // the window's detail filter (the Matrix's): a hidden type is not drawn
     shows: (type) => { const l = nodeLeaf(type ?? undefined, "matrix"); return !l || leavesOfWin(win.id, "matrix").has(l); },
     toMatrix: () => ptLand(win),
-  });
-  layer.scrollTop = keep;
+    tab: true,
+    headChanged: () => renderAreaHeaders(),
+    body: () => ptLayerOf(win.id),
+  };
 }
 /** every window with the tab on, again (an answer, a selection, a step) */
 function ptRefreshAll(): void {
@@ -654,6 +663,7 @@ function ptTurnOn(win: Win): void {
   if (winMode(win) !== "matrix") setWindowMode(win, "matrix");
   renderAreaHeaders();
   ptPaint(win);
+  draw();   // MICRO-PT4 · the legend box follows the tab (its section «Pattern»)
   requestAnimationFrame(() => ptReveal(win));
 }
 /** the last step towards the detail: the Matrix, with the selection (PT1, 4) */
@@ -1565,7 +1575,7 @@ function ensureCircleVisibleFor(nodeType: string | undefined): void {
 function leafLabel(leaf: string): string {
   const fam = familyOfLeaf(leaf);
   const type = leaf.slice(2);
-  const name = type === "*" ? t("fwp.unknown") : leaf.startsWith("n:") ? datamodelTypeLabel(type) : edgeLabel(type);
+  const name = type === "*" ? t("fp.unknown") : leaf.startsWith("n:") ? datamodelTypeLabel(type) : edgeLabel(type);
   return fam ? `${t(fam.label)} › ${name}` : name;
 }
 /** group-context navigation stack; empty = full canvas */
@@ -7314,8 +7324,13 @@ function syncLegend(host: HTMLElement, win: Win | undefined, shown: Scene | null
     host.classList.add("hidden");
     return;
   }
+  // MICRO-PT4 (E.D., 7 Dec 2026, p.10: «ottima la legenda ma non deve stare
+  // qui») · the tab Pattern's legend is a section «Pattern» of this box; the
+  // relations are not listed there (the tab draws no relation line), the
+  // nodes stay (its members are drawn with their shapes)
+  const pt = PT_ON && ptOn(win.id);
   // G4 · the legend follows the view: the liquid Graph's families and rings
-  const discs = discLegendContent(shown);
+  const discs = pt ? null : discLegendContent(shown);
   if (discs) {
     const dkey = JSON.stringify(["disc", discs, getLocale(), activeTheme()]);
     host.classList.remove("hidden");
@@ -7334,7 +7349,7 @@ function syncLegend(host: HTMLElement, win: Win | undefined, shown: Scene | null
     lit = null;
   }
   const nodesOpen = winCurrent(win, "legendNodes") === true;
-  const key = JSON.stringify([content, lit, nodesOpen, getLocale(), activeTheme()]);
+  const key = JSON.stringify([content, lit, nodesOpen, getLocale(), activeTheme(), pt]);
   host.classList.remove("hidden");
   if (host.dataset.key === key) return;
   host.dataset.key = key;
@@ -7348,6 +7363,7 @@ function syncLegend(host: HTMLElement, win: Win | undefined, shown: Scene | null
       host.dataset.key = "";
     },
     onClose: () => setLegendOpen(win, false),
+    ...(FM_ON && pt ? { section: { key: "pattern", title: t("fm.legend.section"), body: fmLegendSection((k, v) => t(k, v as Record<string, string>)) }, relations: false } : {}),
   }));
 }
 
@@ -10352,6 +10368,142 @@ function hzActivate(slotId: string): void {
  * its tint, a click switching it off or on. Without a periodization «Horizons» says why and opens the Chronology,
  * where the panel makes one. The Scena 3D has the same control (`spaceBandsBar`).
  */
+/** MICRO-PT4 · per graph window: the epoch (or horizon) its selector shows (the session's) */
+const graphEpochOf = new Map<string, string>();
+/**
+ * MICRO-PT4 (E.D., 7 Dec 2026, p.6: «#1 questo caso è inutile così… usare la
+ * soluzione adottata in #2») · the graph window's EPOCH selector, the Space's
+ * form: ← the epoch with its list (its phases under it) →, or the horizons
+ * when the window reads by horizons. A choice brings THAT lane in sight: the
+ * Matrix's lane, the tab Pattern's row, the Liquid Graph's epoch node. It
+ * filters nothing (the Matrix stays whole; the Space's selector chooses what
+ * is drawn because a 3D scene can show one epoch at a time).
+ */
+function graphEpochPicker(win: Win): HTMLElement | null {
+  if (!store) return null;
+  const hz = bandsOfWin(win.id) === "horizons" && horizonsRead().list.length > 0;
+  const flat: { id: string; label: string; title: string }[] = [];
+  const byStart = (x: { start: number | null }, y: { start: number | null }) => (y.start ?? -Infinity) - (x.start ?? -Infinity);
+  if (hz) {
+    for (const h of [...laneHorizons()].sort(byStart)) flat.push({ id: h.id, label: h.name, title: h.name });
+  } else {
+    // ONE list, a tree (as the Space's, MICRO-SPAZIO-CONTAINER p.9): each
+    // epoch and, under it, its phases (`has_sub_epoch`)
+    const epochs = laneTree(store.doc, "epochs").filter((x) => x.kind === "epoch");
+    const byId = new Map(epochs.map((e) => [e.id, e]));
+    const kids = new Map<string, LaneItem[]>();
+    const isSub = new Set<string>();
+    for (const e of store.doc.graph.edges) {
+      if (e.edge_type !== "has_sub_epoch" || !byId.has(e.source) || !byId.has(e.target)) continue;
+      (kids.get(e.source) ?? kids.set(e.source, []).get(e.source)!).push(byId.get(e.target)!);
+      isSub.add(e.target);
+    }
+    const seen = new Set<string>();
+    const walk = (it: LaneItem, depth: number, path: string): void => {
+      if (seen.has(it.id)) return;
+      seen.add(it.id);
+      const title = path ? `${path} › ${it.name}` : it.name;
+      flat.push({ id: it.id, label: depth ? `${"\u2003".repeat(depth)}› ${it.name}` : it.name, title });
+      for (const c of [...(kids.get(it.id) ?? [])].sort(byStart)) walk(c, depth + 1, title);
+    };
+    for (const e of epochs.filter((x) => !isSub.has(x.id)).sort(byStart)) walk(e, 0, "");
+  }
+  if (!flat.length) return null;
+  const saved = graphEpochOf.get(win.id);
+  const i = Math.max(0, flat.findIndex((x) => x.id === saved));
+  const box = document.createElement("span");
+  box.className = "win-seg win-ep";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", t(hz ? "bands.spaceHorizon" : "space.epoch"));
+  box.title = t(hz ? "gep.hzTitle" : "gep.title");
+  box.dataset.gep = hz ? "horizons" : "epochs";
+  // narrowed with the main commands; in a very narrow head it leaves for «⋯»
+  // FIRST (its ← → as items), before Epochs / Horizons and the modes
+  box.dataset.hdrCompactLate = "1";
+  box.dataset.hdrFoldLate = "0";
+  const go = (id: string): void => {
+    graphEpochOf.set(win.id, id);
+    focusThen(win, () => { graphEpochReveal(win, id, hz); renderAreaHeaders(); });
+  };
+  const arrow = (dir: -1 | 1): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "win-ep-step";
+    b.textContent = dir < 0 ? "←" : "→";
+    b.dataset.gepStep = dir < 0 ? "prev" : "next";
+    const to = flat[i + dir];
+    b.disabled = !to;
+    const words = t(dir < 0 ? (hz ? "gep.hzPrev" : "space.epochPrev") : (hz ? "gep.hzNext" : "space.epochNext"), { name: to?.title ?? "—" });
+    b.title = to ? words : "";
+    b.setAttribute("aria-label", words);
+    if (to) { b.dataset.gepTo = to.id; b.addEventListener("click", (e) => { e.stopPropagation(); go(to.id); }); }
+    return b;
+  };
+  const pick = document.createElement("select");
+  pick.className = "win-ep-pick";
+  pick.dataset.gepPick = "1";
+  pick.setAttribute("aria-label", t(hz ? "bands.spaceHorizon" : "space.epoch"));
+  for (const e of flat) {
+    const o = document.createElement("option");
+    o.value = e.id;
+    o.textContent = e.label;
+    o.selected = flat[i].id === e.id;
+    pick.appendChild(o);
+  }
+  pick.title = flat[i].title;
+  pick.addEventListener("click", (e) => e.stopPropagation());
+  pick.addEventListener("pointerdown", (e) => e.stopPropagation());
+  pick.addEventListener("change", () => go(pick.value));
+  box.append(arrow(-1), pick, arrow(1));
+  return box;
+}
+/** …the lane of `id` in sight in `win` (already the active window) */
+function graphEpochReveal(win: Win, id: string, hz: boolean): void {
+  // the tab Pattern: the row of the lane (a phase: the row of its epoch)
+  if (PT_ON && ptOn(win.id)) {
+    const layer = ptLayerOf(win.id);
+    let lane: string | null = id;
+    const seen = new Set<string>();
+    while (lane && !seen.has(lane)) {
+      seen.add(lane);
+      const row = layer?.querySelector<Element>(`[data-fm-lane="${CSS.escape(lane)}"]`);
+      if (row) { row.scrollIntoView({ block: "start", inline: "nearest" }); return; }
+      lane = laneParentEpoch(lane);
+    }
+    toast(t("gep.notDrawn", { name: laneNameOf(id) ?? id }));
+    return;
+  }
+  const s = scene();
+  // the Matrix's lane (or a phase's band inside it), else the node itself
+  const laneOf = (x: string): { y: number; height: number } | undefined =>
+    s?.lanes.find((l) => l.id === x || l.id === `${HZ_LANE}${x}`) ?? s?.subBands?.find((b) => b.phaseId === x && b.phaseId !== b.laneId);
+  // a phase with no band of its own (phases not shown): its epoch's lane
+  let lane = laneOf(id);
+  for (let up = laneParentEpoch(id), k = 0; !lane && up && k < 8; up = laneParentEpoch(up), k++) lane = laneOf(up);
+  const n = lane ? { x: NaN, y: lane.y, w: 0, h: lane.height }
+    : s?.byId.get(id) ?? (hz ? s?.byId.get(`${HZ_LANE}${id}`) : undefined);
+  if (!n) { toast(t("gep.notDrawn", { name: laneNameOf(id) ?? id })); return; }
+  const vp = viewport();
+  const { w, h } = viewSize();
+  if (winMode(win) === "matrix") {
+    // the lane's top under the head, the horizontal place kept
+    vp.y = 12 - n.y * vp.scale;
+    if (Number.isFinite(n.x) && (n.x * vp.scale + vp.x > w - 40 || (n.x + n.w) * vp.scale + vp.x < 40)) vp.x = 12 - n.x * vp.scale;
+  } else {
+    vp.x = w / 2 - (n.x + n.w / 2) * vp.scale;
+    vp.y = h / 2 - (n.y + n.h / 2) * vp.scale;
+  }
+  const key = viewportKey(win.id, winMode(win));
+  framedViews.add(key);
+  touchedViews.add(key);
+  draw();
+}
+/** the epoch a phase belongs to (`has_sub_epoch`), or null */
+function laneParentEpoch(id: string): string | null {
+  const e = store?.doc.graph.edges.find((x) => x.edge_type === "has_sub_epoch" && x.target === id);
+  return e ? e.source : null;
+}
+
 function bandsControl(win: Win): HTMLElement {
   const box = document.createElement("span");
   box.className = "win-bands";
@@ -19862,7 +20014,9 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
     draw();
     if (FM_ON) jarCheckPending();
     // MICRO-MF05 (C) · the overlay's note follows the answer (applied / why not)
-    if (FO_ON && foWins.size) renderAreaHeaders();
+    // MICRO-PT4 · …and the scale selector of the heads (a step from the
+    // distance, the Matrix's «Matrix ▾ →» once the patterns are known)
+    if ((FO_ON && foWins.size) || PT_ON) renderAreaHeaders();
     // MICRO-MF07 · the proposals follow the graph (an accepted one marked)
     if (FW_ON) refreshSurfaces("functional-proposals");
   },
@@ -24730,7 +24884,15 @@ function renderCirclesPanel(): void {
   head.className = "fp-head";
   const hint = document.createElement("span");
   hint.className = "fp-hint";
-  hint.textContent = t("fp.title", { view: t(`mode.${fv}`) });
+  // MICRO-PT4 (E.D., p.9: «in modalità pattern molti elementi qui sono non
+  // visibili») · on the tab Pattern the panel lists what the tab draws: the
+  // families of its members' types; the rest is gathered, by name, under
+  // «Not in this view» (the filter itself is the Matrix's, untouched)
+  const ptView = PT_ON && ptOn(filterWinId());
+  const ptTypes = FM_ON && ptView ? fmMemberTypes() ?? new Set(["US", "USVs", "USVn", "SF", "VSF", "USD"]) : null;
+  const notHere: string[] = [];
+  hint.textContent = t("fp.title", { view: ptView ? t("mode.pattern") : t(`mode.${fv}`) });
+  if (ptView) filterPanel.dataset.fpView = "pattern"; else delete filterPanel.dataset.fpView;
   const close = document.createElement("button");
   close.className = "fp-close";
   close.textContent = "✕";
@@ -24794,6 +24956,8 @@ function renderCirclesPanel(): void {
     for (const fam of families) {
       // MICRO-CRONO-MULTIPLA · the epochs' edges are not in the Matrix's panel (its lanes)
       if (fam.hiddenIn?.includes(fv)) continue;
+      // MICRO-PT4 · the tab Pattern draws no relation and only its members' types
+      if (ptTypes && (kind === "edge" || !fam.types.some((ty) => ptTypes.has(ty)))) { notHere.push(t(fam.label)); continue; }
       // the rows: the datamodel's types, then those the document carries and the
       // datamodel does not know («Other», one wildcard row)
       const unknownTypes = fam.key === "other" ? [...counts.keys()].filter((x) => !known.has(x)) : [];
@@ -24810,7 +24974,7 @@ function renderCirclesPanel(): void {
           type: "*",
           leaf: kind === "node" ? UNKNOWN_NODE_LEAF : UNKNOWN_EDGE_LEAF,
           count: unknownTypes.reduce((a, x) => a + (counts.get(x) ?? 0), 0),
-          label: t("fwp.unknown"),
+          label: t("fp.unknown"),
           tip: unknownTypes.join(", "),
         });
       const leaves = familyLeaves(fam, fv);
@@ -24889,7 +25053,7 @@ function renderCirclesPanel(): void {
       name.addEventListener("click", toggle);
       row.append(cb, name, count,
         mk(t("fp.all"), t("fp.allTitle", { family: famLabel }), true),
-        mk(t("fwp.none"), t("fp.noneTitle", { family: famLabel }), false), exp);
+        mk(t("fp.none"), t("fp.noneTitle", { family: famLabel }), false), exp);
       box.appendChild(row);
 
       const types = document.createElement("div");
@@ -24951,6 +25115,19 @@ function renderCirclesPanel(): void {
   addSection(t("fp.nodes"), "node", NODE_FAMILIES);
   addSection(t("fp.edges"), "edge", EDGE_FAMILIES);
   applyFpSearch();
+  if (ptView && notHere.length) {
+    const det = document.createElement("details");
+    det.className = "fp-nothere";
+    det.dataset.fpNotHere = String(notHere.length);
+    const sum = document.createElement("summary");
+    sum.textContent = t("fp.notInView", { n: String(notHere.length) });
+    sum.title = t("fp.notInViewHint");
+    const list = document.createElement("div");
+    list.className = "fp-sub";
+    list.textContent = notHere.join(" · ");
+    det.append(sum, list);
+    filterPanel.appendChild(det);
+  }
 
   // G3 · the liquid Graph's own filters: the local graph, the epochs, a text,
   // and whether what they exclude is dimmed or hidden
@@ -71382,7 +71559,12 @@ function foldedItems(head: HTMLElement): Array<{ label: string; title: string; d
     }
     for (const k of kids) {
       const on = k.getAttribute("aria-pressed");
-      out.push({ label: `${on === "true" ? "● " : on === "false" ? "○ " : ""}${nameOf(k).split(/ — |: /)[0]}`, title: nameOf(k), run: () => k.click(),
+      // MICRO-PT4 (E.D., p.6: «Matrix · braces» is «un'opzione che compare a
+      // parte laddove Matrix è acceso») · the Matrix's own switch folds UNDER
+      // it, indented, with its short word — never a mode beside the others
+      const sub = k.classList.contains("win-seg-sub");
+      const name = sub ? (k.textContent ?? "").trim() : nameOf(k).split(/ — |: /)[0];
+      out.push({ label: `${sub ? "\u2003↳ " : ""}${on === "true" ? "● " : on === "false" ? "○ " : ""}${name}`, title: nameOf(k), run: () => k.click(),
                  disabled: k.disabled });
     }
   }
@@ -71455,21 +71637,10 @@ function buildAreaHeader(win: Win): DocumentFragment {
     if (BETA_TYPES.has(tt)) b.append(" ", betaMark());
     b.addEventListener("click", () => transformWindowOf(win, tt));
     typeMenu.appendChild(b);
-    // MICRO-CONTENTS-3 F1 · the Chain is offered beside the Graph it is built on
-    if (tt === "graph") {
-      const c = document.createElement("button");
-      c.dataset.wt = "chain";
-      c.classList.toggle("active", chain);
-      c.title = t("win.chainHint");
-      c.innerHTML = `<span class="wt-ic">${meta.icon}</span> ${escapeHtml(t("win.chain"))}`;
-      c.addEventListener("click", () => {
-        if (isChainWin(win)) return;
-        setActiveWin(win.id);
-        setChainWin(win, true);
-        renderTiles();
-      });
-      typeMenu.appendChild(c);
-    }
+    // MICRO-PT4 (E.D., 7 Dec 2026, p.8: «che senso ha tenere questo tipo di
+    // finestra quando è un sottotipo di Graph?») · «Transformation chain
+    // (DTC)» is no longer offered: the DTC is a tab of the graph window
+    // (a saved Chain opens as a graph window on that tab, `migrateWin`)
   }
   // MICRO-NARRATIVE-MODULI p.8 · «Nuovo capitolo» where the story is: after
   // the chapter being worked on (at the end when none), its title being written
@@ -71578,6 +71749,10 @@ function buildAreaHeader(win: Win): DocumentFragment {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = m.label;
+      // MICRO-PT4 (E.D., p.6) · its NAME for a screen reader and for «⋯» when
+      // a tight head folds the modes (it read the tooltip's first sentence:
+      // «The patterns of this graph, by steps (← →)» for «Pattern»)
+      b.setAttribute("aria-label", m.label);
       b.setAttribute("aria-pressed", m.current ? "true" : "false");
       if (m.key) b.dataset.mode = m.key;
       if (m.note) b.title = m.note;
@@ -71684,9 +71859,37 @@ function buildAreaHeader(win: Win): DocumentFragment {
     frag.appendChild(modeDd);
   }
 
+  // ── MICRO-PT4 · EMBARGO (functional-matrix) · the SCALE selector ─────────
+  // E.D. (7 Dec 2026, pp. 1 and 6): «il selettore di scala room / building
+  // dovrebbe andare nella intestazione della finestra», in the form of the
+  // Space's epoch selector (← name ▾ →): on the tab Pattern the steps by scale
+  // (← towards the detail, the last lands in the Matrix), on the Matrix its
+  // twin «Matrix ▾ →» (→ the closest scale). The switch «Scale: manual · from
+  // the distance» beside it.
+  if (FM_ON && PT_ON && type === "graph" && !isChainWin(win) && store) {
+    const pt = ptOn(win.id);
+    const steps = pt ? fmStepHead(win.id, ptOpts(win))
+      : winMode(win) === "matrix" && !hzWin(win.id) ? fmMatrixHead(win.id, () => focusThen(win, () => ptTurnOn(win))) : null;
+    if (steps) {
+      steps.classList.add("win-scale");
+      // the main command of the tab: the last to narrow, never in «⋯»; the
+      // Matrix's twin leaves for «⋯» first in a very narrow head (its →)
+      steps.dataset.hdrCompactLate = "1";
+      if (!pt) steps.dataset.hdrFoldLate = "0";
+      steps.addEventListener("pointerdown", (e) => e.stopPropagation());
+      frag.appendChild(steps);
+    }
+  }
   // ── Epochs ⇄ Horizons, in plain sight (beta, MICRO-COR11) ────────────────
-  if (type === "graph" && (winMode(win) === "matrix" || winMode(win) === "graph") && store)
-    frag.appendChild(bandsControl(win));
+  // MICRO-PT4 (E.D., p.6: «Epochs» così è inutile, la soluzione #2) · the
+  // switch in the Space's form (E | H) and the epoch selector ← epoch ▾ →
+  if (type === "graph" && (winMode(win) === "matrix" || winMode(win) === "graph") && store) {
+    const bc = bandsControl(win);
+    bc.classList.add("win-bands-short");
+    frag.appendChild(bc);
+    const ep = graphEpochPicker(win);
+    if (ep) frag.appendChild(ep);
+  }
   // ── EXPERIMENTAL · the site as a node: its glyph, in the bar ─────────────
   if (SITE_ON && type === "graph" && (winMode(win) === "matrix" || winMode(win) === "graph") && store) {
     const chip = siteChip();

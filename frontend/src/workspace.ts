@@ -448,9 +448,10 @@ const BUILTIN_WORKSPACES: WorkspacePreset[] = [
         // MICRO-OUTLINER-UNICO · the one Outliner where the EMtree was
         { name: "outliner", type: "outliner" },
         { name: "shelf", type: "shelf" },
-        // MICRO-CONTENTS-3 F1 F2 F18 · the CHAIN: a graph window fixed on the DTC
-        // (`isChainWin`), «Catena (DTC)» in its header, no other projection
-        { name: "chain", type: "graph", state: { mode: "dtc", chain: true } },
+        // MICRO-CONTENTS-3 F1 F2 F18 · the chain of the files: a graph window on
+        // the DTC — MICRO-PT4 · a graph window with its tabs, on the tab DTC (the
+        // Chain as a type of window is gone)
+        { name: "chain", type: "graph", state: { mode: "dtc" } },
       ],
       active: "files",
       // MICRO-ARCHIVIO-2 · V3 = «sotto la finestra File» (E.D., 27 Oct 2026):
@@ -979,6 +980,14 @@ export function migrateWin(w: Win): Win {
     if (kept) state["current.viewer.keep"] = kept;
     return { ...w, type: "viewer", state };
   }
+  // MICRO-PT4 (E.D., 7 Dec 2026, p.8) · THE CHAIN IS GONE as a type of window:
+  // a saved «Transformation chain (DTC)» opens as the graph window it was
+  // built on, on its tab DTC
+  if (w.type === "graph" && state["chain"] !== undefined) {
+    delete state["chain"];
+    state["mode"] = "dtc";
+    return { ...w, state };
+  }
   if (w.type === "emtree" && state["current.panel"] === "nodelist") {
     delete state["current.panel"];
     return { ...w, type: "outliner", state };
@@ -1149,14 +1158,9 @@ function loadRegistry(): Registry {
       if (wins.length !== entry.wins.length) migratedOnLoad = true;
       if (!wins.length) continue;
       const migrated = wins.map((w) => migrateWin({ ...w, state: w.state ?? {} }));
-      // MICRO-CONTENTS-3 F1 · the Archive's chain window saved before it was a
-      // Chain: still on the DTC, it becomes one (moved to another view, it stays
-      // the graph window somebody made of it)
-      if (preset.id === "assets") for (const w of migrated) {
-        if (w.id === "assets:chain" && w.type === "graph" && w.state["mode"] === "dtc"
-            && w.state["chain"] === undefined) w.state["chain"] = true;
-      }
-      if (migrated.some((w, i) => w.type !== wins[i].type ||
+      // (MICRO-CONTENTS-3 F1 made the Archive's DTC window a Chain here;
+      // MICRO-PT4 · the Chain is gone: `migrateWin` gives it back its tabs)
+      if (migrated.some((w, i) => w.type !== wins[i].type || (wins[i].state ?? {})["chain"] !== undefined ||
           w.state["current.panel"] !== (wins[i].state ?? {})["current.panel"] ||
           w.state["current.table.sheet"] !== (wins[i].state ?? {})["current.table.sheet"]))
         migratedOnLoad = true;

@@ -131,6 +131,14 @@ export interface FmRenderOpts {
   shows?(type: string | null): boolean;
   /** the step after «inside the building»: the Matrix of this window */
   toMatrix?(): void;
+  /** MICRO-PT4 · the tab Pattern of a graph window: the steps live in the
+   *  window's head (`fmStepHead`), the legend in its legend panel
+   *  (`fmLegendSection`), the patterns of the step are circles until opened */
+  tab?: boolean;
+  /** MICRO-PT4 · the head drew the steps: after a step it is drawn again */
+  headChanged?(): void;
+  /** MICRO-PT4 · the body the head's steps animate (the tab's layer) */
+  body?(): HTMLElement | null;
 }
 
 let host: FmHost | null = null;
@@ -434,6 +442,9 @@ interface DrawCtx {
   readers?: Record<string, string[]>;
   /** MICRO-PT2 · the step by scale drawn (null: the whole Functional Matrix) */
   scaleStep?: string | null;
+  /** MICRO-PT4 · the tab Pattern's default for the patterns of the step: closed
+   *  (circles) or open (braces); null: the panel's rule (PT1/PT2) */
+  def?: FmFoldDefault | null;
 }
 
 /** MICRO-PT1 · a pattern whose content is not known: no member read, no
@@ -443,13 +454,22 @@ export function fmIsEmpty(u: FmUnit): boolean {
   return u.count_all === 0 && u.members.length === 0 && u.children.length === 0;
 }
 function closedByDefault(u: FmUnit): boolean { return u.collapsed || fmIsEmpty(u); }
+/** MICRO-PT4 · open or closed before any hand: the same rule for the drawing
+ *  and for the click that turns it (`fmToggleFold`) */
+function closedBefore(u: FmUnit, scaleStep: string | null | undefined, def: FmFoldDefault | null | undefined): boolean {
+  // MICRO-PT2 · at a step by scale the patterns OF that scale are open, every
+  // other one (the next steps) a bubble — the arrow ← explodes them
+  // MICRO-PT4 (E.D., 7 Dec 2026: «come mai non posso vedere i nodi pattern ma
+  // solo le parentesi graffe?») · in the tab Pattern the patterns of the step
+  // are CIRCLES until opened (the window's default, «Open all» turns it)
+  if (scaleStep) return u.scale !== scaleStep || fmIsEmpty(u) || def === "closed";
+  if (def) return closedByDefault(u) || def === "closed";
+  return closedByDefault(u);
+}
 function isClosed(c: DrawCtx, u: FmUnit): boolean {
   if (c.open.has(u.id)) return false;
   if (c.closed.has(u.id)) return true;
-  // MICRO-PT2 · at a step by scale the patterns OF that scale are open, every
-  // other one (the next steps) a bubble — the arrow ← explodes them
-  if (c.scaleStep) return u.scale !== c.scaleStep || fmIsEmpty(u);
-  return closedByDefault(u);
+  return closedBefore(u, c.scaleStep, c.def);
 }
 
 // ── MICRO-PT1 · the symbol: the closed pattern is a bubble ─────────────────
@@ -897,7 +917,7 @@ function scaleModeSwitch(winId: string, t: FmHost["t"], changed: () => void): HT
 /** ← · scale label · ●○○ · → — the same control as the steps of PT1
  *  (`data-fm-step`, the keys ← →), its steps the declared scales */
 function scaleControl(winId: string, steps: string[], cur: string, t: FmHost["t"], go: (scale: string) => void,
-                      toMatrix?: () => void, curLabel?: string): HTMLElement {
+                      toMatrix?: () => void, curLabel?: string, pick = false): HTMLElement {
   const i = steps.indexOf(cur);
   const box = document.createElement("span");
   box.className = "lm-zoom lm-steps fm-scale-steps";
@@ -943,7 +963,139 @@ function scaleControl(winId: string, steps: string[], cur: string, t: FmHost["t"
   dots.setAttribute("aria-hidden", "true");
   // the closest on the left, as the arrow ← (PT1's dots: 1 on the left)
   dots.textContent = [...steps].reverse().map((x) => (x === cur ? "●" : "○")).join("");
+  // MICRO-PT4 (E.D., 7 Dec 2026, pp. 1 and 6) · in the window's head the form
+  // of the Space's epoch selector: ← the scale's name with its list →
+  if (pick) {
+    box.classList.add("fm-scale-head");
+    box.append(arrow("detail"), scalePick(steps, cur, t, (v) => { if (v === "matrix") toMatrix?.(); else go(v); },
+                                          toMatrix ? "matrix" : null, curLabel), arrow("whole"));
+    return box;
+  }
   box.append(arrow("detail"), out, dots, arrow("whole"));
+  return box;
+}
+
+/** MICRO-PT4 · the list of the steps: the scales from the widest, then the
+ *  Matrix (the closest step, its units) when the window has one */
+function scalePick(steps: string[], cur: string, t: FmHost["t"], go: (v: string) => void,
+                   matrix: string | null, curLabel?: string): HTMLSelectElement {
+  const sel = document.createElement("select");
+  sel.className = "lm-zoom-label fm-scale-pick";
+  sel.dataset.fmZoomLabel = cur;
+  sel.dataset.fmScalePick = "1";
+  sel.setAttribute("aria-label", t("fm.steps.aria"));
+  sel.title = t("fm.steps.hint");
+  const opt = (v: string, label: string): void => {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = label;
+    o.selected = v === cur;
+    sel.appendChild(o);
+  };
+  for (const sc of steps) opt(sc, sc === cur && curLabel ? curLabel : t(`fm.scale.${sc}`));
+  if (matrix) opt(matrix, t("fm.steps.matrix"));
+  sel.addEventListener("click", (e) => e.stopPropagation());
+  sel.addEventListener("pointerdown", (e) => e.stopPropagation());
+  sel.addEventListener("change", () => { if (sel.value !== cur) go(sel.value); });
+  return sel;
+}
+
+/** MICRO-PT4 · the step model of a window: the declared scales, the landscape's
+ *  territory before them, the step drawn */
+interface StepModel { own: string[]; steps: string[]; landStep: boolean; onLand: boolean; scaleStep: string | null; lmLevel: number }
+function stepModel(winId: string): StepModel {
+  const own = fmScaleSteps(state.answer);
+  // the territory of an open LANDSCAPE: its city is the step «territory» when
+  // the graph declares no pattern of territory itself (as the Cube, MF08)
+  const landStep = own.length > 0 && !!zoom?.landscape?.() && !own.includes("territory");
+  const steps = landStep ? ["territory", ...own] : own;
+  const onLand = landStep && (zoom?.level(winId) ?? 1) > 1;
+  const scaleStep = own.length ? (onLand ? "territory" : fmScaleStep(winId, own)) : null;
+  return { own, steps, landStep, onLand, scaleStep, lmLevel: onLand ? zoom!.level(winId) : 1 };
+}
+/** the controls of the steps (the arrows, the scale; its switch manual · from
+ *  the distance), for the panel's row or the window's head */
+function stepControls(winId: string, m: StepModel, opts: FmRenderOpts, bodyOf: () => HTMLElement | null,
+                      inHead: boolean): HTMLElement[] {
+  const h = host!;
+  const t = h.t;
+  const out: HTMLElement[] = [];
+  const after = (): void => { h.changed(); opts.headChanged?.(); };
+  if (m.scaleStep) {
+    const levelOf = (sc: string): number => m.steps.length - m.steps.indexOf(sc);
+    const before = levelOf(m.scaleStep);
+    const ctl = scaleControl(winId, m.steps, m.scaleStep, t, (sc) => {
+      if (m.landStep && sc === "territory") zoom!.set?.(winId, 4);
+      else { if (m.landStep) zoom!.set?.(winId, 1); setFmScaleStep(winId, sc); }
+      // MICRO-PT3 p.7 · an arrow is the manual scale again [scelta PT3]
+      if (fmScaleMode(winId) === "distance") scaleModeOf.set(winId, "manual");
+      const b = bodyOf();
+      if (b) recordStep(b, winId, before, levelOf(sc));
+      after();
+    }, opts.toMatrix,
+    // the landscape's own steps 2–3 (reached by the hook `setZoom` only) keep their names
+    m.onLand && m.lmLevel < 4 ? t(`lm.zoom.${m.lmLevel}`) : undefined, inHead);
+    if (m.onLand) ctl.dataset.fmLandscape = String(m.lmLevel);
+    out.push(ctl);
+    // MICRO-PT3 p.7 · «Scale: manual · from the distance» (the declared scales only)
+    if (m.own.length > 1 && !m.onLand) out.push(scaleModeSwitch(winId, t, after));
+  } else if (zoom) {
+    // MICRO-MF03 · the zoom: the steps first; steps 2–4 are the landscape's
+    const z = zoom;
+    const before = z.level(winId);
+    out.push(z.control(winId, () => { const b = bodyOf(); if (b) recordStep(b, winId, before, z.level(winId)); after(); },
+                       opts.toMatrix));
+  }
+  return out;
+}
+/** MICRO-PT4 · the scale selector in the HEAD of a graph window on the tab
+ *  Pattern (null: no step to choose) — the same steps as the panel's row */
+export function fmStepHead(winId: string, opts: FmRenderOpts): HTMLElement | null {
+  if (!host) return null;
+  const els = stepControls(winId, stepModel(winId), opts, () => opts.body?.() ?? null, true);
+  if (!els.length) return null;
+  const box = document.createElement("span");
+  box.className = "fm-head-steps";
+  box.dataset.fmHeadSteps = winId;
+  box.append(...els);
+  return box;
+}
+/** MICRO-PT4 · …and its twin on the MATRIX of a window that has patterns:
+ *  «Matrix ▾ →», → the closest scale (the Matrix is the closest step) */
+export function fmMatrixHead(winId: string, toPattern: () => void): HTMLElement | null {
+  if (!host) return null;
+  // (the answer is asked by the issues' refresh: the head only reads it)
+  const a = state.answer;
+  if (!a || !a.units.length) return null;
+  const t = host.t;
+  const own = fmScaleSteps(a);
+  const box = document.createElement("span");
+  box.className = "lm-zoom lm-steps fm-scale-steps fm-scale-head fm-scale-matrix";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", t("fm.steps.aria"));
+  box.title = t("fm.steps.hint");
+  box.dataset.fmMatrixSteps = winId;
+  box.dataset.fmScaleSteps = own.join(" ");
+  const go = (sc: string | null): void => { if (sc) setFmScaleStep(winId, sc); toPattern(); };
+  const closest = own.length ? own[own.length - 1] : null;
+  const left = document.createElement("button");
+  left.type = "button";
+  left.className = "lm-step";
+  left.dataset.fmStep = "detail";
+  left.textContent = "←";
+  left.disabled = true;
+  left.title = t("fm.steps.matrixFirst");
+  left.setAttribute("aria-label", left.title);
+  const right = document.createElement("button");
+  right.type = "button";
+  right.className = "lm-step";
+  right.dataset.fmStep = "whole";
+  right.dataset.fmStepTo = closest ?? "pattern";
+  right.textContent = "→";
+  right.title = closest ? t("lm.zoom.farther", { step: t(`fm.scale.${closest}`) }) : t("fm.steps.toPattern");
+  right.setAttribute("aria-label", right.title);
+  right.addEventListener("click", (e) => { e.stopPropagation(); go(closest); });
+  box.append(left, scalePick(own, "matrix", t, (v) => go(v), "matrix"), right);
   return box;
 }
 
@@ -954,12 +1106,26 @@ function foldsOf(winId: string): { open: Set<string>; closed: Set<string> } {
   if (!f) folds.set(winId, (f = { open: new Set(), closed: new Set() }));
   return f;
 }
+/** MICRO-PT4 · the tab Pattern: the patterns of the step closed (circles,
+ *  the default [scelta PT4]) or open (braces), per window, for the session */
+export type FmFoldDefault = "open" | "closed";
+const foldDefaults = new Map<string, FmFoldDefault>();
+export function fmFoldDefault(winId: string): FmFoldDefault { return foldDefaults.get(winId) ?? "closed"; }
+/** «Open all» / «Close all»: the default turned, the hand's folds forgotten */
+export function fmFoldAll(winId: string, open: boolean): void {
+  foldDefaults.set(winId, open ? "open" : "closed");
+  const f = foldsOf(winId);
+  f.open.clear(); f.closed.clear();
+}
+/** what a window drew last (its step, its default): the click turns THAT */
+const drawnWith = new Map<string, { step: string | null; def: FmFoldDefault | null }>();
 export function fmToggleFold(winId: string, unitId: string): void {
   const a = state.answer;
   const u = a?.units.find((x) => x.id === unitId);
   if (!u) return;
   const f = foldsOf(winId);
-  const closedNow = f.open.has(unitId) ? false : f.closed.has(unitId) ? true : closedByDefault(u);
+  const dw = drawnWith.get(winId);
+  const closedNow = f.open.has(unitId) ? false : f.closed.has(unitId) ? true : closedBefore(u, dw?.step ?? null, dw?.def ?? null);
   f.open.delete(unitId); f.closed.delete(unitId);
   if (closedNow) f.open.add(unitId); else f.closed.add(unitId);
 }
@@ -968,11 +1134,11 @@ export function fmToggleFold(winId: string, unitId: string): void {
 export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost["t"],
                       fold: { open: Set<string>; closed: Set<string> } = { open: new Set(), closed: new Set() },
                       more: { shows?: (type: string | null) => boolean; role?: (id: string) => string | null;
-                              scaleStep?: string | null } = {}): string {
+                              scaleStep?: string | null; def?: FmFoldDefault | null } = {}): string {
   const by = unitsById(a);
   const c: DrawCtx = { a, by, laneName: new Map(a.lanes.map((l) => [l.id, l.name])), lit: fmLitOf(sel, a), sel,
                        open: fold.open, closed: fold.closed, t, rects: new Map(), shows: more.shows, role: more.role,
-                       readers: a.readers, scaleStep: more.scaleStep ?? null };
+                       readers: a.readers, scaleStep: more.scaleStep ?? null, def: more.def ?? null };
   const W = Math.max(360, width);
   const inner = W - RAIL - 62;   // room on the right for the chain and its kind
   const lanes = [...a.lanes];
@@ -1130,13 +1296,24 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   body.textContent = "";
   body.classList.add("fm-body");
   // MICRO-PT1 · ← → step when the panel has the focus (the buttons of the steps)
+  // MICRO-PT4 · the tab's steps are in its window's head; + / − open or close
+  // every pattern of the step
   if (!body.dataset.fmKeys) {
     body.dataset.fmKeys = "1";
     if (!body.hasAttribute("tabindex")) body.tabIndex = 0;
     body.addEventListener("keydown", (ev) => {
-      if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
       if ((ev.target as HTMLElement).closest("input, select, textarea, [contenteditable]")) return;
-      const b = body.querySelector<HTMLButtonElement>(ev.key === "ArrowLeft" ? "[data-fm-step=detail]" : "[data-fm-step=whole]");
+      if (ev.key === "+" || ev.key === "-" || ev.key === "−") {
+        const b = body.querySelector<HTMLButtonElement>(`[data-fm-fold-all="${ev.key === "+" ? "open" : "close"}"]`);
+        if (!b) return;
+        ev.preventDefault();
+        b.click();
+        return;
+      }
+      if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+      const scope = body.closest<HTMLElement>("[data-win]") ?? body;
+      const sel = ev.key === "ArrowLeft" ? "[data-fm-step=detail]" : "[data-fm-step=whole]";
+      const b = body.querySelector<HTMLButtonElement>(sel) ?? scope.querySelector<HTMLButtonElement>(`[data-fm-head-steps] ${sel}`);
       if (!b || b.disabled) return;
       ev.preventDefault();
       b.click();
@@ -1144,47 +1321,20 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   }
   // MICRO-PT2 · the patterns declare scales: the steps are those scales
   let zoomBar: HTMLElement | null = null;
-  const own = fmScaleSteps(state.answer);
-  // the territory of an open LANDSCAPE: its city is the step «territory» when
-  // the graph declares no pattern of territory itself (as the Cube, MF08)
-  const landStep = own.length > 0 && !!zoom?.landscape?.() && !own.includes("territory");
-  const steps = landStep ? ["territory", ...own] : own;
-  const onLand = landStep && (zoom?.level(winId) ?? 1) > 1;
-  let scaleStep: string | null = own.length ? (onLand ? "territory" : fmScaleStep(winId, own)) : null;
-  if (scaleStep) {
+  const m = stepModel(winId);
+  const scaleStep = m.scaleStep;
+  const def: FmFoldDefault | null = opts.tab ? fmFoldDefault(winId) : null;
+  drawnWith.set(winId, { step: scaleStep, def });
+  const onLand = m.onLand || (!scaleStep && !!zoom && zoom.level(winId) > 1);
+  if (opts.tab) {
+    // MICRO-PT4 · the steps are drawn in the window's head (`fmStepHead`)
+    if (onLand) { zoom!.draw(body, winId); playStep(body, winId); return; }
+  } else if (scaleStep || zoom) {
     const bar = document.createElement("div");
     bar.className = "fm-zoombar";
-    const levelOf = (sc: string): number => steps.length - steps.indexOf(sc);
-    const before = levelOf(scaleStep);
-    const lmLevel = onLand ? zoom!.level(winId) : 1;
-    bar.appendChild(scaleControl(winId, steps, scaleStep, t, (sc) => {
-      if (landStep && sc === "territory") zoom!.set?.(winId, 4);
-      else { if (landStep) zoom!.set?.(winId, 1); setFmScaleStep(winId, sc); }
-      // MICRO-PT3 p.7 · an arrow is the manual scale again [scelta PT3]
-      if (fmScaleMode(winId) === "distance") scaleModeOf.set(winId, "manual");
-      recordStep(body, winId, before, levelOf(sc));
-      h.changed();
-    }, opts.toMatrix,
-    // the landscape's own steps 2–3 (reached by the hook `setZoom` only) keep their names
-    onLand && lmLevel < 4 ? t(`lm.zoom.${lmLevel}`) : undefined));
-    // MICRO-PT3 p.7 · «Scale: manual · from the distance» (the declared scales only)
-    if (own.length > 1 && !onLand) bar.appendChild(scaleModeSwitch(winId, t, () => h.changed()));
+    bar.append(...stepControls(winId, m, opts, () => body, false));
     body.appendChild(bar);
-    if (onLand) {
-      bar.querySelector<HTMLElement>("[data-fm-zoom]")!.dataset.fmLandscape = String(lmLevel);
-      zoom!.draw(body, winId); playStep(body, winId); return;
-    }
-    zoomBar = bar;
-  } else if (zoom) {
-    // MICRO-MF03 · the zoom: the steps first; steps 2–4 are the landscape's
-    const z = zoom;
-    const bar = document.createElement("div");
-    bar.className = "fm-zoombar";
-    const before = z.level(winId);
-    bar.appendChild(z.control(winId, () => { recordStep(body, winId, before, z.level(winId)); h.changed(); },
-                              opts.toMatrix));
-    body.appendChild(bar);
-    if (z.level(winId) > 1) { z.draw(body, winId); playStep(body, winId); return; }
+    if (onLand) { zoom!.draw(body, winId); playStep(body, winId); return; }
     zoomBar = bar;
   }
   const head = document.createElement("div");
@@ -1202,18 +1352,7 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   if (state.status === "error") { body.appendChild(note("fm.error", { why: state.error ?? "" })); return; }
   const a = state.answer;
   if (!a) { body.appendChild(note("fm.loading")); return; }
-  const legend = document.createElement("div");
-  legend.className = "fm-legend";
-  const sw = (ev: Evidence) => `<span class="fm-sw" style="border-color:${evidenceColour(ev)}${ev === "symbol" ? ";border-style:dotted" : ""}"></span>`;
-  legend.innerHTML = (["stratigraphic", "documentary", "reconstructive", "symbol"] as Evidence[])
-    .map((ev) => `<span class="fm-legend-item" data-fm-legend="${ev}">${sw(ev)}${esc(t(`fm.ev.${ev}`))}</span>`).join("") +
-    // MICRO-PT1 · the bubble: closed, empty (content not known), the type
-    `<span class="fm-legend-item" data-fm-legend="bubble"><span class="fm-sw-bubble"></span>${esc(t("fm.legend.bubble"))}</span>` +
-    `<span class="fm-legend-item" data-fm-legend="empty"><span class="fm-sw-bubble fm-sw-empty"></span>${esc(t("fm.legend.empty"))}</span>` +
-    `<span class="fm-legend-item" data-fm-legend="type"><span class="fm-sw-bubble fm-sw-type"></span>${esc(t("fm.legend.type"))}</span>` +
-    `<span class="fm-legend-item" data-fm-legend="shared"><span class="fm-sw-shared">2</span>${esc(t("fm.legend.shared"))}</span>` +
-    `<span class="fm-legend-item">${esc(t("fm.legend.instance"))}</span>` +
-    `<span class="fm-legend-item" data-fm-legend="appearance">${esc(t("fm.legend.appearance"))}</span>`;
+  const legend = fmLegendSection(t);
   const count = document.createElement("span");
   count.className = "fm-count-line";
   count.dataset.fmUnits = String(a.units.length);
@@ -1239,7 +1378,24 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
     ra.addEventListener("click", () => h.jar?.readAs());
     head.appendChild(ra);
   }
-  head.appendChild(fold);
+  // MICRO-PT4 · «Open all» · «Close all» (+ / − with the focus on the tab)
+  if (opts.tab) {
+    const cur = fmFoldDefault(winId);
+    for (const k of ["open", "close"] as const) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "fm-foldall";
+      b.dataset.fmFoldAll = k;
+      b.textContent = t(`fm.foldAll.${k}`);
+      b.title = t(`fm.foldAll.${k}Title`);
+      b.setAttribute("aria-pressed", String((k === "open") === (cur === "open") && !foldsOf(winId).open.size && !foldsOf(winId).closed.size));
+      b.addEventListener("click", () => { fmFoldAll(winId, k === "open"); h.changed(); });
+      head.appendChild(b);
+    }
+  }
+  // MICRO-PT4 (E.D., p.10: «ottima la legenda ma non deve stare qui») · in the
+  // tab Pattern the legend is a section of the window's legend panel
+  if (!opts.tab) head.appendChild(fold);
   if (state.stale) head.classList.add("fm-stale");
   // …and the zoom, the count, «Read as…» and the legend on ONE line
   if (zoomBar) { head.classList.add("fm-head-inline"); zoomBar.appendChild(head); }
@@ -1248,9 +1404,43 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   const wrap = document.createElement("div");
   wrap.className = "fm-scroll";
   const width = Math.max(420, (body.clientWidth || 640) - 8);
-  wrap.innerHTML = fmSvg(a, width, h.selected(), t, foldsOf(winId), { shows: opts.shows, role: h.role, scaleStep });
+  wrap.innerHTML = fmSvg(a, width, h.selected(), t, foldsOf(winId), { shows: opts.shows, role: h.role, scaleStep, def });
   if (scaleStep) wrap.dataset.fmScaleStep = scaleStep;
+  if (def) wrap.dataset.fmFoldDefault = def;
   body.appendChild(wrap);
+  afterDraw(body, wrap, winId, h);
+}
+
+/** MICRO-PT4 · the legend of the pattern: the panel's fold, the tab's section
+ *  of the window's legend panel (`main.ts::syncLegend`) */
+export function fmLegendSection(t: FmHost["t"]): HTMLElement {
+  const legend = document.createElement("div");
+  legend.className = "fm-legend";
+  const sw = (ev: Evidence) => `<span class="fm-sw" style="border-color:${evidenceColour(ev)}${ev === "symbol" ? ";border-style:dotted" : ""}"></span>`;
+  legend.innerHTML = (["stratigraphic", "documentary", "reconstructive", "symbol"] as Evidence[])
+    .map((ev) => `<span class="fm-legend-item" data-fm-legend="${ev}">${sw(ev)}${esc(t(`fm.ev.${ev}`))}</span>`).join("") +
+    // MICRO-PT1 · the bubble: closed, empty (content not known), the type
+    `<span class="fm-legend-item" data-fm-legend="bubble"><span class="fm-sw-bubble"></span>${esc(t("fm.legend.bubble"))}</span>` +
+    `<span class="fm-legend-item" data-fm-legend="empty"><span class="fm-sw-bubble fm-sw-empty"></span>${esc(t("fm.legend.empty"))}</span>` +
+    `<span class="fm-legend-item" data-fm-legend="type"><span class="fm-sw-bubble fm-sw-type"></span>${esc(t("fm.legend.type"))}</span>` +
+    `<span class="fm-legend-item" data-fm-legend="shared"><span class="fm-sw-shared">2</span>${esc(t("fm.legend.shared"))}</span>` +
+    `<span class="fm-legend-item">${esc(t("fm.legend.instance"))}</span>` +
+    `<span class="fm-legend-item" data-fm-legend="appearance">${esc(t("fm.legend.appearance"))}</span>`;
+  return legend;
+}
+
+/** MICRO-PT4 · the node types the tab Pattern draws: its members' types (the
+ *  answer's; null before an answer). The patterns themselves are always drawn. */
+export function fmMemberTypes(): Set<string> | null {
+  const a = state.answer;
+  if (!a) return null;
+  const out = new Set<string>();
+  for (const u of a.units) for (const m of u.members) if (m.type) out.add(m.type);
+  return out;
+}
+
+/** the drawing in place: its animation, its gestures */
+function afterDraw(body: HTMLElement, wrap: HTMLElement, winId: string, h: FmHost): void {
   playStep(body, winId);
   // MICRO-MF05 · the jar: an instance dragged from its brace to another one
   // moves the membership, Alt (⌥) held at the release copies it

@@ -153,6 +153,12 @@ export interface LegendPanelOpts {
   nodesOpen: boolean;
   onNodesToggle: (open: boolean) => void;
   onClose: () => void;
+  /** MICRO-PT4 · a section of a view's own, first in the box (the tab Pattern's
+   *  legend, given by the lab's code): its title and its content */
+  section?: { key: string; title: string; body: HTMLElement };
+  /** MICRO-PT4 · the RELATIONS are listed (false: the view draws no relation
+   *  line — the tab Pattern) */
+  relations?: boolean;
 }
 
 /** The floating box of ONE graph window: its edges, then (folded) its nodes. */
@@ -165,7 +171,8 @@ export function buildLegendPanel(c: LegendContent, o: LegendPanelOpts): HTMLElem
   head.className = "gl-head";
   const title = document.createElement("span");
   title.className = "gl-title";
-  title.textContent = t("legend.relations");
+  const rel = o.relations !== false;
+  title.textContent = o.section && !rel ? o.section.title : t("legend.relations");
   const close = document.createElement("button");
   close.type = "button";
   close.className = "gl-close";
@@ -178,6 +185,19 @@ export function buildLegendPanel(c: LegendContent, o: LegendPanelOpts): HTMLElem
   head.append(title, close);
   box.appendChild(head);
 
+  if (o.section) {
+    const sec = document.createElement("div");
+    sec.className = "gl-section";
+    sec.dataset.glSection = o.section.key;
+    if (rel) {
+      const h = document.createElement("div");
+      h.className = "gl-sub";
+      h.textContent = o.section.title;
+      sec.appendChild(h);
+    }
+    sec.appendChild(o.section.body);
+    box.appendChild(sec);
+  }
   const list = document.createElement("div");
   list.className = "gl-list";
   if (!c.edges.length) {
@@ -207,7 +227,7 @@ export function buildLegendPanel(c: LegendContent, o: LegendPanelOpts): HTMLElem
     });
     list.appendChild(b);
   }
-  box.appendChild(list);
+  if (rel) box.appendChild(list);
   if (o.highlight && !c.edges.some((e) => e.type === o.highlight)) box.dataset.stale = "1";
 
   if (c.nodes.length) {
