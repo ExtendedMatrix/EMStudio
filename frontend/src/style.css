@@ -10373,19 +10373,21 @@ tr.tt-hidden { display: none; }
 .scn-paleo-glyph.pg-hollow.pg-disc, .scn-paleo-glyph.pg-hollow.pg-square { background: rgba(255,255,255,.85); border: 2px solid var(--pg-color); box-shadow: none; }
 .scn-paleo-glyph.pg-hollow.pg-arrow_up, .scn-paleo-glyph.pg-hollow.pg-arrow_down { opacity: .7; }
 .scn-paleo-glyph.pg-neutral { opacity: .85; }
-/* MICRO-PT14 · the extractors in the Space: a glyph of constant screen size, the label on hover */
+/* MICRO-PT14 · the extractors in the Space: a glyph of constant screen size, the label on hover.
+   MICRO-PT19 · THE GLYPH IS THE EM GLYPH (2d_glyphs.extractor, an inline <svg>): the element
+   draws no shape of its own — no background, no rotation, no disc. PT14 drew a diamond and
+   PT16 a disc here; scripts/check-space-glyphs.mjs fails if a shape comes back. The state
+   (linked / not yet linked) is a neutral ring around the glyph, the selection and the snap
+   a halo: states, not forms. The colour of the kind stays on the stroke and the tube. */
 .scn-ext-layer { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
-.scn-ext-glyph { position: absolute; width: var(--ext-size, 9px); height: var(--ext-size, 9px); transform: translate(-50%, -50%) rotate(45deg);
-  background: var(--ext-color); border: 1.5px solid var(--ext-outline, #fff); box-shadow: 0 0 0 1px rgba(0,0,0,.4); pointer-events: auto; cursor: pointer; }
-.scn-ext-glyph.ext-unlinked { border-style: dashed; }
-.scn-ext-glyph.ext-selected { box-shadow: 0 0 0 2px var(--accent, #E8A33D), 0 0 0 3px rgba(0,0,0,.5); }
-.scn-ext-glyph.ext-snap { box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 0 0 5px var(--ext-color); }
-/* MICRO-PT16 · draw_as: a round glyph of screen size, or (extruded) the tube drawn
-   in the scene and the glyph only a small dot at its top (smaller than the tube's
-   minimum on screen, so a tube seen from above is not hidden), to point, pick and snap */
-.scn-ext-glyph.ext-circle { border-radius: 50%; transform: translate(-50%, -50%); }
-.scn-ext-glyph.ext-extruded { border-radius: 50%; transform: translate(-50%, -50%); width: 4px; height: 4px;
-  border-width: 1px; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.scn-ext-glyph { position: absolute; width: var(--ext-size, 16px); height: var(--ext-size, 16px); transform: translate(-50%, -50%);
+  background: transparent; border-radius: 50%; pointer-events: auto; cursor: pointer;
+  filter: drop-shadow(0 0 1px rgba(0,0,0,.55)); }
+.scn-ext-glyph > svg { display: block; width: 100%; height: 100%; }
+.scn-ext-glyph::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid var(--ext-outline, #fff); pointer-events: none; }
+.scn-ext-glyph.ext-unlinked::after { border-style: dashed; }
+.scn-ext-glyph.ext-selected { box-shadow: 0 0 0 4px var(--accent, #E8A33D), 0 0 0 5px rgba(0,0,0,.5); }
+.scn-ext-glyph.ext-snap { box-shadow: 0 0 0 5px rgba(255,255,255,.9), 0 0 0 7px rgba(0,0,0,.45); }
 .scn-ext-layer.ext-tool .scn-ext-glyph { pointer-events: none; cursor: crosshair; }
 .scn-ext-tip { position: absolute; transform: translate(10px, -130%); padding: 2px 6px; border-radius: 4px; font-size: 11px; white-space: nowrap;
   background: var(--panel, rgba(20,20,20,.9)); color: var(--fg, #eee); border: 1px solid rgba(0,0,0,.3); pointer-events: none; z-index: 6; }

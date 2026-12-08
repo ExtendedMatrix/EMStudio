@@ -14,6 +14,8 @@
  * drawing tool snaps to. Nothing of the grammar is decided here.
  */
 
+import { glyphByKey, glyphSvg } from "./glyphs";
+
 export type V3 = [number, number, number];
 
 export interface ExtRefersTo {
@@ -50,8 +52,12 @@ export interface ExtRules {
   colour_from?: { node_style?: string; key?: string };
   /** MICRO-PT16 · visual rules 1.6.60: how the extractors are drawn, chosen in the overlay */
   colour_by?: string; colour_by_options?: string[];
-  draw_as?: { options?: string[]; default?: string; circle?: { size_px?: number };
+  draw_as?: { options?: string[]; default?: string; aliases?: Record<string, string>;
+    glyph?: { size_px?: number }; circle?: { size_px?: number };
     extruded?: { radius_m?: number; min_px?: number; flat_m?: number; opacity?: number } };
+  /** MICRO-PT19 · visual rules 1.6.61: THE FORM, the language's pictogram (2d_glyphs[key]) */
+  glyph?: { key?: string; node_style?: string; source?: string; colours?: string };
+  colour_on?: string[];
 }
 export interface ExtAnswer {
   ok: boolean; items: ExtItem[];
@@ -138,22 +144,44 @@ export const extEyeOpen = (it: ExtItem, hidden: ReadonlySet<string>): boolean =>
  *  package's em_kind, a drawing tool's point type), else none ("") */
 export const colourKey = (it: ExtItem): string => it.code ?? it.kind ?? "";
 
-/** MICRO-PT16 · the two ways of drawing an extractor in the Space (visual rules
- *  1.6.60 `draw_as`): a glyph of screen size, or a tube from max to min */
-export type ExtDrawAs = "circle" | "extruded";
-/** …and what colours it: its kind (a reading's code) or its category */
+/** MICRO-PT16, corrected by MICRO-PT19 · the two ways of drawing an extractor in
+ *  the Space (visual rules 1.6.61 `draw_as`): its EM GLYPH of screen size (with the
+ *  thin stroke to its bottom), or a tube from max to min WITH the EM glyph on top.
+ *  PT16's «circle» was a form the language does not have: it is read as "glyph". */
+export type ExtDrawAs = "glyph" | "extruded";
+/** …and what colours the stroke and the tube (never the glyph): its kind (a reading's code) or its category */
 export type ExtColourBy = "kind" | "category";
 export interface ExtDrawChoice { drawAs: ExtDrawAs; colourBy: ExtColourBy }
+/** a saved or declared way of drawing → one the rules have ("circle" of PT16 → "glyph") */
+export function drawAsOf(v: unknown, rules?: ExtRules | null): ExtDrawAs | null {
+  if (typeof v !== "string") return null;
+  const a = rules?.draw_as?.aliases?.[v] ?? (v === "circle" ? "glyph" : v);
+  return a === "glyph" || a === "extruded" ? a : null;
+}
 /** the choice of a view, from what was saved (anything else: the rule's defaults) */
 export function drawChoice(raw: unknown, rules: ExtRules | null | undefined): ExtDrawChoice {
-  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<ExtDrawChoice>;
-  const defDraw = rules?.draw_as?.default === "extruded" ? "extruded" : "circle";
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const defDraw = drawAsOf(rules?.draw_as?.default, rules) ?? "glyph";
   const defBy = rules?.colour_by === "category" ? "category" : "kind";
   return {
-    drawAs: r.drawAs === "extruded" || r.drawAs === "circle" ? r.drawAs : defDraw,
-    colourBy: r.colourBy === "category" || r.colourBy === "kind" ? r.colourBy : defBy,
+    drawAs: drawAsOf(r.drawAs, rules) ?? defDraw,
+    colourBy: r.colourBy === "category" || r.colourBy === "kind" ? (r.colourBy as ExtColourBy) : defBy,
   };
 }
+/** MICRO-PT19 · the glyph KEY the rules name for an extractor in the Space (2d_glyphs) */
+export const extGlyphKey = (rules?: ExtRules | null): string => rules?.glyph?.key || "extractor";
+/** MICRO-PT19 · the markup of the extractor's EM glyph for the Space: the paths of
+ *  `2d_glyphs[key]` as they are in the visual rules, canonical colours (no theme, no
+ *  colour of the kind: its `ground` is not recolourable), sized by the caller's CSS.
+ *  "" when the rules carry no such glyph (the caller then draws nothing of its own). */
+export function extGlyphHtml(rules?: ExtRules | null, px?: number): string {
+  const g = glyphByKey(extGlyphKey(rules));
+  return g ? glyphSvg(g, null, px) : "";
+}
+/** MICRO-PT19 · its size on the screen (px): the rule's, never under the legibility of the pictogram */
+export const extGlyphPx = (rules?: ExtRules | null): number =>
+  Number(rules?.draw_as?.glyph?.size_px ?? rules?.size_px ?? 16);
+
 /** the colour key of an extractor for a choice: its category, or as `colourKey` */
 export const colourKeyBy = (it: ExtItem, by: ExtColourBy): string => (by === "category" ? it.category ?? "" : colourKey(it));
 /** the concept a key stands for (a profile's .emc is keyed by concept) */

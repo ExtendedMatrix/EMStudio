@@ -6089,7 +6089,8 @@ const EN: Dict = {
     "pt14.bridgeOld": "This bridge does not read the extractors in space (an older bridge)",
     // MICRO-PT16 · the extractors drawn as circles or extruded; colour by kind or category
     "pt16.drawAs": "Draw as",
-    "pt16.circle": "circles",
+    // MICRO-PT19 · the extractor drawn with its EM glyph (PT16's «circles» was a form the language does not have)
+    "pt19.glyph": "EM glyph",
     "pt16.extruded": "extruded (max → min)",
     "pt16.colourBy": "Colour by",
     "pt16.byKind": "kind (code)",
@@ -17516,7 +17517,7 @@ const IT: Dict = {
     "pt14.bridgeOld": "Questo bridge non legge gli estrattori nello spazio (un bridge più vecchio)",
     // MICRO-PT16 · gli estrattori come cerchietti o estrusi; colore per tipo o categoria
     "pt16.drawAs": "Disegna come",
-    "pt16.circle": "cerchietti",
+    "pt19.glyph": "glifo EM",
     "pt16.extruded": "estrusi (max → min)",
     "pt16.colourBy": "Colore per",
     "pt16.byKind": "tipo (codice)",

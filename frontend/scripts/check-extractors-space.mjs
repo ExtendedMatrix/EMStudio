@@ -87,7 +87,9 @@ eq(snap && [snap.id, snap.end], ["a", "bottom"], "snap · the nearest end within
 eq(X.nearestSnap([{ id: "b", end: "top", p: [1, 0, 0], sx: 50, sy: 50 }], 12, 27, 12), null, "snap · nothing within the radius");
 
 // ── MICRO-PT16 · circles or extruded, colour by kind or category, the profile's colours ──
-eq(X.drawChoice(null, {}), { drawAs: "circle", colourBy: "kind" }, "drawChoice · the defaults: circle, kind");
+eq(X.drawChoice(null, {}), { drawAs: "glyph", colourBy: "kind" }, "drawChoice · the defaults: the EM glyph, kind (MICRO-PT19)");
+eq(X.drawChoice({ drawAs: "circle" }, { draw_as: { aliases: { circle: "glyph" } } }), { drawAs: "glyph", colourBy: "kind" }, "drawChoice · PT16's «circle» saved in a view is read as the EM glyph");
+eq(X.drawChoice(null, { draw_as: { default: "circle" } }), { drawAs: "glyph", colourBy: "kind" }, "drawChoice · a rule still saying circle (1.6.60) → the EM glyph");
 eq(X.drawChoice(null, { draw_as: { default: "extruded" }, colour_by: "category" }), { drawAs: "extruded", colourBy: "category" }, "drawChoice · the rule's defaults");
 eq(X.drawChoice({ drawAs: "extruded", colourBy: "nonsense" }, {}), { drawAs: "extruded", colourBy: "kind" }, "drawChoice · a saved choice, an unknown value ignored");
 const cat = [it("c1", { code: "PQ1", category: "TA", category_concept: "https://x/cat/ta", code_concept: "https://x/pq/pq1" }),

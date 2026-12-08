@@ -242,7 +242,8 @@ import { buildNodeList, outlinerMark, type NodeListCallbacks } from "./nodelist"
 // MICRO-OUTLINER-UNICO · the one Outliner (sources → graphs → every dimension)
 import { countUnits, emptyFacts, setSystemParadataShown, type Dim, type ExtractorsFacts, type OutlinerOpts, type OutlinerSourceIn, type ThreeFacts, type URow } from "./outliner-tree";
 import { colourKeyBy, colourMap, drawChoice, extEyeKeys, extEyeOpen, extMatches, extTree, filterSummary, filtersOn, refersValue, refersWords, resolveRefers,
-  type ExtAnswer, type ExtDrawChoice, type ExtFilters, type ExtItem } from "./extractors-space";
+  type ExtAnswer, type ExtDrawChoice, type ExtFilters, type ExtItem,
+  extGlyphHtml, extGlyphKey, extGlyphPx } from "./extractors-space";
 import { buildOutline } from "./outline";
 import { epochKind, epochsOf as epochsOfNode, planDoes, planEpochs, type EpochPlan, type EpochVerb } from "./epoch-moves";
 import { mountUnifiedOutliner, outlinerSelector, readOpts, type SpaceRowDeps } from "./unified-outliner";
@@ -22154,7 +22155,10 @@ function pt14Scene(winId: string): SceneExtractors | null {
     }
     out.push({ id: it.extractor, p, bottom, tubeBottom, color: cols.get(colourKeyBy(it, dc.colourBy)) ?? cols.get("")!, linked: !!it.linked, label: pt14Label(it), selected: selectedId === it.extractor });
   }
-  const val: SceneExtractors = { sig: key, items: out, glyphPx: Number(r.draw_as?.circle?.size_px ?? r.size_px ?? 9), snapPx: Number(r.snap_px ?? 12), outline: String(r.outline ?? "#FFFFFF"),
+  // MICRO-PT19 · the form is the EM glyph of the extractor (visual rules 1.6.61 `glyph`), at the rule's size
+  const glyphPx = extGlyphPx(r);
+  const val: SceneExtractors = { sig: key, items: out, glyphPx, glyphHtml: extGlyphHtml(r, glyphPx), glyphKey: extGlyphKey(r),
+    snapPx: Number(r.snap_px ?? 12), outline: String(r.outline ?? "#FFFFFF"),
     drawAs: dc.drawAs, tube: { radiusM: Number(ex.radius_m ?? 0.25), minPx: Number(ex.min_px ?? 3), opacity: Number(ex.opacity ?? 0.9) } };
   pt14SceneCache = { key, val };
   return val;
@@ -22259,7 +22263,7 @@ function pt14FillForm(host: HTMLElement): void {
       s2.addEventListener("change", () => setPt16Draw({ [field]: s2.value } as Partial<ExtDrawChoice>));
       l.appendChild(s2); row.appendChild(l);
     };
-    sel("drawAs", t("pt16.drawAs"), [["circle", t("pt16.circle")], ["extruded", t("pt16.extruded")]], dc.drawAs);
+    sel("drawAs", t("pt16.drawAs"), [["glyph", t("pt19.glyph")], ["extruded", t("pt16.extruded")]], dc.drawAs);
     sel("colourBy", t("pt16.colourBy"), [["kind", t("pt16.byKind")], ["category", t("pt16.byCategory")]], dc.colourBy);
     form.appendChild(row);
   }

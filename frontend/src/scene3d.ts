@@ -486,10 +486,17 @@ export interface ScenePaleo {
 export interface SceneExtractors {
   sig: string;
   glyphPx: number; snapPx: number; outline: string;
-  /** MICRO-PT16 · circle: the glyph of screen size (PT14); extruded: a tube from
-   *  max to min, its radius `tube.radiusM` never under `tube.minPx` on the screen
-   *  (a reading with one height: a disc `tube.flatM` thick, `tubeBottom`) */
-  drawAs?: "circle" | "extruded";
+  /** MICRO-PT16, MICRO-PT19 · glyph: the EM glyph of screen size and a thin stroke
+   *  to the bottom; extruded: a tube from max to min, its radius `tube.radiusM` never
+   *  under `tube.minPx` on the screen (a reading with one height: a disc `tube.flatM`
+   *  thick, `tubeBottom`), the EM glyph on top. The item's colour paints the stroke
+   *  and the tube only. */
+  drawAs?: "glyph" | "extruded";
+  /** MICRO-PT19 · the extractor's EM glyph (an inline <svg> of 2d_glyphs, canonical
+   *  colours): THE form of every item; the scene draws no shape of its own */
+  glyphHtml: string;
+  /** …the key of 2d_glyphs it is (said to the probes and the check) */
+  glyphKey?: string;
   tube?: { radiusM: number; minPx: number; opacity: number };
   items: Array<{ id: string; p: V3; bottom: V3 | null; tubeBottom?: V3 | null; color: string; linked: boolean; label: string; selected: boolean }>;
 }
@@ -4207,7 +4214,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       extLayer.appendChild(extTip);
       let extSigDrawn = "";
       let extEls: Array<{ el: HTMLElement; id: string; p: V3; bottom: V3 | null; sx: number; sy: number; bx: number; by: number; shown: boolean }> = [];
-      const extSeen = { items: 0, shown: 0, strokes: 0, sig: "", drawAs: "circle" as string, tubes: 0, snapped: null as null | { id: string; end: string } };
+      const extSeen = { items: 0, shown: 0, strokes: 0, sig: "", drawAs: "glyph" as string, glyphKey: "" as string, tubes: 0, snapped: null as null | { id: string; end: string } };
       const extClear = () => {
         for (const o of [...extGroup.children]) { extGroup.remove(o); (o as any).geometry?.dispose?.(); (o as any).material?.dispose?.(); }
         for (const x of extEls) x.el.remove();
@@ -4252,8 +4259,10 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
             strokes++;
           }
           const el = document.createElement("div");
-          el.className = `scn-ext-glyph${it.linked ? " ext-linked" : " ext-unlinked"}${it.selected ? " ext-selected" : ""}${extruded ? " ext-extruded" : " ext-circle"}`;
+          el.className = `scn-ext-glyph${it.linked ? " ext-linked" : " ext-unlinked"}${it.selected ? " ext-selected" : ""}${extruded ? " ext-extruded" : " ext-em"}`;
           el.dataset.extGlyph = it.id;
+          // MICRO-PT19 · the form is the language's: the EM glyph of the extractor, nothing else
+          el.innerHTML = set.glyphHtml;
           el.style.setProperty("--ext-color", it.color);
           el.style.setProperty("--ext-size", `${set.glyphPx}px`);
           el.style.setProperty("--ext-outline", set.outline);
@@ -4265,7 +4274,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           extLayer.appendChild(el);
           extEls.push({ el, id: it.id, p: it.p, bottom: it.bottom, sx: NaN, sy: NaN, bx: NaN, by: NaN, shown: false });
         }
-        Object.assign(extSeen, { items: set.items.length, strokes, sig: set.sig, drawAs: set.drawAs ?? "circle", tubes: extTubes.length });
+        Object.assign(extSeen, { items: set.items.length, strokes, sig: set.sig, drawAs: set.drawAs ?? "glyph", glyphKey: set.glyphKey ?? "", tubes: extTubes.length });
       };
       /** the metres one pixel spans at a point (perspective or orthographic camera) */
       const extMPerPx = (at: any, H: number): number => {
