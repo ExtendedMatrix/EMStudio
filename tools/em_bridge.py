@@ -4319,6 +4319,7 @@ def make_handler(api):
                            "/graph/paleosurface", "/graph/paleo-interpolate", "/graph/paleo-surface-import",
                            "/graph/boreholes-table", "/graph/boreholes-import",
                            "/graph/paleo-dem-export", "/graph/paleo-contours", "/graph/paleo-mesh",
+                           "/graph/paleo-burial", "/graph/paleo-calibrate",
                            "/graph/landscape-surface", "/graph/gis-contours", "/gis/raster-grid",
                            "/graph/gis-document", "/graph/publishable", "/graph/door",
                            "/graph/door-dosco"):
@@ -8533,6 +8534,11 @@ def make_handler(api):
                     a_id, b_id = str(body.get("a") or ""), str(body.get("b") or "")
                     kw = dict(inside_name=body.get("inside_name") or None, outside_name=body.get("outside_name") or None,
                               parent=body.get("parent", "a"), scale=body.get("scale") or None, author=body.get("author") or None)
+                    # MICRO-PT13 · the first epoch of the two new patterns (the dialog proposes the walls')
+                    if body.get("epoch"):
+                        import inspect as _insp
+                        if "epoch" in _insp.signature(PRp.clip_areals).parameters:
+                            kw["epoch"] = str(body["epoch"])
                     try:
                         if body.get("dry"):
                             got, delta = PRp.clip_areals(graph, a_id, b_id, write=False, **kw), None
@@ -8729,6 +8735,11 @@ def make_handler(api):
                 all_spots = PS.spot_heights(graph)
                 in_view = {p["unit"] for p in ans["portions"]}
                 surfaces, cited_any, excluded_of = [], set(), {}
+                # MICRO-PT13 · the cartes degli interri, by their TOP surface's combiner
+                burial_by_top = {}
+                for b in (PS.burial_maps(graph) if hasattr(PS, "burial_maps") else []):
+                    if b:
+                        burial_by_top.setdefault(b.get("top"), []).append(b)
                 for p in ans["portions"]:
                     if p.get("role") != "surface":
                         continue
@@ -8754,6 +8765,11 @@ def make_handler(api):
                                      "result": it.get("result"), "cited": cited,
                                      "phi_per_m": it.get("phi_per_m"), "external": bool(it.get("external")),
                                      "dem": PS.dem_of(graph, p["unit"]) if hasattr(PS, "dem_of") else None,
+                                     # MICRO-PT13 · the DTC card (method, tool, version, parameters
+                                     # with their origin, validation) and the cartes degli interri
+                                     "card": PS.dtc_card(graph, it["combiner"]) if hasattr(PS, "dtc_card") else None,
+                                     "burial": [self._burial_view(PS, graph, b, em_folder)
+                                                for b in burial_by_top.get(it["combiner"], [])],
                                      "grid": {"origin": grid["origin"], "cell": c, "nx": nx, "ny": ny, "z": grid["z"],
                                               "x": X, "y": Y, "step": grid.get("step")}, "how": how})
                 pts = []
@@ -8795,12 +8811,21 @@ def make_handler(api):
                                     "points": [[x, y, p[2]] for x, y, p in zip(X, Y, a["points"])]})
                 from s3dgraphy.nodes.base_node import load_json_mapping
                 rules = load_json_mapping("em_visual_rules.json")
+                try:
+                    ramps = load_json_mapping("em_color_ramps.json")
+                except Exception:  # noqa: BLE001 — an older s3dgraphy: no ramp file
+                    ramps = {}
+                rr = ((((ramps.get("ramps") or ramps).get("sequential") or {}).get("burial")) if isinstance(ramps, dict) else None)
+                burial_ramp = rr.get("colors") if isinstance(rr, dict) else rr
+                anomalies = PS.core_anomalies(graph) if hasattr(PS, "core_anomalies") else []
+                camps = PS.campaigns(graph) if hasattr(PS, "campaigns") else []
                 return 200, {"ok": True, "epoch": epoch, "name": ans["name"], "horizon": ans["horizon"],
                              "portions": ans["portions"], "covered": ans["covered"], "undated": len(ans["undated"]),
                              "points": pts, "surfaces": surfaces, "cores": list(cores.values()), "anchors": anchors,
                              "categories": list(spots_by_category().values()), "scene_crs": scene_crs,
                              "render_modes": rules.get("render_modes") or {}, "rules_version": rules.get("version"),
-                             "spot_types": PS.SPOT_TYPES, "spot_types_version": PS.SPOT_TYPES_VERSION}
+                             "spot_types": PS.SPOT_TYPES, "spot_types_version": PS.SPOT_TYPES_VERSION,
+                             "burial_ramp": burial_ramp, "anomalies": anomalies, "campaigns": camps}
             if route == "/graph/paleo-interpolate":
                 ids = [str(x) for x in body.get("extractors") or []]
                 if not ids and body.get("category"):
@@ -8890,8 +8915,16 @@ def make_handler(api):
                     if body.get("check_crs"):
                         why = GC.coherence(str(body["check_crs"]), bbox) if hasattr(GC, "coherence") else None
                         prj["checked"] = {"crs": body["check_crs"], "coherent": why is None, "why": why}
+                    # MICRO-PT13 · the campaign's field (proposed by its name) and the epoch of
+                    # the present ground (the collar as a point of the present surface)
+                    camp = next((f for f in tab["fields"] if str(f).strip().upper() in ("CAMPAGNA", "CAMPAIGN", "CAMP")), None) \
+                        or next((f for f in tab["fields"] if "CAMPAG" in str(f).upper() or "CAMPAIGN" in str(f).upper()), None)
+                    present = PS.propose_epochs(graph, [PS.PRESENT_CATEGORY]).get(PS.PRESENT_CATEGORY) \
+                        if hasattr(PS, "PRESENT_CATEGORY") else None
                     return 200, {"ok": True, "fields": tab["fields"], "count": len(tab["rows"]),
                                  "has_geometry": tab["has_geometry"], "categories": cats, "prj": prj, "bbox": bbox,
+                                 "campaign_field": camp, "present_epoch": present,
+                                 "present_supported": hasattr(PS, "PRESENT_CATEGORY"),
                                  "sample": [{k: v for k, v in r.items() if not str(k).startswith("_")} for r in tab["rows"][:3]]}
                 mapping = body.get("mapping") if isinstance(body.get("mapping"), dict) else {}
                 try:
@@ -8904,7 +8937,9 @@ def make_handler(api):
                 st = got.get("stratigraphy") or {}
                 return 200, {"ok": True, "documents": len(set(got["documents"])), "extractors": len(got["extractors"]),
                              "units": len(got["units"]), "regions": len(got.get("regions") or []),
-                             "skipped": got["skipped"], "stratigraphy": {k: v for k, v in st.items() if k != "edges"},
+                             "skipped": got["skipped"], "stratigraphy": {k: v for k, v in st.items() if k != "edges" and k != "anomalies"},
+                             "anomalies": got.get("anomalies") or st.get("anomalies") or [],
+                             "campaigns": [{k: c.get(k) for k in ("acquisition_id", "name", "count")} for c in got.get("campaigns") or []],
                              "delta": delta}
             if route in ("/graph/paleo-dem-export", "/graph/paleo-contours", "/graph/paleo-mesh"):
                 # MICRO-PT12 · the chain that leaves EMStudio: files beside the em.json, each
@@ -8944,7 +8979,84 @@ def make_handler(api):
                                  "triangles": got["triangles"], "url": rel, "warnings": got["warnings"], "delta": delta}
                 except (KeyError, ValueError, RuntimeError, OSError) as exc:
                     return 422, {"ok": False, "error": str(exc)}
+            if route == "/graph/paleo-burial":
+                # MICRO-PT13 · «Carta degli interri…»: the thickness between two palaeosurfaces,
+                # the output of a combiner with its DTC; raster + classes (GPKG, GeoJSON) beside the em.json
+                if not em_folder:
+                    return 422, {"ok": False, "error": "save the em.json first: the carta degli interri is written beside it"}
+                top, bottom = str(body.get("top") or ""), str(body.get("bottom") or "")
+                try:
+                    step = float(body.get("step") or PS.DEFAULT_CLASS_STEP)
+                    start = float(body.get("start") or 0.0)
+                    if step <= 0:
+                        raise ValueError("the class step must be positive")
+                    import datetime as _dt
+                    got, delta = write(lambda: PS.write_burial_map(
+                        graph, top, bottom, os.path.join(em_folder, PS.CHAIN_FOLDER), step=step, start=start,
+                        base_dir=em_folder, author=body.get("author") or None, at=_dt.date.today().isoformat()))
+                except (KeyError, ValueError, RuntimeError, OSError) as exc:
+                    return 422, {"ok": False, "error": str(exc)}
+                return 200, {"ok": True, "combiner_id": got["combiner_id"], "raster_id": got["raster_id"],
+                             "classes": got["classes"], "grid": got["grid"], "stats": got["stats"],
+                             "rows": got["classes_rows"], "warnings": got["warnings"], "delta": delta}
+            if route == "/graph/paleo-calibrate":
+                # MICRO-PT13 · the tension CALIBRATED on a reference (contour lines: their vertices),
+                # minimum of the metric, smoothing 0; the remembered values kept beside it
+                unit = str(body.get("unit") or "")
+                path = self._geo_inside(body.get("path"))
+                if not path or not os.path.isfile(_long_path(path)):
+                    return 404, {"ok": False, "error": "no such reference (or outside the served roots)"}
+                field = str(body.get("level_field") or "")
+                try:
+                    ref = PS.contour_vertices(path, field) if hasattr(PS, "contour_vertices") else self._contour_vertices(path, field)
+                    if not ref:
+                        raise ValueError(f"no vertex with a level in {os.path.basename(path)} ({field or 'no field'})")
+                    rem = [float(x) for x in body.get("remembered") or []] or None
+                    got, delta = write(lambda: PS.calibrate_combiner(
+                        graph, unit, ref, reference_name=os.path.basename(path), remembered=rem,
+                        remembered_note=body.get("remembered_note") or None, metric=str(body.get("metric") or "rmse")))
+                except (KeyError, ValueError, RuntimeError, OSError) as exc:
+                    return 422, {"ok": False, "error": str(exc)}
+                cal = got["calibration"]
+                return 200, {"ok": True, "tension": got["tension"], "phi_per_m": got["phi_per_m"],
+                             "best": cal["best"], "curve": cal["curve"], "reference": cal["reference"],
+                             "cross_validation": got["cross_validation"], "card": PS.dtc_card(graph, unit), "delta": delta}
             return 404, {"ok": False, "error": "unknown paleosurface route"}
+
+        def _burial_view(self, PS, graph, b, em_folder):
+            """MICRO-PT13 · a carta degli interri as the Space draws it: its thickness on
+            the TOP surface's grid (the same nodes), the classes, the DTC card"""
+            out = {k: b.get(k) for k in ("combiner", "name", "top", "bottom", "top_unit", "bottom_unit", "stats",
+                                         "classes", "ramp", "result")}
+            try:
+                g = PS.thickness_grid(graph, b["top"], b["bottom"], base_dir=em_folder)
+                out["z"] = g["z"]
+            except Exception as exc:  # noqa: BLE001 — the card stays, the grid is said missing
+                out["z"], out["error"] = None, str(exc)
+            out["card"] = PS.dtc_card(graph, b["combiner"]) if hasattr(PS, "dtc_card") else None
+            return out
+
+        @staticmethod
+        def _contour_vertices(path, field):
+            """The vertices of contour lines with their level: [[x, y, z], …]"""
+            from s3dgraphy.gis import read_features
+            got = read_features(path)
+            pts = []
+
+            def walk(c, z):
+                if isinstance(c, (list, tuple)) and c and isinstance(c[0], (int, float)):
+                    pts.append([float(c[0]), float(c[1]), z])
+                elif isinstance(c, (list, tuple)):
+                    for x in c:
+                        walk(x, z)
+            for f in got.get("features") or []:
+                v = (f.get("attributes") or {}).get(field)
+                try:
+                    z = float(v)
+                except (TypeError, ValueError):
+                    continue
+                walk(f.get("coords"), z)
+            return pts
 
         def _geo_inside(self, raw):
             """A folder or file named by the page, inside the served roots."""

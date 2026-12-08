@@ -539,4 +539,21 @@ const { readFileSync, existsSync } = await import("node:fs");
      "F4 · a member's own layout is not content");
 }
 
+// ── MICRO-PT13 (E.D., 8 Dec 2026, answer 6 to PT10) · the pins of the tab Pattern
+// (`layout.views.pattern`) are written in the layout of THEIR graph when the
+// container holds more than one: two graphs never share the positions of a step
+{
+  const a = legacyDoc("studio_a", "US1");
+  const b = legacyDoc("studio_b", "US2");
+  a.layout.views = { pattern: { room: { "EP.1": { FU1: { x: 10, dy: 5 } } } } };
+  b.layout.views = { pattern: { room: { "EP.1": { FU1: { x: 99, dy: 1 } } } } };
+  const built = C.buildContainer({ graphs: [{ id: "studio_a", doc: a }, { id: "studio_b", doc: b }], activeGraphId: "studio_b" });
+  eq(built.graphs.studio_a.layout.views.pattern.room["EP.1"].FU1, { x: 10, dy: 5 }, "PT13 · the pins of graph a in graphs.a.layout");
+  eq(built.graphs.studio_b.layout.views.pattern.room["EP.1"].FU1, { x: 99, dy: 1 }, "PT13 · the pins of graph b in graphs.b.layout");
+  eq(built.layout.views.pattern.room["EP.1"].FU1, { x: 99, dy: 1 }, "PT13 · the file-level copy is the ACTIVE graph's");
+  const back = C.parseContainer(JSON.parse(JSON.stringify(built)));
+  const byId = Object.fromEntries(back.members.map((m) => [m.id, m.doc.layout?.views?.pattern?.room?.["EP.1"]?.FU1]));
+  eq(byId, { studio_a: { x: 10, dy: 5 }, studio_b: { x: 99, dy: 1 } }, "PT13 · read back, each graph keeps its own pins");
+}
+
 console.log(`container: ${checks} checks passed`);

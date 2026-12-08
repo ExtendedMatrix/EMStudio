@@ -135,7 +135,9 @@ ok(/legendFrom/.test(main) && /data-pt9-legend|pt9Legend/.test(main), "the legen
   ok(/proxyTints\?: Array</.test(scene) && /tintProxies\(set\)/.test(scene) && /paleoTint = \{ mat: mat0/.test(scene) && /untintProxies/.test(scene),
     "the Space: proxy tints applied, the original material kept and given back");
   ok(/proxyTint: \{ \.\.\.tintSeen \}/.test(scene), "the probe reports the proxy tints");
-  ok(/a\.anchors \?\? \[\]/.test(main) && /pt9View\.mode === "gradient" && surf/.test(main), "main: the tints from the answer's anchors, in gradient mode only");
+  // MICRO-PT13 · the tints by their own switch «Evidence gradient on the proxies», whatever the mode
+  ok(/a\.anchors \?\? \[\]/.test(main) && /space3dShown\("s3_proxy_gradient", winId\)/.test(main) && /if \(pgrad\) \{/.test(main),
+    "main: the tints from the answer's anchors, by their own switch (not the palaeosurface's mode)");
   ok(/data-pt12-crs|pt12Crs/.test(main) && /crsRequired/.test(main) && /prj\.coherent/.test(main), "the boreholes dialog: the CRS proposed when coherent, asked otherwise, required");
   ok(/c\.epoch_proposed/.test(main) && /pt12Proposed/.test(main), "the epochs proposed from the acronyms");
   ok(/stratigraphy: strat\.checked/.test(main), "the stratigraphy in the cores is a choice of the dialog");
@@ -149,6 +151,36 @@ ok(/legendFrom/.test(main) && /data-pt9-legend|pt9Legend/.test(main), "the legen
   ok(keys12.length >= 20, `PT12 texts used (${keys12.length})`);
   for (const k of keys12) ok(labBlocks.filter((b2) => b2.includes(`"${k}":`)).length >= 2, `${k}: in the LAB blocks EN and IT`);
   ok(!/"pt12\./.test(outside), "no PT12 text outside the LAB blocks");
+}
+
+// ── MICRO-PT13 · the carta degli interri, the classes, the DTC card, the campaigns
+{
+  // classes every 5 m from 0: the colour is the ramp at the class's middle
+  ok(M.classOf(4.9, 5) === 0 && M.classOf(5, 5) === 1 && M.classOf(-0.1, 5) === -1, "classOf: every step from start, below start −1");
+  ok(M.classCount(35.46, 5) === 8, "classCount: up to the max");
+  const r2 = ["#000000", "#FFFFFF"];
+  const c0 = M.classColour(1, 5, 0, 10, r2), c1 = M.classColour(4.9, 5, 0, 10, r2);
+  ok(near(c0[0], c1[0], 1e-9) && near(c0[0], 0.25, 1e-6), "one colour per class (the middle of the class on the ramp)");
+  ok(M.classColour(-2, 5, 0, 10, r2, "#FF0000")[0] === 1, "a negative thickness: its own colour");
+  const svg = M.calibrationSvg([{ tension: 100, rmse: 9 }, { tension: 300, rmse: 2.2 }, { tension: 1800, rmse: 4.1 }], { tension: 300, rmse: 2.2 }, [1800, 400]);
+  ok(/data-pt13-curve="3"/.test(svg) && /data-pt13-best="300"/.test(svg) && /data-pt13-remembered="1800"/.test(svg), "the error/tension curve: points, the best, the remembered");
+  ok(M.calibrationSvg([{ tension: 300, rmse: 2 }], null) === "", "one point: no curve");
+  const ramps = JSON.parse(read("../src/assets/em_color_ramps.json"));
+  ok(Array.isArray(ramps.ramps?.sequential?.burial?.colors), "em_color_ramps: sequential.burial (synced)");
+  ok(rm.fill_map?.classes?.step_m === 5 && rm.fill_map?.ramp_ref?.name === "burial", "fill_map: the classes' step (5 m) and the ramp's reference");
+  for (const r of ["/graph/paleo-burial", "/graph/paleo-calibrate"]) {
+    ok(bridge.includes(`"${r}"`), `bridge route ${r}`);
+    ok(main.includes(`"${r}"`), `main calls ${r}`);
+  }
+  ok(/"burial_ramp": burial_ramp/.test(bridge) && /"card": PS\.dtc_card/.test(bridge) && /_burial_view/.test(bridge), "the bridge: the ramp, the DTC card, the cartes on their top");
+  ok(/"campaign_field": camp/.test(bridge) && /"anomalies": got\.get\("anomalies"\)/.test(bridge), "the bridge: the campaign's field proposed, the anomalies said");
+  ok(/campaign: campF\.value/.test(main) && /present_epoch: presentEp\.value/.test(main), "the boreholes dialog: the campaign and the present ground");
+  ok(/pt13BurialPick/.test(main) && /burial:\$\{/.test(main) && /step: pt9View\.step/.test(main), "the fill map: the carta written, the classes by the person's step");
+  ok(/pt13CardSection\(sf\.card\)/.test(main) && /calibrationSvg\(/.test(main), "the Inspector: the DTC card with the curve");
+  const keys13 = [...new Set([...main.matchAll(/"(pt13\.[A-Za-z.]+)"/g)].map((m) => m[1]))];
+  ok(keys13.length >= 25, `PT13 texts used (${keys13.length})`);
+  for (const k of keys13) ok(labBlocks.filter((b2) => b2.includes(`"${k}":`)).length >= 2, `${k}: in the LAB blocks EN and IT`);
+  ok(!/"pt13\./.test(outside), "no PT13 text outside the LAB blocks");
 }
 
 console.log(`check-paleosurface: ${checks} checks passed`);

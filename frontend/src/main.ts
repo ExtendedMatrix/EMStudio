@@ -253,7 +253,8 @@ import { CARD_VIEWS, COMPUTED_VIEWS, EMDB_SHEETS, type TableView, type ViewCtx }
 import { iconUrlFor, styleKeyFor } from "./icons";
 import visualRules from "./assets/em_visual_rules.json";
 import { evidenceWeight as paleoEvidenceWeight, familyColours, fromThree as paleoFromThree, glyphOf, hexRgb, mixRgb, pointReading as paleoReading,
-  surfaceMesh, thickness, type PaleoAnswer, type PaleoCurve, type PaleoMode, type PaleoSpot, type RenderModes } from "./paleosurface";
+  surfaceMesh, thickness, type PaleoAnswer, type PaleoCurve, type PaleoMode, type PaleoSpot, type RenderModes,
+  classColour, calibrationSvg, type BurialView, type DtcCard } from "./paleosurface";
 import { buildOverview, type OverviewApi } from "./overview";
 import { edgeStyle, nodeMaterialRgb, nodeStyle, nodeThreedStyle, placementColour } from "./palette";
 import { glyphMarkupFor, typeIconElement } from "./type-icons";
@@ -555,7 +556,7 @@ import { FU_TYPE as JAR_FU_TYPE, MEMBER_EDGE as JAR_MEMBER_EDGE, defaultEpoch as
 // MICRO-PT5 · EMBARGO (functional-matrix) · creating a pattern, of a wider scale
 // too: «Group into a pattern…», «New pattern…», «Part of…» — behind FM_ON
 import { SCALES as PT5_SCALES } from "./functional-jar";
-import { fmScaleMode, setFmScaleStep } from "./functional-matrix";
+import { fmScaleMode, setFmScaleStep, FM_SCALES } from "./functional-matrix";
 // MICRO-PT7 · EMBARGO (functional-matrix) · the representation of a pattern in the Space
 import { inRing as ptInRing, pointWkt as ptPointWkt, polygonRingsWkt as ptPolygonRingsWkt, polygonWkt as ptPolygonWkt, repRingDiag, repScaleFromSize } from "./pattern-representation";
 import { patternRules } from "./pattern-rules";
@@ -3280,6 +3281,9 @@ window.__EM_SCENE__ = () => {
     pt9ImportBoreholes: (o: Parameters<typeof pt9ImportBoreholes>[0]) => pt9ImportBoreholes({ ...(o ?? {}), auto: true }),
     pt12Chain: (what: "dem" | "contours" | "mesh", o?: { unit?: string; interval?: number }) => pt12Chain(what, { ...(o ?? {}), auto: true }),
     pt12BoreholesDialog: (o: Parameters<typeof pt9ImportBoreholes>[0]) => pt9ImportBoreholes({ ...(o ?? {}), auto: false }),
+    // MICRO-PT13 · the carta degli interri, the calibration (auto or with their dialogs)
+    pt13Burial: (o?: Parameters<typeof pt13Burial>[0]) => pt13Burial({ auto: true, ...(o ?? {}) }),
+    pt13Calibrate: (o?: Parameters<typeof pt13Calibrate>[0]) => pt13Calibrate({ auto: true, ...(o ?? {}) }),
     pt9ImportSurface: (o: Parameters<typeof pt9ImportSurface>[0]) => pt9ImportSurface({ ...(o ?? {}), auto: true }),
     pt9PickAt: (unit: string, X: number, Y: number) => { pt9Pick = { unit, X, Y, Z: null }; select(unit); refreshInspector(); return true; },
     pt9Weight: (d: number | null, r: number, c?: PaleoCurve) => paleoEvidenceWeight(d, r, c),
@@ -21094,6 +21098,17 @@ async function pt10Clip(fuId: string): Promise<void> {
   const sel = document.createElement("select"); sel.dataset.pt10ClipWith = "1"; sel.className = "insp-select";
   for (const u of others) { const o = document.createElement("option"); o.value = u.id; o.textContent = `${u.name}${u.scale ? ` · ${t(`fm.scale.${u.scale}`)}` : ""}`; sel.appendChild(o); }
   row(t("pt10.clipWith"), sel);
+  // MICRO-PT13 (E.D., 8 Dec 2026, answer 5 to PT10) · the FIRST EPOCH of the two new
+  // patterns, proposed from the pattern one clips WITH (the walls); the person may change it
+  const firstEpochOf = (id: string): string =>
+    String(st.doc.graph.edges.find((e) => e.source === id && e.edge_type === "has_first_epoch")?.target ?? "");
+  const ep = document.createElement("select"); ep.dataset.pt13ClipEpoch = "1"; ep.className = "insp-select";
+  { const o = document.createElement("option"); o.value = ""; o.textContent = t("pt9.noEpochPick"); ep.appendChild(o); }
+  for (const n of st.doc.graph.nodes) if (n.node_type === "EpochNode") { const o = document.createElement("option"); o.value = n.id; o.textContent = String(n.name ?? n.id); ep.appendChild(o); }
+  const proposeEpoch = (): void => { ep.value = firstEpochOf(sel.value); ep.title = ep.value ? t("pt13.clipEpochProposed") : ""; };
+  proposeEpoch();
+  sel.addEventListener("change", proposeEpoch);
+  row(t("pt13.clipEpoch"), ep);
   const nm = jarName(fuId);
   const inN = document.createElement("input"); inN.type = "text"; inN.dataset.pt10ClipInside = "1"; inN.placeholder = t("pt10.clipInsideName", { unit: nm });
   const outN = document.createElement("input"); outN.type = "text"; outN.dataset.pt10ClipOutside = "1"; outN.placeholder = t("pt10.clipOutsideName", { unit: nm });
@@ -21104,7 +21119,7 @@ async function pt10Clip(fuId: string): Promise<void> {
   const ans = await openDialog({ title: t("pt10.clipTitle", { unit: nm }), body, ok: t("pt10.clipOk"), kind: "pt10-clip" });
   if (!ans.ok || store !== st) return;
   const j = await postGraph<{ delta?: GraphDelta; inside?: { empty: boolean }; outside?: { empty: boolean } }>("/graph/pattern-clip",
-    { doc: st.doc, doc_path: currentFilePath ?? "", a: fuId, b: sel.value,
+    { doc: st.doc, doc_path: currentFilePath ?? "", a: fuId, b: sel.value, epoch: ep.value || null,
       inside_name: inN.value.trim() || t("pt10.clipInsideName", { unit: nm }),
       outside_name: outN.value.trim() || t("pt10.clipOutsideName", { unit: nm }) });
   if (j.status === 404 && !j.error) { toast(t("pt7.bridgeOld")); return; }
@@ -21485,12 +21500,14 @@ function pt8GisLayerSection(id: string): HTMLElement | null {
 // families · the gradient of evidence · the fill map), never written in the graph.
 // The spot heights are glyphs of constant screen size (their relation with the
 // interface: em-spot-height-type), the boreholes cores (from the table).
-interface Pt9View { mode: PaleoMode; radius: number; curve: PaleoCurve; bottom: string | null }
+interface Pt9View { mode: PaleoMode; radius: number; curve: PaleoCurve; bottom: string | null;
+  /** MICRO-PT13 · the fill map in classes every `step` metres (null: false colours, continuous) */
+  step: number | null }
 const PT9_VIEW_KEY = "emstudio.pt9.view";
 function pt9Rules(): RenderModes { return ((visualRules as unknown as { render_modes?: RenderModes }).render_modes ?? {}); }
 function pt9LoadView(): Pt9View {
   const eg = pt9Rules().evidence_gradient ?? {};
-  const def: Pt9View = { mode: "binary", radius: Number(eg.radius_m ?? 25), curve: (eg.curve ?? "smoothstep") as PaleoCurve, bottom: null };
+  const def: Pt9View = { mode: "binary", radius: Number(eg.radius_m ?? 25), curve: (eg.curve ?? "smoothstep") as PaleoCurve, bottom: null, step: null };
   try { return { ...def, ...(JSON.parse(localStorage.getItem(PT9_VIEW_KEY) ?? "{}") as Partial<Pt9View>) }; } catch { return def; }
 }
 let pt9View: Pt9View = pt9LoadView();
@@ -21539,18 +21556,36 @@ function pt9Answer(epoch: string | null): PaleoAnswer | null {
   });
   return got?.val ?? null;
 }
+/** MICRO-PT13 · the cartes degli interri of an answer (on its surfaces) */
+function pt13Burials(a: PaleoAnswer | null): BurialView[] {
+  return (a?.surfaces ?? []).flatMap((x) => x.burial ?? []);
+}
+/** the carta degli interri the fill map draws: the one picked, else the first one (none: null) */
+function pt13BurialPick(a: PaleoAnswer | null): BurialView | null {
+  const all = pt13Burials(a);
+  if (!all.length) return null;
+  const b = pt9View.bottom;
+  if (b?.startsWith("burial:")) return all.find((x) => x.combiner === b.slice(7)) ?? null;
+  return b ? null : all[0];
+}
 /** the palaeosurface as the Space draws it (null: the overlay off, no answer, no georeference) */
 function pt9Scene(winId: string): ScenePaleo | null {
   if (!FM_ON || !store) return null;
   const surf = space3dShown("s3_paleo", winId), pts = space3dShown("s3_paleo_points", winId), cores = space3dShown("s3_paleo_cores", winId);
-  if (!surf && !pts && !cores) return null;
+  // MICRO-PT13 · «Evidence gradient on the proxies»: its own switch, among the proxies'
+  const pgrad = space3dShown("s3_proxy_gradient", winId);
+  if (!surf && !pts && !cores && !pgrad) return null;
   const epoch = pt9Epoch();
   const a = pt9Answer(epoch);
   if (!a || !epoch) return null;
   const frame = gisFrameOf(store.doc as Parameters<typeof gisFrameOf>[0]);
   if (!frame) return null;
-  const bottom = pt9View.mode === "fill" && pt9View.bottom && pt9View.bottom !== epoch ? pt9Answer(pt9View.bottom) : null;
-  const key = `${pt9Answers.get(epoch)?.key}|${bottom ? pt9Answers.get(pt9View.bottom!)?.key : ""}|${surf}${pts}${cores}|${JSON.stringify(pt9View)}`;
+  // MICRO-PT13 · the fill map: a carta degli interri written (`burial:<combiner>`, the
+  // default when one has a surface of this epoch as its top) or an epoch below, computed here
+  const burialPick = pt9View.mode === "fill" ? pt13BurialPick(a) : null;
+  const bottom = pt9View.mode === "fill" && !burialPick && pt9View.bottom && !pt9View.bottom.startsWith("burial:") && pt9View.bottom !== epoch
+    ? pt9Answer(pt9View.bottom) : null;
+  const key = `${pt9Answers.get(epoch)?.key}|${bottom ? pt9Answers.get(pt9View.bottom!)?.key : ""}|${surf}${pts}${cores}${pgrad}|${JSON.stringify(pt9View)}`;
   if (pt9SceneCache?.key === key) return pt9SceneCache.val;
   const rules = a.render_modes ?? pt9Rules();
   const cols = familyColours(rules, (visualRules as unknown as { node_styles?: Record<string, { style?: { border_color?: string } }> }).node_styles);
@@ -21561,9 +21596,16 @@ function pt9Scene(winId: string): ScenePaleo | null {
     for (const s of a.surfaces) {
       const anchors = s.cited.map((x) => byId.get(x)).filter((p): p is PaleoSpot => !!p).map((p) => ({ x: p.x, y: p.y }));
       let fill: Parameters<typeof surfaceMesh>[0]["fill"] = null;
-      if (pt9View.mode === "fill" && bottom?.surfaces.length) {
+      const ramp = a.burial_ramp?.length ? a.burial_ramp : rules.fill_map?.ramp ?? [];
+      const bv = burialPick && burialPick.top === s.combiner ? burialPick : null;
+      if (pt9View.mode === "fill" && bv?.z) {
+        const lo = Number(bv.stats?.min ?? 0), hi = Number(bv.stats?.max ?? 0);
+        fill = { z: bv.z, lo: Math.max(lo, 0), hi, ramp, negative: rules.fill_map?.negative,
+          step: pt9View.step, start: bv.classes?.start ?? Number(rules.fill_map?.classes?.start_m ?? 0) };
+      } else if (pt9View.mode === "fill" && bottom?.surfaces.length) {
         const th = thickness(s.grid, bottom.surfaces[0].grid);
-        fill = { ...th, ramp: rules.fill_map?.ramp ?? [], negative: rules.fill_map?.negative };
+        fill = { ...th, lo: Math.max(th.lo, 0), ramp, negative: rules.fill_map?.negative,
+          step: pt9View.step, start: Number(rules.fill_map?.classes?.start_m ?? 0) };
       }
       const mode: PaleoMode = pt9View.mode === "fill" && !fill ? "binary" : pt9View.mode;
       const m = surfaceMesh({ grid: s.grid, toThree: to3, mode, colours: cols, anchors, radius: pt9View.radius, curve: pt9View.curve,
@@ -21602,8 +21644,9 @@ function pt9Scene(winId: string): ScenePaleo | null {
     }
   }
   // MICRO-PT12 · the gradient on the PROXIES of the USV/s born from USD through a combiner
+  // MICRO-PT13 · drawn by its own switch, whatever the palaeosurface and its mode
   const proxyTints: NonNullable<ScenePaleo["proxyTints"]> = [];
-  if (pt9View.mode === "gradient" && surf) {
+  if (pgrad) {
     for (const an of a.anchors ?? []) {
       if (!an.points.length) continue;
       proxyTints.push({ unit: an.unit, radius: pt9View.radius, curve: pt9View.curve, exponent: rules.evidence_gradient?.exponent ?? 1,
@@ -21644,6 +21687,7 @@ function pt9InspectorSection(id: string): HTMLElement | null {
     dl.append(dt, dd);
   };
   const fam = (f: string | null | undefined) => t(`pt9.family.${f ?? "documentary"}`);
+  const tail: HTMLElement[] = [];
   if (sf) {
     if (pt9Pick && pt9Pick.unit === sf.unit) {
       const r = paleoReading(sf, a!.points, pt9Pick.X, pt9Pick.Y, pt9View.radius, pt9View.curve);
@@ -21670,6 +21714,9 @@ function pt9InspectorSection(id: string): HTMLElement | null {
     const tv = (sf.checks ?? []).filter((c) => c.status === "to_verify");
     row(t("pt9.checks"), t("pt9.checksSays", { n: tv.length, of: (sf.checks ?? []).length }), "checks");
     if (sf.unstable) row(t("pt9.unstable"), t("pt9.unstableSays", { m: (sf.overshoot_m ?? 0).toFixed(1) }), "unstable");
+    // MICRO-PT13 · the DTC card of the combiner, and the cartes degli interri of this surface
+    if (sf.card) tail.push(pt13CardSection(sf.card));
+    for (const b of sf.burial ?? []) if (b.card) tail.push(pt13CardSection(b.card));
     if (tv.length) {
       const ul = document.createElement("ul"); ul.dataset.pt9ToVerify = String(tv.length);
       for (const c of tv.slice(0, 12)) {
@@ -21677,7 +21724,7 @@ function pt9InspectorSection(id: string): HTMLElement | null {
         li.textContent = t("pt9.toVerify", { name: c.name ?? c.extractor, code: c.code ?? "—", gap: (c.gap ?? 0).toFixed(2) });
         ul.appendChild(li);
       }
-      sec.append(dl, ul);
+      sec.append(dl, ul, ...tail);
       return sec;
     }
   } else if (spot) {
@@ -21687,7 +21734,7 @@ function pt9InspectorSection(id: string): HTMLElement | null {
     if (spot.collar != null) row(t("pt9.collar"), `${spot.collar.toFixed(2)} m`, "collar");
     row(t("pt9.cited"), spot.cited ? t("pt9.yes") : (spot.excluded_from.length ? t("pt9.excludedTip") : t("pt9.no")), "cited");
   }
-  sec.appendChild(dl);
+  sec.append(dl, ...tail);
   return sec;
 }
 /** the controls under the switches of the section «Paleosuperficie» (Overlays of the Space) */
@@ -21733,14 +21780,60 @@ function pt9FillExtras(box: HTMLElement): void {
     const bs = document.createElement("select"); bs.dataset.pt9Bottom = "1";
     { const o = document.createElement("option"); o.value = ""; o.textContent = t("pt9.bottomNone"); bs.appendChild(o); }
     for (const n of st?.doc.graph.nodes ?? []) if (n.node_type === "EpochNode" && n.id !== pt9Epoch()) { const o = document.createElement("option"); o.value = n.id; o.textContent = String(n.name ?? n.id); bs.appendChild(o); }
-    bs.value = pt9View.bottom ?? "";
+    // MICRO-PT13 · the cartes degli interri written (the first one is the default)
+    const a0 = pt9Answers.get(pt9Epoch() ?? "")?.val ?? null;
+    const burials = pt13Burials(a0);
+    for (const b of burials) { const o = document.createElement("option"); o.value = `burial:${b.combiner}`; o.textContent = `▦ ${b.name ?? b.combiner}`; o.dataset.pt13Burial = b.combiner; bs.appendChild(o); }
+    const picked = pt13BurialPick(a0);
+    bs.value = picked ? `burial:${picked.combiner}` : pt9View.bottom ?? "";
     bs.addEventListener("change", () => pt9SetView({ bottom: bs.value || null }));
     bl.append(t("pt9.bottom"), bs); box.appendChild(bl);
-    const lg = document.createElement("div"); lg.className = "pt9-legend"; lg.dataset.pt9Legend = "fill";
-    const ramp = document.createElement("div"); ramp.className = "pt9-ramp";
-    ramp.style.background = `linear-gradient(90deg, ${(rules.fill_map?.ramp ?? ["#FFFFCC", "#253494"]).join(", ")})`;
-    const cap = document.createElement("span"); cap.textContent = t("pt9.fillLegend");
-    lg.append(cap, ramp); box.appendChild(lg);
+    // MICRO-PT13 · false colours, or classes every N metres (the person's step)
+    const cl = document.createElement("label"); cl.className = "pt9-ctl";
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = pt9View.step != null; cb.dataset.pt13Classes = "1";
+    const stepIn = document.createElement("input"); stepIn.type = "number"; stepIn.min = "0.5"; stepIn.step = "0.5"; stepIn.dataset.pt13Step = "1";
+    const defStep = picked?.classes?.step ?? Number(rules.fill_map?.classes?.step_m ?? 5);
+    stepIn.value = String(pt9View.step ?? defStep); stepIn.disabled = !cb.checked; stepIn.style.width = "5em";
+    cb.addEventListener("change", () => pt9SetView({ step: cb.checked ? Number(stepIn.value) || defStep : null }));
+    stepIn.addEventListener("change", () => { const v = Number(stepIn.value); if (v > 0 && cb.checked) pt9SetView({ step: v }); });
+    cl.append(cb, ` ${t("pt13.classes")} `, stepIn, " m"); box.appendChild(cl);
+    const ramp0 = a0?.burial_ramp?.length ? a0.burial_ramp : rules.fill_map?.ramp ?? ["#FFFFCC", "#253494"];
+    const lg = document.createElement("div"); lg.className = "pt9-legend"; lg.dataset.pt9Legend = pt9View.step ? "classes" : "fill";
+    const cap = document.createElement("span"); cap.textContent = picked ? t("pt13.fillLegend", { name: picked.name ?? picked.combiner }) : t("pt9.fillLegend");
+    lg.appendChild(cap);
+    const hi = Number(picked?.stats?.max ?? 0);
+    if (pt9View.step && hi > 0) {
+      // the classes with their colour (the same function as the mesh)
+      const start = picked?.classes?.start ?? 0, step = pt9View.step;
+      const ul = document.createElement("ul"); ul.className = "pt13-classes"; ul.dataset.pt13Legend = String(step);
+      const rowsC = picked?.classes?.step === step ? picked.classes.rows : null;
+      const n = Math.max(1, Math.ceil((hi - start) / step));
+      const items: Array<{ v: number; label: string; extra: string }> = [];
+      if (Number(picked?.stats?.min ?? 0) < start) items.push({ v: start - 1, label: `< ${start} m`, extra: "" });
+      for (let i = 0; i < n; i++) {
+        const lo = start + i * step, r = rowsC?.find((x) => x.class === i);
+        items.push({ v: lo + step / 2, label: `${lo}–${lo + step} m`, extra: r ? ` · ${(r.area_m2 / 1e4).toFixed(1)} ha` : "" });
+      }
+      for (const it of items) {
+        const li = document.createElement("li");
+        const sw = document.createElement("span"); sw.className = "pt13-swatch";
+        const c = classColour(it.v, step, start, hi, ramp0, rules.fill_map?.negative);
+        sw.style.background = `rgb(${c.map((x) => Math.round(x * 255)).join(",")})`;
+        li.append(sw, ` ${it.label}${it.extra}`); ul.appendChild(li);
+      }
+      lg.appendChild(ul);
+    } else {
+      const ramp = document.createElement("div"); ramp.className = "pt9-ramp";
+      ramp.style.background = `linear-gradient(90deg, ${ramp0.join(", ")})`;
+      lg.appendChild(ramp);
+      if (picked?.stats) {
+        const ends = document.createElement("div"); ends.className = "pt9-ends";
+        const e1 = document.createElement("span"); e1.textContent = "0 m";
+        const e2 = document.createElement("span"); e2.textContent = `${Number(picked.stats.max ?? 0).toFixed(1)} m`;
+        ends.append(e1, e2); lg.appendChild(ends);
+      }
+    }
+    box.appendChild(lg);
   } else {
     const lg = document.createElement("div"); lg.className = "pt9-legend"; lg.dataset.pt9Legend = "binary";
     const ramp = document.createElement("div"); ramp.className = "pt9-ramp";
@@ -21777,6 +21870,9 @@ function pt9FillExtras(box: HTMLElement): void {
     btn("dem", t("pt12.exportDem"), () => { void pt12Chain("dem"); });
     btn("contours", t("pt12.contours"), () => { void pt12Chain("contours"); });
     btn("mesh", t("pt12.mesh"), () => { void pt12Chain("mesh"); });
+    // MICRO-PT13 · the carta degli interri (a combiner of its own), the tension calibrated
+    btn("burial", t("pt13.burial"), () => { void pt13Burial(); });
+    btn("calibrate", t("pt13.calibrate"), () => { void pt13Calibrate(); });
   }
   box.appendChild(btns);
 }
@@ -21877,7 +21973,8 @@ async function pt9Interpolate(pre?: { category?: string; admitted?: string[]; me
 /** «Importa sondaggi…» (lab): a table (CSV, DBF, shapefile), its columns mapped
  *  (name, position or the geometry, collar, depths or heights, the categories on
  *  epochs); documents, extractors and USD, one Undo */
-async function pt9ImportBoreholes(pre?: { path?: string; crs?: string; epochs?: Record<string, string>; only?: string[]; stratigraphy?: boolean; auto?: boolean }): Promise<boolean> {
+async function pt9ImportBoreholes(pre?: { path?: string; crs?: string; epochs?: Record<string, string>; only?: string[]; stratigraphy?: boolean; auto?: boolean;
+  campaign?: string; present?: boolean; presentEpoch?: string }): Promise<boolean> {
   const st = store;
   if (!FM_ON || !st || refuseReadOnly()) return false;
   let path = pre?.path ?? "";
@@ -21891,7 +21988,8 @@ async function pt9ImportBoreholes(pre?: { path?: string; crs?: string; epochs?: 
   const lang = String(getLocale()).toLowerCase().startsWith("it") ? "it" : "en";
   const tab = await postGraph<{ fields?: string[]; count?: number; has_geometry?: boolean;
     categories?: Array<{ key: string; max: string | null; min: string | null; type_max: string | null; type_min: string | null; label?: string | null; epoch_proposed?: string | null }>;
-    prj?: { file: string | null; crs: string | null; coherent: boolean | null; why: string | null; geographic?: boolean | null }; bbox?: [number, number, number, number] | null }>(
+    prj?: { file: string | null; crs: string | null; coherent: boolean | null; why: string | null; geographic?: boolean | null }; bbox?: [number, number, number, number] | null;
+    campaign_field?: string | null; present_epoch?: string | null; present_supported?: boolean }>(
     "/graph/boreholes-table", { doc: st.doc, doc_path: currentFilePath ?? "", path, lang });
   if (!tab.ok) { toast(t("pt7.failed", { why: String(tab.error ?? tab.status) })); return false; }
   const fields = tab.fields ?? [];
@@ -21922,6 +22020,17 @@ async function pt9ImportBoreholes(pre?: { path?: string; crs?: string; epochs?: 
   grid.appendChild(crsNote);
   const strat = document.createElement("input"); strat.type = "checkbox"; strat.checked = pre?.stratigraphy ?? true; strat.dataset.pt9Field = "stratigraphy";
   field(t("pt12.stratigraphy"), strat, "stratigraphy");
+  // MICRO-PT13 · the campaign's field (a coring campaign per value, as a photogrammetric
+  // campaign is a set of photos) and the collar as a point of the PRESENT ground
+  const campF = pt9Select(opt(true), pre?.campaign ?? tab.campaign_field ?? "", "campaign"); campF.dataset.pt13Field = "campaign";
+  if (!pre?.campaign && tab.campaign_field) { campF.dataset.pt13Proposed = tab.campaign_field; campF.title = t("pt13.campaignProposed"); }
+  field(t("pt13.campaign"), campF, "campaign");
+  const presentCb = document.createElement("input"); presentCb.type = "checkbox"; presentCb.dataset.pt13Field = "present";
+  const presentEp = pt9Select(pt9Epochs(), pre?.presentEpoch ?? tab.present_epoch ?? "", "present-epoch"); presentEp.dataset.pt13Field = "present-epoch";
+  presentCb.checked = pre?.present ?? !!(tab.present_supported && collarF.value);
+  if (tab.present_epoch && !pre?.presentEpoch) { presentEp.dataset.pt12Proposed = tab.present_epoch; presentEp.title = t("pt12.epochProposed"); }
+  const presentBox = document.createElement("span"); presentBox.className = "pt13-present"; presentBox.append(presentCb, " ", presentEp);
+  if (tab.present_supported) field(t("pt13.present"), presentBox, "present");
   body.appendChild(grid);
   const tbl = document.createElement("table"); tbl.className = "pt9-cats"; tbl.dataset.pt9Cats = "1";
   const hr = document.createElement("tr");
@@ -21950,14 +22059,27 @@ async function pt9ImportBoreholes(pre?: { path?: string; crs?: string; epochs?: 
   }
   if (!crs.value.trim()) { toast(t("pt12.crsRequired")); return false; }
   const mapping = { name: nameF.value, x: xF.value || null, y: yF.value || null, collar: collarF.value || null, depths: depth.checked,
-    categories: rows.filter((r) => r.cb.checked).map((r) => ({ ...r.c, epoch: r.ep.value || null })) };
+    categories: rows.filter((r) => r.cb.checked).map((r) => ({ ...r.c, epoch: r.ep.value || null })),
+    campaign: campF.value || null,
+    ...(tab.present_supported && presentCb.checked && collarF.value ? { present: true, present_epoch: presentEp.value || null } : {}) };
   const j = await postGraph<{ delta?: GraphDelta; documents?: number; extractors?: number; units?: number; regions?: number; skipped?: unknown[];
-    stratigraphy?: { pairs?: number; overlapping?: number; boreholes?: number } }>("/graph/boreholes-import",
+    stratigraphy?: { pairs?: number; overlapping?: number; boreholes?: number };
+    anomalies?: Array<{ upper: string; lower: string; document: string | null; anomaly: string; edge?: string }>;
+    campaigns?: Array<{ acquisition_id: string; name: string | null; count: number }> }>("/graph/boreholes-import",
     { doc: st.doc, doc_path: currentFilePath ?? "", path, mapping, crs: crs.value.trim(), stratigraphy: strat.checked, lang });
   if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return false; }
   applyBlendDelta(j.delta, "pt9.bhWritten");
   logInfo(t("pt9.bhDone", { d: j.documents ?? 0, x: j.extractors ?? 0, u: j.units ?? 0, s: j.skipped?.length ?? 0 }));
   if (j.stratigraphy?.pairs != null) logInfo(t("pt12.stratDone", { o: j.stratigraphy.pairs, b: j.stratigraphy.boreholes ?? 0, x: j.stratigraphy.overlapping ?? 0 }));
+  // MICRO-PT13 · the campaigns made, and the relations to verify (GEO above anthropic: flagged, not corrected)
+  if (j.campaigns?.length) logInfo(t("pt13.campaignsDone", { n: j.campaigns.length,
+    list: j.campaigns.slice(0, 6).map((c) => `${c.name ?? c.acquisition_id} (${c.count})`).join(", ") + (j.campaigns.length > 6 ? ", …" : "") }),
+    j.campaigns.map((c) => c.acquisition_id));
+  if (j.anomalies?.length) {
+    const nm = (id: string) => jarName(id);
+    logWarn(t("pt13.anomalies", { n: j.anomalies.length,
+      list: j.anomalies.slice(0, 5).map((x) => `${x.document ? nm(x.document) + ": " : ""}${nm(x.upper)} > ${nm(x.lower)}`).join("; ") }));
+  }
   pt9Answers.clear(); pt9SceneCache = null;
   refreshSurfaces("scene");
   return true;
@@ -22002,6 +22124,139 @@ async function pt12Chain(what: "dem" | "contours" | "mesh", pre?: { unit?: strin
   pt9Answers.clear(); pt9SceneCache = null;
   refreshSurfaces("scene");
   return true;
+}
+/** MICRO-PT13 · the palaeosurfaces of the graph (every combiner with an interpolation):
+ *  [combiner, label, category] — read off the document, whatever epoch is in front */
+function pt13Surfaces(): Array<{ id: string; label: string; category: string | null }> {
+  const out: Array<{ id: string; label: string; category: string | null }> = [];
+  for (const n of store?.doc.graph.nodes ?? []) {
+    const it = (n.data as Record<string, unknown> | undefined)?.interpolation as { category?: string | null } | undefined;
+    if (!it || typeof it !== "object") continue;
+    out.push({ id: n.id, label: String(n.name ?? n.id), category: it.category ?? null });
+  }
+  return out;
+}
+/** «Carta degli interri…» (MICRO-PT13, lab): the thickness between two palaeosurfaces
+ *  (present – geological by default), the output of a combiner with its DTC; the raster
+ *  and its classes (GeoPackage, GeoJSON) beside the em.json. One Undo */
+async function pt13Burial(pre?: { top?: string; bottom?: string; step?: number; auto?: boolean }): Promise<boolean> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return false;
+  const surfs = pt13Surfaces();
+  if (surfs.length < 2) { toast(t("pt13.burialNeedsTwo")); return false; }
+  const body = document.createElement("div"); body.className = "jar-form pt13-burial";
+  const grid = document.createElement("div"); grid.className = "jar-grid";
+  const field = (label: string, el: HTMLElement, key: string) => {
+    const r = document.createElement("label"); r.className = "jar-field"; r.dataset.pt13Row = key;
+    const k = document.createElement("span"); k.className = "jar-k"; k.textContent = label; r.append(k, el); grid.appendChild(r);
+  };
+  const opts = surfs.map((x) => [x.id, x.label] as [string, string]);
+  const byCat = (c: string) => surfs.find((x) => (x.category ?? "").toUpperCase() === c)?.id;
+  const top = pt9Select(opts, pre?.top ?? byCat("ATT") ?? surfs[0].id, "top"); top.dataset.pt13Field = "top";
+  const bottom = pt9Select(opts, pre?.bottom ?? byCat("GEO") ?? surfs[surfs.length - 1].id, "bottom"); bottom.dataset.pt13Field = "bottom";
+  field(t("pt13.top"), top, "top"); field(t("pt13.bottom"), bottom, "bottom");
+  const step = document.createElement("input"); step.type = "number"; step.min = "0.5"; step.step = "0.5";
+  step.value = String(pre?.step ?? Number(pt9Rules().fill_map?.classes?.step_m ?? 5)); step.dataset.pt13Field = "step";
+  field(t("pt13.step"), step, "step");
+  body.appendChild(grid);
+  const note = document.createElement("p"); note.className = "jar-note"; note.textContent = t("pt13.burialNote"); body.appendChild(note);
+  if (!pre?.auto) {
+    const ans = await openDialog({ title: t("pt13.burialTitle"), body, ok: t("pt13.burialOk"), kind: "pt13-burial" });
+    if (!ans.ok || store !== st) return false;
+  }
+  if (top.value === bottom.value) { toast(t("pt13.burialSame")); return false; }
+  const j = await postGraph<{ delta?: GraphDelta; combiner_id?: string; stats?: { min?: number; max?: number; mean?: number; cells?: number };
+    rows?: Array<{ label: string; cells: number }>; warnings?: string[]; classes?: Record<string, string> }>("/graph/paleo-burial",
+    { doc: st.doc, doc_path: currentFilePath ?? "", top: top.value, bottom: bottom.value, step: Number(step.value) });
+  if (j.status === 404 && !j.error) { toast(t("pt7.bridgeOld")); return false; }
+  if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return false; }
+  applyBlendDelta(j.delta, "pt13.burialWritten");
+  logInfo(t("pt13.burialDone", { min: (j.stats?.min ?? 0).toFixed(1), max: (j.stats?.max ?? 0).toFixed(1), mean: (j.stats?.mean ?? 0).toFixed(1),
+    n: j.rows?.length ?? 0, step: Number(step.value) }), j.combiner_id ? [j.combiner_id] : []);
+  for (const w of j.warnings ?? []) logWarn(w);
+  pt9Answers.clear(); pt9SceneCache = null;
+  if (j.combiner_id) pt9SetView({ mode: "fill", bottom: `burial:${j.combiner_id}`, step: pt9View.step ?? null });
+  else refreshSurfaces("scene");
+  return true;
+}
+/** «Tara la tensione…» (MICRO-PT13, lab): the tension of an RST computed here calibrated
+ *  on a reference (contour lines with their level), smoothing 0 (the surface passes on the
+ *  points); the values remembered kept beside it, «remembered, not documented». One Undo */
+async function pt13Calibrate(pre?: { unit?: string; path?: string; level_field?: string; remembered?: number[]; auto?: boolean }): Promise<boolean> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return false;
+  const surfs = pt13Surfaces();
+  if (!surfs.length) { toast(t("pt12.noSurface")); return false; }
+  const body = document.createElement("div"); body.className = "jar-form pt13-calib";
+  const grid = document.createElement("div"); grid.className = "jar-grid";
+  const field = (label: string, el: HTMLElement, key: string) => {
+    const r = document.createElement("label"); r.className = "jar-field"; r.dataset.pt13Row = key;
+    const k = document.createElement("span"); k.className = "jar-k"; k.textContent = label; r.append(k, el); grid.appendChild(r);
+  };
+  const sel = surfs.find((x) => x.id === selectedId)?.id;
+  const unit = pt9Select(surfs.map((x) => [x.id, x.label] as [string, string]), pre?.unit ?? sel ?? surfs[0].id, "unit"); unit.dataset.pt13Field = "unit";
+  field(t("pt13.surface"), unit, "unit");
+  const path = document.createElement("input"); path.type = "text"; path.value = pre?.path ?? ""; path.placeholder = "/…/curve.shp"; path.dataset.pt13Field = "path";
+  field(t("pt13.reference"), path, "path");
+  const lv = document.createElement("input"); lv.type = "text"; lv.value = pre?.level_field ?? "level"; lv.dataset.pt13Field = "level";
+  field(t("pt13.levelField"), lv, "level");
+  const rem = document.createElement("input"); rem.type = "text"; rem.value = (pre?.remembered ?? []).join(", "); rem.placeholder = "1800, 1000, 900, 400"; rem.dataset.pt13Field = "remembered";
+  field(t("pt13.remembered"), rem, "remembered");
+  body.appendChild(grid);
+  const note = document.createElement("p"); note.className = "jar-note"; note.textContent = t("pt13.calibNote"); body.appendChild(note);
+  if (!pre?.auto) {
+    const ans = await openDialog({ title: t("pt13.calibTitle"), body, ok: t("pt13.calibOk"), kind: "pt13-calibrate" });
+    if (!ans.ok || store !== st) return false;
+  }
+  const remembered = rem.value.split(/[,;\s]+/).map((x) => Number(x.replace(",", "."))).filter((x) => x > 0);
+  toast(t("pt13.calibRunning"));
+  const j = await postGraph<{ delta?: GraphDelta; tension?: number; phi_per_m?: number; best?: { rmse?: number; p50?: number };
+    cross_validation?: { rmse?: number } }>("/graph/paleo-calibrate",
+    { doc: st.doc, doc_path: currentFilePath ?? "", unit: unit.value, path: path.value.trim(), level_field: lv.value.trim(), remembered });
+  if (j.status === 404 && !j.error) { toast(t("pt7.bridgeOld")); return false; }
+  if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return false; }
+  applyBlendDelta(j.delta, "pt13.calibWritten");
+  logInfo(t("pt13.calibDone", { t: String(j.tension ?? "—"), rmse: (j.best?.rmse ?? 0).toFixed(2), p50: (j.best?.p50 ?? 0).toFixed(2),
+    cv: (j.cross_validation?.rmse ?? 0).toFixed(2) }), [unit.value]);
+  pt9Answers.clear(); pt9SceneCache = null;
+  refreshSurfaces("scene");
+  return true;
+}
+/** MICRO-PT13 · the DTC card of a combiner in the Inspector: method, tool, version, the
+ *  parameters with their ORIGIN (declared · remembered · calibrated · default), the curve
+ *  error/tension of a calibration, the validation */
+function pt13CardSection(card: DtcCard): HTMLElement {
+  const box = document.createElement("div"); box.className = "pt13-card"; box.dataset.pt13Card = card.combiner; box.dataset.pt13Kind = card.kind;
+  const h = document.createElement("h4"); h.className = "insp-sub"; h.textContent = t("pt13.cardTitle", { name: card.name ?? card.combiner }); box.appendChild(h);
+  const dl = document.createElement("dl");
+  const row = (k: string, v: string, key: string) => {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v; dd.dataset.pt13 = key; dl.append(dt, dd);
+  };
+  row(t("pt9.method"), card.method ?? "—", "method");
+  row(t("pt9.tool"), card.tool ?? "—", "tool");
+  row(t("pt13.version"), card.software.map((x) => `${x.name} ${x.version ?? ""}`.trim()).join(", ") || "—", "version");
+  for (const p of card.params) {
+    const v = typeof p.value === "number" ? String(Number(p.value.toPrecision(6))) : String(p.value ?? "—");
+    let say = `${v} · ${t(`pt13.origin.${p.origin}`)}`;
+    if (p.calibration?.best) say += ` — ${t("pt13.calibratedOn", { metric: p.calibration.metric ?? "rmse",
+      v: Number(p.calibration.best[(p.calibration.metric ?? "rmse") as "rmse"] ?? 0).toFixed(3), ref: p.calibration.reference?.name ?? "—", n: p.calibration.reference?.n ?? 0 })}`;
+    if (p.remembered?.values?.length) say += ` — ${t("pt13.rememberedSays", { v: p.remembered.values.join(", ") })}`;
+    row(p.name, say, `param-${p.name}`);
+    const dd = dl.lastElementChild as HTMLElement; dd.dataset.pt13Origin = p.origin;
+  }
+  for (const v of card.validation) row(v.metric, `${v.value != null ? Number(v.value).toFixed(3) : "—"}${v.reference ? ` · ${v.reference}` : ""}${v.n ? ` · n ${v.n}` : ""}`, `val-${v.metric}`);
+  box.appendChild(dl);
+  const cal = card.calibration;
+  if (cal?.curve?.length) {
+    const rem = card.params.find((p) => p.remembered)?.remembered?.values ?? [];
+    const fig = document.createElement("figure"); fig.className = "pt13-curve-fig";
+    const cols = familyColours(pt9Rules(), (visualRules as unknown as { node_styles?: Record<string, { style?: { border_color?: string } }> }).node_styles);
+    fig.innerHTML = calibrationSvg(cal.curve, cal.best, rem, "rmse", 260, 120, cols.documentary);
+    const cap = document.createElement("figcaption"); cap.textContent = t("pt13.curveCaption", { ref: cal.reference?.name ?? "—" });
+    fig.appendChild(cap); box.appendChild(fig);
+  }
+  return box;
 }
 /** «Importa una superficie calcolata…» (lab): a raster (ASCII grid, GeoTIFF) as the
  *  result of a combiner DECLARED with its tool and parameters (GRASS v.surf.rst) */
@@ -28355,6 +28610,7 @@ function refreshIssues(): void {
     // the continuity node's name is the importer's, the same for every one
     namedByConstruction: (nt) => ancestorsOf(nt).includes("ContinuityNode"),
     inheritance: inheritanceSources(s),
+    patternScales: FM_ON ? FM_SCALES : undefined,
     t: (k, v) => t(k, v),
   });
   // MICRO-PL17 · the plugins' checks (check@1): their last answer for this
@@ -30075,12 +30331,17 @@ function revealFromWarning(nodeId: string): void {
  * it with its group. A node this view cannot draw (filtered, another
  * projection) is selected and said, never an error.
  */
+/** MICRO-PT13 (PT11) · until when `pointerenter` does not move the focus
+ *  (a jump hands the focus to another window; ~300 ms of truce) */
+let jumpTruceUntil = 0;
+const JUMP_TRUCE_MS = 300;
 function jumpTo(nodeId: string): void {
   if (!store) return;
   if (!store.node(nodeId)) {
     toast(t("toast.nodeGone"));
     return;
   }
+  jumpTruceUntil = performance.now() + JUMP_TRUCE_MS;
   // the graph window the jump lands in: the focused one, else the last graph
   const here = activeWin();
   // MICRO-PT11 · a graph window on a tab over its Matrix (Pattern, Landscape
@@ -35171,6 +35432,9 @@ function createArea(winId: string, parent: HTMLElement = tileRoot): HTMLElement 
   area.addEventListener("pointerenter", () => {
     if (dragMode !== "none" || connect || shellGesture) return;
     if (activeWin().id === winId) return;
+    // MICRO-PT13 (PT11) · the truce after a jump: the pointer still over the
+    // window the jump left does not take the focus back at the redraw
+    if (performance.now() < jumpTruceUntil) return;
     selectWindow(winId);
   });
   // ── a Storage drag lands on THIS window (a Viewer or a Shelf) ────────────

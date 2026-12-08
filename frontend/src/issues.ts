@@ -18,6 +18,7 @@
  * Pure: every source that needs the store or the scene is HANDED IN by the
  * caller (`IssueSources`), so this module runs in node (`check-studio.mjs`).
  */
+import { LAB } from "./features";
 import type { EmDocument, EmNode } from "./types";
 import { composedPropertyName } from "./naming";
 import { documentDating, entityEpoch, epochBounds, topEpochOf } from "./doc-dating";
@@ -110,6 +111,10 @@ export interface IssueSources {
   /** false when the lane stack is out of chronological order */
   lanesInOrder?: boolean;
   sortLanes?: { label: string; run: () => void };
+  /** MICRO-PT13 (PT10) · the pattern scales, wide → close (`FM_SCALES`), given
+   *  only in lab: a pattern moved (⌥+drag) into a container of the same or a
+   *  closer scale is allowed, and said here — «scala incoerente» */
+  patternScales?: readonly string[];
   /** AUDIT N5 · «Verifica la cronologia»: the remedy of every overlap and
    *  coherence row — the window that checks the deltas and corrects them */
   checkChronology?: { label: string; run: () => void };
@@ -703,6 +708,25 @@ export function issues(src: IssueSources): Issue[] {
         push({ node: r.node, sev: "warn", rule: RULE_MISSING,
                txt: t("issues.vocabMissing", { n: name(r.node), v: r.value, voc: r.vocabulary ?? "?" }),
                ...(v.install ? { fix: { kind: "button" as const, label: v.install.label, run: () => v.install!.run(r.vocabulary ?? "") } } : {}) });
+    }
+  }
+  // MICRO-PT13 (PT10) · «scala incoerente»: a pattern inside a container
+  // whose scale is not wider than its own (⌥+drag allows it; Revision says it)
+  if (LAB && src.patternScales?.length) {
+    const sc = src.patternScales;
+    const scaleOf = (id: string): string | null => {
+      const n = byId.get(id);
+      if (n?.node_type !== "FunctionalUnitNodeGroup") return null;
+      const v = (n.data as Record<string, unknown> | undefined)?.scale;
+      return typeof v === "string" && sc.includes(v) ? v : null;
+    };
+    for (const e of doc.graph.edges ?? []) {
+      if (e.edge_type !== "is_in_functional_unit") continue;
+      const a = scaleOf(e.source), b = scaleOf(e.target);
+      if (!a || !b || sc.indexOf(a) > sc.indexOf(b)) continue;
+      push({ node: e.source, sev: "warn", rule: "pattern-scale",
+             txt: t("pt13.scaleIncoherent", { a: name(e.source), sa: t(`fm.scale.${a}`),
+                                              b: name(e.target), sb: t(`fm.scale.${b}`) }) });
     }
   }
   return out;

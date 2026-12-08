@@ -90,6 +90,9 @@ export type OverlayKey =
   /** MICRO-PT9 · the palaeosurface of the epoch in front (lab: under embargo) — the
    *  interpolated surfaces, the spot heights, the cores */
   | "s3_paleo" | "s3_paleo_points" | "s3_paleo_cores"
+  /** MICRO-PT13 · the evidence gradient on the PROXIES (USV/s born from USD
+   *  through a combiner): a switch of the proxies, apart from the palaeosurface */
+  | "s3_proxy_gradient"
   // Drawing
   | "genre"
   | "lock"
@@ -228,6 +231,8 @@ export const OVERLAY_GROUPS: readonly OverlayGroup[] = [
   // for this view (untouched: each type's own angle, the rules' 30°, USN 20°)
   { key: "s3_geometry", items: [
     { key: "s3_proxy_edges", text: "▭" },
+    // MICRO-PT13 (PT12) · lab only (the pattern/landscape is under embargo); off by default
+    ...(LAB ? [{ key: "s3_proxy_gradient" as OverlayKey, text: "◐" }] : []),
   ], values: [
     { key: "s3_opacity_proxy", min: 0.05, max: 1, step: 0.01, def: 0.42 },
     { key: "s3_opacity_wire", min: 0.05, max: 1, step: 0.01, def: 0.9 },
@@ -300,7 +305,7 @@ export function defaultOverlays(view: OverlayView): OverlayState {
   // MICRO-SPAZIO-3D · the Space opens as it did: the proxies FILLED (the wire is
   // a choice), everything else on. MICRO-GIZMO-ASSI · as it did too: the axis
   // Z was never drawn (Blender's default: X and Y), the sketches had no label
-  return { master: true, off: view === "space" ? ["s3_axis_z", "s3_labels_sketch", "s3_proxy_wire", "s3_stats"] : [...GRAPH_DEFAULT_OFF] };
+  return { master: true, off: view === "space" ? ["s3_axis_z", "s3_labels_sketch", "s3_proxy_wire", "s3_stats", ...(LAB ? ["s3_proxy_gradient" as OverlayKey] : [])] : [...GRAPH_DEFAULT_OFF] };
 }
 
 /** A slider's value under this state (its default when untouched). */

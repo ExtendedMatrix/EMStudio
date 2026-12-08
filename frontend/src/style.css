@@ -13981,6 +13981,10 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
   font: 500 12px var(--font-sans); padding: 1px 4px; max-width: 18ch; cursor: pointer; }
 .win-header .win-ep .win-ep-pick option { background: var(--bg-panel); color: var(--text); }
 .win-header .win-ep.hdr-compact .win-ep-pick { max-width: 76px; }
+/* MICRO-PT13 (PT11) · the view and the scale are navigation: neutral, border
+   and text; the accent stays for the epoch, a filter on the data */
+.win-header .win-ep.win-view .win-ep-pick,
+.win-header .win-scale .fm-scale-pick { background: var(--bg-panel); color: var(--text); font-weight: 600; }
 /* the tab Pattern: «Open all» · «Close all» on the line of the count */
 .fm-head .fm-foldall { margin-left: 6px; padding: 1px 7px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-panel); color: var(--text); font: inherit; font-size: 11.5px; cursor: pointer; }
 .fm-head .fm-foldall + .fm-foldall { margin-left: 2px; }

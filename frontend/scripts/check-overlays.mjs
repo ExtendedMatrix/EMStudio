@@ -79,7 +79,9 @@ for (const v of O.OVERLAY_VIEWS) {
   if (v === "space") {
     // MICRO-SPAZIO-3D · the Space opens as it did: proxies FILLED, the wire a choice
     // MICRO-GIZMO-ASSI · as it was: the axis Z never drawn (Blender: X and Y), the sketches without a label
-    eq(d, { master: true, off: ["s3_axis_z", "s3_labels_sketch", "s3_proxy_wire", "s3_stats"] }, "space: default all on but the sketches' labels, the axis Z, the wire and the statistics");
+    // MICRO-PT13 · the evidence gradient on the proxies: its own switch, off by default
+    // (lab only: the community build has neither the switch nor its key)
+    eq(d, { master: true, off: ["s3_axis_z", "s3_labels_sketch", "s3_proxy_wire", "s3_stats", ...(O.OVERLAY_KEYS.includes("s3_proxy_gradient") ? ["s3_proxy_gradient"] : [])] }, "space: default all on but the sketches' labels, the axis Z, the wire, the statistics and the proxies' gradient");
     ok(!O.overlaysHideSomething(d, v), "space: what is off by default hides nothing, no dot");
     ok(O.overlaysHideSomething(O.withOverlay(d, "s3_grid", false), v), "space: the grid off → the dot");
     ok(O.overlaysHideSomething(O.withOverlay(d, "s3_labels_proxy", false), v), "space: the proxies' labels off → the dot");

@@ -28,7 +28,25 @@ export interface PaleoSurface {
   cited: string[]; grid: PaleoGrid; how?: string;
   /** MICRO-PT12 · φ per metre (the GRASS normalization), a raster imported from outside, the DEM written */
   phi_per_m?: number | null; external?: boolean; dem?: string | null;
+  /** MICRO-PT13 · the DTC card of its combiner; the cartes degli interri whose TOP it is */
+  card?: DtcCard | null; burial?: BurialView[];
 }
+/** MICRO-PT13 · the DTC card of a combiner (s3dgraphy.paleosurface.dtc_card) */
+export interface DtcParam { name: string; value: unknown; origin: string; note?: string;
+  remembered?: { values: number[]; note?: string };
+  calibration?: { metric?: string; reference?: { n?: number; name?: string }; best?: CalibPoint; normalization?: string; smooth?: number } }
+export interface CalibPoint { tension: number; phi_per_m?: number; rmse?: number; mae?: number; p50?: number; p95?: number; max_abs?: number; n?: number }
+export interface DtcCard { combiner: string; name: string | null; kind: "interpolation" | "burial_map"; method: string | null; tool: string | null;
+  software: Array<{ name: string; version?: string | null }>; external: boolean; params: DtcParam[];
+  validation: Array<{ metric: string; reference?: string; value?: number | null; n?: number | null }>;
+  calibration?: { curve?: CalibPoint[]; best?: CalibPoint; metric?: string; reference?: { n?: number; name?: string } } | null;
+  outputs?: Record<string, string | null> }
+/** MICRO-PT13 · a carta degli interri on its TOP surface's grid */
+export interface BurialClassRow { class: number; lo: number | null; hi: number | null; label: string; cells: number; area_m2: number }
+export interface BurialView { combiner: string; name: string | null; top: string; bottom: string; top_unit: string | null; bottom_unit: string | null;
+  stats: { min: number | null; max: number | null; mean: number | null; cells: number } | null;
+  classes: { step: number; start: number; rows: BurialClassRow[] } | null; ramp: string[] | null;
+  result: Record<string, string | null> | null; z: Array<number | null> | null; error?: string; card?: DtcCard | null }
 export interface PaleoTract { extractor: string; category: string | null; top: number | null; bottom: number | null; units: string[];
   in_view: boolean; code_top: string | null; code_bottom: string | null; relation: string; group: string }
 export interface PaleoCore { document: string; name: string | null; x: number; y: number; collar: number | null; tracts: PaleoTract[] }
@@ -42,6 +60,10 @@ export interface PaleoAnswer {
   error?: string; status?: number;
   /** MICRO-PT12 · every USV/s born from USD through a combiner, its cited points (CRS x, y, z) */
   anchors?: Array<{ unit: string; combiner: string; cited: string[]; points: Array<[number, number, number]> }>;
+  /** MICRO-PT13 · em_color_ramps sequential.burial; the relations of the cores to verify; the campaigns */
+  burial_ramp?: string[] | null;
+  anomalies?: Array<{ edge: string; upper: string; lower: string; document: string | null; anomaly: string }>;
+  campaigns?: Array<{ acquisition_id: string; name: string | null; documents: string[]; count: number }>;
 }
 export interface RenderModes {
   binary?: { colour_from?: Record<string, { node_style: string; key: string }> };
@@ -50,7 +72,7 @@ export interface RenderModes {
   point_glyph?: { size_px?: number; outline_px?: number; outline?: string; halo?: boolean; halo_opacity?: number };
   spot_glyphs?: Record<string, { shape?: string; colour?: string; warning?: string; fill?: string }>;
   core?: { radius_m?: number; min_radius_px?: number; collar_line?: { colour?: string; width_px?: number } };
-  fill_map?: { ramp?: string[]; unit?: string; negative?: string };
+  fill_map?: { ramp?: string[]; unit?: string; negative?: string; ramp_ref?: { type?: string; name?: string; file?: string }; classes?: { step_m?: number; start_m?: number } };
 }
 
 /** the family colours (sRGB hex) the rules point at: node_styles.<type>.style.border_color */
@@ -117,6 +139,55 @@ export function rampColour(v: number, lo: number, hi: number, ramp: string[], ne
   return r.length === 1 ? hexRgb(r[0]) : mixRgb(hexRgb(r[i + 1]), hexRgb(r[i]), f - i);
 }
 
+/** MICRO-PT13 · the classes of a thickness: every `step` metres from `start`
+ *  (below `start`: the class −1, «< start»). The colour of a class is the ramp
+ *  at the class's middle over [start, start + n·step]. */
+export function classOf(v: number, step: number, start = 0): number {
+  return v < start ? -1 : Math.floor((v - start) / step);
+}
+export function classCount(hi: number, step: number, start = 0): number {
+  return Math.max(1, Math.ceil((hi - start) / step));
+}
+export function classColour(v: number, step: number, start: number, hi: number, ramp: string[], negative = "#D7301F"): [number, number, number] {
+  const c = classOf(v, step, start);
+  if (c < 0) return hexRgb(negative);
+  const n = classCount(hi, step, start);
+  return rampColour(start + (Math.min(c, n - 1) + 0.5) * step, start, start + n * step, ramp, negative);
+}
+
+/** MICRO-PT13 · the error/tension curve of a calibration as an SVG (log axis of
+ *  the tension; the metric on a linear axis clipped at 4× the best; the best
+ *  marked, the remembered values as ticks). Pure: a string. */
+export function calibrationSvg(curve: CalibPoint[], best: CalibPoint | null | undefined, remembered: number[] = [],
+                               metric: "rmse" | "mae" | "p50" | "p95" = "rmse", w = 260, h = 120,
+                               accent = "currentColor"): string {
+  const pts = curve.filter((c) => typeof c[metric] === "number" && c.tension > 0).sort((a, b) => a.tension - b.tension);
+  if (pts.length < 2) return "";
+  const pad = { l: 34, r: 6, t: 8, b: 20 };
+  const lx = (x: number) => Math.log10(x);
+  const x0 = lx(pts[0].tension), x1 = lx(pts[pts.length - 1].tension);
+  const bv = Number(best?.[metric] ?? Math.min(...pts.map((p) => Number(p[metric]))));
+  const ymax = Math.max(bv * 4, bv + 1e-6), ymin = 0;
+  const X = (t: number) => pad.l + ((lx(t) - x0) / Math.max(x1 - x0, 1e-9)) * (w - pad.l - pad.r);
+  const Y = (v: number) => pad.t + (1 - (Math.min(v, ymax) - ymin) / (ymax - ymin)) * (h - pad.t - pad.b);
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${X(p.tension).toFixed(1)},${Y(Number(p[metric])).toFixed(1)}`).join("");
+  const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c] as string));
+  const ticks = [10, 30, 100, 300, 1000, 3000, 10000].filter((t) => lx(t) >= x0 - 1e-9 && lx(t) <= x1 + 1e-9);
+  const parts = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="pt13-curve" data-pt13-curve="${pts.length}">`,
+    `<line x1="${pad.l}" y1="${h - pad.b}" x2="${w - pad.r}" y2="${h - pad.b}" stroke="currentColor" stroke-opacity="0.4"/>`,
+    `<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${h - pad.b}" stroke="currentColor" stroke-opacity="0.4"/>`,
+    ...ticks.map((t) => `<text x="${X(t).toFixed(1)}" y="${h - 6}" font-size="9" text-anchor="middle" fill="currentColor">${t}</text>`),
+    `<text x="${pad.l - 3}" y="${pad.t + 8}" font-size="9" text-anchor="end" fill="currentColor">${ymax.toFixed(1)}</text>`,
+    `<text x="${pad.l - 3}" y="${h - pad.b}" font-size="9" text-anchor="end" fill="currentColor">0</text>`,
+    ...remembered.filter((t) => t > 0 && lx(t) >= x0 && lx(t) <= x1).map((t) =>
+      `<line x1="${X(t).toFixed(1)}" y1="${pad.t}" x2="${X(t).toFixed(1)}" y2="${h - pad.b}" stroke="#8A8A8A" stroke-dasharray="2,2" data-pt13-remembered="${t}"><title>${esc(String(t))}</title></line>`),
+    `<path d="${path}" fill="none" stroke="currentColor" stroke-width="1.5"/>`];
+  if (best && typeof best[metric] === "number")
+    parts.push(`<circle cx="${X(best.tension).toFixed(1)}" cy="${Y(Number(best[metric])).toFixed(1)}" r="3.5" fill="${esc(accent)}" data-pt13-best="${best.tension}"><title>${esc(`${best.tension} · ${metric} ${Number(best[metric]).toFixed(3)}`)}</title></circle>`);
+  parts.push("</svg>");
+  return parts.join("");
+}
+
 export interface PaleoMeshInput {
   grid: PaleoGrid;
   /** the CRS → three's axes (gis-scene toThree) */
@@ -127,7 +198,9 @@ export interface PaleoMeshInput {
   anchors: Array<{ x: number; y: number }>;
   radius: number; curve: PaleoCurve; exponent?: number;
   /** the thickness on this grid for the fill map (same length as grid.z), and its range */
-  fill?: { z: Array<number | null>; lo: number; hi: number; ramp: string[]; negative?: string } | null;
+  fill?: { z: Array<number | null>; lo: number; hi: number; ramp: string[]; negative?: string;
+    /** MICRO-PT13 · classes every `step` metres from `start` (absent: false colours, continuous) */
+    step?: number | null; start?: number } | null;
 }
 export interface PaleoMesh { positions: Float32Array; colors: Float32Array; indices: Uint32Array; weights: Float32Array; drawn: number }
 
@@ -155,7 +228,10 @@ export function surfaceMesh(inp: PaleoMeshInput): PaleoMesh {
       c = mixRgb(doc, rec, w);
     } else if (inp.mode === "fill" && inp.fill) {
       const v = inp.fill.z[k];
-      c = v == null ? [0.6, 0.6, 0.6] : rampColour(v, inp.fill.lo, inp.fill.hi, inp.fill.ramp, inp.fill.negative);
+      const f = inp.fill;
+      c = v == null ? [0.6, 0.6, 0.6]
+        : f.step && f.step > 0 ? classColour(v, f.step, f.start ?? 0, f.hi, f.ramp, f.negative)
+        : rampColour(v, f.lo, f.hi, f.ramp, f.negative);
     }
     colors[k * 3] = c[0]; colors[k * 3 + 1] = c[1]; colors[k * 3 + 2] = c[2];
   }
