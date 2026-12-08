@@ -883,7 +883,11 @@ function bracesToggle(win: Win): HTMLElement {
   b.setAttribute("aria-label", t("mode.matrixBraces"));
   b.title = t("mode.matrixBracesTitle");
   b.innerHTML = `<span class="win-braces-ic" aria-hidden="true">{ }</span><span class="win-braces-label">${escapeHtml(t("gview.braces"))}</span>`;
-  b.dataset.hdrCompact = "3";
+  // MICRO-PT20 · its words stay beside the icon while there is room: they
+  // shrink only at the last step of a tight head (`data-hdr-compact-late`),
+  // after the verbs to its right went into «⋯»; in a narrow window the switch
+  // itself goes into «⋯» («Matrix · graffe»), never away
+  b.dataset.hdrCompactLate = "1";
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     focusThen(win, () => {
@@ -1058,7 +1062,6 @@ import {
   hitGroupToggle,
   hitHandle,
   hitTest,
-  firstViewBounds,
   sceneBounds,
   Viewport,
   visibleBoxOf,
@@ -4364,16 +4367,19 @@ function paintGraphWindow(p: GraphPaint): void {
   // a speck in the corner: technically live, in practice an empty area.
   const key = viewportKey(p.winId, p.mode);
   const size = `${Math.round(w)}x${Math.round(h)}`;
-  // CAMPAGNA · a Matrix opens on its first epoch with nodes, not on the whole
-  // graph (`firstViewBounds`); «0» and ⤢ still frame everything
+  // CAMPAGNA · a Matrix opened on its first epoch with nodes (`firstViewBounds`).
+  // MICRO-PT20 (E.D., 8 Dec 2026: «il Matrix all'apertura inquadra i nodi,
+  // Adatta automatico alla prima apertura») · the first frame is «Adatta» (all
+  // of it, `sceneBounds`): on TempluMare the first epoch's frame showed empty
+  // lanes, the nodes off screen (verifica PT10/11, 00-avvio)
   let framedNow = false;
   if (!framedViews.has(key)) {
     framedViews.add(key);
-    vp.fit(p.mode === "matrix" ? firstViewBounds(s) : sceneBounds(s), w, h);
+    vp.fit(sceneBounds(s), w, h);
     framedSizes.set(key, size);
     framedNow = true;
   } else if (framedSizes.get(key) !== size && !touchedViews.has(key)) {
-    vp.fit(p.mode === "matrix" ? firstViewBounds(s) : sceneBounds(s), w, h);
+    vp.fit(sceneBounds(s), w, h);
     framedSizes.set(key, size);
     framedNow = true;
   }
@@ -4655,12 +4661,12 @@ function fit(): void {
   draw();
 }
 
-/** The frame a document OPENS on: the first epoch with nodes in the Matrix. */
+/** The frame a document OPENS on: all of it, as «Adatta» (MICRO-PT20; it was the first epoch with nodes). */
 function fitFirstView(): void {
   const s = scene();
   if (!s) return;
   const { w, h } = viewSize();
-  viewport().fit(view === "matrix" ? firstViewBounds(s) : sceneBounds(s), w, h);
+  viewport().fit(sceneBounds(s), w, h);   // MICRO-PT20 · «Adatta» at the opening
   draw();
 }
 

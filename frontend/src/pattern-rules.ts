@@ -24,6 +24,10 @@ export interface PatternRules {
   roles: Record<string, { line: "single" | "double"; gap: number; width: number; style: string | null }>;
   unknownLabel: string;
   sharedMin: number;
+  /** MICRO-PT20 (1.6.62, `pattern.relations`) · how a view of patterns lays out
+   *  their bonds: an order drawn down (from the more recent to the older) or up,
+   *  the kinds NOT drawn in the view, a nested pattern once */
+  relations: { orderDown: boolean; hidden: string[]; nestedOnce: boolean; timeVertical: boolean };
 }
 let patternCache: PatternRules | null = null;
 export function patternRules(): PatternRules {
@@ -31,7 +35,8 @@ export function patternRules(): PatternRules {
   type Raw = { style?: { border_width?: number; border_color?: string };
     pattern?: { radius?: { base?: number; per_sqrt_member?: number; min?: number; max?: number };
       closed?: { fill_opacity?: number }; open?: { border_width?: number };
-      sub_patterns?: { fill_opacity?: number; max_per_ring?: number; max_depth?: number } };
+      sub_patterns?: { fill_opacity?: number; max_per_ring?: number; max_depth?: number };
+      relations?: { time_axis?: string; order?: { direction?: string }; nested?: string; hidden?: unknown } };
     evidence_modifiers?: Record<string, { border_from?: string; border_color?: string; border_style?: string }>;
     role_modifiers?: Record<string, { border_line?: string; inner_gap?: number; inner_width?: number; inner_style?: string }>;
     content_modifiers?: { unknown?: { label_inside?: string } };
@@ -68,6 +73,13 @@ export function patternRules(): PatternRules {
     roles,
     unknownLabel: raw.content_modifiers?.unknown?.label_inside ?? "?",
     sharedMin: num(raw.shared_member?.min_patterns, 2),
+    // MICRO-PT20 · the fallbacks are 1.6.62's own values (an older rules file draws as PT20)
+    relations: {
+      timeVertical: (raw.pattern?.relations?.time_axis ?? "vertical") === "vertical",
+      orderDown: (raw.pattern?.relations?.order?.direction ?? "down") !== "up",
+      nestedOnce: (raw.pattern?.relations?.nested ?? "once") === "once",
+      hidden: Array.isArray(raw.pattern?.relations?.hidden) ? (raw.pattern!.relations!.hidden as unknown[]).filter((x): x is string => typeof x === "string") : ["same_time"],
+    },
   };
   return patternCache;
 }

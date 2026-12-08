@@ -18,7 +18,9 @@
     "build:splat3d": "EM_ENTRY=splat3d vite build",
     "check:datamodel": "node scripts/check-datamodel.mjs",
     "check:emjson": "node scripts/check-emjson-conformance.mjs",
-    "check:space-glyphs": "node scripts/check-space-glyphs.mjs"
+    "check:space-glyphs": "node scripts/check-space-glyphs.mjs",
+    "check:pattern-time": "node scripts/check-pattern-time.mjs",
+    "check:bridge-cold": "node scripts/check-bridge-cold-imports.mjs"
   },
   "devDependencies": {
     "linkedom": "^0.18.13",

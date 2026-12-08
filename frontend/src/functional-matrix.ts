@@ -945,6 +945,48 @@ export function fmScaleRoots(a: FmAnswer, scale: string): string[] {
   return out.sort((x, y) => (order.get(x) ?? 0) - (order.get(y) ?? 0));
 }
 
+/** MICRO-PT20 (E.D., 8 Dec 2026: «un pattern annidato si mostra una volta
+ *  sola») · the patterns DRAWN as roots at the step of `scale`: its roots
+ *  less those with an ancestor among them — a nested pattern lives inside its
+ *  container (a circle in the circle, or its own circle inside the open
+ *  braces), never twice in the same step. Pure (exported for the checks). */
+export function fmStepRoots(a: FmAnswer, scale: string): string[] {
+  const by = unitsById(a);
+  const all = fmScaleRoots(a, scale);
+  if (!patternRules().relations.nestedOnce) return all;
+  const set = new Set(all);
+  return all.filter((id) => !ancestors(by, id).some((x) => x !== id && set.has(x)));
+}
+
+/** MICRO-PT20 · the place in time of each pattern inside a lane: 0 the most
+ *  recent, +1 for each pattern ordered after it in the same lane (the order
+ *  derived or declared, `is_after`; mixed or in conflict: no order). Pure. */
+export function fmLaneRanks(ids: string[], rel: FmRelations | null | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!rel || ids.length < 2 || !patternRules().relations.timeVertical) return out;
+  const inLane = new Set(ids);
+  const later = new Map<string, string[]>();   // earlier → the later ones
+  for (const r of rel.relations) {
+    if (r.kind !== "order" || r.status === "conflict" || r.derived?.mixed) continue;
+    if (!inLane.has(r.a) || !inLane.has(r.b) || r.a === r.b) continue;
+    (later.get(r.a) ?? later.set(r.a, []).get(r.a)!).push(r.b);
+  }
+  if (!later.size) return out;
+  const memo = new Map<string, number>();
+  const depth = (id: string, path: Set<string>): number => {
+    if (memo.has(id)) return memo.get(id)!;
+    if (path.has(id)) return 0;               // a cycle: no order
+    path.add(id);
+    let d = 0;
+    for (const b of later.get(id) ?? []) d = Math.max(d, depth(b, path) + 1);
+    path.delete(id);
+    memo.set(id, d);
+    return d;
+  };
+  for (const id of ids) out.set(id, depth(id, new Set()));
+  return out;
+}
+
 /** per window: the scale of the step drawn (the session's) */
 const scaleStepOf = new Map<string, string>();
 /** the step of a window among `steps`; the first time the widest [scelta PT2] */
@@ -1409,8 +1451,17 @@ export type FmPins = Record<string, Record<string, { x: number; dy: number }>>;
  *  top-left and stepping past every pinned box they would overlap. The height
  *  is the lowest box's bottom (at least LANE_MIN). Pure (exported for the
  *  checks): `dy` from the lane's top. */
+// MICRO-PT20 (E.D., 8 Dec 2026: «il tempo in verticale, dove possibile») ·
+// `rank` (optional): the place in time inside the lane, 0 the most recent —
+// the flowing boxes go in rows by rank, the more recent above (as in the
+// Matrix); a box with no rank stays with rank 0. Pins are untouched.
 export function placeLane(boxes: Array<{ id: string; w: number; h: number }>, pins: Record<string, { x: number; dy: number }> | null,
-                          left: number, right: number, top = 10): { h: number; at: Array<{ box: any; x: number; dy: number; pinned: boolean }> } {
+                          left: number, right: number, top = 10, rank: Map<string, number> | null = null): { h: number; at: Array<{ box: any; x: number; dy: number; pinned: boolean }> } {
+  if (rank && rank.size) {
+    const rk = (b: { id: string }) => rank.get(b.id) ?? 0;
+    boxes = boxes.map((b, i) => ({ b, i })).sort((x, y) => rk(x.b) - rk(y.b) || x.i - y.i).map((x) => x.b);
+  }
+  let lastRank: number | null = null;
   const G = 10;
   const at: Array<{ box: any; x: number; dy: number; pinned: boolean }> = [];
   const taken: Array<{ x: number; y: number; w: number; h: number }> = [];
@@ -1427,6 +1478,10 @@ export function placeLane(boxes: Array<{ id: string; w: number; h: number }>, pi
   let cx = left, cy = top, rowH = 0;
   for (const b of boxes) {
     if (pins?.[b.id] && at.some((a) => a.box === b)) continue;
+    // MICRO-PT20 · a later rank (older) begins a row of its own, below
+    const r0 = rank ? rank.get(b.id) ?? 0 : 0;
+    if (lastRank !== null && r0 !== lastRank && cx > left) { cx = left; cy += Math.max(rowH, 1) + G; rowH = 0; }
+    lastRank = r0;
     for (let guard = 0; guard < 500; guard++) {
       if (cx > left && cx + b.w > right + 0.5) { cx = left; cy += rowH + G; rowH = 0; }
       const r = hits(cx, cy, b.w, b.h);
@@ -1460,7 +1515,7 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
   const W = Math.max(360, width);
   const inner = W - RAIL - 62;   // room on the right for the chain and its kind
   const lanes = [...a.lanes];
-  const roots = c.scaleStep ? fmScaleRoots(a, c.scaleStep) : a.roots.filter((r) => by.has(r));
+  const roots = c.scaleStep ? fmStepRoots(a, c.scaleStep) : a.roots.filter((r) => by.has(r));
   // a unit with parents only outside this graph's units, or in a cycle: a root too
   const reach = new Set<string>();
   for (const r of roots) for (const d of descendants(by, r)) reach.add(d);
@@ -1498,10 +1553,12 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
   // lanes jump; a lane grows only when a pin reaches past its share. The
   // flowing boxes start where they would without pins (in the middle of a
   // stretched lane) and step past the pinned ones.
-  const auto = lanes.map((ln) => placeLane(perLane.get(ln.id) ?? [], null, L0, L1).h);
+  // MICRO-PT20 · inside a lane the order in time in height: the more recent above
+  const ranks = lanes.map((ln) => fmLaneRanks((perLane.get(ln.id) ?? []).map((b) => b.id), a.relations));
+  const auto = lanes.map((ln, i) => placeLane(perLane.get(ln.id) ?? [], null, L0, L1, 10, ranks[i]).h);
   const natural = auto.reduce((acc, h0) => acc + h0, 0) + 8;
   const spare = more.height && more.height > natural && lanes.length ? (more.height - natural) / lanes.length : 0;
-  const placed = lanes.map((ln) => placeLane(perLane.get(ln.id) ?? [], more.pins?.[ln.id] ?? null, L0, L1, 10 + spare / 2));
+  const placed = lanes.map((ln, i) => placeLane(perLane.get(ln.id) ?? [], more.pins?.[ln.id] ?? null, L0, L1, 10 + spare / 2, ranks[i]));
   let y = 4;
   let body = "";
   let rails = "";
@@ -1536,8 +1593,9 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
       `<path d="M${ra.x + ra.w},${ya} C${x + 26},${ya} ${x + 26},${yb} ${rb.x + rb.w},${yb}" fill="none" class="fm-chainline"/>` +
       `<text class="fm-chaintxt" x="${x + 34}" y="${mid}" transform="rotate(90 ${x + 34} ${mid})" text-anchor="middle">${esc(ch.label)}</text></g>`;
   }
-  // MICRO-PT6 · the relations between the patterns drawn (order, same time,
-  // contact; the succession is the chain above, marked by its status)
+  // MICRO-PT6 · the relations between the patterns drawn (order, contact,
+  // comparison; the succession is the chain above, marked by its status) —
+  // MICRO-PT20: the order in vertical, the others sideways, no same time
   const rels = relationsSvg(c);
   if (a.relations) chain = markChain(chain, a.relations);
   return `<svg xmlns="${NS}" class="fm-svg" width="${W}" height="${y + 4}" viewBox="0 0 ${W} ${y + 4}" role="img" aria-label="${esc(t("fm.title"))}">` +
@@ -1572,15 +1630,6 @@ function proposedBox(c: DrawCtx, u: FmUnit, inner: Box): Box {
   };
 }
 
-/** where a line meets a drawn pattern: its circle's centre, else the middle of
- *  its braces' head */
-function anchorOf(c: DrawCtx, id: string): { x: number; y: number; r: number } | null {
-  const b = c.rects.get(id);
-  if (!b) return null;
-  if (b.cx != null && b.cy != null) return { x: b.cx, y: b.cy, r: b.r ?? 0 };
-  return { x: b.x + b.w / 2, y: b.y + HEAD / 2, r: 0 };
-}
-
 /** the words of a relation (its title) */
 export function fmRelationText(r: FmRelation, name: (id: string) => string, t: FmHost["t"]): string {
   const a = name(r.a), b = name(r.b);
@@ -1599,42 +1648,79 @@ export function fmRelationText(r: FmRelation, name: (id: string) => string, t: F
   return `${head} · ${st}${via}`;
 }
 
-/** the lines of the relations between the patterns drawn at this step */
+/** MICRO-PT20 · where a line leaves or meets a drawn pattern, on one side:
+ *  a circle's rim, else the braces' edge */
+function sideOf(c: DrawCtx, id: string, side: "top" | "bottom" | "left" | "right"): { x: number; y: number } | null {
+  const b = c.rects.get(id);
+  if (!b) return null;
+  if (b.cx != null && b.cy != null) {
+    const r = (b.r ?? 0) + 3;
+    return side === "top" ? { x: b.cx, y: b.cy - r } : side === "bottom" ? { x: b.cx, y: b.cy + r }
+      : side === "left" ? { x: b.cx - r, y: b.cy } : { x: b.cx + r, y: b.cy };
+  }
+  return side === "top" ? { x: b.x + b.w / 2, y: b.y - 2 } : side === "bottom" ? { x: b.x + b.w / 2, y: b.y + b.h + 2 }
+    : side === "left" ? { x: b.x - 2, y: b.y + HEAD / 2 } : { x: b.x + b.w + 2, y: b.y + HEAD / 2 };
+}
+
+/** the lines of the relations between the patterns drawn at this step.
+ *  MICRO-PT20 (E.D., 8 Dec 2026) · the TIME IN VERTICAL, as in the Matrix: an
+ *  order leaves the more recent from below and meets the older from above,
+ *  its arrowhead on the older (pointing down); a relation that is not in time
+ *  (contact, comparison) goes SIDEWAYS, from side to side. No sign of
+ *  contemporaneity or overlap in this view: `same_time` is not drawn (a node in
+ *  more groups is instanced in each, EM's rule) — nothing new is drawn. */
 function relationsSvg(c: DrawCtx): string {
   const R = c.a.relations;
   if (!R) return "";
   const name = (id: string) => c.by.get(id)?.name ?? id;
   const ordered = new Set<string>();
   const key = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-  for (const r of R.relations) if (r.kind !== "contact") ordered.add(key(r.a, r.b));
+  // MICRO-PT20 · the visual rules say what this view does not draw (1.6.62: same_time)
+  const RR = patternRules().relations;
+  const hidden = new Set(RR.hidden);
+  for (const r of R.relations) if (r.kind !== "contact" && !hidden.has(r.kind)) ordered.add(key(r.a, r.b));
   let s = "";
   for (const r of R.relations) {
     if (r.kind === "succession") continue;   // the chain draws it
+    if (hidden.has(r.kind)) continue;        // MICRO-PT20 · e.g. no contemporaneity drawn here
     if (r.kind === "contact" && ordered.has(key(r.a, r.b))) continue;
-    const pa = anchorOf(c, r.a), pb = anchorOf(c, r.b);
-    if (!pa || !pb) continue;
-    const dx = pb.x - pa.x, dy = pb.y - pa.y;
-    const len = Math.hypot(dx, dy) || 1;
-    const ux = dx / len, uy = dy / len;
-    const x1 = pa.x + ux * (pa.r + 3), y1 = pa.y + uy * (pa.r + 3);
-    const x2 = pb.x - ux * (pb.r + 3), y2 = pb.y - uy * (pb.r + 3);
-    // a slight bend, so that two lines between neighbours do not lie on each other
-    const mx = (x1 + x2) / 2 - uy * 14, my = (y1 + y2) / 2 + ux * 14;
+    if (!c.rects.has(r.a) || !c.rects.has(r.b)) continue;
+    const temporal = r.kind === "order" && RR.timeVertical;
+    let x1: number, y1: number, x2: number, y2: number, c1x: number, c1y: number, c2x: number, c2y: number;
+    if (temporal) {
+      // from the more recent (b) down to the older (a); `order.direction` up: the reverse
+      const p = RR.orderDown ? sideOf(c, r.b, "bottom")! : sideOf(c, r.a, "top")!;
+      const q = RR.orderDown ? sideOf(c, r.a, "top")! : sideOf(c, r.b, "bottom")!;
+      x1 = p.x; y1 = p.y; x2 = q.x; y2 = q.y;
+      const k = Math.max(18, Math.abs(y2 - y1) / 2);
+      c1x = x1; c1y = y1 + k; c2x = x2; c2y = y2 - k;
+    } else {
+      const ca = c.rects.get(r.a)!, cb = c.rects.get(r.b)!;
+      const ax = ca.cx ?? ca.x + ca.w / 2, bx = cb.cx ?? cb.x + cb.w / 2;
+      const [l, rr] = ax <= bx ? [r.a, r.b] : [r.b, r.a];
+      const p = sideOf(c, l, "right")!, q = sideOf(c, rr, "left")!;
+      x1 = p.x; y1 = p.y; x2 = q.x; y2 = q.y;
+      const k = Math.max(18, Math.abs(x2 - x1) / 2);
+      c1x = x1 + k; c1y = y1; c2x = x2 - k; c2y = y2;
+    }
+    const mx = (x1 + 3 * c1x + 3 * c2x + x2) / 8, my = (y1 + 3 * c1y + 3 * c2y + y2) / 8;
+    const d = `M${x1.toFixed(1)},${y1.toFixed(1)} C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
     const dim = c.lit && !(c.lit.fus.has(r.a) && c.lit.fus.has(r.b)) ? " fm-dim" : "";
     const mixed = r.kind === "order" && r.status === "derived" && !!r.derived?.mixed;
     s += `<g class="fm-rel fm-rel-${r.kind} fm-rel-${r.status}${mixed ? " fm-rel-mixed" : ""}${dim}" data-fm-rel="${esc(r.id)}"` +
-      ` data-fm-rel-kind="${r.kind}" data-fm-rel-status="${r.status}" data-fm-rel-a="${esc(r.a)}" data-fm-rel-b="${esc(r.b)}">` +
+      ` data-fm-rel-kind="${r.kind}" data-fm-rel-status="${r.status}" data-fm-rel-a="${esc(r.a)}" data-fm-rel-b="${esc(r.b)}"` +
+      ` data-fm-rel-dir="${temporal ? "down" : "side"}">` +
       `<title>${esc(fmRelationText(r, name, c.t))}</title>` +
-      `<path class="fm-rel-hit" d="M${x1.toFixed(1)},${y1.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}" fill="none"/>` +
-      `<path class="fm-rel-line" d="M${x1.toFixed(1)},${y1.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}" fill="none"/>`;
-    // the order: an arrowhead at the LATER one (a before b)
+      `<path class="fm-rel-hit" d="${d}" fill="none"/>` +
+      `<path class="fm-rel-line" d="${d}" fill="none"/>`;
+    // the order: an arrowhead at the OLDER one (a before b), pointing down
     if (r.kind === "order" && !mixed) {
-      const tx = x2 - mx, ty = y2 - my;
+      const tx = x2 - c2x, ty = y2 - c2y;
       const tl = Math.hypot(tx, ty) || 1;
       const ax = tx / tl, ay = ty / tl;
       const p1 = `${(x2 - ax * 7 - ay * 3.5).toFixed(1)},${(y2 - ay * 7 + ax * 3.5).toFixed(1)}`;
       const p2 = `${(x2 - ax * 7 + ay * 3.5).toFixed(1)},${(y2 - ay * 7 - ax * 3.5).toFixed(1)}`;
-      s += `<polygon class="fm-rel-head" points="${x2.toFixed(1)},${y2.toFixed(1)} ${p1} ${p2}"/>`;
+      s += `<polygon class="fm-rel-head" data-fm-rel-head-y="${(ay).toFixed(2)}" points="${x2.toFixed(1)},${y2.toFixed(1)} ${p1} ${p2}"/>`;
     }
     // MICRO-PT8 · a comparison: no arrow, its role written at the middle
     if (r.kind === "comparison" && r.declared?.role)
@@ -2035,6 +2121,7 @@ export function fmLegendSection(t: FmHost["t"]): HTMLElement {
     (["derived", "declared", "consolidated", "conflict"] as const).map((k) =>
       `<span class="fm-legend-item" data-fm-legend="rel-${k}"><svg class="fm-sw-rel" width="26" height="8"><line class="fm-rel-line fm-rel-sw-${k}" x1="1" y1="4" x2="25" y2="4"/></svg>${esc(t(`fm.legend.rel.${k}`))}</span>`).join("") +
     `<span class="fm-legend-item" data-fm-legend="rel-succession"><svg class="fm-sw-rel" width="26" height="8"><line class="fm-chainline" x1="1" y1="4" x2="25" y2="4"/></svg>${esc(t("fm.legend.rel.succession"))}</span>` +
+    `<span class="fm-legend-item" data-fm-legend="rel-order"><svg class="fm-sw-rel" width="14" height="16"><line class="fm-rel-line" x1="7" y1="1" x2="7" y2="11"/><polygon class="fm-rel-head" points="7,15 3.5,8 10.5,8"/></svg>${esc(t("pt20.legend.order"))}</span>` +
     `<span class="fm-legend-item" data-fm-legend="rel-comparison"><svg class="fm-sw-rel" width="26" height="8"><line class="fm-rel-line fm-rel-sw-comparison" x1="1" y1="4" x2="25" y2="4"/></svg>${esc(t("pt8.legend.comparison"))}</span>` +
     `<span class="fm-legend-item" data-fm-legend="proposed"><span class="fm-sw-proposed"></span>${esc(t("fm.legend.proposed"))}</span>` +
     // MICRO-PT10 · the status of the representation

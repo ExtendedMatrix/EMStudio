@@ -11577,6 +11577,39 @@ def make_handler(api):
     return Handler
 
 
+def _warm_s3dgraphy() -> dict:
+    """MICRO-PT20 · import every module of s3dgraphy now, in the main thread,
+    so that no route imports one for the first time while another thread
+    imports a module of the same cycle (importlib's per-module locks then
+    raise _DeadlockError). Its tests and __main__ are skipped; a module that
+    does not import (an optional dependency missing) is counted and left: its
+    route says so when called, as before. EM_BRIDGE_WARM=0 skips it."""
+    out: dict = {"modules": 0, "failed": [], "ms": 0}
+    if os.environ.get("EM_BRIDGE_WARM", "1") == "0":
+        return out
+    import importlib
+    import pkgutil
+    import time as _t
+    t0 = _t.perf_counter()
+    try:
+        import s3dgraphy  # noqa: PLC0415
+        names = [m.name for m in pkgutil.walk_packages(s3dgraphy.__path__, "s3dgraphy.", onerror=lambda _n: None)]
+    except Exception:  # noqa: BLE001 — a frozen build without a walkable path: nothing to warm
+        names = []
+    for name in names:
+        if ".tests" in name or name.endswith(".__main__"):
+            continue
+        try:
+            importlib.import_module(name)
+            out["modules"] += 1
+        except BaseException as exc:  # noqa: BLE001 — SystemExit from a script module too
+            out["failed"].append(f"{name}: {type(exc).__name__}")
+    out["ms"] = round((_t.perf_counter() - t0) * 1000)
+    print(f"  [bridge] s3dgraphy warmed: {out['modules']} modules in {out['ms']} ms"
+          + (f", {len(out['failed'])} not importable" if out["failed"] else ""), file=sys.stderr)
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", type=int, default=8765)
@@ -11682,6 +11715,12 @@ def main() -> int:
         )
         return 1
 
+    # MICRO-PT20 · the library imported whole BEFORE the first request: the
+    # routes import parts of it lazily, and two threads importing a cycle of
+    # its packages at the same cold moment (s3dgraphy.gis → geometry →
+    # geometry.migrate, from /landscape-cube, while another route came through
+    # the importer) raised importlib's _DeadlockError → a 500 (verifica PT10/11)
+    _warm_s3dgraphy()
     # MICRO-TIL03 (T2) · the graph worker starts now and imports s3dgraphy in
     # the background (the same sys.path as this process: --s3dgraphy first)
     em_graphwork.start(list(sys.path))
