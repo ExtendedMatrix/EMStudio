@@ -1,5 +1,5 @@
 {
-  "digest": "sha256:75f3a77506d700d0e0f70aedabdcf09ee74665760e2f234b097ea6cadaf49e4c",
+  "digest": "sha256:f5829b6e837076862b3c8b3919d441a6c392752c3ac39a4de66e4222196ddb62",
   "versions": {
     "nodes": "1.6.68",
     "node_registry": "1.6.68",
@@ -14,7 +14,7 @@
     "connections": "sha256:88cd1a53aa770b79412529c2b9e42c49af1b2dd43e384f18476bd1590ad205c8",
     "visual_rules": "sha256:c73503d71b4103f33fba1e44e6367db28cc0a091ccb1b70274b703586aff7217",
     "qualia": "sha256:a02670421f1b35c1777ca294064d24a82d87b0aefccb04f0ed3d78f92181ae0f",
-    "translations": "sha256:9cafc5247bbe250a8ce4bf036511c4cb1950f9d3c951b3e12a3b5b5fa3a3d240"
+    "translations": "sha256:84506ffb222a45777d2c75f802a9fc1a05e287741dc915f05b9aed12d3f50f6c"
   },
   "files": {
     "nodes": "s3Dgraphy_node_datamodel.json",
@@ -24,6 +24,6 @@
     "qualia": "em_qualia_types.json",
     "translations": "datamodel_translations.json"
   },
-  "s3dgraphy": "1.6.0.dev169",
+  "s3dgraphy": "1.6.0.dev171",
   "_note": "written by scripts/sync-datamodels.sh; checked by scripts/check-datamodel.mjs. Never edit by hand."
 }
