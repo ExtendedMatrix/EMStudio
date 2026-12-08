@@ -8,6 +8,13 @@
 //      common»: s3Dgraphy no longer derives a contact from shared units);
 //   3. the braces' words shrink after every other label of the head but
 //      before the verbs leave for «⋯» (`data-hdr-compact="7"`).
+// MICRO-PT23 (E.D. 8 Dec 2026, «procedi con tutto» on PT22 (1) and (3)):
+//   4. the epoch selector of a graph window narrows BEFORE the verbs (level 8,
+//      after the braces' words, no longer `data-hdr-compact-late`), and the
+//      search of that head keeps its width (no shrink below 108 px);
+//   5. an order (or a comparison) line between two patterns also in contact
+//      says it in its title: «e a contatto (N rapporti fisici)» (EN + IT),
+//      no new sign.
 //
 //   node scripts/check-pattern-instances.mjs
 import * as esbuild from "esbuild";
@@ -74,8 +81,44 @@ ok(!/data-fm-legend="shared"/.test(fm) && !i18n.includes('"fm.legend.shared"') &
   const b = main.slice(main.indexOf("function bracesToggle("), main.indexOf("function openGraphTab("));
   ok(/hdrCompact = "7"/.test(b) && !/hdrCompactLate/.test(b), "3 · the braces' words: level 7, not the last step");
   const levels = [...main.matchAll(/hdrCompact = "(\d+)"/g)].map((m) => +m[1]);
-  eq(Math.max(...levels), 7, "3 · …after every other label of the head");
+  // MICRO-PT23: only the epoch selector of a graph window comes after it (8)
+  eq(Math.max(...levels.filter((v) => v !== 8)), 7, "3 · …after every other label of the head (but the epoch, PT23)");
   ok(main.indexOf("// (1) labels → icons") < main.indexOf("// (2) verbs into «⋯»"), "3 · …and every label shrinks before a verb leaves");
+}
+
+// ── 4 · MICRO-PT23 · the epoch narrows before the verbs, the search keeps its width ──
+{
+  const g = main.slice(main.indexOf("function graphEpochPicker("), main.indexOf("function graphEpochPicker(") + 6000);
+  const at = g.indexOf('box.dataset.gep = hz ? "horizons" : "epochs";');
+  const tail = g.slice(at, at + 1400);
+  ok(at > 0 && /box\.dataset\.hdrCompact = "8"/.test(tail) && !/box\.dataset\.hdrCompactLate/.test(tail),
+     "4 · the graph epoch selector: level 8 of step 1, not the last step");
+  const levels = [...main.matchAll(/hdrCompact = "(\d+)"/g)].map((m) => +m[1]);
+  eq(Math.max(...levels), 8, "4 · …the last label to shrink, before any verb leaves");
+  ok(/\.win-header:has\(\[data-gep\]\) \.win-search:not\(\.win-search-icon\) \{ flex: 0 0 max\(var\(--win-search-min, 96px\), 108px\); \}/.test(css),
+     "4 · the search of a graph head keeps its width (108 px or the longest placeholder)");
+}
+
+// ── 5 · MICRO-PT23 · the contact said in the title of an order line ──
+{
+  const ord = { id: "order:A:B", kind: "order", a: "A", b: "B", status: "derived", reason: null, declared: null, derived: { ab: 2, ba: 0 } };
+  const plain = FM.fmRelationText(ord, (id) => id, t);
+  const touch = FM.fmRelationText(ord, (id) => id, t, 3);
+  ok(!plain.includes("fm.rel.andContact"), "5 · an order without contact: its title as before");
+  ok(touch.includes('fm.rel.andContact{"phys":3}') && touch.indexOf("fm.rel.order") < touch.indexOf("fm.rel.andContact"),
+     "5 · an order also in contact: «… e a contatto (N rapporti fisici)» after its head");
+  const cmp = { ...ord, id: "comparison:A:B", kind: "comparison", status: "declared", declared: { role: "model" } };
+  ok(FM.fmRelationText(cmp, (id) => id, t, 1).includes("fm.rel.andContact"), "5 · …a comparison too");
+  const con = { id: "contact:A:B", kind: "contact", a: "A", b: "B", status: "derived", reason: null, declared: null, derived: { physical: ["e1"], n_physical: 1 } };
+  ok(!FM.fmRelationText(con, (id) => id, t, 1).includes("fm.rel.andContact"), "5 · a contact line never says it twice");
+  const tx = [...i18n.matchAll(/"fm\.rel\.andContact": "([^"]*)"/g)].map((m) => m[1]);
+  eq(tx, [" and in contact ({phys} physical relations)", " e a contatto ({phys} rapporti fisici)"], "5 · the words, EN + IT");
+  // drawn: the folded contact goes into the order line (its title and data-fm-rel-contact)
+  const B2 = { ...A, relations: { rule: "", conflicts: [], relations: [ord, con] } };
+  const svg = FM.fmSvg(B2, 900, null, (k, p) => (k === "fm.rel.andContact" ? ` e a contatto (${p.phys} rapporti fisici)` : t(k, p)), { open: new Set(), closed: new Set() }, { scaleStep: "room", def: "closed" });
+  ok(/data-fm-rel-kind="order"[^>]*data-fm-rel-contact="1"/.test(svg), "5 · the order line carries the folded contact");
+  ok(/<title>[^<]*e a contatto \(1 rapporti fisici\)/.test(svg), "5 · …and says it in its title");
+  eq((svg.match(/data-fm-rel-kind="contact"/g) ?? []).length, 0, "5 · no contact line of its own (no new sign)");
 }
 
 console.log(`✓ check-pattern-instances: ${checks} checks passed`);

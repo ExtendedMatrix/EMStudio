@@ -4226,7 +4226,9 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       };
       // MICRO-PT21 · no tube any more («niente estruso sugli estrattori», E.D. 8 Dec
       // 2026): the «sigaretta» of a core is the USD's (render_modes.core); an extractor
-      // is its EM glyph and, when it has a bottom, the thin stroke to it
+      // is its EM glyph and, when it has a bottom, the thin stroke to it. The thin
+      // line between the glyph and the tract STAYS, in the colour of its type: it is
+      // neither «extruded» nor a tube (confirmed by E.D., MICRO-PT23, answer to PT21 (f))
       const extBuild = (set: SceneExtractors) => {
         extClear();
         let strokes = 0;

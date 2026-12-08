@@ -246,8 +246,10 @@ const H = (page, fn, arg) => page.evaluate(fn, arg);
 const fo = (page) => H(page, () => window.__EM_DRAG__.functionalOverlay());
 // MICRO-UX3 · the switch «{ }» became the header's segment «Matrix funzionale»;
 // MICRO-PT1 (E.D., 4 Dec 2026) · it is «Matrix · graffe» now, a SWITCH of the
-// Matrix attached to its segment: a second click turns it off
-const SW = '.win-seg [data-mode="braces"]:visible';
+// Matrix attached to its segment: a second click turns it off; MICRO-PT11 ·
+// a verb of the Matrix's head, `.win-act` (no longer on the segment) —
+// MICRO-PT23: the check reads it there
+const SW = '.win-act[data-mode="braces"]:visible';
 const OFF = SW;
 
 async function turnOn(page) {
@@ -274,11 +276,12 @@ async function common(page, before, on, what) {
 
 {
   const r = await open(DOC);
-  ok(await r.page.locator(SW).count() > 0, "the switch «Matrix · graffe» sits on the Matrix's segment (PT1)");
-  eq([(await r.page.locator(SW).first().textContent()).trim(), await r.page.locator(SW).first().getAttribute("aria-label")],
-     ["graffe", "Matrix · graffe"], "its name, in Italian");
+  ok(await r.page.locator(SW).count() > 0, "the switch «Matrix · graffe» sits in the Matrix's head, a verb (PT1, PT11)");
+  eq([(await r.page.locator(`${SW} .win-braces-label`).first().textContent()).trim(), await r.page.locator(SW).first().getAttribute("aria-label")],
+     ["graffe dei pattern", "Matrix · graffe"], "its name, in Italian (PT11: «graffe dei pattern»)");
   eq(await r.page.locator('.win-seg [data-mode="functional"]').count(), 0, "PT1 · no tab «Matrix funzionale» any more");
-  eq(await r.page.locator('.win-seg [data-mode="pattern"]').count() > 0, true, "PT1 · the tab «Pattern» beside Matrix");
+  // MICRO-PT11 · the views are the head's view selector now, not a segment of tabs
+  eq(await r.page.locator('[data-gview-pick] option[value="pattern"]').count() > 0, true, "PT1 · «Pattern» beside Matrix (a view of the head, PT11)");
   const before = await fo(r.page);
   eq(before.on, false, "off by default");
   const on = await turnOn(r.page);

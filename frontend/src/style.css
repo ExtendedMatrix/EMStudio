@@ -14024,6 +14024,14 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
   font: 500 12px var(--font-sans); padding: 1px 4px; max-width: 18ch; cursor: pointer; }
 .win-header .win-ep .win-ep-pick option { background: var(--bg-panel); color: var(--text); }
 .win-header .win-ep.hdr-compact .win-ep-pick { max-width: 76px; }
+/* MICRO-PT23 (E.D., 8 Dec 2026, answer to PT22 (1)) · in the head of a graph
+   window (it carries the epoch selector, [data-gep]) the search KEEPS ITS WIDTH
+   while the head makes room: the epoch selector narrows first (level 8), then the
+   verbs least used leave for «⋯», then the search becomes a magnifier (step 3) —
+   it no longer pays for the long name of an epoch by shrinking to its least.
+   Its width is the 108 px it had in the Matrix before PT22 (12ch), or the
+   longest placeholder of the languages when that is wider */
+.win-header:has([data-gep]) .win-search:not(.win-search-icon) { flex: 0 0 max(var(--win-search-min, 96px), 108px); }
 /* MICRO-PT13 (PT11) · the view and the scale are navigation: neutral, border
    and text; the accent stays for the epoch, a filter on the data */
 .win-header .win-ep.win-view .win-ep-pick,

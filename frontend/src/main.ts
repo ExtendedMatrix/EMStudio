@@ -10747,9 +10747,14 @@ function graphEpochPicker(win: Win): HTMLElement | null {
   box.setAttribute("aria-label", t(hz ? "bands.spaceHorizon" : "space.epoch"));
   box.title = t(hz ? "gep.hzTitle" : "gep.title");
   box.dataset.gep = hz ? "horizons" : "epochs";
-  // narrowed with the main commands; in a very narrow head it leaves for «⋯»
+  // MICRO-PT23 (E.D., 8 Dec 2026, answer to PT22 (1)) · it narrows BEFORE the
+  // verbs leave: level 8, right after every label (the braces' words are 7) and
+  // before «Verifica la cronologia» and «←» go into «⋯» — so the verbs stay in
+  // the head with a long epoch name or in another language, and the search keeps
+  // its width (PT22 had it narrow only at step 4, `data-hdr-compact-late`, after
+  // the verbs and the magnifier). In a very narrow head it still leaves for «⋯»
   // FIRST (its ← → as items), before Epochs / Horizons and the modes
-  box.dataset.hdrCompactLate = "1";
+  box.dataset.hdrCompact = "8";
   box.dataset.hdrFoldLate = "0";
   const go = (id: string): void => {
     graphEpochOf.set(win.id, id);
@@ -74452,7 +74457,9 @@ function measureSearchMin(): void {
  *      while they are out (a «⋯» with nothing else in it shows up for that);
  *  (3) the search field becomes a magnifier;
  *  (4) last, the main command narrows (`data-hdr-compact-late`: the Space's
- *      epoch selector), never into «⋯».
+ *      epoch selector, the view of a graph), never into «⋯». The epoch of a
+ *      graph window (Matrix) is NOT the main command: it narrows in step 1, at
+ *      level 8, before the verbs (MICRO-PT23).
  * Run after every head is built, when an area changes size and when a window
  * redraws the part of the head it owns (`refitHead`).
  */

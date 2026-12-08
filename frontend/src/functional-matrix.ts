@@ -878,7 +878,9 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
           const msel = c.sel === m.id;
           // MICRO-PT2 · a network, not a tree: a unit read by more patterns
           // appears in each; MICRO-PT22 (visual rules 1.6.64, `shared_member.mark`
-          // none) · no number on the instance — selecting it lights them all
+          // none) · no number on the instance — selecting it lights them all. The
+          // tooltip «in N pattern» (fm.shared) STAYS: read on demand, it is not a
+          // sign on the drawing (confirmed by E.D., MICRO-PT23, answer to PT22 (2))
           const shared = c.readers?.[m.id]?.length ?? 1;
           const isShared = shared >= patternRules().sharedMin;
           const tip = `${m.name}${m.from_name ? ` · ↑${m.from_name}` : ""} · ${fmSpan(m.life)}${m.alive ? "" : ` · ${c.t("fm.notAlive")}`}` +
@@ -1631,8 +1633,11 @@ function proposedBox(c: DrawCtx, u: FmUnit, inner: Box): Box {
   };
 }
 
-/** the words of a relation (its title) */
-export function fmRelationText(r: FmRelation, name: (id: string) => string, t: FmHost["t"]): string {
+/** the words of a relation (its title). `contactPhys`: the physical relations
+ *  of a contact FOLDED into this line (MICRO-PT23: an order or a comparison
+ *  between two patterns that are also in contact says it in its title) */
+export function fmRelationText(r: FmRelation, name: (id: string) => string, t: FmHost["t"],
+                               contactPhys?: number): string {
   const a = name(r.a), b = name(r.b);
   const head = r.kind === "order" ? (r.derived?.mixed && r.status === "derived" ? t("fm.rel.mixed", { a, b, ab: r.derived.ab ?? 0, ba: r.derived.ba ?? 0 })
                                      : t("fm.rel.order", { a, b }))
@@ -1647,7 +1652,9 @@ export function fmRelationText(r: FmRelation, name: (id: string) => string, t: F
     : t(`fm.rel.st.${r.status}`, { n, src });
   const via = r.kind === "order" && r.derived?.transitive && r.derived.paths?.[0]
     ? " · " + t("pt8.rel.via", { steps: r.derived.steps ?? 0, path: r.derived.paths[0].map(name).join(" → ") }) : "";
-  return `${head} · ${st}${via}`;
+  // MICRO-PT23 · the contact inside an order line is said in its title — no new sign
+  const touch = r.kind !== "contact" && contactPhys ? t("fm.rel.andContact", { phys: contactPhys }) : "";
+  return `${head}${touch} · ${st}${via}`;
 }
 
 /** MICRO-PT20 · where a line leaves or meets a drawn pattern, on one side:
@@ -1681,6 +1688,12 @@ function relationsSvg(c: DrawCtx): string {
   const RR = patternRules().relations;
   const hidden = new Set(RR.hidden);
   for (const r of R.relations) if (r.kind !== "contact" && !hidden.has(r.kind)) ordered.add(key(r.a, r.b));
+  // MICRO-PT23 · a contact folded into an order (or a comparison) line: its
+  // physical relations go into that line's title («e a contatto (N rapporti fisici)»)
+  const folded = new Map<string, number>();
+  for (const r of R.relations) {
+    if (r.kind === "contact" && ordered.has(key(r.a, r.b))) folded.set(key(r.a, r.b), r.derived?.n_physical ?? 0);
+  }
   let s = "";
   for (const r of R.relations) {
     if (r.kind === "succession") continue;   // the chain draws it
@@ -1711,8 +1724,9 @@ function relationsSvg(c: DrawCtx): string {
     const mixed = r.kind === "order" && r.status === "derived" && !!r.derived?.mixed;
     s += `<g class="fm-rel fm-rel-${r.kind} fm-rel-${r.status}${mixed ? " fm-rel-mixed" : ""}${dim}" data-fm-rel="${esc(r.id)}"` +
       ` data-fm-rel-kind="${r.kind}" data-fm-rel-status="${r.status}" data-fm-rel-a="${esc(r.a)}" data-fm-rel-b="${esc(r.b)}"` +
-      ` data-fm-rel-dir="${temporal ? "down" : "side"}">` +
-      `<title>${esc(fmRelationText(r, name, c.t))}</title>` +
+      ` data-fm-rel-dir="${temporal ? "down" : "side"}"` +
+      `${folded.get(key(r.a, r.b)) ? ` data-fm-rel-contact="${folded.get(key(r.a, r.b))}"` : ""}>` +
+      `<title>${esc(fmRelationText(r, name, c.t, folded.get(key(r.a, r.b))))}</title>` +
       `<path class="fm-rel-hit" d="${d}" fill="none"/>` +
       `<path class="fm-rel-line" d="${d}" fill="none"/>`;
     // the order: an arrowhead at the OLDER one (a before b), pointing down
