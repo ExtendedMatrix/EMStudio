@@ -52,7 +52,7 @@ const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g
 const keys = ["mode.pattern", "mode.patternTitle", "mode.braces", "mode.matrixBraces", "mode.matrixBracesTitle",
   "lm.zoom.closer", "lm.zoom.farther", "lm.zoom.toMatrix", "lm.zoom.first", "lm.zoom.last", "lm.zoom.stepOf",
   "fm.bubble.title", "fm.bubble.emptyTitle", "fm.bubble.close", "fm.legend.bubble", "fm.legend.empty", "fm.legend.type",
-  "fm.legend.shared", "fm.shared", "fm.steps.aria", "fm.steps.hint", "fm.steps.widest", "fm.role.title", "fm.role.hint",
+  "fm.shared", "fm.steps.aria", "fm.steps.hint", "fm.steps.widest", "fm.role.title", "fm.role.hint",
   "fm.role.none", "fm.role.exemplar", "fm.role.type", "fm.role.other",
   // MICRO-PT3 · the two roles more, the scale's field, the double scale
   "fm.role.variety", "fm.role.variant", "fm.scaleField.title", "fm.scaleField.hint", "fm.scaleField.none",
@@ -503,7 +503,9 @@ try {
     // at «edificio»: SU003 in the ruin and in the restored temple
     eq(await level(page), "building", "4c · the first step «edificio»");
     let inst = await H(page, (u) => [...document.querySelectorAll(`.pt-layer [data-fm-member="${u}"]`)].map((e) => e.getAttribute("data-fm-shared")), su003);
-    ok(inst.length >= 2 && inst.every((x) => x === "4"), `4c · «edificio»: SU003 in each building that reads it, each with the mark «4» (${inst.join(",")})`);
+    ok(inst.length >= 2 && inst.every((x) => x === "4"), `4c · «edificio»: SU003 in each building that reads it (${inst.join(",")} patterns)`);
+    // MICRO-PT22 (visual rules 1.6.64, shared_member.mark none) · no number on the instances
+    eq(await H(page, () => document.querySelectorAll(".pt-layer .fm-shared").length), 0, "4c · PT22: no number drawn on any instance");
     await H(page, (u) => window.__EM_DRAG__.select(u), su003);
     await page.waitForFunction((u) => document.querySelectorAll(`.pt-layer [data-fm-member="${u}"][data-fm-selected="1"]`).length >= 2, su003, { timeout: 20000 });
     const lit = await H(page, (u) => ({ sel: document.querySelectorAll(`.pt-layer [data-fm-member="${u}"][data-fm-selected="1"]`).length,
@@ -551,7 +553,7 @@ try {
     const none = a.units.find((u) => !u.scale);
     ok(!!none && await H(page, (id) => !!document.querySelector(`.pt-layer [data-fm-unit="${id}"]`), none.id),
        `4d · «${none?.name}» says no scale: drawn at the closest step (not said ≠ dropped)`);
-    ok(await H(page, () => document.querySelectorAll(".pt-layer [data-fm-shared]").length > 0), "4d · the shared units carry their mark");
+    ok(await H(page, () => document.querySelectorAll(".pt-layer [data-fm-shared]").length > 0), "4d · the shared units are known (data-fm-shared, not drawn: PT22)");
     eq(errors, [], "4d: no page error");
     await ctx.close();
   }

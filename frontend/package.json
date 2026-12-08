@@ -20,6 +20,7 @@
     "check:emjson": "node scripts/check-emjson-conformance.mjs",
     "check:space-glyphs": "node scripts/check-space-glyphs.mjs",
     "check:pattern-time": "node scripts/check-pattern-time.mjs",
+    "check:pattern-instances": "node scripts/check-pattern-instances.mjs",
     "check:bridge-cold": "node scripts/check-bridge-cold-imports.mjs"
   },
   "devDependencies": {

@@ -121,7 +121,8 @@ ok(/if \(hidden\.has\(r\.kind\)\) continue;/.test(fm), "4 · relationsSvg skips 
 }
 {
   const b = main.slice(main.indexOf("function bracesToggle("), main.indexOf("function openGraphTab("));
-  ok(/hdrCompactLate = "1"/.test(b) && !/hdrCompact = "3"/.test(b), "4 · the braces keep their words until the last step of a tight head");
+  // MICRO-PT22 · the verbs before the label: level 7 (after every other label, before «⋯»)
+  ok(/hdrCompact = "7"/.test(b) && !/hdrCompactLate = "1"/.test(b), "4 · PT22: the braces' words shrink after the other labels, before the verbs leave");
   ok(/\.win-header \.win-act\.win-braces \{ width: auto; \}/.test(css), "4 · …and the button is as wide as its words");
 }
 ok(!/firstViewBounds\(s\)/.test(main) && /vp\.fit\(sceneBounds\(s\), w, h\)/.test(main), "4 · the Matrix opens framed as «Adatta» (all its nodes)");

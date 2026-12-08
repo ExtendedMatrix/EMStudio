@@ -877,7 +877,8 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
           const mdim = c.lit && !c.lit.units.has(m.id) ? " fm-dim" : "";
           const msel = c.sel === m.id;
           // MICRO-PT2 · a network, not a tree: a unit read by more patterns
-          // appears in each, with the number of its patterns (a discreet mark)
+          // appears in each; MICRO-PT22 (visual rules 1.6.64, `shared_member.mark`
+          // none) · no number on the instance — selecting it lights them all
           const shared = c.readers?.[m.id]?.length ?? 1;
           const isShared = shared >= patternRules().sharedMin;
           const tip = `${m.name}${m.from_name ? ` · ↑${m.from_name}` : ""} · ${fmSpan(m.life)}${m.alive ? "" : ` · ${c.t("fm.notAlive")}`}` +
@@ -890,7 +891,7 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
           s += `<text class="fm-inst-name" x="${mx + IW / 2}" y="${my + IH / 2 + 3}" text-anchor="middle" style="fill:${esc(nodeStyle(m.type ?? undefined).textColor)}">${esc(fit(m.name, IW - 4, 5))}</text>`;
           if (m.from_name)
             s += `<text class="fm-from" x="${mx + IW}" y="${my - 1}" text-anchor="end">↑${esc(fit(m.from_name, IW, 4.2))}</text>`;
-          if (isShared)
+          if (isShared && patternRules().sharedMark === "count")
             s += `<g class="fm-shared" pointer-events="none"><circle cx="${mx + IW - 1}" cy="${my + 1}" r="5.6"/>` +
               `<text x="${mx + IW - 1}" y="${my + 3.6}" text-anchor="middle">${shared}</text></g>`;
           s += "</g>";
@@ -1638,7 +1639,8 @@ export function fmRelationText(r: FmRelation, name: (id: string) => string, t: F
     : r.kind === "same_time" ? t("fm.rel.sameTime", { a, b })
     : r.kind === "succession" ? t("fm.rel.succession", { a, b })
     : r.kind === "comparison" ? t("pt8.rel.comparison", { a, b, role: r.declared?.role || "—" })
-    : t("fm.rel.contact", { a, b, shared: r.derived?.shared?.length ?? 0, phys: r.derived?.n_physical ?? 0 });
+    // MICRO-PT22 · a contact is born from physical relations only (no «N in common»)
+    : t("fm.rel.contact", { a, b, phys: r.derived?.n_physical ?? 0 });
   const n = (r.derived?.ab ?? 0) + (r.derived?.ba ?? 0);
   const src = r.declared?.source ? t("fm.rel.source", { s: r.declared.source.name }) : r.declared ? t("fm.rel.noSource") : "";
   const st = r.kind === "contact" ? t("fm.rel.st.derivedContact")
@@ -2114,7 +2116,6 @@ export function fmLegendSection(t: FmHost["t"]): HTMLElement {
     `<span class="fm-legend-item" data-fm-legend="bubble"><span class="fm-sw-bubble"></span>${esc(t("fm.legend.bubble"))}</span>` +
     `<span class="fm-legend-item" data-fm-legend="empty"><span class="fm-sw-bubble fm-sw-empty"></span>${esc(t("fm.legend.empty"))}</span>` +
     `<span class="fm-legend-item" data-fm-legend="type"><span class="fm-sw-bubble fm-sw-type"></span>${esc(t("fm.legend.type"))}</span>` +
-    `<span class="fm-legend-item" data-fm-legend="shared"><span class="fm-sw-shared">2</span>${esc(t("fm.legend.shared"))}</span>` +
     `<span class="fm-legend-item">${esc(t("fm.legend.instance"))}</span>` +
     `<span class="fm-legend-item" data-fm-legend="appearance">${esc(t("fm.legend.appearance"))}</span>` +
     // MICRO-PT6 · the relations between patterns and the proposed life

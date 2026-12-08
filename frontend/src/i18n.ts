@@ -5549,7 +5549,6 @@ const EN: Dict = {
     "fm.legend.bubble": "circle: a closed pattern (its members collected, its sub-patterns the circles inside)",
     "fm.legend.empty": "empty circle «?»: a pattern whose content is not known",
     "fm.legend.type": "double border: a pattern of role «type» (synthetic, composite)",
-    "fm.legend.shared": "a small number on a unit: the patterns it belongs to (it is drawn in each)",
     // MICRO-PT2 · a network, the steps by scale, the role
     "fm.shared": "in {n} patterns",
     "fm.steps.aria": "Steps of the Pattern view, one per declared scale",
@@ -5866,7 +5865,7 @@ const EN: Dict = {
     "fm.rel.mixed": "«{a}» and «{b}»: the units go both ways ({ab} / {ba}), no order",
     "fm.rel.sameTime": "«{a}» and «{b}» contemporary",
     "fm.rel.succession": "«{b}» from «{a}» (succession)",
-    "fm.rel.contact": "«{a}» and «{b}» in contact ({shared} shared units, {phys} physical relations)",
+    "fm.rel.contact": "«{a}» and «{b}» in contact ({phys} physical relations)",
     "fm.rel.source": "source: {s}",
     "fm.rel.noSource": "no source",
     "fm.rel.st.derived": "derived from the units ({n} relations)",
@@ -16974,7 +16973,6 @@ const IT: Dict = {
     "fm.legend.bubble": "cerchio: un pattern chiuso (i membri raccolti, i sottopattern i cerchi dentro)",
     "fm.legend.empty": "cerchio vuoto «?»: un pattern di cui non si conosce il contenuto",
     "fm.legend.type": "bordo doppio: un pattern di ruolo «tipo» (sintetico, composito)",
-    "fm.legend.shared": "un numerino su un'unità: i pattern a cui appartiene (è disegnata in ognuno)",
     // MICRO-PT2 · una rete, i passi per scala, il ruolo
     "fm.shared": "in {n} pattern",
     "fm.steps.aria": "Passi della vista Pattern, uno per scala dichiarata",
@@ -17291,7 +17289,7 @@ const IT: Dict = {
     "fm.rel.mixed": "«{a}» e «{b}»: le US vanno nei due versi ({ab} / {ba}), nessun ordine",
     "fm.rel.sameTime": "«{a}» e «{b}» contemporanei",
     "fm.rel.succession": "«{b}» da «{a}» (successione)",
-    "fm.rel.contact": "«{a}» e «{b}» a contatto ({shared} unità condivise, {phys} rapporti fisici)",
+    "fm.rel.contact": "«{a}» e «{b}» a contatto ({phys} rapporti fisici)",
     "fm.rel.source": "fonte: {s}",
     "fm.rel.noSource": "senza fonte",
     "fm.rel.st.derived": "ricavato dalle US ({n} relazioni)",

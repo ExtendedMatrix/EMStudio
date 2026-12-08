@@ -883,11 +883,13 @@ function bracesToggle(win: Win): HTMLElement {
   b.setAttribute("aria-label", t("mode.matrixBraces"));
   b.title = t("mode.matrixBracesTitle");
   b.innerHTML = `<span class="win-braces-ic" aria-hidden="true">{ }</span><span class="win-braces-label">${escapeHtml(t("gview.braces"))}</span>`;
-  // MICRO-PT20 · its words stay beside the icon while there is room: they
-  // shrink only at the last step of a tight head (`data-hdr-compact-late`),
-  // after the verbs to its right went into «⋯»; in a narrow window the switch
-  // itself goes into «⋯» («Matrix · graffe»), never away
-  b.dataset.hdrCompactLate = "1";
+  // MICRO-PT22 (E.D. 8 Dec 2026: «i verbi prima dell'etichetta») · its words
+  // shrink after every other label of the head (level 7, the last of step 1)
+  // but BEFORE the verbs leave for «⋯»: at 1600 px in the desk «Stratigrafia»
+  // «Cronologia» and «←» stay in the head (PT20 had them go first,
+  // `data-hdr-compact-late`); in a narrow window the switch itself goes into
+  // «⋯» («Matrix · graffe»), never away
+  b.dataset.hdrCompact = "7";
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     focusThen(win, () => {

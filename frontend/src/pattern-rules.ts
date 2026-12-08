@@ -24,6 +24,10 @@ export interface PatternRules {
   roles: Record<string, { line: "single" | "double"; gap: number; width: number; style: string | null }>;
   unknownLabel: string;
   sharedMin: number;
+  /** MICRO-PT22 (1.6.64, `shared_member.mark`) · the sign on an instance of a
+   *  unit in more patterns: `none` (no sign: it is instanced in each, selecting
+   *  one lights them all) or `count` (PT2–PT21: the number of its patterns) */
+  sharedMark: "none" | "count";
   /** MICRO-PT20 (1.6.62, `pattern.relations`) · how a view of patterns lays out
    *  their bonds: an order drawn down (from the more recent to the older) or up,
    *  the kinds NOT drawn in the view, a nested pattern once */
@@ -40,7 +44,7 @@ export function patternRules(): PatternRules {
     evidence_modifiers?: Record<string, { border_from?: string; border_color?: string; border_style?: string }>;
     role_modifiers?: Record<string, { border_line?: string; inner_gap?: number; inner_width?: number; inner_style?: string }>;
     content_modifiers?: { unknown?: { label_inside?: string } };
-    shared_member?: { min_patterns?: number } };
+    shared_member?: { min_patterns?: number; mark?: string } };
   const raw = (((rules as unknown as { node_styles?: Record<string, Raw> }).node_styles ?? {}).FunctionalUnitNodeGroup ?? {}) as Raw;
   const num = (v: unknown, d: number): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
   const r = raw.pattern?.radius ?? {};
@@ -73,6 +77,8 @@ export function patternRules(): PatternRules {
     roles,
     unknownLabel: raw.content_modifiers?.unknown?.label_inside ?? "?",
     sharedMin: num(raw.shared_member?.min_patterns, 2),
+    // MICRO-PT22 · only an explicit «count» draws the number (1.6.64 says none)
+    sharedMark: raw.shared_member?.mark === "count" ? "count" : "none",
     // MICRO-PT20 · the fallbacks are 1.6.62's own values (an older rules file draws as PT20)
     relations: {
       timeVertical: (raw.pattern?.relations?.time_axis ?? "vertical") === "vertical",

@@ -13950,7 +13950,6 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .fm-svg .fm-shared text { font-size: 7.5px; font-weight: 600; fill: var(--text-muted); }
 .fm-svg .fm-inst[data-fm-selected] .fm-shared circle { stroke: var(--accent); }
 .fm-svg .fm-inst[data-fm-selected] .fm-shared text { fill: var(--accent); }
-.fm-sw-shared { display: inline-grid; place-items: center; width: 11px; height: 11px; border-radius: 50%; border: 1px solid var(--text-muted); font-size: 7.5px; font-weight: 600; color: var(--text-muted); margin-right: 4px; vertical-align: middle; box-sizing: border-box; }
 .insp-pattern-role .insp-select { width: 100%; }
 /* MICRO-PT5 · «Part of…» in a pattern's Inspector; the dialog's form; the dragged circle */
 .insp-pattern-parents { margin-top: 6px; }
@@ -13987,6 +13986,9 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .win-header .win-braces.hdr-compact .win-braces-label { display: none; }
 /* MICRO-PT20 · with its words shown the switch is as wide as they are (the head's 30 px of an icon button let them spill over E | O) */
 .win-header .win-act.win-braces { width: auto; }
+/* MICRO-PT22 · compact (its words gone, before the verbs leave): the same 30 px square as every
+   other verb of the head, so that at 1600 px in the desk «Stratigrafia» «Cronologia» and «←» stay */
+.win-header .win-act.win-braces.hdr-compact { width: 30px; padding: 0; justify-content: center; }
 /* the tab Landscape Matrix: a layer over the canvas, as the tab Pattern's */
 .tile-area.lt-on > canvas { display: none; }
 .tile-area > .lt-layer { flex: 1 1 auto; min-height: 0; height: auto; position: relative; outline: none; background: var(--bg-panel); overflow: auto; }
