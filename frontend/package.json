@@ -1,7 +1,7 @@
 {
   "name": "emstudio-frontend",
   "private": true,
-  "version": "1.6.0-dev.172",
+  "version": "1.6.0-dev.173",
   "type": "module",
   "scripts": {
     "dev": "vite",
