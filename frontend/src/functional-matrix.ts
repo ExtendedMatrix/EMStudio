@@ -1633,11 +1633,31 @@ function proposedBox(c: DrawCtx, u: FmUnit, inner: Box): Box {
   };
 }
 
+/** MICRO-PT24 (E.D., 8 Dec 2026) · the name of a unit on a path (the steps of
+ *  an indirect order): the name the drawing gives the members (`FmMember.name`),
+ *  else the node's name in the graph, else a pattern's; a unit with no name is
+ *  its type and «unnamed» — numbers are never invented (E.D.'s rule) */
+export function fmUnitName(id: string, t: FmHost["t"], pattern?: (id: string) => string,
+                           a: FmAnswer | null = state.answer): string {
+  const real = (n: string | null | undefined): string | null => (n ?? "").trim() || null;
+  let type: string | null = null;
+  for (const u of a?.units ?? []) {
+    if (u.id === id && real(u.name)) return u.name.trim();
+    const m = u.members.find((x) => x.id === id);
+    if (m) { if (real(m.name)) return m.name.trim(); type = type ?? m.type; }
+  }
+  const node = host?.doc()?.nodes.find((n) => n.id === id);
+  if (node && real(node.name)) return node.name!.trim();
+  type = type ?? node?.node_type ?? null;
+  if (!type && pattern) { const p = pattern(id); if (real(p) && p !== id) return p; }
+  return t("fm.rel.unnamed", { type: type || t("fm.rel.unit") });
+}
+
 /** the words of a relation (its title). `contactPhys`: the physical relations
  *  of a contact FOLDED into this line (MICRO-PT23: an order or a comparison
  *  between two patterns that are also in contact says it in its title) */
 export function fmRelationText(r: FmRelation, name: (id: string) => string, t: FmHost["t"],
-                               contactPhys?: number): string {
+                               contactPhys?: number, answer: FmAnswer | null = state.answer): string {
   const a = name(r.a), b = name(r.b);
   const head = r.kind === "order" ? (r.derived?.mixed && r.status === "derived" ? t("fm.rel.mixed", { a, b, ab: r.derived.ab ?? 0, ba: r.derived.ba ?? 0 })
                                      : t("fm.rel.order", { a, b }))
@@ -1650,8 +1670,10 @@ export function fmRelationText(r: FmRelation, name: (id: string) => string, t: F
   const src = r.declared?.source ? t("fm.rel.source", { s: r.declared.source.name }) : r.declared ? t("fm.rel.noSource") : "";
   const st = r.kind === "contact" ? t("fm.rel.st.derivedContact")
     : t(`fm.rel.st.${r.status}`, { n, src });
+  // MICRO-PT24 · the path through the units: their NAMES (as the drawing writes
+  // the members), never the raw ids; a unit with no name: its type, «unnamed»
   const via = r.kind === "order" && r.derived?.transitive && r.derived.paths?.[0]
-    ? " · " + t("pt8.rel.via", { steps: r.derived.steps ?? 0, path: r.derived.paths[0].map(name).join(" → ") }) : "";
+    ? " · " + t("pt8.rel.via", { steps: r.derived.steps ?? 0, path: r.derived.paths[0].map((id) => fmUnitName(id, t, name, answer)).join(" → ") }) : "";
   // MICRO-PT23 · the contact inside an order line is said in its title — no new sign
   const touch = r.kind !== "contact" && contactPhys ? t("fm.rel.andContact", { phys: contactPhys }) : "";
   return `${head}${touch} · ${st}${via}`;
@@ -1687,7 +1709,11 @@ function relationsSvg(c: DrawCtx): string {
   // MICRO-PT20 · the visual rules say what this view does not draw (1.6.62: same_time)
   const RR = patternRules().relations;
   const hidden = new Set(RR.hidden);
-  for (const r of R.relations) if (r.kind !== "contact" && !hidden.has(r.kind)) ordered.add(key(r.a, r.b));
+  // MICRO-PT24 (E.D., 8 Dec 2026) · a contact folds ONLY into an order or a
+  // comparison line, which says it in its title; between two patterns in
+  // succession (the dotted chain, no title) it keeps its own contact line
+  for (const r of R.relations)
+    if (r.kind !== "contact" && r.kind !== "succession" && !hidden.has(r.kind)) ordered.add(key(r.a, r.b));
   // MICRO-PT23 · a contact folded into an order (or a comparison) line: its
   // physical relations go into that line's title («e a contatto (N rapporti fisici)»)
   const folded = new Map<string, number>();
@@ -1726,7 +1752,7 @@ function relationsSvg(c: DrawCtx): string {
       ` data-fm-rel-kind="${r.kind}" data-fm-rel-status="${r.status}" data-fm-rel-a="${esc(r.a)}" data-fm-rel-b="${esc(r.b)}"` +
       ` data-fm-rel-dir="${temporal ? "down" : "side"}"` +
       `${folded.get(key(r.a, r.b)) ? ` data-fm-rel-contact="${folded.get(key(r.a, r.b))}"` : ""}>` +
-      `<title>${esc(fmRelationText(r, name, c.t, folded.get(key(r.a, r.b))))}</title>` +
+      `<title>${esc(fmRelationText(r, name, c.t, folded.get(key(r.a, r.b)), c.a))}</title>` +
       `<path class="fm-rel-hit" d="${d}" fill="none"/>` +
       `<path class="fm-rel-line" d="${d}" fill="none"/>`;
     // the order: an arrowhead at the OLDER one (a before b), pointing down
@@ -2682,7 +2708,7 @@ export function fmInspectorInto(hostEl: HTMLElement, nodeId: string): void {
     for (const rel of a.relations?.relations ?? []) {
       if (rel.a !== nodeId && rel.b !== nodeId) continue;
       const other = rel.a === nodeId ? rel.b : rel.a;
-      const r = row(box, t(`fm.rel.kind.${rel.kind}`), link(other, name(other)), fmRelationText(rel, name, t));
+      const r = row(box, t(`fm.rel.kind.${rel.kind}`), link(other, name(other)), fmRelationText(rel, name, t, undefined, a));
       r.dataset.fmRow = "relation";
       r.dataset.fmRelStatus = rel.status;
     }

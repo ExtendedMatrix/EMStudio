@@ -15,6 +15,13 @@
 //   5. an order (or a comparison) line between two patterns also in contact
 //      says it in its title: «e a contatto (N rapporti fisici)» (EN + IT),
 //      no new sign.
+// MICRO-PT24 (E.D. 8 Dec 2026, «sì procedi» on PT23 (2) and (3)):
+//   6. a contact between two patterns in SUCCESSION (the dotted chain, no
+//      title) is no longer folded: it keeps its own contact line; it folds
+//      only into an order or a comparison line;
+//   7. the path of an indirect order («attraverso N passi: …») names its units
+//      (the members' names, then the graph's), never the raw ids; a unit with
+//      no name is its type and «senza nome» / «unnamed» (EN + IT).
 //
 //   node scripts/check-pattern-instances.mjs
 import * as esbuild from "esbuild";
@@ -119,6 +126,39 @@ ok(!/data-fm-legend="shared"/.test(fm) && !i18n.includes('"fm.legend.shared"') &
   ok(/data-fm-rel-kind="order"[^>]*data-fm-rel-contact="1"/.test(svg), "5 · the order line carries the folded contact");
   ok(/<title>[^<]*e a contatto \(1 rapporti fisici\)/.test(svg), "5 · …and says it in its title");
   eq((svg.match(/data-fm-rel-kind="contact"/g) ?? []).length, 0, "5 · no contact line of its own (no new sign)");
+}
+
+// ── 6 · MICRO-PT24 · the contact is not hidden in a succession ──
+{
+  const con = { id: "contact:A:B", kind: "contact", a: "A", b: "B", status: "derived", reason: null, declared: null, derived: { physical: ["e1"], n_physical: 1 } };
+  const suc = { id: "succession:e9", kind: "succession", a: "A", b: "B", status: "declared", reason: null, derived: null,
+                declared: { kind: "succession", a: "A", b: "B", edge_id: "e9", edge_type: "changed_from" } };
+  const S = { ...A, chain: [{ edge_id: "e9", former: "A", latter: "B", label: "trasformazione" }],
+              relations: { rule: "", conflicts: [], relations: [suc, con] } };
+  const svg = FM.fmSvg(S, 900, null, t, { open: new Set(), closed: new Set() }, { scaleStep: "room", def: "closed" });
+  eq((svg.match(/data-fm-rel-kind="contact"/g) ?? []).length, 1, "6 · a succession + a contact: the contact keeps its own line");
+  ok(/data-fm-chain="e9"/.test(svg), "6 · …and the chain is still drawn");
+  ok(!/data-fm-rel-contact=/.test(svg), "6 · …nothing is folded");
+  ok(/r\.kind !== "contact" && r\.kind !== "succession" && !hidden\.has\(r\.kind\)/.test(fm), "6 · the fold skips the succession on the source");
+}
+
+// ── 7 · MICRO-PT24 · the names of the units on the path of an indirect order ──
+{
+  const UU = { ...A, units: [U("A", ["X", "A1"]), U("B", ["X", "B1"])] };
+  UU.units[0].members[1] = { ...UU.units[0].members[1], name: "US12" };
+  UU.units[1].members[1] = { ...UU.units[1].members[1], name: "", type: "US" };
+  const ord = { id: "order:A:B", kind: "order", a: "A", b: "B", status: "derived", reason: null, declared: null,
+                derived: { ab: 1, ba: 0, transitive: true, steps: 3, paths: [["A1", "X", "B1", "f0e1d2c3-aaaa-bbbb-cccc-000000000001"]] } };
+  const tt = (k, p) => (k === "fm.rel.unnamed" ? `${p.type} senza nome` : k === "fm.rel.unit" ? "unità" : k === "pt8.rel.via" ? `attraverso ${p.steps} passi: ${p.path}` : t(k, p));
+  const name = (id) => UU.units.find((u) => u.id === id)?.name ?? id;
+  const s = FM.fmRelationText(ord, name, tt, undefined, UU);
+  ok(s.includes("attraverso 3 passi: US12 → X → US senza nome → unità senza nome"), `7 · the path by names, the unnamed by its type (${s.split(" · ").pop()})`);
+  ok(!/[0-9a-f]{8}-[0-9a-f]{4}-/.test(s), "7 · no raw id in the title");
+  ok(FM.fmUnitName("A", tt, name, UU) === "A", "7 · a pattern on the path keeps its name");
+  const un = [...i18n.matchAll(/"fm\.rel\.unnamed": "([^"]*)"/g)].map((m) => m[1]);
+  eq(un, ["{type} unnamed", "{type} senza nome"], "7 · the words, EN + IT");
+  const unit = [...i18n.matchAll(/"fm\.rel\.unit": "([^"]*)"/g)].map((m) => m[1]);
+  eq(unit, ["unit", "unità"], "7 · the type when none is known, EN + IT");
 }
 
 console.log(`✓ check-pattern-instances: ${checks} checks passed`);
