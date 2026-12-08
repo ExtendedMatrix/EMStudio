@@ -127,6 +127,34 @@ let runIssuesPicked: (verb: string, nodes: string[]) => void = () => {};
 export function pickedIssues(): string[] { return [...pickedIssueNodes]; }
 
 /**
+ * MICRO-PT11 · TABS ABOVE the warnings' own («To do · Verified»), given by the
+ * page: the first is the warnings themselves, another one the page draws in
+ * the pane under the tabs (`draw`). This module knows no tab but the first:
+ * what the others are (the Review's «Proposals», lab only) stays with the page.
+ */
+export interface IssuesOuter {
+  tabs: Array<{ key: string; label: string; title?: string; count?: number | null }>;
+  current: string;
+  draw?: (pane: HTMLElement) => void;
+  pick?: (key: string) => void;
+}
+let issuesOuter: ((win: Win | undefined) => IssuesOuter | null) | null = null;
+export function setIssuesOuter(f: ((win: Win | undefined) => IssuesOuter | null) | null): void { issuesOuter = f; }
+function outerTabsHtml(o: IssuesOuter): string {
+  return `<div class="tv-tabs seg rv-tabs" role="tablist" data-review-tabs="1">` +
+    o.tabs.map((tb) => `<button type="button" role="tab" data-review-tab="${escapeAttr(tb.key)}" aria-pressed="${tb.key === o.current}"` +
+      `${tb.title ? ` title="${escapeAttr(tb.title)}"` : ""}>${escapeHtml(tb.label)}${tb.count != null ? ` <b class="rv-count">${tb.count}</b>` : ""}</button>`).join("") +
+    `</div>`;
+}
+function wireOuterTabs(root: HTMLElement, o: IssuesOuter): void {
+  root.querySelectorAll<HTMLButtonElement>("[data-review-tab]").forEach((b) =>
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (b.dataset.reviewTab !== o.current) o.pick?.(b.dataset.reviewTab!);
+    }));
+}
+
+/**
  * WIN5 · where a table is drawn. One renderer, many mounts.
  */
 export interface EmDataHost {
@@ -684,12 +712,24 @@ function renderEmDataInto(host: EmDataHost): void {
       content = r.html;
     }
   } else if (st.sheet === "Issues") {
+    // MICRO-PT11 · the tabs above (the Review's: Warnings · Proposals), when
+    // the page gives them; another than the first is drawn by the page
+    const outer = issuesOuter?.(host.win) ?? null;
+    if (outer && outer.draw && outer.current !== outer.tabs[0]?.key) {
+      if (barEl) barEl.innerHTML = "";
+      if (countEl) countEl.textContent = "";
+      body.innerHTML = outerTabsHtml(outer) + `<div class="rv-pane" data-review-pane="${escapeAttr(outer.current)}"></div>`;
+      wireOuterTabs(body, outer);
+      outer.draw(body.querySelector<HTMLElement>(".rv-pane")!);
+      keepScroll();
+      return;
+    }
     // TRADUZIONI · two tabs: «To do» (with how many wait to be verified) and
     // «Verified» (what, by whom, when)
     const tab = host.win && winCurrent(host.win, "table.issuesTab") === "done" ? "done" : "todo";
     const toVerify = ctx.issues.filter((i) => i.rule === "verify").length;
     const verified = ctx.verified ?? [];
-    const tabs = `<div class="tv-tabs seg" role="group">` +
+    const tabs = (outer ? outerTabsHtml(outer) : "") + `<div class="tv-tabs seg" role="group">` +
       `<button type="button" data-issues-tab="todo" aria-pressed="${tab === "todo"}">${escapeHtml(toVerify ? t("issues.tab.todoN", { n: String(toVerify) }) : t("issues.tab.todo"))}</button>` +
       `<button type="button" data-issues-tab="done" aria-pressed="${tab === "done"}">${escapeHtml(t("issues.tab.done", { n: String(verified.length) }))}</button></div>`;
     if (tab === "done") {
@@ -1129,6 +1169,11 @@ function wireBody(host: EmDataHost, store: DocumentStore, st: TableState): void 
       setCurrentRow(el.dataset.id!);
       onRowPicked(el.dataset.id!);
     }));
+  // MICRO-PT11 · the Review's tabs above the warnings
+  {
+    const outer = st.sheet === "Issues" ? issuesOuter?.(win) ?? null : null;
+    if (outer) wireOuterTabs(body, outer);
+  }
   body.querySelectorAll<HTMLButtonElement>("[data-issues-tab]").forEach((b) =>
     b.addEventListener("click", (e) => {
       e.stopPropagation();

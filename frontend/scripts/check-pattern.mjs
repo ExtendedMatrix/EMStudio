@@ -182,7 +182,10 @@ const openAll = async (page) => {
   await b.click();
   await page.waitForSelector('.pt-layer .fm-scroll[data-fm-fold-default="open"], .pt-layer [data-lm-row]', { timeout: 10000 }).catch(() => {});
 };
-const tab = (key) => `.win-seg [data-mode="${key}"]`;
+// MICRO-PT11 · the tabs are a VIEW SELECTOR now (← name ▾ →, a list): «tab(k)» waits
+// for the selector, «goTab» picks the view; the braces a toggle beside it
+const tab = () => ".tile-bar [data-gview-pick]";
+const goTab = (page, key) => page.locator(tab()).first().selectOption(key);
 const level = (page) => H(page, () => document.querySelector(".pt-on [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") ?? null);
 const waitStep = (page, x, timeout = 20000) => page.waitForFunction((v) => document.querySelector(".pt-on [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") === v, x, { timeout });
 
@@ -192,19 +195,21 @@ try {
     const { ctx, page, errors } = await open([DOC]);
     const win = await H(page, () => window.__EM_DRAG__.activeWinId());
     await page.waitForSelector(tab("pattern"), { timeout: 60000 });
-    eq(await H(page, () => [...document.querySelector(".win-seg [data-mode='pattern']").parentElement.querySelectorAll("button[data-mode]")]
-      .map((b) => b.dataset.mode)), ["matrix", "braces", "pattern", "graph", "dtc", "graphs"],
-       "the tabs: Matrix [graffe] · Pattern · Graph · DTC · Graphs paradata (the braces a switch of the Matrix)");
-    eq((await page.locator(tab("pattern")).first().textContent()).trim(), "Pattern", "«Pattern», in Italian too");
+    eq(await H(page, () => [...document.querySelector(".tile-bar [data-gview-pick]").options].map((o) => o.value)),
+       ["matrix", "landscape", "pattern", "graph", "dtc", "graphs"],
+       "PT11 · the views: Matrix · Landscape Matrix · Pattern · Graph · DTC · Graphs paradata (a list, ← name ▾ →)");
+    ok(await H(page, () => !!document.querySelector(".tile-bar [data-braces]") && ![...document.querySelector(".tile-bar [data-gview-pick]").options].some((o) => o.value === "braces")),
+       "PT11 · the braces are not a view: a toggle of the Matrix beside the selector");
+    eq(await H(page, () => [...document.querySelector(".tile-bar [data-gview-pick]").options].find((o) => o.value === "pattern")?.textContent.trim()), "Pattern", "«Pattern», in Italian too");
     // the selection of the Matrix, then the tab
     await H(page, () => window.__EM_DRAG__.select("USM1"));
-    await page.locator(tab("pattern")).first().click();
+    await goTab(page, "pattern");
     await page.waitForSelector('.pt-layer [data-fm-unit]', { timeout: 60000 });
     const st = await H(page, (w) => window.__EM_DRAG__.pattern(w), win);
     eq([st.on, st.mode, st.layer], [true, "matrix", true], "Pattern on: the layer mounted, the window's mode still the Matrix underneath");
     ok(await H(page, () => getComputedStyle(document.querySelector(".tile-area.pt-on > canvas")).display === "none"),
        "…the canvas of the Matrix hidden under it");
-    eq(await page.locator(tab("pattern")).first().getAttribute("aria-pressed"), "true", "…the tab pressed");
+    eq(await page.locator(tab()).first().inputValue(), "pattern", "…the selector says Pattern");
     // MICRO-PT2 · the steps are the scales the patterns declare, from the widest
     eq(await H(page, () => document.querySelector(".pt-on [data-fm-scale-steps]")?.getAttribute("data-fm-scale-steps")), "building room",
        "PT2 · villa → castle: two steps, «edificio» and «ambiente» (the scales declared)");
@@ -285,7 +290,7 @@ try {
     ok(await H(page, () => getComputedStyle(document.querySelector(".tile-area > canvas:not(.win-overview)")).display !== "none"),
        "…the Matrix's canvas back");
     // → a step farther, with the explosion
-    await page.locator(tab("pattern")).first().click();
+    await goTab(page, "pattern");
     await page.waitForSelector(".pt-on [data-fm-step]", { timeout: 20000 });
     await H(page, () => { window.__EM_PT_ANIM_MS__ = 1600; });
     await page.locator('.pt-on [data-fm-step="whole"]').first().click();
@@ -314,7 +319,7 @@ try {
     await waitStep(page, "room", 10000);
     ok(true, "← back");
     // Graph from the tab: the tab off, the Graph on
-    await page.locator(tab("graph")).first().click();
+    await goTab(page, "graph");
     await page.waitForFunction((w) => { const s = window.__EM_DRAG__.pattern(w); return !s.on && s.mode === "graph"; }, win, { timeout: 10000 });
     ok(true, "Graph from the tab: the tab off, the window in Graph");
     eq(errors, [], "no page error");
@@ -324,7 +329,7 @@ try {
   {
     const { ctx, page, errors } = await open([DOC], { reduced: true });
     await page.waitForSelector(tab("pattern"), { timeout: 60000 });
-    await page.locator(tab("pattern")).first().click();
+    await goTab(page, "pattern");
     await page.waitForSelector(".pt-on [data-fm-step]", { timeout: 20000 });
     await page.locator('.pt-on [data-fm-step="detail"]').first().click();
     await page.waitForFunction(() => document.querySelector(".pt-layer")?.dataset.ptAnim === "none", null, { timeout: 10000 });

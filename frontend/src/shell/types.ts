@@ -108,6 +108,8 @@ export interface SurfaceDeps {
   /** MICRO-MF07 · EMBARGO: the plan by horizon and the proposals (lab only) */
   renderFunctionalPlanInto?(body: HTMLElement, win: Win): void;
   renderFunctionalProposalsInto?(body: HTMLElement, win: Win): void;
+  /** MICRO-PT11 · the Data cube (the cube, the plan by horizon, the exploded view) */
+  renderDataCubeInto?(body: HTMLElement, win: Win): void;
   /** Which of its tabs this hosted window is showing (per WINDOW, never per
    *  type — two Inspector windows can sit on different tabs, and that is what
    *  makes the second one a view of its own instead of a duplicate). */
@@ -713,7 +715,9 @@ export function registerBuiltinSurfaces(deps: SurfaceDeps): void {
   //
   // The shape of the Cube's: a body repainted through `paintSurface`.
   for (const [id, draw] of [["functional-plan", deps.renderFunctionalPlanInto],
-                            ["functional-proposals", deps.renderFunctionalProposalsInto]] as const) {
+                            ["functional-proposals", deps.renderFunctionalProposalsInto],
+                            // MICRO-PT11 · the Data cube, the same shape
+                            ["data-cube", deps.renderDataCubeInto]] as const) {
     if (!LAB || !draw) continue;
     registerSurfaceType({
       id,

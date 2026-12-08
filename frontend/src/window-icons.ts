@@ -56,7 +56,9 @@ export const WINDOW_ICON_PATHS: Record<string, string> = {
               "landscape-cube": '<path d="M2 4.5 8 2.5l6 2-6 2zM2 8.5l6 2 6-2M2 12.5l6 2 6-2"/><path d="M8 6.5v8" stroke-dasharray="1.2 1.4"/>',
               // MICRO-MF07 · the plan by horizon (outlines seen from above) and the proposals (cards with a brace)
               "functional-plan": '<rect x="2" y="2.5" width="12" height="11" rx="1"/><path d="M4.5 5h4v3.5h-4zM9.5 7.5h2.5v4h-2.5zM4.5 10h3v1.8h-3z"/>',
-              "functional-proposals": '<path d="M5 3c-1.2 0-1.2 1-1.2 2s0 1.6-1 2c1 .4 1 1 1 2s0 2 1.2 2"/><path d="M7 4.5h7M7 8h6M7 11.5h5"/>' } : {}),
+              "functional-proposals": '<path d="M5 3c-1.2 0-1.2 1-1.2 2s0 1.6-1 2c1 .4 1 1 1 2s0 2 1.2 2"/><path d="M7 4.5h7M7 8h6M7 11.5h5"/>',
+              // MICRO-PT11 · the Data cube: a cube in outline, its planes inside
+              "data-cube": '<path d="M2.5 4.5 8 2l5.5 2.5v7L8 14l-5.5-2.5z"/><path d="M2.5 4.5 8 7l5.5-2.5M8 7v7"/><path d="M2.5 8 8 10.5 13.5 8" stroke-dasharray="1.2 1.4"/>' } : {}),
 };
 
 /** The 16 px SVG for a window type (empty box for an unknown one). */

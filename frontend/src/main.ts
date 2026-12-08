@@ -529,7 +529,7 @@ import { APP_NAME, EMBARGO_ON, LAB, embargoStored, featureOn, featuresOf, featur
 const SITE_ON = featureOn("site");
 // MICRO-MF01 · EMBARGO · the Functional Matrix, the lab build only: every use
 // below is behind FM_ON (`LAB` first, so the community build folds it away)
-import { evidenceColour, fmAsk, fmInspectorInto, fmIssues, fmLegendSection, fmLitOf, fmMatrixHead, fmMatrixLit, fmMemberTypes,
+import { evidenceColour, fmAsk, fmInspectorInto, fmIssues, fmLegendSection, fmLitOf, fmMatrixLit, fmMemberTypes,
          fmState, fmStepHead, renderFunctionalMatrixInto, setFunctionalMatrixHost, type FmRenderOpts,
          fmView, setFmView, fmRepStatus, repStatusSign, repStatusWords } from "./functional-matrix";
 const FM_ON = LAB && featureOn("functional-matrix");
@@ -569,7 +569,9 @@ const LC_ON = LAB && featureOn("landscape-cube");
 // desk: the Space as a plan by horizon (the Cube's footprints from above, the
 // lasso) and the Proposals (from the activities, from the AI): behind FW_ON
 import { lcPlanOf, planLassoAt, renderFunctionalPlanInto, setPlanView } from "./landscape-cube";
-import { fpAccept, fpAsk, fpAskAi, fpDiscard, fpRename, fpShow, fpState, renderFunctionalProposalsInto, setProposalsHost,
+// MICRO-PT11 · EMBARGO (landscape-cube) · the Data cube: the cube, the plan by horizon, the exploded view
+import { dcStateOf, renderDataCubeInto, type DcMode } from "./landscape-cube";
+import { fpAccept, fpAcceptAll, fpList, fpAsk, fpAskAi, fpDiscard, fpRename, fpShow, fpState, renderFunctionalProposalsInto, setProposalsHost,
          type Proposal } from "./functional-proposals";
 const FW_ON = LAB && featureOn("functional-workspace");
 /** the Matrix windows with the overlay on (per person, this machine) */
@@ -672,6 +674,8 @@ function ptReveal(win: Win): void {
 /** the tab on: the window to the Matrix underneath, the layer drawn */
 function ptTurnOn(win: Win): void {
   if (!FM_ON || !PT_ON) return;
+  // MICRO-PT11 · one tab over the Matrix at a time: the Landscape Matrix's goes
+  if (ltOn(win.id)) { setLtOn(win.id, false); ltPaint(win); }
   setPtOn(win.id, true);
   fmAsk();
   if (winMode(win) !== "matrix") setWindowMode(win, "matrix");
@@ -693,6 +697,219 @@ function ptLand(win: Win): void {
     if (sel) requestAnimationFrame(() => { if (activeWin().id === win.id) centerOn(sel); });
   });
 }
+// ── MICRO-PT11 · EMBARGO (landscape-matrix) · the tab «Landscape Matrix» ──
+//
+// E.D. (7 Dec 2026: «la UT sta sotto il pattern come la US») · the Landscape
+// Matrix is, for the landscape, what the Matrix is for the dig: the base of
+// the units that cannot be touched (UT, UT0, sites, virtual sites, districts)
+// by absolute time, from several files too, on which the patterns stand. A
+// TAB of the graph window, mounted as the tab Pattern is (PT1): the same
+// component of the Landscape Matrix window in a layer over the canvas, the
+// window's mode `matrix` underneath, the switch per window on this machine
+// (`emstudio.lt`). The tabs in their order: Matrix · Landscape Matrix ·
+// Pattern · Liquid Graph · DTC · Graphs paradata.
+const LT_ON = LM_ON;
+const ltWins: Set<string> = LT_ON ? (() => {
+  try { return new Set<string>(JSON.parse(localStorage.getItem("emstudio.lt") ?? "[]")); } catch { return new Set<string>(); }
+})() : new Set<string>();
+function ltOn(winId: string | null | undefined): boolean {
+  return LT_ON && !!winId && ltWins.has(winId);
+}
+function setLtOn(winId: string, on: boolean): void {
+  if (!LT_ON) return;
+  if (on) ltWins.add(winId); else ltWins.delete(winId);
+  try { localStorage.setItem("emstudio.lt", JSON.stringify([...ltWins])); } catch { /* storage refused */ }
+}
+function ltLayerOf(winId: string): HTMLElement | null {
+  return winAreas.get(winId)?.querySelector<HTMLElement>(":scope > .lt-layer") ?? null;
+}
+/** Draw the tab Landscape Matrix of one window */
+function ltPaint(win: Win): void {
+  if (!LM_ON) return;
+  const area = winAreas.get(win.id);
+  if (!area) return;
+  const on = win.type === "graph" && ltOn(win.id);
+  area.classList.toggle("lt-on", on);
+  let layer = ltLayerOf(win.id);
+  if (!on) { layer?.remove(); return; }
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.className = "tile-fmbody lt-layer";
+    layer.dataset.ltWin = win.id;
+    layer.addEventListener("pointerdown", () => { if (activeWin().id !== win.id) focusThen(win, () => {}); });
+    area.appendChild(layer);
+  }
+  const keep = layer.scrollTop;
+  renderLandscapeMatrixInto(layer, win.id);
+  layer.scrollTop = keep;
+}
+function ltRefreshAll(): void {
+  if (!LT_ON) return;
+  for (const w of windowsOf()) if (w.type === "graph" && (ltOn(w.id) || ltLayerOf(w.id))) ltPaint(w);
+}
+function ltTurnOn(win: Win): void {
+  if (!LM_ON || !LT_ON) return;
+  if (PT_ON && ptOn(win.id)) { setPtOn(win.id, false); ptPaint(win); }
+  setLtOn(win.id, true);
+  if (FO_ON && foOn(win.id)) setFoOn(win.id, false);
+  if (winMode(win) !== "matrix") setWindowMode(win, "matrix");
+  renderAreaHeaders();
+  ltPaint(win);
+  draw();
+}
+/** MICRO-PT11 · a window saved (or seeded by a model) with `state.view`: the
+ *  tab taken up into its switch, the key dropped (a saved Pattern or
+ *  Landscape Matrix, `migrateWin`) */
+function takeGraphTab(win: Win): void {
+  if (win.type !== "graph") return;
+  const v = win.state["view"];
+  if (v === undefined) return;
+  delete win.state["view"];
+  if (v === "pattern" && PT_ON) { setPtOn(win.id, true); if (LT_ON) setLtOn(win.id, false); fmAsk(); }
+  else if (v === "landscape" && LT_ON) { setLtOn(win.id, true); if (PT_ON) setPtOn(win.id, false); }
+  // written back through the registry (a key set and cleared: the save follows)
+  setWinCurrent(win, "pt11.tab", null);
+}
+
+/** MICRO-PT11 · the VIEWS of a graph window, in the order of its selector */
+type GraphView = "matrix" | "landscape" | "pattern" | GraphMode;
+function graphViewsOf(win: Win): GraphView[] {
+  if (isChainWin(win)) return ["dtc"];
+  const out: GraphView[] = ["matrix"];
+  if (LT_ON) out.push("landscape");
+  if (PT_ON) out.push("pattern");
+  for (const m of GRAPH_MODES) if (m !== "matrix") out.push(m);
+  return out;
+}
+function graphViewOf(win: Win): GraphView {
+  if (PT_ON && ptOn(win.id)) return "pattern";
+  if (LT_ON && ltOn(win.id)) return "landscape";
+  return winMode(win);
+}
+function graphViewLabel(v: GraphView): string {
+  return v === "landscape" ? t("feat.landscapeMatrix.title") : t(`mode.${v}`);
+}
+/** a graph window to the view `v` (one gesture: the tabs over the Matrix are
+ *  turned off or on, the mode set underneath) */
+function graphViewGo(win: Win, v: GraphView): void {
+  const cur = graphViewOf(win);
+  if (v === cur) return;
+  if (v === "pattern") { focusThen(win, () => ptTurnOn(win)); return; }
+  if (v === "landscape") { focusThen(win, () => ltTurnOn(win)); return; }
+  focusThen(win, () => {
+    if (cur === "pattern") {
+      // leaving Pattern for the Matrix: the landing (the selection along, PT1)
+      if (v === "matrix") { ptLand(win); return; }
+      setPtOn(win.id, false);
+      ptPaint(win);
+    }
+    if (cur === "landscape") { setLtOn(win.id, false); ltPaint(win); }
+    if (FO_ON && foOn(win.id) && v !== "matrix") setFoOn(win.id, false);
+    if (winMode(win) === v) { renderAreaHeaders(); draw(); return; }
+    setWindowMode(win, v as GraphMode);
+  });
+}
+/**
+ * MICRO-PT11 (E.D., 8 Dec 2026, 00:04: «non ha molto senso che quando vado in
+ * Pattern spariscono gli altri. Meglio che diventino il menu tipo quello delle
+ * epoche») · THE VIEW SELECTOR of a graph window, always there, in the form of
+ * the epoch selector (← the view ▾ →): Matrix · Landscape Matrix · Pattern ·
+ * Liquid Graph · DTC · Graphs paradata. Beside it, the controls of the view
+ * chosen (the braces and the epoch for the Matrix, the scale for Pattern…).
+ * The views never leave the head.
+ */
+function graphViewPicker(win: Win): HTMLElement {
+  const views = graphViewsOf(win);
+  const cur = graphViewOf(win);
+  const i = Math.max(0, views.indexOf(cur));
+  const box = document.createElement("span");
+  box.className = "win-seg win-ep win-view";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", t("gview.aria"));
+  box.title = t("gview.title");
+  box.dataset.gview = cur;
+  // the main command of the head: narrowed last (its list narrower), NEVER
+  // folded into «⋯» — the views do not leave the head (E.D., 8 Dec 2026)
+  box.dataset.hdrCompactLate = "1";
+  const arrow = (dir: -1 | 1): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "win-ep-step";
+    b.textContent = dir < 0 ? "←" : "→";
+    b.dataset.gviewStep = dir < 0 ? "prev" : "next";
+    const to = views[i + dir];
+    b.disabled = !to;
+    const words = to ? t(dir < 0 ? "gview.prev" : "gview.next", { name: graphViewLabel(to) }) : "";
+    b.title = words;
+    b.setAttribute("aria-label", words || b.textContent);
+    if (to) { b.dataset.gviewTo = to; b.addEventListener("click", (e) => { e.stopPropagation(); graphViewGo(win, to); }); }
+    return b;
+  };
+  const pick = document.createElement("select");
+  pick.className = "win-ep-pick win-view-pick";
+  pick.dataset.gviewPick = "1";
+  pick.setAttribute("aria-label", t("gview.aria"));
+  for (const v of views) {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = graphViewLabel(v);
+    o.selected = v === cur;
+    pick.appendChild(o);
+  }
+  pick.title = graphViewLabel(cur);
+  pick.addEventListener("click", (e) => e.stopPropagation());
+  pick.addEventListener("pointerdown", (e) => e.stopPropagation());
+  pick.addEventListener("change", () => graphViewGo(win, pick.value as GraphView));
+  box.append(arrow(-1), pick, arrow(1));
+  return box;
+}
+/** MICRO-PT11 · «braces» is not a view: the Matrix's switch «pattern braces»
+ *  (PT1's «Matrix · braces»), in its bar, an icon and its words */
+function bracesToggle(win: Win): HTMLElement {
+  const on = foOn(win.id);
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "win-act win-braces";
+  b.dataset.mode = "braces";
+  b.dataset.braces = on ? "on" : "off";
+  b.setAttribute("aria-pressed", on ? "true" : "false");
+  b.setAttribute("aria-label", t("mode.matrixBraces"));
+  b.title = t("mode.matrixBracesTitle");
+  b.innerHTML = `<span class="win-braces-ic" aria-hidden="true">{ }</span><span class="win-braces-label">${escapeHtml(t("gview.braces"))}</span>`;
+  b.dataset.hdrCompact = "3";
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    focusThen(win, () => {
+      if (foOn(win.id)) { setFoOn(win.id, false); renderAreaHeaders(); draw(); }
+      else foTurnOn(win);
+    });
+  });
+  return b;
+}
+/** MICRO-PT11 · the type menu's shortcuts of the Functional area: the graph
+ *  window on a tab (the one already showing it brought forward, else this
+ *  area if it is a graph window, else this area turned into one) and the
+ *  Review on its tab — never a window of the tab alone */
+function openGraphTab(from: Win, v: "landscape" | "pattern"): void {
+  const there = windowsOf().find((w) => w.type === "graph" && !isChainWin(w) && graphViewOf(w) === v);
+  if (there) { focusThen(there, () => { renderAreaHeaders(); }); winAreas.get(there.id)?.classList.add("fw-flash"); setTimeout(() => winAreas.get(there.id)?.classList.remove("fw-flash"), 900); return; }
+  if (from.type !== "graph" || isChainWin(from)) transformWindowOf(from, "graph");
+  const w = windowsOf().find((x) => x.id === from.id);
+  if (w && w.type === "graph") graphViewGo(w, v);
+}
+function openReview(from: Win, tab: "warnings" | "proposals"): void {
+  const there = windowsOf().find((w) => w.type === "table" && currentSheetKey(w) === "Issues");
+  const w = there ?? from;
+  if (!there) { if (w.type !== "table") transformWindowOf(w, "table"); }
+  const tw = windowsOf().find((x) => x.id === w.id);
+  if (!tw || tw.type !== "table") return;
+  focusThen(tw, () => {
+    if (currentSheetKey(tw) !== "Issues") setSheet("Issues", tw);
+    rvSetTab(tw, tab);
+    renderAreaHeaders();
+  });
+}
+
 /** the overlay's scene of a base scene, for the answer it was built from */
 const foScenes = new WeakMap<Scene, { answer: unknown; scene: Scene | null }>();
 import { betaMark } from "./beta";
@@ -865,6 +1082,7 @@ import {
   emDataFilter,
   hasEmDataFacets,
   clearEmDataFilters,
+  setIssuesOuter,
 } from "./emdata";
 import { addQualiaClaim, addRow, deleteRow } from "./em-data";
 import * as SP from "./sheet-print";
@@ -898,6 +1116,7 @@ import {
   activeWindowType,
   closeWindow,
   GRAPH_MODES,
+  type GraphMode,
   applyArrangement,
   joinWindow,
   applyJoinTree,
@@ -2967,7 +3186,7 @@ window.__EM_SCENE__ = () => {
   // MICRO-MF03 · EMBARGO · the Landscape Matrix and the zoom (lab, switch on)
   // MICRO-MF04 · EMBARGO · the Cube as a window shows it (lab, switch on)
   ...(LC_ON ? { landscapeCube: (winId?: string) => {
-    const id = winId ?? windowsOf().find((w) => w.type === "landscape-cube")?.id ?? null;
+    const id = winId ?? windowsOf().find((w) => w.type === "data-cube" || w.type === "landscape-cube")?.id ?? null;
     if (!id) return null;
     const { scale, state, view, live } = lcAnswerOf(id);
     return { win: id, scale: lcScaleOf(id), status: state.status, stale: state.stale, error: state.error ?? null,
@@ -2977,19 +3196,30 @@ window.__EM_SCENE__ = () => {
                                     // MICRO-MF08 · the functional scale, the unit entered, the horizon, the lock
                                     fs?: LcFScale | "all"; focus?: string | null; hz?: LcHorizon | null; sync?: boolean }) => {
     setLcView(winId, v);
-    if (v.layers || v.scale !== undefined || v.fs !== undefined || v.focus !== undefined || v.hz !== undefined || v.sync !== undefined) refreshSurfaces("landscape-cube");
+    if (v.layers || v.scale !== undefined || v.fs !== undefined || v.focus !== undefined || v.hz !== undefined || v.sync !== undefined) { refreshSurfaces("landscape-cube"); refreshSurfaces("data-cube"); }
   },
   // MICRO-MF08 · enter a unit (one scale down), a scale up/down, a cube beside
   cubeEnter: (winId: string, id: string) => { lcEnter(winId, id); },
   cubeStep: (winId: string, dir: 1 | -1) => { lcScaleStep(winId, dir); },
   cubeBesides: (winId: string) => lcBesides(winId),
-  cubes: () => windowsOf().filter((w) => w.type === "landscape-cube").map((w) => w.id) } : {}),
+  cubes: () => windowsOf().filter((w) => w.type === "landscape-cube" || w.type === "data-cube").map((w) => w.id),
+  // MICRO-PT11 · the Data cube of a window: its mode, exploded, distance, horizon (the plan's lane)
+  dataCube: (winId?: string) => {
+    const w = winId ? windowsOf().find((x) => x.id === winId) : windowsOf().find((x) => x.type === "data-cube");
+    return w && w.type === "data-cube" ? { win: w.id, mode: winModeOf(w), ...dcStateOf(w.id) } : null;
+  },
+  setDataCubeMode: (winId: string, mode: DcMode) => {
+    const w = windowsOf().find((x) => x.id === winId);
+    if (!w || w.type !== "data-cube") return false;
+    if (setWinModeOf(w, mode)) { surfaceOf(w.id)?.refresh(); renderAreaHeaders(); }
+    return true;
+  } } : {}),
   // MICRO-MF07 · EMBARGO · the plan by horizon and the proposals (lab, switches on)
   ...(FW_ON && LC_ON ? { functionalPlan: (winId?: string) => {
-    const id = winId ?? windowsOf().find((w) => w.type === "functional-plan")?.id ?? null;
+    const id = winId ?? windowsOf().find((w) => w.type === "functional-plan" || (w.type === "data-cube" && winModeOf(w) === "plan"))?.id ?? null;
     return id ? { win: id, ...lcPlanOf(id) } : null;
   }, setPlan: (winId: string, v: { lane?: string | null; lasso?: boolean }) => {
-    setPlanView(winId, v); refreshSurfaces("functional-plan");
+    setPlanView(winId, v); refreshSurfaces("functional-plan"); refreshSurfaces("data-cube");
   }, planLasso: (winId: string, poly: Array<[number, number]>) => planLassoAt(winId, poly) } : {}),
   ...(FW_ON && FM_ON ? { proposals: () => fpState(), proposalsAi: (scope: "selection" | "graph") => fpAskAi(scope),
     proposalsAsk: () => { fpAsk(); }, proposalAccept: (key: string) => fpAccept(key), proposalShow: (key: string) => fpShow(key),
@@ -3077,7 +3307,8 @@ window.__EM_SCENE__ = () => {
     jarLassoKeys: (winId: string, poly: Array<{ x: number; y: number }>) => sceneHandles.get(winId)?.lassoKeys?.(poly) ?? [],
     /** where a unit is drawn on the page in a Matrix window (its centre), for a real drag */
     jarNodeScreen: (nodeId: string, winId?: string) => {
-      const id = winId ?? windowsOf().find((w) => w.type === "graph" && winMode(w) === "matrix")?.id ?? null;
+      // (MICRO-PT11 · a window on a tab over its Matrix — Pattern, Landscape Matrix — draws no Matrix)
+      const id = winId ?? windowsOf().find((w) => w.type === "graph" && winMode(w) === "matrix" && !ptOn(w.id) && !ltOn(w.id))?.id ?? null;
       const sc = id ? sceneOfWin(id, "matrix") : null;
       const n = sc?.byId.get(nodeId);
       const cv = id ? graphWindows.get(id)?.cv.getBoundingClientRect() : null;
@@ -4729,7 +4960,9 @@ function select(nodeId: string | null): void {
   if (FM_ON) selectInSurfaces("functional-matrix", nodeId);
   if (FM_ON) ptRefreshAll();   // MICRO-PT1 · the selection shared with the tab Pattern
   if (LM_ON) selectInSurfaces("landscape-matrix", nodeId);   // MICRO-MF03
+  if (LM_ON) ltRefreshAll();   // MICRO-PT11 · …and with the tab Landscape Matrix
   if (LC_ON) selectInSurfaces("landscape-cube", nodeId);     // MICRO-MF04
+  if (LC_ON) selectInSurfaces("data-cube", nodeId);          // MICRO-PT11
   if (FW_ON && LC_ON) selectInSurfaces("functional-plan", nodeId);   // MICRO-MF07
   draw();
   // «Zoom to selection» · the other windows show the node — after the scenes
@@ -4881,7 +5114,7 @@ function selectMany(ids: string[]): void {
   dropSketchSel();
   // MICRO-MF07 · EMBARGO · what is lit (a proposal shown, a lasso) in the lab areas
   if (FM_ON) queueMicrotask(() => refreshSurfaces("functional-matrix"));
-  if (LC_ON) queueMicrotask(() => { refreshSurfaces("landscape-cube"); if (FW_ON) refreshSurfaces("functional-plan"); });
+  if (LC_ON) queueMicrotask(() => { refreshSurfaces("landscape-cube"); refreshSurfaces("data-cube"); if (FW_ON) refreshSurfaces("functional-plan"); });
   // MICRO-SPAZIO-3D-3 · the Space sees the same selection, and the tables
   if (windowsOf().some((w) => w.type === "scene")) queueMicrotask(() => refreshSurfaces("scene"));
   queueMicrotask(markTableSelection);
@@ -20084,7 +20317,7 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
     // distance, the Matrix's «Matrix ▾ →» once the patterns are known)
     if ((FO_ON && foWins.size) || PT_ON) renderAreaHeaders();
     // MICRO-MF07 · the proposals follow the graph (an accepted one marked)
-    if (FW_ON) refreshSurfaces("functional-proposals");
+    if (FW_ON) { refreshSurfaces("functional-proposals"); rvRefresh(); }
   },
   // MICRO-MF07 · the graph with no functional unit: the row with its actions
   ...(FM_ON ? { empty: (el: HTMLElement) => fwEmptyRow(el) } : {}),
@@ -21797,6 +22030,55 @@ function jarLassoDone(units: string[]): void {
 // the command of the menus and of F3 (menu-table.ts, `feature: functional-matrix`):
 // its button is the menus' (menu-ui.ts makes one per row); the jar answers it
 if (FM_ON) document.getElementById("btn-jar-read-as")?.addEventListener("click", () => { void jarReadAs(); });
+// ── MICRO-PT11 · EMBARGO (functional-workspace) · THE REVIEW ───────────────
+//
+// E.D. (7 Dec 2026: «Proposals non deve essere un tool o integrato in
+// warnings/errors?») · the panel «Warnings» is the REVIEW: two tabs, the
+// Warnings (the warnings, errors and hints with their To do · Verified, the
+// Table's sheet as it was) and the Proposals (the braces from the activities,
+// the AI's suggestions — the Proposals' own panel, mounted in the
+// pane). The window «Proposals» is gone from the menu (a saved one opens the
+// Review on this tab, `migrateWin`); what GENERATES proposals is a tool
+// (Edit ▸ Proposals ▸, F3, and the tab's own buttons).
+type ReviewTab = "warnings" | "proposals";
+function rvTabOf(win: Win | undefined): ReviewTab {
+  return FW_ON && FM_ON && !!win && winCurrent(win, "table.reviewTab") === "proposals" ? "proposals" : "warnings";
+}
+function rvSetTab(win: Win, tab: ReviewTab): void {
+  if (!(FW_ON && FM_ON)) return;
+  setWinCurrent(win, "table.reviewTab", tab === "proposals" ? "proposals" : null);
+  if (tab === "proposals") fpAsk();
+  renderEmData();
+  renderAreaHeaders();
+}
+/** the Review on «Proposals» follows the proposals (an answer, an accept) */
+function rvRefresh(): void {
+  if (!(FW_ON && FM_ON)) return;
+  if (windowsOf().some((w) => w.type === "table" && currentSheetKey(w) === "Issues" && rvTabOf(w) === "proposals")) renderEmData();
+}
+if (FW_ON && FM_ON) {
+  setIssuesOuter((win) => {
+    // the count of the proposals once they were asked (before: none, never a «0» that is not one)
+    const open = fpState()?.activities === "ok" ? fpList().filter((p) => p.status === "open").length : null;
+    return {
+      tabs: [{ key: "warnings", label: t("rv.tab.warnings"), title: t("rv.tab.warningsTitle"), count: allIssues().length },
+             { key: "proposals", label: t("rv.tab.proposals"), title: t("rv.tab.proposalsTitle"), count: open }],
+      current: rvTabOf(win),
+      draw: (pane) => { if (win && FW_ON) renderFunctionalProposalsInto(pane, win.id); },
+      pick: (k) => { if (win) rvSetTab(win, k === "proposals" ? "proposals" : "warnings"); },
+    };
+  });
+  // the tools (Edit ▸ Proposals ▸, F3): the Review on «Proposals» in sight, then the verb
+  const toolThen = (run: () => void): void => {
+    const w = windowsOf().find((x) => x.type === "table" && currentSheetKey(x) === "Issues");
+    if (w) rvSetTab(w, "proposals");
+    else if (!WORKSPACES.some((x) => x.id === "functional")) openReview(activeWin(), "proposals");
+    run();
+  };
+  document.getElementById("btn-rv-ai-selection")?.addEventListener("click", () => toolThen(() => { void fpAskAi("selection"); }));
+  document.getElementById("btn-rv-ai-graph")?.addEventListener("click", () => toolThen(() => { void fpAskAi("graph"); }));
+  document.getElementById("btn-rv-accept-activities")?.addEventListener("click", () => toolThen(() => { fpAcceptAll("activity"); }));
+}
 // ── MICRO-MF03 · EMBARGO · the Landscape Matrix and the semantic zoom ──────
 //
 // The landscape is an OPEN graph whose header says it (kind landscape, or a
@@ -21857,10 +22139,10 @@ function lmBind(graphId: string, siteId: string | null, entry: { path: string | 
     if (file) file.dirty = wasDirty;
     updateToolbar(); refreshEMTree();
     lmAsk();
-    refreshSurfaces("landscape-matrix"); refreshSurfaces("functional-matrix");
+    refreshSurfaces("landscape-matrix"); refreshSurfaces("functional-matrix"); ltRefreshAll();
   });
   lmAsk();
-  refreshSurfaces("landscape-matrix"); refreshSurfaces("functional-matrix");
+  refreshSurfaces("landscape-matrix"); refreshSurfaces("functional-matrix"); ltRefreshAll();
 }
 if (LM_ON) {
   setLandscapeMatrixHost({
@@ -21886,7 +22168,11 @@ if (LM_ON) {
     select: (id) => { select(id); },
     t: (k, v) => t(k, v as Record<string, string>),
     bind: lmBind,
-    changed: () => { refreshSurfaces("landscape-matrix"); refreshSurfaces("functional-matrix"); if (FM_ON) ptRefreshAll(); },
+    // MICRO-PT11 · the selection shared with the tab Pattern: a pattern
+    // selected lights its UT (its sub-patterns' too); a UT selected lights
+    // the patterns that hold it (the tab Pattern does that itself, PT1)
+    lit: () => lmLitOfSelection(),
+    changed: () => { refreshSurfaces("landscape-matrix"); refreshSurfaces("functional-matrix"); if (FM_ON) ptRefreshAll(); ltRefreshAll(); },
   });
   // the zoom lives in the Functional Matrix (its steps 2–4 are the landscape's)
   if (FM_ON) setFmZoom({
@@ -21897,6 +22183,31 @@ if (LM_ON) {
     set: (winId, level) => setLmZoom(winId, level),
     landscape: () => !!lmLandscapeSlot(),
   });
+}
+/** MICRO-PT11 · the members (UT, units) of the selected pattern and of its
+ *  sub-patterns, down the containment (`is_in_functional_unit`), cycles cut */
+function lmLitOfSelection(): ReadonlySet<string> {
+  const out = new Set<string>();
+  const st = store;
+  if (!st || !selectedId) return out;
+  const sel = st.node(selectedId);
+  if (!sel || sel.node_type !== JAR_FU_TYPE) return out;
+  const into = new Map<string, string[]>();
+  for (const e of st.doc.graph.edges) {
+    if (e.edge_type !== JAR_MEMBER_EDGE) continue;
+    (into.get(e.target) ?? into.set(e.target, []).get(e.target)!).push(e.source);
+  }
+  const seen = new Set<string>([selectedId]);
+  const walk = (id: string): void => {
+    for (const m of into.get(id) ?? []) {
+      if (seen.has(m)) continue;
+      seen.add(m);
+      out.add(m);
+      if (st.node(m)?.node_type === JAR_FU_TYPE) walk(m);
+    }
+  };
+  walk(selectedId);
+  return out;
 }
 // ── MICRO-MF04 · EMBARGO · the Cube ────────────────────────────────────────
 //
@@ -21955,14 +22266,14 @@ if (LC_ON) {
     selected: () => selectedId,
     select: (id) => { select(id); },
     t: (k, v) => t(k, v as Record<string, string>),
-    changed: () => { refreshSurfaces("landscape-cube"); if (FW_ON) refreshSurfaces("functional-plan"); },
+    changed: () => { refreshSurfaces("landscape-cube"); refreshSurfaces("data-cube"); if (FW_ON) refreshSurfaces("functional-plan"); },
     // MICRO-MF07 · what is lit everywhere, and the lasso of the plan → the jar
     lit: () => selectedIds,
     // MICRO-MF08 · a second Cube beside this one (the area split in two)
     besides: (winId: string) => {
       const made = splitWindow(winId, "row", activeWorkspace(), 0.5, "b");
       if (!made) return null;
-      if (made.type !== "landscape-cube") setWinType(made, "landscape-cube");
+      if (made.type !== "landscape-cube" && made.type !== "data-cube") setWinType(made, "data-cube");
       renderTiles();
       return made.id;
     },
@@ -22057,7 +22368,10 @@ function fwEmptyRow(el: HTMLElement): void {
     row.appendChild(b);
   };
   if (FW_ON) act("proposals", t("fw.empty.proposals"), t("fw.empty.proposalsTitle"), () => {
-    const w = windowsOf().find((x) => x.type === "functional-proposals");
+    // MICRO-PT11 · the Proposals are a tab of the Review: the Review on it
+    const w = windowsOf().find((x) => x.type === "functional-proposals")
+      ?? windowsOf().find((x) => x.type === "table" && currentSheetKey(x) === "Issues");
+    if (w && w.type === "table") rvSetTab(w, "proposals");
     if (w) { winAreas.get(w.id)?.scrollIntoView?.({ block: "nearest" }); winAreas.get(w.id)?.classList.add("fw-flash"); setTimeout(() => winAreas.get(w.id)?.classList.remove("fw-flash"), 900); }
     else if (WORKSPACES.some((x) => x.id === "functional")) setWorkspace("functional" as WorkspaceId);
   });
@@ -22105,7 +22419,7 @@ if (FW_ON && FM_ON) {
     accept: (p, parentId) => fwAccept(p, parentId),
     show: (ids) => { selectMany(ids); },
     exists: (id) => !!store?.node(id),
-    changed: () => { refreshSurfaces("functional-proposals"); },
+    changed: () => { refreshSurfaces("functional-proposals"); rvRefresh(); },
   });
 }
 /** MICRO-MF01 · the lanes of the Functional Matrix: the horizons a Matrix
@@ -29683,9 +29997,13 @@ function jumpTo(nodeId: string): void {
   }
   // the graph window the jump lands in: the focused one, else the last graph
   const here = activeWin();
-  const target = here.type === "graph" ? here
-    : windowsOf().find((w) => w.id === lastGraphWinId && winAreas.has(w.id))
-      ?? windowsOf().find((w) => w.type === "graph" && winAreas.has(w.id));
+  // MICRO-PT11 · a graph window on a tab over its Matrix (Pattern, Landscape
+  // Matrix) shows no canvas: the jump lands in one that does, when there is one
+  const drawn = (w: Win): boolean => w.type === "graph" && !ptOn(w.id) && !ltOn(w.id) && winAreas.has(w.id);
+  const target = drawn(here) ? here
+    : windowsOf().find((w) => w.id === lastGraphWinId && drawn(w))
+      ?? windowsOf().find((w) => drawn(w))
+      ?? (here.type === "graph" ? here : windowsOf().find((w) => w.type === "graph" && winAreas.has(w.id)));
   if (target && target.id !== here.id) setActiveWin(target.id);
   pushView();                     // «Indietro» comes back here
   // a node outside the hypergraph the window is in: back to the canvas
@@ -33891,7 +34209,8 @@ function foProofThere(path: string): boolean {
     foProof.set(path, ok);
     if (ok) draw();
     // MICRO-MF07 · the Functional Matrix's empty row offers it too
-    if (ok && FM_ON) refreshSurfaces("functional-matrix");
+    // MICRO-PT11 · …and the tab Pattern's (the Functional Matrix of the desk is that tab now)
+    if (ok && FM_ON) { refreshSurfaces("functional-matrix"); ptRefreshAll(); }
   })();
   return false;
 }
@@ -35437,15 +35756,15 @@ const TRANSFORM_TYPES: WindowType[] = [
   // MICRO-TIL002 · Python, as in Blender: the console and the Script Editor
   "console",
   "script",
-  // MICRO-MF01 · EMBARGO · the Functional Matrix (lab build, its switch on)
-  ...(FM_ON ? ["functional-matrix" as WindowType] : []),
-  // MICRO-MF03 · EMBARGO · the Landscape Matrix (lab build, its switch on)
-  ...(LM_ON ? ["landscape-matrix" as WindowType] : []),
-  // MICRO-MF04 · EMBARGO · the Cube (lab build, its switch on)
-  ...(LC_ON ? ["landscape-cube" as WindowType] : []),
-  // MICRO-MF07 · EMBARGO · the plan by horizon and the proposals (the workspace's switch)
-  ...(FW_ON && LC_ON ? ["functional-plan" as WindowType] : []),
-  ...(FW_ON && FM_ON ? ["functional-proposals" as WindowType] : []),
+  // (MICRO-MF01/MF03/MF04/MF07 · EMBARGO · the Functional Matrix, the
+  // Landscape Matrix, the Cube, the plan by horizon and the Proposals were
+  // types of their own here. MICRO-PT11 (E.D., 7 Dec 2026) tidied them: the
+  // Cube and the plan are the modes of the Data cube; Pattern and Landscape
+  // Matrix TABS of the graph window, Proposals a tab of the Review — the type
+  // menu offers them as SHORTCUTS that open the graph window on its tab or the
+  // Review on its tab (`functionalShortcuts`), never a window of their own.)
+  // MICRO-PT11 · EMBARGO (landscape-cube) · the Data cube (lab build, its switch on)
+  ...(LC_ON ? ["data-cube" as WindowType] : []),
 ];
 /** MICRO-TIL002 · the types the selector marks «beta» (beta.ts) */
 const BETA_TYPES: ReadonlySet<WindowType> = new Set<WindowType>(["console", "script"]);
@@ -73242,6 +73561,35 @@ function buildAreaHeader(win: Win): DocumentFragment {
     // (DTC)» is no longer offered: the DTC is a tab of the graph window
     // (a saved Chain opens as a graph window on that tab, `migrateWin`)
   }
+  // MICRO-PT11 (E.D., 7 Dec 2026) · EMBARGO · the menu of the Functional area:
+  // Data cube (a type, above) · Graph (Matrix / Landscape Matrix / Pattern) ·
+  // Review. The graph's tabs and the Review are SHORTCUTS: the window that
+  // shows them brought forward, or this area turned into it — never a window
+  // of a tab alone.
+  if (LAB && (LT_ON || PT_ON || (FW_ON && FM_ON))) {
+    const g = document.createElement("div");
+    g.className = "dd-group";
+    g.textContent = t("ws.functional");
+    typeMenu.appendChild(g);
+    const shortcut = (key: string, label: string, title: string, run: () => void, on: boolean): void => {
+      const b = document.createElement("button");
+      b.dataset.wtShortcut = key;
+      b.classList.toggle("active", on);
+      b.innerHTML = `<span class="wt-ic">${WINDOW_TYPE_META.graph.icon}</span> ${escapeHtml(label)}`;
+      b.title = title;
+      b.addEventListener("click", run);
+      typeMenu.appendChild(b);
+    };
+    const gv = type === "graph" && !chain ? graphViewOf(win) : null;
+    shortcut("graph-matrix", t("gview.menu", { view: t("mode.matrix") }), t("gview.menuTitle"),
+             () => { if (win.type !== "graph" || chain) transformWindowOf(win, "graph"); const w = winById(win.id); if (w && w.type === "graph") graphViewGo(w, "matrix"); }, gv === "matrix");
+    if (LT_ON) shortcut("landscape", t("gview.menu", { view: t("feat.landscapeMatrix.title") }), t("gview.menuTitle"),
+                        () => openGraphTab(win, "landscape"), gv === "landscape");
+    if (PT_ON) shortcut("pattern", t("gview.menu", { view: t("mode.pattern") }), t("gview.menuTitle"),
+                        () => openGraphTab(win, "pattern"), gv === "pattern");
+    if (FW_ON && FM_ON) shortcut("review", t("rv.title"), t("rv.menuTitle"), () => openReview(win, "warnings"),
+                                 type === "table" && currentSheetKey(win) === "Issues");
+  }
   // MICRO-NARRATIVE-MODULI p.8 · «Nuovo capitolo» where the story is: after
   // the chapter being worked on (at the end when none), its title being written
   if (type === "narrative" && store) {
@@ -73333,6 +73681,12 @@ function buildAreaHeader(win: Win): DocumentFragment {
   // visible and one click away (the desk's `.seg`); from four up a dropdown,
   // because a row of five buttons is the header again. Either way the mode is
   // written by its name, without the word «Mode».
+  // MICRO-PT11 · the graph window's VIEW SELECTOR (← view ▾ →), always there,
+  // then the controls of the view chosen: the Matrix's «pattern braces»
+  if (LAB && (PT_ON || LT_ON) && type === "graph" && !isChainWin(win)) {
+    frag.appendChild(graphViewPicker(win));
+    if (FO_ON && graphViewOf(win) === "matrix" && !hzWin(win.id)) frag.appendChild(bracesToggle(win));
+  }
   const modes = headerModesOf(win);
   // AUDIT N9 · a window's MODES are SEGMENTS (the graph's four included):
   // «Matrix ▾» with a «Graph» inside it was the second of three «Graph» labels
@@ -73466,10 +73820,13 @@ function buildAreaHeader(win: Win): DocumentFragment {
   // (← towards the detail, the last lands in the Matrix), on the Matrix its
   // twin «Matrix ▾ →» (→ the closest scale). The switch «Scale: manual · from
   // the distance» beside it.
+  // MICRO-PT11 (E.D., 8 Dec 2026) · only on Pattern: «Matrix» left the list
+  // of the scales (the view selector reaches it; ← from the closest scale is
+  // still the passage of the semantic zoom), and the Matrix's twin «Matrix ▾ →»
+  // went with it (the view selector's → is Pattern's way in)
   if (FM_ON && PT_ON && type === "graph" && !isChainWin(win) && store) {
     const pt = ptOn(win.id);
-    const steps = pt ? fmStepHead(win.id, ptOpts(win))
-      : winMode(win) === "matrix" && !hzWin(win.id) ? fmMatrixHead(win.id, () => focusThen(win, () => ptTurnOn(win))) : null;
+    const steps = pt ? fmStepHead(win.id, ptOpts(win)) : null;
     if (steps) {
       steps.classList.add("win-scale");
       // the main command of the tab: the last to narrow, never in «⋯»; the
@@ -73483,9 +73840,12 @@ function buildAreaHeader(win: Win): DocumentFragment {
   // ── Epochs ⇄ Horizons, in plain sight (beta, MICRO-COR11) ────────────────
   // MICRO-PT4 (E.D., p.6: «Epochs» così è inutile, la soluzione #2) · the
   // switch in the Space's form (E | H) and the epoch selector ← epoch ▾ →
-  if (type === "graph" && (winMode(win) === "matrix" || winMode(win) === "graph") && store) {
+  // MICRO-PT11 · E | H is the switch Epochs | Horizons of the lanes, an option
+  // of the views that draw lanes (Matrix, Pattern, Liquid Graph): its words in
+  // full («Epochs | Horizons»), the initials only in a tight head (level 6);
+  // not on the Landscape Matrix, whose lanes are the container's horizons
+  if (type === "graph" && (winMode(win) === "matrix" || winMode(win) === "graph") && store && !(LAB && LT_ON && ltOn(win.id))) {
     const bc = bandsControl(win);
-    bc.classList.add("win-bands-short");
     frag.appendChild(bc);
     const ep = graphEpochPicker(win);
     if (ep) frag.appendChild(ep);
@@ -73677,6 +74037,10 @@ function buildAreaHeader(win: Win): DocumentFragment {
   if (type === "viewer") { const q = helpMark(t("vw.gestures")); q.dataset.gestures = "viewer"; frag.appendChild(q); }
   // MICRO-PT10 · the tab Pattern has its own «?»: move, ⌥ put inside, lasso, pan, zoom
   if (FM_ON && type === "graph" && ptOn(win.id)) { const q = helpMark(t("pt10.help")); q.dataset.helpOf = "pattern"; q.dataset.gestures = "pattern"; frag.appendChild(q); }
+  // MICRO-PT11 · the «?» of the tab Landscape Matrix, of the Data cube (its mode), of the Review
+  if (LAB && LT_ON && type === "graph" && ltOn(win.id)) { const q = helpMark(t("pt11.help.landscape")); q.dataset.helpOf = "landscape"; frag.appendChild(q); }
+  if (LAB && LC_ON && type === "data-cube") { const q = helpMark(t(`pt11.help.dc.${winModeOf(win)}`)); q.dataset.helpOf = "data-cube"; frag.appendChild(q); }
+  if (LAB && FW_ON && FM_ON && type === "table" && currentSheetKey(win) === "Issues") { const q = helpMark(t("pt11.help.review")); q.dataset.helpOf = "review"; frag.appendChild(q); }
   if (type === "graph") {
     // MICRO-PULIZIA p.4 · the «+» left the bar: «Aggiungi» is ⇧A and Tools ▸
     // Add node… (the same menu, at the cursor)
@@ -74123,6 +74487,11 @@ function headerModesOf(win: Win): {
   if (win.type === "graph") {
     // MICRO-CONTENTS-3 F2 · a Chain shows the chain of the files and nothing else
     if (isChainWin(win)) return null;
+    // MICRO-PT11 (E.D., 8 Dec 2026) · the views are ONE selector in the form of
+    // the epochs' (`graphViewPicker`), never a row of tabs that a tab can hide;
+    // «braces» a switch of the Matrix (`bracesToggle`). (The segments below
+    // stay for a lab build with no tab over the Matrix — the community build.)
+    if (LAB && (PT_ON || LT_ON)) return null;
     const cur = winMode(win);
     // MICRO-UX3 (E.D., 2 Dec 2026: «non ha più senso porre il functional matrix
     // tra le modalità di questa finestra?») · EMBARGO · the functional overlay
@@ -74620,6 +74989,8 @@ function renderAreaHeaders(): void {
     const win = windowsOf().find((w) => w.id === area.dataset.win);
     if (!bar || !win) continue;
     bar.innerHTML = "";
+    // MICRO-PT11 · a saved Pattern / Landscape Matrix (now a tab): taken up
+    if (LAB && win.type === "graph" && win.state["view"] !== undefined) takeGraphTab(win);
     // MICRO-LAB bande-2 · a Matrix in horizons: its bar WRAPS instead of
     // scrolling sideways (lab.3 cut the modes, «rix», E.D.'s screenshot)
     bar.classList.toggle("hz-bar", hzWin(win.id));
@@ -74634,6 +75005,8 @@ function renderAreaHeaders(): void {
     // MICRO-PT1 · the tab Pattern's layer follows its switch (an area rebuilt
     // lost it; a window turned off keeps none)
     if (PT_ON && win.type === "graph" && ptOn(win.id) !== !!ptLayerOf(win.id)) ptPaint(win);
+    // MICRO-PT11 · …and the tab Landscape Matrix's
+    if (LT_ON && win.type === "graph" && ltOn(win.id) !== !!ltLayerOf(win.id)) ltPaint(win);
   }
   if (typing?.el.isConnected) { typing.el.focus(); typing.el.setSelectionRange(typing.a, typing.b); }
   syncGraphLines();
@@ -74917,7 +75290,7 @@ const WINDOW_MENUS: Record<WindowType, WinMenu[]> = {
   console: [],
   script: [],
   // MICRO-MF01 · EMBARGO (lab): no «⋯» of its own yet
-  ...(LAB ? { "functional-matrix": [], "landscape-matrix": [], "landscape-cube": [], "functional-plan": [], "functional-proposals": [] } : {}),
+  ...(LAB ? { "functional-matrix": [], "landscape-matrix": [], "landscape-cube": [], "functional-plan": [], "functional-proposals": [], "data-cube": [] } : {}),
   // SHELF · HDR2 · the list's own verbs, now that `#shelf-bar` is gone. Open and
   // Save are here rather than in the header for one reason: they are punctuation
   // — once when you sit down, once when you get up — while the name, the count
@@ -75122,7 +75495,11 @@ function describeArrangement(a: Arrangement): string {
   const leaf = (name: string): string => {
     const w = byName.get(name);
     if (!w) return name;
+    // MICRO-PT11 · a graph window on a tab (Pattern, Landscape Matrix) says the tab
+    if (w.type === "graph" && LAB && w.state?.["view"] === "pattern") return t("mode.pattern");
+    if (w.type === "graph" && LAB && w.state?.["view"] === "landscape") return t("feat.landscapeMatrix.title");
     if (w.type === "graph") return w.state?.["chain"] === true ? t("win.chain") : t(`mode.${String(w.state?.["mode"] ?? "matrix")}`);
+    if (LAB && w.type === "data-cube") return `${t("dc.title")} (${t(`mode.${String(w.state?.["mode.data-cube"] ?? "cube")}`).toLowerCase()})`;
     if (w.type === "table") {
       const sheet = w.state?.["current.table.sheet"];
       const cards = w.state?.["current.table.view"] === "cards";
@@ -79451,6 +79828,11 @@ registerBuiltinSurfaces({
   }, renderFunctionalProposalsInto: (body: HTMLElement, win: Win) => {
     if (FW_ON && FM_ON) renderFunctionalProposalsInto(body, win.id);
     else { body.textContent = ""; body.appendChild(emptyState("fm.offSwitch")); }
+  },
+  // MICRO-PT11 · the Data cube: the Cube, the plan by horizon or the exploded view (its mode)
+  renderDataCubeInto: (body: HTMLElement, win: Win) => {
+    if (LC_ON) renderDataCubeInto(body, win.id, winModeOf(win) as DcMode);
+    else { body.textContent = ""; body.appendChild(emptyState("lc.offSwitch")); }
   } } : {}),
   // …and the two the hosted panels need: which tab this window shows, and how a
   // panel gets built into a host. `shell/` draws none of them — it only knows

@@ -283,6 +283,15 @@ export const MENUS: MenuDef[] = [
       // MICRO-UX3 (E.D., 2 Dec 2026: «è più da tasto destro su US o gruppo di US
       // selezionate») · its home is the right click on the units: no menu draws it
       ...(LAB ? [cmd("jarReadAs", "jar.readAs", "btn-jar-read-as", { title: "jar.readAsTitle", feature: "functional-matrix", only: NOWHERE, home: "cmds.home.ctxReadAs" })] : []),
+      // MICRO-PT11 (E.D., 7 Dec 2026) · EMBARGO (functional-workspace) · the
+      // commands that GENERATE proposals are tools: a sub-menu here (the menu
+      // Tools went with SEG29), F3 finds them, and they are the buttons of the
+      // Review's tab «Proposals» too. The same rules: the AI only when asked.
+      ...(LAB ? [{ kind: "sub" as const, id: "rvTools", label: "rv.tools", title: "rv.toolsTitle", rows: [
+        cmd("rvAiSelection", "fwp.ai.selection", "btn-rv-ai-selection", { title: "fwp.ai.selectionTitle", feature: "functional-workspace", home: "cmds.home.rvProposals" }),
+        cmd("rvAiGraph", "fwp.ai.graph", "btn-rv-ai-graph", { title: "fwp.ai.graphTitle", feature: "functional-workspace", home: "cmds.home.rvProposals" }),
+        cmd("rvAcceptActivities", "fwp.acceptAllActivities", "btn-rv-accept-activities", { title: "rv.acceptAllTitle", feature: "functional-workspace", home: "cmds.home.rvProposals" }),
+      ] }] : []),
       // MICRO-SEG29 · the instruments that live in a window's header now
       // (Blender's Add menu and the Matrix's own verbs): no menu draws them,
       // F3 finds them and says where they are

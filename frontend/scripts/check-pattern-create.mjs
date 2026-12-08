@@ -151,7 +151,7 @@ try {
   {
     const { ctx, page, errors } = await open(DOC);
     const win = await H(page, () => window.__EM_DRAG__.activeWinId());
-    await page.locator(`[data-win="${win}"] .win-seg [data-mode="pattern"]`).first().click();
+    await page.locator(`[data-win="${win}"] [data-gview-pick]`).first().selectOption("pattern");   // MICRO-PT11 · the view selector
     await page.waitForSelector(".pt-layer [data-fm-bubble]", { timeout: 60000 });
     await W(page, 800);
     // ── 2 · the pure parts ──
@@ -194,7 +194,7 @@ try {
     eq(echo, ["room", "building", "territory", "territory", "building", "room", "territory"],
        "2 · the echo: a wider step measuring only what the step under it measures holds to half the threshold (room → building → territory), back with a margin");
     // ── 3 · group two circles into a pattern ──
-    eq(await stepList(page), ["building", "room", "matrix"], "3 · the steps before: building · room");
+    eq(await stepList(page), ["building", "room"], "3 · the steps before: building · room (PT11: «Matrix» is no option of the scales, ← still lands there)");
     const villa = await idOf(page, "villa"), stalla = await idOf(page, "stalla");
     await page.locator(`.pt-layer [data-fm-unit="${villa}"][data-fm-bubble] .fm-bubble-name`).first().click();
     await W(page, 300);
@@ -218,7 +218,7 @@ try {
     eq([cx.scale, cx.role, [...cx.children].sort()], ["complex", "exemplar", [stalla, villa].sort()],
        "3 · the new pattern: complex, exemplar, the two as members (is_in_functional_unit)");
     await page.waitForFunction(() => [...(document.querySelector(".pt-on [data-fm-scale-pick]")?.options ?? [])].some((o) => o.value === "complex"), null, { timeout: 15000 });
-    eq(await stepList(page), ["complex", "building", "room", "matrix"], "3 · the head's steps see the new scale at once");
+    eq(await stepList(page), ["complex", "building", "room"], "3 · the head's steps see the new scale at once");
     await H(page, () => window.__EM_DRAG__.undo());
     await waitUnits(page, 6);
     ok(true, "3 · ONE step: undo takes the pattern and its memberships away");

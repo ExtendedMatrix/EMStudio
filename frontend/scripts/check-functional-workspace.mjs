@@ -81,7 +81,7 @@ ok(/"\/functional-proposals": _functional_proposals_route/.test(labPy), "the rou
 ok(!/functional-proposals/.test(read("tools/em_bridge.py")), "em_bridge.py names no such route");
 ok(/if context\.get\("functional"\):\n\s+return self\._echo_functional\(context\)/.test(read("tools/llm_provider.py")),
    "the echo provider answers the functional briefing (the whole path without a key)");
-ok(/"functional-plan"[\s\S]{0,80}"functional-proposals"/.test(read("frontend/src/workspace.ts")), "workspace.ts: the two area types");
+ok(/"functional-plan"[\s\S]{0,80}"functional-proposals"/.test(read("frontend/src/workspace.ts")), "workspace.ts: the two area types (MICRO-PT11: aliases, read by migrateWin)");
 
 const paletteStub = { name: "palette-stub", setup(b) {
   b.onResolve({ filter: /\/palette$/ }, () => ({ path: "palette-stub", namespace: "stub" }));
@@ -306,28 +306,34 @@ try {
   const { ctx, page, errors } = await open(DOC);
   await page.waitForSelector('[data-ws="functional"]', { timeout: 30000 });
   await page.click('[data-ws="functional"]');
-  await page.waitForSelector(".fp-card", { timeout: 120000 });
+  // MICRO-PT11 (E.D., 7 Dec 2026) · the desk tidied — the expectations changed ON
+  // PURPOSE: the Functional Matrix is the graph window on its tab Pattern, the
+  // Space (plan) and the Cube are ONE Data cube (its modes), the Proposals a tab
+  // of the Review (the coherence, the Table on «Issues»)
+  await page.waitForSelector('[data-review-tab="proposals"]', { timeout: 120000 });
   const wins = await H(page, () => window.__EM_DRAG__.wins().map((w) => w.type).sort());
-  eq(wins, ["functional-matrix", "functional-plan", "functional-proposals", "graph", "inspector", "landscape-cube", "table"].sort(),
-     "A · the desk: Matrix, Functional Matrix, Space (plan), Cube, Proposals, Inspector, coherence");
-  const box = await H(page, () => Object.fromEntries(window.__EM_DRAG__.wins().map((w) => {
+  eq(wins, ["data-cube", "graph", "graph", "inspector", "table"],
+     "A · the desk (PT11): Matrix, graph window on Pattern, Data cube, Inspector, Review");
+  const ptWin = await H(page, () => window.__EM_DRAG__.pattern()?.win ?? null);
+  ok(!!ptWin, "…one graph window is on its tab Pattern");
+  const box = await H(page, (pw) => Object.fromEntries(window.__EM_DRAG__.wins().map((w) => {
     const el = [...document.querySelectorAll(".tile-area")].find((x) => x.dataset.win === w.id);
     const r = el?.getBoundingClientRect();
-    return [w.type, r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } : null];
-  })));
+    return [w.id === pw ? "pattern" : w.type, r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } : null];
+  })), ptWin);
   if (Object.values(box).every(Boolean)) {
-    // MICRO-UX6 (E.D., p.61) · the plan under the Matrix, the Cube beside the Functional
-    // Matrix, the Proposals and the coherence below, the Inspector a column on the right
-    ok(box.graph.x < box["functional-matrix"].x && box.graph.w < box["functional-matrix"].w,
-       "…the Matrix narrow on the left, the Functional Matrix in the centre");
-    ok(Math.abs(box["functional-plan"].x - box.graph.x) < 4 && box["functional-plan"].y > box.graph.y + 100, "…the Space (plan by horizon) under the Matrix");
-    ok(box["landscape-cube"].x > box["functional-matrix"].x && Math.abs(box["landscape-cube"].y - box["functional-matrix"].y) < 4, "…the Cube beside the Functional Matrix");
-    ok(box["functional-proposals"].y > box["functional-matrix"].y + 100 && box["functional-proposals"].x < box.table.x
-       && Math.abs(box["functional-proposals"].y - box.table.y) < 4, "…below them the Proposals and the coherence, side by side");
-    ok(box.inspector.x > box["landscape-cube"].x && box.inspector.h > box["landscape-cube"].h + box["functional-proposals"].h - 20,
+    ok(box.graph.x < box.pattern.x && box.graph.w < box.pattern.w, "…the Matrix narrow on the left, Pattern in the centre");
+    ok(box.graph.h > box.pattern.h + 100, "…the Matrix the whole column (the plan is a mode of the Data cube now)");
+    ok(box["data-cube"].x > box.pattern.x && Math.abs(box["data-cube"].y - box.pattern.y) < 4, "…the Data cube beside Pattern");
+    ok(box.table.y > box.pattern.y + 100 && Math.abs(box.table.x - box.pattern.x) < 4, "…below them the Review");
+    ok(box.inspector.x > box["data-cube"].x && box.inspector.h > box["data-cube"].h + box.table.h - 20,
        "…the Inspector a column down to the bottom, on the right");
   } else ok(false, `the areas' boxes: ${JSON.stringify(box)}`);
-  ok(await H(page, () => window.__EM_DRAG__.wins().find((w) => w.type === "table")?.state?.["current.table.sheet"] === "Issues"), "…the coherence is the table on «Issues»");
+  ok(await H(page, () => window.__EM_DRAG__.wins().find((w) => w.type === "table")?.state?.["current.table.sheet"] === "Issues"), "…the Review is the table on «Issues»");
+  eq(await H(page, () => [...document.querySelectorAll("[data-review-tab]")].map((b) => b.dataset.reviewTab)), ["warnings", "proposals"], "…its two tabs: Warnings · Proposals");
+  await page.click('[data-review-tab="proposals"]');
+  await page.waitForSelector(".fp-card", { timeout: 120000 });
+  ok(true, "…the tab Proposals: the cards");
   // the Functional Matrix of a graph with no unit: the row and its actions
   await page.waitForSelector(".fw-empty-row", { timeout: 60000 });
   await page.waitForSelector('.fw-empty-row [data-fw-empty-act="proof"]', { timeout: 30000 }).catch(() => {});
@@ -345,6 +351,8 @@ try {
   await page.click(`.fp-card[data-fp-key="${first.key}"] [data-fp-show]`);
   await page.waitForFunction((n) => window.__EM_DRAG__.selectedIds().length === n, first.members.length, { timeout: 10000 });
   eq((await H(page, () => window.__EM_DRAG__.selectedIds())).sort(), [...first.members].sort(), "Mostra: its members are the selection (lit in the Matrix, the Space, the Cube)");
+  const dcWin = await H(page, () => window.__EM_DRAG__.dataCube()?.win);
+  await H(page, (w) => window.__EM_DRAG__.setDataCubeMode(w, "plan"), dcWin);
   await page.waitForFunction(() => document.querySelectorAll(".lc-plan-svg .lc-plan-fp.lc-lit").length > 0, null, { timeout: 60000 }).catch(() => {});
   ok(await H(page, () => document.querySelectorAll(".lc-plan-svg .lc-plan-fp.lc-lit, .lc-plan-svg .lc-plan-fp.lc-sel").length > 0), "…and in the plan of the Space");
   ok(await H(page, (k) => document.querySelector(`.fp-card[data-fp-key="${k}"]`)?.classList.contains("fp-shown"), first.key), "…the card marked");
@@ -376,8 +384,19 @@ try {
      "…in the graph: the functional unit (its name, scale), its first epoch, its three members");
   await page.waitForFunction(() => (window.__EM_DRAG__.functionalMatrix().units ?? 0) >= 1, null, { timeout: 60000 });
   ok(true, "…the Functional Matrix draws it");
+  // MICRO-PT11 · the Review's triage: an accepted proposal leaves «To weigh» for «Accepted»
+  ok(await H(page, (k) => !document.querySelector(`.fp-card[data-fp-key="${k}"]`), first.key), "PT11 · …gone from «Da vagliare»");
+  await page.click('[data-fp-triage="accepted"]');
   await page.waitForSelector(`.fp-card[data-fp-key="${first.key}"][data-fp-status="accepted"]`, { timeout: 10000 });
-  ok(true, "…the card says «accettata»");
+  ok(true, "…in «Accettate» the card says «accettata»");
+  eq(await H(page, () => document.querySelector("[data-fp-count]")?.dataset.fpCount), "1", "…the count of the tab (one)");
+  await page.click('[data-fp-triage="open"]');
+  await page.fill("[data-fp-filter]", "zzz-nessuna");
+  await page.waitForSelector('[data-fp-state="filtered"]', { timeout: 10000 });
+  ok(true, "PT11 · the filter: no proposal matches «zzz-nessuna»");
+  await page.fill("[data-fp-filter]", "");
+  await page.waitForFunction(() => document.querySelectorAll(".fp-card").length === 4, null, { timeout: 10000 });
+  ok(true, "…emptied, the four open proposals again");
   // the AI without a configuration: it says so, the activities stay
   await page.click('[data-fp-ai="graph"]');
   await page.waitForFunction(() => window.__EM_DRAG__.proposals().ai === "unconfigured", null, { timeout: 30000 });
@@ -388,8 +407,17 @@ try {
   await shot(page, "fw-1-desk-v11");
   // a real drag from the Matrix into the accepted brace (the jar of MF05, in the desk)
   const su2 = await byName(page, "SU002");
+  // MICRO-PT11 · the Review shares the coherence window now, and the pointer left
+  // on its AI button would take the focus back (focus follows the pointer,
+  // pointerenter): the pointer goes onto the Matrix first, where the drag starts
+  { const cv = await H(page, () => { const a = document.querySelector('.tile-area[data-win="functional:canvas"]')?.getBoundingClientRect(); return a ? { x: a.x + a.width / 2, y: a.y + a.height / 2 } : null; });
+    if (cv) await page.mouse.move(cv.x, cv.y); }
   await H(page, (id) => window.__EM_DRAG__.jarShow(id), su2);
   await page.waitForTimeout(900);
+  // MICRO-PT11 · two graph windows on the desk now (the Matrix, and Pattern over
+  // its own Matrix): the jump frames the Matrix that is drawn; wait for it there
+  await page.waitForFunction((id) => { const p = window.__EM_DRAG__.jarNodeScreen(id); return !!p && p.x > 0 && p.y > 0 && p.x < innerWidth && p.y < innerHeight; }, su2, { timeout: 8000 })
+    .catch(async () => console.error("jump:", JSON.stringify(await H(page, (id) => ({ p: window.__EM_DRAG__.jarNodeScreen(id), active: window.__EM_DRAG__.activeWinId() }), su2))));
   const from = await H(page, (id) => window.__EM_DRAG__.jarNodeScreen(id), su2);
   await page.waitForSelector(`.tile-fmbody [data-fm-unit="${acc.fu}"] > .fm-area`, { timeout: 30000 });
   const area = await (await page.$(`.tile-fmbody [data-fm-unit="${acc.fu}"] > .fm-area`)).boundingBox();
@@ -419,7 +447,8 @@ try {
   eq((await H(page, () => window.__EM_DRAG__.selectedIds())).length, pl.lastLasso.length, "…and they are the selection");
   // the horizon
   const post = await H(page, () => window.__EM_DRAG__.landscapeCube().answer.planes.find((p) => p.name === "Post antiquity").lane);
-  await page.click(`[data-lc-hz="${post}"]`);
+  // MICRO-PT11 · the horizon is the Data cube's selector (its three modes share it)
+  await page.selectOption("[data-dc-hz-pick]", post);
   await page.waitForFunction((l) => window.__EM_DRAG__.functionalPlan()?.lane === l, post, { timeout: 10000 });
   pl = await H(page, () => window.__EM_DRAG__.functionalPlan());
   ok(pl.items > 0 && pl.items < 64, `the horizon selector: Post antiquity (${pl.items} footprints)`);
@@ -430,6 +459,8 @@ try {
   {
     const o = await open(DOC, { provider: "echo" });
     await o.page.click('[data-ws="functional"]');
+    await o.page.waitForSelector('[data-review-tab="proposals"]', { timeout: 60000 });
+    await o.page.click('[data-review-tab="proposals"]');
     await o.page.waitForSelector('[data-fp-ai="graph"]', { timeout: 60000 });
     await o.page.click('[data-fp-ai="graph"]');
     await o.page.waitForFunction(() => window.__EM_DRAG__.proposals()?.ai === "ok", null, { timeout: 60000 });
@@ -484,12 +515,19 @@ try {
     ok(a.planes.every((p) => p.items.every((i) => [null, "obliterated", "partially_obliterated"].includes(i.obliteration))), "…every footprint with its obliteration (LG6: null, nothing said)");
     eq(a.models?.read, 87, "…the models of the II century read in plan (87 .gltf of the reconstruction)");
     const post = a.planes.find((p) => p.name === "Post antiquity").lane;
-    await o.page.click(`[data-lc-hz="${post}"]`);
+    // MICRO-PT11 · the plan is the Data cube's mode; its horizon the Data cube's selector
+    await H(o.page, (w) => window.__EM_DRAG__.setDataCubeMode(w, "plan"), win);
+    await o.page.waitForSelector("[data-dc-hz-pick]", { timeout: 30000 });
+    await o.page.selectOption("[data-dc-hz-pick]", post);
     await o.page.waitForFunction((l) => window.__EM_DRAG__.functionalPlan()?.lane === l, post, { timeout: 10000 });
     ok(await H(o.page, () => document.querySelectorAll(".lc-plan-svg .lc-plan-fp[data-lc-instance]").length >= 4), "the plan of Post antiquity: the foundations as instances from before (dashed)");
     ok(await H(o.page, () => [...document.querySelectorAll(".lc-plan-svg .lc-plan-fp[data-lc-reader]")].some((g) => g.dataset.lcReader)),
        "…coloured by the functional unit that reads them (the ruin)");
-    // the four layers
+    // the four layers (MICRO-PT11 · the Data cube back to its mode Cube, the horizon kept)
+    await H(o.page, (w) => window.__EM_DRAG__.setDataCubeMode(w, "cube"), win);
+    await o.page.waitForSelector("svg.lc-svg", { timeout: 30000 });
+    eq(await H(o.page, (w) => window.__EM_DRAG__.dataCube(w).hz, win), post, "PT11 · the horizon chosen in the plan is the Cube's too");
+    await H(o.page, (w) => window.__EM_DRAG__.setCube(w, { hz: null }), win);
     const layer = (k) => o.page.click(`[data-lc-layer="${k}"]`);
     eq(await H(o.page, () => document.querySelector("svg.lc-svg")?.dataset.lcLayers), "sym plan", "D · the cube opens with Symbolic and Plan");
     ok(await H(o.page, () => document.querySelectorAll("svg.lc-svg .lc-sym-hull").length >= 7 && !!document.querySelector("svg.lc-svg [data-lc-container]")),
@@ -542,8 +580,9 @@ try {
   // the switch off: nothing of it
   {
     const o = await open(DOC, { embargo: false });
-    eq(await H(o.page, () => [typeof window.__EM_DRAG__.proposals, typeof window.__EM_DRAG__.functionalPlan, !!document.querySelector('[data-ws="functional"]')]),
-       ["undefined", "undefined", false], "switch off: no hook, no tab");
+    eq(await H(o.page, () => [typeof window.__EM_DRAG__.proposals, typeof window.__EM_DRAG__.functionalPlan, !!document.querySelector('[data-ws="functional"]'),
+                                !!document.querySelector("[data-review-tab]")]),
+       ["undefined", "undefined", false, false], "switch off: no hook, no tab (no Review tabs either)");
     await o.ctx.close();
   }
 } finally {

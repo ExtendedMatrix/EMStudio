@@ -88,6 +88,9 @@ export interface LmHost {
   /** write the bond graph ↔ site in the landscape's header (null: removed) */
   bind(graphId: string, siteId: string | null, entry: { path: string | null; title: string | null }): void;
   changed(): void;
+  /** MICRO-PT11 · the rows to light with the selection: a pattern selected,
+   *  its UT (and its sub-patterns'); absent, nothing lit beyond the selection */
+  lit?(): ReadonlySet<string>;
 }
 
 let host: LmHost | null = null;
@@ -256,6 +259,8 @@ export interface LmDrawOpts {
   colW?: number;               // a column's width
   counts?: boolean;            // «name · n» and the rooms (steps 2–4)
   sel?: string | null;
+  /** MICRO-PT11 · rows lit (the UT of the selected pattern) */
+  lit?: ReadonlySet<string> | null;
   t: LmHost["t"];
 }
 
@@ -343,13 +348,14 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
   for (const { id, p, lane: inLane, instance } of apps) {
     const r = rows.get(id)!;
     const selected = o.sel === id || r.members_from.some((m) => m.handle && m.handle === o.sel);
+    const lit = !selected && !!o.lit?.has(id);
     const share = r.present?.find((x) => x.id === inLane)?.share ?? null;
     const attrs = `data-lm-row="${esc(id)}" data-lm-kind="${r.kind}" data-lm-lane="${esc(r.lane ?? "")}" ` +
       `data-lm-in="${esc(inLane === NOLANE ? "" : inLane)}"${instance ? ` data-lm-appearance="${esc(r.lane ?? "")}"` : ""}` +
       `${share !== null ? ` data-lm-share="${share}"` : ""} ` +
       `data-lm-site="${esc(r.site ?? "")}" data-lm-members="${r.members}"` +
       `${r.evidence ? ` data-lm-evidence="${r.evidence}"` : ""}${r.members_rule ? ` data-lm-rule="${r.members_rule}"` : ""}` +
-      `${r.uncertain ? ' data-lm-uncertain="1"' : ""}${r.alternative ? ' data-lm-alt="1"' : ""}${selected ? ' data-lm-selected="1"' : ""}`;
+      `${r.uncertain ? ' data-lm-uncertain="1"' : ""}${r.alternative ? ' data-lm-alt="1"' : ""}${selected ? ' data-lm-selected="1"' : ""}${lit ? ' data-lm-lit="1"' : ""}`;
     const homeName = a.lanes.find((l) => l.id === r.lane)?.name ?? r.lane ?? "";
     const tip = [r.name, r.declared_horizon ? `${t("lm.horizon")}: ${r.declared_horizon}` : "",
                  r.evidence ? t(`fm.ev.${r.evidence}`) : "", r.members ? t("lm.members", { n: r.members }) : "",
@@ -359,6 +365,7 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
       const h = 22, cy = p.y + 4, w = p.w;
       body += `<g class="lm-ut${instance ? " fm-appearance" : ""}" ${attrs}><title>${esc(tip)}</title>` +
         (selected ? `<rect class="fm-hl" x="${p.x - 2}" y="${cy - 2}" width="${w + 4}" height="${h + 4}" rx="4"/>` : "") +
+        (lit ? `<rect class="fm-hl lm-lit-ring" x="${p.x - 2}" y="${cy - 2}" width="${w + 4}" height="${h + 4}" rx="4" fill="none"/>` : "") +
         `<polygon class="lm-hex" stroke="${esc(utStyle().stroke)}" fill="${esc(utStyle().fill)}"${instance ? ' stroke-dasharray="3.5 2"' : ""} points="${p.x + 6},${cy} ${p.x + w - 6},${cy} ${p.x + w},${cy + h / 2} ${p.x + w - 6},${cy + h} ${p.x + 6},${cy + h} ${p.x},${cy + h / 2}"/>` +
         `<text class="lm-uttxt" x="${p.x + w / 2}" y="${cy + 15}" text-anchor="middle">${esc(fit(r.name, w - 14, 5.4))}</text></g>`;
       continue;
@@ -382,6 +389,7 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
     const tx = x + 2 * R + 10;
     body += `<g class="lm-id fm-unit${instance ? " fm-appearance" : ""}" ${attrs} data-lm-bubble="1"${empty ? ' data-lm-empty="1"' : ""}><title>${esc(tip)}</title>` +
       (selected ? `<circle class="fm-hl" cx="${cx}" cy="${cy}" r="${R + 3.5}"/>` : "") +
+      (lit ? `<circle class="fm-hl lm-lit-ring" cx="${cx}" cy="${cy}" r="${R + 3.5}" fill="none"/>` : "") +
       `<rect class="fm-hit" x="${x}" y="${yy}" width="${w}" height="${h}" fill="transparent"/>` +
       `<circle class="lm-bubble" cx="${cx}" cy="${cy}" r="${R}" fill="${empty ? "none" : col}" fill-opacity="${empty ? 0 : pr.closedFillOpacity}" stroke="${col}" stroke-width="1.6"${dash}/>` +
       // the role (PT2, role_modifiers): a type a double border, here too
@@ -570,7 +578,7 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
   const wrap = document.createElement("div");
   wrap.className = "fm-scroll lm-scroll";
   const sel = localSel ?? host.selected();
-  wrap.innerHTML = lmSvg(a, { ...opts, sel, t });
+  wrap.innerHTML = lmSvg(a, { ...opts, sel, t, lit: host.lit?.() ?? null });
   body.appendChild(wrap);
   wire(wrap, a);
   const c = sel ? card(a, sel, t) : null;

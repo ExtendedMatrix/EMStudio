@@ -13933,9 +13933,24 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .lm-steps .lm-step { min-width: 28px; height: 24px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-panel); color: var(--text); font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
 .lm-steps .lm-step:hover:not(:disabled) { background: var(--bg-accent-soft); }
 .lm-steps .lm-step:disabled { opacity: .4; cursor: default; }
-.lm-steps .lm-step[data-fm-step-to="matrix"] { border-color: var(--accent); }
+/* (MICRO-PT11 · E.D., 8 Dec 2026: «quel bracket lì è orribile» — the ← to the
+   Matrix no longer framed in the accent: a step like the others) */
 .lm-steps .lm-zoom-label { min-width: 11em; text-align: center; color: var(--text); }
 .lm-steps .lm-step-dots { letter-spacing: 2px; font-size: 9px; color: var(--text-muted); }
+/* MICRO-PT11 · the graph window's VIEW selector (the epochs' form, ← view ▾ →)
+   and the Matrix's switch «pattern braces» (an icon and its words, no frame of
+   its own beyond the head's buttons) */
+.win-header .win-view .win-view-pick { max-width: 20ch; }
+.win-header .win-braces { display: inline-flex; align-items: center; gap: 4px; flex: none; white-space: nowrap; font: 500 12px var(--font-sans); padding: 1px 8px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-panel); color: var(--text-muted); cursor: pointer; }
+.win-header .win-braces .win-braces-ic { font: 600 11px var(--font-mono, monospace); letter-spacing: -1px; white-space: nowrap; }
+.win-header .win-braces[aria-pressed="true"] { background: var(--bg-accent-soft); color: var(--text); border-color: var(--border-strong); }
+.win-header .win-braces.hdr-compact .win-braces-label { display: none; }
+/* the tab Landscape Matrix: a layer over the canvas, as the tab Pattern's */
+.tile-area.lt-on > canvas { display: none; }
+.tile-area > .lt-layer { flex: 1 1 auto; min-height: 0; height: auto; position: relative; outline: none; background: var(--bg-panel); overflow: auto; }
+/* the Landscape Matrix: the UT of the selected pattern lit */
+.lm-svg [data-lm-lit] .lm-box, .lm-lit-ring { stroke: var(--accent); stroke-width: 2; }
 /* «Matrix · braces»: the Matrix's switch, attached to its segment */
 .win-header .win-seg .win-seg-sub { font-size: 11px; padding-left: 6px; padding-right: 7px; opacity: .85; }
 .win-header .win-seg .win-seg-sub[aria-pressed="true"] { opacity: 1; }
@@ -13945,6 +13960,9 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
    the Epochs | Horizons switch by its initials (E | H) ─────────────────────── */
 .win-header .win-scale { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .win-header .win-scale .fm-scale-head { gap: 0; border: 1px solid var(--border-strong); border-radius: var(--radius); overflow: hidden; background: var(--bg-panel); }
+/* MICRO-PT11 · the scale selector IS the epoch selector: the same arrows (no
+   frame of their own, the ← to the Matrix no longer in the accent) */
+.win-header .win-scale .fm-scale-head .lm-step[data-fm-step-to="matrix"] { border: 0; }
 .win-header .win-scale .fm-scale-head .lm-step { min-width: 0; height: auto; padding: 1px 7px; border: 0; border-radius: 0; background: none; font-size: 12px; }
 .win-header .win-scale .fm-scale-head .lm-step:disabled { opacity: 0.4; cursor: default; }
 .win-header .win-scale .fm-scale-pick { min-width: 0; max-width: 16ch; border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border);

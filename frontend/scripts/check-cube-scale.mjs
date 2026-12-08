@@ -87,7 +87,7 @@ const tt = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
   eq(LC.lcMatchLane({ id: "H4", name: "H4", start: 300, end: 1199 }, graphLanes), "E3", "…(H4 300–1199 → Post)");
   eq(LC.lcMatchLane({ id: "H0", name: "H0", start: -200, end: 50 }, graphLanes), null, "…no overlap: none");
   eq([LC.lcStep("all", 1), LC.lcStep("territory", 1), LC.lcStep("room", 1), LC.lcStep("component", 1), LC.lcStep("territory", -1), LC.lcStep("room", -1)],
-     ["territory", "complex", "component", null, "region", "building"], "the step of the scales (region → city → site → building → room → component; PT6: above territory, region)");
+     ["territory", "settlement", "component", null, "region", "building"], "the step of the scales (region → territory → settlement → complex → building → room → component; PT6: above territory, region; PT10: «settlement» between territory and complex)");
 }
 const sq = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w]];
 const building = {
@@ -326,7 +326,7 @@ try {
     const w = await area(page, "landscape-cube");
     await waitFor(page, (sel) => !!document.querySelector(`${sel} .lc-fp[data-lc-unit]`), body(w), "the cube drawn");
     eq(await H(page, (sel) => [...document.querySelectorAll(`${sel} [data-lc-fs-select] option`)].map((b) => b.value), body(w)),
-       ["all", "region", "territory", "complex", "building", "room", "component"], "A · the scale chooser: all and the six scales (PT6: region)");
+       ["all", "region", "territory", "settlement", "complex", "building", "room", "component"], "A · the scale chooser: all and the seven scales (PT6: region; PT10: settlement)");
     eq(await H(page, (sel) => document.querySelector(`${sel} [data-lc-fs-select]`).value, body(w)), "all", "…«all» first (the cube of MF07)");
     await page.selectOption(`${body(w)} [data-lc-fs-select]`, "building");
     await waitFor(page, (sel) => document.querySelector(sel)?.getAttribute("data-lc-fs") === "building" && !!document.querySelector(`${sel} polygon.lc-vol`), body(w), "building scale");

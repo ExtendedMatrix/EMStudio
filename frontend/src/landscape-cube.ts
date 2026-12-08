@@ -1128,7 +1128,7 @@ function refitOnResize(body: HTMLElement, redraw: () => void): void {
 const LAYER_KEY: Record<LcLayer, string> = { sym: "lc.layer.sym", plan: "lc.layer.plan", prx: "lc.layer.prx", rm: "lc.layer.rm" };
 
 /** The area «Cube». */
-export function renderLandscapeCubeInto(body: HTMLElement, winId: string): void {
+export function renderLandscapeCubeInto(body: HTMLElement, winId: string, lead?: HTMLElement | null): void {
   if (!host) return;
   const h = host;
   const t = h.t;
@@ -1146,6 +1146,8 @@ export function renderLandscapeCubeInto(body: HTMLElement, winId: string): void 
   const v = vs(winId);
   const head = document.createElement("div");
   head.className = "fm-head lc-head";
+  // MICRO-PT11 · the Data cube's horizon, first in the head (its three modes share it)
+  if (lead) head.appendChild(lead);
   // MICRO-MF08 · the functional scale, up and down, the unit entered, the lock, a cube beside
   head.appendChild(scaleBar(winId, fs, scale));
   if (fs === "all" && h.landscape() && h.active()) {
@@ -1604,7 +1606,7 @@ export function planLassoAt(winId: string, poly: ReadonlyArray<P2>): string[] {
 }
 
 /** The area «Space · plan by horizon» of the workspace Functional. */
-export function renderFunctionalPlanInto(body: HTMLElement, winId: string): void {
+export function renderFunctionalPlanInto(body: HTMLElement, winId: string, lead?: HTMLElement | null): void {
   if (!host) return;
   const h = host;
   const t = h.t;
@@ -1615,6 +1617,8 @@ export function renderFunctionalPlanInto(body: HTMLElement, winId: string): void
   body.dataset.lcPlanWin = winId;
   const head = document.createElement("div");
   head.className = "fm-head lc-head";
+  // MICRO-PT11 · in the Data cube the horizon is its own selector (shared by the three modes)
+  if (lead) head.appendChild(lead);
   body.appendChild(head);
   const st = asks.building;
   if (!h.active()) { body.appendChild(note("lc.noDoc", undefined, "none")); return; }
@@ -1627,8 +1631,10 @@ export function renderFunctionalPlanInto(body: HTMLElement, winId: string): void
   const plane = laneOfPlan(winId, a);
   if (!plane) { body.appendChild(note("lc.noLanes", undefined, "empty")); return; }
   // the horizon: one button per plane, the newest first (as the Matrix)
+  // (MICRO-PT11 · not in the Data cube: its selector, first in the head, says it)
   const hz = document.createElement("span");
   hz.className = "lc-hz";
+  if (lead) hz.hidden = true;
   const lab = document.createElement("span");
   lab.className = "fm-note";
   lab.textContent = t("fw.plan.horizon");
@@ -1641,7 +1647,7 @@ export function renderFunctionalPlanInto(body: HTMLElement, winId: string): void
     b.textContent = fit(p.name, 120, 6);
     b.title = p.name;
     b.setAttribute("aria-pressed", String(p.lane === plane.lane));
-    b.addEventListener("click", () => { setPlanView(winId, { lane: p.lane }); h.changed(); });
+    b.addEventListener("click", () => { setPlanView(winId, { lane: p.lane }); hzOf.set(winId, { id: p.lane, name: p.name, start: p.start, end: p.end }); h.changed(); });
     hz.appendChild(b);
   }
   const lasso = document.createElement("button");
@@ -1723,4 +1729,124 @@ export function renderFunctionalPlanInto(body: HTMLElement, winId: string): void
 /** What a plan window shows, for a test or a script. */
 export function lcPlanOf(winId: string): null | { lane: string | null; items: number; obliterated: number; partial: number; scale: number; lasso: boolean; lastLasso: string[] | null } {
   return planState.get(winId) ?? null;
+}
+
+// ── MICRO-PT11 · THE DATA CUBE: the cube, the plan by horizon, the exploded view ──
+//
+// E.D. (7 Dec 2026): «Landscape cube e Space plan non dovrebbero essere viste
+// speciali accorpate sotto un unico data cube?» — approved, «procedi con
+// tutto». MOUNTED, NOT MOVED: the Cube (`renderLandscapeCubeInto`) and the plan
+// (`renderFunctionalPlanInto`) draw as they did; the window chooses which, and
+// the third mode is the Cube with its planes parted (ES1's Shift + wheel made
+// explicit). ONE horizon for the window, whichever mode: the plane the Cube
+// marks is the plane the plan shows (`hzOf` ⇄ `planLane`). The selection is
+// the page's, shared with every other window as before.
+
+export type DcMode = "cube" | "plan" | "exploded";
+/** the distance between the planes of the exploded view, when it is entered */
+const EXPLODED_GAP = 220;
+/** the Cube's own distance, kept while the window is exploded */
+const cubeGapOf = new Map<string, number | null>();
+const explodedOn = new Set<string>();
+
+/** the planes of the window's horizon selector: the answer of the scale it draws */
+function dcPlanes(winId: string, mode: DcMode): Array<{ lane: string; name: string; start: number | null; end: number | null }> {
+  const a = mode === "plan" ? asks.building.answer : asks[lcScaleOf(winId)].answer;
+  if (!a) return [];
+  return a.planes.map((p) => ({ lane: p.lane, name: p.name, start: p.start, end: p.end }));
+}
+
+/** The Data cube's horizon selector, in the form of the graph window's epoch
+ *  selector: ← the horizon ▾ →; «—» the automatic one (the Cube marks no
+ *  plane, the plan shows the plane with most). */
+function dcHorizonPicker(winId: string, mode: DcMode): HTMLElement | null {
+  if (!host) return null;
+  const h = host;
+  const t = h.t;
+  const planes = dcPlanes(winId, mode);
+  if (!planes.length) return null;
+  const cur = lcMatchLane(hzOf.get(winId), planes.map((p) => ({ id: p.lane, name: p.name, start: p.start, end: p.end })));
+  const list: Array<{ lane: string | null; name: string }> = [{ lane: null, name: t("dc.hz.auto") }, ...planes.map((p) => ({ lane: p.lane, name: p.name }))];
+  const i = Math.max(0, list.findIndex((x) => x.lane === cur));
+  const box = document.createElement("span");
+  box.className = "win-seg win-ep dc-hz";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", t("dc.hz.aria"));
+  box.title = t("dc.hz.title");
+  box.dataset.dcHz = cur ?? "";
+  const go = (lane: string | null): void => {
+    const p = planes.find((x) => x.lane === lane);
+    setLcView(winId, { hz: p ? { id: p.lane, name: p.name, start: p.start, end: p.end } : null });
+    setPlanView(winId, { lane: p ? p.lane : null });
+    h.changed();
+  };
+  const arrow = (dir: -1 | 1): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "win-ep-step";
+    b.textContent = dir < 0 ? "←" : "→";
+    b.dataset.dcHzStep = dir < 0 ? "prev" : "next";
+    const to = list[i + dir];
+    b.disabled = !to;
+    const words = to ? t(dir < 0 ? "dc.hz.prev" : "dc.hz.next", { name: to.name }) : "";
+    b.title = words;
+    b.setAttribute("aria-label", words || (dir < 0 ? "←" : "→"));
+    if (to) b.addEventListener("click", (e) => { e.stopPropagation(); go(to.lane); });
+    return b;
+  };
+  const pick = document.createElement("select");
+  pick.className = "win-ep-pick";
+  pick.dataset.dcHzPick = "1";
+  pick.setAttribute("aria-label", t("dc.hz.aria"));
+  for (const x of list) {
+    const o = document.createElement("option");
+    o.value = x.lane ?? "";
+    o.textContent = x.name;
+    o.selected = x.lane === list[i].lane;
+    pick.appendChild(o);
+  }
+  pick.title = list[i].name;
+  pick.addEventListener("pointerdown", (e) => e.stopPropagation());
+  pick.addEventListener("change", () => go(pick.value || null));
+  box.append(arrow(-1), pick, arrow(1));
+  return box;
+}
+
+/** The area «Data cube» in one of its three modes. */
+export function renderDataCubeInto(body: HTMLElement, winId: string, mode: DcMode): void {
+  if (!host) return;
+  // the body changes drawing: what the other mode left on it goes
+  body.classList.remove("lc-plan-body");
+  delete body.dataset.lcPlanWin;
+  delete body.dataset.lcWin;
+  body.classList.add("dc-body");
+  body.dataset.dcWin = winId;
+  body.dataset.dcMode = mode;
+  // the exploded view: the planes parted on entering it (Shift + wheel still
+  // moves them), the Cube's own distance given back on leaving it
+  if (mode === "exploded" && !explodedOn.has(winId)) {
+    cubeGapOf.set(winId, vs(winId).gap);
+    explodedOn.add(winId);
+    setLcView(winId, { gap: EXPLODED_GAP });
+  } else if (mode === "cube" && explodedOn.has(winId)) {
+    explodedOn.delete(winId);
+    setLcView(winId, { gap: cubeGapOf.get(winId) ?? null });
+  }
+  // the plan's lane follows the window's horizon
+  if (mode === "plan") {
+    const lane = lcMatchLane(hzOf.get(winId), dcPlanes(winId, "plan").map((p) => ({ id: p.lane, name: p.name, start: p.start, end: p.end })));
+    if (lane) planLane.set(winId, lane); else planLane.delete(winId);
+  }
+  const lead = dcHorizonPicker(winId, mode);
+  if (mode === "plan") renderFunctionalPlanInto(body, winId, lead);
+  else renderLandscapeCubeInto(body, winId, lead);
+  body.dataset.dcMode = mode;
+  if (mode === "exploded") {
+    const hint = body.querySelector<HTMLElement>("[data-lc-wheel-hint]");
+    if (hint) hint.textContent = host.t("dc.explodedHint");
+  }
+}
+/** What a Data cube window shows, for a test or a script. */
+export function dcStateOf(winId: string): { exploded: boolean; gap: number | null; hz: string | null; lane: string | null } {
+  return { exploded: explodedOn.has(winId), gap: vs(winId).gap, hz: hzOf.get(winId)?.id ?? null, lane: planLane.get(winId) ?? null };
 }

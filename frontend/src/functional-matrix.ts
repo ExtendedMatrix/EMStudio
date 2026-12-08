@@ -1231,8 +1231,11 @@ function scaleControl(winId: string, steps: string[], cur: string, t: FmHost["t"
   // of the Space's epoch selector: ← the scale's name with its list →
   if (pick) {
     box.classList.add("fm-scale-head");
+    // MICRO-PT11 (E.D., 8 Dec 2026) · «Matrix» is not a scale: it left the
+    // list (the window's view selector reaches it); the ← of the closest
+    // scale stays the passage of the semantic zoom to the Matrix
     box.append(arrow("detail"), scalePick(steps, cur, t, (v) => { if (v === "matrix") toMatrix?.(); else go(v); },
-                                          toMatrix ? "matrix" : null, curLabel), arrow("whole"));
+                                          null, curLabel), arrow("whole"));
     return box;
   }
   box.append(arrow("detail"), out, dots, arrow("whole"));

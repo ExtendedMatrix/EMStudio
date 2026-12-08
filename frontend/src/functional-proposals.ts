@@ -279,6 +279,18 @@ function btn(label: string, data: Record<string, string>, title = ""): HTMLButto
 }
 
 /** The area «Proposals». */
+/** MICRO-PT11 · the triage of the Review's tab «Proposals», per window: the
+ *  same shape as the warnings' («To do · Verified»): to weigh · accepted, a
+ *  filter on the name, the function, the why and the source, the count */
+const triageOf = new Map<string, { tab: "open" | "accepted"; q: string }>();
+export function fpTriage(winId: string): { tab: "open" | "accepted"; q: string } {
+  return triageOf.get(winId) ?? { tab: "open", q: "" };
+}
+export function setFpTriage(winId: string, v: Partial<{ tab: "open" | "accepted"; q: string }>): void {
+  triageOf.set(winId, { ...fpTriage(winId), ...v });
+}
+const fold = (x: string): string => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 export function renderFunctionalProposalsInto(body: HTMLElement, _winId: string): void {
   if (!host) return;
   const h = host;
@@ -322,14 +334,55 @@ export function renderFunctionalProposalsInto(body: HTMLElement, _winId: string)
   if (g.activities.status === "missing") { const p = document.createElement("p"); p.className = "fm-note"; p.dataset.fpState = "missing"; p.textContent = t("fwp.missing"); body.appendChild(p); }
   else if (g.activities.status === "off") { const p = document.createElement("p"); p.className = "fm-note"; p.dataset.fpState = "off"; p.textContent = t("fm.off"); body.appendChild(p); }
   else if (g.activities.status === "error") { const p = document.createElement("p"); p.className = "fm-note"; p.dataset.fpState = "error"; p.textContent = t("fm.error", { why: g.activities.error ?? "" }); body.appendChild(p); }
+  // MICRO-PT11 · the triage: to weigh · accepted (with their counts), the filter
+  const tri = fpTriage(_winId);
+  const every = fpList();
+  const nOpen = every.filter((p) => p.status === "open").length;
+  const nDone = every.length - nOpen;
+  const bar = document.createElement("div");
+  bar.className = "fp-triage";
+  const seg = document.createElement("span");
+  seg.className = "tv-tabs seg";
+  seg.setAttribute("role", "group");
+  for (const [k, label] of [["open", t("rv.fp.open", { n: nOpen })], ["accepted", t("rv.fp.accepted", { n: nDone })]] as const) {
+    const b = btn(label, { fpTriage: k });
+    b.setAttribute("aria-pressed", String(tri.tab === k));
+    b.addEventListener("click", () => { setFpTriage(_winId, { tab: k }); h.changed(); });
+    seg.appendChild(b);
+  }
+  const q = document.createElement("input");
+  q.type = "search";
+  q.className = "fq fp-q";
+  q.dataset.fpFilter = "1";
+  q.placeholder = t("rv.fp.filter");
+  q.setAttribute("aria-label", t("rv.fp.filter"));
+  q.value = tri.q;
+  q.addEventListener("pointerdown", (e) => e.stopPropagation());
+  q.addEventListener("input", () => {
+    setFpTriage(_winId, { q: q.value });
+    const at = q.selectionStart;
+    h.changed();
+    // the field keeps the focus across the repaint
+    const again = body.querySelector<HTMLInputElement>("[data-fp-filter]");
+    if (again && again !== q) { again.focus(); if (at != null) again.setSelectionRange(at, at); }
+  });
+  const want = fold(tri.q.trim());
+  const shown = every.filter((p) => (tri.tab === "open" ? p.status === "open" : p.status === "accepted")
+    && (!want || fold([p.name, p.function ?? "", p.why, t(p.source === "ai" ? "fwp.src.ai" : "fwp.src.activity"), t(`fm.scale.${p.scale}`)].join(" ")).includes(want)));
+  const cnt = document.createElement("span");
+  cnt.className = "fcount fp-count";
+  cnt.dataset.fpCount = String(shown.length);
+  cnt.textContent = t("table.rows", { n: String(shown.length) });
+  bar.append(seg, q, cnt);
+  body.appendChild(bar);
   const list = document.createElement("div");
   list.className = "fp-list fm-scroll";
-  const all = fpList();
+  const all = shown;
   if (!all.length) {
     const p = document.createElement("p");
     p.className = "fm-note";
-    p.dataset.fpState = g.activities.status === "loading" ? "loading" : "empty";
-    p.textContent = t(g.activities.status === "loading" ? "fm.loading" : "fwp.none");
+    p.dataset.fpState = g.activities.status === "loading" ? "loading" : every.length ? "filtered" : "empty";
+    p.textContent = t(g.activities.status === "loading" ? "fm.loading" : every.length ? "rv.fp.none" : "fwp.none");
     list.appendChild(p);
   }
   for (const p of all) {

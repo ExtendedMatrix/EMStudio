@@ -108,7 +108,15 @@ export type WindowType =
   // (the cube's footprints from above, the lasso) and the PROPOSALS of
   // functional units (from the activities, from the AI). Lab only.
   | "functional-plan"
-  | "functional-proposals";
+  | "functional-proposals"
+  // MICRO-PT11 (E.D., 7 Dec 2026: «Landscape cube e Space plan non dovrebbero
+  // essere viste speciali accorpate sotto un unico data cube?») · EMBARGO
+  // (landscape-cube) · THE DATA CUBE: one window, three modes — the cube, the
+  // plan by horizon, the exploded view (`WINDOW_MODES`). The four types above
+  // it stay only as ALIASES, read by `migrateWin`: a saved Cube or plan opens
+  // as a Data cube in its mode, a saved Pattern or Landscape Matrix as the
+  // graph window on that tab, saved Proposals as the Review on «Proposals».
+  | "data-cube";
 
 /** A single window instance — its own id + type + type-specific state. */
 export interface Win {
@@ -152,6 +160,16 @@ export const VIEWER_MODES = ["single", "gallery"] as const;
  *  which was not the shelf at all, is the File window's «File del grafo» since
  *  MICRO-CONTENTS-2: one home for where the files are.) */
 export const SHELF_MODES = ["list", "table"] as const;
+/** MICRO-PT11 · the Data cube's modes: the cube (the Landscape cube of MF04),
+ *  the plan by horizon (the Space of MF07), the exploded view (ES1's Shift +
+ *  wheel made a mode of its own: the planes parted) */
+export const DATA_CUBE_MODES = ["cube", "plan", "exploded"] as const;
+export type DataCubeMode = (typeof DATA_CUBE_MODES)[number];
+/** MICRO-PT11 · the views of a graph window that are TABS mounted over its
+ *  Matrix (the window's mode stays `matrix` underneath): the key a saved
+ *  layout or a model leaves in `state.view` for `main.ts` to take up */
+export const GRAPH_TABS = ["landscape", "pattern"] as const;
+export type GraphTab = (typeof GRAPH_TABS)[number];
 
 /** The modes that are listed but cannot be entered yet, with the reason shown
  *  to whoever tries. Data, not an `if` in the header code. Empty since the
@@ -173,6 +191,8 @@ export const WINDOW_MODES: Partial<Record<WindowType, readonly string[]>> = {
   storage: STORAGE_MODES,
   viewer: VIEWER_MODES,
   shelf: SHELF_MODES,
+  // MICRO-PT11 · EMBARGO (landscape-cube) · the Data cube's three modes (lab)
+  ...(LAB ? { "data-cube": DATA_CUBE_MODES } : {}),
 };
 
 /**
@@ -345,11 +365,61 @@ const FUNCTIONAL_DESK_MF07: Arrangement = {
             b: { dir: "row", ratio: 0.42, a: { win: "proposals" },
                  b: { dir: "row", ratio: 0.52, a: { win: "inspector" }, b: { win: "coherence" } } } },
 };
+/**
+ * MICRO-PT11 (E.D., 7 Dec 2026: «procedi con tutto») · THE DESK TIDIED: the
+ * Matrix narrow on the left, the whole column (the source of the drags) | the
+ * graph window on its tab Pattern in the centre, the Data cube beside it (the
+ * plan by horizon is one of its modes now) | the Review under them (the
+ * warnings and the proposals, two tabs of one panel) | the Inspector a column
+ * down to the bottom. The menu of the area: Data cube · Graph (Matrix /
+ * Landscape Matrix / Pattern) · Review.
+ */
+const FUNCTIONAL_DESK_PT11: Arrangement = {
+  // the graph window on Pattern first: the ANCHOR (`windowType`) of the tab
+  wins: [
+    { name: "fm", type: "graph", state: { mode: "matrix", view: "pattern" } },
+    { name: "canvas", type: "graph", state: { mode: "matrix" } },
+    { name: "cube", type: "data-cube", state: { "mode.data-cube": "cube" } },
+    { name: "inspector", type: "inspector" },
+    { name: "coherence", type: "table", state: { "current.table.sheet": "Issues" } },
+  ],
+  active: "fm",
+  layout: { dir: "row", ratio: 0.18,
+            a: { win: "canvas" },
+            b: { dir: "row", ratio: 0.74,
+                 a: { dir: "col", ratio: 0.62,
+                      a: { dir: "row", ratio: 0.6, a: { win: "fm" }, b: { win: "cube" } },
+                      b: { win: "coherence" } },
+                 b: { win: "inspector" } } },
+};
+/** MICRO-PT11 · the two models of MF05 with the PT11 windows: A's Functional
+ *  Matrix and Landscape Matrix are graph windows on those tabs, B's Cube a
+ *  Data cube */
+const FUNCTIONAL_A_PT11: Arrangement = {
+  ...FUNCTIONAL_A,
+  wins: [
+    { name: "fm", type: "graph", state: { mode: "matrix", view: "pattern" } },
+    { name: "canvas", type: "graph", state: { mode: "matrix" } },
+    { name: "land", type: "graph", state: { mode: "matrix", view: "landscape" } },
+    { name: "inspector", type: "inspector" },
+    { name: "coherence", type: "table", state: { "current.table.sheet": "Issues" } },
+  ],
+};
+const FUNCTIONAL_B_PT11: Arrangement = {
+  ...FUNCTIONAL_B,
+  wins: [
+    { name: "fm", type: "graph", state: { mode: "matrix", view: "pattern" } },
+    { name: "canvas", type: "graph", state: { mode: "matrix" } },
+    { name: "cube", type: "data-cube", state: { "mode.data-cube": "cube" } },
+    { name: "inspector", type: "inspector" },
+    { name: "coherence", type: "table", state: { "current.table.sheet": "Issues" } },
+  ],
+};
 const FUNCTIONAL_ON: boolean = LAB && featureOn("functional-workspace");
 const FUNCTIONAL: WorkspacePreset | null = FUNCTIONAL_ON ? {
   id: "functional", labelKey: "ws.functional", hintKey: "ws.qFunctional",
-  icon: "{}", windowType: "functional-matrix", builtin: true,
-  arrangement: FUNCTIONAL_DESK,
+  icon: "{}", windowType: "graph", builtin: true,
+  arrangement: FUNCTIONAL_DESK_PT11,
 } : null;
 
 /**
@@ -626,12 +696,13 @@ export const WORKSPACE_TEMPLATES: WorkspacePreset[] = [
   // MICRO-MF05 · EMBARGO · the two layouts of «Funzionale» (lab, its switch on)
   ...(FUNCTIONAL_ON ? [
     // MICRO-MF07 · the desk (the tab's own arrangement) as a model too
-    { id: "functional-desk", labelKey: "ws.functionalDesk", hintKey: "ws.qFunctional", icon: "{}", windowType: "functional-matrix" as WindowType,
-      arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_DESK)) as Arrangement },
-    { id: "functional-a", labelKey: "ws.functionalA", hintKey: "ws.qFunctional", icon: "{}", windowType: "functional-matrix" as WindowType,
-      arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_A)) as Arrangement },
-    { id: "functional-b", labelKey: "ws.functionalB", hintKey: "ws.qFunctional", icon: "{}", windowType: "functional-matrix" as WindowType,
-      arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_B)) as Arrangement },
+    // (MICRO-PT11 · with the Data cube, the tabs of the graph window and the Review)
+    { id: "functional-desk", labelKey: "ws.functionalDesk", hintKey: "ws.qFunctional", icon: "{}", windowType: "graph" as WindowType,
+      arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_DESK_PT11)) as Arrangement },
+    { id: "functional-a", labelKey: "ws.functionalA", hintKey: "ws.qFunctional", icon: "{}", windowType: "graph" as WindowType,
+      arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_A_PT11)) as Arrangement },
+    { id: "functional-b", labelKey: "ws.functionalB", hintKey: "ws.qFunctional", icon: "{}", windowType: "graph" as WindowType,
+      arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_B_PT11)) as Arrangement },
   ] : []),
 ];
 
@@ -829,7 +900,9 @@ export const WINDOW_TYPE_META: Record<WindowType, { icon: string; labelKey: stri
               "landscape-cube": { icon: windowIcon("landscape-cube"), labelKey: "feat.landscapeCube.title" },
               // MICRO-MF07 · the plan by horizon and the proposals
               "functional-plan": { icon: windowIcon("functional-plan"), labelKey: "fw.plan.title" },
-              "functional-proposals": { icon: windowIcon("functional-proposals"), labelKey: "fw.proposals.title" } } : {}),
+              "functional-proposals": { icon: windowIcon("functional-proposals"), labelKey: "fw.proposals.title" },
+              // MICRO-PT11 · the Data cube
+              "data-cube": { icon: windowIcon("data-cube"), labelKey: "dc.title" } } : {}),
 } as Record<WindowType, { icon: string; labelKey: string }>;
 
 /** The window type the active workspace currently shows — the ACTIVE window's
@@ -995,6 +1068,25 @@ export function migrateWin(w: Win): Win {
     state["mode"] = "dtc";
     return { ...w, state };
   }
+  // MICRO-PT11 (E.D., 7 Dec 2026, «procedi con tutto») · the windows of the
+  // Functional area tidied: the Cube and the plan by horizon are the modes of
+  // ONE Data cube; the Pattern and the Landscape Matrix are TABS of the graph
+  // window (`state.view`, taken up by main.ts); the Proposals are the tab
+  // «Proposals» of the Review (the Table on its sheet of the warnings)
+  if (w.type === "landscape-cube" || w.type === "functional-plan") {
+    state["mode.data-cube"] = w.type === "functional-plan" ? "plan" : "cube";
+    return { ...w, type: "data-cube", state };
+  }
+  if (w.type === "functional-matrix" || w.type === "landscape-matrix") {
+    state["mode"] = "matrix";
+    state["view"] = w.type === "functional-matrix" ? "pattern" : "landscape";
+    return { ...w, type: "graph", state };
+  }
+  if (w.type === "functional-proposals") {
+    state["current.table.sheet"] = "Issues";
+    state["current.table.reviewTab"] = "proposals";
+    return { ...w, type: "table", state };
+  }
   if (w.type === "emtree" && state["current.panel"] === "nodelist") {
     delete state["current.panel"];
     return { ...w, type: "outliner", state };
@@ -1146,7 +1238,11 @@ function loadRegistry(): Registry {
       const fw = (parsed as Record<string, Partial<WorkspaceWindows> | undefined>).functional;
       const tree = fw ? (fw.maxOf ? fw.saved : fw.layout) as Pane | undefined : undefined;
       const sig = fw && Array.isArray(fw.wins) && tree ? paneSignature(tree, fw.wins as Win[]) : null;
-      if (sig && (sig === arrangementSignature(FUNCTIONAL_A) || sig === arrangementSignature(FUNCTIONAL_DESK_MF07))) {
+      // MICRO-PT11 · …and the desk as UX6 seeded it (the plan, the Cube and
+      // the Proposals as areas): reseeded once as the PT11 desk; a reshaped
+      // one keeps its areas, each migrated by `migrateWin`
+      if (sig && (sig === arrangementSignature(FUNCTIONAL_A) || sig === arrangementSignature(FUNCTIONAL_DESK_MF07)
+                  || sig === arrangementSignature(FUNCTIONAL_DESK))) {
         delete (parsed as Record<string, unknown>).functional;
         migratedOnLoad = true;
       }
