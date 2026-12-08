@@ -217,10 +217,78 @@ export interface MappingEditorState {
   landing?: Landing;
   /** a provisional apply on the graph open now, still to be written or removed */
   trial?: { injector: string; nodes: number } | null;
+  /** MICRO-PT16 · EMBARGO (lab) · «Punti quota» offered among the ways of reading */
+  spotOn?: boolean;
+  spot?: SpotState;
 }
 
-export type MappingKind = "authored" | "file" | "registry" | "none";
+/** MICRO-PT16 · a table of SPOT HEIGHTS (cores, map readings, testimonies): the
+ *  mapping is s3Dgraphy's kind `spot_heights` (importer.spot_heights), written
+ *  here as its JSON — the groups of columns, the categories, the sentinels, the
+ *  vocabulary — proposed from the table by the library (`propose`), confirmed
+ *  by the person; the table category → epoch is chosen at import among the
+ *  graph's epochs, never invented. */
+export interface SpotState {
+  /** what the table holds (`api.spot_heights_source`) */
+  source?: { format?: string; header?: string[]; letters?: string[]; rows?: number; geometry?: string | null;
+             note?: string | null; positions?: number;
+             /** the library's proposal: groups by name ({key} templates) or a list, the categories found */
+             proposal?: { groups?: unknown; categories?: unknown[] } } | null;
+  /** the mapping as JSON text (edited here) */
+  text: string;
+  /** the category → epoch chosen at import (an id of the graph, or null = none) */
+  epochs: Record<string, string | null>;
+  /** the epochs of the target graph */
+  graphEpochs: Array<{ id: string; name: string; start?: number | null; end?: number | null }>;
+  /** the CRS of the positions, when the mapping does not say it */
+  crs: string;
+  /** the first rows read → the nodes that will be born */
+  preview?: SpotPreview | null;
+  /** the import's report, in words */
+  report?: string;
+  error?: string;
+}
+export interface SpotPreview {
+  records?: Array<{ row: number; key: string; readings?: unknown[]; position?: unknown }>;
+  categories?: Array<{ key: string; label?: string; count?: number }>;
+  epochs?: Array<{ key: string; said: unknown; epoch: string | null; source: string; unresolved: boolean }>;
+  nodes?: { documents: number; extractors: number; units: number; regions: number; campaigns: number };
+  absent?: number; inverted?: unknown[]; unknown_codes?: unknown[]; missing_columns?: string[];
+  vocabulary?: { scheme?: string; version?: string } | null;
+}
+
+/** the spot mapping in the text, or why it is not one ("" = none written) */
+export function spotMapping(sp: SpotState | undefined): { mapping: Record<string, unknown> | null; error: string } {
+  const text = sp?.text?.trim() ?? "";
+  if (!text) return { mapping: null, error: "" };
+  try {
+    const m = JSON.parse(text) as Record<string, unknown>;
+    if (!m || typeof m !== "object" || m.kind !== "spot_heights") return { mapping: null, error: t("pt16.me.notSpot") };
+    return { mapping: m, error: "" };
+  } catch (e) {
+    return { mapping: null, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+/** the draft of a spot mapping from what the library proposed for the table */
+export function spotDraft(path: string, source: SpotState["source"]): Record<string, unknown> {
+  const name = (path.split(/[\\/]/).pop() || "spot").replace(/\.[^.]+$/, "");
+  return {
+    kind: "spot_heights", name: `${name}_punti_quota`, format: source?.format ?? "",
+    spot_heights: {
+      prefix: name.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 16) || "pq",
+      record: { key: "", document: "", campaign: "", source: "", note: "" },
+      heights: "absolute", absent: [0, "0", "0.00", ""],
+      groups: source?.proposal?.groups ?? [], categories: source?.proposal?.categories ?? [],
+    },
+    epochs: {},
+  };
+}
+
+export type MappingKind = "authored" | "file" | "registry" | "none" | "spot";
 export const MAPPING_KINDS: readonly MappingKind[] = ["authored", "file", "registry", "none"];
+/** MICRO-PT16 · the kinds a lab build offers: «Punti quota» too */
+export const mappingKindsOf = (state: MappingEditorState): readonly MappingKind[] =>
+  state.spotOn ? [...MAPPING_KINDS, "spot"] : MAPPING_KINDS;
 
 /**
  * THE THREE WAYS A TABLE ENTERS A GRAPH — one vocabulary, used by the editor,
@@ -328,6 +396,13 @@ export interface MappingEditorHandlers {
   dropTrial(): void;
   exportJson(): void;
   saveToRegistry(): void;
+  /** MICRO-PT16 · the spot heights: read the table (and propose), edit the
+   *  mapping, choose an epoch per category, the CRS, preview */
+  spotRead?(): void;
+  spotSetText?(text: string): void;
+  spotSetEpoch?(key: string, epoch: string | null): void;
+  spotSetCrs?(crs: string): void;
+  spotPreview?(): void;
 }
 
 // ── the serialiser: choices → the mapping JSON ──────────────────────────────
@@ -464,6 +539,7 @@ export function renderMappingEditor(host: HTMLElement,
     panel.appendChild(relationsBox(state, handlers, busy));
     panel.appendChild(outputBox(state, handlers, busy));
   }
+  if (state.mappingKind === "spot" && state.spotOn) panel.appendChild(spotBox(state, handlers, busy));
   panel.appendChild(landingBox(state, handlers, busy));
   if (state.note) {
     const note = document.createElement("p");
@@ -1192,14 +1268,14 @@ function mappingBox(state: MappingEditorState, h: MappingEditorHandlers,
   const kind = state.mappingKind ?? "authored";
   const row = document.createElement("div");
   row.className = "me-radios";
-  for (const k of MAPPING_KINDS) {
-    row.appendChild(radio("me-mapping", k, k === kind, t(`me.mapping.${k}`), busy,
+  for (const k of mappingKindsOf(state)) {
+    row.appendChild(radio("me-mapping", k, k === kind, t(k === "spot" ? "pt16.me.kind" : `me.mapping.${k}`), busy,
                           () => h.setMappingKind(k)));
   }
   section.appendChild(row);
   const hint = document.createElement("p");
   hint.className = "me-muted";
-  hint.textContent = t(`me.mapping.${kind}Why`);
+  hint.textContent = kind === "spot" ? t("pt16.me.kindWhy") : t(`me.mapping.${kind}Why`);
   if (kind === "file" || kind === "registry") {
     const ref = document.createElement("div");
     ref.className = "me-row";
@@ -1303,7 +1379,8 @@ function landingBox(state: MappingEditorState, h: MappingEditorHandlers,
   apply.textContent = t("me.applyOne");
   const kind = state.mappingKind ?? "authored";
   const otherBlock = busy || !!refused || !state.path.trim()
-    || (kind === "authored" && (!state.fields.length || state.verdict?.ok === false));
+    || (kind === "authored" && (!state.fields.length || state.verdict?.ok === false))
+    || (kind === "spot" && !spotMapping(state.spot).mapping);
   // DEV29 B7 · what blocks Apply OTHER than the mapping's name/path, so typing
   // the name can enable it in place (the first click then works)
   apply.dataset.otherBlock = otherBlock ? "1" : "";
@@ -1344,6 +1421,127 @@ function landingBox(state: MappingEditorState, h: MappingEditorHandlers,
       mode: a.landing ? t(`land.${a.landing}`) : "", rows: String(a.rows ?? 0),
       nodes: String(a.nodes_added ?? 0), edges: String(a.edges_added ?? 0) });
     section.appendChild(report);
+  }
+  return section;
+}
+
+// ── MICRO-PT16 · the spot heights ───────────────────────────────────────────
+
+function spotBox(state: MappingEditorState, h: MappingEditorHandlers, busy: boolean): HTMLElement {
+  const section = box("pt16.me.head");
+  section.dataset.box = "spot";
+  const sp = state.spot ?? { text: "", epochs: {}, graphEpochs: [], crs: "" };
+  const acts = document.createElement("div");
+  acts.className = "me-row";
+  const read = document.createElement("button");
+  read.dataset.action = "spot-read";
+  read.textContent = t("pt16.me.read");
+  read.disabled = busy || !state.path.trim();
+  read.addEventListener("click", () => h.spotRead?.());
+  acts.appendChild(read);
+  section.appendChild(acts);
+  if (sp.source) {
+    const p = document.createElement("p");
+    p.className = "me-muted";
+    p.dataset.spotSource = "1";
+    const g0 = sp.source.proposal?.groups as unknown;
+    const groups = Array.isArray(g0) ? g0.length : g0 && typeof g0 === "object" ? Object.keys(g0).length : 0;
+    p.textContent = t("pt16.me.source", { format: String(sp.source.format ?? ""), rows: String(sp.source.rows ?? 0),
+      cols: String(sp.source.header?.length ?? 0), groups: String(groups), positions: String(sp.source.positions ?? 0) })
+      + (sp.source.note ? ` · ${sp.source.note}` : "");
+    section.appendChild(p);
+  }
+  // the mapping, as JSON
+  const lab = document.createElement("p");
+  lab.className = "me-muted";
+  lab.textContent = t("pt16.me.mappingText");
+  section.appendChild(lab);
+  const ta = document.createElement("textarea");
+  ta.className = "me-spot-json";
+  ta.dataset.field = "spot-mapping";
+  ta.rows = 12;
+  ta.spellcheck = false;
+  ta.value = sp.text;
+  ta.disabled = busy;
+  ta.addEventListener("change", () => h.spotSetText?.(ta.value));
+  section.appendChild(ta);
+  const parsed = spotMapping(sp);
+  if (parsed.error) {
+    const e = document.createElement("p"); e.className = "me-note"; e.dataset.spotError = "1"; e.textContent = parsed.error;
+    section.appendChild(e);
+  }
+  // the CRS of the positions
+  const crsRow = document.createElement("label");
+  crsRow.className = "me-row";
+  crsRow.appendChild(document.createTextNode(t("pt16.me.crs")));
+  const crs = document.createElement("input");
+  crs.type = "text"; crs.value = sp.crs; crs.placeholder = "EPSG:3004"; crs.dataset.field = "spot-crs";
+  crs.disabled = busy;
+  crs.addEventListener("change", () => h.spotSetCrs?.(crs.value));
+  crsRow.appendChild(crs);
+  section.appendChild(crsRow);
+  const pv = document.createElement("button");
+  pv.dataset.action = "spot-preview";
+  pv.textContent = t("pt16.me.preview");
+  pv.disabled = busy || !parsed.mapping || !state.path.trim();
+  pv.addEventListener("click", () => h.spotPreview?.());
+  section.appendChild(pv);
+  const prev = sp.preview;
+  if (prev) {
+    // the table category → epoch: the mapping's, changed here; a category whose
+    // epoch the graph does not have is SAID, never invented
+    const tbl = document.createElement("table");
+    tbl.className = "me-spot-epochs";
+    tbl.dataset.spotEpochs = String(prev.epochs?.length ?? 0);
+    const hd = document.createElement("tr");
+    for (const k of ["pt16.me.category", "pt16.me.said", "pt16.me.epoch"]) { const th = document.createElement("th"); th.textContent = t(k); hd.appendChild(th); }
+    tbl.appendChild(hd);
+    for (const e of prev.epochs ?? []) {
+      const tr = document.createElement("tr");
+      tr.dataset.spotCat = e.key;
+      if (e.unresolved || !e.epoch) tr.className = "me-spot-flag";
+      const c1 = document.createElement("td");
+      const cat = prev.categories?.find((c) => c.key === e.key);
+      c1.textContent = cat?.label && cat.label !== e.key ? `${e.key} · ${cat.label}` : e.key;
+      const c2 = document.createElement("td");
+      c2.textContent = e.said == null || e.said === "" ? "—" : String(e.said);
+      if (e.unresolved) c2.textContent += ` (${t("pt16.me.unresolved")})`;
+      const c3 = document.createElement("td");
+      const sel = document.createElement("select");
+      sel.dataset.spotEpoch = e.key;
+      const none = document.createElement("option"); none.value = ""; none.textContent = t("pt16.me.noEpoch"); sel.appendChild(none);
+      for (const g of sp.graphEpochs) { const o = document.createElement("option"); o.value = g.id; o.textContent = g.name; sel.appendChild(o); }
+      sel.value = e.epoch ?? "";
+      sel.disabled = busy;
+      sel.addEventListener("change", () => h.spotSetEpoch?.(e.key, sel.value || null));
+      c3.appendChild(sel);
+      tr.append(c1, c2, c3);
+      tbl.appendChild(tr);
+    }
+    section.appendChild(tbl);
+    if (!sp.graphEpochs.length) {
+      const p = document.createElement("p"); p.className = "me-muted"; p.textContent = t("pt16.me.noGraphEpochs");
+      section.appendChild(p);
+    }
+    const n = prev.nodes;
+    const said = document.createElement("p");
+    said.className = "me-muted";
+    said.dataset.spotPreview = JSON.stringify(n ?? {});
+    said.textContent = t("pt16.me.previewSaid", { rows: String(prev.records?.length ?? 0), docs: String(n?.documents ?? 0),
+      ext: String(n?.extractors ?? 0), regions: String(n?.regions ?? 0), camps: String(n?.campaigns ?? 0),
+      absent: String(prev.absent ?? 0), inverted: String(prev.inverted?.length ?? 0), unknown: String(prev.unknown_codes?.length ?? 0) })
+      + (prev.missing_columns?.length ? ` · ${t("pt16.me.missing", { cols: prev.missing_columns.join(", ") })}` : "");
+    section.appendChild(said);
+  }
+  if (sp.report) {
+    const pre = document.createElement("pre");
+    pre.className = "me-spot-report";
+    pre.dataset.spotReport = "1";
+    pre.textContent = sp.report;
+    section.appendChild(pre);
+  }
+  if (sp.error) {
+    const e = document.createElement("p"); e.className = "me-note"; e.textContent = sp.error; section.appendChild(e);
   }
   return section;
 }

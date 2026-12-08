@@ -75,6 +75,9 @@ import {
   type MappingEditorHandlers,
   type MappingEditorState,
   type RelationDraft,
+  spotDraft,
+  spotMapping,
+  type SpotState,
 } from "./mapping-editor";
 import {
   badgeClass,
@@ -195,7 +198,7 @@ import { ColoursWindow, screenArea, type SystemWindow } from "./colours-window";
 // MICRO-U · vocabularies installed like fonts, the double value, «Collega a vocabolario…»
 import { declareVocabularies, isControlled, termOf, termPatch } from "./vocab-terms";
 import { VocabState, linkDialog, valueTermEl, vocabContent, type VocabHost } from "./vocab-ui";
-import { ExtensionsState, declareProfiles, declaredOf, formsOf, formVocabulariesOf, labelIn as extLabelIn, nameOfIri, qualiaOf, redeclareProfiles, stringsOf, typeLabel as packageTypeLabel, type ExtNewer, type OverlayDoc } from "./extensions-state";
+import { ExtensionsState, schemesOf, declareProfiles, declaredOf, formsOf, formVocabulariesOf, labelIn as extLabelIn, nameOfIri, qualiaOf, redeclareProfiles, stringsOf, typeLabel as packageTypeLabel, type ExtNewer, type OverlayDoc } from "./extensions-state";
 import { archiveOfFile, extensionsContent, extensionsFilter, extensionsSig, newerFlow, type ExtDevHost, type ExtWindowHost } from "./extensions-window";
 import { SHOWME_MS, nodeForSection, showPlan, type WherePlace } from "./extensions-where";
 import { NodePluginsState, nodePluginsSection } from "./node-plugins";
@@ -238,8 +241,8 @@ import {
 import { buildNodeList, outlinerMark, type NodeListCallbacks } from "./nodelist";
 // MICRO-OUTLINER-UNICO · the one Outliner (sources → graphs → every dimension)
 import { countUnits, emptyFacts, setSystemParadataShown, type Dim, type ExtractorsFacts, type OutlinerOpts, type OutlinerSourceIn, type ThreeFacts, type URow } from "./outliner-tree";
-import { colourKey, extEyeKeys, extEyeOpen, extMatches, extTree, filterSummary, filtersOn, kindColours, refersValue, refersWords, resolveRefers,
-  type ExtAnswer, type ExtFilters, type ExtItem } from "./extractors-space";
+import { colourKeyBy, colourMap, drawChoice, extEyeKeys, extEyeOpen, extMatches, extTree, filterSummary, filtersOn, refersValue, refersWords, resolveRefers,
+  type ExtAnswer, type ExtDrawChoice, type ExtFilters, type ExtItem } from "./extractors-space";
 import { buildOutline } from "./outline";
 import { epochKind, epochsOf as epochsOfNode, planDoes, planEpochs, type EpochPlan, type EpochVerb } from "./epoch-moves";
 import { mountUnifiedOutliner, outlinerSelector, readOpts, type SpaceRowDeps } from "./unified-outliner";
@@ -3298,6 +3301,15 @@ window.__EM_SCENE__ = () => {
         outliner: pt14OutlinerFacts() ? { lit: pt14OutlinerFacts()!.lit, all: pt14OutlinerFacts()!.all, off: pt14OutlinerFacts()!.off, summary: pt14OutlinerFacts()!.summary,
           tree: pt14OutlinerFacts()!.tree.map((c) => ({ label: c.label, eye: c.eye, lit: c.lit, all: c.all, docs: c.kids?.length ?? 0 })) } : null };
     },
+    // MICRO-PT16 · the spot heights: the editor opened on a source with «Punti quota», its
+    // state (preview, report), the handlers; the Space's draw choice (circle · extruded)
+    pt16Open: (path: string, target: "new" | "this" = "this") => { openImportDoor({ path, mappingKind: "spot", target, landing: "baked" }); return true; },
+    pt16: () => ({ kind: meState.mappingKind, busy: meState.busy, note: meState.note, applied: meState.applied, spot: meState.spot ?? null }),
+    pt16Do: (k: "spotRead" | "spotPreview" | "apply", ...a: unknown[]) => { (meHandlers as unknown as Record<string, (...x: unknown[]) => void>)[k]?.(...a); return true; },
+    pt16SetText: (text: string) => { meHandlers.spotSetText?.(text); return true; },
+    pt16SetEpoch: (key: string, epoch: string | null) => { meHandlers.spotSetEpoch?.(key, epoch); return true; },
+    pt16SetCrs: (crs: string) => { meHandlers.spotSetCrs?.(crs); return true; },
+    pt16Draw: (patch?: Partial<ExtDrawChoice>, winId?: string) => { if (patch) setPt16Draw(patch, winId); return pt16Draw(winId); },
     pt14Item: (id: string) => { const x = pt14State.val?.items.find((i) => i.extractor === id); return x ? pt14Fresh(x) : null; },
     pt14SetFilters: (f: ExtFilters, winId?: string) => setPt14Filters(f, winId),
     pt14Refers: (ids: string[], pre: Parameters<typeof pt14RefersDialog>[1]) => pt14RefersDialog(ids, { auto: true, ...(pre ?? {}) }),
@@ -19728,7 +19740,10 @@ async function readMappedSource(
                  : mappingPath ? { mapping_path: mappingPath }
                                : { mapping_name: mappingName }),
       mode: "volatile",
-      attach_only: true,
+      // a spot table MAKES its readings (a document, an extractor, a unit per
+      // reading): attaching to units that exist is not what it does
+      ...(inline && (inline as Record<string, unknown>).kind === "spot_heights"
+        ? { options: o.spotOptions ?? {} } : { attach_only: true }),
       ...(Number(o.headerRow) > 1 ? { header_row: Number(o.headerRow) } : {}),
       ...(typeof o.sourceLang === "string" && o.sourceLang ? { source_lang: o.sourceLang } : {}),
       // the host graph travels in the body: the bridge holds no documents, so
@@ -19741,6 +19756,7 @@ async function readMappedSource(
     });
     if (!answer) return null;
     const g = answer.graph?.graph;
+    if (inline && (inline as Record<string, unknown>).kind === "spot_heights") pt16SpotReport(answer.report);
     return {
       nodes: g && Array.isArray(g.nodes) ? g.nodes : [],
       edges: g?.edges ?? [],
@@ -19844,6 +19860,10 @@ function auxSpecOfEditor(): Pick<AuxiliaryFile, "name" | "locator" | "fileType" 
     case "file":
       return { name, locator, fileType: "mapped_source" as AuxFileType,
                options: { mappingPath: s.mappingPath ?? "" } };
+    case "spot":
+      // MICRO-PT16 · a spot mapping travels with the row, and so do the epochs and the CRS
+      return { name, locator, fileType: "mapped_source" as AuxFileType,
+               options: { mapping: spotMapping(s.spot).mapping ?? {}, spotOptions: pt16SpotOptions() } };
     case "registry":
       return row && row.fileType !== "mapped_source"
         ? { name, locator, fileType: row.fileType, options: { ...(row.options ?? {}), mapping: s.mappingName ?? "" } }
@@ -19902,6 +19922,7 @@ async function applyImportDoor(): Promise<boolean> {
         }
       } else {
         const spec = kind === "authored" ? { mapping: buildMapping(s) }
+          : kind === "spot" ? { mapping: spotMapping(s.spot).mapping, options: pt16SpotOptions() }
           : kind === "file" ? { mapping_path: s.mappingPath ?? "" }
           : { mapping_name: s.mappingName ?? "" };
         const answer = await applyMapping({ path, ...spec,
@@ -19913,6 +19934,7 @@ async function applyImportDoor(): Promise<boolean> {
           mode: landing === "volatile" ? "volatile" : "bake" });
         doc = answer?.graph;
         report = auxReportOf(answer?.report);
+        if (kind === "spot") pt16SpotReport(answer?.report);
       }
       if (!doc) throw new Error("no graph in response");
     } catch (e) {
@@ -21920,6 +21942,8 @@ function pt9OverlayExtras(sec: HTMLElement): void {
 const pt14State: { key: string; val: ExtAnswer | null; asking: boolean; at: number; err: string } = { key: "", val: null, asking: false, at: 0, err: "" };
 let pt14SceneCache: { key: string; val: SceneExtractors | null } | null = null;
 const PT14_FILTERS = "pt14.filters";
+/** MICRO-PT16 · how a view draws its extractors (circle · extruded) and what colours them (kind · category) */
+const PT16_DRAW = "pt16.draw";
 function pt14Key(): string {
   const st = store!;
   const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
@@ -21997,11 +22021,40 @@ function pt14Pass(winId?: string | null): (it: ExtItem) => boolean {
 }
 const pt14Hidden = (): Set<string> => new Set(space3dPrefs().hidden);
 /** the colours of the kinds (the rule's palette, the EXT style for the plain extractor) */
-function pt14Colours(items: readonly ExtItem[]): Map<string, string> {
+function pt14Colours(items: readonly ExtItem[], winId?: string | null): Map<string, string> {
   const a = pt14State.val;
   const ns = (visualRules as unknown as { node_styles?: Record<string, { style?: { border_color?: string } }> }).node_styles;
   const base = ns?.EXT?.style?.border_color ?? "#8A8A8A";
-  return kindColours(items, a?.rules?.palette ?? [], base);
+  return colourMap(items, pt16Draw(winId).colourBy, a?.rules?.palette ?? [], base, pt16ProfileColours());
+}
+/** the view's choice (circle · extruded, kind · category), the rule's defaults when none was made */
+function pt16Draw(winId?: string | null): ExtDrawChoice {
+  const w = pt14Win(winId);
+  return drawChoice(w ? winCurrent(w, PT16_DRAW) : null, pt14State.val?.rules);
+}
+function setPt16Draw(patch: Partial<ExtDrawChoice>, winId?: string | null): void {
+  const w = pt14Win(winId);
+  if (!w) return;
+  setWinCurrent(w, PT16_DRAW, { ...pt16Draw(winId), ...patch });
+  pt14SceneCache = null;
+  refreshSurfaces("scene");
+  pt14RefreshExtras();
+}
+/** the colours the active profiles give to CONCEPTS (their .emc keyed by concept
+ *  IRI: the PQ codes, the categories of the quote profile): concept → hex */
+let pt16ProfileCache: { rev: unknown; val: Map<string, string> } | null = null;
+function pt16ProfileColours(): Map<string, string> {
+  const ov = extState.overlay;
+  if (pt16ProfileCache && pt16ProfileCache.rev === ov) return pt16ProfileCache.val;
+  const val = new Map<string, string>();
+  for (const sc of schemesOf(ov ?? null, getLocale())) {
+    if (!sc.emc) continue;
+    try {
+      for (const [k, c] of emcRead(sc.emc).scheme) if (/^https?:\/\//.test(k) && !val.has(k)) val.set(k, c);
+    } catch { /* not a scheme: skipped */ }
+  }
+  pt16ProfileCache = { rev: ov, val };
+  return val;
 }
 function pt14Label(it: ExtItem): string {
   const z = it.top != null ? `${it.top.toFixed(2)} m${it.bottom != null && it.bottom !== it.top ? ` → ${it.bottom.toFixed(2)} m` : ""}` : "";
@@ -22017,32 +22070,38 @@ function pt14Scene(winId: string): SceneExtractors | null {
   const frame = gisFrameOf(store.doc as Parameters<typeof gisFrameOf>[0]);
   const f = pt14Filters(winId);
   const hid = space3dPrefs().hidden;
-  const key = `${pt14State.key}|${store.rev}|${JSON.stringify(f)}|${f.epoch ? JSON.stringify(pt14EpochBounds()) : ""}|${hid.length}:${hid.join(",").length}|${selectedId ?? ""}`;
+  const dc = pt16Draw(winId);
+  const key = `${pt14State.key}|${store.rev}|${JSON.stringify(f)}|${f.epoch ? JSON.stringify(pt14EpochBounds()) : ""}|${hid.length}:${hid.join(",").length}|${selectedId ?? ""}|${dc.drawAs}:${dc.colourBy}|${pt16ProfileColours().size}`;
   if (pt14SceneCache?.key === key) return pt14SceneCache.val;
   const items = pt14Items();
   const pass = pt14Pass(winId);
   const hidden = new Set(hid);
-  const cols = pt14Colours(items);
+  const cols = pt14Colours(items, winId);
+  const r = a.rules ?? {};
+  const ex = r.draw_as?.extruded ?? {};
+  const flatM = Number(ex.flat_m ?? 0.2);
   const out: SceneExtractors["items"] = [];
   for (const it of items) {
     if (!pass(it) || !extEyeOpen(it, hidden)) continue;
-    let p: V3 | null = null, bottom: V3 | null = null;
+    let p: V3 | null = null, bottom: V3 | null = null, tubeBottom: V3 | null = null;
     if (it.frame === "world") {
       const sc = it.scene?.[0];
       if (!frame || !sc) continue;
-      const top = it.top ?? sc[2];
+      const top = it.top ?? it.bottom ?? sc[2];
       p = gisToThree(frame, sc[0], sc[1], top) as V3;
       if (it.top != null && it.bottom != null && Math.abs(it.top - it.bottom) > 1e-6) bottom = gisToThree(frame, sc[0], sc[1], it.bottom) as V3;
+      // a reading with one height, extruded: a disc flat_m thick under it
+      else if (dc.drawAs === "extruded") tubeBottom = gisToThree(frame, sc[0], sc[1], top - flatM) as V3;
     } else {
       // a reading on a model: its vertices in the model's frame, the scene's (as «Estrattori 3D»)
       const v = it.vertices[0];
       if (!v) continue;
       p = [v[0], v[1], v[2]];
     }
-    out.push({ id: it.extractor, p, bottom, color: cols.get(colourKey(it)) ?? cols.get("")!, linked: !!it.linked, label: pt14Label(it), selected: selectedId === it.extractor });
+    out.push({ id: it.extractor, p, bottom, tubeBottom, color: cols.get(colourKeyBy(it, dc.colourBy)) ?? cols.get("")!, linked: !!it.linked, label: pt14Label(it), selected: selectedId === it.extractor });
   }
-  const r = a.rules ?? {};
-  const val: SceneExtractors = { sig: key, items: out, glyphPx: Number(r.size_px ?? 9), snapPx: Number(r.snap_px ?? 12), outline: String(r.outline ?? "#FFFFFF") };
+  const val: SceneExtractors = { sig: key, items: out, glyphPx: Number(r.draw_as?.circle?.size_px ?? r.size_px ?? 9), snapPx: Number(r.snap_px ?? 12), outline: String(r.outline ?? "#FFFFFF"),
+    drawAs: dc.drawAs, tube: { radiusM: Number(ex.radius_m ?? 0.25), minPx: Number(ex.min_px ?? 3), opacity: Number(ex.opacity ?? 0.9) } };
   pt14SceneCache = { key, val };
   return val;
 }
@@ -22133,6 +22192,23 @@ function pt14FillForm(host: HTMLElement): void {
   if (a.unplaced) { const u = document.createElement("div"); u.className = "pt14-sum"; u.textContent = t("pt14.unplaced", { n: String(a.unplaced) }); host.appendChild(u); }
   const form = document.createElement("div"); form.className = "pt14-filters"; form.dataset.pt14Filters = "1";
   const set = (patch: Partial<ExtFilters>) => setPt14Filters({ ...pt14Filters(), ...patch });
+  // MICRO-PT16 · how they are drawn and what colours them (per view)
+  {
+    const dc = pt16Draw();
+    const row = document.createElement("div"); row.className = "pt14-row"; row.dataset.pt16Draw = "1";
+    const sel = (field: "drawAs" | "colourBy", label: string, opts: Array<[string, string]>, cur: string) => {
+      const l = document.createElement("label"); l.className = "pt14-row";
+      l.appendChild(document.createTextNode(label));
+      const s2 = document.createElement("select"); s2.dataset.pt16Field = field;
+      for (const [v, w] of opts) { const o = document.createElement("option"); o.value = v; o.textContent = w; s2.appendChild(o); }
+      s2.value = cur;
+      s2.addEventListener("change", () => setPt16Draw({ [field]: s2.value } as Partial<ExtDrawChoice>));
+      l.appendChild(s2); row.appendChild(l);
+    };
+    sel("drawAs", t("pt16.drawAs"), [["circle", t("pt16.circle")], ["extruded", t("pt16.extruded")]], dc.drawAs);
+    sel("colourBy", t("pt16.colourBy"), [["kind", t("pt16.byKind")], ["category", t("pt16.byCategory")]], dc.colourBy);
+    form.appendChild(row);
+  }
   const checks = (legend: string, key: "campaigns" | "kinds" | "codes" | "categories", values: Array<[string, string, number]>) => {
     if (!values.length) return;
     const fs = document.createElement("fieldset"); fs.dataset.pt14Group = key;
@@ -22220,8 +22296,9 @@ function pt14FillForm(host: HTMLElement): void {
   // the legend: the colour of each kind lit
   const cols = pt14Colours(items);
   const lg = document.createElement("div"); lg.className = "pt14-legend"; lg.dataset.pt14Legend = "1";
-  lg.title = t("pt14.legend");
-  const shown = new Set(passing.map(colourKey));
+  const by = pt16Draw().colourBy;
+  lg.title = by === "category" ? t("pt16.legendCategory") : t("pt14.legend");
+  const shown = new Set(passing.map((x) => colourKeyBy(x, by)));
   for (const [k, c] of cols) {
     if (!shown.has(k)) continue;
     const it = document.createElement("span"); it.dataset.pt14Kind = k;
@@ -29975,8 +30052,49 @@ const mappingEditorEl = document.getElementById("mapping-editor")!;
 let meState: MappingEditorState = { ...EMPTY_MAPPING_STATE };
 
 function refreshMappingEditor(): void {
+  // MICRO-PT16 · EMBARGO (lab) · «Punti quota» among the ways of reading
+  meState.spotOn = FM_ON;
   keepFocusAcross(mappingEditorEl,
     () => renderMappingEditor(mappingEditorEl, meState, meHandlers));
+}
+
+/** MICRO-PT16 · the spot-heights state of the editor (made on first use) */
+function pt16Spot(): SpotState {
+  return (meState.spot ??= { text: "", epochs: {}, graphEpochs: [], crs: "" });
+}
+/** what the import is told beyond the mapping: the epochs chosen, the CRS, the language */
+function pt16SpotOptions(): Record<string, unknown> {
+  const sp = pt16Spot();
+  return { ...(Object.keys(sp.epochs).length ? { epochs: sp.epochs } : {}),
+           ...(sp.crs ? { crs: sp.crs } : {}), lang: getLocale() === "it" ? "it" : "en" };
+}
+/** the first rows read with the mapping → the nodes that will be born; the
+ *  epochs offered are the TARGET graph's (the graph open now, when the import
+ *  goes there) */
+async function pt16SpotPreview(): Promise<void> {
+  const sp = pt16Spot();
+  const { mapping, error } = spotMapping(sp);
+  if (!mapping) { sp.error = error; refreshMappingEditor(); return; }
+  meState.busy = "spot";
+  sp.error = "";
+  refreshMappingEditor();
+  const host = (meState.target ?? "new") === "this" && store ? store : null;
+  const answer = await askMapping("/spot-heights-preview", {
+    path: meState.path.trim(), mapping, rows: 50, ...pt16SpotOptions(),
+    ...(host ? { doc: host.doc, graph_id: String((host.doc.graph as Record<string, unknown>).graph_id ?? "") } : {}) });
+  meState.busy = "";
+  if (answer) {
+    sp.preview = answer.preview as SpotState["preview"];
+    sp.graphEpochs = (answer.graph_epochs as SpotState["graphEpochs"]) ?? [];
+  }
+  refreshMappingEditor();
+}
+/** the import's report, in the reader's language */
+function pt16SpotReport(report: unknown): void {
+  const r = report as { report_text?: Record<string, string | string[]> } | null;
+  const raw = r?.report_text?.[getLocale() === "it" ? "it" : "en"] ?? r?.report_text?.en;
+  const txt = Array.isArray(raw) ? raw.join("\n") : raw;
+  if (txt) { pt16Spot().report = txt; logInfo(txt); }
 }
 
 /** One call to the bridge's mapping surface. Returns null and sets the note when
@@ -30431,7 +30549,9 @@ const meHandlers: MappingEditorHandlers = {
     refreshMappingEditor();
     // one-shot: a new graph is behind the tool now, and so is a row of the
     // EMtree; a trial stays open, because it still asks to be written or removed
-    if (ok && !meState.trial) closeFloatingTool();
+    // MICRO-PT16 · a spot-height import stays open on its report (rows read,
+    // placed, absent, to verify, without time): closing would hide what to check
+    if (ok && !meState.trial && meState.mappingKind !== "spot") closeFloatingTool();
   })(),
   writeTrial: () => {
     const tr = meState.trial;
@@ -30461,6 +30581,26 @@ const meHandlers: MappingEditorHandlers = {
     URL.revokeObjectURL(link.href);
     toast(t("me.exported", { name: link.download }));
   },
+  // ── MICRO-PT16 · the spot heights ──
+  spotRead: () => void (async () => {
+    const sp = pt16Spot();
+    meState.busy = "spot";
+    sp.error = "";
+    refreshMappingEditor();
+    const answer = await askMapping("/spot-heights-source", { path: meState.path.trim() });
+    meState.busy = "";
+    if (answer) {
+      sp.source = answer as SpotState["source"];
+      // a draft from the library's proposal, only when nothing is written yet
+      if (!sp.text.trim()) sp.text = JSON.stringify(spotDraft(meState.path, sp.source), null, 1);
+      sp.preview = null;
+    }
+    refreshMappingEditor();
+  })(),
+  spotSetText: (text) => { const sp = pt16Spot(); sp.text = text; sp.preview = null; refreshMappingEditor(); },
+  spotSetEpoch: (key, epoch) => { const sp = pt16Spot(); sp.epochs[key] = epoch; void pt16SpotPreview(); },
+  spotSetCrs: (crs) => { pt16Spot().crs = crs.trim(); refreshMappingEditor(); },
+  spotPreview: () => void pt16SpotPreview(),
   saveToRegistry: () => void (async () => {
     meState.busy = "save";
     refreshMappingEditor();
@@ -48984,7 +49124,10 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     const paleoShown = FM_ON && (() => { const a = pt9Answers.get(pt9Epoch() ?? "")?.val;
       return !!a && (a.surfaces.length > 0 || a.points.length > 0) && !!gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0])
         && (space3dShown("s3_paleo") || space3dShown("s3_paleo_points") || space3dShown("s3_paleo_cores")); })();
-    const nothing = !sum.rms.length && !sum.withProxy.length && !previewItem && !listSketches().length && !gisShown && !paleoShown;
+    // MICRO-PT16 · the extractors lit in the world are something too (lab): the gradient of the
+    // empty state hid their tubes and strokes (WebGL) while their glyphs (DOM) stayed above it
+    const extShown = FM_ON && space3dShown("s3_extractors") && (pt14State.val?.items.length ?? 0) > 0;
+    const nothing = !sum.rms.length && !sum.withProxy.length && !previewItem && !listSketches().length && !gisShown && !paleoShown && !extShown;
     empty.classList.toggle("hidden", !nothing);
     if (nothing) {
       // MICRO-OUTLINER-UNICO · an empty state is one line: the title; how a

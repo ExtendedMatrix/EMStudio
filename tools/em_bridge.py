@@ -4443,7 +4443,8 @@ def make_handler(api):
                 self._stamp_hints(body)
             elif route in ("/mapping-fields", "/mapping-catalog",
                            "/mapping-edges", "/mapping-validate",
-                           "/mapping-apply", "/mapping-save"):
+                           "/mapping-apply", "/mapping-save",
+                           "/spot-heights-source", "/spot-heights-preview"):
                 try:
                     body = json.loads(raw.decode("utf-8")) if raw else {}
                 except Exception as exc:
@@ -7179,10 +7180,25 @@ def make_handler(api):
                     self._fail(501, f"the mapping editor needs a newer s3dgraphy "
                                     f"(api.{op} is missing)")
                     return
-            if route in ("/mapping-fields", "/mapping-apply") and not self._fs_gate():
+            if route in ("/mapping-fields", "/mapping-apply",
+                         "/spot-heights-source", "/spot-heights-preview") \
+                    and not self._fs_gate():
                 return                             # _fail already answered
+            if route.startswith("/spot-heights-") and not hasattr(api, "spot_heights_preview"):
+                self._fail(501, "spot-height tables need s3dgraphy >= 1.6.0.dev168 "
+                                "(api.spot_heights_preview is missing)")
+                return
             try:
-                if route == "/mapping-fields":
+                if route in ("/spot-heights-source", "/spot-heights-preview"):
+                    # MICRO-PT16 · A TABLE OF SPOT HEIGHTS (cores, map readings,
+                    # testimonies). What the table holds, the repeated groups
+                    # proposed, the first rows read → the nodes that WILL be born:
+                    # all of it s3Dgraphy's (importer.spot_heights). The bridge
+                    # reads the disk behind the fs gate and carries the answer.
+                    payload = self._spot_heights(route, body)
+                    if payload is None:
+                        return
+                elif route == "/mapping-fields":
                     path = str(body.get("path") or "").strip()
                     if not path:
                         self._fail(400, "mapping-fields needs a 'path'")
@@ -7280,6 +7296,42 @@ def make_handler(api):
             self.end_headers()
             self.wfile.write(out)
 
+        def _spot_heights(self, route, body):
+            path = str(body.get("path") or "").strip()
+            if not path:
+                self._fail(400, f"{route[1:]} needs a 'path'")
+                return None
+            if not os.path.isfile(path):
+                self._fail(404, f"no such file: {path}")
+                return None
+            if route == "/spot-heights-source":
+                return {"ok": True, **api.spot_heights_source(
+                    path, body.get("settings") or None)}
+            mapping = body.get("mapping")
+            if not isinstance(mapping, dict):
+                self._fail(400, "spot-heights-preview needs a 'mapping' object")
+                return None
+            host = None
+            doc = body.get("doc")
+            if doc is not None:
+                try:
+                    container, _w = api.load_container(doc)
+                except Exception as exc:               # noqa: BLE001
+                    self._fail(400, f"the 'doc' is not a readable em.json: {exc}")
+                    return None
+                gid = str(body.get("graph_id") or "").strip() or None
+                host = (container.graphs.get(gid) if gid
+                        else next(iter(container.graphs.values()), None))
+            preview = api.spot_heights_preview(
+                mapping, path, graph=host, rows=int(body.get("rows") or 5),
+                epochs=body.get("epochs") or None,
+                positions=body.get("positions") or None,
+                lang=str(body.get("lang") or "it"))
+            # the epochs of the graph a category may be mapped on, for the table
+            # category → epoch the editor draws
+            graph_epochs = api.spot_heights_epochs(host) if host is not None else []
+            return {"ok": True, "preview": preview, "graph_epochs": graph_epochs}
+
         def _mapping_apply(self, body):
             """Run a mapping over a source and hand back the em.json it made —
             or, given a host graph, only what it ADDED to it.
@@ -7339,7 +7391,8 @@ def make_handler(api):
                 # empty mapping and report ok.
                 try:
                     from s3dgraphy.mappings import mapping_registry
-                    for kind in ("generic", "pyarchinit", "emdb", "source_list"):
+                    for kind in ("generic", "pyarchinit", "emdb", "source_list",
+                                 "spot_heights"):
                         mapping = mapping_registry.load_mapping(registry_name,
                                                                 kind)
                         if mapping:
@@ -7441,7 +7494,20 @@ def make_handler(api):
             # its name, and applied by that name — the same object, nothing
             # rewritten.
             mapping_name = str(body.get("mapping_name") or "").strip() or None
-            if mapping_name is None and _is_sheet(path) and isinstance(mapping, dict):
+            # MICRO-PT16 · a SPOT-HEIGHT mapping goes to s3Dgraphy's own importer
+            # as an object (it needs no registry name), with what is decided at
+            # import time: the category → epoch table, the CRS, the positions a
+            # caller computed (a polygon layer's centroids are not s3Dgraphy's).
+            is_spot = isinstance(mapping, dict) and str(mapping.get("kind") or "") == "spot_heights"
+            if is_spot:
+                if "options" not in params:
+                    self._fail(501, "spot-height tables need s3dgraphy >= 1.6.0.dev168 "
+                                    "(api.mapping_apply has no options)")
+                    return None
+                opts = body.get("options") if isinstance(body.get("options"), dict) else {}
+                extra["options"] = {k: v for k, v in opts.items()
+                                    if k in ("epochs", "crs", "positions", "stratigraphy", "lang")}
+            if mapping_name is None and _is_sheet(path) and isinstance(mapping, dict) and not is_spot:
                 try:
                     from s3dgraphy.mappings import mapping_registry
                     folder = _stage_dir() / "mappings"

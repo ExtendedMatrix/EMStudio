@@ -27,6 +27,10 @@ export interface ExtItem {
   extractor: string; name: string; description?: string | null;
   frame: "world" | "model"; crs: string | null; region: string; on: string | null;
   kind: string | null; family: string | null; code: string | null; category: string | null;
+  /** MICRO-PT16: the concepts the code and the category resolve to in their
+   *  vocabularies (the mapped import writes them): a profile's .emc keyed by
+   *  concept colours them */
+  code_concept?: string | null; category_concept?: string | null;
   vertices: number[][];
   /** a world region carried into the scene's CRS by the bridge ([X, Y, Z]); null: not placed */
   scene?: number[][] | null;
@@ -42,6 +46,10 @@ export interface ExtRules {
   default?: string; size_px?: number; outline_px?: number; outline?: string; stroke_px?: number;
   label?: string; snap_px?: number; kind_palette?: string; palette?: string[];
   colour_from?: { node_style?: string; key?: string };
+  /** MICRO-PT16 · visual rules 1.6.60: how the extractors are drawn, chosen in the overlay */
+  colour_by?: string; colour_by_options?: string[];
+  draw_as?: { options?: string[]; default?: string; circle?: { size_px?: number };
+    extruded?: { radius_m?: number; min_px?: number; flat_m?: number; opacity?: number } };
 }
 export interface ExtAnswer {
   ok: boolean; items: ExtItem[];
@@ -127,6 +135,51 @@ export const extEyeOpen = (it: ExtItem, hidden: ReadonlySet<string>): boolean =>
 /** The colour key of an extractor: a reading's code (PQ5), else its kind (a
  *  package's em_kind, a drawing tool's point type), else none ("") */
 export const colourKey = (it: ExtItem): string => it.code ?? it.kind ?? "";
+
+/** MICRO-PT16 · the two ways of drawing an extractor in the Space (visual rules
+ *  1.6.60 `draw_as`): a glyph of screen size, or a tube from max to min */
+export type ExtDrawAs = "circle" | "extruded";
+/** …and what colours it: its kind (a reading's code) or its category */
+export type ExtColourBy = "kind" | "category";
+export interface ExtDrawChoice { drawAs: ExtDrawAs; colourBy: ExtColourBy }
+/** the choice of a view, from what was saved (anything else: the rule's defaults) */
+export function drawChoice(raw: unknown, rules: ExtRules | null | undefined): ExtDrawChoice {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<ExtDrawChoice>;
+  const defDraw = rules?.draw_as?.default === "extruded" ? "extruded" : "circle";
+  const defBy = rules?.colour_by === "category" ? "category" : "kind";
+  return {
+    drawAs: r.drawAs === "extruded" || r.drawAs === "circle" ? r.drawAs : defDraw,
+    colourBy: r.colourBy === "category" || r.colourBy === "kind" ? r.colourBy : defBy,
+  };
+}
+/** the colour key of an extractor for a choice: its category, or as `colourKey` */
+export const colourKeyBy = (it: ExtItem, by: ExtColourBy): string => (by === "category" ? it.category ?? "" : colourKey(it));
+/** the concept a key stands for (a profile's .emc is keyed by concept) */
+export const conceptBy = (it: ExtItem, by: ExtColourBy): string | null => (by === "category" ? it.category_concept ?? null : it.code_concept ?? null);
+/** the colours of the keys present: a key whose CONCEPT a profile colours takes
+ *  that colour (`profile`: concept IRI → hex), the others the palette in order of
+ *  their names, the extractor without a key `base` */
+export function colourMap(items: readonly ExtItem[], by: ExtColourBy, palette: readonly string[], base: string,
+                          profile?: ReadonlyMap<string, string> | null): Map<string, string> {
+  const out = by === "kind" && !profile?.size ? kindColours(items, palette, base) : null;
+  if (out) return out;
+  const fromProfile = new Map<string, string>();
+  for (const it of items) {
+    const k = colourKeyBy(it, by), c = conceptBy(it, by);
+    if (k && c && profile?.has(c) && !fromProfile.has(k)) fromProfile.set(k, profile.get(c)!);
+  }
+  const keys = [...new Set(items.map((it) => colourKeyBy(it, by)).filter((k) => k && !fromProfile.has(k)))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const pal = palette.length ? palette : ["#E41A1C", "#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628"];
+  const m = new Map<string, string>([["", base]]);
+  keys.forEach((k, i) => m.set(k, pal[i % pal.length]));
+  for (const [k, c] of fromProfile) m.set(k, c);
+  return m;
+}
+/** the radius of a tube in metres: the rule's, never under `minPx` on the screen
+ *  (`mPerPx`: the metres one pixel spans at the tube's distance) */
+export const tubeRadius = (radiusM: number, minPx: number, mPerPx: number): number =>
+  Math.max(radiusM, Number.isFinite(mPerPx) && mPerPx > 0 ? minPx * mPerPx : 0);
 
 /** The colours of the kinds present, in order of their names (so the same kinds
  *  keep the same colours), from the palette; the extractor without a kind

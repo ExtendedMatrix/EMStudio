@@ -77,6 +77,7 @@ import { createSceneMirror, type SceneMirror } from "./space-mirror";
 import { convexHull } from "./footprint";
 import { repAutoPoints, repChoose, repClusters, repMembersOpacity, repPt8Rules, repRules, type RepForm, type RepNode, type RepPlace } from "./pattern-representation";
 import { spaceRenderer, type SpaceRendererParts } from "./space-renderer";
+import { tubeRadius } from "./extractors-space";
 
 export interface SceneItem {
   kind: "rm" | "proxy";
@@ -485,7 +486,12 @@ export interface ScenePaleo {
 export interface SceneExtractors {
   sig: string;
   glyphPx: number; snapPx: number; outline: string;
-  items: Array<{ id: string; p: V3; bottom: V3 | null; color: string; linked: boolean; label: string; selected: boolean }>;
+  /** MICRO-PT16 · circle: the glyph of screen size (PT14); extruded: a tube from
+   *  max to min, its radius `tube.radiusM` never under `tube.minPx` on the screen
+   *  (a reading with one height: a disc `tube.flatM` thick, `tubeBottom`) */
+  drawAs?: "circle" | "extruded";
+  tube?: { radiusM: number; minPx: number; opacity: number };
+  items: Array<{ id: string; p: V3; bottom: V3 | null; tubeBottom?: V3 | null; color: string; linked: boolean; label: string; selected: boolean }>;
 }
 
 /** MICRO-ME5 · step 4: the ms the worker holds its uploads after each wheel or pointer of the page
@@ -4201,17 +4207,43 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       extLayer.appendChild(extTip);
       let extSigDrawn = "";
       let extEls: Array<{ el: HTMLElement; id: string; p: V3; bottom: V3 | null; sx: number; sy: number; bx: number; by: number; shown: boolean }> = [];
-      const extSeen = { items: 0, shown: 0, strokes: 0, sig: "", snapped: null as null | { id: string; end: string } };
+      const extSeen = { items: 0, shown: 0, strokes: 0, sig: "", drawAs: "circle" as string, tubes: 0, snapped: null as null | { id: string; end: string } };
       const extClear = () => {
         for (const o of [...extGroup.children]) { extGroup.remove(o); (o as any).geometry?.dispose?.(); (o as any).material?.dispose?.(); }
         for (const x of extEls) x.el.remove();
         extEls = [];
       };
+      // MICRO-PT16 · the tubes of «extruded»: a unit cylinder along Y, placed
+      // between the two ends; its radius set each frame (minimum on screen)
+      let extTubes: Array<{ mesh: any; mid: any; r: number }> = [];
+      let extTubeMinPx = 3;
       const extBuild = (set: SceneExtractors) => {
         extClear();
+        extTubes = [];
         let strokes = 0;
+        const extruded = set.drawAs === "extruded";
+        extTubeMinPx = set.tube?.minPx ?? 3;
         for (const it of set.items) {
-          if (it.bottom) {
+          const lo = it.bottom ?? it.tubeBottom ?? null;
+          if (extruded && lo) {
+            const a = new THREE.Vector3(...lo), b = new THREE.Vector3(...it.p);
+            const len = a.distanceTo(b);
+            if (len > 1e-6) {
+              const g = new THREE.CylinderGeometry(1, 1, 1, 16, 1, false);
+              const mat = new THREE.MeshBasicMaterial({ color: it.color, transparent: true, opacity: set.tube?.opacity ?? 0.9, depthWrite: false });
+              const mesh = new THREE.Mesh(g, mat);
+              mesh.position.copy(a.clone().add(b).multiplyScalar(0.5));
+              mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+              const r = set.tube?.radiusM ?? 0.25;
+              mesh.scale.set(r, len, r);
+              mesh.renderOrder = 6;
+              mesh.userData.extractor = it.id;
+              mesh.userData.tubeLen = len;
+              extGroup.add(mesh);
+              extTubes.push({ mesh, mid: mesh.position.clone(), r });
+              strokes++;
+            }
+          } else if (it.bottom) {
             const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...it.bottom), new THREE.Vector3(...it.p)]);
             const ln = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: it.color, transparent: true, opacity: 0.95, depthTest: false }));
             ln.renderOrder = 6;
@@ -4220,7 +4252,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
             strokes++;
           }
           const el = document.createElement("div");
-          el.className = `scn-ext-glyph${it.linked ? " ext-linked" : " ext-unlinked"}${it.selected ? " ext-selected" : ""}`;
+          el.className = `scn-ext-glyph${it.linked ? " ext-linked" : " ext-unlinked"}${it.selected ? " ext-selected" : ""}${extruded ? " ext-extruded" : " ext-circle"}`;
           el.dataset.extGlyph = it.id;
           el.style.setProperty("--ext-color", it.color);
           el.style.setProperty("--ext-size", `${set.glyphPx}px`);
@@ -4233,7 +4265,14 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           extLayer.appendChild(el);
           extEls.push({ el, id: it.id, p: it.p, bottom: it.bottom, sx: NaN, sy: NaN, bx: NaN, by: NaN, shown: false });
         }
-        Object.assign(extSeen, { items: set.items.length, strokes, sig: set.sig });
+        Object.assign(extSeen, { items: set.items.length, strokes, sig: set.sig, drawAs: set.drawAs ?? "circle", tubes: extTubes.length });
+      };
+      /** the metres one pixel spans at a point (perspective or orthographic camera) */
+      const extMPerPx = (at: any, H: number): number => {
+        const cam = camera as any;
+        if (cam.isOrthographicCamera) return (cam.top - cam.bottom) / (cam.zoom || 1) / Math.max(1, H);
+        const d = cam.position.distanceTo(at);
+        return (2 * d * Math.tan(((cam.fov ?? 50) * Math.PI) / 360)) / Math.max(1, H);
       };
       let extSnapPx = 12;
       const placeExtractors = () => {
@@ -4264,6 +4303,13 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           }
         }
         extSeen.shown = shown;
+        let minR = Infinity, maxR = 0;
+        for (const tb of extTubes) {
+          const r = tubeRadius(tb.r, extTubeMinPx, extMPerPx(tb.mid, H));
+          tb.mesh.scale.x = r; tb.mesh.scale.z = r;
+          minR = Math.min(minR, r); maxR = Math.max(maxR, r);
+        }
+        (extSeen as Record<string, unknown>).tubeRadius = extTubes.length ? [minR, maxR] : null;
       };
       /** the extractor's point nearest the pointer (page pixels) within the rule's snap radius */
       const extSnapAt = (cx: number, cy: number): { id: string; end: "top" | "bottom"; p: V3 } | null => {
@@ -4283,6 +4329,9 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         for (const e of extEls) e.el.classList.toggle("ext-snap", !!s0 && e.id === s0.id);
       };
       (probe as Record<string, unknown>).__spaceExtractors = () => ({ ...extSeen, groupVisible: extGroup.visible, tool: extLayer.classList.contains("ext-tool"),
+        // MICRO-PT16 · what the WebGL side holds (a tube or a stroke not seen: is it there, where, inside the camera's range?)
+        group: { children: extGroup.children.length, inScene: extGroup.parent === scene, first: extGroup.children[0] ? (extGroup.children[0] as any).position.toArray() : null,
+          scale: extGroup.children[0] ? (extGroup.children[0] as any).scale.toArray() : null, cam: camera.position.toArray(), near: (camera as any).near, far: (camera as any).far },
         glyphs: extEls.slice(0, 600).map((x) => ({ id: x.id, shown: x.shown, x: x.sx, y: x.sy, bx: x.bx, by: x.by, cls: x.el.className })) });
       (probe as Record<string, unknown>).__spaceExtSnap = (cx: number, cy: number) => extSnapAt(cx, cy);
       probe.__spaceOverlays = () => Object.fromEntries((["s3_labels_rm", "s3_labels_proxy", "s3_labels_sketch", "s3_proxies", "s3_proxy_wire", "s3_rm", "s3_tiles",
@@ -4896,7 +4945,10 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         const busy = loading(live0);
         if (!busy && !statsOn && !splatLayers.size && now0 >= wakeUntil && now0 - drawnAt < KEEP_MS && sceneMut.n === drawnMut
             && !anim && !modal && !handleDrag && !drag && !camMoved() && (opts.paleo?.()?.sig ?? "") === paleoSigDrawn
-            && (opts.patterns?.()?.sig ?? "") === repSigDrawn) {
+            && (opts.patterns?.()?.sig ?? "") === repSigDrawn
+            // MICRO-PT16 · the extractors changed (lit, filtered, circles ↔ extruded): a frame
+            // more — without it a resting scene kept the old drawing (PT14's strokes too)
+            && (opts.extractors?.()?.sig ?? "") === extSigDrawn) {
           restStats.rested++;
           if (!rested) {
             // the last word of the bars and the chip, as the scene stops

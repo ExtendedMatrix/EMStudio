@@ -86,4 +86,20 @@ const snap = X.nearestSnap([{ id: "a", end: "top", p: [0, 0, 0], sx: 10, sy: 10 
 eq(snap && [snap.id, snap.end], ["a", "bottom"], "snap · the nearest end within the radius");
 eq(X.nearestSnap([{ id: "b", end: "top", p: [1, 0, 0], sx: 50, sy: 50 }], 12, 27, 12), null, "snap · nothing within the radius");
 
+// ── MICRO-PT16 · circles or extruded, colour by kind or category, the profile's colours ──
+eq(X.drawChoice(null, {}), { drawAs: "circle", colourBy: "kind" }, "drawChoice · the defaults: circle, kind");
+eq(X.drawChoice(null, { draw_as: { default: "extruded" }, colour_by: "category" }), { drawAs: "extruded", colourBy: "category" }, "drawChoice · the rule's defaults");
+eq(X.drawChoice({ drawAs: "extruded", colourBy: "nonsense" }, {}), { drawAs: "extruded", colourBy: "kind" }, "drawChoice · a saved choice, an unknown value ignored");
+const cat = [it("c1", { code: "PQ1", category: "TA", category_concept: "https://x/cat/ta", code_concept: "https://x/pq/pq1" }),
+  it("c2", { code: "PQ2", category: "MED" }), it("c3", { code: null, category: "AL-M" })];
+eq(X.colourKeyBy(cat[0], "category"), "TA", "colourKeyBy · category");
+eq(X.colourKeyBy(cat[0], "kind"), "PQ1", "colourKeyBy · kind = the code");
+const byCat = X.colourMap(cat, "category", ["#1", "#2", "#3"], "#base", new Map([["https://x/cat/ta", "#ta"]]));
+eq([byCat.get("TA"), byCat.get("AL-M"), byCat.get("MED"), byCat.get("")], ["#ta", "#1", "#2", "#base"], "colourMap · the profile colours its concept, the palette the rest in order");
+const byKind = X.colourMap(cat, "kind", ["#1", "#2"], "#base", new Map([["https://x/pq/pq1", "#pq1"]]));
+eq([byKind.get("PQ1"), byKind.get("PQ2")], ["#pq1", "#1"], "colourMap · a PQ code coloured by the profile");
+eq(X.colourMap(items, "kind", ["#1", "#2", "#3"], "#base", null).get("PQ5"), col.get("PQ5"), "colourMap · no profile = the colours of PT14");
+eq(X.tubeRadius(0.25, 3, 0.01), 0.25, "tubeRadius · near: the rule's radius");
+eq(X.tubeRadius(0.25, 3, 0.5), 1.5, "tubeRadius · far: never under 3 px on the screen");
+
 console.log(`check-extractors-space: ${checks} checks passed`);

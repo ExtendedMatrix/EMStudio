@@ -10380,6 +10380,12 @@ tr.tt-hidden { display: none; }
 .scn-ext-glyph.ext-unlinked { border-style: dashed; }
 .scn-ext-glyph.ext-selected { box-shadow: 0 0 0 2px var(--accent, #E8A33D), 0 0 0 3px rgba(0,0,0,.5); }
 .scn-ext-glyph.ext-snap { box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 0 0 5px var(--ext-color); }
+/* MICRO-PT16 · draw_as: a round glyph of screen size, or (extruded) the tube drawn
+   in the scene and the glyph only a small dot at its top (smaller than the tube's
+   minimum on screen, so a tube seen from above is not hidden), to point, pick and snap */
+.scn-ext-glyph.ext-circle { border-radius: 50%; transform: translate(-50%, -50%); }
+.scn-ext-glyph.ext-extruded { border-radius: 50%; transform: translate(-50%, -50%); width: 4px; height: 4px;
+  border-width: 1px; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
 .scn-ext-layer.ext-tool .scn-ext-glyph { pointer-events: none; cursor: crosshair; }
 .scn-ext-tip { position: absolute; transform: translate(10px, -130%); padding: 2px 6px; border-radius: 4px; font-size: 11px; white-space: nowrap;
   background: var(--panel, rgba(20,20,20,.9)); color: var(--fg, #eee); border: 1px solid rgba(0,0,0,.3); pointer-events: none; z-index: 6; }
@@ -14062,3 +14068,9 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .pt9-bh .pt12-warn { color: var(--warn, #b45309); grid-column: 1 / -1; }
 .pt9-bh select[data-pt12-proposed] { outline: 1px dashed var(--accent, #248FE7); }
 .app-dialog[data-app-dialog="pt9-boreholes"] .modal-card { width: min(980px, 96vw); max-width: min(980px, 96vw); }
+/* MICRO-PT16 · the spot heights in the mapping editor */
+.me-spot-json { width: 100%; font-family: var(--mono, ui-monospace, monospace); font-size: 11px; box-sizing: border-box; }
+.me-spot-epochs { border-collapse: collapse; margin: 6px 0; font-size: 12px; }
+.me-spot-epochs th, .me-spot-epochs td { padding: 2px 6px; text-align: left; border-bottom: 1px solid var(--border, #444); }
+.me-spot-epochs tr.me-spot-flag td:first-child { color: var(--warn, #E8A33D); }
+.me-spot-report { white-space: pre-wrap; font-size: 11px; max-height: 220px; overflow: auto; }

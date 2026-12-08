@@ -325,4 +325,20 @@ function xmlState(overrides = {}) {
   ok(!Sorg.chiama(source, "fetch"), "a pure module makes no requests");
 }
 
+// ── MICRO-PT16 · EMBARGO (lab) · the spot heights ──
+{
+  eq(M.mappingKindsOf({ ...M.EMPTY_STATE }), M.MAPPING_KINDS, "a community build offers the four ways of reading");
+  ok(M.mappingKindsOf({ ...M.EMPTY_STATE, spotOn: true }).includes("spot"), "a lab build offers «Punti quota» too");
+  eq(M.spotMapping(undefined), { mapping: null, error: "" }, "spotMapping · nothing written");
+  ok(M.spotMapping({ text: "{nope", epochs: {}, graphEpochs: [], crs: "" }).error, "spotMapping · unreadable JSON is said");
+  ok(M.spotMapping({ text: '{"kind":"generic"}', epochs: {}, graphEpochs: [], crs: "" }).error, "spotMapping · another kind is refused");
+  const src = { format: "xlsx", proposal: { groups: [{ name: "top", at: "@C", columns: { max: "+0", min: "+1" } }], categories: [{ key: "TA", group: "top" }] } };
+  const d = M.spotDraft("/bench/Sondaggi 2011.xlsx", src);
+  eq([d.kind, d.format, d.name], ["spot_heights", "xlsx", "Sondaggi 2011_punti_quota"], "spotDraft · kind, format, name from the file");
+  eq(d.spot_heights.groups, src.proposal.groups, "spotDraft · the groups the library proposed, as they are");
+  eq(d.spot_heights.categories, src.proposal.categories, "spotDraft · the categories proposed");
+  eq(d.epochs, {}, "spotDraft · no epoch invented");
+  ok(M.spotMapping({ text: JSON.stringify(d), epochs: {}, graphEpochs: [], crs: "" }).mapping, "spotDraft · reads back as a spot mapping");
+}
+
 console.log(`mapping-editor: ${checks} checks passed`);
