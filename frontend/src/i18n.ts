@@ -6088,11 +6088,7 @@ const EN: Dict = {
     "pt14.noKind": "no kind",
     "pt14.unplaced": "{n} extractors in the world not drawn: the graph has no georeference (EPSG)",
     "pt14.bridgeOld": "This bridge does not read the extractors in space (an older bridge)",
-    // MICRO-PT16 · the extractors drawn as circles or extruded; colour by kind or category
-    "pt16.drawAs": "Draw as",
-    // MICRO-PT19 · the extractor drawn with its EM glyph (PT16's «circles» was a form the language does not have)
-    "pt19.glyph": "EM glyph",
-    "pt16.extruded": "extruded (max → min)",
+    // MICRO-PT16 · colour by kind or category (MICRO-PT19/PT21: the extractor is drawn with its EM glyph only, no choice)
     "pt16.colourBy": "Colour by",
     "pt16.byKind": "kind (code)",
     "pt16.byCategory": "category",
@@ -17517,10 +17513,7 @@ const IT: Dict = {
     "pt14.noKind": "senza tipo",
     "pt14.unplaced": "{n} estrattori nel mondo non disegnati: il grafo non ha georeferenza (EPSG)",
     "pt14.bridgeOld": "Questo bridge non legge gli estrattori nello spazio (un bridge più vecchio)",
-    // MICRO-PT16 · gli estrattori come cerchietti o estrusi; colore per tipo o categoria
-    "pt16.drawAs": "Disegna come",
-    "pt19.glyph": "glifo EM",
-    "pt16.extruded": "estrusi (max → min)",
+    // MICRO-PT16 · colore per tipo o categoria (MICRO-PT19/PT21: l'estrattore si disegna solo con il suo glifo EM)
     "pt16.colourBy": "Colore per",
     "pt16.byKind": "tipo (codice)",
     "pt16.byCategory": "categoria",

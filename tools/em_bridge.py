@@ -8978,17 +8978,42 @@ def make_handler(api):
                     pts.append({**s, "x": X[0], "y": Y[0], "family": fam.get(mine[0]) if mine else "documentary",
                                 "cited": s["extractor"] in cited_any, "excluded_from": excluded_of.get(s["extractor"], [])})
                 # the cores: every borehole document with its tracts (a render mode, from the table)
+                # MICRO-PT21 · each tract at ITS place: the ends s3dgraphy reads on the axis of the
+                # sounding (spot_heights → readings.reading_position: top / bottom [E, N, Z], an
+                # inclined sounding's tracts are not under its head), the head where the record
+                # reads it (readings.head_of) — nothing computed here, only carried to the scene's CRS
+                try:
+                    from s3dgraphy.readings import head_of as _head_of
+                except ImportError:
+                    _head_of = None
                 cores = {}
                 for s in all_spots:
                     if not s.get("document"):
                         continue
                     fn, how = carry(s.get("crs"))
                     X, Y = fn([s["position"][0]], [s["position"][1]])
-                    k = cores.setdefault(s["document"], {"document": s["document"], "name": s.get("document_name"),
-                                                        "x": X[0], "y": Y[0], "collar": s.get("collar"), "tracts": []})
+                    k = cores.get(s["document"])
+                    if k is None:
+                        hd = None
+                        try:
+                            h = _head_of(graph, s["document"]) if _head_of else None
+                            if h and h.get("position") and h["position"][0] is not None:
+                                hx, hy = carry(h.get("crs") or s.get("crs"))[0]([h["position"][0]], [h["position"][1]])
+                                hd = [hx[0], hy[0]]
+                        except Exception:  # noqa: BLE001 — a record without a head: the core as before
+                            hd = None
+                        k = cores[s["document"]] = {"document": s["document"], "name": s.get("document_name"),
+                                                    "x": X[0], "y": Y[0], "head": hd, "collar": s.get("collar"), "tracts": []}
                     top = s.get("z_max") if s.get("z_max") is not None else s.get("z_min")
                     bot = s.get("z_min") if s.get("z_min") is not None else top
+
+                    def _xy(e):
+                        if not e or e[0] is None or e[1] is None:
+                            return None
+                        ex, ey = fn([e[0]], [e[1]])
+                        return [ex[0], ey[0]]
                     k["tracts"].append({"extractor": s["extractor"], "category": s.get("category"), "top": top, "bottom": bot,
+                                        "at_top": _xy(s.get("top")), "at_bottom": _xy(s.get("bottom")),
                                         "units": s["units"], "in_view": any(u in in_view for u in s["units"]),
                                         "code_top": s.get("type_max"), "code_bottom": s.get("type_min"),
                                         "relation": s.get("relation"), "group": s.get("group")})

@@ -259,7 +259,7 @@ import { CARD_VIEWS, COMPUTED_VIEWS, EMDB_SHEETS, type TableView, type ViewCtx }
 import { iconUrlFor, styleKeyFor } from "./icons";
 import visualRules from "./assets/em_visual_rules.json";
 import { evidenceWeight as paleoEvidenceWeight, familyColours, fromThree as paleoFromThree, glyphOf, hexRgb, mixRgb, pointReading as paleoReading,
-  surfaceMesh, thickness, type PaleoAnswer, type PaleoCurve, type PaleoMode, type PaleoSpot, type RenderModes,
+  surfaceMesh, thickness, type PaleoAnswer, type PaleoCore, type PaleoCurve, type PaleoMode, type PaleoSpot, type RenderModes,
   classColour, calibrationSvg, type BurialView, type DtcCard } from "./paleosurface";
 import { buildOverview, type OverviewApi } from "./overview";
 import { edgeStyle, nodeMaterialRgb, nodeStyle, nodeThreedStyle, placementColour } from "./palette";
@@ -1056,7 +1056,7 @@ import { documentDating, entityEpoch, epochBounds, topEpochOf } from "./doc-dati
 import { BADGE_RULES } from "./funnel";
 import { cleanRedundant, provIndexOf, provTitle, renderInheritedEpochs } from "./provenance-ui";
 import { datingWarnings, epochAttribution, provIndex, redundancyReport, resolveProvenance } from "./provenance";
-import { type Qualia, setRuntimeQualia, vocabularyFor } from "./vocab";
+import { type Qualia, isActQuale, setRuntimeQualia, vocabularyFor } from "./vocab";
 import { versionBreakdown } from "./versions";
 import {
   hitGroupToggle,
@@ -3306,7 +3306,7 @@ window.__EM_SCENE__ = () => {
           tree: pt14OutlinerFacts()!.tree.map((c) => ({ label: c.label, eye: c.eye, lit: c.lit, all: c.all, docs: c.kids?.length ?? 0 })) } : null };
     },
     // MICRO-PT16 · the spot heights: the editor opened on a source with «Punti quota», its
-    // state (preview, report), the handlers; the Space's draw choice (circle · extruded)
+    // state (preview, report), the handlers; the Space's draw choice (the EM glyph; colour by kind · category)
     pt16Open: (path: string, target: "new" | "this" = "this") => { openImportDoor({ path, mappingKind: "spot", target, landing: "baked" }); return true; },
     pt16: () => ({ kind: meState.mappingKind, busy: meState.busy, note: meState.note, applied: meState.applied, spot: meState.spot ?? null }),
     pt16Do: (k: "spotRead" | "spotPreview" | "apply", ...a: unknown[]) => { (meHandlers as unknown as Record<string, (...x: unknown[]) => void>)[k]?.(...a); return true; },
@@ -21688,14 +21688,26 @@ function pt9Scene(winId: string): ScenePaleo | null {
   if (cores) {
     const dark = mixRgb([0, 0, 0], hexRgb(cols.documentary), 0.35);
     const darkHex = `#${dark.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`;
+    // MICRO-PT21 · a point in plan (the scene's CRS) → three's (x, z)
+    const plan = (xy: [number, number] | null | undefined): [number, number] | null => {
+      if (!xy) return null;
+      const q = to3(xy[0], xy[1], 0);
+      return [q[0], q[2]];
+    };
     for (const c of a.cores) {
       const tracts = c.tracts.filter((tr) => tr.top != null && tr.bottom != null && tr.top !== tr.bottom).map((tr) => ({
         y0: to3(c.x, c.y, tr.bottom!)[1], y1: to3(c.x, c.y, tr.top!)[1],
-        color: tr.group === "structure" ? darkHex : tr.group === "undefined" ? "#8A8A8A" : cols.documentary, inView: tr.in_view }));
+        color: tr.group === "structure" ? darkHex : tr.group === "undefined" ? "#8A8A8A" : cols.documentary, inView: tr.in_view,
+        // MICRO-PT21 · its ends where s3dgraphy reads them on the axis (an inclined sounding)
+        a: plan(tr.at_top ?? tr.at_bottom), b: plan(tr.at_bottom ?? tr.at_top) }));
       const lows = c.tracts.map((tr) => tr.bottom ?? tr.top).filter((v): v is number => v != null);
+      const deepest = c.tracts.reduce<PaleoCore["tracts"][number] | null>((d, tr) => {
+        const z = tr.bottom ?? tr.top;
+        return z != null && (d == null || z < (d.bottom ?? d.top ?? Infinity)) ? tr : d; }, null);
       const [px, , pz] = to3(c.x, c.y, 0);
       coresOut.push({ id: c.document, x: px, z: pz, tracts,
-        collarY: c.collar != null ? to3(c.x, c.y, c.collar)[1] : null, bottomY: lows.length ? to3(c.x, c.y, Math.min(...lows))[1] : null });
+        collarY: c.collar != null ? to3(c.x, c.y, c.collar)[1] : null, bottomY: lows.length ? to3(c.x, c.y, Math.min(...lows))[1] : null,
+        collarAt: plan(c.head), bottomAt: plan(deepest?.at_bottom ?? deepest?.at_top) });
     }
   }
   // MICRO-PT12 · the gradient on the PROXIES of the USV/s born from USD through a combiner
@@ -21949,7 +21961,8 @@ function pt9OverlayExtras(sec: HTMLElement): void {
 const pt14State: { key: string; val: ExtAnswer | null; asking: boolean; at: number; err: string } = { key: "", val: null, asking: false, at: 0, err: "" };
 let pt14SceneCache: { key: string; val: SceneExtractors | null } | null = null;
 const PT14_FILTERS = "pt14.filters";
-/** MICRO-PT16 · how a view draws its extractors (circle · extruded) and what colours them (kind · category) */
+/** MICRO-PT16 · how a view draws its extractors (the EM glyph since MICRO-PT21: a saved
+ *  «circle» or «extruded» is read as it) and what colours them (kind · category) */
 const PT16_DRAW = "pt16.draw";
 function pt14Key(): string {
   const st = store!;
@@ -22011,9 +22024,11 @@ function pt14EpochYears(id: string): [number | null, number | null] | null {
   return [num(d.start_time), num(d.end_time)];
 }
 /** MICRO-PT18 · the time an extractor's content refers to is the PROPERTY
- *  `refers_to_time` it states (property ─has_data_provenance→ extractor), tied
- *  to the units its heights describe (has_property); a file before PT18 still
- *  has it in data.refers_to (s3dgraphy.readings.migrate moves it) */
+ *  `refers_to_time` it states (property ─has_data_provenance→ extractor); a file
+ *  before PT18 still has it in data.refers_to (s3dgraphy.readings.migrate moves it).
+ *  MICRO-PT21 · its quale is of scope `act` (em_qualia_types 1.6.26, read from the
+ *  vocabulary): provenance only, NEVER tied to a unit — PT18 tied it to the units of
+ *  the reading's heights (has_property): written again, those ties are dropped. */
 const PT18_REFERS = "refers_to_time";
 function pt18RefersProp(st: DocumentStore, xid: string): EmNode | null {
   for (const e of st.doc.graph.edges) {
@@ -22030,7 +22045,8 @@ function pt18RefersRaw(st: DocumentStore, xid: string): unknown {
   if (p) return ((p.data ?? {}) as Record<string, unknown>).value;
   return ((st.node(xid)?.data ?? {}) as Record<string, unknown>).refers_to;
 }
-/** write (or clear, `val` null) the property; the legacy key leaves data. → changed */
+/** write (or clear, `val` null) the property; the legacy key leaves data; a quale of
+ *  scope act loses its has_property (MICRO-PT21). → changed. The caller batches (one Undo). */
 function pt18WriteRefers(st: DocumentStore, xid: string, val: Record<string, unknown> | null): boolean {
   const x = st.node(xid);
   if (!x || x.node_type !== "extractor") return false;
@@ -22042,27 +22058,19 @@ function pt18WriteRefers(st: DocumentStore, xid: string, val: Record<string, unk
     if (p) { st.deleteNode(p.id); changed = true; }
     return changed;
   }
+  let pid: string;
   if (p) {
     st.updateNode(p.id, { data: { ...((p.data ?? {}) as Record<string, unknown>), value: { ...val }, property_type: PT18_REFERS } });
-    return true;
+    pid = p.id;
+  } else {
+    pid = `${xid}.${PT18_REFERS}`;
+    st.addNode({ id: pid, name: PT18_REFERS, node_type: "property", description: "",
+      data: { value: { ...val }, property_type: PT18_REFERS } } as EmNode);
+    st.addEdge(pid, xid, "has_data_provenance", undefined, `${pid}__has_data_provenance__${xid}`);
   }
-  const pid = `${xid}.${PT18_REFERS}`;
-  st.addNode({ id: pid, name: PT18_REFERS, node_type: "property", description: "",
-    data: { value: { ...val }, property_type: PT18_REFERS } } as EmNode);
-  st.addEdge(pid, xid, "has_data_provenance", undefined, `${pid}__has_data_provenance__${xid}`);
-  // the second shore: the units the reading's heights already describe
-  const edges = st.doc.graph.edges;
-  const units = new Set<string>();
-  for (const e of edges) {
-    if (e.target !== xid || e.edge_type !== "has_data_provenance") continue;
-    const q = ((st.node(e.source)?.data ?? {}) as Record<string, unknown>).property_type;
-    if (q !== "elevation_max_absolute" && q !== "elevation_min_absolute") continue;
-    for (const h of edges) if (h.target === e.source && h.edge_type === "has_property") units.add(h.source);
-  }
-  for (const u of units) {
-    if (!edges.some((h) => h.source === u && h.target === pid && h.edge_type === "has_property"))
-      st.addEdge(u, pid, "has_property", undefined, `${u}__has_property__${pid}`);
-  }
+  // MICRO-PT21 · scope act (the vocabulary's): no second shore; an old tie to a unit (PT18) leaves
+  if (isActQuale(PT18_REFERS))
+    for (const h of st.doc.graph.edges.filter((e) => e.target === pid && e.edge_type === "has_property")) st.deleteEdge(h);
   return true;
 }
 /** an item as the graph says it NOW: its refers_to read again from the graph (a
@@ -22088,7 +22096,7 @@ function pt14Colours(items: readonly ExtItem[], winId?: string | null): Map<stri
   const base = ns?.EXT?.style?.border_color ?? "#8A8A8A";
   return colourMap(items, pt16Draw(winId).colourBy, a?.rules?.palette ?? [], base, pt16ProfileColours());
 }
-/** the view's choice (circle · extruded, kind · category), the rule's defaults when none was made */
+/** the view's choice (the EM glyph, kind · category), the rule's defaults when none was made */
 function pt16Draw(winId?: string | null): ExtDrawChoice {
   const w = pt14Win(winId);
   return drawChoice(w ? winCurrent(w, PT16_DRAW) : null, pt14State.val?.rules);
@@ -22139,33 +22147,29 @@ function pt14Scene(winId: string): SceneExtractors | null {
   const hidden = new Set(hid);
   const cols = pt14Colours(items, winId);
   const r = a.rules ?? {};
-  const ex = r.draw_as?.extruded ?? {};
-  const flatM = Number(ex.flat_m ?? 0.2);
   const out: SceneExtractors["items"] = [];
   for (const it of items) {
     if (!pass(it) || !extEyeOpen(it, hidden)) continue;
-    let p: V3 | null = null, bottom: V3 | null = null, tubeBottom: V3 | null = null;
+    let p: V3 | null = null, bottom: V3 | null = null;
     if (it.frame === "world") {
       const sc = it.scene?.[0];
       if (!frame || !sc) continue;
       const top = it.top ?? it.bottom ?? sc[2];
       p = gisToThree(frame, sc[0], sc[1], top) as V3;
       if (it.top != null && it.bottom != null && Math.abs(it.top - it.bottom) > 1e-6) bottom = gisToThree(frame, sc[0], sc[1], it.bottom) as V3;
-      // a reading with one height, extruded: a disc flat_m thick under it
-      else if (dc.drawAs === "extruded") tubeBottom = gisToThree(frame, sc[0], sc[1], top - flatM) as V3;
     } else {
       // a reading on a model: its vertices in the model's frame, the scene's (as «Estrattori 3D»)
       const v = it.vertices[0];
       if (!v) continue;
       p = [v[0], v[1], v[2]];
     }
-    out.push({ id: it.extractor, p, bottom, tubeBottom, color: cols.get(colourKeyBy(it, dc.colourBy)) ?? cols.get("")!, linked: !!it.linked, label: pt14Label(it), selected: selectedId === it.extractor });
+    out.push({ id: it.extractor, p, bottom, color: cols.get(colourKeyBy(it, dc.colourBy)) ?? cols.get("")!, linked: !!it.linked, label: pt14Label(it), selected: selectedId === it.extractor });
   }
   // MICRO-PT19 · the form is the EM glyph of the extractor (visual rules 1.6.61 `glyph`), at the rule's size
   const glyphPx = extGlyphPx(r);
   const val: SceneExtractors = { sig: key, items: out, glyphPx, glyphHtml: extGlyphHtml(r, glyphPx), glyphKey: extGlyphKey(r),
     snapPx: Number(r.snap_px ?? 12), outline: String(r.outline ?? "#FFFFFF"),
-    drawAs: dc.drawAs, tube: { radiusM: Number(ex.radius_m ?? 0.25), minPx: Number(ex.min_px ?? 3), opacity: Number(ex.opacity ?? 0.9) } };
+    drawAs: dc.drawAs };
   pt14SceneCache = { key, val };
   return val;
 }
@@ -22256,11 +22260,12 @@ function pt14FillForm(host: HTMLElement): void {
   if (a.unplaced) { const u = document.createElement("div"); u.className = "pt14-sum"; u.textContent = t("pt14.unplaced", { n: String(a.unplaced) }); host.appendChild(u); }
   const form = document.createElement("div"); form.className = "pt14-filters"; form.dataset.pt14Filters = "1";
   const set = (patch: Partial<ExtFilters>) => setPt14Filters({ ...pt14Filters(), ...patch });
-  // MICRO-PT16 · how they are drawn and what colours them (per view)
+  // MICRO-PT16 · what colours them (per view); how they are drawn is no choice any
+  // more (MICRO-PT21: the EM glyph only, the visual rules' draw_as has one option)
   {
     const dc = pt16Draw();
     const row = document.createElement("div"); row.className = "pt14-row"; row.dataset.pt16Draw = "1";
-    const sel = (field: "drawAs" | "colourBy", label: string, opts: Array<[string, string]>, cur: string) => {
+    const sel = (field: "colourBy", label: string, opts: Array<[string, string]>, cur: string) => {
       const l = document.createElement("label"); l.className = "pt14-row";
       l.appendChild(document.createTextNode(label));
       const s2 = document.createElement("select"); s2.dataset.pt16Field = field;
@@ -22269,7 +22274,6 @@ function pt14FillForm(host: HTMLElement): void {
       s2.addEventListener("change", () => setPt16Draw({ [field]: s2.value } as Partial<ExtDrawChoice>));
       l.appendChild(s2); row.appendChild(l);
     };
-    sel("drawAs", t("pt16.drawAs"), [["glyph", t("pt19.glyph")], ["extruded", t("pt16.extruded")]], dc.drawAs);
     sel("colourBy", t("pt16.colourBy"), [["kind", t("pt16.byKind")], ["category", t("pt16.byCategory")]], dc.colourBy);
     form.appendChild(row);
   }
@@ -37536,6 +37540,14 @@ function readPassageIn(win: Win): void {
   askWhatItReads(win, detail, docId, got.g, got.anchor);
 }
 
+/** the names the bubble offers for a NEW property OF A UNIT: those of the graph's
+ *  properties, without the qualia of scope `act` (MICRO-PT21, em_qualia_types 1.6.26:
+ *  the type of evidence, the depth along a core, the time referred to, a computation's
+ *  parameters say something of the reading, never of a unit) */
+function bubbleUnitNames(st: DocumentStore): string[] {
+  return [...new Set(st.liveNodes().filter((n) => n.node_type === "property"
+    && !isActQuale(((n.data ?? {}) as Record<string, unknown>).property_type ?? n.name)).map((n) => String(n.name ?? "")))].filter(Boolean).sort();
+}
 /**
  * «Cosa stai estraendo?» — a trace drawn before anybody said what it reads.
  * The bubble opens under the region, INSIDE this window; the answer makes the
@@ -37564,7 +37576,7 @@ function askWhatItReads(win: Win, detail: HTMLElement, docId: string, g: TraceGe
   const what = g.kind === "passage"
     ? `❝ ${g.text.length > 70 ? `${g.text.slice(0, 70)}…` : g.text} · ${docName}`
     : `${t("bubble.traced")} · ${docName}`;
-  const names = [...new Set(st.liveNodes().filter((n) => n.node_type === "property").map((n) => String(n.name ?? "")))].filter(Boolean).sort();
+  const names = bubbleUnitNames(st);
   host.dataset.pending = "1";
   openReadingBubble(host, {
     anchor, what, units, propertyNames: names,
@@ -37585,7 +37597,7 @@ function askWhatExtractionReads(st: DocumentStore, x: string, anchorEl: HTMLElem
     .filter((n) => isStratigraphicType(n.node_type))
     .map((u) => ({ id: u.id, name: String(u.name || u.id),
       props: chain.propertiesOf(st.doc, u.id).map((pid) => ({ id: pid, name: String(st.node(pid)?.name ?? pid), value: chain.propertyValue(st.node(pid)) })) }));
-  let names = [...new Set(st.liveNodes().filter((n) => n.node_type === "property").map((n) => String(n.name ?? "")))].filter(Boolean).sort();
+  let names = bubbleUnitNames(st);
   // MICRO-PX6 · an alignment feeds an «alignment» (or the qualia «orientation»: azimuth, tilt) first
   if (alignOfExtractor(x)) names = ["alignment", "orientation", ...names.filter((n) => n !== "alignment" && n !== "orientation")];
   const link = (pid: () => string | null) => {

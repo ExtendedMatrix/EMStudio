@@ -53,8 +53,7 @@ export interface ExtRules {
   /** MICRO-PT16 · visual rules 1.6.60: how the extractors are drawn, chosen in the overlay */
   colour_by?: string; colour_by_options?: string[];
   draw_as?: { options?: string[]; default?: string; aliases?: Record<string, string>;
-    glyph?: { size_px?: number }; circle?: { size_px?: number };
-    extruded?: { radius_m?: number; min_px?: number; flat_m?: number; opacity?: number } };
+    glyph?: { size_px?: number } };
   /** MICRO-PT19 · visual rules 1.6.61: THE FORM, the language's pictogram (2d_glyphs[key]) */
   glyph?: { key?: string; node_style?: string; source?: string; colours?: string };
   colour_on?: string[];
@@ -144,19 +143,21 @@ export const extEyeOpen = (it: ExtItem, hidden: ReadonlySet<string>): boolean =>
  *  package's em_kind, a drawing tool's point type), else none ("") */
 export const colourKey = (it: ExtItem): string => it.code ?? it.kind ?? "";
 
-/** MICRO-PT16, corrected by MICRO-PT19 · the two ways of drawing an extractor in
- *  the Space (visual rules 1.6.61 `draw_as`): its EM GLYPH of screen size (with the
- *  thin stroke to its bottom), or a tube from max to min WITH the EM glyph on top.
- *  PT16's «circle» was a form the language does not have: it is read as "glyph". */
-export type ExtDrawAs = "glyph" | "extruded";
-/** …and what colours the stroke and the tube (never the glyph): its kind (a reading's code) or its category */
+/** MICRO-PT16, corrected by MICRO-PT19 and MICRO-PT21 · how an extractor is drawn
+ *  in the Space (visual rules 1.6.63 `draw_as`): its EM GLYPH of screen size, with
+ *  the thin stroke to its bottom — the one way left. PT16's «circle» was a form the
+ *  language does not have, PT16–PT19's «extruded» (a tube from max to min) is no
+ *  form of the extractor (E.D., 8 Dec 2026: «niente estruso sugli estrattori»: the
+ *  «sigaretta» of a core is the USD's, render_modes.core): both are read as "glyph". */
+export type ExtDrawAs = "glyph";
+/** …and what colours the stroke (never the glyph): its kind (a reading's code) or its category */
 export type ExtColourBy = "kind" | "category";
 export interface ExtDrawChoice { drawAs: ExtDrawAs; colourBy: ExtColourBy }
-/** a saved or declared way of drawing → one the rules have ("circle" of PT16 → "glyph") */
+/** a saved or declared way of drawing → one the rules have ("circle", "extruded" → "glyph") */
 export function drawAsOf(v: unknown, rules?: ExtRules | null): ExtDrawAs | null {
   if (typeof v !== "string") return null;
-  const a = rules?.draw_as?.aliases?.[v] ?? (v === "circle" ? "glyph" : v);
-  return a === "glyph" || a === "extruded" ? a : null;
+  const a = rules?.draw_as?.aliases?.[v] ?? (v === "circle" || v === "extruded" ? "glyph" : v);
+  return a === "glyph" ? a : null;
 }
 /** the choice of a view, from what was saved (anything else: the rule's defaults) */
 export function drawChoice(raw: unknown, rules: ExtRules | null | undefined): ExtDrawChoice {
@@ -206,11 +207,6 @@ export function colourMap(items: readonly ExtItem[], by: ExtColourBy, palette: r
   for (const [k, c] of fromProfile) m.set(k, c);
   return m;
 }
-/** the radius of a tube in metres: the rule's, never under `minPx` on the screen
- *  (`mPerPx`: the metres one pixel spans at the tube's distance) */
-export const tubeRadius = (radiusM: number, minPx: number, mPerPx: number): number =>
-  Math.max(radiusM, Number.isFinite(mPerPx) && mPerPx > 0 ? minPx * mPerPx : 0);
-
 /** The colours of the kinds present, in order of their names (so the same kinds
  *  keep the same colours), from the palette; the extractor without a kind
  *  takes `base` (the EXT node style's colour). */

@@ -48,8 +48,13 @@ export interface BurialView { combiner: string; name: string | null; top: string
   classes: { step: number; start: number; rows: BurialClassRow[] } | null; ramp: string[] | null;
   result: Record<string, string | null> | null; z: Array<number | null> | null; error?: string; card?: DtcCard | null }
 export interface PaleoTract { extractor: string; category: string | null; top: number | null; bottom: number | null; units: string[];
-  in_view: boolean; code_top: string | null; code_bottom: string | null; relation: string; group: string }
-export interface PaleoCore { document: string; name: string | null; x: number; y: number; collar: number | null; tracts: PaleoTract[] }
+  in_view: boolean; code_top: string | null; code_bottom: string | null; relation: string; group: string;
+  /** MICRO-PT21 · where its ends are in plan (the scene's CRS), as s3dgraphy reads them on the
+   *  axis of the sounding: an inclined sounding's tracts are not under its head (null: unknown) */
+  at_top?: [number, number] | null; at_bottom?: [number, number] | null }
+export interface PaleoCore { document: string; name: string | null; x: number; y: number; collar: number | null; tracts: PaleoTract[];
+  /** MICRO-PT21 · the head of the sounding in plan (the record's head, readings.head_of) */
+  head?: [number, number] | null }
 export interface PaleoPortion { unit: string; name: string | null; type: string; family: string | null; role: string; covered_by: string[] }
 export interface PaleoAnswer {
   ok: boolean; epoch: string; name: string | null; horizon: [number | null, number | null];

@@ -35,7 +35,14 @@ export interface Qualia {
    *  (`natural_language_fields`: attribution's `note`) */
   schema?: Record<string, string>;
   naturalLanguageFields?: string[];
+  /** qualia 1.6.26 (MICRO-PT21) · what the quale says something of: `unit` (the
+   *  default: heights, position, category — tied to the unit with has_property) or
+   *  `act` (the reading itself: the type of evidence, the depth along a core, the
+   *  time referred to, a computation's parameters — provenance only, never tied to
+   *  a unit, never counted «to link»); absent = unit (a package's quale) */
+  scope?: QualeScope;
 }
+export type QualeScope = "unit" | "act";
 
 interface RawQ {
   id: string;
@@ -51,6 +58,7 @@ interface RawQ {
   natural_language?: boolean;
   schema?: Record<string, string>;
   natural_language_fields?: string[];
+  scope?: string;
 }
 interface RawSub {
   name?: string;
@@ -95,6 +103,7 @@ for (const c of doc.qualia_categories ?? []) {
         naturalLanguage: q.natural_language === true,
         ...(q.schema && typeof q.schema === "object" ? { schema: q.schema } : {}),
         ...(Array.isArray(q.natural_language_fields) ? { naturalLanguageFields: q.natural_language_fields } : {}),
+        scope: q.scope === "act" ? "act" : "unit",
       });
     }
   }
@@ -115,6 +124,18 @@ export function runtimeQualia(): readonly Qualia[] {
 export function qualiaList(): Qualia[] {
   return runtime.length ? [...list, ...runtime] : list;
 }
+
+/** MICRO-PT21 · the scope the vocabulary declares for a quale (by its id or its
+ *  name, case-insensitive; s3dgraphy.readings.scope_of): `act` only when declared,
+ *  else `unit` (an unknown name too) */
+export function scopeOf(quale: unknown): QualeScope {
+  const k = String(quale ?? "").trim().toLowerCase();
+  if (!k) return "unit";
+  const q = qualiaList().find((x) => x.id.toLowerCase() === k || x.name.toLowerCase() === k);
+  return q?.scope ?? "unit";
+}
+/** …is it of scope `act` (never tied to a unit)? */
+export const isActQuale = (quale: unknown): boolean => scopeOf(quale) === "act";
 
 /** The controlled vocabulary backing a node type, or null if it has none.
  *  Today only PropertyNode is vocabulary-backed (qualia). */

@@ -86,12 +86,15 @@ const snap = X.nearestSnap([{ id: "a", end: "top", p: [0, 0, 0], sx: 10, sy: 10 
 eq(snap && [snap.id, snap.end], ["a", "bottom"], "snap · the nearest end within the radius");
 eq(X.nearestSnap([{ id: "b", end: "top", p: [1, 0, 0], sx: 50, sy: 50 }], 12, 27, 12), null, "snap · nothing within the radius");
 
-// ── MICRO-PT16 · circles or extruded, colour by kind or category, the profile's colours ──
+// ── MICRO-PT16 · the EM glyph (MICRO-PT19; the only way since MICRO-PT21), colour by kind or category, the profile's colours ──
 eq(X.drawChoice(null, {}), { drawAs: "glyph", colourBy: "kind" }, "drawChoice · the defaults: the EM glyph, kind (MICRO-PT19)");
 eq(X.drawChoice({ drawAs: "circle" }, { draw_as: { aliases: { circle: "glyph" } } }), { drawAs: "glyph", colourBy: "kind" }, "drawChoice · PT16's «circle» saved in a view is read as the EM glyph");
 eq(X.drawChoice(null, { draw_as: { default: "circle" } }), { drawAs: "glyph", colourBy: "kind" }, "drawChoice · a rule still saying circle (1.6.60) → the EM glyph");
-eq(X.drawChoice(null, { draw_as: { default: "extruded" }, colour_by: "category" }), { drawAs: "extruded", colourBy: "category" }, "drawChoice · the rule's defaults");
-eq(X.drawChoice({ drawAs: "extruded", colourBy: "nonsense" }, {}), { drawAs: "extruded", colourBy: "kind" }, "drawChoice · a saved choice, an unknown value ignored");
+eq(X.drawChoice(null, { draw_as: { default: "extruded" }, colour_by: "category" }), { drawAs: "glyph", colourBy: "category" }, "drawChoice · a rule still saying extruded (≤ 1.6.62) → the EM glyph; the rule's colour_by");
+eq(X.drawChoice({ drawAs: "extruded", colourBy: "nonsense" }, {}), { drawAs: "glyph", colourBy: "kind" }, "drawChoice · PT16–PT19's «extruded» saved in a view is read as the EM glyph (MICRO-PT21), an unknown value ignored");
+eq(X.drawChoice({ drawAs: "extruded" }, { draw_as: { options: ["glyph"], aliases: { circle: "glyph", extruded: "glyph" } } }), { drawAs: "glyph", colourBy: "kind" }, "drawChoice · the rules' alias extruded → glyph (1.6.63)");
+eq(X.drawChoice({ drawAs: "tube" }, {}), { drawAs: "glyph", colourBy: "kind" }, "drawChoice · a way the rules do not have → the default, the EM glyph");
+ok(!("tubeRadius" in X), "no tube any more (MICRO-PT21): tubeRadius is gone");
 const cat = [it("c1", { code: "PQ1", category: "TA", category_concept: "https://x/cat/ta", code_concept: "https://x/pq/pq1" }),
   it("c2", { code: "PQ2", category: "MED" }), it("c3", { code: null, category: "AL-M" })];
 eq(X.colourKeyBy(cat[0], "category"), "TA", "colourKeyBy · category");
@@ -101,7 +104,14 @@ eq([byCat.get("TA"), byCat.get("AL-M"), byCat.get("MED"), byCat.get("")], ["#ta"
 const byKind = X.colourMap(cat, "kind", ["#1", "#2"], "#base", new Map([["https://x/pq/pq1", "#pq1"]]));
 eq([byKind.get("PQ1"), byKind.get("PQ2")], ["#pq1", "#1"], "colourMap · a PQ code coloured by the profile");
 eq(X.colourMap(items, "kind", ["#1", "#2", "#3"], "#base", null).get("PQ5"), col.get("PQ5"), "colourMap · no profile = the colours of PT14");
-eq(X.tubeRadius(0.25, 3, 0.01), 0.25, "tubeRadius · near: the rule's radius");
-eq(X.tubeRadius(0.25, 3, 0.5), 1.5, "tubeRadius · far: never under 3 px on the screen");
+
+// ── MICRO-PT21 · the scope of a quale, read from the vocabulary (em_qualia_types ≥ 1.6.26), not hard-coded ──
+const vb = await esbuild.build({ entryPoints: [`${SRC}vocab.ts`], bundle: true, format: "esm", write: false, loader: { ".json": "json" } });
+const V = await import("data:text/javascript;base64," + Buffer.from(vb.outputFiles[0].text).toString("base64"));
+for (const q of ["refers_to_time", "evidence_type_max", "evidence_type_min", "depth_top", "depth_bottom", "computation_parameter", "computation_descriptor"])
+  eq(V.scopeOf(q), "act", `scopeOf · ${q} is of the act (never tied to a unit)`);
+for (const q of ["elevation_max_absolute", "elevation_min_absolute", "absolute_position", "elevation", "orientation", "evidence_category", "material_type", "nonsense"])
+  eq(V.scopeOf(q), "unit", `scopeOf · ${q} is of the unit (declared, or the default)`);
+ok(V.isActQuale("Refers_To_Time") && !V.isActQuale(null), "isActQuale · case-insensitive; nothing = unit");
 
 console.log(`check-extractors-space: ${checks} checks passed`);

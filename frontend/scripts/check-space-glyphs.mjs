@@ -17,7 +17,8 @@
 //     rotation, no border, no clip-path on the element (a ring in ::after is a state);
 //  4. the element is FILLED with the glyph's markup (scene3d.ts), built from the rules
 //     (main.ts → extractors-space.ts `extGlyphHtml`), and that markup is exactly the
-//     paths of `2d_glyphs[key]` (bundled and run here).
+//     paths of `2d_glyphs[key]` (bundled and run here);
+//  5. (MICRO-PT21) the extractors' builder makes no tube: the «sigaretta» is the USD's.
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -95,7 +96,20 @@ ok(ds.length === want.length && want.every((l, i) => l.d === ds[i]), "extGlyphHt
 const fills = [...html.matchAll(/fill="(#[0-9A-Fa-f]{6})"/g)].map((m) => m[1].toUpperCase());
 ok(want.every((l, i) => !l.fill || l.fill.toUpperCase() === fills[i]), "…in its canonical colours (no colour of the kind on the glyph)");
 ok(!/<circle|<rect|<polygon/.test(html), "…and nothing else (no disc, no square, no diamond)");
-ok(EXT.draw_as.options.join() === "glyph,extruded" && !("circle" in EXT.draw_as), "draw_as: glyph | extruded (the «circle» of PT16 is an alias only)");
+ok(EXT.draw_as.options.join() === "glyph" && !("circle" in EXT.draw_as) && !("extruded" in EXT.draw_as), "draw_as: glyph only (the «circle» of PT16 and the «extruded» of PT16–PT19 are aliases only, MICRO-PT21)");
+ok(EXT.draw_as.aliases?.circle === "glyph" && EXT.draw_as.aliases?.extruded === "glyph", "draw_as.aliases: circle → glyph, extruded → glyph");
 ok(X.drawChoice(null, EXT).drawAs === "glyph" && X.drawChoice({ drawAs: "circle" }, EXT).drawAs === "glyph", "a saved «circle» is read as the EM glyph");
+ok(X.drawChoice({ drawAs: "extruded" }, EXT).drawAs === "glyph", "a saved «extruded» is read as the EM glyph (MICRO-PT21)");
+
+// ── 5 · MICRO-PT21 · no form of the extractor but its glyph: no tube in the Space ──
+// («niente estruso sugli estrattori», E.D. 8 Dec 2026: the «sigaretta» of a core is the
+// USD's, render_modes.core). The block of scene3d.ts that builds the extractors makes
+// no mesh (a cylinder, a tube), only the glyph and the thin stroke (a THREE.Line).
+const extAt = SCENE.indexOf("const extBuild = ");
+const extBlock = SCENE.slice(extAt, SCENE.indexOf("const placeExtractors", extAt));
+ok(extAt > 0 && extBlock.length > 0, "scene3d.ts: the extractors' builder found (extBuild … placeExtractors)");
+ok(!/CylinderGeometry|TubeGeometry|new THREE\.Mesh\(/.test(extBlock), "scene3d.ts: the extractors' builder makes no mesh (no tube, no cylinder: the core is the USD's)");
+ok(!/extruded/.test(extBlock) && !/drawAs\s*===\s*["']extruded["']/.test(MAIN), "no «extruded» way of drawing an extractor in scene3d.ts or main.ts");
+ok(!/\["extruded",\s*t\(/.test(MAIN), "main.ts offers no «extruded» option in the overlay");
 
 console.log(`check-space-glyphs: ${checks} checks passed`);
