@@ -25,7 +25,9 @@ export interface ExtRefersTo {
 }
 export interface ExtItem {
   extractor: string; name: string; description?: string | null;
-  frame: "world" | "model"; crs: string | null; region: string; on: string | null;
+  frame: "world" | "model"; crs: string | null; region: string | null; on: string | null;
+  /** MICRO-PT18: the tract along the axis of a sounding (top, bottom), derived */
+  track?: number[][] | null;
   kind: string | null; family: string | null; code: string | null; category: string | null;
   /** MICRO-PT16: the concepts the code and the category resolve to in their
    *  vocabularies (the mapped import writes them): a profile's .emc keyed by

@@ -8860,7 +8860,9 @@ def make_handler(api):
 
             MICRO-PT12 (E.D., 8 Dec 2026): the provisional keys of PT9 are
             MIGRATED (``PS.migrate_provisional``: in memory for an answer, inside
-            the delta of a write); the table's CRS is PROPOSED from its .prj when
+            the delta of a write) — and since MICRO-PT18 the facts PT9–PT17 kept
+            in ``data`` (spot_height, refers_to, collar_elevation, interpolation,
+            burial_map) become properties the same way (``readings.migrate``); the table's CRS is PROPOSED from its .prj when
             coherent with the coordinates (``prj``), the import refuses none;
             the acronyms are labelled and their epochs proposed; the import
             writes the stratigraphy inside the cores (``stratigraphy``). The
@@ -8886,7 +8888,17 @@ def make_handler(api):
                              "messages": dict(self._QUOTE_MISSING)}
             import em_gis as GI
             scene_crs = body.get("scene_crs") or None
-            migrate = getattr(PS, "migrate_provisional", None) or (lambda g: None)
+            _mig12 = getattr(PS, "migrate_provisional", None) or (lambda g: None)
+            try:   # MICRO-PT18 · the facts in data become properties (s3dgraphy.readings.migrate)
+                from s3dgraphy import readings as _RD
+                _mig18 = _RD.migrate
+            except ImportError:
+                _mig18 = lambda g: None  # noqa: E731
+
+            def migrate(g):
+                """PT9's provisional keys (PT12), then the keys that left data with PT18"""
+                _mig12(g)
+                _mig18(g)
             if route == "/graph/paleosurface":
                 migrate(graph)
 

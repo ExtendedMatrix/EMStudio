@@ -22003,13 +22003,67 @@ function pt14EpochYears(id: string): [number | null, number | null] | null {
   const num = (v: unknown) => { const x = typeof v === "number" ? v : parseFloat(String(v ?? "")); return Number.isFinite(x) ? x : null; };
   return [num(d.start_time), num(d.end_time)];
 }
-/** an item as the graph says it NOW: its refers_to read again from the node (a
+/** MICRO-PT18 · the time an extractor's content refers to is the PROPERTY
+ *  `refers_to_time` it states (property ─has_data_provenance→ extractor), tied
+ *  to the units its heights describe (has_property); a file before PT18 still
+ *  has it in data.refers_to (s3dgraphy.readings.migrate moves it) */
+const PT18_REFERS = "refers_to_time";
+function pt18RefersProp(st: DocumentStore, xid: string): EmNode | null {
+  for (const e of st.doc.graph.edges) {
+    if (e.target !== xid || e.edge_type !== "has_data_provenance") continue;
+    const p = st.node(e.source);
+    if (!p || p.node_type !== "property") continue;
+    const q = ((p.data ?? {}) as Record<string, unknown>).property_type ?? p.name;
+    if (q === PT18_REFERS) return p;
+  }
+  return null;
+}
+function pt18RefersRaw(st: DocumentStore, xid: string): unknown {
+  const p = pt18RefersProp(st, xid);
+  if (p) return ((p.data ?? {}) as Record<string, unknown>).value;
+  return ((st.node(xid)?.data ?? {}) as Record<string, unknown>).refers_to;
+}
+/** write (or clear, `val` null) the property; the legacy key leaves data. → changed */
+function pt18WriteRefers(st: DocumentStore, xid: string, val: Record<string, unknown> | null): boolean {
+  const x = st.node(xid);
+  if (!x || x.node_type !== "extractor") return false;
+  let changed = false;
+  const d = { ...((x.data ?? {}) as Record<string, unknown>) };
+  if ("refers_to" in d) { delete d.refers_to; st.updateNode(xid, { data: d }); changed = true; }
+  const p = pt18RefersProp(st, xid);
+  if (!val) {
+    if (p) { st.deleteNode(p.id); changed = true; }
+    return changed;
+  }
+  if (p) {
+    st.updateNode(p.id, { data: { ...((p.data ?? {}) as Record<string, unknown>), value: { ...val }, property_type: PT18_REFERS } });
+    return true;
+  }
+  const pid = `${xid}.${PT18_REFERS}`;
+  st.addNode({ id: pid, name: PT18_REFERS, node_type: "property", description: "",
+    data: { value: { ...val }, property_type: PT18_REFERS } } as EmNode);
+  st.addEdge(pid, xid, "has_data_provenance", undefined, `${pid}__has_data_provenance__${xid}`);
+  // the second shore: the units the reading's heights already describe
+  const edges = st.doc.graph.edges;
+  const units = new Set<string>();
+  for (const e of edges) {
+    if (e.target !== xid || e.edge_type !== "has_data_provenance") continue;
+    const q = ((st.node(e.source)?.data ?? {}) as Record<string, unknown>).property_type;
+    if (q !== "elevation_max_absolute" && q !== "elevation_min_absolute") continue;
+    for (const h of edges) if (h.target === e.source && h.edge_type === "has_property") units.add(h.source);
+  }
+  for (const u of units) {
+    if (!edges.some((h) => h.source === u && h.target === pid && h.edge_type === "has_property"))
+      st.addEdge(u, pid, "has_property", undefined, `${u}__has_property__${pid}`);
+  }
+  return true;
+}
+/** an item as the graph says it NOW: its refers_to read again from the graph (a
  *  hand edit is seen before the bridge answers again) */
 function pt14Fresh(it: ExtItem): ExtItem {
-  const n = store?.node(it.extractor);
-  if (!n) return it;
-  const raw = ((n.data ?? {}) as Record<string, unknown>).refers_to;
-  return { ...it, refers_to: resolveRefers(raw, pt14EpochYears) };
+  const st = store;
+  if (!st || !st.node(it.extractor)) return it;
+  return { ...it, refers_to: resolveRefers(pt18RefersRaw(st, it.extractor), pt14EpochYears) };
 }
 function pt14Items(): ExtItem[] {
   return (pt14Answer()?.items ?? []).map(pt14Fresh);
@@ -22337,14 +22391,13 @@ function pt14EyesAll(on: boolean): void {
   pt14SceneCache = null;
   pt14RefreshExtras();
 }
-/** «Epoca a cui si riferisce…» (node datamodel 1.6.66: data.refers_to) on one or
+/** «Epoca a cui si riferisce…» (node datamodel 1.6.68: the property refers_to_time, MICRO-PT18) on one or
  *  many extractors (the selection, or those the filters list): by hand, one Undo */
 async function pt14RefersDialog(ids: string[], pre?: { from?: number | null; to?: number | null; fromEpoch?: string; toEpoch?: string;
   uFrom?: number | null; uTo?: number | null; note?: string; clear?: boolean; auto?: boolean }): Promise<boolean> {
   const st = store;
   if (!FM_ON || !st || refuseReadOnly() || !ids.length) return false;
-  const first = st.node(ids[0]);
-  const cur = resolveRefers(((first?.data ?? {}) as Record<string, unknown>).refers_to, pt14EpochYears);
+  const cur = resolveRefers(pt18RefersRaw(st, ids[0]), pt14EpochYears);
   const body = document.createElement("div"); body.className = "jar-form pt14-refers";
   const grid = document.createElement("div"); grid.className = "jar-grid";
   const field = (label: string, el: HTMLElement, key: string) => {
@@ -22377,12 +22430,8 @@ async function pt14RefersDialog(ids: string[], pre?: { from?: number | null; to?
   let n = 0;
   st.batch(() => {
     for (const id of ids) {
-      const x = st.node(id);
-      if (!x || x.node_type !== "extractor") continue;
-      const d = { ...((x.data ?? {}) as Record<string, unknown>) };
-      if (val) d.refers_to = { ...val }; else if ("refers_to" in d) delete d.refers_to; else continue;
-      st.updateNode(id, { data: d });
-      n++;
+      // MICRO-PT18: a property the extractor states, not a key of its data
+      if (pt18WriteRefers(st, id, val ? { ...val } : null)) n++;
     }
   });
   const msg = t(val ? "pt14.refersDone" : "pt14.refersCleared", { n: String(n) });
