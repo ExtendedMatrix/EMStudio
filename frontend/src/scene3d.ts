@@ -53,6 +53,7 @@ import { SPLAT_PICK_OPACITY, tilesetDeclaresSplats, type SplatKind } from "./spl
 import { createErrorGovernor, ERROR_PROFILES, type ErrorChoice, type ErrorGovernor, type Hardware } from "./tiles-error";
 import { remoteTilesEngine, threadFailed, threadSupport, tilesThread, type RemoteEngine } from "./tiles-remote";
 import type { OverlayKey, OverlayValueKey } from "./overlays";
+import { proxyVertexColours, type PaleoCurve } from "./paleosurface";
 import {
   alignedView, AXIS_INDEX, AXIS_VECTOR, boxZoom, freeAxes, modalHeader, threeToBlender, type ModalWords, clipPlanes, flyArrival, flightBetween, flightMs, DRAG_PX, dragIntent, dragZoomFactor,
   frameSphere, grabPan, isMacPlatform, keypadAction, modalKey, modalLabel, modalValue, orthoBoxZoom, orthoHalf, orthoZoom,
@@ -471,6 +472,9 @@ export interface ScenePaleo {
   halos: Array<{ p: V3; r: number; color: string; opacity: number }>;
   cores: Array<{ id: string; x: number; z: number; tracts: Array<{ y0: number; y1: number; color: string; inView: boolean }>; collarY: number | null; bottomY: number | null }>;
   glyphPx: number; coreRadiusM: number; coreMinPx: number;
+  /** MICRO-PT12 · the gradient on the PROXIES of the USV/s born from USD through a combiner:
+   *  the cited anchors in three's (x, z), the radius, the curve, the two family colours */
+  proxyTints?: Array<{ unit: string; anchors: Array<[number, number]>; radius: number; curve: PaleoCurve; exponent: number; from: string; to: string }>;
 }
 
 /** MICRO-ME5 · step 4: the ms the worker holds its uploads after each wheel or pointer of the page
@@ -4041,8 +4045,62 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         Object.assign(paleoSeen, { surfaces: set.surfaces.length, triangles: tris, glyphs: set.glyphs.length, halos: set.halos.length,
           cores: set.cores.length, tracts, sig: set.sig });
       };
+      // MICRO-PT12 · vertex colours on the proxies (the material cloned, the original kept)
+      let tintSig = "", tintAt = 0;
+      const tintSeen = { units: 0, meshes: 0, vertices: 0, documentary: 0 };
+      const untintProxies = () => {
+        content.traverse((o: any) => {
+          if (!o.isMesh || !o.userData.paleoTint) return;
+          const t0 = o.userData.paleoTint;
+          if (o.material && o.material !== t0.mat) o.material.dispose?.();
+          o.material = t0.mat;
+          if (t0.color) o.geometry.setAttribute("color", t0.color); else o.geometry.deleteAttribute("color");
+          delete o.userData.paleoTint;
+        });
+        Object.assign(tintSeen, { units: 0, meshes: 0, vertices: 0, documentary: 0 });
+      };
+      const tintProxies = (set: ScenePaleo | null) => {
+        const tints = set?.proxyTints ?? [];
+        const sig = tints.length ? JSON.stringify(tints.map((x) => [x.unit, x.radius, x.curve, x.exponent, x.from, x.to, x.anchors.length])) : "";
+        const now = performance.now();
+        if (sig === tintSig && now - tintAt < 1000) return;
+        const changed = sig !== tintSig;
+        tintSig = sig; tintAt = now;
+        if (changed) untintProxies();
+        if (!tints.length) return;
+        const by = new Map(tints.map((x) => [x.unit, x]));
+        const v = new THREE.Vector3();
+        let meshes = 0, verts = 0, doc = 0;
+        const units = new Set<string>();
+        content.traverse((o: any) => {
+          if (!o.isMesh || !o.userData.unitId || !o.geometry?.attributes?.position) return;
+          const tt = by.get(o.userData.unitId);
+          if (!tt) return;
+          units.add(o.userData.unitId); meshes++;
+          const pos = o.geometry.attributes.position;
+          verts += pos.count;
+          if (o.userData.paleoTint) { doc += o.userData.paleoTint.doc; return; }
+          o.updateMatrixWorld(true);
+          const xz = new Float32Array(pos.count * 2);
+          for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); xz[2 * i] = v.x; xz[2 * i + 1] = v.z; }
+          const got = proxyVertexColours(xz, tt.anchors, tt.radius, tt.curve, tt.exponent, tt.from, tt.to);
+          let nd = 0; for (const w of got.weights) if (w >= 0.5) nd++;
+          const mat0 = o.material;
+          o.userData.paleoTint = { mat: mat0, color: o.geometry.attributes.color ?? null, doc: nd };
+          o.geometry.setAttribute("color", new THREE.BufferAttribute(got.colors, 3));
+          const m = (Array.isArray(mat0) ? mat0[0] : mat0).clone();
+          m.vertexColors = true;
+          if (m.color) m.color.set("#ffffff");
+          if (m.map) m.map = null;
+          m.needsUpdate = true;
+          o.material = m;
+          doc += nd;
+        });
+        Object.assign(tintSeen, { units: units.size, meshes, vertices: verts, documentary: doc });
+      };
       const placePaleo = () => {
         const set = opts.paleo?.() ?? null;
+        tintProxies(set);
         if ((set?.sig ?? "") !== paleoSigDrawn) {
           paleoSigDrawn = set?.sig ?? "";
           if (!set) { paleoClear(); Object.assign(paleoSeen, { surfaces: 0, triangles: 0, glyphs: 0, glyphsShown: 0, halos: 0, cores: 0, tracts: 0, sig: "" }); }
@@ -4098,7 +4156,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           setTimeout(() => opts.onPaleoPick?.(id, p), 0);
         });
       }
-      (probe as Record<string, unknown>).__spacePaleo = () => ({ ...paleoSeen, groupVisible: paleoGroup.visible,
+      (probe as Record<string, unknown>).__spacePaleo = () => ({ ...paleoSeen, groupVisible: paleoGroup.visible, proxyTint: { ...tintSeen },
         glyphs: paleoGlyphEls.slice(0, 400).map((g3) => ({ id: g3.el.dataset.paleoSpot, cls: g3.el.className, shown: g3.el.style.display !== "none",
           x: parseFloat(g3.el.style.left), y: parseFloat(g3.el.style.top) })) });
       (probe as Record<string, unknown>).__spacePaleoProject = (p: V3) => {

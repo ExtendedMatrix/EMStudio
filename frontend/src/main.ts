@@ -3278,6 +3278,8 @@ window.__EM_SCENE__ = () => {
     pt9SetView: (v: Partial<Pt9View>) => { pt9SetView(v); return { ...pt9View }; },
     pt9Interpolate: (o: Parameters<typeof pt9Interpolate>[0]) => pt9Interpolate({ ...(o ?? {}), auto: true }),
     pt9ImportBoreholes: (o: Parameters<typeof pt9ImportBoreholes>[0]) => pt9ImportBoreholes({ ...(o ?? {}), auto: true }),
+    pt12Chain: (what: "dem" | "contours" | "mesh", o?: { unit?: string; interval?: number }) => pt12Chain(what, { ...(o ?? {}), auto: true }),
+    pt12BoreholesDialog: (o: Parameters<typeof pt9ImportBoreholes>[0]) => pt9ImportBoreholes({ ...(o ?? {}), auto: false }),
     pt9ImportSurface: (o: Parameters<typeof pt9ImportSurface>[0]) => pt9ImportSurface({ ...(o ?? {}), auto: true }),
     pt9PickAt: (unit: string, X: number, Y: number) => { pt9Pick = { unit, X, Y, Z: null }; select(unit); refreshInspector(); return true; },
     pt9Weight: (d: number | null, r: number, c?: PaleoCurve) => paleoEvidenceWeight(d, r, c),
@@ -3635,10 +3637,12 @@ window.__EM_SCENE__ = () => {
   liquidHdto: (on?: boolean) => { if (typeof on === "boolean") setLiquidHdto(on); return liquidHdto; },
   viewNodeIds: (v: "matrix" | "graph") =>
     (v === "matrix" ? scenes.matrix : scenes.graph)?.nodes.map((n: { id: string }) => n.id) ?? [],
-  setOverlays: (v: OverlayView, st: { master?: boolean; off?: OverlayKey[]; keepFar?: boolean }, winId?: string) => {
+  setOverlays: (v: OverlayView, st: { master?: boolean; off?: OverlayKey[]; keepFar?: boolean; values?: Partial<Record<OverlayValueKey, number>> }, winId?: string) => {
     const target = winId ?? overlayTargetWin(v);
     const cur = overlaysOfWin(target, v);
-    const next = { ...cur, master: st.master ?? cur.master, off: st.off ? [...st.off] : [...cur.off] };
+    let next = { ...cur, master: st.master ?? cur.master, off: st.off ? [...st.off] : [...cur.off] };
+    // MICRO-PT12 · a probe sets a value of the view too (the proxies' opacity, as its slider)
+    for (const [k, x] of Object.entries(st.values ?? {})) next = withValue(next, k as OverlayValueKey, Number(x));
     setOverlays(v, typeof st.keepFar === "boolean" ? withHideFar(next, !st.keepFar) : next, target);
   },
   /** MICRO-GLIFI-OVERLAY-CONTINUITA p.5 · every glyph node of a view's scene:
@@ -21597,7 +21601,17 @@ function pt9Scene(winId: string): ScenePaleo | null {
         collarY: c.collar != null ? to3(c.x, c.y, c.collar)[1] : null, bottomY: lows.length ? to3(c.x, c.y, Math.min(...lows))[1] : null });
     }
   }
-  const val: ScenePaleo = { sig: key, surfaces, glyphs, halos, cores: coresOut,
+  // MICRO-PT12 · the gradient on the PROXIES of the USV/s born from USD through a combiner
+  const proxyTints: NonNullable<ScenePaleo["proxyTints"]> = [];
+  if (pt9View.mode === "gradient" && surf) {
+    for (const an of a.anchors ?? []) {
+      if (!an.points.length) continue;
+      proxyTints.push({ unit: an.unit, radius: pt9View.radius, curve: pt9View.curve, exponent: rules.evidence_gradient?.exponent ?? 1,
+        from: cols.documentary, to: cols.reconstructive,
+        anchors: an.points.map(([X, Y, Z]) => { const q = to3(X, Y, Z); return [q[0], q[2]] as [number, number]; }) });
+    }
+  }
+  const val: ScenePaleo = { sig: key, surfaces, glyphs, halos, cores: coresOut, proxyTints,
     glyphPx: Number(rules.point_glyph?.size_px ?? 10), coreRadiusM: Number(rules.core?.radius_m ?? 0.5), coreMinPx: Number(rules.core?.min_radius_px ?? 3) };
   pt9SceneCache = { key, val };
   return val;
@@ -21645,6 +21659,10 @@ function pt9InspectorSection(id: string): HTMLElement | null {
     }
     row(t("pt9.method"), `${sf.method ?? "—"} · ${Object.entries(sf.params ?? {}).map(([k, v]) => `${k} ${v}`).join(", ")}`, "method");
     if (sf.tool) row(t("pt9.tool"), sf.tool, "tool");
+    // MICRO-PT12 · φ (the GRASS normalization, dnorm), external or computed here, the DEM
+    if (sf.phi_per_m != null) row(t("pt12.phi"), t("pt12.phiSays", { phi: sf.phi_per_m.toPrecision(4), norm: String((sf.params as Record<string, unknown> | null)?.normalization ?? "scale") }), "phi");
+    if (sf.external) row(t("pt12.external"), t("pt12.externalSays"), "external");
+    row(t("pt12.dem"), sf.dem ? String(store?.doc.graph.nodes.find((n) => n.id === sf.dem)?.name ?? sf.dem) : t("pt12.noDem"), "dem");
     row(t("pt9.filter"), t("pt9.filterSays", { adm: (sf.filter?.admitted ?? []).join(", ") || "—", exc: (sf.filter?.excluded ?? []).join(", ") || "—",
       n: sf.cited.length, m: sf.filter?.excluded_extractors?.length ?? 0 }), "filter");
     const cv = sf.cross_validation;
@@ -21754,6 +21772,12 @@ function pt9FillExtras(box: HTMLElement): void {
   btn("interpolate", t("pt9.interpolate"), () => { void pt9Interpolate(); });
   btn("boreholes", t("pt9.importBoreholes"), () => { void pt9ImportBoreholes(); });
   btn("surface", t("pt9.importSurface"), () => { void pt9ImportSurface(); });
+  // MICRO-PT12 · the chain that leaves EMStudio: the DEM, its contours, the mesh
+  if (a?.surfaces.length) {
+    btn("dem", t("pt12.exportDem"), () => { void pt12Chain("dem"); });
+    btn("contours", t("pt12.contours"), () => { void pt12Chain("contours"); });
+    btn("mesh", t("pt12.mesh"), () => { void pt12Chain("mesh"); });
+  }
   box.appendChild(btns);
 }
 function pt9OverlayExtras(sec: HTMLElement): void {
@@ -21853,7 +21877,7 @@ async function pt9Interpolate(pre?: { category?: string; admitted?: string[]; me
 /** «Importa sondaggi…» (lab): a table (CSV, DBF, shapefile), its columns mapped
  *  (name, position or the geometry, collar, depths or heights, the categories on
  *  epochs); documents, extractors and USD, one Undo */
-async function pt9ImportBoreholes(pre?: { path?: string; crs?: string; epochs?: Record<string, string>; only?: string[]; auto?: boolean }): Promise<boolean> {
+async function pt9ImportBoreholes(pre?: { path?: string; crs?: string; epochs?: Record<string, string>; only?: string[]; stratigraphy?: boolean; auto?: boolean }): Promise<boolean> {
   const st = store;
   if (!FM_ON || !st || refuseReadOnly()) return false;
   let path = pre?.path ?? "";
@@ -21864,8 +21888,11 @@ async function pt9ImportBoreholes(pre?: { path?: string; crs?: string; epochs?: 
     path = String(a0.value ?? "").trim();
   }
   if (!path) return false;
-  const tab = await postGraph<{ fields?: string[]; count?: number; has_geometry?: boolean; categories?: Array<{ key: string; max: string | null; min: string | null; type_max: string | null; type_min: string | null }> }>(
-    "/graph/boreholes-table", { doc: st.doc, doc_path: currentFilePath ?? "", path });
+  const lang = String(getLocale()).toLowerCase().startsWith("it") ? "it" : "en";
+  const tab = await postGraph<{ fields?: string[]; count?: number; has_geometry?: boolean;
+    categories?: Array<{ key: string; max: string | null; min: string | null; type_max: string | null; type_min: string | null; label?: string | null; epoch_proposed?: string | null }>;
+    prj?: { file: string | null; crs: string | null; coherent: boolean | null; why: string | null; geographic?: boolean | null }; bbox?: [number, number, number, number] | null }>(
+    "/graph/boreholes-table", { doc: st.doc, doc_path: currentFilePath ?? "", path, lang });
   if (!tab.ok) { toast(t("pt7.failed", { why: String(tab.error ?? tab.status) })); return false; }
   const fields = tab.fields ?? [];
   const opt = (none: boolean): Array<[string, string]> => [...(none ? [["", "—"] as [string, string]] : []), ...fields.map((f) => [f, f] as [string, string])];
@@ -21881,18 +21908,33 @@ async function pt9ImportBoreholes(pre?: { path?: string; crs?: string; epochs?: 
   const yF = pt9Select([["", tab.has_geometry ? t("pt9.bhGeometry") : "—"], ...opt(false)], tab.has_geometry ? "" : guess(/^(y|nord|north)$/i), "y"); field("Y", yF, "y");
   const collarF = pt9Select(opt(true), guess(/^(boccaf|boccaforo|collar|quota)$/i), "collar"); field(t("pt9.bhCollar"), collarF, "collar");
   const depth = document.createElement("input"); depth.type = "checkbox"; depth.dataset.pt9Field = "depths"; field(t("pt9.bhDepths"), depth, "depths");
-  const crs = document.createElement("input"); crs.type = "text"; crs.value = pre?.crs ?? ""; crs.placeholder = "EPSG:3004"; crs.dataset.pt9Field = "crs"; field("CRS", crs, "crs");
+  // MICRO-PT12 · the CRS is DECLARED: proposed from the .prj when its units fit the
+  // coordinates, asked otherwise (an empty .prj, a WGS84 .prj on metres)
+  const prj = tab.prj ?? { file: null, crs: null, coherent: null, why: null };
+  const crs = document.createElement("input"); crs.type = "text"; crs.placeholder = "EPSG:3004"; crs.dataset.pt9Field = "crs";
+  crs.value = pre?.crs ?? (prj.crs && prj.coherent ? prj.crs : "");
+  field("CRS", crs, "crs");
+  const crsNote = document.createElement("span"); crsNote.className = "jar-note"; crsNote.dataset.pt12Crs = prj.crs ? (prj.coherent ? "proposed" : "incoherent") : "missing";
+  crsNote.textContent = prj.crs ? (prj.coherent ? t("pt12.crsFromPrj", { file: prj.file ?? "", crs: prj.crs }) : t(prj.geographic === false ? "pt12.crsIncoherentM" : "pt12.crsIncoherent", { file: prj.file ?? "", crs: prj.crs,
+      x: tab.bbox ? `${Math.round(tab.bbox[0])}…${Math.round(tab.bbox[2])}` : "—", y: tab.bbox ? `${Math.round(tab.bbox[1])}…${Math.round(tab.bbox[3])}` : "—" }))
+    : t("pt12.crsMissing", { file: prj.file ?? ".prj" });
+  if (prj.crs && !prj.coherent) crsNote.classList.add("pt12-warn");
+  grid.appendChild(crsNote);
+  const strat = document.createElement("input"); strat.type = "checkbox"; strat.checked = pre?.stratigraphy ?? true; strat.dataset.pt9Field = "stratigraphy";
+  field(t("pt12.stratigraphy"), strat, "stratigraphy");
   body.appendChild(grid);
   const tbl = document.createElement("table"); tbl.className = "pt9-cats"; tbl.dataset.pt9Cats = "1";
   const hr = document.createElement("tr");
-  for (const h of ["", t("pt9.category"), "max", "min", t("pt9.bhType"), t("pt9.epoch")]) { const th = document.createElement("th"); th.textContent = h; hr.appendChild(th); }
+  for (const h of ["", t("pt9.category"), t("pt12.meaning"), "max", "min", t("pt9.bhType"), t("pt9.epoch")]) { const th = document.createElement("th"); th.textContent = h; hr.appendChild(th); }
   tbl.appendChild(hr);
   const rows: Array<{ cb: HTMLInputElement; ep: HTMLSelectElement; c: NonNullable<typeof tab.categories>[number] }> = [];
   for (const c of tab.categories ?? []) {
     const tr = document.createElement("tr"); tr.dataset.pt9Cat = c.key;
     const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = pre?.only ? pre.only.includes(c.key) : true;
-    const ep = pt9Select(pt9Epochs(), pre?.epochs?.[c.key] ?? "", `epoch-${c.key}`);
-    for (const v of [cb, c.key, c.max ?? "—", c.min ?? "—", [c.type_max, c.type_min].filter(Boolean).join(" / ") || "—", ep]) {
+    // the epoch PROPOSED from the acronym's meaning (MICRO-PT12): the person confirms
+    const ep = pt9Select(pt9Epochs(), pre?.epochs?.[c.key] ?? c.epoch_proposed ?? "", `epoch-${c.key}`);
+    if (!pre?.epochs?.[c.key] && c.epoch_proposed) { ep.dataset.pt12Proposed = c.epoch_proposed; ep.title = t("pt12.epochProposed"); }
+    for (const v of [cb, c.key, c.label ?? "—", c.max ?? "—", c.min ?? "—", [c.type_max, c.type_min].filter(Boolean).join(" / ") || "—", ep]) {
       const td = document.createElement("td");
       if (typeof v === "string") td.textContent = v; else td.appendChild(v);
       tr.appendChild(td);
@@ -21906,13 +21948,57 @@ async function pt9ImportBoreholes(pre?: { path?: string; crs?: string; epochs?: 
     const ans = await openDialog({ title: t("pt9.bhTitle"), body, ok: t("pt9.bhOk"), kind: "pt9-boreholes" });
     if (!ans.ok || store !== st) return false;
   }
+  if (!crs.value.trim()) { toast(t("pt12.crsRequired")); return false; }
   const mapping = { name: nameF.value, x: xF.value || null, y: yF.value || null, collar: collarF.value || null, depths: depth.checked,
     categories: rows.filter((r) => r.cb.checked).map((r) => ({ ...r.c, epoch: r.ep.value || null })) };
-  const j = await postGraph<{ delta?: GraphDelta; documents?: number; extractors?: number; units?: number; skipped?: unknown[] }>("/graph/boreholes-import",
-    { doc: st.doc, doc_path: currentFilePath ?? "", path, mapping, crs: crs.value.trim() || null });
+  const j = await postGraph<{ delta?: GraphDelta; documents?: number; extractors?: number; units?: number; regions?: number; skipped?: unknown[];
+    stratigraphy?: { pairs?: number; overlapping?: number; boreholes?: number } }>("/graph/boreholes-import",
+    { doc: st.doc, doc_path: currentFilePath ?? "", path, mapping, crs: crs.value.trim(), stratigraphy: strat.checked, lang });
   if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return false; }
   applyBlendDelta(j.delta, "pt9.bhWritten");
   logInfo(t("pt9.bhDone", { d: j.documents ?? 0, x: j.extractors ?? 0, u: j.units ?? 0, s: j.skipped?.length ?? 0 }));
+  if (j.stratigraphy?.pairs != null) logInfo(t("pt12.stratDone", { o: j.stratigraphy.pairs, b: j.stratigraphy.boreholes ?? 0, x: j.stratigraphy.overlapping ?? 0 }));
+  pt9Answers.clear(); pt9SceneCache = null;
+  refreshSurfaces("scene");
+  return true;
+}
+/** MICRO-PT12 · «Esporta il DEM (GeoTIFF)…», «Curve di livello…» (the interval),
+ *  «Mesh della superficie»: the chain of a palaeosurface, files beside the em.json,
+ *  each a resource with its DTC; one Undo each. The unit: the selected USV/s with a
+ *  surface, else the epoch's first one */
+async function pt12Chain(what: "dem" | "contours" | "mesh", pre?: { unit?: string; interval?: number; auto?: boolean }): Promise<boolean> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return false;
+  const epoch = pt9Epoch();
+  let a = epoch ? pt9Answers.get(epoch)?.val ?? null : null;
+  // the answer may be on its way (each step of the chain asks it again): asked here
+  if (!a && epoch) { const j0 = await postGraph<PaleoAnswer>("/graph/paleosurface", { doc: st.doc, doc_path: currentFilePath ?? "", epoch }); a = j0.ok ? j0 : null; }
+  const surfaces = a?.surfaces ?? [];
+  const unit = pre?.unit ?? (surfaces.find((x) => x.unit === selectedId)?.unit ?? surfaces[0]?.unit);
+  if (!unit) { toast(t("pt12.noSurface")); return false; }
+  const name = surfaces.find((x) => x.unit === unit)?.name ?? jarName(unit);
+  let interval = pre?.interval ?? 1;
+  if (what === "contours" && !pre?.auto) {
+    const ans = await openDialog({ title: t("pt12.contoursTitle", { unit: name }), message: t("pt12.contoursMsg"),
+      input: { value: String(interval), placeholder: "1" }, ok: t("pt12.contoursOk"), kind: "pt12-contours" });
+    if (!ans.ok || store !== st) return false;
+    interval = Number(String(ans.value ?? "").replace(",", "."));
+    if (!(interval > 0)) { toast(t("pt12.badInterval")); return false; }
+  }
+  let url: string | undefined;
+  if (what === "mesh") {
+    url = proxyRelPath(name, studyCode(st.doc));
+  }
+  const route = what === "dem" ? "/graph/paleo-dem-export" : what === "contours" ? "/graph/paleo-contours" : "/graph/paleo-mesh";
+  const j = await postGraph<{ delta?: GraphDelta; url?: string; grid?: { nx?: number; ny?: number; cell?: number }; lines?: number; levels?: number;
+    triangles?: number; warnings?: string[]; unit_id?: string }>(route, { doc: st.doc, doc_path: currentFilePath ?? "", unit, interval, url });
+  if (j.status === 404 && !j.error) { toast(t("pt7.bridgeOld")); return false; }
+  if (!j.ok || !j.delta) { toast(t("pt7.failed", { why: String(j.error ?? j.status) })); return false; }
+  applyBlendDelta(j.delta, what === "dem" ? "pt12.demWritten" : what === "contours" ? "pt12.contoursWritten" : "pt12.meshWritten");
+  if (what === "dem") logInfo(t("pt12.demDone", { url: j.url ?? "", nx: j.grid?.nx ?? 0, ny: j.grid?.ny ?? 0, cell: (j.grid?.cell ?? 0).toFixed(2) }), [unit]);
+  else if (what === "contours") logInfo(t("pt12.contoursDone", { url: j.url ?? "", lines: j.lines ?? 0, levels: j.levels ?? 0, i: interval }), [unit]);
+  else logInfo(t("pt12.meshDone", { url: j.url ?? "", tris: j.triangles ?? 0 }), [unit]);
+  for (const w of j.warnings ?? []) logWarn(w);
   pt9Answers.clear(); pt9SceneCache = null;
   refreshSurfaces("scene");
   return true;

@@ -26,6 +26,8 @@ export interface PaleoSurface {
   checks: Array<{ extractor: string; name: string | null; code: string | null; relation: string; z: number; surface: number | null; gap: number | null; status: string }> | null;
   unstable?: boolean | null; overshoot_m?: number | null; result?: { kind?: string; path?: string } | null;
   cited: string[]; grid: PaleoGrid; how?: string;
+  /** MICRO-PT12 · φ per metre (the GRASS normalization), a raster imported from outside, the DEM written */
+  phi_per_m?: number | null; external?: boolean; dem?: string | null;
 }
 export interface PaleoTract { extractor: string; category: string | null; top: number | null; bottom: number | null; units: string[];
   in_view: boolean; code_top: string | null; code_bottom: string | null; relation: string; group: string }
@@ -38,6 +40,8 @@ export interface PaleoAnswer {
   categories: Array<{ key: string; n: number; codes: Record<string, number>; extractors: string[] }>;
   render_modes: RenderModes; rules_version?: string; spot_types?: Record<string, { relation: string; group: string; interpolate: boolean }>;
   error?: string; status?: number;
+  /** MICRO-PT12 · every USV/s born from USD through a combiner, its cited points (CRS x, y, z) */
+  anchors?: Array<{ unit: string; combiner: string; cited: string[]; points: Array<[number, number, number]> }>;
 }
 export interface RenderModes {
   binary?: { colour_from?: Record<string, { node_style: string; key: string }> };
@@ -235,4 +239,25 @@ export function pointReading(s: PaleoSurface, spots: PaleoSpot[], X: number, Y: 
   const w = evidenceWeight(nn ? nn.d : null, radius, curve);
   return { family: w >= 0.5 ? "documentary" : "reconstructive", weight: w, distance: nn ? nn.d : null,
     spot: nn ? cited[nn.i] : null, z: sampleGrid(s.grid, X, Y) };
+}
+
+/** MICRO-PT12 · the gradient of evidence on a PROXY: a USV/s born from USD through a
+ *  combiner (a wall that goes on from the measured stretches) coloured per vertex by its
+ *  horizontal distance (three's x, z) from the nearest cited anchor — documentary at the
+ *  anchor, reconstructive at `radius` and beyond. `xz` holds the vertices' world x, z
+ *  pairs; the answer is rgb triples (pure: the checks call it) */
+export function proxyVertexColours(xz: ArrayLike<number>, anchors: Array<[number, number]>, radius: number,
+  curve: PaleoCurve, exponent: number, documentary: string, reconstructive: string): { colors: Float32Array; weights: Float32Array } {
+  const n = Math.floor(xz.length / 2);
+  const colors = new Float32Array(n * 3), weights = new Float32Array(n);
+  const a = hexRgb(documentary), b = hexRgb(reconstructive);
+  const pts = anchors.map(([x, y]) => ({ x, y }));
+  for (let i = 0; i < n; i++) {
+    const nn = nearest(xz[2 * i], xz[2 * i + 1], pts);
+    const w = evidenceWeight(nn ? nn.d : null, radius, curve, exponent);
+    weights[i] = w;
+    const c = mixRgb(a, b, w);
+    colors[3 * i] = c[0]; colors[3 * i + 1] = c[1]; colors[3 * i + 2] = c[2];
+  }
+  return { colors, weights };
 }

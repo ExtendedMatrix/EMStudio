@@ -14,6 +14,9 @@
 //   5. the sources: the Space option and the probe, the overlay section only
 //      in the lab, the texts only in the LAB blocks EN + IT (the same keys),
 //      the bridge routes, nothing written by the render mode.
+//   6. MICRO-PT12: the gradient on the PROXIES (vertex colours by the distance to
+//      the cited anchors), the CRS declared in the boreholes dialog, the epochs
+//      proposed, the chain DEM → contours → mesh, the Inspector's φ.
 //
 //   node scripts/check-paleosurface.mjs
 import * as esbuild from "esbuild";
@@ -116,5 +119,36 @@ for (const r of ["/graph/paleosurface", "/graph/paleo-interpolate", "/graph/pale
   ok(bridge.includes(`"${r}"`), `bridge route ${r}`);
 ok(!/postGraph[^\n]*paleosurface"[^\n]*delta/.test(main), "the palaeosurface is read, never written (no delta)");
 ok(/legendFrom/.test(main) && /data-pt9-legend|pt9Legend/.test(main), "the legend «documentary truth → interpolation»");
+
+
+// 6 · MICRO-PT12
+{
+  const xz = new Float32Array([0, 0, 5, 0, 10, 0, 50, 0]);
+  const got = M.proxyVertexColours(xz, [[0, 0]], 10, "linear", 1, "#D86400", "#248FE7");
+  ok(got.colors.length === 12 && got.weights.length === 4, "proxyVertexColours: one rgb per vertex");
+  ok(near(got.weights[0], 1) && near(got.weights[1], 0.5) && near(got.weights[2], 0) && near(got.weights[3], 0), "the weight: 1 on the anchor, 0 from the radius");
+  const d = M.hexRgb("#D86400"), v = M.hexRgb("#248FE7");
+  ok(near(got.colors[0], d[0], 1e-6) && near(got.colors[1], d[1], 1e-6) && near(got.colors[2], d[2], 1e-6), "on the anchor: the USD colour");
+  ok(near(got.colors[9], v[0], 1e-6) && near(got.colors[10], v[1], 1e-6) && near(got.colors[11], v[2], 1e-6), "far: the USV/s colour");
+  const none = M.proxyVertexColours(xz, [], 10, "linear", 1, "#D86400", "#248FE7");
+  ok([...none.weights].every((w) => w === 0), "no anchor: all reconstructive");
+  ok(/proxyTints\?: Array</.test(scene) && /tintProxies\(set\)/.test(scene) && /paleoTint = \{ mat: mat0/.test(scene) && /untintProxies/.test(scene),
+    "the Space: proxy tints applied, the original material kept and given back");
+  ok(/proxyTint: \{ \.\.\.tintSeen \}/.test(scene), "the probe reports the proxy tints");
+  ok(/a\.anchors \?\? \[\]/.test(main) && /pt9View\.mode === "gradient" && surf/.test(main), "main: the tints from the answer's anchors, in gradient mode only");
+  ok(/data-pt12-crs|pt12Crs/.test(main) && /crsRequired/.test(main) && /prj\.coherent/.test(main), "the boreholes dialog: the CRS proposed when coherent, asked otherwise, required");
+  ok(/c\.epoch_proposed/.test(main) && /pt12Proposed/.test(main), "the epochs proposed from the acronyms");
+  ok(/stratigraphy: strat\.checked/.test(main), "the stratigraphy in the cores is a choice of the dialog");
+  for (const r of ["/graph/paleo-dem-export", "/graph/paleo-contours", "/graph/paleo-mesh"]) {
+    ok(bridge.includes(`"${r}"`), `bridge route ${r}`);
+    ok(main.includes(`"${r}"`), `main calls ${r}`);
+  }
+  ok(/proxyRelPath\(name, studyCode\(st\.doc\)\)/.test(main), "the mesh goes where the proxies go");
+  ok(/sf\.phi_per_m != null/.test(main) && /pt12\.noDem/.test(main), "the Inspector: φ and the DEM");
+  const keys12 = [...new Set([...main.matchAll(/"(pt12\.[A-Za-z.]+)"/g)].map((m) => m[1]))];
+  ok(keys12.length >= 20, `PT12 texts used (${keys12.length})`);
+  for (const k of keys12) ok(labBlocks.filter((b2) => b2.includes(`"${k}":`)).length >= 2, `${k}: in the LAB blocks EN and IT`);
+  ok(!/"pt12\./.test(outside), "no PT12 text outside the LAB blocks");
+}
 
 console.log(`check-paleosurface: ${checks} checks passed`);

@@ -4318,6 +4318,7 @@ def make_handler(api):
                            "/graph/patterns-from-layer",
                            "/graph/paleosurface", "/graph/paleo-interpolate", "/graph/paleo-surface-import",
                            "/graph/boreholes-table", "/graph/boreholes-import",
+                           "/graph/paleo-dem-export", "/graph/paleo-contours", "/graph/paleo-mesh",
                            "/graph/landscape-surface", "/graph/gis-contours", "/gis/raster-grid",
                            "/graph/gis-document", "/graph/publishable", "/graph/door",
                            "/graph/door-dosco"):
@@ -8674,13 +8675,34 @@ def make_handler(api):
             tool, params, admitted}`` → a surface computed elsewhere, declared.
             ``/graph/boreholes-table {path}`` → the fields, the guessed categories,
             the count; ``/graph/boreholes-import {doc, path, mapping, crs}`` → the
-            documents, extractors and USD, one delta."""
+            documents, extractors and USD, one delta.
+
+            MICRO-PT12 (E.D., 8 Dec 2026): the provisional keys of PT9 are
+            MIGRATED (``PS.migrate_provisional``: in memory for an answer, inside
+            the delta of a write); the table's CRS is PROPOSED from its .prj when
+            coherent with the coordinates (``prj``), the import refuses none;
+            the acronyms are labelled and their epochs proposed; the import
+            writes the stratigraphy inside the cores (``stratigraphy``). The
+            chain that leaves EMStudio, one delta each: ``/graph/paleo-dem-export
+            {doc, doc_path, unit}`` (GeoTIFF beside the em.json, the combiner's
+            output resource), ``/graph/paleo-contours {…, unit, interval}``,
+            ``/graph/paleo-mesh {…, unit, url}`` (the USV/s's proxy). The
+            answer of ``/graph/paleosurface`` carries ``anchors``: the points
+            of the gradient of evidence of every USV/s born from USD through a
+            combiner, for the vertex colours of its PROXY."""
             try:
                 from s3dgraphy import paleosurface as PS
             except ImportError as exc:
                 return 501, {"ok": False, "error": f"this s3dgraphy has no paleosurface (MICRO-PT9): {exc}"}
             import em_gis as GI
             scene_crs = body.get("scene_crs") or None
+            migrate = getattr(PS, "migrate_provisional", None) or (lambda g: None)
+            if route == "/graph/paleosurface":
+                migrate(graph)
+
+            def write(fn):
+                """one delta: the migration of PT9's keys (if any) and the write"""
+                return self._gis_delta(graph, lambda: (migrate(graph), fn())[1])
 
             def carry(crs):
                 """(x, y) → the scene's CRS, from ``crs`` (identity when one is missing)"""
@@ -8730,6 +8752,8 @@ def make_handler(api):
                                      "cross_validation": it.get("cross_validation"), "checks": it.get("checks"),
                                      "unstable": it.get("unstable"), "overshoot_m": it.get("overshoot_m"),
                                      "result": it.get("result"), "cited": cited,
+                                     "phi_per_m": it.get("phi_per_m"), "external": bool(it.get("external")),
+                                     "dem": PS.dem_of(graph, p["unit"]) if hasattr(PS, "dem_of") else None,
                                      "grid": {"origin": grid["origin"], "cell": c, "nx": nx, "ny": ny, "z": grid["z"],
                                               "x": X, "y": Y, "step": grid.get("step")}, "how": how})
                 pts = []
@@ -8756,11 +8780,24 @@ def make_handler(api):
                                         "units": s["units"], "in_view": any(u in in_view for u in s["units"]),
                                         "code_top": s.get("type_max"), "code_bottom": s.get("type_min"),
                                         "relation": s.get("relation"), "group": s.get("group")})
+                # MICRO-PT12 · the anchors of the gradient for the PROXIES: every USV/s born
+                # from USD through a combiner (the wall that goes on from the geophysics too)
+                anchors = []
+                for n in graph.nodes:
+                    if getattr(n, "node_type", "") not in ("USVs", "USVn", "serUSVs", "serUSVn", "VSF", "SF"):
+                        continue
+                    a = PS.evidence_anchor(graph, n.node_id)
+                    if not a or not a.get("points"):
+                        continue
+                    fn, how = carry(a.get("crs"))
+                    X, Y = fn([p[0] for p in a["points"]], [p[1] for p in a["points"]])
+                    anchors.append({"unit": n.node_id, "combiner": a["combiner"], "cited": a["cited"],
+                                    "points": [[x, y, p[2]] for x, y, p in zip(X, Y, a["points"])]})
                 from s3dgraphy.nodes.base_node import load_json_mapping
                 rules = load_json_mapping("em_visual_rules.json")
                 return 200, {"ok": True, "epoch": epoch, "name": ans["name"], "horizon": ans["horizon"],
                              "portions": ans["portions"], "covered": ans["covered"], "undated": len(ans["undated"]),
-                             "points": pts, "surfaces": surfaces, "cores": list(cores.values()),
+                             "points": pts, "surfaces": surfaces, "cores": list(cores.values()), "anchors": anchors,
                              "categories": list(spots_by_category().values()), "scene_crs": scene_crs,
                              "render_modes": rules.get("render_modes") or {}, "rules_version": rules.get("version"),
                              "spot_types": PS.SPOT_TYPES, "spot_types_version": PS.SPOT_TYPES_VERSION}
@@ -8792,7 +8829,7 @@ def make_handler(api):
                         return 200, {"ok": True, "dry": True, "cited": got["cited"], "excluded": got["excluded"],
                                      "cross_validation": {k: v for k, v in got["cross_validation"].items() if k != "residuals"},
                                      "checks": got["checks"], "unstable": got["unstable"], "overshoot_m": got["overshoot_m"]}
-                    got, delta = self._gis_delta(graph, lambda: PS.write_interpolation(graph, ids, **kw))
+                    got, delta = write(lambda: PS.write_interpolation(graph, ids, **kw))
                 except (KeyError, ValueError, RuntimeError) as exc:
                     return 422, {"ok": False, "error": str(exc)}
                 return 200, {"ok": True, "combiner_id": got["combiner_id"], "unit_id": got["unit_id"],
@@ -8807,7 +8844,7 @@ def make_handler(api):
                 if not ids and body.get("category"):
                     ids = spots_by_category().get(str(body["category"]), {}).get("extractors", [])
                 try:
-                    got, delta = self._gis_delta(graph, lambda: PS.import_surface(
+                    got, delta = write(lambda: PS.import_surface(
                         graph, path, extractor_ids=ids, tool=str(body.get("tool") or "v.surf.rst (GRASS)"),
                         params=body.get("params") or None, admitted=body.get("admitted") or None,
                         category=body.get("category") or None, epoch=body.get("epoch") or None,
@@ -8822,19 +8859,91 @@ def make_handler(api):
                     return 404, {"ok": False, "error": "no such table (or outside the served roots)"}
                 tab = PS.read_table(path)
                 if route == "/graph/boreholes-table":
+                    cats = PS.guess_categories(tab["fields"], rows=tab["rows"])
+                    lang = str(body.get("lang") or "it")
+                    if hasattr(PS, "category_label"):
+                        prop = PS.propose_epochs(graph, [c["key"] for c in cats])
+                        for c in cats:
+                            c["label"] = PS.category_label(c["key"], lang)
+                            c["epoch_proposed"] = prop.get(c["key"])
+                    # MICRO-PT12 · the CRS: what the .prj (or the .qpj) says, and whether the
+                    # coordinates agree — proposed when coherent, asked otherwise
+                    from s3dgraphy.gis import crs as GC
+                    xs = [r.get("_x") for r in tab["rows"] if isinstance(r.get("_x"), (int, float))]
+                    ys = [r.get("_y") for r in tab["rows"] if isinstance(r.get("_y"), (int, float))]
+                    bbox = [min(xs), min(ys), max(xs), max(ys)] if xs and ys else None
+                    prj = {"file": None, "crs": None, "coherent": None, "why": None}
+                    base = os.path.splitext(path)[0]
+                    for ext in (".qpj", ".prj", ".QPJ", ".PRJ"):
+                        if os.path.isfile(_long_path(base + ext)):
+                            with open(_long_path(base + ext), "r", encoding="utf-8", errors="replace") as fh:
+                                txt = fh.read()
+                            c = GC.crs_of_prj(txt)
+                            prj["file"] = os.path.basename(base + ext)
+                            if c:
+                                prj["crs"] = c
+                                why = GC.coherence(c, bbox) if hasattr(GC, "coherence") else None
+                                prj["coherent"], prj["why"] = why is None, why
+                                # which way it fails, for the page's own words
+                                prj["geographic"] = bool(GC.is_geographic(c)) if hasattr(GC, "is_geographic") else None
+                                break
+                    if body.get("check_crs"):
+                        why = GC.coherence(str(body["check_crs"]), bbox) if hasattr(GC, "coherence") else None
+                        prj["checked"] = {"crs": body["check_crs"], "coherent": why is None, "why": why}
                     return 200, {"ok": True, "fields": tab["fields"], "count": len(tab["rows"]),
-                                 "has_geometry": tab["has_geometry"],
-                                 "categories": PS.guess_categories(tab["fields"], rows=tab["rows"]),
+                                 "has_geometry": tab["has_geometry"], "categories": cats, "prj": prj, "bbox": bbox,
                                  "sample": [{k: v for k, v in r.items() if not str(k).startswith("_")} for r in tab["rows"][:3]]}
                 mapping = body.get("mapping") if isinstance(body.get("mapping"), dict) else {}
                 try:
-                    got, delta = self._gis_delta(graph, lambda: PS.import_boreholes(
+                    got, delta = write(lambda: PS.import_boreholes(
                         graph, tab["rows"], mapping, crs=body.get("crs") or None,
-                        prefix=str(body.get("prefix") or "sond")))
+                        prefix=str(body.get("prefix") or "sond"), table=os.path.basename(path),
+                        stratigraphy=body.get("stratigraphy", True) is not False, lang=str(body.get("lang") or "it")))
                 except (KeyError, ValueError) as exc:
                     return 422, {"ok": False, "error": str(exc)}
+                st = got.get("stratigraphy") or {}
                 return 200, {"ok": True, "documents": len(set(got["documents"])), "extractors": len(got["extractors"]),
-                             "units": len(got["units"]), "skipped": got["skipped"], "delta": delta}
+                             "units": len(got["units"]), "regions": len(got.get("regions") or []),
+                             "skipped": got["skipped"], "stratigraphy": {k: v for k, v in st.items() if k != "edges"},
+                             "delta": delta}
+            if route in ("/graph/paleo-dem-export", "/graph/paleo-contours", "/graph/paleo-mesh"):
+                # MICRO-PT12 · the chain that leaves EMStudio: files beside the em.json, each
+                # a resource with its DTC; one delta each
+                if not em_folder:
+                    return 422, {"ok": False, "error": "save the em.json first: the DEM, its contours and the mesh are written beside it"}
+                unit = str(body.get("unit") or "")
+                if graph.find_node_by_id(unit) is None:
+                    return 404, {"ok": False, "error": f"no unit {unit!r} in this graph"}
+                it = PS.interpolation_of(graph, PS._combiner_of(graph, unit) or "") or {}
+                slug = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(it.get("name") or unit))[:60]
+                who = body.get("author") or None
+                import datetime as _dt
+                at = _dt.date.today().isoformat()
+                try:
+                    if route == "/graph/paleo-dem-export":
+                        rel = f"{PS.CHAIN_FOLDER}/{slug}.tif"
+                        got, delta = write(lambda: PS.export_dem(graph, unit, os.path.join(em_folder, rel), url=rel,
+                                                                  base_dir=em_folder, author=who, at=at))
+                        return 200, {"ok": True, "resource_id": got["resource_id"], "process_id": got["process_id"],
+                                     "url": rel, "grid": got["grid"], "warnings": got["warnings"], "delta": delta}
+                    if route == "/graph/paleo-contours":
+                        iv = float(body.get("interval") or 1.0)
+                        rel = f"{PS.CHAIN_FOLDER}/{slug}_curve_{iv:g}m.geojson"
+                        got, delta = write(lambda: PS.palaeo_contours(graph, unit, os.path.join(em_folder, rel),
+                                                                       interval=iv, base_dir=em_folder, url=rel,
+                                                                       author=who, at=at))
+                        return 200, {"ok": True, "resource_id": got["resource_id"], "process_id": got["process_id"],
+                                     "lines": got["lines"], "levels": len(got["levels"]), "url": rel,
+                                     "warnings": got["warnings"], "delta": delta}
+                    rel = str(body.get("url") or f"proxies/{slug}.glb")
+                    if rel.startswith(("/", "..")) or "/../" in rel:
+                        return 422, {"ok": False, "error": "the mesh goes beside the em.json"}
+                    got, delta = write(lambda: PS.surface_mesh(graph, unit, os.path.join(em_folder, rel), url=rel,
+                                                                base_dir=em_folder, author=who, at=at))
+                    return 200, {"ok": True, "unit_id": got["unit_id"], "resource_id": got["resource_id"],
+                                 "triangles": got["triangles"], "url": rel, "warnings": got["warnings"], "delta": delta}
+                except (KeyError, ValueError, RuntimeError, OSError) as exc:
+                    return 422, {"ok": False, "error": str(exc)}
             return 404, {"ok": False, "error": "unknown paleosurface route"}
 
         def _geo_inside(self, raw):

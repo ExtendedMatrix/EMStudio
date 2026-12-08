@@ -14025,3 +14025,7 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .scn-rep-point[data-rep-status] .scn-rep-icon::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
 .scn-rep-point[data-rep-status="declared"] .scn-rep-icon::after { background: var(--rep-color, #8c8c8c); border: 1.2px solid #fff; }
 .scn-rep-point[data-rep-status="derived"] .scn-rep-icon::after { background: #fff; border: 1.4px dotted var(--rep-color, #8c8c8c); }
+/* MICRO-PT12 · a .prj whose units do not fit the coordinates */
+.pt9-bh .pt12-warn { color: var(--warn, #b45309); grid-column: 1 / -1; }
+.pt9-bh select[data-pt12-proposed] { outline: 1px dashed var(--accent, #248FE7); }
+.app-dialog[data-app-dialog="pt9-boreholes"] .modal-card { width: min(980px, 96vw); max-width: min(980px, 96vw); }
