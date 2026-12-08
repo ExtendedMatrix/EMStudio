@@ -69531,6 +69531,9 @@ async function postGraph<T>(route: string, body: Record<string, unknown>): Promi
       body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({})) as T & { ok?: boolean; error?: string };
     if (r.status === 404) return { ...j, ok: false, error: t("cons.oldBridge"), status: 404 };
+    // MICRO-PT17 · 501 with needs: the computation is a profile's plugin, not an old s3dgraphy
+    const needs = (j as { needs?: unknown }).needs;
+    if (r.status === 501 && typeof needs === "string") return { ...j, ok: false, error: t("pt17.needsPlugin", { profile: needs }), status: 501 };
     if (r.status === 501) return { ...j, ok: false, error: t("cons.oldS3d"), status: 501 };
     return { ...j, status: r.status };
   } catch { return { ok: false, error: t("storage.bridgeDown"), status: 0 } as T & { ok: boolean; error: string; status: number }; }

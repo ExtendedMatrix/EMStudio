@@ -8794,6 +8794,51 @@ def make_handler(api):
                 pass
             return 200, {"ok": True, **out, "scene_crs": scene_crs, "unplaced": unplaced, "rules": rules}
 
+        #: MICRO-PT17 · what a route that computes says when the plugin is missing
+        _QUOTE_MISSING = {
+            "en": "the palaeosurfaces are computed by the plugin of the profile «quote»: install the profile "
+                  "with its code (Settings ▸ Extensions); s3Dgraphy reads them, it does not compute them",
+            "it": "le paleosuperfici le calcola il plugin del profilo «quote»: installa il profilo con il suo "
+                  "codice (Impostazioni ▸ Estensioni); s3Dgraphy le legge, non le calcola"}
+
+        @staticmethod
+        def _quote_plugin():
+            """MICRO-PT17 · the library of the plugin of the profile «quote» (``quote.paleo``,
+            ``quote.boreholes``; its numbers are ``quote_core``), or (None, None). Where: already
+            importable; the code of the INSTALLED package active for emstudio
+            (``s3dgraphy.extensions.active_code``); the development folder of the plugins
+            (``dev_code``, «Funzioni sperimentali»); ``EM_PROFILES_SRC``; the em-profiles beside
+            this checkout. The same library the em plugin runtime loads (``quote:plugin``)."""
+            import importlib
+            try:
+                return importlib.import_module("quote.paleo"), importlib.import_module("quote.boreholes")
+            except ImportError:
+                pass
+            folders = []
+            try:
+                from s3dgraphy.extensions import active_code
+                folders += [e.get("folder") for e in active_code("emstudio") if str(e.get("id")) == "quote"]
+            except Exception:  # noqa: BLE001 — an s3dgraphy before W21: no register
+                pass
+            try:
+                from s3dgraphy.extensions.dev import dev_code
+                folders += [e.get("folder") for e in dev_code("emstudio") if str(e.get("id")) == "quote"]
+            except Exception:  # noqa: BLE001
+                pass
+            if os.environ.get("EM_PROFILES_SRC"):
+                folders.append(os.path.join(os.environ["EM_PROFILES_SRC"], "profiles", "quote", "code"))
+            folders.append(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                                        "em-profiles", "profiles", "quote", "code"))
+            for f in folders:
+                if f and os.path.isfile(os.path.join(str(f), "quote", "paleo.py")):
+                    if str(f) not in sys.path:
+                        sys.path.insert(0, str(f))
+                    try:
+                        return importlib.import_module("quote.paleo"), importlib.import_module("quote.boreholes")
+                    except ImportError:
+                        continue
+            return None, None
+
         def _paleo_post(self, route, body, graph, em_folder):
             """MICRO-PT9 (E.D., 7 Dec 2026) · the palaeosurface and the gradient of evidence.
 
@@ -8830,6 +8875,15 @@ def make_handler(api):
                 from s3dgraphy import paleosurface as PS
             except ImportError as exc:
                 return 501, {"ok": False, "error": f"this s3dgraphy has no paleosurface (MICRO-PT9): {exc}"}
+            # MICRO-PT17 · the GRAMMAR is s3Dgraphy's (PS: read, write, query, validate);
+            # the COMPUTATION is the plugin of the profile «quote» (Q: interpolation, DEM,
+            # contours, mesh, carta degli interri, calibration; QB: the Metro C tables).
+            # Without it the palaeosurface still READS (no grid drawn: it is computed);
+            # every route that computes answers 501 with its reason, in both languages.
+            Q, QB = self._quote_plugin()
+            if Q is None and route != "/graph/paleosurface":
+                return 501, {"ok": False, "needs": "quote", "error": self._QUOTE_MISSING["en"],
+                             "messages": dict(self._QUOTE_MISSING)}
             import em_gis as GI
             scene_crs = body.get("scene_crs") or None
             migrate = getattr(PS, "migrate_provisional", None) or (lambda g: None)
@@ -8874,7 +8928,7 @@ def make_handler(api):
                     if p.get("role") != "surface":
                         continue
                     it = PS.interpolation_of(graph, p["interpolation"]["combiner"])
-                    grid = PS.surface_of(graph, p["unit"], base_dir=em_folder)
+                    grid = Q.surface_of(graph, p["unit"], base_dir=em_folder) if Q is not None else None
                     if not grid:
                         continue
                     fn, how = carry(it.get("crs"))
@@ -8898,7 +8952,7 @@ def make_handler(api):
                                      # MICRO-PT13 · the DTC card (method, tool, version, parameters
                                      # with their origin, validation) and the cartes degli interri
                                      "card": PS.dtc_card(graph, it["combiner"]) if hasattr(PS, "dtc_card") else None,
-                                     "burial": [self._burial_view(PS, graph, b, em_folder)
+                                     "burial": [self._burial_view(PS, Q, graph, b, em_folder)
                                                 for b in burial_by_top.get(it["combiner"], [])],
                                      "grid": {"origin": grid["origin"], "cell": c, "nx": nx, "ny": ny, "z": grid["z"],
                                               "x": X, "y": Y, "step": grid.get("step")}, "how": how})
@@ -8955,7 +9009,11 @@ def make_handler(api):
                              "categories": list(spots_by_category().values()), "scene_crs": scene_crs,
                              "render_modes": rules.get("render_modes") or {}, "rules_version": rules.get("version"),
                              "spot_types": PS.SPOT_TYPES, "spot_types_version": PS.SPOT_TYPES_VERSION,
-                             "burial_ramp": burial_ramp, "anomalies": anomalies, "campaigns": camps}
+                             "burial_ramp": burial_ramp, "anomalies": anomalies, "campaigns": camps,
+                             # MICRO-PT17 · the surfaces are computed by the plugin «quote»
+                             "plugin": {"quote": Q is not None,
+                                        "version": getattr(sys.modules.get("quote"), "__version__", None)},
+                             "issues": PS.check(graph) if hasattr(PS, "check") else []}
             if route == "/graph/paleo-interpolate":
                 ids = [str(x) for x in body.get("extractors") or []]
                 if not ids and body.get("category"):
@@ -8980,11 +9038,11 @@ def make_handler(api):
                     if body.get("dry"):
                         import copy
                         g2 = copy.deepcopy(graph)
-                        got = PS.write_interpolation(g2, ids, **kw)
+                        got = Q.write_interpolation(g2, ids, **kw)
                         return 200, {"ok": True, "dry": True, "cited": got["cited"], "excluded": got["excluded"],
                                      "cross_validation": {k: v for k, v in got["cross_validation"].items() if k != "residuals"},
                                      "checks": got["checks"], "unstable": got["unstable"], "overshoot_m": got["overshoot_m"]}
-                    got, delta = write(lambda: PS.write_interpolation(graph, ids, **kw))
+                    got, delta = write(lambda: Q.write_interpolation(graph, ids, **kw))
                 except (KeyError, ValueError, RuntimeError) as exc:
                     return 422, {"ok": False, "error": str(exc)}
                 return 200, {"ok": True, "combiner_id": got["combiner_id"], "unit_id": got["unit_id"],
@@ -8999,7 +9057,7 @@ def make_handler(api):
                 if not ids and body.get("category"):
                     ids = spots_by_category().get(str(body["category"]), {}).get("extractors", [])
                 try:
-                    got, delta = write(lambda: PS.import_surface(
+                    got, delta = write(lambda: Q.import_surface(
                         graph, path, extractor_ids=ids, tool=str(body.get("tool") or "v.surf.rst (GRASS)"),
                         params=body.get("params") or None, admitted=body.get("admitted") or None,
                         category=body.get("category") or None, epoch=body.get("epoch") or None,
@@ -9012,14 +9070,14 @@ def make_handler(api):
                 path = self._geo_inside(body.get("path"))
                 if not path or not os.path.isfile(_long_path(path)):
                     return 404, {"ok": False, "error": "no such table (or outside the served roots)"}
-                tab = PS.read_table(path)
+                tab = QB.read_table(path)
                 if route == "/graph/boreholes-table":
-                    cats = PS.guess_categories(tab["fields"], rows=tab["rows"])
+                    cats = QB.guess_categories(tab["fields"], rows=tab["rows"])
                     lang = str(body.get("lang") or "it")
-                    if hasattr(PS, "category_label"):
-                        prop = PS.propose_epochs(graph, [c["key"] for c in cats])
+                    if hasattr(QB, "category_label"):
+                        prop = QB.propose_epochs(graph, [c["key"] for c in cats])
                         for c in cats:
-                            c["label"] = PS.category_label(c["key"], lang)
+                            c["label"] = QB.category_label(c["key"], lang)
                             c["epoch_proposed"] = prop.get(c["key"])
                     # MICRO-PT12 · the CRS: what the .prj (or the .qpj) says, and whether the
                     # coordinates agree — proposed when coherent, asked otherwise
@@ -9049,16 +9107,16 @@ def make_handler(api):
                     # the present ground (the collar as a point of the present surface)
                     camp = next((f for f in tab["fields"] if str(f).strip().upper() in ("CAMPAGNA", "CAMPAIGN", "CAMP")), None) \
                         or next((f for f in tab["fields"] if "CAMPAG" in str(f).upper() or "CAMPAIGN" in str(f).upper()), None)
-                    present = PS.propose_epochs(graph, [PS.PRESENT_CATEGORY]).get(PS.PRESENT_CATEGORY) \
-                        if hasattr(PS, "PRESENT_CATEGORY") else None
+                    present = QB.propose_epochs(graph, [QB.PRESENT_CATEGORY]).get(QB.PRESENT_CATEGORY) \
+                        if hasattr(QB, "PRESENT_CATEGORY") else None
                     return 200, {"ok": True, "fields": tab["fields"], "count": len(tab["rows"]),
                                  "has_geometry": tab["has_geometry"], "categories": cats, "prj": prj, "bbox": bbox,
                                  "campaign_field": camp, "present_epoch": present,
-                                 "present_supported": hasattr(PS, "PRESENT_CATEGORY"),
+                                 "present_supported": hasattr(QB, "PRESENT_CATEGORY"),
                                  "sample": [{k: v for k, v in r.items() if not str(k).startswith("_")} for r in tab["rows"][:3]]}
                 mapping = body.get("mapping") if isinstance(body.get("mapping"), dict) else {}
                 try:
-                    got, delta = write(lambda: PS.import_boreholes(
+                    got, delta = write(lambda: QB.import_boreholes(
                         graph, tab["rows"], mapping, crs=body.get("crs") or None,
                         prefix=str(body.get("prefix") or "sond"), table=os.path.basename(path),
                         stratigraphy=body.get("stratigraphy", True) is not False, lang=str(body.get("lang") or "it")))
@@ -9087,14 +9145,14 @@ def make_handler(api):
                 try:
                     if route == "/graph/paleo-dem-export":
                         rel = f"{PS.CHAIN_FOLDER}/{slug}.tif"
-                        got, delta = write(lambda: PS.export_dem(graph, unit, os.path.join(em_folder, rel), url=rel,
+                        got, delta = write(lambda: Q.export_dem(graph, unit, os.path.join(em_folder, rel), url=rel,
                                                                   base_dir=em_folder, author=who, at=at))
                         return 200, {"ok": True, "resource_id": got["resource_id"], "process_id": got["process_id"],
                                      "url": rel, "grid": got["grid"], "warnings": got["warnings"], "delta": delta}
                     if route == "/graph/paleo-contours":
                         iv = float(body.get("interval") or 1.0)
                         rel = f"{PS.CHAIN_FOLDER}/{slug}_curve_{iv:g}m.geojson"
-                        got, delta = write(lambda: PS.palaeo_contours(graph, unit, os.path.join(em_folder, rel),
+                        got, delta = write(lambda: Q.palaeo_contours(graph, unit, os.path.join(em_folder, rel),
                                                                        interval=iv, base_dir=em_folder, url=rel,
                                                                        author=who, at=at))
                         return 200, {"ok": True, "resource_id": got["resource_id"], "process_id": got["process_id"],
@@ -9103,7 +9161,7 @@ def make_handler(api):
                     rel = str(body.get("url") or f"proxies/{slug}.glb")
                     if rel.startswith(("/", "..")) or "/../" in rel:
                         return 422, {"ok": False, "error": "the mesh goes beside the em.json"}
-                    got, delta = write(lambda: PS.surface_mesh(graph, unit, os.path.join(em_folder, rel), url=rel,
+                    got, delta = write(lambda: Q.surface_mesh(graph, unit, os.path.join(em_folder, rel), url=rel,
                                                                 base_dir=em_folder, author=who, at=at))
                     return 200, {"ok": True, "unit_id": got["unit_id"], "resource_id": got["resource_id"],
                                  "triangles": got["triangles"], "url": rel, "warnings": got["warnings"], "delta": delta}
@@ -9116,12 +9174,12 @@ def make_handler(api):
                     return 422, {"ok": False, "error": "save the em.json first: the carta degli interri is written beside it"}
                 top, bottom = str(body.get("top") or ""), str(body.get("bottom") or "")
                 try:
-                    step = float(body.get("step") or PS.DEFAULT_CLASS_STEP)
+                    step = float(body.get("step") or Q.DEFAULT_CLASS_STEP)
                     start = float(body.get("start") or 0.0)
                     if step <= 0:
                         raise ValueError("the class step must be positive")
                     import datetime as _dt
-                    got, delta = write(lambda: PS.write_burial_map(
+                    got, delta = write(lambda: Q.write_burial_map(
                         graph, top, bottom, os.path.join(em_folder, PS.CHAIN_FOLDER), step=step, start=start,
                         base_dir=em_folder, author=body.get("author") or None, at=_dt.date.today().isoformat()))
                 except (KeyError, ValueError, RuntimeError, OSError) as exc:
@@ -9142,7 +9200,7 @@ def make_handler(api):
                     if not ref:
                         raise ValueError(f"no vertex with a level in {os.path.basename(path)} ({field or 'no field'})")
                     rem = [float(x) for x in body.get("remembered") or []] or None
-                    got, delta = write(lambda: PS.calibrate_combiner(
+                    got, delta = write(lambda: Q.calibrate_combiner(
                         graph, unit, ref, reference_name=os.path.basename(path), remembered=rem,
                         remembered_note=body.get("remembered_note") or None, metric=str(body.get("metric") or "rmse")))
                 except (KeyError, ValueError, RuntimeError, OSError) as exc:
@@ -9153,13 +9211,15 @@ def make_handler(api):
                              "cross_validation": got["cross_validation"], "card": PS.dtc_card(graph, unit), "delta": delta}
             return 404, {"ok": False, "error": "unknown paleosurface route"}
 
-        def _burial_view(self, PS, graph, b, em_folder):
+        def _burial_view(self, PS, Q, graph, b, em_folder):
             """MICRO-PT13 · a carta degli interri as the Space draws it: its thickness on
             the TOP surface's grid (the same nodes), the classes, the DTC card"""
             out = {k: b.get(k) for k in ("combiner", "name", "top", "bottom", "top_unit", "bottom_unit", "stats",
                                          "classes", "ramp", "result")}
             try:
-                g = PS.thickness_grid(graph, b["top"], b["bottom"], base_dir=em_folder)
+                if Q is None:
+                    raise RuntimeError("the plugin of the profile «quote» computes the thickness (MICRO-PT17)")
+                g = Q.thickness_grid(graph, b["top"], b["bottom"], base_dir=em_folder)
                 out["z"] = g["z"]
             except Exception as exc:  # noqa: BLE001 — the card stays, the grid is said missing
                 out["z"], out["error"] = None, str(exc)

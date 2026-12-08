@@ -10345,6 +10345,8 @@ const EN: Dict = {
   "cons.noDoc": "Open a study first",
   "cons.oldBridge": "This bridge does not know «Consolidate for…» and «Compose a .blend from the graph» (level 52): restart it from this EMStudio",
   "cons.oldS3d": "The bridge's s3dgraphy has neither consolidate nor graph_compose: s3dgraphy ≥ 1.6.0.dev80 is needed",
+  // MICRO-PT17 · a computation the plugin of a profile does (501 with needs: <profile>)
+  "pt17.needsPlugin": "This computation is done by the plugin of the profile «{profile}»: install the profile with its code (Settings ▸ Extensions). s3Dgraphy reads the results, it does not compute them.",
   "cons.close": "Close",
   "cons.inRoom": "In the room {room}: «present» means in the room's bucket (by sha256).",
   "cons.outRoom": "No room open: «present» means on this computer. To publish: open a room, or the road on disk (Collect files…).",
@@ -21739,6 +21741,8 @@ const IT: Dict = {
   "cons.noDoc": "Apri prima uno studio",
   "cons.oldBridge": "Questo ponte non conosce «Consolida per…» e «Componi un .blend dal grafo» (livello 52): riavvialo da questo EMStudio",
   "cons.oldS3d": "Il s3dgraphy del ponte non ha né consolidate né graph_compose: serve s3dgraphy ≥ 1.6.0.dev80",
+  // MICRO-PT17 · un calcolo che fa il plugin di un profilo (501 con needs: <profilo>)
+  "pt17.needsPlugin": "Questo calcolo lo fa il plugin del profilo «{profile}»: installa il profilo con il suo codice (Impostazioni ▸ Estensioni). s3Dgraphy ne legge i risultati, non li calcola.",
   "cons.close": "Chiudi",
   "cons.inRoom": "Nella stanza {room}: «presente» vuol dire nel bucket della stanza (per sha256).",
   "cons.outRoom": "Nessuna stanza aperta: «presente» vuol dire su questo computer. Per pubblicare: apri una stanza, o la strada su disco («Raccogli i file…»).",
