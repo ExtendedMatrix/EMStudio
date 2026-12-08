@@ -4320,6 +4320,7 @@ def make_handler(api):
                            "/graph/boreholes-table", "/graph/boreholes-import",
                            "/graph/paleo-dem-export", "/graph/paleo-contours", "/graph/paleo-mesh",
                            "/graph/paleo-burial", "/graph/paleo-calibrate",
+                           "/graph/extractors-space",
                            "/graph/landscape-surface", "/graph/gis-contours", "/gis/raster-grid",
                            "/graph/gis-document", "/graph/publishable", "/graph/door",
                            "/graph/door-dosco"):
@@ -8278,6 +8279,9 @@ def make_handler(api):
                     return 400, {"ok": False, "error": "the graph open in EMStudio is wanted ('doc')"}
                 from s3dgraphy import gis as SG
                 graph, em_folder = self._graph_of(body)
+                if route == "/graph/extractors-space":
+                    # MICRO-PT14 · the extractors placed in the world, for the Space
+                    return self._extractors_space_post(body, graph)
                 if route.startswith(("/graph/paleo", "/graph/boreholes")):
                     # MICRO-PT9 · the palaeosurface of an epoch, the spot heights, the
                     # interpolation, the boreholes table (s3dgraphy.paleosurface)
@@ -8663,6 +8667,66 @@ def make_handler(api):
                 return 501, {"ok": False, "error": f"a dependency is missing in this bridge ({exc})"}
             except ValueError as exc:
                 return 422, {"ok": False, "error": str(exc)}
+
+        def _extractors_space_post(self, body, graph):
+            """MICRO-PT14 (E.D., 8 Dec 2026: «dentro lo Spazio, dentro l'Outliner,
+            devo poter accendere e spegnere gli estrattori, filtrandoli») ·
+            ``/graph/extractors-space {doc, scene_crs}`` → the extractors with a
+            place (s3dgraphy.extractors_space.placed_extractors, nothing written):
+            a region in the WORLD carried into the scene's CRS (``scene``: its
+            vertices [X, Y, Z] there, Z the height), a region on a MODEL left in
+            the model's frame (the scene's: the client draws it as the marks of
+            «Estrattori 3D»); with the documents, campaigns and kinds for the
+            Outliner's tree and the filters, and the visual rule."""
+            try:
+                from s3dgraphy import extractors_space as XS
+            except ImportError as exc:
+                return 501, {"ok": False, "error": f"this s3dgraphy has no extractors_space (MICRO-PT14): {exc}"}
+            import em_gis as GI
+            scene_crs = body.get("scene_crs") or None
+            out = XS.placed_extractors(graph)
+            by_crs = {}
+            for it in out["items"]:
+                if it["frame"] == "world":
+                    by_crs.setdefault(it["crs"], []).append(it)
+            unplaced = 0
+            for crs, its in by_crs.items():
+                if not scene_crs:
+                    for it in its:
+                        it["scene"] = None
+                    unplaced += len(its)
+                    continue
+                try:
+                    fn, how = GI.transformer(crs, scene_crs)
+                except Exception as exc:  # a CRS pyproj does not know
+                    for it in its:
+                        it["scene"] = None
+                        it["scene_error"] = str(exc)
+                    unplaced += len(its)
+                    continue
+                xs = [v[0] for it in its for v in it["vertices"]]
+                ys = [v[1] for it in its for v in it["vertices"]]
+                X, Y = fn(xs, ys)
+                k = 0
+                for it in its:
+                    n = len(it["vertices"])
+                    it["scene"] = [[X[k + i], Y[k + i], it["vertices"][i][2]] for i in range(n)]
+                    it["how"] = how
+                    k += n
+            rules = {}
+            try:
+                import json as _j
+                import s3dgraphy as _s
+                cfg = os.path.join(os.path.dirname(_s.__file__), "JSON_config")
+                with open(os.path.join(cfg, "em_visual_rules.json"), encoding="utf-8") as fh:
+                    rules = (_j.load(fh).get("render_modes") or {}).get("extractors_in_space") or {}
+                with open(os.path.join(cfg, "em_color_ramps.json"), encoding="utf-8") as fh:
+                    ramps = _j.load(fh).get("ramps") or {}
+                fam, _, name = str(rules.get("kind_palette") or "").partition(".")
+                rules = {**rules, "palette": ((ramps.get(fam) or {}).get(name) or {}).get("colors") or []}
+            except Exception:
+                pass
+            return 200, {"ok": True, **out, "scene_crs": scene_crs, "unplaced": unplaced, "rules": rules}
 
         def _paleo_post(self, route, body, graph, em_folder):
             """MICRO-PT9 (E.D., 7 Dec 2026) · the palaeosurface and the gradient of evidence.
@@ -11224,7 +11288,9 @@ def make_handler(api):
                     # from it (one extractor when no point reads it); a point's
                     # annotation travels as its `description`
                     doc_id = item.get("document_id") or None
-                    if points or doc_id:
+                    # MICRO-PT14 · the extractors a drawing tool snapped to: combined, not written again
+                    cited = [str(x) for x in item.get("cited_extractors") or [] if x]
+                    if points or doc_id or cited:
                         if not hasattr(api, "proxy_from_points"):
                             raise RuntimeError("this s3dgraphy has no `proxy_from_points` (MICRO-PX1): "
                                                "point the bridge at a newer s3Dgraphy")
@@ -11244,6 +11310,12 @@ def make_handler(api):
                                     raise RuntimeError("this s3dgraphy's `proxy_from_points` has no document_reading (MICRO-PX3): "
                                                        "point the bridge at a newer s3Dgraphy")
                                 kw["document_reading"] = item["document_reading"]
+                        if cited:
+                            import inspect
+                            if "cited_extractors" not in inspect.signature(api.proxy_from_points).parameters:
+                                raise RuntimeError("this s3dgraphy's `proxy_from_points` has no cited_extractors (MICRO-PT14): "
+                                                   "point the bridge at a newer s3Dgraphy")
+                            kw["cited_extractors"] = cited
                         pp = api.proxy_from_points(graph, uid, list(points or []),
                                                    purpose=str(item.get("purpose") or "proxy_box_creator"),
                                                    property_description=item.get("property_description") or None,

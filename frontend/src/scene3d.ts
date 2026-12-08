@@ -477,6 +477,17 @@ export interface ScenePaleo {
   proxyTints?: Array<{ unit: string; anchors: Array<[number, number]>; radius: number; curve: PaleoCurve; exponent: number; from: string; to: string }>;
 }
 
+/** MICRO-PT14 · EMBARGO (lab) · the extractors placed in the world, lit and
+ *  filtered by the caller (main.ts + extractors-space.ts), already in three's
+ *  axes: a glyph of CONSTANT screen size coloured by its kind, a vertical
+ *  stroke to its bottom when it has one, its label on hover; a drawing tool
+ *  SNAPS to the glyph and to the stroke's other end (`snapPx`). */
+export interface SceneExtractors {
+  sig: string;
+  glyphPx: number; snapPx: number; outline: string;
+  items: Array<{ id: string; p: V3; bottom: V3 | null; color: string; linked: boolean; label: string; selected: boolean }>;
+}
+
 /** MICRO-ME5 · step 4: the ms the worker holds its uploads after each wheel or pointer of the page
  *  (0 = never; a probe's `__EM_UPLOAD_HOLD__` wins) — measured in the report, see there */
 export const UPLOAD_HOLD_MS = 0;
@@ -514,6 +525,10 @@ export interface ToolHit {
    *  the first splat crossed reaches `opacity` (GSL's `minRaycastOpacity`);
    *  no normal, no vertex — a splat has no surface */
   splat?: { opacity: number } | null;
+  /** MICRO-PT14 · the point SNAPPED to an extractor lit in the Space (its glyph,
+   *  or the other end of its stroke): the extractor's id — the proxy drawn so
+   *  cites it in its provenance */
+  extractor?: string | null;
 }
 
 export interface SpaceSceneOptions {
@@ -546,6 +561,12 @@ export interface SpaceSceneOptions {
   onPaleoPick?: (unitId: string, p: V3) => void;
   /** …a click on a spot height's glyph: its extractor */
   onPaleoSpot?: (extractorId: string) => void;
+  /** MICRO-PT14 · the extractors lit in the Space (null: the overlay off, the community build) */
+  extractors?: () => SceneExtractors | null;
+  /** …a click on an extractor's glyph (no tool armed): its node selected */
+  onExtractorPick?: (extractorId: string, add: boolean) => void;
+  /** …a drawing tool armed: the glyphs let the click through, and it snaps to them */
+  toolArmed?: () => boolean;
   onMark?: (id: string) => void;
   /** MICRO-RITOCCHI-CHIARI p.3 · the point mark that G (or a drag of its label)
    *  moves now — the selected 3D extractor with a point anchor — and where it is */
@@ -4164,6 +4185,106 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         const r = renderer.domElement.getBoundingClientRect();
         return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height };
       };
+      // ── MICRO-PT14 · EMBARGO (lab) · the extractors in the Space ─────────────
+      // (E.D., 8 Dec 2026: «dovrei poterli accendere come oggetti tridimensionali
+      // per poterci modellare sopra»). Drawn from what main.ts prepared
+      // (SceneExtractors): a glyph of constant screen size, a vertical stroke,
+      // the label on hover; a drawing tool snaps to them.
+      const extGroup = new THREE.Group();
+      extGroup.name = "extractors";
+      extGroup.userData.helper = true;
+      scene.add(extGroup);
+      const extLayer = document.createElement("div");
+      extLayer.className = "scn-ext-layer";
+      const extTip = document.createElement("div");
+      extTip.className = "scn-ext-tip hidden";
+      extLayer.appendChild(extTip);
+      let extSigDrawn = "";
+      let extEls: Array<{ el: HTMLElement; id: string; p: V3; bottom: V3 | null; sx: number; sy: number; bx: number; by: number; shown: boolean }> = [];
+      const extSeen = { items: 0, shown: 0, strokes: 0, sig: "", snapped: null as null | { id: string; end: string } };
+      const extClear = () => {
+        for (const o of [...extGroup.children]) { extGroup.remove(o); (o as any).geometry?.dispose?.(); (o as any).material?.dispose?.(); }
+        for (const x of extEls) x.el.remove();
+        extEls = [];
+      };
+      const extBuild = (set: SceneExtractors) => {
+        extClear();
+        let strokes = 0;
+        for (const it of set.items) {
+          if (it.bottom) {
+            const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...it.bottom), new THREE.Vector3(...it.p)]);
+            const ln = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: it.color, transparent: true, opacity: 0.95, depthTest: false }));
+            ln.renderOrder = 6;
+            ln.userData.extractor = it.id;
+            extGroup.add(ln);
+            strokes++;
+          }
+          const el = document.createElement("div");
+          el.className = `scn-ext-glyph${it.linked ? " ext-linked" : " ext-unlinked"}${it.selected ? " ext-selected" : ""}`;
+          el.dataset.extGlyph = it.id;
+          el.style.setProperty("--ext-color", it.color);
+          el.style.setProperty("--ext-size", `${set.glyphPx}px`);
+          el.style.setProperty("--ext-outline", set.outline);
+          el.setAttribute("aria-label", it.label);
+          el.addEventListener("pointerenter", () => { extTip.textContent = it.label; extTip.classList.remove("hidden"); extTip.style.left = el.style.left; extTip.style.top = el.style.top; });
+          el.addEventListener("pointerleave", () => extTip.classList.add("hidden"));
+          el.addEventListener("pointerdown", (e) => e.stopPropagation());
+          el.addEventListener("click", (e) => { e.stopPropagation(); opts.onExtractorPick?.(it.id, e.shiftKey || e.metaKey || e.ctrlKey); });
+          extLayer.appendChild(el);
+          extEls.push({ el, id: it.id, p: it.p, bottom: it.bottom, sx: NaN, sy: NaN, bx: NaN, by: NaN, shown: false });
+        }
+        Object.assign(extSeen, { items: set.items.length, strokes, sig: set.sig });
+      };
+      let extSnapPx = 12;
+      const placeExtractors = () => {
+        const set = opts.extractors?.() ?? null;
+        if ((set?.sig ?? "") !== extSigDrawn) {
+          extSigDrawn = set?.sig ?? "";
+          if (!set) { extClear(); extTip.classList.add("hidden"); Object.assign(extSeen, { items: 0, shown: 0, strokes: 0, sig: "" }); }
+          else extBuild(set);
+        }
+        if (!set) return;
+        extSnapPx = set.snapPx;
+        // a drawing tool armed: the glyphs let the click through to the scene, which snaps
+        extLayer.classList.toggle("ext-tool", !!opts.toolArmed?.());
+        const W = renderer.domElement.clientWidth || w, H = renderer.domElement.clientHeight || h;
+        const v = new THREE.Vector3();
+        let shown = 0;
+        for (const x of extEls) {
+          v.set(x.p[0], x.p[1], x.p[2]).project(camera);
+          const ok = v.z < 1 && v.z > -1 && Math.abs(v.x) <= 1.05 && Math.abs(v.y) <= 1.05;
+          x.el.style.display = ok ? "" : "none";
+          x.shown = ok;
+          x.sx = ok ? ((v.x + 1) / 2) * W : NaN; x.sy = ok ? ((1 - v.y) / 2) * H : NaN;
+          if (ok) { shown++; x.el.style.left = `${x.sx}px`; x.el.style.top = `${x.sy}px`; }
+          if (x.bottom) {
+            v.set(x.bottom[0], x.bottom[1], x.bottom[2]).project(camera);
+            const ok2 = v.z < 1 && v.z > -1;
+            x.bx = ok2 ? ((v.x + 1) / 2) * W : NaN; x.by = ok2 ? ((1 - v.y) / 2) * H : NaN;
+          }
+        }
+        extSeen.shown = shown;
+      };
+      /** the extractor's point nearest the pointer (page pixels) within the rule's snap radius */
+      const extSnapAt = (cx: number, cy: number): { id: string; end: "top" | "bottom"; p: V3 } | null => {
+        if (!extEls.length) return null;
+        const r = renderer.domElement.getBoundingClientRect();
+        const x = cx - r.left, y = cy - r.top;
+        let best: { id: string; end: "top" | "bottom"; p: V3 } | null = null, bd = extSnapPx;
+        for (const e of extEls) {
+          if (Number.isFinite(e.sx)) { const d = Math.hypot(e.sx - x, e.sy - y); if (d <= bd) { bd = d; best = { id: e.id, end: "top", p: e.p }; } }
+          if (e.bottom && Number.isFinite(e.bx)) { const d = Math.hypot(e.bx - x, e.by - y); if (d <= bd) { bd = d; best = { id: e.id, end: "bottom", p: e.bottom }; } }
+        }
+        return best;
+      };
+      /** …said while a tool hovers: the glyph that would be taken */
+      const extHover = (cx: number, cy: number) => {
+        const s0 = extSnapAt(cx, cy);
+        for (const e of extEls) e.el.classList.toggle("ext-snap", !!s0 && e.id === s0.id);
+      };
+      (probe as Record<string, unknown>).__spaceExtractors = () => ({ ...extSeen, groupVisible: extGroup.visible, tool: extLayer.classList.contains("ext-tool"),
+        glyphs: extEls.slice(0, 600).map((x) => ({ id: x.id, shown: x.shown, x: x.sx, y: x.sy, bx: x.bx, by: x.by, cls: x.el.className })) });
+      (probe as Record<string, unknown>).__spaceExtSnap = (cx: number, cy: number) => extSnapAt(cx, cy);
       probe.__spaceOverlays = () => Object.fromEntries((["s3_labels_rm", "s3_labels_proxy", "s3_labels_sketch", "s3_proxies", "s3_proxy_wire", "s3_rm", "s3_tiles",
         "s3_grid", "s3_axis_x", "s3_axis_y", "s3_axis_z", "s3_navgizmo", "s3_epoch_box", "s3_sel_outline", "s3_gizmo", "s3_cursor", "s3_sketches"] as OverlayKey[]).map((k) => [k, ov(k)]));
       // ── MICRO-SPAZIO-3D-3 p.10 · the flow of LOD ─────────────────────────
@@ -4812,6 +4933,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         placePreview();
         // MICRO-PT9 · the palaeosurface, its points and cores
         placePaleo();
+        // MICRO-PT14 · the extractors lit in the Space
+        placeExtractors();
         // MICRO-PT7 · the patterns' forms and the members' fade, before the render
         placePatterns();
         // the camera moved in this frame (the damping, a passage, the globe's hands): a few more
@@ -5401,6 +5524,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           boxEl.style.height = `${Math.abs(e.clientY - boxStart.y)}px`;
           boxEl.classList.remove("hidden");
         }
+        // MICRO-PT14 · a tool armed over the extractors: the one it would snap to, said
+        if (!drag && extEls.length && opts.toolArmed?.()) extHover(e.clientX, e.clientY);
         // MICRO-PX1b · a tool drawing: the elastic side follows the pointer on a horizontal plane
         if (!drag && opts.onToolHover) {
           const hp = opts.hoverPlane?.() ?? null;
@@ -5523,6 +5648,12 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
         // MICRO-VIEWER-UNICO p.4 · a tool armed: a plain left click is its
         if (opts.onTool && button === 0 && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          // MICRO-PT14 · an extractor lit near the pointer: the click SNAPS to it (its glyph, its stroke's end)
+          const xs = opts.toolArmed?.() ? extSnapAt(e.clientX, e.clientY) : null;
+          if (xs) {
+            extSeen.snapped = { id: xs.id, end: xs.end };
+            if (opts.onTool({ point: [...xs.p] as V3, normal: null, key: `ext:${xs.id}`, vertex: [...xs.p] as V3, screen: { x: e.clientX, y: e.clientY }, extractor: xs.id }, false)) return;
+          }
           const hh = hitsAt(e.clientX, e.clientY).find((q) => q.kind !== "sketch") ?? null;
           // MICRO-GEO13 · a plane of a plugin's layer nearer than the models: the click is on it
           const lh = layerHitAt(e.clientX, e.clientY);
@@ -5787,6 +5918,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       host.append(marksEl, markLabels, handlesEl);
       host.appendChild(repLayer);
       host.appendChild(paleoLayer);
+      host.appendChild(extLayer);
       host.appendChild(strips);
       host.append(tchip);
       host.append(cursorEl, modalEl, boxEl, lassoEl, viewEl, statsEl, guides, vptr, navEl);

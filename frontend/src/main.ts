@@ -237,7 +237,9 @@ import {
 } from "./theme";
 import { buildNodeList, outlinerMark, type NodeListCallbacks } from "./nodelist";
 // MICRO-OUTLINER-UNICO · the one Outliner (sources → graphs → every dimension)
-import { countUnits, emptyFacts, setSystemParadataShown, type Dim, type OutlinerOpts, type OutlinerSourceIn, type ThreeFacts, type URow } from "./outliner-tree";
+import { countUnits, emptyFacts, setSystemParadataShown, type Dim, type ExtractorsFacts, type OutlinerOpts, type OutlinerSourceIn, type ThreeFacts, type URow } from "./outliner-tree";
+import { colourKey, extEyeKeys, extEyeOpen, extMatches, extTree, filterSummary, filtersOn, kindColours, refersValue, refersWords, resolveRefers,
+  type ExtAnswer, type ExtFilters, type ExtItem } from "./extractors-space";
 import { buildOutline } from "./outline";
 import { epochKind, epochsOf as epochsOfNode, planDoes, planEpochs, type EpochPlan, type EpochVerb } from "./epoch-moves";
 import { mountUnifiedOutliner, outlinerSelector, readOpts, type SpaceRowDeps } from "./unified-outliner";
@@ -349,7 +351,7 @@ import { cardModelsOf, chooseGraph, geoObjectOf, modelStateWords, renderGeorefCa
 import { hasTrouble, loadTrouble, viewportSize, type LoadTrouble, type ViewportSize } from "./compact-viewport";
 import { LEGEND_ROWS, boxesMeet, legendForm, legendRowsShown, loadLegendPref, nearestCorner, saveLegendPref, type LegendForm, type LegendPref } from "./space-legend";
 import { mountSpaceScene, type SceneItem, type SceneStats, type SceneMark, type SceneMenuRequest, type SceneView, type SpaceSceneHandle, type ToolHit,
-         type SceneHandle, type SceneHandleEvent, type ScenePreview as SceneSolid, type ScenePattern, type ScenePatterns, type ScenePaleo } from "./scene3d";
+         type SceneHandle, type SceneHandleEvent, type ScenePreview as SceneSolid, type ScenePattern, type ScenePatterns, type ScenePaleo, type SceneExtractors } from "./scene3d";
 import { ladderOf, versionChoices, viewerSourceLine, viewerTargetOf,
          type VersionChoice, type ViewerPart, type ViewerTarget, type WeighedVersion } from "./viewer-node";
 import { alignmentOfRegion, CLICKS, readingOf as reading3dOf, toZUp, VIEWER_3D_TOOLS, type Alignment, type ReadTexts, type Viewer3dTool } from "./viewer-annot";
@@ -3283,6 +3285,24 @@ window.__EM_SCENE__ = () => {
     pt12BoreholesDialog: (o: Parameters<typeof pt9ImportBoreholes>[0]) => pt9ImportBoreholes({ ...(o ?? {}), auto: false }),
     // MICRO-PT13 · the carta degli interri, the calibration (auto or with their dialogs)
     pt13Burial: (o?: Parameters<typeof pt13Burial>[0]) => pt13Burial({ auto: true, ...(o ?? {}) }),
+    // MICRO-PT14 · the extractors in the Space: the answer's counts, the view's filters,
+    // what a window draws; the filters set, the epoch it refers to written (one Undo)
+    pt14: (winId?: string) => {
+      const a = pt14Answer();
+      const w = winId ?? spaceWinId();
+      const sc = w ? pt14Scene(w) : null;
+      return { ok: !!a, err: pt14State.err, all: a?.items.length ?? 0, unplaced: a?.unplaced ?? 0, campaigns: a?.campaigns.length ?? 0,
+        filters: pt14Filters(w), passing: pt14Items().filter(pt14Pass(w)).length,
+        drawn: sc?.items.length ?? 0, strokes: sc?.items.filter((x) => x.bottom).length ?? 0,
+        items: (sc?.items ?? []).slice(0, 400).map((x) => ({ id: x.id, color: x.color, linked: x.linked, p: x.p, bottom: x.bottom })),
+        outliner: pt14OutlinerFacts() ? { lit: pt14OutlinerFacts()!.lit, all: pt14OutlinerFacts()!.all, off: pt14OutlinerFacts()!.off, summary: pt14OutlinerFacts()!.summary,
+          tree: pt14OutlinerFacts()!.tree.map((c) => ({ label: c.label, eye: c.eye, lit: c.lit, all: c.all, docs: c.kids?.length ?? 0 })) } : null };
+    },
+    pt14Item: (id: string) => { const x = pt14State.val?.items.find((i) => i.extractor === id); return x ? pt14Fresh(x) : null; },
+    pt14SetFilters: (f: ExtFilters, winId?: string) => setPt14Filters(f, winId),
+    pt14Refers: (ids: string[], pre: Parameters<typeof pt14RefersDialog>[1]) => pt14RefersDialog(ids, { auto: true, ...(pre ?? {}) }),
+    pt14Eye: (key: string) => { const p = space3dPrefs(); const h = new Set(p.hidden); if (h.has(key)) h.delete(key); else h.add(key); setSpace3dPrefs({ ...p, hidden: [...h] }); return !h.has(key); },
+    pt14EyesAll: (on: boolean) => pt14EyesAll(on),
     pt13Calibrate: (o?: Parameters<typeof pt13Calibrate>[0]) => pt13Calibrate({ auto: true, ...(o ?? {}) }),
     pt9ImportSurface: (o: Parameters<typeof pt9ImportSurface>[0]) => pt9ImportSurface({ ...(o ?? {}), auto: true }),
     pt9PickAt: (unit: string, X: number, Y: number) => { pt9Pick = { unit, X, Y, Z: null }; select(unit); refreshInspector(); return true; },
@@ -5217,7 +5237,7 @@ function renderInspectorInto(host: HTMLElement): void {
       ...(FM_ON ? { patternRole: (id: string) => renderPatternRole(id) } : {}),
       ...(FM_ON ? { patternScale: (id: string) => renderPatternScale(id) } : {}),
       epochMoves: (id) => renderEpochMoves(id),
-      modelKind: (id) => renderModelKind(id) ?? (FM_ON ? pt8GisLayerSection(id) : null) ?? (FM_ON ? pt9InspectorSection(id) : null),
+      modelKind: (id) => renderModelKind(id) ?? (FM_ON ? pt8GisLayerSection(id) : null) ?? (FM_ON ? pt14WithPt9(id) : null),
       epochInstances: (id) => renderInstancesSection(id),
       onAddPhase: (epochId) => {
         const ph = store!.addPhase(epochId, (n) => t("l.phaseDefault", { n }));
@@ -14796,6 +14816,8 @@ function unifiedFacts(): ThreeFacts {
   };
   unifiedFactsMemo = { store: st, rev: st.rev, sp, v };
   v.sketches = sp ? listSketches().map((x) => ({ id: x.id, name: x.name })) : [];
+  // MICRO-PT14 · the section «Estrattori», read live (the bridge answers after the revision)
+  if (FM_ON) v.extractors = () => pt14OutlinerFacts();
   return v;
 }
 
@@ -16117,6 +16139,8 @@ function unifiedDeps(win: Win): Parameters<typeof mountUnifiedOutliner>[1] {
                     madeOn: t("ux2.madeOn"),
                     space: { proxies: t("uo.sp.proxies"), models: t("uo.sp.models"), rmdoc: t("uo.sp.rmdoc"), rmsf: t("uo.sp.rmsf"), gis: t("uo.sp.gis"), rmAllEpochs: t("ux7.sp.allEpochs"), rmAllEpochsTitle: t("ux7.sp.allEpochsTitle"),
                              x3d: t("uo.sp.x3d"), sketches: t("s3.sketches"), x3dOff: t("uo.x3dGhost"),
+                             ...(FM_ON ? { ext: { label: t("pt14.section"), title: t("pt14.sectionTitle"), count: (lit: number, all: number) => t("pt14.count", { lit: String(lit), all: String(all) }),
+                               off: t("pt14.offNote"), offTitle: t("pt14.offTitle"), filters: t("pt14.filters"), filtersTitle: t("pt14.filtersTitle"), turnOn: t("pt14.turnOn") } } : {}),
                              survives: (from) => t("uo.sp.survives", { from }), survivesMark: "⟲",
                              withoutProxy: (n) => t("uo.sp.withoutProxy", { n: String(n) }), withoutProxyTitle: t("uo.sp.withoutProxyTitle"),
                              layers: t("uo.sp.layers"), layersCount: (a, b) => [["slices", a], ["sections", b]]
@@ -16194,6 +16218,8 @@ function unifiedDeps(win: Win): Parameters<typeof mountUnifiedOutliner>[1] {
     },
     menu: (r, anchor) => unifiedMenu(r, anchor),
     gisMenu: (r, anchor) => openGisTools(r, anchor),
+    // MICRO-PT14 · the section «Estrattori»: «Filtri…», «Accendi»
+    ...(FM_ON ? { rowTool: (_r: URow, key: string, anchor: HTMLElement) => pt14RowTool(key, anchor) } : {}),
     mark: (r) => {
       if (r.glyphText) {
         const el = document.createElement("span");
@@ -21882,6 +21908,455 @@ function pt9OverlayExtras(sec: HTMLElement): void {
   pt9ExtrasHost = box;
   pt9FillExtras(box);
   sec.appendChild(box);
+}
+// ── MICRO-PT14 · EMBARGO (lab) · THE EXTRACTORS IN THE SPACE ─────────────────
+// (E.D., 8 Dec 2026: «Dentro lo Spazio, dentro l'Outliner, devo poter accendere
+// e spegnere gli estrattori, filtrandoli; anche per l'epoca a cui si
+// riferiscono … Non funzione di primo piano: da accendere nei contesti molto
+// complessi.») What the bridge reads (s3dgraphy.extractors_space) drawn as
+// glyphs and strokes in the Space (overlay «Estrattori», off by default),
+// listed in the Outliner by campaign and document, filtered by view; the
+// drawing tools of the proxies snap to them and the proxy cites them.
+const pt14State: { key: string; val: ExtAnswer | null; asking: boolean; at: number; err: string } = { key: "", val: null, asking: false, at: 0, err: "" };
+let pt14SceneCache: { key: string; val: SceneExtractors | null } | null = null;
+const PT14_FILTERS = "pt14.filters";
+function pt14Key(): string {
+  const st = store!;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  return `${st.rev}|${frame?.epsg ?? ""}`;
+}
+/** the extractors placed in the world: the cached answer, asked again when the graph changed */
+function pt14Answer(): ExtAnswer | null {
+  if (!FM_ON || !store) return null;
+  const key = pt14Key();
+  if (pt14State.key === key && !pt14State.asking) return pt14State.val;
+  if (pt14State.asking && performance.now() - pt14State.at < 15000) return pt14State.val;
+  const st = store;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  pt14State.asking = true; pt14State.at = performance.now();
+  void postGraph<ExtAnswer>("/graph/extractors-space", { doc: st.doc, doc_path: currentFilePath ?? "",
+    scene_crs: frame ? `EPSG:${frame.epsg}` : null }).then((j) => {
+    if (store !== st) return;
+    pt14State.err = j.ok ? "" : j.status === 404 && !j.error ? t("pt14.bridgeOld") : String(j.error ?? j.status);
+    Object.assign(pt14State, { key, val: j.ok ? (j as ExtAnswer) : null, asking: false, at: performance.now() });
+    pt14SceneCache = null;
+    refreshSurfaces("scene");
+    refreshSurfaces("outliner");
+    pt14RefreshExtras();
+  });
+  return pt14State.val;
+}
+/** the Space window a filter is of: the one named, else the current Space's */
+function pt14Win(winId?: string | null): Win | undefined { return winById(winId ?? spaceWinId()); }
+/** the filters of a view (saved with its window: «filtri salvati per vista») */
+function pt14Filters(winId?: string | null): ExtFilters {
+  const w = pt14Win(winId);
+  const f = w ? (winCurrent(w, PT14_FILTERS) as ExtFilters | null) : null;
+  return f && typeof f === "object" ? f : {};
+}
+function setPt14Filters(f: ExtFilters, winId?: string | null): void {
+  const w = pt14Win(winId);
+  if (!w) return;
+  setWinCurrent(w, PT14_FILTERS, filtersOn(f) ? f : null);
+  pt14SceneCache = null;
+  refreshSurfaces("scene");
+  refreshSurfaces("outliner");
+  pt14RefreshExtras();
+}
+/** the epoch in front of the Space, in years (the filter «the Space's epoch») */
+function pt14EpochBounds(): [number | null, number | null] | null {
+  const e = pt9Epoch();
+  const n = e ? store?.node(e) : null;
+  if (!n) return null;
+  const d = (n.data ?? {}) as Record<string, unknown>;
+  const num = (v: unknown) => { const x = typeof v === "number" ? v : parseFloat(String(v ?? "")); return Number.isFinite(x) ? x : null; };
+  return [num(d.start_time), num(d.end_time)];
+}
+function pt14EpochYears(id: string): [number | null, number | null] | null {
+  const n = store?.node(id);
+  if (!n) return null;
+  const d = (n.data ?? {}) as Record<string, unknown>;
+  const num = (v: unknown) => { const x = typeof v === "number" ? v : parseFloat(String(v ?? "")); return Number.isFinite(x) ? x : null; };
+  return [num(d.start_time), num(d.end_time)];
+}
+/** an item as the graph says it NOW: its refers_to read again from the node (a
+ *  hand edit is seen before the bridge answers again) */
+function pt14Fresh(it: ExtItem): ExtItem {
+  const n = store?.node(it.extractor);
+  if (!n) return it;
+  const raw = ((n.data ?? {}) as Record<string, unknown>).refers_to;
+  return { ...it, refers_to: resolveRefers(raw, pt14EpochYears) };
+}
+function pt14Items(): ExtItem[] {
+  return (pt14Answer()?.items ?? []).map(pt14Fresh);
+}
+function pt14Pass(winId?: string | null): (it: ExtItem) => boolean {
+  const f = pt14Filters(winId);
+  const b = f.epoch ? pt14EpochBounds() : null;
+  return (it) => extMatches(it, f, b);
+}
+const pt14Hidden = (): Set<string> => new Set(space3dPrefs().hidden);
+/** the colours of the kinds (the rule's palette, the EXT style for the plain extractor) */
+function pt14Colours(items: readonly ExtItem[]): Map<string, string> {
+  const a = pt14State.val;
+  const ns = (visualRules as unknown as { node_styles?: Record<string, { style?: { border_color?: string } }> }).node_styles;
+  const base = ns?.EXT?.style?.border_color ?? "#8A8A8A";
+  return kindColours(items, a?.rules?.palette ?? [], base);
+}
+function pt14Label(it: ExtItem): string {
+  const z = it.top != null ? `${it.top.toFixed(2)} m${it.bottom != null && it.bottom !== it.top ? ` → ${it.bottom.toFixed(2)} m` : ""}` : "";
+  const kind = [it.code, it.category].filter(Boolean).join(" ") || (it.kind ?? "");
+  const ref = refersWords(it.refers_to, (id) => String(store?.node(id)?.name ?? id));
+  return [it.name, kind, z, it.document_name ?? "", ref ? `${t("pt14.refers")} ${ref}` : ""].filter(Boolean).join(" · ");
+}
+/** the extractors lit in a Space window, in three's axes (null: off, no answer) */
+function pt14Scene(winId: string): SceneExtractors | null {
+  if (!FM_ON || !store || !space3dShown("s3_extractors", winId)) return null;
+  const a = pt14Answer();
+  if (!a) return null;
+  const frame = gisFrameOf(store.doc as Parameters<typeof gisFrameOf>[0]);
+  const f = pt14Filters(winId);
+  const hid = space3dPrefs().hidden;
+  const key = `${pt14State.key}|${store.rev}|${JSON.stringify(f)}|${f.epoch ? JSON.stringify(pt14EpochBounds()) : ""}|${hid.length}:${hid.join(",").length}|${selectedId ?? ""}`;
+  if (pt14SceneCache?.key === key) return pt14SceneCache.val;
+  const items = pt14Items();
+  const pass = pt14Pass(winId);
+  const hidden = new Set(hid);
+  const cols = pt14Colours(items);
+  const out: SceneExtractors["items"] = [];
+  for (const it of items) {
+    if (!pass(it) || !extEyeOpen(it, hidden)) continue;
+    let p: V3 | null = null, bottom: V3 | null = null;
+    if (it.frame === "world") {
+      const sc = it.scene?.[0];
+      if (!frame || !sc) continue;
+      const top = it.top ?? sc[2];
+      p = gisToThree(frame, sc[0], sc[1], top) as V3;
+      if (it.top != null && it.bottom != null && Math.abs(it.top - it.bottom) > 1e-6) bottom = gisToThree(frame, sc[0], sc[1], it.bottom) as V3;
+    } else {
+      // a reading on a model: its vertices in the model's frame, the scene's (as «Estrattori 3D»)
+      const v = it.vertices[0];
+      if (!v) continue;
+      p = [v[0], v[1], v[2]];
+    }
+    out.push({ id: it.extractor, p, bottom, color: cols.get(colourKey(it)) ?? cols.get("")!, linked: !!it.linked, label: pt14Label(it), selected: selectedId === it.extractor });
+  }
+  const r = a.rules ?? {};
+  const val: SceneExtractors = { sig: key, items: out, glyphPx: Number(r.size_px ?? 9), snapPx: Number(r.snap_px ?? 12), outline: String(r.outline ?? "#FFFFFF") };
+  pt14SceneCache = { key, val };
+  return val;
+}
+/** the drawing tools of the proxies, armed in a Space window: they snap to the extractors */
+function pt14ToolArmed(winId: string): boolean {
+  const k = spaceCoreTools.get(winId);
+  return !!k && [WALL_TOOL, ELEV_TOOL, BOX_TOOL, SURF_TOOL].includes(k);
+}
+/** a glyph clicked (no tool armed): the extractor selected — the one selection of Matrix, Inspector, Outliner */
+function pt14Pick(id: string): void {
+  select(id);
+  refreshInspector();
+  pt14SceneCache = null;
+  refreshSurfaces("scene");
+}
+/** the Outliner's section «Estrattori» */
+function pt14OutlinerFacts(): ExtractorsFacts | null {
+  if (!FM_ON || !store) return null;
+  const a = pt14Answer();
+  if (!a?.items.length) return null;
+  const items = pt14Items();
+  const hidden = pt14Hidden();
+  const tree = extTree(items, pt14Pass(), hidden, { noCampaign: t("pt14.noCampaign"), noDocument: t("pt14.noDocument") });
+  const lit = tree.reduce((s, x) => s + x.lit, 0), all = tree.reduce((s, x) => s + x.all, 0);
+  return { tree, lit, all, off: !space3dShown("s3_extractors"), summary: pt14Summary(pt14Filters()) };
+}
+function pt14Summary(f: ExtFilters): string {
+  return filterSummary(f, { epoch: t("pt14.sum.epoch"), linked: t("pt14.sum.linked"), unlinked: t("pt14.sum.unlinked"),
+    docDate: (a, b) => t("pt14.sum.docDate", { a, b }), refers: (a, b) => t("pt14.sum.refers", { a, b }),
+    campaigns: (n) => t("pt14.sum.campaigns", { n: String(n) }), documents: (n) => t("pt14.sum.documents", { n: String(n) }) });
+}
+/** the Outliner's buttons of the section: «Filtri…», «Accendi» */
+function pt14RowTool(key: string, anchor: HTMLElement): void {
+  if (key === "pt14-on") { turnCategoryOn("s3_extractors"); refreshSurfaces("outliner"); return; }
+  if (key === "pt14-filters") pt14OpenFilters(anchor);
+}
+let pt14FiltersEl: HTMLElement | null = null;
+function pt14CloseFilters(): void { pt14FiltersEl?.remove(); pt14FiltersEl = null; }
+/** «Filtri…» from the Outliner: the same form as under the overlay's switch */
+function pt14OpenFilters(anchor: HTMLElement): void {
+  pt14CloseFilters();
+  const m = document.createElement("div");
+  m.className = "ctx-menu vis-menu pt14-pop";
+  m.dataset.pt14Pop = "1";
+  const b = anchor.getBoundingClientRect();
+  m.style.left = `${Math.max(8, Math.min(b.left, innerWidth - 400))}px`;
+  m.style.top = `${b.bottom + 2}px`;
+  m.style.maxWidth = "380px";
+  for (const ev of ["pointerdown", "dblclick", "contextmenu", "wheel", "keydown"]) m.addEventListener(ev, (e) => e.stopPropagation());
+  const box = document.createElement("div");
+  pt14FillForm(box);
+  m.appendChild(box);
+  document.body.appendChild(m);
+  keepOnScreen(m);
+  pt14FiltersEl = m;
+  floating(m, { close: pt14CloseFilters, opener: anchor, name: "pt14-filters" });
+}
+let pt14ExtrasHost: HTMLElement | null = null;
+function pt14RefreshExtras(): void {
+  if (pt14ExtrasHost?.isConnected) pt14FillForm(pt14ExtrasHost);
+  const pop = pt14FiltersEl?.firstElementChild as HTMLElement | null;
+  if (pop?.isConnected) pt14FillForm(pop);
+}
+/** the overlay's section: the count, the filters, the legend */
+function pt14OverlayExtras(sec: HTMLElement): void {
+  const box = document.createElement("div");
+  box.className = "pt14-extras"; box.dataset.pt14Extras = "1";
+  pt14ExtrasHost = box;
+  pt14FillForm(box);
+  sec.appendChild(box);
+}
+/** the form of the filters (shared by the overlay and the Outliner's popover) */
+function pt14FillForm(host: HTMLElement): void {
+  host.replaceChildren();
+  const a = pt14Answer();
+  const f = pt14Filters();
+  const say = document.createElement("div"); say.className = "pt14-sum"; say.dataset.pt14Sum = "1";
+  if (!a) { say.textContent = pt14State.err || "…"; host.appendChild(say); return; }
+  const items = pt14Items();
+  if (!items.length) { say.textContent = t("pt14.empty"); host.appendChild(say); return; }
+  const pass = pt14Pass();
+  const hidden = pt14Hidden();
+  const passing = items.filter(pass);
+  const lit = passing.filter((it) => extEyeOpen(it, hidden)).length;
+  say.textContent = `${t("pt14.count", { lit: String(lit), all: String(items.length) })}${filtersOn(f) ? ` · ${pt14Summary(f)}` : ""}`;
+  say.dataset.pt14Counts = JSON.stringify({ all: items.length, passing: passing.length, lit });
+  host.appendChild(say);
+  if (a.unplaced) { const u = document.createElement("div"); u.className = "pt14-sum"; u.textContent = t("pt14.unplaced", { n: String(a.unplaced) }); host.appendChild(u); }
+  const form = document.createElement("div"); form.className = "pt14-filters"; form.dataset.pt14Filters = "1";
+  const set = (patch: Partial<ExtFilters>) => setPt14Filters({ ...pt14Filters(), ...patch });
+  const checks = (legend: string, key: "campaigns" | "kinds" | "codes" | "categories", values: Array<[string, string, number]>) => {
+    if (!values.length) return;
+    const fs = document.createElement("fieldset"); fs.dataset.pt14Group = key;
+    const lg = document.createElement("legend"); lg.textContent = legend; fs.appendChild(lg);
+    const wrap = document.createElement("div"); wrap.className = "pt14-checks";
+    const cur = new Set(f[key] ?? []);
+    for (const [v, label, n] of values) {
+      const l = document.createElement("label");
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = cur.has(v); cb.dataset.pt14Check = `${key}:${v}`;
+      cb.addEventListener("change", () => { const s2 = new Set(pt14Filters()[key] ?? []); if (cb.checked) s2.add(v); else s2.delete(v); set({ [key]: [...s2] }); });
+      l.append(cb, document.createTextNode(`${label} (${n})`));
+      wrap.appendChild(l);
+    }
+    fs.appendChild(wrap); form.appendChild(fs);
+  };
+  const count = <K extends string>(get: (it: ExtItem) => K | null): Array<[string, string, number]> => {
+    const m = new Map<string, number>();
+    for (const it of items) { const k = get(it); if (k) m.set(k, (m.get(k) ?? 0) + 1); }
+    return [...m].sort((x, y) => x[0].localeCompare(y[0], undefined, { numeric: true })).map(([k, n]) => [k, k, n]);
+  };
+  checks(t("pt14.f.campaigns"), "campaigns", (a.campaigns ?? []).map((c) => [c.id, c.name, c.count]));
+  checks(t("pt14.f.codes"), "codes", count((it) => it.code));
+  checks(t("pt14.f.categories"), "categories", count((it) => it.category));
+  const kinds = count((it) => (it.family === "spot_height" ? null : it.kind));
+  checks(t("pt14.f.kinds"), "kinds", kinds);
+  // a document by its name (Amba: 302 boreholes)
+  {
+    const fs = document.createElement("fieldset"); fs.dataset.pt14Group = "documents";
+    const lg = document.createElement("legend"); lg.textContent = t("pt14.f.documents"); fs.appendChild(lg);
+    const row = document.createElement("div"); row.className = "pt14-row";
+    const inp = document.createElement("input"); inp.type = "search"; inp.placeholder = t("pt14.f.docSearch"); inp.dataset.pt14Field = "docSearch";
+    const list = document.createElement("datalist"); list.id = `pt14-docs-${Math.random().toString(36).slice(2, 8)}`;
+    for (const d of a.documents ?? []) if (d.id) { const o = document.createElement("option"); o.value = d.name ?? d.id; list.appendChild(o); }
+    inp.setAttribute("list", list.id);
+    inp.addEventListener("change", () => {
+      const d = (a.documents ?? []).find((x) => (x.name ?? x.id) === inp.value.trim());
+      if (d?.id) set({ documents: [...new Set([...(pt14Filters().documents ?? []), d.id])] });
+    });
+    row.append(inp, list);
+    for (const id of f.documents ?? []) {
+      const chip = document.createElement("button"); chip.type = "button"; chip.className = "uo-tool"; chip.dataset.pt14Doc = id;
+      chip.textContent = `${String(store?.node(id)?.name ?? id)} ✕`;
+      chip.addEventListener("click", () => set({ documents: (pt14Filters().documents ?? []).filter((x) => x !== id) }));
+      row.appendChild(chip);
+    }
+    fs.appendChild(row); form.appendChild(fs);
+  }
+  // the epoch it REFERS TO: the Space's, or years
+  {
+    const fs = document.createElement("fieldset"); fs.dataset.pt14Group = "refers";
+    const lg = document.createElement("legend"); lg.textContent = t("pt14.f.refers"); fs.appendChild(lg);
+    const l = document.createElement("label"); l.className = "pt14-row";
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!f.epoch; cb.dataset.pt14Field = "epoch";
+    const ep = pt9Epoch();
+    cb.addEventListener("change", () => set({ epoch: cb.checked || undefined }));
+    l.append(cb, document.createTextNode(t("pt14.f.epochSpace", { name: ep ? String(store?.node(ep)?.name ?? ep) : "—" })));
+    fs.appendChild(l);
+    fs.appendChild(pt14Years(t("pt14.f.years"), f.refers ?? null, "refers", (v) => set({ refers: v }), !!f.epoch));
+    form.appendChild(fs);
+  }
+  form.appendChild(pt14Years(t("pt14.f.docDate"), f.docDate ?? null, "docDate", (v) => set({ docDate: v }), false));
+  {
+    const row = document.createElement("label"); row.className = "pt14-row";
+    row.appendChild(document.createTextNode(t("pt14.f.linked")));
+    const s = document.createElement("select"); s.dataset.pt14Field = "linked";
+    for (const [v, w] of [["", t("pt14.f.all")], ["yes", t("pt14.f.linkedYes")], ["no", t("pt14.f.linkedNo")]] as const) {
+      const o = document.createElement("option"); o.value = v; o.textContent = w; s.appendChild(o);
+    }
+    s.value = f.linked === true ? "yes" : f.linked === false ? "no" : "";
+    s.addEventListener("change", () => set({ linked: s.value === "yes" ? true : s.value === "no" ? false : null }));
+    row.appendChild(s);
+    form.appendChild(row);
+  }
+  const btns = document.createElement("div"); btns.className = "pt14-row";
+  const btn = (k: string, label: string, run: () => void) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "tv-link"; b.dataset.pt14Act = k; b.textContent = label;
+    b.addEventListener("click", run); btns.appendChild(b);
+  };
+  btn("clear", t("pt14.f.clear"), () => setPt14Filters({}));
+  btn("light", t("pt14.lightAll"), () => pt14EyesAll(true));
+  btn("hide", t("pt14.hideAll"), () => pt14EyesAll(false));
+  btn("refers", t("pt14.refersEdit"), () => { void pt14RefersDialog(passing.map((x) => x.extractor)); });
+  form.appendChild(btns);
+  host.appendChild(form);
+  // the legend: the colour of each kind lit
+  const cols = pt14Colours(items);
+  const lg = document.createElement("div"); lg.className = "pt14-legend"; lg.dataset.pt14Legend = "1";
+  lg.title = t("pt14.legend");
+  const shown = new Set(passing.map(colourKey));
+  for (const [k, c] of cols) {
+    if (!shown.has(k)) continue;
+    const it = document.createElement("span"); it.dataset.pt14Kind = k;
+    const sw = document.createElement("span"); sw.className = "pt14-sw"; sw.style.background = c;
+    it.append(sw, document.createTextNode(k || t("pt14.noKind")));
+    lg.appendChild(it);
+  }
+  host.appendChild(lg);
+}
+function pt14Years(label: string, v: [number | null, number | null] | null, key: string, on: (v: [number | null, number | null] | null) => void, disabled: boolean): HTMLElement {
+  const row = document.createElement("div"); row.className = "pt14-row"; row.dataset.pt14Years = key;
+  row.appendChild(document.createTextNode(label));
+  const mk = (i: 0 | 1) => {
+    const n = document.createElement("input"); n.type = "number"; n.step = "1"; n.dataset.pt14Field = `${key}.${i}`; n.disabled = disabled;
+    n.value = v?.[i] != null ? String(v[i]) : "";
+    n.addEventListener("change", () => {
+      const cur: [number | null, number | null] = [v?.[0] ?? null, v?.[1] ?? null];
+      const x = parseFloat(n.value); cur[i] = Number.isFinite(x) ? x : null;
+      on(cur[0] == null && cur[1] == null ? null : cur);
+    });
+    return n;
+  };
+  row.append(mk(0), document.createTextNode("–"), mk(1));
+  return row;
+}
+/** «Accendi tutti / Spegni tutti»: the eyes of the extractors passing the filters */
+function pt14EyesAll(on: boolean): void {
+  const pass = pt14Pass();
+  const p = space3dPrefs();
+  const h = new Set(p.hidden);
+  for (const it of pt14Items()) {
+    if (!pass(it)) continue;
+    for (const k of extEyeKeys(it)) { if (on) h.delete(k); else if (k.startsWith("ext:")) h.add(k); }
+  }
+  setSpace3dPrefs({ ...p, hidden: [...h] });
+  pt14SceneCache = null;
+  pt14RefreshExtras();
+}
+/** «Epoca a cui si riferisce…» (node datamodel 1.6.66: data.refers_to) on one or
+ *  many extractors (the selection, or those the filters list): by hand, one Undo */
+async function pt14RefersDialog(ids: string[], pre?: { from?: number | null; to?: number | null; fromEpoch?: string; toEpoch?: string;
+  uFrom?: number | null; uTo?: number | null; note?: string; clear?: boolean; auto?: boolean }): Promise<boolean> {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly() || !ids.length) return false;
+  const first = st.node(ids[0]);
+  const cur = resolveRefers(((first?.data ?? {}) as Record<string, unknown>).refers_to, pt14EpochYears);
+  const body = document.createElement("div"); body.className = "jar-form pt14-refers";
+  const grid = document.createElement("div"); grid.className = "jar-grid";
+  const field = (label: string, el: HTMLElement, key: string) => {
+    const r = document.createElement("label"); r.className = "jar-field"; r.dataset.pt14Row = key;
+    const k = document.createElement("span"); k.className = "jar-k"; k.textContent = label; r.append(k, el); grid.appendChild(r);
+  };
+  const num = (key: string, v: unknown) => { const n = document.createElement("input"); n.type = "number"; n.step = "1"; n.dataset.pt14Field = key;
+    n.value = v != null && v !== "" ? String(v) : ""; return n; };
+  const fromY = num("from", pre?.from ?? cur?.from), toY = num("to", pre?.to ?? cur?.to);
+  const fromE = pt9Select(pt9Epochs(), pre?.fromEpoch ?? cur?.from_epoch ?? "", "fromEpoch"); fromE.dataset.pt14Field = "fromEpoch";
+  const toE = pt9Select(pt9Epochs(), pre?.toEpoch ?? cur?.to_epoch ?? "", "toEpoch"); toE.dataset.pt14Field = "toEpoch";
+  const uF = num("uFrom", pre?.uFrom ?? cur?.uncertainty?.from), uT = num("uTo", pre?.uTo ?? cur?.uncertainty?.to);
+  const note = document.createElement("input"); note.type = "text"; note.dataset.pt14Field = "note"; note.value = pre?.note ?? cur?.note ?? "";
+  field(`${t("pt14.from")} (${t("pt14.year")})`, fromY, "from"); field(`${t("pt14.from")} (${t("pt14.epoch")})`, fromE, "fromEpoch");
+  field(`${t("pt14.to")} (${t("pt14.year")})`, toY, "to"); field(`${t("pt14.to")} (${t("pt14.epoch")})`, toE, "toEpoch");
+  field(`${t("pt14.from")} ${t("pt14.unc")}`, uF, "uFrom"); field(`${t("pt14.to")} ${t("pt14.unc")}`, uT, "uTo");
+  field(t("pt14.note"), note, "note");
+  body.appendChild(grid);
+  const p = document.createElement("p"); p.className = "jar-note"; p.textContent = `${t("pt14.refersNote")} ${t("pt14.applyTo", { n: String(ids.length) })}`; body.appendChild(p);
+  let clear = !!pre?.clear;
+  if (!pre?.auto) {
+    const ans = await openDialog({ title: t("pt14.refersTitle"), body, ok: t("pt14.ok"), kind: "pt14-refers",
+      choices: [{ key: "clear", label: t("pt14.clear") }] });
+    if (!ans.ok || store !== st) return false;
+    clear = ans.choice === "clear";
+  }
+  const pf = (x: HTMLInputElement) => { const v = parseFloat(x.value); return Number.isFinite(v) ? v : null; };
+  const val = clear ? null : refersValue({ from: pf(fromY), to: pf(toY), fromEpoch: fromE.value || null, toEpoch: toE.value || null,
+    uFrom: pf(uF), uTo: pf(uT), note: note.value }, "hand");
+  let n = 0;
+  st.batch(() => {
+    for (const id of ids) {
+      const x = st.node(id);
+      if (!x || x.node_type !== "extractor") continue;
+      const d = { ...((x.data ?? {}) as Record<string, unknown>) };
+      if (val) d.refers_to = { ...val }; else if ("refers_to" in d) delete d.refers_to; else continue;
+      st.updateNode(id, { data: d });
+      n++;
+    }
+  });
+  const msg = t(val ? "pt14.refersDone" : "pt14.refersCleared", { n: String(n) });
+  logInfo(msg, ids.slice(0, 50));
+  toastUndo(msg, st);
+  pt14SceneCache = null;
+  refreshInspector();
+  refreshSurfaces("scene");
+  refreshSurfaces("outliner");
+  pt14RefreshExtras();
+  return n > 0;
+}
+/** the Inspector (lab): an extractor placed in the world — where, its kind, its
+ *  campaign, the date of its document, its act, the time it refers to, linked or not */
+function pt14InspectorSection(id: string): HTMLElement | null {
+  if (!FM_ON || !store || store.node(id)?.node_type !== "extractor") return null;
+  const raw = pt14State.val?.items.find((x) => x.extractor === id);
+  if (!raw) return null;
+  const it = pt14Fresh(raw);
+  const sec = document.createElement("div");
+  sec.className = "insp-pattern-rep pt14-insp";
+  sec.dataset.pt14Insp = id;
+  const h = document.createElement("h3"); h.className = "insp-sect"; h.textContent = t("pt14.inspSect"); sec.appendChild(h);
+  const dl = document.createElement("dl");
+  const row = (k: string, v: string, key: string) => {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v; dd.dataset.pt14 = key;
+    dl.append(dt, dd);
+  };
+  const v0 = it.vertices[0] ?? [];
+  row(t("pt14.where"), it.frame === "world" ? `${it.crs ?? ""} ${v0.map((x) => x.toFixed(2)).join(", ")}` : `${String(store.node(it.on ?? "")?.name ?? it.on ?? "")} · ${v0.map((x) => x.toFixed(3)).join(", ")}`, "where");
+  row(t("pt14.kind"), [it.code, it.category, it.family === "spot_height" ? null : it.kind].filter(Boolean).join(" · ") || t("pt14.noKind"), "kind");
+  if (it.campaign) row(t("pt14.campaign"), it.campaign.name, "campaign");
+  const yr = (p: [number | null, number | null]) => (p[0] == null && p[1] == null ? "—" : p[1] != null && p[1] !== p[0] ? `${p[0] ?? "…"}–${p[1]}` : String(p[0]));
+  row(t("pt14.docDate"), `${it.document_name ?? "—"} · ${yr(it.document_date)}`, "docDate");
+  row(t("pt14.act"), yr(it.act), "act");
+  const ref = refersWords(it.refers_to, (e) => String(store?.node(e)?.name ?? e));
+  row(t("pt14.refers"), ref ? `${ref}${it.refers_to?.set_by ? ` (${t(`pt14.setBy.${it.refers_to.set_by}`)})` : ""}${it.refers_to?.note ? ` — ${it.refers_to.note}` : ""}` : "—", "refers");
+  row("", it.linked ? t("pt14.linkedYes", { n: String(it.properties.length), units: it.units.map((u) => String(store?.node(u)?.name ?? u)).join(", ") }) : t("pt14.linkedNo"), "linked");
+  sec.appendChild(dl);
+  const b = document.createElement("button"); b.type = "button"; b.className = "tv-link"; b.dataset.pt14Act = "refers"; b.textContent = t("pt14.refersEdit");
+  b.addEventListener("click", () => { void pt14RefersDialog([id]); });
+  sec.appendChild(b);
+  return sec;
+}
+
+/** the Inspector's sections of the lab for a node: the palaeosurface's (PT9) and the Space's (PT14), both when both speak */
+function pt14WithPt9(id: string): HTMLElement | null {
+  const a = pt9InspectorSection(id), b = pt14InspectorSection(id);
+  if (a && b) { const w = document.createElement("div"); w.append(a, b); return w; }
+  return a ?? b;
 }
 /** the categories of spot heights of the graph (from the answer of the epoch in front, else asked) */
 async function pt9Categories(): Promise<PaleoAnswer["categories"]> {
@@ -27865,6 +28340,8 @@ function renderOverlayPanel(): void {
     }
     // MICRO-PT9 · the palaeosurface's mode, radius, curve, legend and actions
     if (FM_ON && v === "space" && g.key === "s3_paleo") pt9OverlayExtras(sec);
+    // MICRO-PT14 · the extractors' count, filters and legend
+    if (FM_ON && v === "space" && g.key === "s3_extractors") pt14OverlayExtras(sec);
     overlayPanel.appendChild(sec);
   }
   const note = document.createElement("div");
@@ -39185,7 +39662,9 @@ function wallPointOf(hit: ToolHit): WallPoint {
   const rm = m ? m[1] : null;
   const doc = rm && sp ? (sp.rms.find((r) => r.id === rm)?.documentId ?? sp.rmGroups.get(rm)?.documentId ?? null) : null;
   // MICRO-PX7 · on a Gaussian splat: how the point was taken travels with it
-  return { p: [hit.point[0], hit.point[1], hit.point[2]], rm, doc, ...(hit.splat ? { splat: { opacity: hit.splat.opacity } } : {}) };
+  return { p: [hit.point[0], hit.point[1], hit.point[2]], rm, doc, ...(hit.splat ? { splat: { opacity: hit.splat.opacity } } : {}),
+    // MICRO-PT14 · snapped to an extractor lit in the Space: the proxy will cite it
+    ...(hit.extractor ? { ext: hit.extractor } : {}) };
 }
 const wallNodeName = (id: string | null | undefined): string => {
   if (!id) return "";
@@ -42345,7 +42824,7 @@ function wallNoteRow(w: WallPoint, set: (text: string) => void, probe: string, c
  *  first); a semantic shape: nothing of a document. */
 function proxyParadataItem(sk: Sketch): { tool: string; purpose: string; annotate: boolean; semantic: boolean; clicks: number; skipped: number;
     points: Array<Record<string, unknown>>; documentId: string | null; documentName: string | null;
-    reading?: Record<string, unknown> | null; note?: string } | null {
+    reading?: Record<string, unknown> | null; note?: string; cited: string[] } | null {
   const st = store;
   const wall = sk.shape === "wall" ? sk.wall : null;
   const elev = sk.shape === "elevation" ? sk.elevation : null;
@@ -42367,8 +42846,11 @@ function proxyParadataItem(sk: Sketch): { tool: string; purpose: string; annotat
   const annotate = d.annotate !== false && !semantic;
   const out = { tool, purpose, annotate, semantic, clicks: typed.length, skipped: 0, points: [] as Array<Record<string, unknown>>,
     documentId: null as string | null, documentName: null as string | null,
-    reading: null as Record<string, unknown> | null, note: undefined as string | undefined };
+    reading: null as Record<string, unknown> | null, note: undefined as string | undefined, cited: [] as string[] };
   if (semantic) return out;
+  // MICRO-PT14 · the points snapped to an extractor lit in the Space: CITED by the
+  // combiner (the provenance of the proxy), never written again as new extractors
+  for (const { w } of typed) if (w.ext && st.node(w.ext)?.node_type === "extractor" && !out.cited.includes(w.ext)) out.cited.push(w.ext);
   const next = new Map<string, number>();
   const ordinal = (docId: string): string | null => {
     const dn = String(st.node(docId)?.name ?? "").trim();
@@ -42378,6 +42860,7 @@ function proxyParadataItem(sk: Sketch): { tool: string; purpose: string; annotat
     return `${dn}.${ordinalTag(k)}`;
   };
   if (annotate && !surf) for (const { w, type } of typed) {
+    if (w.ext && out.cited.includes(w.ext)) continue;
     if (!w.doc || !st.node(w.doc)) { out.skipped++; continue; }
     const b = blenderXYZ(w.p);
     const name = ordinal(w.doc);
@@ -43358,8 +43841,9 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
     if (newUnit) doc.graph.nodes.push(newUnit.node);
     const res = await fetch(`${await bridgeUrl()}/geometry-proxies`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ doc, items: [{ unit_id: unitId, url: rel, ...(wallItem && (wallItem.points.length || wallItem.documentId) ? {
+      body: JSON.stringify({ doc, items: [{ unit_id: unitId, url: rel, ...(wallItem && (wallItem.points.length || wallItem.documentId || wallItem.cited.length) ? {
         points: wallItem.points, purpose: wallItem.purpose,
+        ...(wallItem.cited.length ? { cited_extractors: wallItem.cited } : {}),
         ...(wallItem.documentId ? { document_id: wallItem.documentId, ...(wallItem.documentName ? { document_extractor_name: wallItem.documentName } : {}),
           document_extractor_description: sk.shape === "surface" && sk.surface
             // MICRO-PX3 · the areal's annotation, else EM Tools' words for it («3D drawing on surface»)
@@ -43401,15 +43885,19 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
       ? `Drawn in EMStudio with «${wallItem.tool}» on ${docName || "its documents"} from ${wallItem.clicks} clicked points; ${wallItem.points.length} of them are extractors of their documents (${pd?.combiner_name ?? "combiner"}).${estSay}`
       : docName ? `Drawn in EMStudio with «${wallItem.tool}» on ${docName}; the points were not annotated as extractors: the proxy as a whole is extracted from ${docName}.${estSay}`
       : `Drawn in EMStudio with «${wallItem.tool}»; the points were not annotated as extractors.${estSay}`;
-    if ((wallItem.points.length || wallItem.documentId) && !pd) wallSaid = t("wall.bridgeOld");
+    // MICRO-PT14 · the extractors snapped to, said in the property's words and in the toast
+    if (geo && wallItem.cited.length) geo.description = `${geo.description ?? ""} ${wallItem.cited.length} point(s) snapped to extractors lit in the Space (${
+      wallItem.cited.map((x) => String(st.node(x)?.name ?? x)).slice(0, 12).join(", ")}${wallItem.cited.length > 12 ? "…" : ""}): cited by the combiner, not attributed.`.trim();
+    if ((wallItem.points.length || wallItem.documentId || wallItem.cited.length) && !pd) wallSaid = t("wall.bridgeOld");
     else if (sk.shape === "surface" && wallItem.reading && !wallItem.semantic) wallSaid = t("surf.assocMade", { doc: docName, rm: wallNodeName(sk.surface?.contour[0]?.rm) });
     else if (wallItem.semantic) wallSaid = t("px.assocSemantic");
     else if (wallItem.annotate && wallItem.points.length) wallSaid = t("wall.extractorsMade", { n: String(wallItem.points.length), c: pd?.combiner_name ?? "" })
       + (wallItem.skipped ? ` · ${t("wall.extractorsSkipped", { n: String(wallItem.skipped) })}` : "")
       + (wallItem.documentName ? ` · ${t("px.assocDocToo", { doc: docName })}` : "");
     else if (wallItem.documentId) wallSaid = t("px.assocDocOnly", { doc: docName });
-    else if (wallItem.annotate && !wallItem.points.length) wallSaid = t("wall.extractorsNone");
+    else if (wallItem.annotate && !wallItem.points.length && !wallItem.cited.length) wallSaid = t("wall.extractorsNone");
     void nx;
+    if (LAB && wallItem.cited.length && pd) wallSaid += (wallSaid ? " · " : "") + t("pt14.snapCited", { n: String(wallItem.cited.length) });
     if (wallEst && wallBuilt?.ok) wallSaid += (wallSaid ? " · " : "") + wallEstimateWords(wallBuilt.mesh);
   }
   // «Sostituisci»: the proxy the unit had leaves the graph in the same step,
@@ -47014,6 +47502,10 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     paleo: FM_ON ? () => pt9Scene(win.id) : undefined,
     onPaleoPick: FM_ON ? (unit, p) => pt9OnPick(unit, p) : undefined,
     onPaleoSpot: FM_ON ? (xid) => { pt9Pick = null; select(xid); refreshInspector(); } : undefined,
+    // MICRO-PT14 · the extractors lit, their click, the drawing tools that snap to them
+    extractors: FM_ON ? () => pt14Scene(win.id) : undefined,
+    onExtractorPick: FM_ON ? (xid) => pt14Pick(xid) : undefined,
+    toolArmed: FM_ON ? () => pt14ToolArmed(win.id) : undefined,
     overlayValue: (k) => overlayValue(overlaysOfWin(win.id, "space"), k),
     edgeAngle: () => edgeAngleOverride(overlaysOfWin(win.id, "space")),
     locked: () => new Set(space3dPrefs().locked),

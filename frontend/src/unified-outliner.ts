@@ -80,6 +80,8 @@ export interface UnifiedDeps {
   /** MICRO-SEG21 · H hides the selection, Shift+H the rest, Alt+H shows all —
    *  Blender's keys, from the Outliner too (the Space's own `spaceHide`) */
   hideKey?: (mode: "selected" | "unselected" | "reveal") => void;
+  /** MICRO-PT14 · a row's small button (`row.tools`): its key and the button */
+  rowTool?: (row: URow, key: string, anchor: HTMLElement) => void;
   /** p.9 · «Completa il container…» on a container's row */
   card?: (row: URow) => void;
   /** p.4 · the Space's controls on a row that has something in the scene */
@@ -510,6 +512,17 @@ export function mountUnifiedOutliner(host: HTMLElement, d: UnifiedDeps): Unified
       if (r.badge === "active") b.setAttribute("aria-pressed", "true");
       tail.appendChild(b);
     }
+    // MICRO-PT14 · the row's own small buttons («Filtri…» of the section «Estrattori»)
+    for (const tl of r.tools ?? []) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "uo-tool";
+      b.dataset.uoTool = tl.key;
+      b.textContent = tl.text;
+      b.title = tl.title;
+      b.setAttribute("aria-label", tl.title);
+      tail.appendChild(b);
+    }
     if (r.count) {
       const c = document.createElement("span");
       c.className = "uo-count";
@@ -651,6 +664,9 @@ export function mountUnifiedOutliner(host: HTMLElement, d: UnifiedDeps): Unified
       paint(true);
       return;
     }
+    // MICRO-PT14 · a row's own small button
+    const tl = t.closest<HTMLElement>("[data-uo-tool]");
+    if (tl && d.rowTool) { e.stopPropagation(); d.rowTool(r, tl.dataset.uoTool!, tl); paint(true); return; }
     const m = t.closest<HTMLElement>("[data-menu]");
     if (m) { e.stopPropagation(); if (r.kind === "gis" && r.gis && d.gisMenu) d.gisMenu(r, m); else d.menu(r, m); return; }
     const box = (x: HTMLElement) => { const b = x.getBoundingClientRect(); return { x: b.left, y: b.bottom + 2 }; };
@@ -819,7 +835,7 @@ export function mountUnifiedOutliner(host: HTMLElement, d: UnifiedDeps): Unified
   });
   layer.addEventListener("dblclick", (e) => {
     const r = rowOf(e.target);
-    if (!r || (e.target as HTMLElement).closest("[data-tw],[data-eye],[data-menu]")) return;
+    if (!r || (e.target as HTMLElement).closest("[data-tw],[data-eye],[data-menu],[data-uo-tool]")) return;
     if (r.id && d.frame) d.frame(r);
     else if (r.skey && d.space) d.space.frame(r);   // MICRO-SEG21 · a sketch: framed too
     else if (r.parent && !r.id) toggleOpen(r);

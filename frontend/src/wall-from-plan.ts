@@ -42,6 +42,9 @@ export interface WallPoint {
   /** MICRO-PX7 · the point was taken on a Gaussian splat: the alpha
    *  isosurface at `opacity` (`splat-rules.ts`) — its extractor says so */
   splat?: { opacity: number };
+  /** MICRO-PT14 · the point SNAPPED to an extractor lit in the Space (its id):
+   *  the proxy's combiner cites it (paradata), no new extractor is written */
+  ext?: string;
 }
 
 export type WallMode = "outline" | "axis";

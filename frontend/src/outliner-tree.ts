@@ -201,6 +201,22 @@ export interface ThreeFacts {
   /** MICRO-SEG28 · what the resolver said of a file (missing, changed since its
    *  stamp), when it was asked («Check files»); null: not asked */
   fileFact?: (id: string) => FileFact | null;
+  /** MICRO-PT14 · EMBARGO (lab) · the extractors placed in the world, as the
+   *  Space lights them: the tree campaign → document → extractor (only those
+   *  that pass the view's filters), each level with its eye and its count;
+   *  null: the community build, or nothing placed */
+  extractors?: () => ExtractorsFacts | null;
+}
+/** MICRO-PT14 · the Outliner's section «Extractors» (built by main.ts with extractors-space.ts) */
+export interface ExtractorsFacts {
+  tree: Array<{ key: string; eye: string; label: string; id?: string; lit: number; all: number;
+    kids?: Array<{ key: string; eye: string; label: string; id?: string; lit: number; all: number;
+      kids?: Array<{ key: string; eye: string; label: string; id?: string; lit: number; all: number }> }> }>;
+  lit: number; all: number;
+  /** the overlay «Extractors» is off: the section says it, a button lights it */
+  off: boolean;
+  /** the filters in words ("" none) */
+  summary: string;
 }
 
 export interface VersionIn { id: string; name: string; drawn: boolean; chosen: boolean; level?: string; uses?: string[]; auto?: boolean }
@@ -253,6 +269,9 @@ export interface Texts {
   space?: { proxies: string; models: string; rmdoc: string; rmsf: string; gis: string;
     /** MICRO-OUTLINER-EPOCHE-TOOLTIP p.4 */
     x3d?: string; sketches?: string; x3dOff?: string;
+    /** MICRO-PT14 · the section «Extractors» (lab): its name, tooltip, count, the words of its state and buttons */
+    ext?: { label: string; title: string; count: (lit: number, all: number) => string; off: string; offTitle: string;
+      filters: string; filtersTitle: string; turnOn: string };
     /** MICRO-TESTATE-COERENTI p.7 · a unit that survives in the epoch, not born there */
     survives?: (from: string) => string; survivesMark?: string;
     /** MICRO-PL07 p.0 · «Senza proxy (46)» under an epoch, and its tooltip */
@@ -356,6 +375,9 @@ export interface URow {
   followGroup?: string;
   /** MICRO-PL00 · its own georeference, in words (the row's discreet mark) */
   geo?: string;
+  /** MICRO-PT14 · small buttons of the row after its name (a section's «Filters…»),
+   *  answered by the Outliner's `rowTool` */
+  tools?: Array<{ key: string; text: string; title: string }>;
   /** MICRO-SEG28 · a document of the documents' index: a file from Files may be
    *  dropped on it (stamped and linked to it) */
   docDrop?: boolean;
@@ -909,6 +931,25 @@ function graphKids(g: OutlinerGraphIn, b: BuildIn): TNode[] {
     const loose = (lists.get("units") ?? []).filter((u) => !placed.has(u.id));
     const none = block("-", loose, (id) => !rmEpochs(id).length, true);
     if (none.length) out.push({ row: { key: k("sp/ep:-"), kind: "group", label: texts.noEpoch }, kids: none, def: true });
+    // MICRO-PT14 (E.D., 8 Dec 2026: «dentro l'Outliner devo poter accendere e
+    // spegnere gli estrattori, filtrandoli») · EMBARGO (lab) · out of the epochs,
+    // at the bottom: the extractors placed in the world, by campaign and document,
+    // an eye at every level, the count «lit / all», the filters said on the head
+    const xf = W.ext ? facts.extractors?.() ?? null : null;
+    if (xf && W.ext && xf.all) {
+      const E = W.ext;
+      const lvl = (x: { key: string; eye: string; label: string; id?: string; lit: number; all: number }, glyph?: string): TNode["row"] => ({
+        key: k(`sp/ext/${x.key}`), kind: "group" as RowKind, label: x.label,
+        ...(x.id ? { id: x.id, slot: g.slot } : {}), ...(glyph ? { glyph } : {}), eye: x.eye,
+        ...(x.all > 1 || glyph !== "extractor" ? { count: E.count(x.lit, x.all) } : {}) });
+      const kids: TNode[] = xf.tree.map((c) => ({ row: { ...lvl(c), glyphText: "▤", glyph: undefined }, def: false,
+        kids: (c.kids ?? []).map((d) => ({ row: lvl(d, "document"), def: false,
+          kids: (d.kids ?? []).map((x) => ({ row: { ...lvl(x, "extractor"), kind: "node" as const }, present: true, match: x.label.toLowerCase() })) })) }));
+      out.push({ row: { key: k("sp/ext"), kind: "group", label: E.label, glyph: "extractor", title: E.title, count: E.count(xf.lit, xf.all),
+        ...(xf.off ? { note: E.off, noteTitle: E.offTitle } : xf.summary ? { note: xf.summary, noteTitle: E.filtersTitle } : {}),
+        tools: [{ key: "pt14-filters", text: E.filters, title: E.filtersTitle }, ...(xf.off ? [{ key: "pt14-on", text: E.turnOn, title: E.offTitle }] : [])] },
+        kids, def: false });
+    }
     // MICRO-OUTLINER-EPOCHE-TOOLTIP p.4 · out of the epochs, at the bottom: the
     // shapes of the session not yet given to a unit
     if (facts.sketches?.length && W.sketches) out.push({ row: { key: k("sp/sketches"), kind: "group", label: W.sketches, glyphText: "◇" },

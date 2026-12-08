@@ -93,13 +93,16 @@ export type OverlayKey =
   /** MICRO-PT13 · the evidence gradient on the PROXIES (USV/s born from USD
    *  through a combiner): a switch of the proxies, apart from the palaeosurface */
   | "s3_proxy_gradient"
+  /** MICRO-PT14 · the extractors placed in the world, lit to model on them (lab:
+   *  under embargo; OFF by default — «da accendere nei contesti molto complessi») */
+  | "s3_extractors"
   // Drawing
   | "genre"
   | "lock"
   | "fold_count";
 
 export type OverlayGroupKey = "rights" | "paradata" | "time" | "checks" | "threed" | "drawing"
-  | "s3_guides" | "s3_text" | "s3_objects" | "space3d_decor" | "s3_geometry" | "s3_categories" | "s3_patterns" | "s3_paleo";
+  | "s3_guides" | "s3_text" | "s3_objects" | "space3d_decor" | "s3_geometry" | "s3_categories" | "s3_patterns" | "s3_paleo" | "s3_extractors";
 
 /** MICRO-GIZMO-ASSI · a value of a view's overlays, not a switch: a slider of
  *  the «Geometry» group (Blender's Overlays ▸ Geometry) */
@@ -255,6 +258,11 @@ export const OVERLAY_GROUPS: readonly OverlayGroup[] = [
     { key: "s3_paleo_points" as OverlayKey, kind: "USD" },
     { key: "s3_paleo_cores" as OverlayKey, text: "▮" },
   ] }] : []),
+  // MICRO-PT14 (E.D., 8 Dec 2026: «devo poter accendere e spegnere gli estrattori,
+  // filtrandoli … non funzione di primo piano») · the extractors in the Space: a
+  // section of its own, OFF by default, lab only; the filters, the legend and the
+  // count are drawn by main.ts under the switch
+  ...(LAB ? [{ key: "s3_extractors" as OverlayGroupKey, items: [{ key: "s3_extractors" as OverlayKey, kind: "extractor" }] }] : []),
 ];
 
 export const OVERLAY_VALUES: readonly OverlayValueItem[] = OVERLAY_GROUPS.flatMap((g) => g.values ?? []);
@@ -305,7 +313,7 @@ export function defaultOverlays(view: OverlayView): OverlayState {
   // MICRO-SPAZIO-3D · the Space opens as it did: the proxies FILLED (the wire is
   // a choice), everything else on. MICRO-GIZMO-ASSI · as it did too: the axis
   // Z was never drawn (Blender's default: X and Y), the sketches had no label
-  return { master: true, off: view === "space" ? ["s3_axis_z", "s3_labels_sketch", "s3_proxy_wire", "s3_stats", ...(LAB ? ["s3_proxy_gradient" as OverlayKey] : [])] : [...GRAPH_DEFAULT_OFF] };
+  return { master: true, off: view === "space" ? ["s3_axis_z", "s3_labels_sketch", "s3_proxy_wire", "s3_stats", ...(LAB ? ["s3_proxy_gradient", "s3_extractors"] as OverlayKey[] : [])] : [...GRAPH_DEFAULT_OFF] };
 }
 
 /** A slider's value under this state (its default when untouched). */
@@ -400,7 +408,7 @@ export const NOBODY = "-";
 
 type Stored = Record<string, Partial<Record<OverlayView, OverlayState & { rev?: number }>>>;
 /** MICRO-GIZMO-ASSI · the revision of the Space's keys a remembered state was written with */
-export const SPACE_REV = 3;
+export const SPACE_REV = 4;
 
 function readAll(): Stored {
   try {
@@ -427,7 +435,11 @@ export function cleanOverlays(v: unknown, view: OverlayView): OverlayState {
   const rev = view === "space" ? (typeof o.rev === "number" ? o.rev : 1) : SPACE_REV;
   const before = rev < 2;
   const old = before && was?.includes("s3_labels") ? ["s3_labels_rm", "s3_labels_proxy", "s3_labels_sketch"] : [];
-  const born: OverlayKey[] = [...(before ? ["s3_axis_z", "s3_labels_sketch"] as OverlayKey[] : []), ...(rev < 3 ? ["s3_stats"] as OverlayKey[] : [])];
+  // MICRO-PT14 · rev 4: the keys of the lab born OFF (the proxies' gradient of PT13,
+  // the extractors) start off for a Space remembered before them — a remembered
+  // `off` that does not name them would have lit them
+  const born: OverlayKey[] = [...(before ? ["s3_axis_z", "s3_labels_sketch"] as OverlayKey[] : []), ...(rev < 3 ? ["s3_stats"] as OverlayKey[] : []),
+    ...(rev < 4 && LAB ? ["s3_proxy_gradient", "s3_extractors"] as OverlayKey[] : [])];
   const off = was
     ? OVERLAY_KEYS.filter((k) => was.includes(k) || old.includes(k) || born.includes(k))
     : d.off;
