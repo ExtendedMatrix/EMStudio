@@ -392,6 +392,30 @@ const FUNCTIONAL_DESK_PT11: Arrangement = {
                       b: { win: "coherence" } },
                  b: { win: "inspector" } } },
 };
+/**
+ * MICRO-PT28 L (E.D., 9 Dec 2026: «Outliner e Inspector sempre impilati a
+ * destra», 183 pp.6–7) · the Pattern desk of PT11 with the right column made
+ * of the Outliner above and the Inspector below (the Outliner a third of the
+ * height, as in the screenshots); the rest as PT11 laid it.
+ */
+const FUNCTIONAL_DESK_PT28: Arrangement = {
+  wins: [
+    { name: "fm", type: "graph", state: { mode: "matrix", view: "pattern" } },
+    { name: "canvas", type: "graph", state: { mode: "matrix" } },
+    { name: "cube", type: "data-cube", state: { "mode.data-cube": "cube" } },
+    { name: "outliner", type: "outliner" },
+    { name: "inspector", type: "inspector" },
+    { name: "coherence", type: "table", state: { "current.table.sheet": "Issues" } },
+  ],
+  active: "fm",
+  layout: { dir: "row", ratio: 0.18,
+            a: { win: "canvas" },
+            b: { dir: "row", ratio: 0.74,
+                 a: { dir: "col", ratio: 0.62,
+                      a: { dir: "row", ratio: 0.6, a: { win: "fm" }, b: { win: "cube" } },
+                      b: { win: "coherence" } },
+                 b: { dir: "col", ratio: 0.32, a: { win: "outliner" }, b: { win: "inspector" } } } },
+};
 /** MICRO-PT11 · the two models of MF05 with the PT11 windows: A's Functional
  *  Matrix and Landscape Matrix are graph windows on those tabs, B's Cube a
  *  Data cube */
@@ -419,7 +443,7 @@ const FUNCTIONAL_ON: boolean = LAB && featureOn("functional-workspace");
 const FUNCTIONAL: WorkspacePreset | null = FUNCTIONAL_ON ? {
   id: "functional", labelKey: "ws.functional", hintKey: "ws.qFunctional",
   icon: "{}", windowType: "graph", builtin: true,
-  arrangement: FUNCTIONAL_DESK_PT11,
+  arrangement: FUNCTIONAL_DESK_PT28,
 } : null;
 
 /**
@@ -448,6 +472,46 @@ const FUNCTIONAL: WorkspacePreset | null = FUNCTIONAL_ON ? {
  * label would reset the user's layouts for a word nobody sees. Labels are the
  * part that changed — and they are English by default now (see `i18n.ts`).
  */
+/**
+ * MICRO-PT28 L (E.D., 9 Dec 2026, 183 p.1 and p.8: the windows «disposte in
+ * quel modo») · THE NEW DEFAULTS of Stratigraphy and Space. One rule for every
+ * desk: the Outliner and the Inspector stacked in a column on the RIGHT (the
+ * Outliner above, a third of the height). Proportions read from E.D.'s
+ * screenshots (1680 px wide): Space = the Matrix on the left (48 % of the
+ * left part), the 3D in the centre, the column from 81 %, the Table under the
+ * Matrix and the 3D (13 % of the height); Stratigraphy = the Matrix wide on
+ * the left and in the centre (79 %), the same column, the Table under the
+ * Matrix (18 %). A saved arrangement the person reshaped is kept; one saved as
+ * the old default was (whatever the ratios) opens as the new one once
+ * (`LEGACY_SIGNATURES`, rev 8).
+ */
+const STRATIGRAPHY_PT28: Arrangement = {
+  wins: [
+    { name: "canvas", type: "graph", state: { mode: "matrix" } },
+    { name: "outliner", type: "outliner" },
+    { name: "inspector", type: "inspector" },
+    { name: "units", type: "table", state: { "current.table.sheet": "Units" } },
+  ],
+  active: "canvas",
+  layout: { dir: "row", ratio: 0.79,
+            a: { dir: "col", ratio: 0.82, a: { win: "canvas" }, b: { win: "units" } },
+            b: { dir: "col", ratio: 0.3, a: { win: "outliner" }, b: { win: "inspector" } } },
+};
+const SPACE_PT28: Arrangement = {
+  wins: [
+    { name: "scene", type: "scene" },
+    { name: "outliner", type: "outliner" },
+    { name: "models", type: "table", state: { "current.table.sheet": "Models" } },
+    { name: "canvas", type: "graph", state: { mode: "matrix" } },
+    { name: "inspector", type: "inspector" },
+  ],
+  active: "scene",
+  layout: { dir: "row", ratio: 0.81,
+            a: { dir: "col", ratio: 0.87,
+                 a: { dir: "row", ratio: 0.48, a: { win: "canvas" }, b: { win: "scene" } },
+                 b: { win: "models" } },
+            b: { dir: "col", ratio: 0.32, a: { win: "outliner" }, b: { win: "inspector" } } },
+};
 const BUILTIN_WORKSPACES: WorkspacePreset[] = [
   // COLLEGARE · FOUR SPACES, ONE PER ACTIVITY (E.D., 29 set 2026). Each answers
   // one question, and its windows are the ones that answer it; the tooltip of
@@ -463,22 +527,7 @@ const BUILTIN_WORKSPACES: WorkspacePreset[] = [
   {
     id: "canvas", labelKey: "ws.stratigraphy", hintKey: "ws.qStratigraphy",
     icon: "▦", windowType: "graph", graphMode: "matrix", builtin: true,
-    arrangement: {
-      wins: [
-        { name: "canvas", type: "graph", state: { mode: "matrix" } },
-        { name: "outliner", type: "outliner" },
-        { name: "inspector", type: "inspector" },
-      ],
-      active: "canvas",
-      // MICRO-OUTLINER-UNICO (E.D., 7 Nov 2026) · COLUMNS FROM TOP TO BOTTOM:
-      // the one Outliner on the left (the files and their graphs are its roots:
-      // the EMTree above it went), the Matrix and the Properties down to the
-      // bottom of the window. The table stays only under the 3D view, so the
-      // warnings' table left this space: the Matrix takes the room below (the
-      // warnings are the status bar's ⚠ and the Table's sheet «Issues»)
-      layout: { dir: "row", ratio: 0.17, a: { win: "outliner" },
-                b: { dir: "row", ratio: 0.74, a: { win: "canvas" }, b: { win: "inspector" } } },
-    },
+    arrangement: STRATIGRAPHY_PT28,
   },
   // FONTI · «Da dove viene questo dato?» MICRO-VIEWER-UNICO (E.D., 20 Oct
   // 2026): the documents are the Tabular's sheet (sorted and filtered by
@@ -576,23 +625,7 @@ const BUILTIN_WORKSPACES: WorkspacePreset[] = [
   {
     id: "space", labelKey: "ws.space", hintKey: "ws.qSpace",
     icon: "◈", windowType: "scene", builtin: true,
-    arrangement: {
-      wins: [
-        { name: "scene", type: "scene" },
-        { name: "outliner", type: "outliner" },
-        { name: "models", type: "table", state: { "current.table.sheet": "Models" } },
-        { name: "canvas", type: "graph", state: { mode: "matrix" } },
-        { name: "inspector", type: "inspector" },
-      ],
-      active: "scene",
-      // MICRO-OUTLINER-UNICO · the Outliner on the left (synced with the 3D: it
-      // replaces the scene's own), the table only under the 3D view, the Matrix
-      // and the Properties down to the bottom
-      layout: { dir: "row", ratio: 0.16, a: { win: "outliner" },
-                b: { dir: "row", ratio: 0.62,
-                     a: { dir: "col", ratio: 0.64, a: { win: "scene" }, b: { win: "models" } },
-                     b: { dir: "row", ratio: 0.52, a: { win: "canvas" }, b: { win: "inspector" } } } },
-    },
+    arrangement: SPACE_PT28,
   },
   // SCHEDE · «Che cosa dice la scheda di questa unità?» (MICRO-G-SCHEDE, E.D.,
   // 17 Nov 2026). The Outliner on the left (a unit picked = the sheet shows
@@ -624,9 +657,13 @@ const BUILTIN_WORKSPACES: WorkspacePreset[] = [
   // knew it gets it seeded (`loadRegistry` seeds every built-in it lacks), so
   // the person's own arrangements and workspaces stay as they were.
   SCRIPTING,
-  // MICRO-MF05 · EMBARGO · «Funzionale», the lab build only (its switch on)
-  ...(FUNCTIONAL ? [FUNCTIONAL] : []),
 ];
+// MICRO-MF05 · EMBARGO · «Funzionale», the lab build only (its switch on).
+// MICRO-PT28 F (E.D., 9 Dec 2026, 183 p.8: «da rinominare in Pattern (o HDT,
+// vediamo) e va messo accanto a Stratigraphy») · its label is «Pattern» (a
+// provisional name: Pattern or HDT is still open), its place the second, right
+// after Stratigraphy; the id stays «functional» (every saved desk is keyed by it)
+if (FUNCTIONAL) BUILTIN_WORKSPACES.splice(BUILTIN_WORKSPACES.findIndex((w) => w.id === "canvas") + 1, 0, FUNCTIONAL);
 
 /**
  * PARKED · the arrangements that left the bar on 28 September 2026 and wait to
@@ -1174,6 +1211,8 @@ export const LEGACY_SIGNATURES: Record<string, string[]> = {
            // rev 6 (MICRO-OUTLINER-UNICO) · the seed with the EMtree, the
            // Outliner of the units and the warnings' table under the Matrix
            "row(col(emtree,outliner),row(col(graph:matrix,table),inspector))"],
+  // (rev 8 · MICRO-PT28 L: the first signature above IS the rev-6 seed —
+  // Outliner · Matrix · Inspector — so an untouched one opens as the new default)
   provenance: ["row(storage,row(graph:dtc,inspector))",
                // rev 5 (MICRO-VIEWER-UNICO) · the Fonti seed with the Doc window
                "row(table,row(col(doc,graph:matrix),inspector))",
@@ -1188,9 +1227,12 @@ export const LEGACY_SIGNATURES: Record<string, string[]> = {
               // rev 7 (MICRO-SEG26) · the seed with no 3D beside the text
               "row(col(narrative-index,outliner),row(narrative,row(graph:matrix,inspector)))"],
   // rev 6 · no Outliner, the scene's own in the 3D view
-  space: ["row(col(scene,table),row(graph:matrix,inspector))"],
+  space: ["row(col(scene,table),row(graph:matrix,inspector))",
+          // rev 8 (MICRO-PT28 L) · the seed of MICRO-OUTLINER-UNICO: the Outliner
+          // on the left, the Matrix and the Inspector side by side
+          "row(outliner,row(col(scene,table),row(graph:matrix,inspector)))"],
 };
-export const WORKSPACES_REV = 7;
+export const WORKSPACES_REV = 8;
 const REV_KEY = "emstudio.workspaces.rev";
 
 export function migrateSavedArrangements(
@@ -1242,7 +1284,7 @@ function loadRegistry(): Registry {
       // the Proposals as areas): reseeded once as the PT11 desk; a reshaped
       // one keeps its areas, each migrated by `migrateWin`
       if (sig && (sig === arrangementSignature(FUNCTIONAL_A) || sig === arrangementSignature(FUNCTIONAL_DESK_MF07)
-                  || sig === arrangementSignature(FUNCTIONAL_DESK))) {
+                  || sig === arrangementSignature(FUNCTIONAL_DESK) || sig === arrangementSignature(FUNCTIONAL_DESK_PT11))) {
         delete (parsed as Record<string, unknown>).functional;
         migratedOnLoad = true;
       }

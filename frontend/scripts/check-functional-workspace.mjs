@@ -312,8 +312,10 @@ try {
   // of the Review (the coherence, the Table on «Issues»)
   await page.waitForSelector('[data-review-tab="proposals"]', { timeout: 120000 });
   const wins = await H(page, () => window.__EM_DRAG__.wins().map((w) => w.type).sort());
-  eq(wins, ["data-cube", "graph", "graph", "inspector", "table"],
-     "A · the desk (PT11): Matrix, graph window on Pattern, Data cube, Inspector, Review");
+  // MICRO-PT28 (E.D., 9 Dec 2026) · «Outliner e Inspector sempre impilati a destra,
+  // anche nella scrivania Pattern»: the desk gains the Outliner over the Inspector
+  eq(wins, ["data-cube", "graph", "graph", "inspector", "outliner", "table"],
+     "A · the desk (PT11, PT28): Matrix, graph window on Pattern, Data cube, Outliner over Inspector, Review");
   const ptWin = await H(page, () => window.__EM_DRAG__.pattern()?.win ?? null);
   ok(!!ptWin, "…one graph window is on its tab Pattern");
   const box = await H(page, (pw) => Object.fromEntries(window.__EM_DRAG__.wins().map((w) => {
@@ -326,8 +328,9 @@ try {
     ok(box.graph.h > box.pattern.h + 100, "…the Matrix the whole column (the plan is a mode of the Data cube now)");
     ok(box["data-cube"].x > box.pattern.x && Math.abs(box["data-cube"].y - box.pattern.y) < 4, "…the Data cube beside Pattern");
     ok(box.table.y > box.pattern.y + 100 && Math.abs(box.table.x - box.pattern.x) < 4, "…below them the Review");
-    ok(box.inspector.x > box["data-cube"].x && box.inspector.h > box["data-cube"].h + box.table.h - 20,
-       "…the Inspector a column down to the bottom, on the right");
+    ok(box.inspector.x > box["data-cube"].x && Math.abs(box.outliner.x - box.inspector.x) < 4 && box.outliner.y < box.inspector.y
+       && box.outliner.h + box.inspector.h > box["data-cube"].h + box.table.h - 20,
+       "…on the right a column down to the bottom: the Outliner over the Inspector (PT28)");
   } else ok(false, `the areas' boxes: ${JSON.stringify(box)}`);
   ok(await H(page, () => window.__EM_DRAG__.wins().find((w) => w.type === "table")?.state?.["current.table.sheet"] === "Issues"), "…the Review is the table on «Issues»");
   eq(await H(page, () => [...document.querySelectorAll("[data-review-tab]")].map((b) => b.dataset.reviewTab)), ["warnings", "proposals"], "…its two tabs: Warnings · Proposals");
@@ -564,11 +567,14 @@ try {
     const g0 = rel.live.gap;
     await o.page.mouse.move(cb.x + cb.width * 0.5, cb.y + cb.height * 0.5);
     await o.page.keyboard.down("Shift"); // MICRO-ES1 · Shift + the wheel
-    await o.page.mouse.wheel(0, 300);
+    // MICRO-PT28 E · the Cube is compact now (the planes as close as they may be,
+    // unlike «Exploded»): Shift + the wheel up parts them; elsewhere down closes them
+    const compact = (await H(o.page, (w) => window.__EM_DRAG__.dataCube(w)?.compact ?? false, win)) === true;
+    await o.page.mouse.wheel(0, compact ? -300 : 300);
     await o.page.keyboard.up("Shift");
     await o.page.waitForTimeout(300);
     const g1 = (await H(o.page, (w) => window.__EM_DRAG__.landscapeCube(w), win)).live.gap;
-    ok(g1 < g0, `Shift + the wheel: the planes closer (${g0.toFixed(0)} → ${g1.toFixed(0)} px)`);
+    ok(compact ? g1 > g0 : g1 < g0, `Shift + the wheel: the planes ${compact ? "parted from the compact Cube" : "closer"} (${g0.toFixed(0)} → ${g1.toFixed(0)} px)`);
     await o.page.click("[data-lc-reset]");
     await o.page.waitForFunction((w) => window.__EM_DRAG__.landscapeCube(w).view.gap === null, win, { timeout: 10000 });
     ok(true, "⟲: back to the first view");

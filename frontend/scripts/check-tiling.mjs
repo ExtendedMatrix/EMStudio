@@ -338,8 +338,14 @@ const eq = (got, want, what) => {
   const sig = (id) => W.arrangementSignature(W.WORKSPACES.find((w) => w.id === id).arrangement);
   // MICRO-OUTLINER-UNICO (rev 6) · columns from top to bottom: the one
   // Outliner (the files and graphs are its roots), the Matrix, the Inspector
-  eq(sig("canvas"), "row(outliner,row(graph:matrix,inspector))",
-     "Stratigrafia: Outliner · Matrix · Inspector, each down to the bottom");
+  // MICRO-PT28 L (E.D., 9 Dec 2026) · the Matrix wide with the Table under it,
+  // the Outliner above the Inspector in a column on the right
+  eq(sig("canvas"), "row(col(graph:matrix,table),col(outliner,inspector))",
+     "Stratigrafia: the Matrix above the Table · the Outliner above the Inspector, on the right");
+  eq(W.WORKSPACES.find((w) => w.id === "canvas").arrangement.wins.find((w) => w.type === "table").state["current.table.sheet"],
+     "Units", "…and its Table opens on the Units");
+  ok(W.LEGACY_SIGNATURES.canvas.includes("row(outliner,row(graph:matrix,inspector))") && W.WORKSPACES_REV >= 8,
+     "the rev-6 Stratigrafia seed (Outliner · Matrix · Inspector) is a legacy signature: untouched, it opens as the new default");
   ok(W.LEGACY_SIGNATURES.canvas.includes("row(col(emtree,outliner),row(col(graph:matrix,table),inspector))") && W.WORKSPACES_REV >= 6,
      "the rev-5 Stratigrafia seed (EMTree, Outliner, table under the Matrix) is a legacy signature: untouched, it is re-seeded");
   for (const [ws, old] of [["provenance", "row(table,row(col(viewer,graph:matrix),inspector))"], ["assets", "row(emtree,row(col(storage,shelf),graph:dtc))"],
@@ -375,8 +381,12 @@ const eq = (got, want, what) => {
   // MICRO-ARCHIVIO-2 · V3: the Shelf under the File window
   eq(sig("assets"), "row(outliner,row(col(storage,shelf),graph:dtc))",
      "Contenuti: Outliner · the File window above the Shelf · DTC — and no Inspector");
-  eq(sig("space"), "row(outliner,row(col(scene,table),row(graph:matrix,inspector)))",
-     "Spazio: Outliner · the Scena 3D above the Table (Modelli e proxy) — the table only under the 3D — · Matrix · Inspector");
+  // MICRO-PT28 L · the Matrix on the left, the 3D large in the centre, the Table
+  // under both, the Outliner above the Inspector in a column on the right
+  eq(sig("space"), "row(col(row(graph:matrix,scene),table),col(outliner,inspector))",
+     "Spazio: the Matrix · the 3D, the Table under both · the Outliner above the Inspector, on the right");
+  ok(W.LEGACY_SIGNATURES.space.includes("row(outliner,row(col(scene,table),row(graph:matrix,inspector)))"),
+     "…and the rev-6 Spazio seed is a legacy signature");
   eq(W.WORKSPACES.find((w) => w.id === "space").arrangement.wins.find((w) => w.type === "table").state["current.table.sheet"],
      "Models", "…and the Table opens on «Modelli e proxy»");
   // MICRO-SEG26 · the Matrix's area split: the 3D that accompanies the text above, the Matrix under it
@@ -387,8 +397,9 @@ const eq = (got, want, what) => {
   ok(W.LEGACY_SIGNATURES.narrative.includes("row(col(narrative-index,outliner),row(narrative,row(graph:matrix,inspector)))") && W.WORKSPACES_REV >= 7,
      "the rev-6 Narrativa seed (no 3D) is a legacy signature: untouched, it is re-seeded with the 3D");
   const canvas = W.WORKSPACES.find((w) => w.id === "canvas").arrangement;
-  ok(!canvas.wins.some((w) => w.type === "table"),
-     "no table in Stratigrafia: the table stays only under the 3D view (the warnings: ⚠ in the status bar, the sheet «Issues»)");
+  // MICRO-PT28 L (E.D., 9 Dec 2026, 183 p.8) · the Table is back under the Matrix, on the Units
+  ok(canvas.wins.filter((w) => w.type === "table").length === 1,
+     "one Table in Stratigrafia, under the Matrix (MICRO-PT28: E.D.'s layout)");
   ok(W.WINDOW_TYPE_META["narrative-index"]?.labelKey === "win.narrativeIndex", "the Index is a window type");
   // «modified»: the shape and the windows, not the ratios
   W.applyArrangement("narrative");
