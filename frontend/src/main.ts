@@ -562,7 +562,7 @@ import { FU_TYPE as JAR_FU_TYPE, MEMBER_EDGE as JAR_MEMBER_EDGE, defaultEpoch as
 // MICRO-PT5 · EMBARGO (functional-matrix) · creating a pattern, of a wider scale
 // too: «Group into a pattern…», «New pattern…», «Part of…» — behind FM_ON
 import { SCALES as PT5_SCALES } from "./functional-jar";
-import { fmScaleMode, setFmScaleStep, FM_SCALES } from "./functional-matrix";
+import { fmScaleMode, fmSpaceScale, setFmScaleStep, FM_SCALES } from "./functional-matrix";
 // MICRO-PT7 · EMBARGO (functional-matrix) · the representation of a pattern in the Space
 import { inRing as ptInRing, pointWkt as ptPointWkt, polygonRingsWkt as ptPolygonRingsWkt, polygonWkt as ptPolygonWkt, repRingDiag, repScaleFromSize } from "./pattern-representation";
 import { patternRules } from "./pattern-rules";
@@ -577,7 +577,7 @@ const LC_ON = LAB && featureOn("landscape-cube");
 // lasso) and the Proposals (from the activities, from the AI): behind FW_ON
 import { lcPlanOf, planLassoAt, renderFunctionalPlanInto, setPlanView } from "./landscape-cube";
 // MICRO-PT11 · EMBARGO (landscape-cube) · the Data cube: the cube, the plan by horizon, the exploded view
-import { dcStateOf, renderDataCubeInto, type DcMode } from "./landscape-cube";
+import { dcLegend, dcStateOf, renderDataCubeInto, type DcMode } from "./landscape-cube";
 import { fpAccept, fpAcceptAll, fpList, fpAsk, fpAskAi, fpDiscard, fpRename, fpShow, fpState, renderFunctionalProposalsInto, setProposalsHost,
          type Proposal } from "./functional-proposals";
 const FW_ON = LAB && featureOn("functional-workspace");
@@ -587,6 +587,24 @@ const foWins: Set<string> = FO_ON ? (() => {
 })() : new Set<string>();
 function foOn(winId: string | null | undefined): boolean {
   return FO_ON && !!winId && foWins.has(winId);
+}
+/** MICRO-PT28 B (E.D., 9 Dec 2026, 183 p.2: «di default non si devono vedere
+ *  i pattern qui») · the Matrix draws no pattern node (the circle of a
+ *  FunctionalUnitNodeGroup under its activity) unless the window asks for
+ *  them: the switch «patterns» beside «pattern braces», remembered per window
+ *  (per person, this machine, like the braces). The layout still keeps their
+ *  place [scelta PT28]: turning them on moves nothing. The community build has
+ *  neither switch nor hiding: there a pattern node is drawn as before. */
+const ptNodeWins: Set<string> = FO_ON ? (() => {
+  try { return new Set<string>(JSON.parse(localStorage.getItem("emstudio.ptNodes") ?? "[]")); } catch { return new Set<string>(); }
+})() : new Set<string>();
+function ptNodesShown(winId: string | null | undefined): boolean {
+  return !FO_ON || (!!winId && ptNodeWins.has(winId));
+}
+function setPtNodesShown(winId: string, on: boolean): void {
+  if (!FO_ON) return;
+  if (on) ptNodeWins.add(winId); else ptNodeWins.delete(winId);
+  try { localStorage.setItem("emstudio.ptNodes", JSON.stringify([...ptNodeWins])); } catch { /* storage refused */ }
 }
 function setFoOn(winId: string, on: boolean): void {
   if (!FO_ON) return;
@@ -870,6 +888,29 @@ function graphViewPicker(win: Win): HTMLElement {
   box.append(arrow(-1), pick, arrow(1));
   return box;
 }
+/** MICRO-PT28 B · the switch «pattern nodes» beside the braces: the circles
+ *  of the patterns in THIS Matrix window, off by default, remembered */
+function ptNodesToggle(win: Win): HTMLElement {
+  const on = ptNodesShown(win.id);
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "win-act win-braces win-ptnodes";
+  b.dataset.ptNodes = on ? "on" : "off";
+  b.setAttribute("aria-pressed", on ? "true" : "false");
+  b.setAttribute("aria-label", t("gview.ptNodes"));
+  b.title = t(on ? "gview.ptNodesTitleOn" : "gview.ptNodesTitle");
+  b.innerHTML = `<span class="win-braces-ic" aria-hidden="true">○</span><span class="win-braces-label">${escapeHtml(t("gview.ptNodes"))}</span>`;
+  b.dataset.hdrCompact = "7";
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    focusThen(win, () => {
+      setPtNodesShown(win.id, !ptNodesShown(win.id));
+      renderAreaHeaders();
+      draw();
+    });
+  });
+  return b;
+}
 /** MICRO-PT11 · «braces» is not a view: the Matrix's switch «pattern braces»
  *  (PT1's «Matrix · braces»), in its bar, an icon and its words */
 function bracesToggle(win: Win): HTMLElement {
@@ -1054,6 +1095,8 @@ import {
   overlayValue, edgeAngleOverride, saveOverlays, VISIBILITY_KEYS, withGroup, withOverlay, withValue, type OverlayKey, type OverlayState, type OverlayValueKey, type OverlayView,
 } from "./overlays";
 import { PD_CELL } from "./views/pd-arrange";
+import { isPatternType } from "./pattern-canvas";
+import { setSmoothPref, smoothPref } from "./smooth-normals";
 import { documentDating, entityEpoch, epochBounds, topEpochOf } from "./doc-dating";
 import { BADGE_RULES } from "./funnel";
 import { cleanRedundant, provIndexOf, provTitle, renderInheritedEpochs } from "./provenance-ui";
@@ -1067,7 +1110,9 @@ import {
   sceneBounds,
   Viewport,
   visibleBoxOf,
+  type Lane,
   type Scene,
+  type SubBand,
 } from "./scene";
 import { HIT_TOL_PX } from "./shape-geom";
 import { drawnGlyphRect, plateOf } from "./plate";
@@ -3225,7 +3270,9 @@ window.__EM_SCENE__ = () => {
     if (!w || w.type !== "data-cube") return false;
     if (setWinModeOf(w, mode)) { surfaceOf(w.id)?.refresh(); renderAreaHeaders(); }
     return true;
-  } } : {}),
+  },
+  /** MICRO-PT28 E · a Data cube's legend: read (no `open`) or open/close */
+  dcLegend: (winId: string, open?: boolean) => dcLegend(winId, open) } : {}),
   // MICRO-MF07 · EMBARGO · the plan by horizon and the proposals (lab, switches on)
   ...(FW_ON && LC_ON ? { functionalPlan: (winId?: string) => {
     const id = winId ?? windowsOf().find((w) => w.type === "functional-plan" || (w.type === "data-cube" && winModeOf(w) === "plan"))?.id ?? null;
@@ -3771,6 +3818,27 @@ window.__EM_SCENE__ = () => {
    *  jump, the nodes slide: measured on Templu Mare fu-prova, headless, the
    *  slide's first frame came ~800 ms late and a check read 284 units of 328
    *  below every lane) */
+  /** MICRO-PT28 I · the last relative-paths pass (open / save); G · the missing files' rows */
+  relPaths: () => relLast,
+  missingRows: () => missingRows(),
+  missingDialog: () => { void missingFilesDialog(); },
+  /** MICRO-PT28 H · the smooth surfaces: set (on) and read, per Space window */
+  spaceSmooth: (on?: boolean) => {
+    if (on !== undefined) setSpaceSmooth(on);
+    return [...sceneHandles.entries()].map(([win, h]) => ({ win, ...h.smooth() }));
+  },
+  /** MICRO-PT28 B · the pattern nodes of a Matrix window: read (no `on`) or set */
+  ptNodes: (winId: string, on?: boolean) => {
+    if (on !== undefined) { setPtNodesShown(winId, on); renderAreaHeaders(); draw(); }
+    const sc = sceneOfWinBase(winId, "matrix");
+    return { shown: ptNodesShown(winId), drawn: (sc?.nodes ?? []).filter((n) => isPatternType(n.node.node_type)).map((n) => n.id) };
+  },
+  /** MICRO-PT28 C/D · the Space's pins as given to the scene: the scale they are
+   *  labelled by and, per pin, the pattern of that scale that names it */
+  ptRep: (winId?: string) => {
+    const r = FM_ON ? ptRepPatterns(winId ?? spaceWinId() ?? "") : null;
+    return r ? { scale: r.scale ?? null, items: r.items.map((i) => ({ id: i.id, name: i.name, scale: i.scale ?? null, labelOf: i.labelOf ?? null, label: i.label ?? null })) } : null;
+  },
   matrixSettled: () => ({
     view: !!matrixViewLayout,
     pending: matrixViewQueued || matrixViewRunning > 0 || (!!store && matrixViewSig !== matrixViewSigNow()),
@@ -8158,6 +8226,8 @@ function filteredView(opts: { wholeGraph?: boolean;
                         doc?: EmDocument;
                         /** the Matrix: no LocationNodeGroup drawn (11 Oct 2026) */
                         placesUndrawn?: boolean;
+                        /** MICRO-PT28 B · the Matrix: no pattern node drawn */
+                        patternsUndrawn?: boolean;
                         /** MICRO-TESTATE-COERENTI p.13 · the Graph view: no group is
                          *  a box there, so a fold (the Matrix's) hides nothing */
                         unfolded?: boolean } = {}): {
@@ -8230,6 +8300,9 @@ function filteredView(opts: { wholeGraph?: boolean;
     const loc = nodeTypeForClass("LocationNodeGroup");
     for (const n of vNodes) if (n.node_type === loc) dropped.add(n.id);
   }
+  // MICRO-PT28 B · …nor a pattern node, in a window that has not asked for them
+  if (opts.patternsUndrawn && !wholeGraph)
+    for (const n of vNodes) if (isPatternType(n.node_type)) dropped.add(n.id);
   if (dropped.size) {
     vNodes = vNodes.filter((n) => !dropped.has(n.id));
     const keep = new Set(vNodes.map((n) => n.id));
@@ -8495,7 +8568,7 @@ function buildScenes(): void {
  * re-stack, other nodes drawn. Equal lenses share one; built once per rebuild.
  */
 const lensScenes = new Map<string, Scene | null>();
-let lensBuild: ((leaves: Set<string>, cont: boolean) => Scene | null) | null = null;
+let lensBuild: ((leaves: Set<string>, cont: boolean, patterns: boolean) => Scene | null) | null = null;
 let sharedLensKey = "";
 let lensFileCounts: ReturnType<typeof fileCounts> = new Map();
 function sceneOfWin(winId: string | null | undefined, mode: ViewKind): Scene | null {
@@ -8586,12 +8659,13 @@ function sceneOfWinBase(winId: string | null | undefined, mode: ViewKind): Scene
   if (mode !== "matrix" || !winId || !store) return scenes[mode] ?? null;
   const leaves = leavesOfWin(winId, "matrix");
   const cont = overlayShown(overlaysOfWin(winId, "matrix"), "continuity");
-  const key = `${leavesKey(leaves)}|${cont}`;
+  const pts = ptNodesShown(winId);
+  const key = `${leavesKey(leaves)}|${cont}|${pts ? "pt" : ""}`;
   // the view's own lens: the view's scene as it is now
   if (key === sharedLensKey) return scenes.matrix ?? null;
   if (!lensScenes.has(key)) {
     if (!lensBuild) return scenes.matrix ?? null;
-    lensScenes.set(key, lensBuild(leaves, cont));
+    lensScenes.set(key, lensBuild(leaves, cont, pts));
   }
   return lensScenes.get(key) ?? null;
 }
@@ -8618,11 +8692,31 @@ interface SlideItem {
   ty: number;
   s: Scene;
 }
-let slideRun: { start: number; items: SlideItem[] } | null = null;
+let slideRun: { start: number; items: SlideItem[]; bands: SlideBand[] } | null = null;
 type SlideSnap = {
   slot: string;
-  views: Map<ViewKind, { nodes: Map<string, { x: number; y: number }>; groups: Map<string, { x: number; y: number }> }>;
+  views: Map<
+    ViewKind,
+    {
+      nodes: Map<string, { x: number; y: number }>;
+      groups: Map<string, { x: number; y: number }>;
+      /** MICRO-PT28 A · the lanes and phase bands glide with the nodes */
+      bands: Map<string, { y: number; height: number }>;
+    }
+  >;
 };
+/** MICRO-PT28 A · a lane or a phase band that glides with the nodes */
+interface SlideBand {
+  obj: { y: number; height: number };
+  fy: number;
+  fh: number;
+  ty: number;
+  th: number;
+}
+const bandKeysOf = (sc: Scene): [string, { y: number; height: number }][] => [
+  ...sc.lanes.map((l) => [`l:${l.id}`, l] as [string, Lane]),
+  ...(sc.subBands ?? []).map((b) => [`b:${b.laneId}|${b.phaseId}`, b] as [string, SubBand]),
+];
 const reducedMotion = (): boolean => {
   try {
     return matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -8640,13 +8734,16 @@ function slideSnapshot(): SlideSnap | null {
     for (const n of sc.byId.values()) nodes.set(n.id, { x: n.x, y: n.y });
     const groups = new Map<string, { x: number; y: number }>();
     for (const g of sc.groups ?? []) groups.set(g.id, { x: g.x, y: g.y });
-    views.set(v, { nodes, groups });
+    const bands = new Map<string, { y: number; height: number }>();
+    for (const [k, b] of bandKeysOf(sc)) bands.set(k, { y: b.y, height: b.height });
+    views.set(v, { nodes, groups, bands });
   }
   return { slot: emtree.active()?.id ?? "", views };
 }
 function startSlide(before: SlideSnap | null): void {
   if (!before || slideSuppressed > 0 || before.slot !== (emtree.active()?.id ?? "")) return;
   const items: SlideItem[] = [];
+  const bands: SlideBand[] = [];
   const add = (obj: { id: string; x: number; y: number }, from: { x: number; y: number } | undefined, s: Scene) => {
     if (!from || (Math.abs(from.x - obj.x) <= 0.5 && Math.abs(from.y - obj.y) <= 0.5)) return;
     items.push({ obj, fx: from.x, fy: from.y, tx: obj.x, ty: obj.y, s });
@@ -8656,13 +8753,26 @@ function startSlide(before: SlideSnap | null): void {
     if (!sc) continue;
     for (const n of sc.byId.values()) add(n, snap.nodes.get(n.id), sc);
     for (const g of sc.groups ?? []) add(g, snap.groups.get(g.id), sc);
+    // MICRO-PT28 A (PT27 q.1) · the lanes slide with the nodes, on the same
+    // curve: a unit inside its lane before and after stays inside it at every
+    // frame (both ends move linearly in the same eased t), so when the view
+    // layout lands late the units are never seen under lanes already moved
+    for (const [k, b] of bandKeysOf(sc)) {
+      const from = snap.bands.get(k);
+      if (!from || (Math.abs(from.y - b.y) <= 0.5 && Math.abs(from.height - b.height) <= 0.5)) continue;
+      bands.push({ obj: b, fy: from.y, fh: from.height, ty: b.y, th: b.height });
+    }
   }
-  if (!items.length) return;
+  if (!items.length && !bands.length) return;
   for (const it of items) {
     it.obj.x = it.fx;
     it.obj.y = it.fy;
   }
-  const run = { start: performance.now(), items };
+  for (const b of bands) {
+    b.obj.y = b.fy;
+    b.obj.height = b.fh;
+  }
+  const run = { start: performance.now(), items, bands };
   slideRun = run;
   const step = (now: number): void => {
     if (slideRun !== run) return; // superseded by a newer rebuild
@@ -8676,6 +8786,10 @@ function startSlide(before: SlideSnap | null): void {
     for (const it of run.items) {
       it.obj.x = it.fx + (it.tx - it.fx) * e;
       it.obj.y = it.fy + (it.ty - it.fy) * e;
+    }
+    for (const b of run.bands) {
+      b.obj.y = b.fy + (b.ty - b.fy) * e;
+      b.obj.height = b.fh + (b.th - b.fh) * e;
     }
     for (const sc of new Set(run.items.map((i) => i.s))) invalidateRoutes(sc);
     draw();
@@ -8692,6 +8806,10 @@ function finishSlide(): void {
   for (const it of run.items) {
     it.obj.x = it.tx;
     it.obj.y = it.ty;
+  }
+  for (const b of run.bands) {
+    b.obj.y = b.ty;
+    b.obj.height = b.th;
   }
   for (const sc of new Set(run.items.map((i) => i.s))) invalidateRoutes(sc);
 }
@@ -8739,10 +8857,12 @@ function buildScenesNow(): void {
   const viewFor = (v: ViewKind, whole = false): ReturnType<typeof filteredView> => {
     const noPlaces = v === "matrix";
     const unfolded = v === "graph";
-    const key = `${whole ? "W" : ""}${noPlaces ? "P" : ""}${unfolded ? "U" : ""}${[...circleState[v]].sort().join(",")}`;
+    // MICRO-PT28 B · the view's own Matrix: the pattern nodes hidden (lab)
+    const noPatterns = v === "matrix" && !ptNodesShown(null);
+    const key = `${whole ? "W" : ""}${noPlaces ? "P" : ""}${noPatterns ? "T" : ""}${unfolded ? "U" : ""}${[...circleState[v]].sort().join(",")}`;
     let fv = views.get(key);
     if (!fv) {
-      fv = filteredView({ wholeGraph: whole, hidden: hiddenFor(v), placesUndrawn: noPlaces, unfolded });
+      fv = filteredView({ wholeGraph: whole, hidden: hiddenFor(v), placesUndrawn: noPlaces, patternsUndrawn: noPatterns, unfolded });
       views.set(key, fv);
     }
     return fv;
@@ -8798,9 +8918,9 @@ function buildScenesNow(): void {
   // filter, «Continuity») draws a scene of its own, built on demand
   // (`sceneOfWin`) from the same document, layout and re-stack
   lensScenes.clear();
-  sharedLensKey = `${leavesKey(circleState.matrix)}|${sharedCont}`;
-  lensBuild = (leaves, cont) => {
-    const sc = matrixFrom(filteredView({ wholeGraph: false, hidden: hiddenFor("matrix", leaves), placesUndrawn: true }), cont);
+  sharedLensKey = `${leavesKey(circleState.matrix)}|${sharedCont}|${ptNodesShown(null) ? "pt" : ""}`;
+  lensBuild = (leaves, cont, pts) => {
+    const sc = matrixFrom(filteredView({ wholeGraph: false, hidden: hiddenFor("matrix", leaves), placesUndrawn: true, patternsUndrawn: !pts }), cont);
     labelResources(sc, lensFileCounts);
     return sc;
   };
@@ -9010,7 +9130,9 @@ function matrixViewInput(doc: EmDocument): { v: ReturnType<typeof filteredView>;
   // not keep a place for it (it left a 244-wide hole in a TempluMare lane)
   const drawn = scenes.matrix
     ? new Set(scenes.matrix.nodes.filter((n) => !n.collapsed && !isContinuityType(n.node.node_type)).map((n) => n.id)) : null;
-  const nodes = drawn ? v.nodes.filter((n) => drawn.has(n.id)) : v.nodes;
+  // MICRO-PT28 B · a pattern node is not drawn in the view's own Matrix (lab,
+  // by default) but a window may turn it on: its place is kept all the same
+  const nodes = drawn ? v.nodes.filter((n) => drawn.has(n.id) || (FO_ON && isPatternType(n.node_type))) : v.nodes;
   const ids = new Set(nodes.map((n) => n.id));
   const epochs = doc.graph.nodes.filter((n) => !ids.has(n.id) && classOf(n.node_type) === "EpochNode");
   for (const n of epochs) ids.add(n.id);
@@ -14058,6 +14180,7 @@ async function saveFile(file: OpenFile): Promise<boolean> {
   }
   await askShelfHome(file);
   trimUnitNamesBeforeSave(file);   // MICRO-PX10 · a space at the ends of a name
+  relativizeOpenFile(file, "save");   // MICRO-PT28 I · the paths inside the project, relative
   if (isTauri()) {
     if (!file.path) {
       // a file that came from a browser drop or a room has no place on disk yet
@@ -20953,7 +21076,9 @@ function ptRepPatterns(winId: string): ScenePatterns | null {
   if ((!a || fs.stale) && fs.status !== "loading" && performance.now() - ptRepAskAt > 3000) { ptRepAskAt = performance.now(); fmAsk(); }
   if (!a) return null;
   const st = store;
-  const key = `${fmSeq().landed}|${st.rev}|${selectedId ?? ""}|${a.units.length}`;
+  // MICRO-PT28 C/D · the scale the pins and clusters are labelled by
+  const scaleNow = fmSpaceScale();
+  const key = `${fmSeq().landed}|${st.rev}|${selectedId ?? ""}|${a.units.length}|${scaleNow ?? ""}`;
   if (ptRepCache?.key === key) return ptRepCache.val;
   const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
   const byId = new Map(a.units.map((u) => [u.id, u]));
@@ -20967,6 +21092,21 @@ function ptRepPatterns(winId: string): ScenePatterns | null {
   const roles = patternRules().roles;
   const items: ScenePattern[] = [];
   let skipped = 0;
+  // MICRO-PT28 D · at every scale the pattern OF that scale is named: a pin
+  // says itself when it is of the scale (or no scale is current, or nothing
+  // above it is), else the nearest pattern above it that is of the scale
+  const labelOf = (id: string): string => {
+    if (!scaleNow) return id;
+    const seen = new Set<string>();
+    let level = [id];
+    while (level.length) {
+      for (const x of level) if (byId.get(x)?.scale === scaleNow) return x;
+      const next: string[] = [];
+      for (const x of level) for (const p of byId.get(x)?.parents ?? []) if (!seen.has(p) && byId.has(p)) { seen.add(p); next.push(p); }
+      level = next;
+    }
+    return id;
+  };
   for (const u of a.units) {
     const rl = roles[u.role ?? "exemplar"];
     const roleLine = rl?.line === "double" ? ((rl.style === "dashed" || rl.style === "dotted") ? rl.style : "solid") : null;
@@ -20995,13 +21135,15 @@ function ptRepPatterns(winId: string): ScenePatterns | null {
       const t3 = gisToThree(frame, dp.point[0], dp.point[1], 0);
       derivedPoint = [t3[0], null, t3[2]];
     }
+    const lab = labelOf(u.id);
     items.push({ id: u.id, name: u.name, color: evidenceColour(u.evidence), roleLine, children: u.children,
-      units: [...new Set(unitsOf(u.id))], declared, derivedPoint, selected: selectedId === u.id });
+      units: [...new Set(unitsOf(u.id))], declared, derivedPoint, selected: selectedId === u.id,
+      scale: u.scale ?? null, labelOf: lab, label: byId.get(lab)?.name ?? u.name });
   }
   if (skipped) logWarn(t("pt7.otherCrs", { n: String(skipped) }));
   const ids = new Set(items.map((i) => i.id));
   const roots = items.filter((i) => !(byId.get(i.id)?.parents ?? []).some((p) => ids.has(p))).map((i) => i.id);
-  const val: ScenePatterns = { sig: key, roots, items };
+  const val: ScenePatterns = { sig: key, roots, items, scale: scaleNow };
   ptRepCache = { key, val };
   return val;
 }
@@ -39095,6 +39237,12 @@ function openProxyFolderPreview(units: string[]): void {
 
 /** the scene of every Space window, for «Indietro» and the menus */
 const sceneHandles = new Map<string, SpaceSceneHandle>();
+/** MICRO-PT28 H · the smooth surfaces of every Space window, and the switch remembered */
+function setSpaceSmooth(on: boolean): void {
+  setSmoothPref(on);
+  for (const h of sceneHandles.values()) h.smooth(on);
+  logInfo(t(on ? "s3.smoothOn" : "s3.smoothOff"));
+}
 /** MICRO-SPAZIO-COMPATTO p.1 · each Space's bar (epochs, layers, ⤢, Territory),
  *  drawn IN its window's header: one row instead of two */
 const sceneBars = new Map<string, HTMLElement>();
@@ -39689,6 +39837,19 @@ function renderSpaceNPanel(el: HTMLElement, win: Win, h: SpaceSceneHandle): void
   po.addEventListener("click", () => h.toggleOrtho());
   va.appendChild(po);
   vw.appendChild(va);
+  // MICRO-PT28 H (E.D., 184 p.2: «serve poter attivare modalità smooth») · the
+  // smooth surfaces: vertex normals smoothed on the tilesets and the models,
+  // off by default, remembered (this machine), every Space window alike
+  const smCb = document.createElement("input");
+  smCb.type = "checkbox";
+  smCb.checked = smoothPref();
+  smCb.dataset.spaceSmooth = "1";
+  smCb.addEventListener("change", () => setSpaceSmooth(smCb.checked));
+  const smLab = document.createElement("label");
+  smLab.className = "np-row np-check";
+  smLab.title = t("s3.smoothTitle");
+  smLab.append(smCb, " ", t("s3.smooth"));
+  vw.appendChild(smLab);
   // the 3D cursor: X Y Z and rotation, in the scene's frame (Blender's axes)
   const cur = sect(t("s3.nCursor"), "cursor", t("s3.nCursorNote"));
   const at = threeToBlender(h.cursor());
@@ -54250,8 +54411,11 @@ async function relinkFile(f: FileState): Promise<void> {
   const n = st?.node(f.id);
   if (!path || !path.trim() || !st || !n) return;
   const d = (n.data ?? {}) as Record<string, unknown>;
-  st.updateNode(f.id, { data: { ...d, url: path.trim() } } as Partial<EmNode>);
-  logInfo(`${f.name}: ${t("fs.findHere")} → ${path.trim()}`);
+  // MICRO-PT28 I · inside the project the path is written relative to the em.json
+  const abs = paths.toPosix(path.trim());
+  const url = currentFilePath && paths.isAbsolute(abs) && paths.isInside(projectRootOf(currentFilePath), abs) ? paths.relativeTo(currentFilePath, abs) : path.trim();
+  st.updateNode(f.id, { data: { ...d, url } } as Partial<EmNode>);
+  logInfo(`${f.name}: ${t("fs.findHere")} → ${url}`);
   void checkFiles();
 }
 
@@ -54294,7 +54458,77 @@ function renderMissingPill(): void {
   b.dataset.missing = String(c.missing);
   b.dataset.link = String(c.link);
 }
-document.getElementById("footer-missing")?.addEventListener("click", () => { void relocateFiles(); });
+// MICRO-PT28 G (E.D., 9 Dec 2026, 184 p.1: «ma non c'è scritto che file non
+// trova. Ho premuto su missing file e si apre finestra search») · the pill
+// first SAYS which files are missing and where they were looked for (the path
+// as the document writes it, the path it resolves to beside the em.json), each
+// with «Find this file…» — the file dialog then asks for that file by its name;
+// «Look in a folder…» is the old search of the whole folder. Nothing opens a
+// file dialog before the person chose.
+document.getElementById("footer-missing")?.addEventListener("click", () => { void missingFilesDialog(); });
+/** the rows of the list (the probes read them too) */
+function missingRows(): Array<{ id: string; name: string; file: string; written: string; resolved: string; looked: string; link: boolean }> {
+  const od = oneDriveRoot();
+  return lostFiles().map((f) => {
+    const written = f.url;
+    const link = /^onedrive:\/\//i.test(written) && !od;
+    const resolved = link ? written : /^onedrive:\/\//i.test(written) && od
+      ? paths.join(od, written.replace(/^onedrive:\/\//i, "")) : paths.resolveRelative(currentFilePath, written);
+    const fs0 = fileStateOf(f.id);
+    return { id: f.id, name: f.name, file: paths.leafName(written) || f.name, written, resolved,
+             looked: fs0?.path && fs0.path !== resolved ? fs0.path : "", link };
+  });
+}
+async function missingFilesDialog(): Promise<void> {
+  const rows = missingRows();
+  if (!rows.length) { void relocateFiles(); return; }
+  const body = document.createElement("div");
+  body.className = "mf-list";
+  body.dataset.missingList = String(rows.length);
+  let pick: string | null = null;
+  for (const r of rows) {
+    const row = document.createElement("div");
+    row.className = "mf-row";
+    row.dataset.missingRow = r.id;
+    const nm = document.createElement("div");
+    nm.className = "mf-name";
+    nm.textContent = r.file;
+    if (r.name && r.name !== r.file) { const n2 = document.createElement("span"); n2.className = "mf-node"; n2.textContent = ` · ${r.name}`; nm.appendChild(n2); }
+    const w = document.createElement("div");
+    w.className = "mf-path";
+    w.dataset.missingWritten = r.written;
+    w.textContent = `${t("relocate.written")} ${r.written}`;
+    const at = document.createElement("div");
+    at.className = "mf-path";
+    at.dataset.missingResolved = r.resolved;
+    at.textContent = r.link ? t("relocate.linkWaiting") : `${t("relocate.lookedAt")} ${paths.toNative(r.resolved)}`;
+    row.append(nm, w, at);
+    if (r.looked) { const lk = document.createElement("div"); lk.className = "mf-path"; lk.textContent = `${t("relocate.lookedAlso")} ${paths.toNative(r.looked)}`; row.appendChild(lk); }
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "mf-find";
+    b.dataset.missingFind = r.id;
+    b.textContent = t("relocate.findOne");
+    b.title = t("relocate.findOneTitle", { name: r.file });
+    b.addEventListener("click", () => {
+      pick = r.id;
+      body.closest<HTMLElement>("[data-app-dialog]")?.querySelector<HTMLButtonElement>("[data-dialog-cancel]")?.click();
+    });
+    row.appendChild(b);
+    body.appendChild(row);
+  }
+  const ans = await openDialog({
+    kind: "missing-files",
+    title: t("relocate.listTitle", { n: String(rows.length) }),
+    message: t("relocate.listMsg"),
+    body,
+    ok: t("relocate.lookFolder"),
+    cancel: t("relocate.close"),
+  });
+  if (ans.ok) { void relocateFiles(); return; }
+  const f = pick ? fileStateOf(pick) : undefined;
+  if (f) void relinkFile(f);
+}
 
 async function relocateFiles(folderGiven?: string, script?: { apply: boolean }):
     Promise<{ found: number; ambiguous: number; missing: number; link: number; applied: number } | void> {
@@ -54801,6 +55035,8 @@ function applyRelocation(plan: Array<{ id: string; from: string; to: string }>):
  *  after the bridge serves the document's folders */
 async function openingFileCheck(path: string): Promise<void> {
   if (!store || currentFilePath !== path || assetStoreBase() || filesChecking) return;
+  // MICRO-PT28 I · an absolute path inside the project: relative (in memory, one line in the Log)
+  { const f = emtree.fileOf(emtree.active()); if (f && saveBaseOf(f) === paths.toPosix(path)) relativizeOpenFile(f, "open"); }
   // asked quietly: the Viewer and the Inspector are not drawn again for it (a
   // gesture in the Viewer during the seconds the check takes would be undone —
   // measured on VS2's double click)
@@ -54816,7 +55052,8 @@ async function openingFileCheck(path: string): Promise<void> {
   if (currentFilePath !== path) return;
   const text = [t("relocate.atOpen", { n: String(n) }), od?.text].filter(Boolean).join(" · ");
   logInfo(text);
-  toastAsk(text, [...(od ? [od.answer] : []), { label: t("fs.relocate"), run: () => { void relocateFiles(); } }], od ? 30000 : 15000);
+  // MICRO-PT28 G · first which files and where they were looked for, then the search
+  toastAsk(text, [...(od ? [od.answer] : []), { label: t("fs.relocate"), run: () => { void missingFilesDialog(); } }], od ? 30000 : 15000);
 }
 
 async function uploadFiles(fs: FileState[]): Promise<void> {
@@ -71594,8 +71831,33 @@ async function addStorageRootPath(path: string, win: Win, toRoots = true, confir
  *  em.json sits in one (the EM standard tree), its own folder otherwise. */
 function projectRootOf(emjson: string): string {
   const dir = paths.dirname(paths.toPosix(emjson));
-  return paths.basename(dir) === "EM" ? paths.dirname(dir) : dir;
+  // MICRO-PT28 I · «EM», and its numbered form «06_EM» (the Basilica's tree)
+  return /^(\d+_)?EM$/i.test(paths.basename(dir)) ? paths.dirname(dir) : dir;
 }
+
+/** MICRO-PT28 I (E.D., 183 p.10: «Devono essere relativi!») · the absolute
+ *  paths of a file that fall inside its project's folder become relative to
+ *  its em.json — at the opening (in memory: nothing is written until a Save)
+ *  and at every Save; one outside the project stays absolute and is said in
+ *  the Log. Not an edit (the same files, named from their em.json): no undo
+ *  step, no operation sent (`rebaseOpenFile`). → how many were rewritten */
+function relativizeOpenFile(file: OpenFile | null, when: "open" | "save"): number {
+  if (!file) return 0;
+  const em = saveBaseOf(file);
+  if (!em) return 0;
+  const root = projectRootOf(em);
+  const plan = SR.absolutePlan(fileContainer(file, { bump: false }), em, root);
+  relLast = { when, em, root, inside: plan.inside, outside: plan.outside };
+  if (plan.inside.length) {
+    rebaseOpenFile(file, plan.inside);
+    logInfo(t(when === "open" ? "paths.relOpen" : "paths.relSave", { n: String(plan.inside.length), root: paths.toNative(root) }));
+  }
+  if (plan.outside.length && when === "open")
+    logWarn(t("paths.outside", { n: String(plan.outside.length), first: plan.outside[0].url, root: paths.toNative(root) }));
+  return plan.inside.length;
+}
+/** what the last pass found (the probes read it) */
+let relLast: { when: string; em: string; root: string; inside: SR.RebaseRow[]; outside: Array<{ graph: string; id: string; url: string }> } | null = null;
 
 /**
  * MICRO-ARCHIVIO-1 · «Da dove si parte»: what a File window shows with no
@@ -74774,7 +75036,10 @@ function buildAreaHeader(win: Win): DocumentFragment {
   // then the controls of the view chosen: the Matrix's «pattern braces»
   if (LAB && (PT_ON || LT_ON) && type === "graph" && !isChainWin(win)) {
     frag.appendChild(graphViewPicker(win));
-    if (FO_ON && graphViewOf(win) === "matrix" && !hzWin(win.id)) frag.appendChild(bracesToggle(win));
+    if (FO_ON && graphViewOf(win) === "matrix" && !hzWin(win.id)) {
+      frag.appendChild(bracesToggle(win));
+      frag.appendChild(ptNodesToggle(win));
+    }
   }
   const modes = headerModesOf(win);
   // AUDIT N9 · a window's MODES are SEGMENTS (the graph's four included):
