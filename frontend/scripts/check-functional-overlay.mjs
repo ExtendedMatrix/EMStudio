@@ -231,16 +231,36 @@ async function open(file, { embargo = true, lang = "it", before = null } = {}) {
   const doc = JSON.parse(fs.readFileSync(file, "utf8"));
   await page.evaluate(([d, p]) => window.__EM_DRAG__.openAt(d, p), [doc, file]);
   await page.waitForFunction(() => (window.__EM_SCENE__?.()?.nodes?.length ?? 0) > 5, null, { timeout: 120000 });
-  // the Matrix settles (its slide, the answers that re-lay it out): the same
-  // places twice in a row, half a second apart
+  await settle(page);
+  return { ctx, page, errors };
+}
+// the Matrix settles (its view layout, its slide, the answers that re-lay it
+// out): at rest by its own word, and the same places twice in a row, half a
+// second apart.
+// MICRO-PT27 (E.D., 9 Dec 2026) · this loop read `__EM_SCENE__().nodes`, which
+// are IDS: every place was [id, null, null], the loop stopped at once and the
+// measure was taken whenever the page happened to be — mid-slide on Templu
+// Mare (the lanes already the view layout's, 284 units of 328 still gliding
+// from the archival places): 111 units «changed lane». Now the places are
+// read (`matrixGeom`, numbers, said) and the page is asked whether it is at
+// rest (`matrixSettled`: view layout landed and current, no run, no slide).
+async function settle(page) {
+  await page.waitForFunction(() => { const s = window.__EM_DRAG__.matrixSettled?.(); return !!s && s.view && !s.pending && !s.sliding; },
+    null, { timeout: 120000 });
   let last = "";
   for (let i = 0; i < 40; i++) {
-    const now = JSON.stringify(await page.evaluate(() => window.__EM_SCENE__().nodes.map((n) => [n.id, Math.round(n.x), Math.round(n.y)])));
-    if (now === last) break;
-    last = now;
+    const at = await page.evaluate(() => {
+      const s = window.__EM_DRAG__.matrixSettled();
+      return { rest: s.view && !s.pending && !s.sliding, places: (window.__EM_DRAG__.matrixGeom()?.nodes ?? []).map((n) => [n.id, Math.round(n.x), Math.round(n.y)]) };
+    });
+    assert.ok(at.places.length > 0 && at.places.every(([, x, y]) => Number.isFinite(x) && Number.isFinite(y)),
+       "PT27 · the settling reads PLACES (numbers), not ids");
+    const now = JSON.stringify(at.places);
+    if (at.rest && now === last) return;
+    last = at.rest ? now : "";
     await page.waitForTimeout(500);
   }
-  return { ctx, page, errors };
+  assert.fail("PT27 · the Matrix never came to rest in 20 s");
 }
 const H = (page, fn, arg) => page.evaluate(fn, arg);
 const fo = (page) => H(page, () => window.__EM_DRAG__.functionalOverlay());
@@ -255,6 +275,7 @@ const OFF = SW;
 async function turnOn(page) {
   await page.locator(SW).first().click();
   await page.waitForFunction(() => !!window.__EM_DRAG__.functionalOverlay().drawing, null, { timeout: 120000 });
+  await settle(page);   // MICRO-PT27 · the braces measured at rest too
   return fo(page);
 }
 
@@ -263,6 +284,13 @@ async function common(page, before, on, what) {
   eq(on.lanes, before.lanes, `${what}: the lanes of the Matrix are not touched (ids, bands, heights)`);
   const laneOf = (n, lanes) => lanes.find((l) => n.y + n.h / 2 >= l.y && n.y + n.h / 2 <= l.y + l.height)?.id ?? null;
   const was = new Map(before.nodes.filter((n) => !n.of).map((n) => [n.id, laneOf(n, before.lanes)]));
+  // MICRO-PT27 · the measure is worth something only on a Matrix at rest: the
+  // braces off, every unit in a lane (mid-slide, 284 of 328 were below all)
+  const unit = (n) => !n.of && n.type !== "ActivityNodeGroup" && n.type !== "EpochNode";
+  eq(before.nodes.filter((n) => unit(n) && !laneOf(n, before.lanes)).map((n) => n.name ?? n.id), [],
+     `${what}: braces off, every unit sits in a lane (the Matrix measured at rest, PT27)`);
+  eq(on.nodes.filter((n) => unit(n) && !laneOf(n, on.lanes)).map((n) => n.name ?? n.id), [],
+     `${what}: braces on, every unit sits in a lane (PT27)`);
   const moved = on.nodes.filter((n) => !n.of && was.has(n.id) && laneOf(n, on.lanes) !== was.get(n.id)).map((n) => n.name);
   eq(moved, [], `${what}: every unit stays in its own lane`);
   eq(on.activityBoxes, 0, `${what}: the view by activity is off (no activity box)`);

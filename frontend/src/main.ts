@@ -3765,6 +3765,17 @@ window.__EM_SCENE__ = () => {
   spaceCentre: (key: string) => { for (const h of sceneHandles.values()) { const b = h.boxOf(key); if (b) return threeToBlender([(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, (b[0][2] + b[1][2]) / 2]); } return null; },
   instanceMarks: () => instanceMarks().map((m) => ({ id: m.id, kind: m.kind, n: m.vertices.length, label: m.label, vertices: m.vertices.map((v) => threeToBlender(v)) })),
   nodeStyleOf: (nodeType: string) => { const s = nodeStyle(nodeType); return { shape: s.shape, border: s.border, fill: s.fill }; },
+  /** MICRO-PT27 · is the Matrix at rest? Its view layout (em-core on what it
+   *  draws) landed and up to date, no run in flight or queued, no slide under
+   *  way. Until then a node read off a scene may be mid-glide (the lanes
+   *  jump, the nodes slide: measured on Templu Mare fu-prova, headless, the
+   *  slide's first frame came ~800 ms late and a check read 284 units of 328
+   *  below every lane) */
+  matrixSettled: () => ({
+    view: !!matrixViewLayout,
+    pending: matrixViewQueued || matrixViewRunning > 0 || (!!store && matrixViewSig !== matrixViewSigNow()),
+    sliding: !!slideRun,
+  }),
   matrixGeom: () => {
     const s = scenes.matrix;
     if (!s) return null;
@@ -9021,6 +9032,16 @@ async function refreshMatrixViewLayout(): Promise<void> {
   const sig = matrixViewSigNow();
   matrixViewSig = sig;
   const doc = store.doc;
+  // MICRO-PT27 · a run in flight: the Matrix is not settled until it lands
+  matrixViewRunning++;
+  try {
+    await refreshMatrixViewLayoutRun(sig, doc);
+  } finally {
+    matrixViewRunning--;
+  }
+}
+let matrixViewRunning = 0;
+async function refreshMatrixViewLayoutRun(sig: string, doc: EmDocument): Promise<void> {
   try {
     const { computeLayout, laneFromSources } = await import("./emcore");
     const { v, drawn, subGraph } = matrixViewInput(doc);
