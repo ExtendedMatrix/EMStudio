@@ -5415,7 +5415,9 @@ const EN: Dict = {
     "fm.off": "The bridge does not answer: the Pattern view is computed by s3Dgraphy in the bridge.",
     "fm.error": "The Pattern view could not be computed: {why}",
     "fm.none": "No pattern in this graph. A pattern (what a part was for: the temple, the portico, the ruin) gathers its units with «is in functional unit».",
-    "fm.count": "{n} patterns",
+    // MICRO-PT26 · singular and plural (tn): «1 pattern» / «2 patterns»
+    "fm.count.one": "{n} pattern",
+    "fm.count.other": "{n} patterns",
     "fm.noLane": "no lane",
     "fm.notAlive": "not alive in the life of the pattern",
     // MICRO-MF09 · a unit in every horizon its life touches
@@ -5437,7 +5439,9 @@ const EN: Dict = {
     "fm.scale.component": "component",
     "fm.issue.notAlive": "{member} is a member of «{unit}» but is not alive in its life ({m} against {u})",
     "fm.issue.childOutside": "«{child}» lives outside the life of «{parent}», where it is ({c} against {p})",
-    "fm.issue.unread": "Not read in {epoch}: {n} of the {alive} units alive no pattern reads ({list})",
+    // MICRO-PT26 · singular and plural (tn) on {n}, the units not read
+    "fm.issue.unread.one": "Not read in {epoch}: {n} of the {alive} units alive is read by no pattern ({list})",
+    "fm.issue.unread.other": "Not read in {epoch}: {n} of the {alive} units alive are read by no pattern ({list})",
     "fm.how.title": "How we know it",
     "fm.how.function": "Function",
     "fm.how.noFunction": "not said (primary_function)",
@@ -5799,7 +5803,9 @@ const EN: Dict = {
     "pt10.fit": "Fit",
     "pt10.fitTitle": "The whole drawing in the panel (pan: Space + drag or the middle button; zoom: wheel or pinch)",
     "pt10.rearrange": "Rearrange",
-    "pt10.rearrangeTitle": "Take away the {n} places set by hand at this step: the automatic layout again (Undo brings them back)",
+    // MICRO-PT26 · singular and plural (tn): «the 1 place» / «the 2 places»
+    "pt10.rearrangeTitle.one": "Take away the {n} place set by hand at this step: the automatic layout again (Undo brings it back)",
+    "pt10.rearrangeTitle.other": "Take away the {n} places set by hand at this step: the automatic layout again (Undo brings them back)",
     "pt10.rearrangeNone": "Nothing placed by hand at this step: the layout is the automatic one",
     "pt10.help": "The tab Pattern. A click selects a circle (⇧ / ⌘ click adds), two clicks open it; a drag on the empty is a lasso. A circle (or open braces, by their head) dragged MOVES where you leave it, inside its epoch's lane (at the lane's edge it stops: changing lane is changing the epoch — «Move here / Extend here too» in the Inspector); a selection moves together; the place is kept in the file, «Rearrange» goes back to the automatic layout. ⌥ + drag PUTS INSIDE: dropped on a pattern it enters it (lit; «⊘» when it would close a cycle), dropped out of its container on no pattern it leaves it. Right click: Put inside…, Take out of…. Pan: Space + drag or the middle button, two fingers; zoom: wheel or pinch; «Fit» shows everything. The other views stay in the selector ← view ▾ → of the head; the scale is a control of this view (← from the closest scale reaches the Matrix).",
     // MICRO-PT11 · the windows of the Functional area tidied
@@ -5870,10 +5876,11 @@ const EN: Dict = {
     "fm.rel.sameTime": "«{a}» and «{b}» contemporary",
     "fm.rel.succession": "«{b}» from «{a}» (succession)",
     // MICRO-PT25 · singular and plural (tn): «in contact (1 physical relationship)»
+    // MICRO-PT26 (E.D., 9 Dec 2026) · the plural with the same word: «(2 physical relationships)»
     "fm.rel.contact.one": "«{a}» and «{b}» in contact ({n} physical relationship)",
-    "fm.rel.contact.other": "«{a}» and «{b}» in contact ({n} physical relations)",
+    "fm.rel.contact.other": "«{a}» and «{b}» in contact ({n} physical relationships)",
     "fm.rel.andContact.one": " and in contact ({n} physical relationship)",
-    "fm.rel.andContact.other": " and in contact ({n} physical relations)",
+    "fm.rel.andContact.other": " and in contact ({n} physical relationships)",
     "fm.rel.unnamed": "{type} unnamed",
     "fm.rel.unit": "unit",
     "fm.rel.source": "source: {s}",
@@ -16853,7 +16860,9 @@ const IT: Dict = {
     "fm.off": "Il bridge non risponde: la vista Pattern la calcola s3Dgraphy nel bridge.",
     "fm.error": "Non è stato possibile calcolare la vista Pattern: {why}",
     "fm.none": "Nessun pattern culturale in questo grafo. Un pattern (a che cosa serviva una parte: il tempio, il portico, il rudere) raccoglie le sue unità con «è nell'unità funzionale».",
-    "fm.count": "{n} pattern",
+    // MICRO-PT26 · singolare e plurale (tn): «1 pattern» / «2 pattern»
+    "fm.count.one": "{n} pattern",
+    "fm.count.other": "{n} pattern",
     "fm.noLane": "senza corsia",
     "fm.notAlive": "non viva nella vita del pattern",
     // MICRO-MF09 · un'unità in tutti gli orizzonti che la sua vita tocca
@@ -16875,7 +16884,9 @@ const IT: Dict = {
     "fm.scale.component": "componente",
     "fm.issue.notAlive": "{member} è membro di «{unit}» ma non è viva nella sua vita ({m} contro {u})",
     "fm.issue.childOutside": "«{child}» vive fuori dalla vita di «{parent}», in cui sta ({c} contro {p})",
-    "fm.issue.unread": "Non lette in {epoch}: {n} delle {alive} unità vive non le legge nessun pattern ({list})",
+    // MICRO-PT26 · singolare e plurale (tn) su {n}, le unità non lette
+    "fm.issue.unread.one": "Non letta in {epoch}: {n} delle {alive} unità vive non la legge nessun pattern ({list})",
+    "fm.issue.unread.other": "Non lette in {epoch}: {n} delle {alive} unità vive non le legge nessun pattern ({list})",
     "fm.how.title": "Come lo sappiamo",
     "fm.how.function": "Funzione",
     "fm.how.noFunction": "non detta (primary_function)",
@@ -17237,7 +17248,9 @@ const IT: Dict = {
     "pt10.fit": "Adatta",
     "pt10.fitTitle": "Tutto il disegno nel pannello (sposta: Spazio + trascina o il tasto centrale; zoom: rotella o pinch)",
     "pt10.rearrange": "Riordina",
-    "pt10.rearrangeTitle": "Togli i {n} posti dati a mano in questo passo: di nuovo il layout automatico (Annulla li riporta)",
+    // MICRO-PT26 · singolare e plurale (tn): «1 posto» / «i 2 posti»
+    "pt10.rearrangeTitle.one": "Togli {n} posto dato a mano in questo passo: di nuovo il layout automatico (Annulla lo riporta)",
+    "pt10.rearrangeTitle.other": "Togli i {n} posti dati a mano in questo passo: di nuovo il layout automatico (Annulla li riporta)",
     "pt10.rearrangeNone": "Niente è stato messo a mano in questo passo: il layout è quello automatico",
     "pt10.help": "La scheda Pattern. Un clic seleziona un cerchio (⇧ / ⌘ clic aggiunge), due clic lo aprono; un trascinamento sul vuoto è un lazo. Un cerchio (o una graffa aperta, presa per la testa) trascinato SI SPOSTA dove lo lasci, dentro la corsia della sua epoca (al bordo della corsia si ferma: cambiare corsia è cambiare l'epoca — «Sposta qui / Estendi anche qui» nell'Inspector); una selezione si sposta insieme; il posto resta nel file, «Riordina» torna al layout automatico. ⌥ + trascina METTE DENTRO: lasciato su un pattern ci entra (si illumina; «⊘» quando chiuderebbe un ciclo), lasciato fuori dal suo contenitore dove non c'è pattern ne esce. Tasto destro: Metti dentro…, Togli da…. Sposta la vista: Spazio + trascina o il tasto centrale, due dita; zoom: rotella o pinch; «Adatta» mostra tutto. Le altre viste restano nel selettore ← vista ▾ → della testata; la scala è un controllo di questa vista (← dalla scala più vicina porta al Matrix).",
     // MICRO-PT11 · il riordino delle finestre dell'area Funzionale

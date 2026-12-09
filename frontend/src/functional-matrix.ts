@@ -508,7 +508,7 @@ export function fmIssues(name: (id: string) => string): FmIssue[] {
       if (!c.unread.length) continue;
       const some = c.unread.slice(0, 8).map(name).join(", ") + (c.unread.length > 8 ? "…" : "");
       out.push({ id: `functional:unread:${ep}`, node: ep, sev: "info", rule: "functional",
-                 txt: t("fm.issue.unread", { epoch: c.name, n: c.unread.length, alive: c.alive, list: some }) });
+                 txt: tn("fm.issue.unread", c.unread.length, { epoch: c.name, alive: c.alive, list: some }, t) });
     }
   }
   return out;
@@ -1946,7 +1946,7 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   const count = document.createElement("span");
   count.className = "fm-count-line";
   count.dataset.fmUnits = String(a.units.length);
-  count.textContent = t("fm.count", { n: a.units.length });
+  count.textContent = tn("fm.count", a.units.length, undefined, t); // MICRO-PT26 · «1 pattern» / «2 patterns»
   // MICRO-UX6 (E.D., p.61: «questa parte spreca spazio») · the legend folds under
   // one word, closed until opened (kept open or closed for the session)
   const fold = document.createElement("details");
@@ -2024,7 +2024,7 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
       rb.className = "fm-foldall fm-rearrange";
       rb.dataset.fmRearrange = String(n);
       rb.textContent = t("pt10.rearrange");
-      rb.title = n ? t("pt10.rearrangeTitle", { n }) : t("pt10.rearrangeNone");
+      rb.title = n ? tn("pt10.rearrangeTitle", n, undefined, t) : t("pt10.rearrangeNone"); // MICRO-PT26
       rb.disabled = !n;
       rb.addEventListener("click", () => h.pins?.clear(pst));
       head.appendChild(rb);

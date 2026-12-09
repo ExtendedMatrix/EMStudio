@@ -125,8 +125,8 @@ ok(!/data-fm-legend="shared"/.test(fm) && !i18n.includes('"fm.legend.shared"') &
   const con = { id: "contact:A:B", kind: "contact", a: "A", b: "B", status: "derived", reason: null, declared: null, derived: { physical: ["e1"], n_physical: 1 } };
   ok(!FM.fmRelationText(con, (id) => id, t, 1).includes("fm.rel.andContact"), "5 · a contact line never says it twice");
   const tx = [...i18n.matchAll(/"fm\.rel\.andContact\.(?:one|other)": "([^"]*)"/g)].map((m) => m[1]);
-  eq(tx, [" and in contact ({n} physical relationship)", " and in contact ({n} physical relations)",
-          " e a contatto ({n} rapporto fisico)", " e a contatto ({n} rapporti fisici)"], "5 · the words, EN + IT (PT25: singular and plural)");
+  eq(tx, [" and in contact ({n} physical relationship)", " and in contact ({n} physical relationships)",
+          " e a contatto ({n} rapporto fisico)", " e a contatto ({n} rapporti fisici)"], "5 · the words, EN + IT (PT25: singular and plural; PT26: «relationships»)");
   // drawn: the folded contact goes into the order line (its title and data-fm-rel-contact)
   const B2 = { ...A, relations: { rule: "", conflicts: [], relations: [ord, con] } };
   const svg = FM.fmSvg(B2, 900, null, (k, p) => (k.startsWith("fm.rel.andContact.") ? ` e a contatto (${p.n} rapporti fisici)` : t(k, p)), { open: new Set(), closed: new Set() }, { scaleStep: "room", def: "closed" });
@@ -169,8 +169,9 @@ ok(!/data-fm-legend="shared"/.test(fm) && !i18n.includes('"fm.legend.shared"') &
 }
 
 // ── 8 · MICRO-PT25 · the singular in the titles, with the real words (lab texts) ──
+let loadLab;
 {
-  const loadLab = async (lang) => {
+  loadLab = async (lang) => {
     const b = await esbuild.build({ stdin: { contents: `export const LANG = "${lang}"; // a bundle of its own per language (the module cache)\nexport * as FMX from "./functional-matrix";\nexport * as I from "./i18n";`, resolveDir: SRC, loader: "ts" },
       bundle: true, format: "esm", write: false, loader: { ".json": "json", ".css": "empty", ".svg": "text", ".png": "empty" },
       platform: "neutral", logLevel: "silent", define: { __EM_LAB__: "true" }, banner: { js: "import.meta.glob = () => ({});" } });
@@ -187,7 +188,7 @@ ok(!/data-fm-legend="shared"/.test(fm) && !i18n.includes('"fm.legend.shared"') &
     it: { one: ["attraverso 1 passo:", "e a contatto (1 rapporto fisico)", "a contatto (1 rapporto fisico)", "ricavato dalle US (1 relazione)"],
           two: ["attraverso 2 passi:", "e a contatto (2 rapporti fisici)", "a contatto (2 rapporti fisici)", "ricavato dalle US (2 relazioni)"] },
     en: { one: ["through 1 step:", "and in contact (1 physical relationship)", "in contact (1 physical relationship)", "derived from the units (1 relation)"],
-          two: ["through 2 steps:", "and in contact (2 physical relations)", "in contact (2 physical relations)", "derived from the units (2 relations)"] },
+          two: ["through 2 steps:", "and in contact (2 physical relationships)", "in contact (2 physical relationships)", "derived from the units (2 relations)"] },
   };
   for (const lang of ["it", "en"]) {
     const { FMX, I } = await loadLab(lang);
@@ -210,6 +211,36 @@ ok(!/data-fm-legend="shared"/.test(fm) && !i18n.includes('"fm.legend.shared"') &
     ok(!i18n.includes(`"${fam}":`), `8 · «${fam}»: the old single key is gone`);
   }
   ok(/MICRO-PT25[\s\S]{0,300}EM ABBREVIATION/.test(fm), "8 · fmUnitName says E.D.'s confirmation (the EM abbreviation)");
+}
+
+// ── 9 · MICRO-PT26 · one word for the plural, the two counters (and the rearrange title) by tn ──
+{
+  ok(!/physical relations\)/.test(i18n), "9 · no «(N physical relations)» left: the plural says «physical relationships»");
+  const want = {
+    it: { "fm.count": ["1 pattern", "2 pattern"],
+          "fm.issue.unread": ["Non letta in E: 1 delle 5 unità vive non la legge nessun pattern (x)", "Non lette in E: 2 delle 5 unità vive non le legge nessun pattern (x)"],
+          "pt10.rearrangeTitle": ["Togli 1 posto dato a mano in questo passo", "Togli i 2 posti dati a mano in questo passo"] },
+    en: { "fm.count": ["1 pattern", "2 patterns"],
+          "fm.issue.unread": ["Not read in E: 1 of the 5 units alive is read by no pattern (x)", "Not read in E: 2 of the 5 units alive are read by no pattern (x)"],
+          "pt10.rearrangeTitle": ["Take away the 1 place set by hand at this step", "Take away the 2 places set by hand at this step"] },
+  };
+  for (const lang of ["it", "en"]) {
+    const { I } = await loadLab(lang);
+    for (const [fam, [one, two]] of Object.entries(want[lang])) {
+      const vars = { epoch: "E", alive: 5, list: "x" };
+      const s1 = I.tn(fam, 1, vars, I.t), s2 = I.tn(fam, 2, vars, I.t);
+      ok(s1.startsWith(one), `9 · ${lang} «${fam}» 1: ${s1.slice(0, 70)}`);
+      ok(s2.startsWith(two), `9 · ${lang} «${fam}» 2: ${s2.slice(0, 70)}`);
+    }
+    const c1 = I.tn("fm.rel.contact", 2, { a: "A", b: "B" }, I.t);
+    ok(c1 === (lang === "it" ? "«A» e «B» a contatto (2 rapporti fisici)" : "«A» and «B» in contact (2 physical relationships)"), `9 · ${lang}: ${c1}`);
+  }
+  for (const fam of ["fm.count", "fm.issue.unread", "pt10.rearrangeTitle"]) {
+    ok(fm.includes(`tn("${fam}"`), `9 · «${fam}» said with tn`);
+    eq([...i18n.matchAll(new RegExp(`"${fam.replace(/\./g, "\\.")}\\.(one|other)":`, "g"))].map((m) => m[1]), ["one", "other", "one", "other"],
+       `9 · «${fam}»: .one and .other in EN and IT`);
+    ok(!i18n.includes(`"${fam}":`), `9 · «${fam}»: the old single key is gone`);
+  }
 }
 
 console.log(`✓ check-pattern-instances: ${checks} checks passed`);
