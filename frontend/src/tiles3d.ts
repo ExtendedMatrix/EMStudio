@@ -60,6 +60,7 @@
  * under 1/600 of its diagonal is taken as written for another viewer: the
  * scale that brings it to 1/60, to the next power of two) and the status says so.
  */
+import { applySmooth } from "./smooth-normals";
 import { decodeAtSidePlugin, decodeAtSideSupported, decodePool, workerDecodeStats } from "./tile-image-side";
 import { canStripFor, uploaderFor, type UploadStats } from "./tile-gpu-upload";
 import { engine } from "./three-engine";
@@ -230,6 +231,8 @@ export function isArchive3tzUrl(url: string | null | undefined): boolean {
 
 export interface TilesStatus {
   mode: RefineMode;
+  /** MICRO-PT28 H · the smooth surfaces on, and the bytes of normal they hold */
+  smooth?: boolean; smoothBytes?: number;
   /** the levels shown (0 = the root's content), or null before the first tile */
   level: [number, number] | null;
   /** the deepest level the tree has, as far as it is known */
@@ -345,6 +348,8 @@ export interface TilesLayer {
   up(): [number, number, number] | null;
   /** the multiplier of the errors in automatic mode: a number, or "auto" (estimated from the root) */
   setErrorScale(v: number | "auto"): void;
+  /** MICRO-PT28 H · smooth vertex normals on the tiles (now and as they come) */
+  setSmooth(on: boolean): void;
   /** MICRO-ERRORE-GEOMETRICO · the person's choice of the error: "auto" (the
    *  viewer's governor) or pixels («Manuale») */
   setErrorChoice(v: ErrorChoice): void;
@@ -692,6 +697,9 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
    *  every tile that comes or goes — a close orbit held the page 15 s after the
    *  camera stopped, the tiles downloaded and waiting for it */
   const sceneToTile = new Map<any, any>();
+  /** MICRO-PT28 H · the smooth surfaces: on, and the bytes each tile's normals hold */
+  let smoothOn = false;
+  const smoothBytes = new Map<any, number>();
   const missing: string[] = [];
   let tileError: TilesStatus["tileError"] = null;
   let failed: string | null = null;
@@ -745,13 +753,15 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
 
   tiles.addEventListener("load-model", (e: any) => {
     sceneToTile.set(e.scene, e.tile);
+    // MICRO-PT28 H · a tile that comes while the surfaces are smooth is smoothed
+    if (smoothOn) smoothBytes.set(e.scene, applySmooth(e.scene, true, THREE.BufferAttribute));
     deepest = Math.max(deepest, levelOf(e.tile));
     // MICRO-TR1 · a coarse tile come: the footprint is read now, before a finer
     // level lets it go (a REPLACE parent leaves the memory once its children are in)
     if (levelOf(e.tile) <= 2 && !fpLocal) setTimeout(() => { try { footprintNow(true); } catch { /* the box stays */ } }, 0);
     changed();
   });
-  tiles.addEventListener("dispose-model", (e: any) => { sceneToTile.delete(e.scene); changed(); });
+  tiles.addEventListener("dispose-model", (e: any) => { sceneToTile.delete(e.scene); smoothBytes.delete(e.scene); changed(); });
   tiles.addEventListener("load-error", (e: any) => {
     if (e.tile == null) failed = rel(String(e.url ?? url));
     else {
@@ -1121,7 +1131,10 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
       }
       const loaded = sceneToTile.size;
       const s = tiles.stats ?? {};
+      let sb = 0;
+      for (const b of smoothBytes.values()) sb += b;
       return {
+        smooth: smoothOn, smoothBytes: sb,
         mode, level: visible ? [lo, hi] : null, depth: deepest, loaded, visible,
         bytes: Number(tiles.lruCache?.cachedBytes ?? 0), missing: missing.slice(), tileError, failed,
         asked: asked.size, busy: (s.downloading ?? 0) + (s.parsing ?? 0) + (s.queued ?? 0) > 0,
@@ -1243,6 +1256,13 @@ export function createTilesLayer(E: any, T: any, url: string, camera0: any, rend
       if (rootJson.transform) m.multiply(new THREE.Matrix4().fromArray(rootJson.transform));
       const v = new THREE.Vector3(0, 0, 1).transformDirection(m);
       return [v.x, v.y, v.z];
+    },
+    setSmooth(on) {
+      if (smoothOn === !!on) return;
+      smoothOn = !!on;
+      smoothBytes.clear();
+      for (const sc of sceneToTile.keys()) { const b = applySmooth(sc, smoothOn, THREE.BufferAttribute); if (smoothOn) smoothBytes.set(sc, b); }
+      changed();
     },
     setErrorScale(v) {
       scaleChoice = v === "auto" || !(Number(v) > 0) ? "auto" : Number(v);

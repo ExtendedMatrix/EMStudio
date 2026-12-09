@@ -327,6 +327,7 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement, o: { full?: boo
       relocated: () => snap?.relocated ?? (relocKey ? { key: relocKey, residual_max_m: null, error: "pending" } : null),
       up: () => snap?.up ?? null,
       setErrorScale(v) { call(id, "setErrorScale", [v]); },
+      setSmooth(on) { call(id, "setSmooth", [!!on]); },   // MICRO-PT28 H · the worker's tiles
       setErrorChoice(v) { errChoice = v; call(id, "setErrorChoice", [v]); },
       errorChoice: () => errChoice,
       setAutoError(px, reason, info) { call(id, "setAutoError", [px, reason, info]); },
