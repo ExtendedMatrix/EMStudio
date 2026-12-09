@@ -44,6 +44,7 @@
  *     cursor, moved with the gizmo (TransformControls) or with G / R / S as in
  *     Blender, and exported as a glb when they become a unit's proxy.
  */
+import { applySmooth, smoothPref } from "./smooth-normals";
 import { engine, headBytes, lodLevelOf, probeLods, tilesBarTexts } from "./embed3d-native";
 import { onFirstVisible } from "./lazy";
 import { nodeBytes, ownedByNode, RoadError, type FetchFailure } from "./node-road";
@@ -75,7 +76,7 @@ import { cutEdges } from "./threed-edges";
 import type { ThreedStyle } from "./palette";
 import { createSceneMirror, type SceneMirror } from "./space-mirror";
 import { convexHull } from "./footprint";
-import { repAutoPoints, repChoose, repClusters, repMembersOpacity, repPt8Rules, repRules, type RepForm, type RepNode, type RepPlace } from "./pattern-representation";
+import { repAutoPoints, repChoose, repClusterLabel, repClusters, repMembersOpacity, repPt8Rules, repRules, type RepForm, type RepNode, type RepPlace } from "./pattern-representation";
 import { spaceRenderer, type SpaceRendererParts } from "./space-renderer";
 
 export interface SceneItem {
@@ -344,6 +345,9 @@ export interface SpaceSceneHandle {
   view(): SceneView;
   setView(v: AlignedView): void;
   toggleOrtho(): void;
+  /** MICRO-PT28 H · the smooth surfaces of tilesets and models (vertex normals):
+   *  set (the argument) and read — on, the models' roots, the bytes of normal */
+  smooth(on?: boolean): { on: boolean; models: number; modelBytes: number; tileBytes: number };
   /** Shift+C: the cursor at the median of what is drawn, the view on most of it */
   centreScene(quiet?: boolean): boolean;
   /** the modal G / R / S on the selected object (sketch, proxy, model) */
@@ -457,8 +461,16 @@ export interface ScenePattern {
    *  derives nothing (no proxy drawn) and nothing is declared */
   derivedPoint?: [number, number | null, number] | null;
   selected?: boolean;
+  /** MICRO-PT28 C/D · its scale; the pattern of the CURRENT scale it is read
+   *  under (itself, or the nearest one above it) and that pattern's name: what
+   *  the pin says */
+  scale?: string | null;
+  labelOf?: string;
+  label?: string;
 }
-export interface ScenePatterns { sig: string; roots: string[]; items: ScenePattern[] }
+export interface ScenePatterns { sig: string; roots: string[]; items: ScenePattern[];
+  /** MICRO-PT28 C/D · the scale the labels follow (null: each pin its own name) */
+  scale?: string | null }
 
 /** MICRO-PT9 · EMBARGO (lab) · the palaeosurface of the epoch in front, already in
  *  three's axes and coloured by the render mode (main.ts + paleosurface.ts): the
@@ -1028,6 +1040,16 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         }
         return p;
       };
+      /** MICRO-PT28 H · THE SMOOTH SURFACES (smooth-normals.ts): the switch of
+       *  the person (this machine), the models' roots it smooths (the cached
+       *  file: its clones share the geometries), the tilesets through their layer */
+      let smoothNow = smoothPref();
+      const smoothRoots = new Set<any>();
+      const smoothRoot = (root: any): void => {
+        if (smoothRoots.has(root)) return;
+        smoothRoots.add(root);
+        if (smoothNow) applySmooth(root, true, THREE.BufferAttribute);
+      };
       /** MICRO-PL09 p.0 · a file's geometries and materials are the cache's: the
        *  clones drawn share them, a rebuild never gives them back (only `evict`) */
       const markFile = (root: any) => root.traverse((o: any) => {
@@ -1530,6 +1552,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         });
         live = { layer, bar, ready, itemId, extra: new Set() };
         layers.set(url, live);
+        if (smoothNow) layer.setSmooth(true);   // MICRO-PT28 H
         watchRoot(url, live);
         return live;
       };
@@ -2991,6 +3014,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
                 later.push(failed(item, got.fail));
                 return;
               }
+              if (item.kind === "rm") smoothRoot(got.root);   // MICRO-PT28 H
               const obj = got.root.clone(true);
               if (item.pose) setPose(obj, item.pose);
               roots.set(key, obj);
@@ -3093,6 +3117,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
                 return;
               }
               opts.onLoadOutcome?.(key, item.label, u, null);
+              if (item.kind === "rm") smoothRoot(got.root);   // MICRO-PT28 H
               const obj = got.root.clone(true);
               // MICRO-SPAZIO-3D-2 · the model's transform, over the glb as it is
               if (item.pose) setPose(obj, item.pose);
@@ -3120,6 +3145,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
                 return;
               }
               opts.onLoadOutcome?.(`${item.kind}:${item.id}`, item.label, item.url!, null);
+              if (item.kind === "rm") smoothRoot(got.root);   // MICRO-PT28 H
               const obj = got.root.clone(true);
               if (item.pose) setPose(obj, item.pose);
               roots.set(`${item.kind}:${item.id}`, obj);
@@ -3675,7 +3701,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       let repClusterEls: HTMLElement[] = [];
       /** MICRO-PT8 · the places computed last (the derived hull «Rendi dichiarata» writes) */
       let repGeoLast = new Map<string, RepGeo>();
-      let repClusterSeen: Array<{ ids: string[]; into: string | null; x: number; y: number }> = [];
+      let repClusterSeen: Array<{ ids: string[]; into: string | null; x: number; y: number; label?: string }> = [];
       const repDispose = (id: string) => {
         const d = repDrawn.get(id);
         if (!d) return;
@@ -3717,7 +3743,9 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           if (opts.glyph) { try { ic.appendChild(opts.glyph(r.point.icon)); } catch { /* the circle alone */ } }
           const nm = document.createElement("span");
           nm.className = "scn-rep-name";
-          nm.textContent = p.name;
+          // MICRO-PT28 D · the pattern of the current scale (its own name when it is of it)
+          nm.textContent = p.label ?? p.name;
+          if (p.labelOf && p.labelOf !== p.id) { el.dataset.repLabelOf = p.labelOf; el.title = `${p.label ?? ""} · ${p.name}`; }
           el.append(ic, nm);
           el.addEventListener("pointerdown", (e) => e.stopPropagation());
           el.addEventListener("click", (e) => { e.stopPropagation(); opts.onPatternPick?.(p.id); });
@@ -3944,7 +3972,12 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           n.className = "scn-rep-count";
           n.textContent = String(gr.ids.length);
           el.appendChild(n);
-          if (into) { const nm = document.createElement("span"); nm.className = "scn-rep-name"; nm.textContent = into.name; el.appendChild(nm); }
+          // MICRO-PT28 C (E.D., 183 p.3: «il conteggio ma non la label») · beside the
+          // number, the pattern of the current scale that holds them, or the first
+          // names and «+N»; the hint keeps every name
+          const nameOf = into ? into.name : repClusterLabel(gr.ids.map((i) => byId.get(i)).filter((x): x is ScenePattern => !!x));
+          if (nameOf) { const nm = document.createElement("span"); nm.className = "scn-rep-name"; nm.textContent = nameOf; el.appendChild(nm); }
+          el.dataset.repClusterLabel = nameOf;
           el.title = gr.ids.map((i) => byId.get(i)?.name ?? i).join(" · ");
           el.addEventListener("pointerdown", (e) => e.stopPropagation());
           el.addEventListener("click", (e) => {
@@ -3961,7 +3994,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           });
           repLayer.appendChild(el);
           repClusterEls.push(el);
-          repClusterSeen.push({ ids: gr.ids, into: into?.id ?? null, x: Math.round(gr.x), y: Math.round(gr.y) });
+          repClusterSeen.push({ ids: gr.ids, into: into?.id ?? null, x: Math.round(gr.x), y: Math.round(gr.y), label: nameOf });
         }
       };
       (probe as Record<string, unknown>).__spacePatterns = () => {
@@ -6194,6 +6227,20 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         view: viewNow,
         setView: (v: AlignedView) => setAligned(v),
         toggleOrtho: () => { finishAnim(); orthoAuto = false; setOrtho(!isOrtho); },
+        // MICRO-PT28 H · the smooth surfaces: set, or read (no argument)
+        smooth: (on?: boolean) => {
+          if (on !== undefined && on !== smoothNow) {
+            smoothNow = on;
+            for (const l of layers.values()) l.layer.setSmooth(on);
+            for (const r of smoothRoots) applySmooth(r, on, THREE.BufferAttribute);
+            wakeScene(300);
+          }
+          let modelBytes = 0;
+          if (smoothNow) for (const r of smoothRoots) modelBytes += applySmooth(r, true, THREE.BufferAttribute);
+          let tileBytes = 0;
+          for (const l of layers.values()) tileBytes += l.layer.status().smoothBytes ?? 0;
+          return { on: smoothNow, models: smoothRoots.size, modelBytes, tileBytes };
+        },
         centreScene,
         startModal: (mode: ModalMode) => startModalOn(mode),
       };
@@ -6309,6 +6356,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
     view: () => api.view?.() ?? { view: null, ortho: false, fov: 40, lensMm: 33 },
     setView: (v) => api.setView?.(v),
     toggleOrtho: () => api.toggleOrtho?.(),
+    smooth: (on) => api.smooth?.(on) ?? { on: false, models: 0, modelBytes: 0, tileBytes: 0 },
     centreScene: (quiet) => api.centreScene?.(quiet) ?? false,
     startModal: (m) => api.startModal?.(m) ?? false,
     contentBox: () => geoCtx?.contentBox?.() ?? null,

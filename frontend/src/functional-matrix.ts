@@ -1328,6 +1328,24 @@ function stepModel(winId: string): StepModel {
   const scaleStep = own.length ? (onLand ? "territory" : fmScaleStep(winId, own)) : null;
   return { own, steps, landStep, onLand, scaleStep, lmLevel: onLand ? zoom!.level(winId) : 1 };
 }
+/** MICRO-PT28 C/D (E.D., 9 Dec 2026, 183 p.5: «qui si dovrebbe leggere Great
+ *  Temple e non Columnade») · the scale the Space LABELS by: the step of the
+ *  first window drawing steps (a Pattern tab: its scale, manual or from the
+ *  distance), else the step the Space's own distance gives (the same rule,
+ *  read at most every 300 ms), else null (the pins say their own names) */
+let spaceScale: { at: number; step: string | null } = { at: 0, step: null };
+export function fmSpaceScale(): string | null {
+  const a = state.answer;
+  if (!a) return null;
+  const w = stepWindows()[0];
+  if (w) return stepModel(w).scaleStep;
+  const now = performance.now();
+  if (now - spaceScale.at < 300) return spaceScale.step;
+  const own = fmScaleSteps(a);
+  const shares = own.length ? sharesNow(a, own) : null;
+  spaceScale = { at: now, step: shares && Object.keys(shares).length ? fmStepFromShares(own, shares, spaceScale.step) : null };
+  return spaceScale.step;
+}
 /** the controls of the steps (the arrows, the scale; its switch manual · from
  *  the distance), for the panel's row or the window's head */
 function stepControls(winId: string, m: StepModel, opts: FmRenderOpts, bodyOf: () => HTMLElement | null,

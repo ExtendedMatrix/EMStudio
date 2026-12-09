@@ -357,3 +357,22 @@ export function repRingDiag(ring: number[][]): number {
   const xs = ring.map((q) => q[0]), ys = ring.map((q) => q[1]);
   return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
 }
+
+/** MICRO-PT28 C · the words beside a cluster's number: the pattern of the
+ *  current scale that holds every point (`labelOf`, its name `label`), or the
+ *  first names (each once) and «+N» for the rest. Pure: the checks call it. */
+export function repClusterLabel(items: Array<{ id: string; name: string; labelOf?: string; label?: string }>, first = 2): string {
+  if (!items.length) return "";
+  const heads = new Set(items.map((i) => i.labelOf ?? i.id));
+  if (heads.size === 1) return items[0].label ?? items[0].name;
+  const names: string[] = [];
+  const seenHead = new Set<string>();
+  for (const i of items) {
+    const h = i.labelOf ?? i.id;
+    if (seenHead.has(h)) continue;
+    seenHead.add(h);
+    names.push(i.label ?? i.name);
+  }
+  const shown = names.slice(0, first);
+  return names.length > first ? `${shown.join(" · ")} +${names.length - first}` : shown.join(" · ");
+}
