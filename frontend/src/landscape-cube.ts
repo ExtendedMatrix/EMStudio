@@ -339,6 +339,13 @@ const TILT_MIN = 0.1, TILT_MAX = 0.62;
 const GAP_MIN = 12, GAP_MAX = 600;
 /** the automatic distance between the planes: this share of a plane's height */
 const GAP_AUTO = 0.65;
+/** MICRO-PT28 E (E.D., 9 Dec 2026, 183 p.7: «Cube ed Exploded fanno la stessa
+ *  cosa!») · the Data cube's «Cube»: the planes JOINED, a compact block (their
+ *  distance a small share of a plane's height), against «Exploded», the planes
+ *  parted (220 px). Shift + wheel still parts a Cube by hand [scelta PT28]. */
+export const GAP_COMPACT = 0.12;
+/** the Data cube windows drawing the compact Cube */
+const compactOn = new Set<string>();
 interface ViewState { rot: number; gap: number | null; tilt: number; layers: Record<LcLayer, boolean> }
 const view0 = (): ViewState => ({ rot: ROT0, gap: null, tilt: TILT0, layers: { sym: true, plan: true, prx: false, rm: false } });
 const viewOf = new Map<string, ViewState>();
@@ -772,18 +779,20 @@ export interface LcFit { k: number; gap: number; ox: number; oy: number; planeH:
  *  `height`: the rotated plane fits the width, the stack fits the height, the
  *  planes as close as `GAP_AUTO` of a plane's height (short verticals) unless
  *  the window chose a distance. Exported for the checks. */
-export function lcFit(g: Pick<LcGeometry, "radius" | "planes">, width: number, height: number, v: Pick<LcView, "tilt" | "gap">): LcFit {
+export function lcFit(g: Pick<LcGeometry, "radius" | "planes">, width: number, height: number,
+                      v: Pick<LcView, "tilt" | "gap"> & { auto?: number }): LcFit {
+  const AUTO = v.auto ?? GAP_AUTO;
   const n = Math.max(1, g.planes.length);
   const r = Math.max(1, g.radius);
   const rail = railOf(width);
   const kw = Math.max(0.02, (width - rail - 24) / (2 * r));
   const avail = Math.max(120, height - TOP - 34);
   let k: number;
-  if (v.gap == null) k = Math.min(kw, avail / (2 * r * v.tilt * (1 + GAP_AUTO * (n - 1))));
+  if (v.gap == null) k = Math.min(kw, avail / (2 * r * v.tilt * (1 + AUTO * (n - 1))));
   else k = Math.min(kw, Math.max(kw * 0.2, (avail - (n - 1) * v.gap) / (2 * r * v.tilt)));
   k = Math.max(kw * 0.2, k);
   const planeH = 2 * r * k * v.tilt;
-  const gap = v.gap ?? Math.max(GAP_MIN, planeH * GAP_AUTO);
+  const gap = v.gap ?? Math.max(v.auto != null ? 4 : GAP_MIN, planeH * AUTO);
   const h = TOP + planeH + (n - 1) * gap + 34;
   return { k, gap, ox: rail + 12 + (width - rail - 24) / 2, oy: TOP + planeH / 2, planeH, width, height: Math.max(h, 120), rail };
 }
@@ -804,6 +813,8 @@ export interface LcDrawOpts {
   t: LcHost["t"]; layers?: Record<LcLayer, boolean>; lit?: ReadonlySet<string>; win?: string;
   /** MICRO-MF08 · the plane of the window's horizon, the units entered */
   hz?: string | null; focus?: ReadonlySet<string>;
+  /** MICRO-PT28 E · the automatic distance as a share of a plane (the compact Cube) */
+  auto?: number;
 }
 
 const DEFS = (win: string): string =>
@@ -822,7 +833,7 @@ const DEFS = (win: string): string =>
 export function lcSvg(g: LcGeometry, o: LcDrawOpts): { svg: string; fit: LcFit } {
   const tilt = o.tilt ?? TILT0;
   const L = o.layers ?? view0().layers;
-  const f = lcFit(g, o.width, o.height ?? 99999, { tilt, gap: o.gap });
+  const f = lcFit(g, o.width, o.height ?? 99999, { tilt, gap: o.gap, auto: o.auto });
   const lit = o.lit ?? new Set<string>();
   const win = o.win ?? "x";
   const on = (l: LcLayer | "face" | "land" | "always"): boolean => l === "face" || l === "land" || l === "always" || !!L[l];
@@ -1252,6 +1263,7 @@ export function renderLandscapeCubeInto(body: HTMLElement, winId: string, lead?:
   wheelHint.textContent = t("lc.wheelHint");
   foot.append(count, legend, notes, wheelHint);
   body.appendChild(foot);
+  dcFoldLegend(body, foot, winId);
   // MICRO-MF08 · a narrow area (two Cubes side by side): drawn to its width
   const width = Math.max(200, (wrap.clientWidth || body.clientWidth || 760) - 4);
   const height = Math.max(160, (wrap.clientHeight > 60 ? wrap.clientHeight : (body.clientHeight || 520) - head.offsetHeight - foot.offsetHeight - 30) - 4);
@@ -1259,6 +1271,7 @@ export function renderLandscapeCubeInto(body: HTMLElement, winId: string, lead?:
   const lit = h.lit?.() ?? new Set<string>();
   const hzLane = lcMatchLane(hzOf.get(winId), a.planes.map((p) => ({ id: p.lane, name: p.name, start: p.start, end: p.end })));
   const { svg, fit: f } = lcSvg(g, { width, height, rot: v.rot, gap: v.gap, tilt: v.tilt, sel, t, layers: v.layers, lit, win: winId,
+                                     auto: compactOn.has(winId) ? GAP_COMPACT : undefined,
                                      hz: hzLane, focus: focusSet(winId) });
   wrap.innerHTML = svg;
   const el = wrap.querySelector<SVGSVGElement>("svg.lc-svg")!;
@@ -1637,7 +1650,7 @@ export function renderFunctionalPlanInto(body: HTMLElement, winId: string, lead?
   if (lead) hz.hidden = true;
   const lab = document.createElement("span");
   lab.className = "fm-note";
-  lab.textContent = t("fw.plan.horizon");
+  lab.textContent = t(host?.lanes() != null ? "fw.plan.horizon" : "fw.plan.epoch");   // MICRO-PT28 E
   hz.appendChild(lab);
   for (const p of a.planes) {
     const b = document.createElement("button");
@@ -1669,8 +1682,9 @@ export function renderFunctionalPlanInto(body: HTMLElement, winId: string, lead?
   legend.className = "fm-legend";
   const hint = document.createElement("p");
   hint.className = "fm-note lc-plan-hint";
-  hint.textContent = armed ? t("fw.plan.lassoHint") : t("fw.plan.hint");
-  hint.title = t("fw.plan.hint");
+  const hintKey = host?.lanes() != null ? "fw.plan.hint" : "fw.plan.hintEp";   // MICRO-PT28 E
+  hint.textContent = armed ? t("fw.plan.lassoHint") : t(hintKey);
+  hint.title = t(hintKey);
   const wrap = document.createElement("div");
   wrap.className = "fm-scroll lc-scroll";
   body.appendChild(wrap);
@@ -1681,6 +1695,7 @@ export function renderFunctionalPlanInto(body: HTMLElement, winId: string, lead?
   foot.textContent = "·";
   footer.append(hint, legend, foot);
   body.appendChild(footer);
+  dcFoldLegend(body, footer, winId);
   const width = Math.max(240, (wrap.clientWidth || body.clientWidth || 520) - 4);
   const height = Math.max(140, (wrap.clientHeight > 60 ? wrap.clientHeight : (body.clientHeight || 420) - head.offsetHeight - footer.offsetHeight - 30) - 4);
   const d = lcPlanSvg(a, plane, { width, height, sel: h.selected(), lit: h.lit?.(), t });
@@ -1722,7 +1737,7 @@ export function renderFunctionalPlanInto(body: HTMLElement, winId: string, lead?
     if (h.active()?.has(id)) h.select(id);
   });
   foot.dataset.lcPlanCount = String(d.items);
-  foot.textContent = t("fw.plan.foot", { n: d.items, b: d.obliterated, p: d.partial, w: plane.without.length });
+  foot.textContent = t(host?.lanes() != null ? "fw.plan.foot" : "fw.plan.footEp", { n: d.items, b: d.obliterated, p: d.partial, w: plane.without.length });
   foot.title = foot.textContent;
 }
 
@@ -1756,6 +1771,14 @@ function dcPlanes(winId: string, mode: DcMode): Array<{ lane: string; name: stri
   return a.planes.map((p) => ({ lane: p.lane, name: p.name, start: p.start, end: p.end }));
 }
 
+/** MICRO-PT28 E (E.D., 183 p.7: «evitare termine horizon: sono epoche!») · the
+ *  planes are the graph's EPOCHS unless the window reads the horizons of a
+ *  container (a Matrix read by horizons, the scale of the landscape) */
+export function dcPlanesAreHorizons(winId: string, mode: DcMode): boolean {
+  if (!host) return false;
+  if (mode !== "plan" && lcScaleOf(winId) === "landscape") return true;
+  return host.lanes() != null;
+}
 /** The Data cube's horizon selector, in the form of the graph window's epoch
  *  selector: ← the horizon ▾ →; «—» the automatic one (the Cube marks no
  *  plane, the plan shows the plane with most). */
@@ -1765,15 +1788,18 @@ function dcHorizonPicker(winId: string, mode: DcMode): HTMLElement | null {
   const t = h.t;
   const planes = dcPlanes(winId, mode);
   if (!planes.length) return null;
+  // MICRO-PT28 E · «epoch» where the planes are epochs, «horizon» only where they are a container's
+  const w = dcPlanesAreHorizons(winId, mode) ? "hz" : "ep";
   const cur = lcMatchLane(hzOf.get(winId), planes.map((p) => ({ id: p.lane, name: p.name, start: p.start, end: p.end })));
-  const list: Array<{ lane: string | null; name: string }> = [{ lane: null, name: t("dc.hz.auto") }, ...planes.map((p) => ({ lane: p.lane, name: p.name }))];
+  const list: Array<{ lane: string | null; name: string }> = [{ lane: null, name: t(`dc.${w}.auto`) }, ...planes.map((p) => ({ lane: p.lane, name: p.name }))];
   const i = Math.max(0, list.findIndex((x) => x.lane === cur));
   const box = document.createElement("span");
   box.className = "win-seg win-ep dc-hz";
   box.setAttribute("role", "group");
-  box.setAttribute("aria-label", t("dc.hz.aria"));
-  box.title = t("dc.hz.title");
+  box.setAttribute("aria-label", t(`dc.${w}.aria`));
+  box.title = t(`dc.${w}.title`);
   box.dataset.dcHz = cur ?? "";
+  box.dataset.dcPlanes = w === "hz" ? "horizons" : "epochs";
   const go = (lane: string | null): void => {
     const p = planes.find((x) => x.lane === lane);
     setLcView(winId, { hz: p ? { id: p.lane, name: p.name, start: p.start, end: p.end } : null });
@@ -1788,7 +1814,7 @@ function dcHorizonPicker(winId: string, mode: DcMode): HTMLElement | null {
     b.dataset.dcHzStep = dir < 0 ? "prev" : "next";
     const to = list[i + dir];
     b.disabled = !to;
-    const words = to ? t(dir < 0 ? "dc.hz.prev" : "dc.hz.next", { name: to.name }) : "";
+    const words = to ? t(dir < 0 ? `dc.${w}.prev` : `dc.${w}.next`, { name: to.name }) : "";
     b.title = words;
     b.setAttribute("aria-label", words || (dir < 0 ? "←" : "→"));
     if (to) b.addEventListener("click", (e) => { e.stopPropagation(); go(to.lane); });
@@ -1797,7 +1823,7 @@ function dcHorizonPicker(winId: string, mode: DcMode): HTMLElement | null {
   const pick = document.createElement("select");
   pick.className = "win-ep-pick";
   pick.dataset.dcHzPick = "1";
-  pick.setAttribute("aria-label", t("dc.hz.aria"));
+  pick.setAttribute("aria-label", t(`dc.${w}.aria`));
   for (const x of list) {
     const o = document.createElement("option");
     o.value = x.lane ?? "";
@@ -1812,6 +1838,52 @@ function dcHorizonPicker(winId: string, mode: DcMode): HTMLElement | null {
   return box;
 }
 
+/** MICRO-PT28 E (E.D., 183 p.7: «questa legenda deve potersi compattare dietro
+ *  un'icona, come avviene nella finestra grafo») · in a Data cube the footer
+ *  (the counts, the legend, the gestures) is closed behind a floating glyph in
+ *  the lower left corner — the graph window's own legend glyph — and opens
+ *  with a click; open, a «×» closes it. Closed by default [scelta PT28], per
+ *  window for the session. The standalone Cube and plan keep their footer. */
+const dcLegendOpen = new Set<string>();
+const LEGEND_GLYPH = `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="3.5" cy="4" r="1.4" fill="currentColor" stroke="none"/><path d="M6.5 4 H13.5"/><circle cx="3.5" cy="8" r="1.4"/><path d="M6.5 8 H13.5" stroke-dasharray="2 1.6"/><path d="M2 12 H5"/><path d="M6.5 12 H13.5"/></svg>`;
+function dcFoldLegend(body: HTMLElement, footer: HTMLElement, winId: string): void {
+  if (!host || !body.classList.contains("dc-body")) return;
+  const h = host;
+  const open = dcLegendOpen.has(winId);
+  footer.dataset.dcLegend = open ? "open" : "closed";
+  if (!open) {
+    footer.hidden = true;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "graph-legend-btn dc-legend-btn";
+    b.dataset.dcLegendOpen = winId;
+    b.title = h.t("dc.legend.showTitle");
+    b.setAttribute("aria-label", h.t("dc.legend.show"));
+    b.innerHTML = LEGEND_GLYPH;
+    b.addEventListener("pointerdown", (e) => e.stopPropagation());
+    b.addEventListener("click", (e) => { e.stopPropagation(); dcLegendOpen.add(winId); h.changed(); });
+    body.appendChild(b);
+    return;
+  }
+  const x = document.createElement("button");
+  x.type = "button";
+  x.className = "dc-legend-close";
+  x.dataset.dcLegendClose = winId;
+  x.textContent = "×";
+  x.title = h.t("dc.legend.hideTitle");
+  x.setAttribute("aria-label", h.t("dc.legend.hideTitle"));
+  x.addEventListener("pointerdown", (e) => e.stopPropagation());
+  x.addEventListener("click", (e) => { e.stopPropagation(); dcLegendOpen.delete(winId); h.changed(); });
+  footer.prepend(x);
+}
+/** a Data cube's legend: open or closed (a test or a script) */
+export function dcLegend(winId: string, open?: boolean): boolean {
+  if (open === true) dcLegendOpen.add(winId);
+  if (open === false) dcLegendOpen.delete(winId);
+  if (open !== undefined) host?.changed();
+  return dcLegendOpen.has(winId);
+}
+
 /** The area «Data cube» in one of its three modes. */
 export function renderDataCubeInto(body: HTMLElement, winId: string, mode: DcMode): void {
   if (!host) return;
@@ -1824,6 +1896,7 @@ export function renderDataCubeInto(body: HTMLElement, winId: string, mode: DcMod
   body.dataset.dcMode = mode;
   // the exploded view: the planes parted on entering it (Shift + wheel still
   // moves them), the Cube's own distance given back on leaving it
+  if (mode === "cube") compactOn.add(winId); else compactOn.delete(winId);
   if (mode === "exploded" && !explodedOn.has(winId)) {
     cubeGapOf.set(winId, vs(winId).gap);
     explodedOn.add(winId);
@@ -1847,6 +1920,6 @@ export function renderDataCubeInto(body: HTMLElement, winId: string, mode: DcMod
   }
 }
 /** What a Data cube window shows, for a test or a script. */
-export function dcStateOf(winId: string): { exploded: boolean; gap: number | null; hz: string | null; lane: string | null } {
-  return { exploded: explodedOn.has(winId), gap: vs(winId).gap, hz: hzOf.get(winId)?.id ?? null, lane: planLane.get(winId) ?? null };
+export function dcStateOf(winId: string): { exploded: boolean; compact: boolean; gap: number | null; hz: string | null; lane: string | null } {
+  return { exploded: explodedOn.has(winId), compact: compactOn.has(winId), gap: vs(winId).gap, hz: hzOf.get(winId)?.id ?? null, lane: planLane.get(winId) ?? null };
 }

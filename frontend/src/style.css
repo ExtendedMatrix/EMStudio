@@ -14101,3 +14101,24 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .fp-triage > .seg { flex: none; }
 /* MICRO-PT20 · the Pattern legend is not text to select (an ⌥+drag across it selected it) */
 .fm-legend, .graph-legend:has(.fm-legend) { user-select: none; -webkit-user-select: none; }
+
+/* MICRO-PT28 E · the Data cube's footer closes behind the graph window's legend
+   glyph (lower left corner); open, a «×» in its upper right corner closes it */
+.dc-body { position: relative; }
+.dc-body > .dc-legend-btn { left: 10px; bottom: 10px; }
+.dc-body .lc-footer[data-dc-legend="open"] { position: relative; padding-right: 24px; }
+.dc-body .lc-footer[hidden] { display: none !important; }   /* MICRO-PT28 E · folded: the class sets display, the attribute must win */
+.dc-legend-close {
+  position: absolute; top: 0; right: 0; width: 20px; height: 20px; padding: 0;
+  border: 1px solid var(--border); border-radius: var(--radius-sm, 4px);
+  background: var(--bg-elevated); color: var(--text-muted); cursor: pointer; line-height: 1;
+}
+.dc-legend-close:hover { color: var(--text); border-color: var(--border-strong); }
+
+/* MICRO-PT28 G · the missing files, said before any search */
+.mf-list { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow: auto; margin-top: 6px; }
+.mf-row { border: 1px solid var(--border); border-radius: var(--radius-sm, 4px); padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+.mf-name { font-weight: 600; }
+.mf-node { font-weight: 400; color: var(--text-muted); }
+.mf-path { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--text-muted); word-break: break-all; }
+.mf-find { align-self: flex-start; margin-top: 4px; }
