@@ -47808,7 +47808,8 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
       boxZoom: t("s3.boxZoom"), modalHint: t("s3.modalHint"),
       viewName, centreEmpty: t("s3.centreEmpty"), stats: sceneStatsWords,
       // MICRO-SPAZIO-COMPATTO p.3–4 · the stats in short, the tileset's chip
-      statsShort: sceneStatsShort, tilesChip: tilesChipWords, tilesChipTitle: t("tl.chipTitle"),
+      statsShort: sceneStatsShort, fpsLine: (fps: number, tiles: number | null) => tiles == null ? t("s3.fps", { fps: String(fps) }) : t("s3.fpsTiles", { fps: String(fps), tiles: String(tiles) }),
+      tilesChip: tilesChipWords, tilesChipTitle: t("tl.chipTitle"),
       // MICRO-GIZMO-ASSI · the navigation gizmo: an end names its view and its key
       gizmo: { axis: (_a, view) => { const name = t(VIEW_NAMES[view]);
           return t("s3.gzView", { view: name, viewLow: name.charAt(0).toLocaleLowerCase(getLocale()) + name.slice(1), key: VIEW_KEYS[view] }); },
@@ -48273,6 +48274,9 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     const vEl = host.querySelector<HTMLElement>(":scope > .scn-view"), sEl = host.querySelector<HTMLElement>(":scope > .scn-stats");
     if (vEl) topline.prepend(vEl);
     if (sEl && sEl.nextElementSibling !== hwInfo) topline.insertBefore(sEl, hwInfo);
+    // MICRO-PT29 · the FPS alone, shown in the mid viewport only (the line above is hidden there)
+    const fEl = host.querySelector<HTMLElement>(":scope > .scn-fps");
+    if (fEl) topline.appendChild(fEl);
     const col = host.querySelector<HTMLElement>(":scope > .scn-nav .scn-nav-col");
     if (col && geoCol.parentElement !== col) col.appendChild(geoCol);
   };

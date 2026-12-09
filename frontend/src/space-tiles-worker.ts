@@ -105,6 +105,8 @@ let frameMs = { n: 0, sum: 0, max: 0 };
 let mirror: MirrorApply | null = null;
 let ownLights: any[] = [];
 let infoAt = 0, lastMs = 0;
+/** MICRO-PT29 · the number of the last camera applied, of the last one said drawn; the frames drawn */
+let camSeq = 0, saidSeq = -1, saidAt = 0, draws = 0;
 
 async function boot(m: Extract<ToWorker, { t: "init" }>): Promise<void> {
   baseURI = m.baseURI;
@@ -352,6 +354,9 @@ function loop(): void {
   const t0 = performance.now();
   for (const wl of layers.values()) if (wl.pose.visible && wl.layer.object.parent === wl.pose) wl.layer.update();
   renderer.render(scene, camera);
+  // MICRO-PT29 · which camera this frame was drawn with: the page draws its own scene with the same one
+  draws++;
+  if (camSeq !== saidSeq || t0 - saidAt > 250) { saidSeq = camSeq; saidAt = t0; post({ t: "drawn", seq: camSeq, draws }); }
   const ms = performance.now() - t0;
   frameMs.n++; frameMs.sum += ms; frameMs.max = Math.max(frameMs.max, ms);
   lastMs = ms;
@@ -391,6 +396,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
           for (const l of layers.values()) l.layer.resize();
         }
         applyCam(m.cam);
+        if (m.seq) camSeq = m.seq;
         for (const f of m.layers) { const wl = layers.get(f.id); if (wl) setFrame(wl, f); }
         dirty = true;
         return;

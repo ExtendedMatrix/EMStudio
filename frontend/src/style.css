@@ -13133,6 +13133,10 @@ td.plg-col { color: var(--muted, #888); }
 .scn-host[data-vp="mid"] > .scn-topline > .scn-view,
 .scn-host[data-vp="mid"] > .scn-topline > .scn-stats,
 .scn-host[data-vp="mid"] > .scn-topline > .scn-hw-info { display: none; }
+/* MICRO-PT29 · the FPS alone: in the mid viewport only (elsewhere the stats line says it) */
+.scn-fps { display: none; }
+.scn-host[data-vp="mid"] > .scn-topline > .scn-fps:not(.hidden) { display: inline; flex: none; white-space: nowrap; pointer-events: none; color: var(--scene-ink);
+  font: 500 0.68rem var(--mono, ui-monospace, monospace); line-height: 1.5; text-shadow: 0 0 3px var(--scene-bg-top); }
 .scn-host[data-vp="mid"] > .scn-topline > .scn-ov.folded { max-width: 100%; }
 .nv-about { box-shadow: inset 3px 0 0 #2f7fd0 !important; background: rgba(47, 127, 208, 0.08); }
 .nv-about.nv-about-now { background: rgba(47, 127, 208, 0.18); }

@@ -35,8 +35,9 @@ async function spaceWorker(): Promise<Worker> {
   const W = (await import("./space-tiles-worker.ts?worker&inline")).default;
   return new W();
 }
-import type { FromWorker, GhostAdd, GhostShow, LayerFrame, MirrorFrame, RemoteOpenOpts, RemoteSnap, ToWorker } from "./tiles-remote-protocol";
+import type { CamMsg, FromWorker, GhostAdd, GhostShow, LayerFrame, MirrorFrame, RemoteOpenOpts, RemoteSnap, ToWorker } from "./tiles-remote-protocol";
 import type { RelocateFn, TilesLayer, TilesStatus } from "./tiles3d";
+import { syncTarget } from "./tiles-remote-protocol";
 import type { ErrorChoice } from "./tiles-error";
 
 export { spaceThreadDefault, spaceThreadWanted, threadSupport, tilesThread, type ThreadSupport } from "./tiles-remote-protocol";
@@ -74,6 +75,11 @@ export interface RemoteEngine {
   input(ms: number): void;
   /** MICRO-ME5 · the scene's ONE cache of tiles, the worker's: its bytes and ceiling (the probes' `__spaceTilesKept`) */
   cacheState(): { bytes: number; maxBytes: number } | null;
+  /** MICRO-PT29 · the camera the worker's tiles are drawn with in the frame the page is drawing now (its last
+   *  word and its lag), for the page's own scene; null: the page's camera (no tiles, the worker silent, in step) */
+  drawnCamera(): CamMsg | null;
+  /** MICRO-PT29 · the frames the worker drew so far (its FPS, beside the page's) */
+  draws(): number;
   /** the probe's: the worker's GPU, its last frames, the ghosts' weight */
   stats(): { gpu: string; failed: string | null; layers: number; ghostMeshes: number; ghostGeoms: number; ghostMB: number; sent: number; frames: { n: number; avg: number; max: number } | null };
 }
@@ -141,6 +147,13 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement, o: { full?: boo
 
   const rpcWait = new Map<number, (v: any) => void>();
   let rpcN = 1;
+  // MICRO-PT29 (E.D., 9 Dec 2026: the proxy «scivola» on the relief while the view turns) · the page draws its scene
+  // at once, the worker its tiles at its next frame: measured, the tiles one frame late at 60 FPS, more when the worker
+  // is slower. The cameras sent are kept by number; the worker says which one each frame of its was drawn with, and
+  // the page draws its scene with the camera the worker is drawing in that same frame
+  let camSeq = 0, drawnSeq = 0, drawnAt = 0, workerDraws = 0;
+  const camRing = new Map<number, CamMsg>();
+  const lags: number[] = [];
   const call = (id: number, m: string, args: any[] = [], wantReply = false): Promise<any> | void => {
     if (!wantReply) { post({ t: "call", id, m, args }); return; }
     return new Promise((res) => {
@@ -190,6 +203,16 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement, o: { full?: boo
       case "ls": try { localStorage.setItem(m.k, m.v); } catch { /* full */ } return;
       case "error": console.warn("[space-tiles-worker]", m.why); return;
       case "info": lastInfo = m; return;
+      case "drawn": {
+        workerDraws = m.draws;
+        if (m.seq !== drawnSeq) {
+          drawnSeq = m.seq; drawnAt = performance.now();
+          // how many cameras the page had sent beyond it when the word came: the last eight, their largest
+          lags.push(Math.max(0, Math.min(4, camSeq - m.seq)));
+          if (lags.length > 8) lags.shift();
+        }
+        return;
+      }
     }
   }
 
@@ -386,10 +409,13 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement, o: { full?: boo
       for (const f of facades.values()) { const fr = f.frame(); if (fr) { fr.opacity = opacity; layers.push(fr); } }
       camera.updateMatrixWorld();
       const ortho = !!camera.isOrthographicCamera;
-      post({ t: "frame", w, h, dpr, ceilingMb, layers,
-        cam: { ortho, mw: Array.from(camera.matrixWorld.elements), pm: Array.from(camera.projectionMatrix.elements),
-          near: camera.near, far: camera.far, zoom: camera.zoom ?? 1,
-          ...(ortho ? { left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom } : { fov: camera.fov, aspect: camera.aspect }) } });
+      const cam: CamMsg = { ortho, mw: Array.from(camera.matrixWorld.elements), pm: Array.from(camera.projectionMatrix.elements),
+        near: camera.near, far: camera.far, zoom: camera.zoom ?? 1,
+        ...(ortho ? { left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom } : { fov: camera.fov, aspect: camera.aspect }) };
+      camSeq++;
+      camRing.set(camSeq, { ...cam, seq: camSeq });
+      camRing.delete(camSeq - 16);
+      post({ t: "frame", w, h, dpr, ceilingMb, layers, cam, seq: camSeq });
       sent++;
       // with the models faded, the ghosts hide nothing (as see-through tiles would not)
       for (const m of ghostMats.values()) { const dw = opacity >= 1; if (m.depthWrite !== dw) { m.depthWrite = dw; m.needsUpdate = true; } }
@@ -404,6 +430,14 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement, o: { full?: boo
       canvas.remove();
       host.classList.remove("scn-tiles-worker");
     },
+    drawnCamera: () => {
+      // the whole Space drawn there (nothing of the page's to keep in step), no tileset, or a worker silent for a
+      // quarter of a second (at rest, hidden, failed): the page's camera
+      if (failed || mirrorOn || !facades.size || !drawnAt || performance.now() - drawnAt > 250) return null;
+      const want = syncTarget(camSeq, drawnSeq, lags);
+      return want == null ? null : camRing.get(want) ?? null;
+    },
+    draws: () => workerDraws,
     cacheState: () => {
       let bytes = 0, maxBytes = 0, any = false;
       for (const f of facades.values()) { const sn = f.snap(); if (!sn) continue; any = true;

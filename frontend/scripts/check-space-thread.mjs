@@ -36,6 +36,16 @@ eq(P.tilesThread({ ...base, nodeOwned: true }).why, "node", "a file of the node'
 eq(P.tilesThread({ ...base, splats: true }).why, "splats", "a tileset of Gaussian splats: the page");
 eq(P.tilesThread({ ...base, wanted: false, failed: "x", source: true }).why, "off", "off says off first");
 
+// MICRO-PT29 · the camera the page draws its scene with while the worker draws the tiles
+eq(P.syncTarget(10, 9, [1, 1, 1]), 9, "the worker one frame late: the page draws the camera before its newest");
+eq(P.syncTarget(10, 9, [0, 0]), null, "the worker in step: the page's own camera");
+eq(P.syncTarget(10, 9, [0, 1, 0]), 9, "a jitter between 0 and 1: the larger (the tiles never behind the scene)");
+eq(P.syncTarget(10, 6, [3, 2]), 7, "three late: three back");
+eq(P.syncTarget(10, 9, [9]), 9, "never older than the camera the worker last drew");
+eq(P.syncTarget(20, 5, [12]), 16, "a lag counted at most 4");
+eq(P.syncTarget(10, 9, []), null, "no word yet: the page's own camera");
+eq(P.syncTarget(1, 0, [1]), null, "no camera drawn yet: the page's own");
+
 // what the page can tell without a worker
 class Canvas {}
 Canvas.prototype.transferControlToOffscreen = function () {};

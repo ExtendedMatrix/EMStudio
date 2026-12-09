@@ -14,6 +14,8 @@ export interface CamMsg {
   near: number; far: number; zoom: number;
   fov?: number; aspect?: number;
   left?: number; right?: number; top?: number; bottom?: number;
+  /** MICRO-PT29 · its number, in the page's own record (not sent) */
+  seq?: number;
 }
 
 export interface LayerFrame {
@@ -45,7 +47,8 @@ export type ToWorker =
       full?: boolean;
       /** MICRO-ME5 · the GPU queue's knobs in the worker (`tile-gpu-upload.ts uploadTune`) */
       tune?: { stripPx?: number; budgetMs?: number } }
-  | { t: "frame"; cam: CamMsg; w: number; h: number; dpr: number; layers: LayerFrame[]; ceilingMb: number }
+  /** `seq` (MICRO-PT29): the camera's number, the worker says which one it drew (`drawn`) */
+  | { t: "frame"; cam: CamMsg; w: number; h: number; dpr: number; layers: LayerFrame[]; ceilingMb: number; seq?: number }
   | { t: "open"; id: number; url: string; opts: RemoteOpenOpts; relocateKey: string | null }
   | { t: "close"; id: number }
   | { t: "rest"; id: number }
@@ -163,8 +166,21 @@ export type FromWorker =
   | { t: "reply"; n: number; value: any }
   | { t: "ls"; k: string; v: string }
   | { t: "error"; why: string }
+  /** MICRO-PT29 · a frame drawn: the number of the camera it was drawn with, and the frames drawn so far
+   *  (sent when the camera changed, else at most four times a second) */
+  | { t: "drawn"; seq: number; draws: number }
   /** MICRO-ME5 · what the worker's renderer drew in its last frame (the page's `renderer.info`), ≤ 10 a second */
   | { t: "info"; calls: number; triangles: number; points: number; lines: number; geometries: number; textures: number; programs: number; ms: number; mirror: number };
+
+/** MICRO-PT29 · which camera the page draws its own scene with while the worker draws the tiles: the one the
+ *  worker will draw in this same frame — the page's newest (`camSeq`) less the worker's lag (the largest of its
+ *  last words: how many cameras beyond the one it drew the page had sent), never older than the last it drew.
+ *  null: the page's own camera (the worker in step). */
+export function syncTarget(camSeq: number, drawnSeq: number, lags: readonly number[]): number | null {
+  const lag = lags.length ? Math.max(0, Math.min(4, Math.max(...lags))) : 0;
+  const want = Math.max(drawnSeq, camSeq - lag);
+  return want >= camSeq || want <= 0 ? null : want;
+}
 
 /** What the page can tell without starting a worker: the parts a tileset in a
  *  worker needs. WebGL2 on an OffscreenCanvas is known only by trying (the

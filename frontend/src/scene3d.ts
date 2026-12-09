@@ -216,6 +216,8 @@ export interface SceneTexts {
   stats?: (s: SceneStats) => string;
   /** MICRO-SPAZIO-COMPATTO p.4 · …in short, on one small line (a click gives the words above) */
   statsShort?: (s: SceneStats) => string;
+  /** MICRO-PT29 · the FPS alone, for the mid viewport's line (`tiles`: the worker's, when it draws the tiles apart) */
+  fpsLine?: (fps: number, tiles: number | null) => string;
   /** p.3 · the chip in the scene's corner: a tileset's mode, levels and memory */
   tilesChip?: (s: import("./tiles3d").TilesStatus, more: number) => string;
   /** …its tooltip */
@@ -1856,6 +1858,12 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         statsEl.classList.toggle("long", statsLong);
         if (stats) statsEl.textContent = statsLong || !opts.texts.statsShort ? statsWords : opts.texts.statsShort(stats);
       });
+      // MICRO-PT29 (E.D., 9 Dec 2026) · the FPS also in the mid viewport, where the line above is hidden; with the
+      // tiles drawn by the worker apart, its own FPS beside the page's; with the whole Space drawn there, the worker's
+      const fpsEl = document.createElement("span");
+      fpsEl.className = "scn-fps" + (statsOn ? "" : " hidden");
+      fpsEl.dataset.fps = "1";
+      let fpsDraws = -1;
       let statAt = 0, statFrames = 0;
       let stats: SceneStats | null = null;
       const statCost: number[] = [];
@@ -1873,6 +1881,17 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         statsWords = opts.texts.stats?.(stats) ?? `${r.triangles} ▲ · ${vertices} · ${objects} · ${fps} FPS`;
         statsEl.textContent = statsLong || !opts.texts.statsShort ? statsWords : opts.texts.statsShort(stats);
         statsEl.title = statsWords;
+        {
+          const wd = remote ? remote.draws() : -1;
+          const wFps = statAt && wd >= 0 && fpsDraws >= 0 ? Math.round(((wd - fpsDraws) * 1000) / (now - statAt)) : null;
+          fpsDraws = wd;
+          const th = draw.state().thread;
+          const pageFps = th === "worker" && wFps != null ? wFps : fps;
+          const tilesFps = th === "page" && wFps != null && liveLayers().some((l) => (l.layer as { thread?: string }).thread === "worker") ? wFps : null;
+          fpsEl.textContent = opts.texts.fpsLine?.(pageFps, tilesFps) ?? (tilesFps == null ? `${pageFps} FPS` : `${pageFps} FPS · tiles ${tilesFps} FPS`);
+          fpsEl.dataset.fpsPage = String(pageFps);
+          if (tilesFps == null) delete fpsEl.dataset.fpsTiles; else fpsEl.dataset.fpsTiles = String(tilesFps);
+        }
         statCost.push(performance.now() - t0);
         if (statCost.length > 120) statCost.shift();
         statAt = now; statFrames = 0;
@@ -3545,6 +3564,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         sketchGroup.visible = ov("s3_sketches");
         statsOn = ov("s3_stats");
         statsEl.classList.toggle("hidden", !statsOn);
+        fpsEl.classList.toggle("hidden", !statsOn);
         if (!statsOn) { statAt = 0; statFrames = 0; }
         buildDecor();
         attachGizmo();
@@ -4946,6 +4966,32 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       };
       let restStats = { drawn: 0, rested: 0 };
       (probe as Record<string, unknown>).__spaceRest = () => ({ ...restStats, resting: rested, keepMs: KEEP_MS });
+      // MICRO-PT29 (E.D., 9 Dec 2026: proxy and relief not moving together) · while the page draws the scene and a
+      // worker the tiles (after the globe, a tileset or splats the page must draw: `draw.toPage`), the scene is drawn
+      // with the camera the worker draws the tiles with in this frame (`RemoteEngine.drawnCamera`): measured, the
+      // proxies ran one frame ahead of the relief at 60 FPS. A probe's `__EM_SPACE_SYNC__ = false` draws as before
+      const syncCams = [new THREE.PerspectiveCamera(), new THREE.OrthographicCamera()];
+      for (const c of syncCams) { c.matrixAutoUpdate = false; c.matrixWorldAutoUpdate = false; }
+      let syncStats = { synced: 0, own: 0 };
+      const syncedCamera = (): any => {
+        const c = remote && (globalThis as { __EM_SPACE_SYNC__?: boolean }).__EM_SPACE_SYNC__ !== false && draw.state().thread === "page"
+          ? remote.drawnCamera() : null;
+        // a probe's record of the camera each frame of the page was drawn with (`__EM_SPACE_SYNC_LOG__`, an array)
+        const log = (globalThis as { __EM_SPACE_SYNC_LOG__?: number[][] }).__EM_SPACE_SYNC_LOG__;
+        if (log && log.length < 50000) log.push([performance.timeOrigin + performance.now(), c && c.ortho === !!camera.isOrthographicCamera ? c.seq ?? 0 : 0]);
+        if (!c || c.ortho !== !!camera.isOrthographicCamera) { syncStats.own++; return camera; }
+        const s = syncCams[c.ortho ? 1 : 0];
+        s.matrixWorld.fromArray(c.mw);
+        s.matrixWorldInverse.copy(s.matrixWorld).invert();
+        s.position.setFromMatrixPosition(s.matrixWorld);
+        s.projectionMatrix.fromArray(c.pm);
+        s.projectionMatrixInverse.copy(s.projectionMatrix).invert();
+        s.near = c.near; s.far = c.far; s.zoom = c.zoom;
+        s.layers.mask = camera.layers.mask;
+        syncStats.synced++;
+        return s;
+      };
+      (probe as Record<string, unknown>).__spaceSync = () => ({ ...syncStats, on: (globalThis as { __EM_SPACE_SYNC__?: boolean }).__EM_SPACE_SYNC__ !== false });
       const tick = () => {
         if (disposed) { restOff(); return; }
         rafWin = frameWin();
@@ -5007,7 +5053,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           renderer.getPixelRatio(), sceneCeilingMb(), val("s3_opacity_rm", 1));
         // MICRO-ME4 · a probe's `__EM_SPACE_NO_DRAW__`: the page draws nothing of the scene (to measure
         // what its own drawing costs beside the tiles' worker; never set by the app)
-        if (!(globalThis as { __EM_SPACE_NO_DRAW__?: boolean }).__EM_SPACE_NO_DRAW__) renderer.render(scene, camera);
+        if (!(globalThis as { __EM_SPACE_NO_DRAW__?: boolean }).__EM_SPACE_NO_DRAW__) renderer.render(scene, syncedCamera());
         drawnAt = performance.now();
         drawnMut = sceneMut.n;
         if (live.length) governTick(live);
@@ -5984,7 +6030,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       host.appendChild(extLayer);
       host.appendChild(strips);
       host.append(tchip);
-      host.append(cursorEl, modalEl, boxEl, lassoEl, viewEl, statsEl, guides, vptr, navEl);
+      host.append(cursorEl, modalEl, boxEl, lassoEl, viewEl, statsEl, fpsEl, guides, vptr, navEl);
       strips.appendChild(flowStrip);
       strips.appendChild(altStrip);
       showView();
@@ -6029,6 +6075,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         boxEl.remove();
         viewEl.remove();
         statsEl.remove();
+        fpsEl.remove();
         navEl.remove();
       };
       api = {
