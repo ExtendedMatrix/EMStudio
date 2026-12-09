@@ -22,6 +22,12 @@
 //   7. the path of an indirect order («attraverso N passi: …») names its units
 //      (the members' names, then the graph's), never the raw ids; a unit with
 //      no name is its type and «senza nome» / «unnamed» (EN + IT).
+// MICRO-PT25 (E.D. 9 Dec 2026, «ok tue proposte per 1 e 2» on PT24):
+//   8. the counts in the titles of the Pattern view said with their plural
+//      (`tn`, the families `.one` / `.other`, EN + IT): «attraverso 1 passo»,
+//      «a contatto (1 rapporto fisico)», «through 1 step», «in contact
+//      (1 physical relationship)» — with two, the plural; the unnamed unit
+//      keeps the EM abbreviation of its type («serUSVn senza nome»).
 //
 //   node scripts/check-pattern-instances.mjs
 import * as esbuild from "esbuild";
@@ -77,8 +83,8 @@ ok(!/data-fm-legend="shared"/.test(fm) && !i18n.includes('"fm.legend.shared"') &
 {
   const r = { id: "contact:A:B", kind: "contact", a: "A", b: "B", status: "derived", reason: null, declared: null, derived: { physical: ["e1"], n_physical: 1 } };
   const s = FM.fmRelationText(r, (id) => id, t);
-  ok(s.includes('"phys":1') && !s.includes("shared"), `2 · the contact's title: physical relations only (${s.slice(0, 60)}…)`);
-  const en = /"fm\.rel\.contact": "([^"]*)"/g;
+  ok(s.includes('fm.rel.contact.other{"a":"A","b":"B","n":"1"}') && !s.includes("shared"), `2 · the contact's title: physical relations only (${s.slice(0, 60)}…)`);
+  const en = /"fm\.rel\.contact\.(?:one|other)": "([^"]*)"/g;
   const texts = [...i18n.matchAll(en)].map((m) => m[1]);
   ok(texts.length >= 2 && texts.every((x) => !x.includes("{shared}")), "2 · fm.rel.contact EN + IT without «N in common»");
 }
@@ -112,17 +118,18 @@ ok(!/data-fm-legend="shared"/.test(fm) && !i18n.includes('"fm.legend.shared"') &
   const plain = FM.fmRelationText(ord, (id) => id, t);
   const touch = FM.fmRelationText(ord, (id) => id, t, 3);
   ok(!plain.includes("fm.rel.andContact"), "5 · an order without contact: its title as before");
-  ok(touch.includes('fm.rel.andContact{"phys":3}') && touch.indexOf("fm.rel.order") < touch.indexOf("fm.rel.andContact"),
+  ok(touch.includes('fm.rel.andContact.other{"n":"3"}') && touch.indexOf("fm.rel.order") < touch.indexOf("fm.rel.andContact"),
      "5 · an order also in contact: «… e a contatto (N rapporti fisici)» after its head");
   const cmp = { ...ord, id: "comparison:A:B", kind: "comparison", status: "declared", declared: { role: "model" } };
   ok(FM.fmRelationText(cmp, (id) => id, t, 1).includes("fm.rel.andContact"), "5 · …a comparison too");
   const con = { id: "contact:A:B", kind: "contact", a: "A", b: "B", status: "derived", reason: null, declared: null, derived: { physical: ["e1"], n_physical: 1 } };
   ok(!FM.fmRelationText(con, (id) => id, t, 1).includes("fm.rel.andContact"), "5 · a contact line never says it twice");
-  const tx = [...i18n.matchAll(/"fm\.rel\.andContact": "([^"]*)"/g)].map((m) => m[1]);
-  eq(tx, [" and in contact ({phys} physical relations)", " e a contatto ({phys} rapporti fisici)"], "5 · the words, EN + IT");
+  const tx = [...i18n.matchAll(/"fm\.rel\.andContact\.(?:one|other)": "([^"]*)"/g)].map((m) => m[1]);
+  eq(tx, [" and in contact ({n} physical relationship)", " and in contact ({n} physical relations)",
+          " e a contatto ({n} rapporto fisico)", " e a contatto ({n} rapporti fisici)"], "5 · the words, EN + IT (PT25: singular and plural)");
   // drawn: the folded contact goes into the order line (its title and data-fm-rel-contact)
   const B2 = { ...A, relations: { rule: "", conflicts: [], relations: [ord, con] } };
-  const svg = FM.fmSvg(B2, 900, null, (k, p) => (k === "fm.rel.andContact" ? ` e a contatto (${p.phys} rapporti fisici)` : t(k, p)), { open: new Set(), closed: new Set() }, { scaleStep: "room", def: "closed" });
+  const svg = FM.fmSvg(B2, 900, null, (k, p) => (k.startsWith("fm.rel.andContact.") ? ` e a contatto (${p.n} rapporti fisici)` : t(k, p)), { open: new Set(), closed: new Set() }, { scaleStep: "room", def: "closed" });
   ok(/data-fm-rel-kind="order"[^>]*data-fm-rel-contact="1"/.test(svg), "5 · the order line carries the folded contact");
   ok(/<title>[^<]*e a contatto \(1 rapporti fisici\)/.test(svg), "5 · …and says it in its title");
   eq((svg.match(/data-fm-rel-kind="contact"/g) ?? []).length, 0, "5 · no contact line of its own (no new sign)");
@@ -149,7 +156,7 @@ ok(!/data-fm-legend="shared"/.test(fm) && !i18n.includes('"fm.legend.shared"') &
   UU.units[1].members[1] = { ...UU.units[1].members[1], name: "", type: "US" };
   const ord = { id: "order:A:B", kind: "order", a: "A", b: "B", status: "derived", reason: null, declared: null,
                 derived: { ab: 1, ba: 0, transitive: true, steps: 3, paths: [["A1", "X", "B1", "f0e1d2c3-aaaa-bbbb-cccc-000000000001"]] } };
-  const tt = (k, p) => (k === "fm.rel.unnamed" ? `${p.type} senza nome` : k === "fm.rel.unit" ? "unità" : k === "pt8.rel.via" ? `attraverso ${p.steps} passi: ${p.path}` : t(k, p));
+  const tt = (k, p) => (k === "fm.rel.unnamed" ? `${p.type} senza nome` : k === "fm.rel.unit" ? "unità" : k.startsWith("pt8.rel.via.") ? `attraverso ${p.n} passi: ${p.path}` : t(k, p));
   const name = (id) => UU.units.find((u) => u.id === id)?.name ?? id;
   const s = FM.fmRelationText(ord, name, tt, undefined, UU);
   ok(s.includes("attraverso 3 passi: US12 → X → US senza nome → unità senza nome"), `7 · the path by names, the unnamed by its type (${s.split(" · ").pop()})`);
@@ -159,6 +166,50 @@ ok(!/data-fm-legend="shared"/.test(fm) && !i18n.includes('"fm.legend.shared"') &
   eq(un, ["{type} unnamed", "{type} senza nome"], "7 · the words, EN + IT");
   const unit = [...i18n.matchAll(/"fm\.rel\.unit": "([^"]*)"/g)].map((m) => m[1]);
   eq(unit, ["unit", "unità"], "7 · the type when none is known, EN + IT");
+}
+
+// ── 8 · MICRO-PT25 · the singular in the titles, with the real words (lab texts) ──
+{
+  const loadLab = async (lang) => {
+    const b = await esbuild.build({ stdin: { contents: `export const LANG = "${lang}"; // a bundle of its own per language (the module cache)\nexport * as FMX from "./functional-matrix";\nexport * as I from "./i18n";`, resolveDir: SRC, loader: "ts" },
+      bundle: true, format: "esm", write: false, loader: { ".json": "json", ".css": "empty", ".svg": "text", ".png": "empty" },
+      platform: "neutral", logLevel: "silent", define: { __EM_LAB__: "true" }, banner: { js: "import.meta.glob = () => ({});" } });
+    const had = globalThis.localStorage;
+    globalThis.localStorage = { getItem: () => lang, setItem: () => {} };
+    try { return await import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64")); }
+    finally { if (had === undefined) delete globalThis.localStorage; else globalThis.localStorage = had; }
+  };
+  const ord = (steps, phys) => ({ id: "order:A:B", kind: "order", a: "A", b: "B", status: "derived", reason: null, declared: null,
+    derived: { ab: 1, ba: 0, transitive: true, steps, paths: [["A1", "X", "B1"].slice(0, steps + 1)] } });
+  const con = (phys) => ({ id: "contact:A:B", kind: "contact", a: "A", b: "B", status: "derived", reason: null, declared: null, derived: { physical: [], n_physical: phys } });
+  const name = (id) => id;
+  const want = {
+    it: { one: ["attraverso 1 passo:", "e a contatto (1 rapporto fisico)", "a contatto (1 rapporto fisico)", "ricavato dalle US (1 relazione)"],
+          two: ["attraverso 2 passi:", "e a contatto (2 rapporti fisici)", "a contatto (2 rapporti fisici)", "ricavato dalle US (2 relazioni)"] },
+    en: { one: ["through 1 step:", "and in contact (1 physical relationship)", "in contact (1 physical relationship)", "derived from the units (1 relation)"],
+          two: ["through 2 steps:", "and in contact (2 physical relations)", "in contact (2 physical relations)", "derived from the units (2 relations)"] },
+  };
+  for (const lang of ["it", "en"]) {
+    const { FMX, I } = await loadLab(lang);
+    eq(I.getLocale(), lang, `8 · ${lang}: the bench speaks ${lang}`);
+    for (const [k, n] of [["one", 1], ["two", 2]]) {
+      const o = ord(n); o.derived.ab = n;
+      const s = FMX.fmRelationText(o, name, I.t, n, { units: [] });
+      const c = FMX.fmRelationText(con(n), name, I.t, undefined, { units: [] });
+      const [via, andC, contact, derived] = want[lang][k];
+      ok(s.includes(via) && s.includes(andC) && s.includes(derived), `8 · ${lang} ${n}: the order's title (${s})`);
+      ok(c.includes(contact), `8 · ${lang} ${n}: the contact's title (${c})`);
+    }
+    ok(FMX.fmUnitName("U9", I.t, undefined, { units: [{ id: "P", name: "P", members: [{ id: "U9", name: "", type: "serUSVn" }] }] })
+       === (lang === "it" ? "serUSVn senza nome" : "serUSVn unnamed"), `8 · ${lang}: the unnamed unit keeps the EM abbreviation of its type`);
+  }
+  for (const fam of ["pt8.rel.via", "fm.rel.contact", "fm.rel.andContact", "fm.rel.st.derived", "fm.rel.st.consolidated", "fm.bubble.title", "fm.proposed.title", "fm.shared"]) {
+    ok(fm.includes(`tn("${fam}"`), `8 · «${fam}» said with tn`);
+    eq([...i18n.matchAll(new RegExp(`"${fam.replace(/\./g, "\\.")}\\.(one|other)":`, "g"))].map((m) => m[1]), ["one", "other", "one", "other"],
+       `8 · «${fam}»: .one and .other in EN and IT`);
+    ok(!i18n.includes(`"${fam}":`), `8 · «${fam}»: the old single key is gone`);
+  }
+  ok(/MICRO-PT25[\s\S]{0,300}EM ABBREVIATION/.test(fm), "8 · fmUnitName says E.D.'s confirmation (the EM abbreviation)");
 }
 
 console.log(`✓ check-pattern-instances: ${checks} checks passed`);

@@ -5543,14 +5543,17 @@ const EN: Dict = {
     "lm.zoom.first": "This is the closest step",
     "lm.zoom.last": "This is the farthest step: the city",
     "lm.zoom.stepOf": "Step {n} of {of}",
-    "fm.bubble.title": "{n} members collected · a click opens it",
+    // MICRO-PT25 · a count said with its plural (tn): «1 member», «2 members»
+    "fm.bubble.title.one": "{n} member collected · a click opens it",
+    "fm.bubble.title.other": "{n} members collected · a click opens it",
     "fm.bubble.emptyTitle": "content not known: no member read yet",
     "fm.bubble.close": "Close it into its bubble",
     "fm.legend.bubble": "circle: a closed pattern (its members collected, its sub-patterns the circles inside)",
     "fm.legend.empty": "empty circle «?»: a pattern whose content is not known",
     "fm.legend.type": "double border: a pattern of role «type» (synthetic, composite)",
     // MICRO-PT2 · a network, the steps by scale, the role
-    "fm.shared": "in {n} patterns",
+    "fm.shared.one": "in {n} pattern",
+    "fm.shared.other": "in {n} patterns",
     "fm.steps.aria": "Steps of the Pattern view, one per declared scale",
     "fm.steps.hint": "One step per scale the patterns declare (← closer, → farther); the closest step lands in the Matrix on its units.",
     "fm.steps.widest": "This is the widest scale declared",
@@ -5855,7 +5858,8 @@ const EN: Dict = {
     "pt20.legend.order": "arrow = order in time: from the more recent (above) down to the older; a relation not in time goes sideways",
     "fm.legend.proposed": "dashed band = proposed life (from sub-patterns and members, not written)",
     "fm.proposed.band": "proposed life {span}",
-    "fm.proposed.title": "Life proposed from {n} sub-patterns or members: {span}. Not written: the pattern declares no life. «Accept the proposed life» in the Inspector writes it.",
+    "fm.proposed.title.one": "Life proposed from {n} sub-pattern or member: {span}. Not written: the pattern declares no life. «Accept the proposed life» in the Inspector writes it.",
+    "fm.proposed.title.other": "Life proposed from {n} sub-patterns or members: {span}. Not written: the pattern declares no life. «Accept the proposed life» in the Inspector writes it.",
     "fm.proposed.label": "Proposed life",
     "fm.proposed.from": "from {list}",
     "fm.proposed.accept": "Accept the proposed life",
@@ -5865,15 +5869,20 @@ const EN: Dict = {
     "fm.rel.mixed": "«{a}» and «{b}»: the units go both ways ({ab} / {ba}), no order",
     "fm.rel.sameTime": "«{a}» and «{b}» contemporary",
     "fm.rel.succession": "«{b}» from «{a}» (succession)",
-    "fm.rel.contact": "«{a}» and «{b}» in contact ({phys} physical relations)",
-    "fm.rel.andContact": " and in contact ({phys} physical relations)",
+    // MICRO-PT25 · singular and plural (tn): «in contact (1 physical relationship)»
+    "fm.rel.contact.one": "«{a}» and «{b}» in contact ({n} physical relationship)",
+    "fm.rel.contact.other": "«{a}» and «{b}» in contact ({n} physical relations)",
+    "fm.rel.andContact.one": " and in contact ({n} physical relationship)",
+    "fm.rel.andContact.other": " and in contact ({n} physical relations)",
     "fm.rel.unnamed": "{type} unnamed",
     "fm.rel.unit": "unit",
     "fm.rel.source": "source: {s}",
     "fm.rel.noSource": "no source",
-    "fm.rel.st.derived": "derived from the units ({n} relations)",
+    "fm.rel.st.derived.one": "derived from the units ({n} relation)",
+    "fm.rel.st.derived.other": "derived from the units ({n} relations)",
     "fm.rel.st.declared": "declared ({src})",
-    "fm.rel.st.consolidated": "declared ({src}) and confirmed by the units ({n} relations)",
+    "fm.rel.st.consolidated.one": "declared ({src}) and confirmed by the units ({n} relation)",
+    "fm.rel.st.consolidated.other": "declared ({src}) and confirmed by the units ({n} relations)",
     "fm.rel.st.conflict": "declared ({src}) and contradicted by the units — to verify",
     "fm.rel.st.derivedContact": "derived from the units",
     "fm.rel.kind.order": "Order in time",
@@ -6235,7 +6244,9 @@ const EN: Dict = {
     "pt8.compareTwice": "These two patterns are already compared",
     "pt8.compared": "«{a}» compared with «{b}» (role: {role})",
     "pt8.rel.comparison": "«{a}» comparable to «{b}» (role: {role})",
-    "pt8.rel.via": "through {steps} steps: {path}",
+    // MICRO-PT25 · «through 1 step» (tn)
+    "pt8.rel.via.one": "through {n} step: {path}",
+    "pt8.rel.via.other": "through {n} steps: {path}",
     "pt8.legend.comparison": "comparable (P130)",
     "pt8.issue.cycle": "{text} — path: {path}",
   } : {}),
@@ -16970,14 +16981,17 @@ const IT: Dict = {
     "lm.zoom.first": "È il passo più vicino",
     "lm.zoom.last": "È il passo più lontano: la città",
     "lm.zoom.stepOf": "Passo {n} di {of}",
-    "fm.bubble.title": "{n} membri raccolti · un clic lo apre",
+    // MICRO-PT25 · un numero detto col suo plurale (tn): «1 membro», «2 membri»
+    "fm.bubble.title.one": "{n} membro raccolto · un clic lo apre",
+    "fm.bubble.title.other": "{n} membri raccolti · un clic lo apre",
     "fm.bubble.emptyTitle": "contenuto non noto: nessun membro letto finora",
     "fm.bubble.close": "Chiudilo nella sua bolla",
     "fm.legend.bubble": "cerchio: un pattern chiuso (i membri raccolti, i sottopattern i cerchi dentro)",
     "fm.legend.empty": "cerchio vuoto «?»: un pattern di cui non si conosce il contenuto",
     "fm.legend.type": "bordo doppio: un pattern di ruolo «tipo» (sintetico, composito)",
     // MICRO-PT2 · una rete, i passi per scala, il ruolo
-    "fm.shared": "in {n} pattern",
+    "fm.shared.one": "in {n} pattern",
+    "fm.shared.other": "in {n} pattern",
     "fm.steps.aria": "Passi della vista Pattern, uno per scala dichiarata",
     "fm.steps.hint": "Un passo per ogni scala che i pattern dichiarano (← più vicino, → più lontano); il passo più vicino atterra nella Matrix sulle sue unità.",
     "fm.steps.widest": "È la scala più ampia dichiarata",
@@ -17282,7 +17296,8 @@ const IT: Dict = {
     "pt20.legend.order": "freccia = ordine nel tempo: dal più recente (sopra) giù verso il più antico; una relazione non temporale va di lato",
     "fm.legend.proposed": "banda tratteggiata = vita proposta (dai sottopattern e dai membri, non scritta)",
     "fm.proposed.band": "vita proposta {span}",
-    "fm.proposed.title": "Vita proposta da {n} sottopattern o membri: {span}. Non è scritta: il pattern non dichiara la sua vita. «Accetta la vita proposta» nell'Inspector la scrive.",
+    "fm.proposed.title.one": "Vita proposta da {n} sottopattern o membro: {span}. Non è scritta: il pattern non dichiara la sua vita. «Accetta la vita proposta» nell'Inspector la scrive.",
+    "fm.proposed.title.other": "Vita proposta da {n} sottopattern o membri: {span}. Non è scritta: il pattern non dichiara la sua vita. «Accetta la vita proposta» nell'Inspector la scrive.",
     "fm.proposed.label": "Vita proposta",
     "fm.proposed.from": "da {list}",
     "fm.proposed.accept": "Accetta la vita proposta",
@@ -17292,15 +17307,20 @@ const IT: Dict = {
     "fm.rel.mixed": "«{a}» e «{b}»: le US vanno nei due versi ({ab} / {ba}), nessun ordine",
     "fm.rel.sameTime": "«{a}» e «{b}» contemporanei",
     "fm.rel.succession": "«{b}» da «{a}» (successione)",
-    "fm.rel.contact": "«{a}» e «{b}» a contatto ({phys} rapporti fisici)",
-    "fm.rel.andContact": " e a contatto ({phys} rapporti fisici)",
+    // MICRO-PT25 · singolare e plurale (tn): «a contatto (1 rapporto fisico)»
+    "fm.rel.contact.one": "«{a}» e «{b}» a contatto ({n} rapporto fisico)",
+    "fm.rel.contact.other": "«{a}» e «{b}» a contatto ({n} rapporti fisici)",
+    "fm.rel.andContact.one": " e a contatto ({n} rapporto fisico)",
+    "fm.rel.andContact.other": " e a contatto ({n} rapporti fisici)",
     "fm.rel.unnamed": "{type} senza nome",
     "fm.rel.unit": "unità",
     "fm.rel.source": "fonte: {s}",
     "fm.rel.noSource": "senza fonte",
-    "fm.rel.st.derived": "ricavato dalle US ({n} relazioni)",
+    "fm.rel.st.derived.one": "ricavato dalle US ({n} relazione)",
+    "fm.rel.st.derived.other": "ricavato dalle US ({n} relazioni)",
     "fm.rel.st.declared": "dichiarato ({src})",
-    "fm.rel.st.consolidated": "dichiarato ({src}) e confermato dalle US ({n} relazioni)",
+    "fm.rel.st.consolidated.one": "dichiarato ({src}) e confermato dalle US ({n} relazione)",
+    "fm.rel.st.consolidated.other": "dichiarato ({src}) e confermato dalle US ({n} relazioni)",
     "fm.rel.st.conflict": "dichiarato ({src}) e contraddetto dalle US — da verificare",
     "fm.rel.st.derivedContact": "ricavato dalle US",
     "fm.rel.kind.order": "Ordine nel tempo",
@@ -17662,7 +17682,9 @@ const IT: Dict = {
     "pt8.compareTwice": "Questi due pattern sono già confrontati",
     "pt8.compared": "«{a}» confrontato con «{b}» (ruolo: {role})",
     "pt8.rel.comparison": "«{a}» confrontabile con «{b}» (ruolo: {role})",
-    "pt8.rel.via": "attraverso {steps} passi: {path}",
+    // MICRO-PT25 · «attraverso 1 passo» (tn)
+    "pt8.rel.via.one": "attraverso {n} passo: {path}",
+    "pt8.rel.via.other": "attraverso {n} passi: {path}",
     "pt8.legend.comparison": "confrontabile (P130)",
     "pt8.issue.cycle": "{text} — percorso: {path}",
   } : {}),
@@ -26797,8 +26819,14 @@ export function t(key: string, vars?: Record<string, string | number>,
  * «1 uscite», «44 mancante»,
  * «1 passi», «1 genitori», «+ 1 grafi chiusi»: one sentence with a number in it
  * written once, for whatever number came.
+ *
+ * MICRO-PT25 (E.D., 9 Dec 2026) · `tr`: who says the member chosen — the app's
+ * `t` by default; a view that receives its translator from a host (the Pattern
+ * view, `FmHost.t`) passes its own, so the family is chosen here and the words
+ * still come through the host.
  */
-export function tn(key: string, n: number, vars?: Record<string, string | number>): string {
+export function tn(key: string, n: number, vars?: Record<string, string | number>,
+                   tr: (key: string, vars?: Record<string, string | number>) => string = t): string {
   let cat = "other";
   try {
     cat = new Intl.PluralRules(locale).select(n);
@@ -26812,7 +26840,7 @@ export function tn(key: string, n: number, vars?: Record<string, string | number
   const k = `${key}.${cat}`;
   const other = `${key}.other`;
   const pick = k in dict ? k : other in dict ? other : k in EN ? k : other;
-  return t(pick, { ...vars, n: String(n) });
+  return tr(pick, { ...vars, n: String(n) });
 }
 
 /**

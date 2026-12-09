@@ -41,7 +41,10 @@ const used = [...new Set([...`${main}\n${fm}`.matchAll(/["`]((?:pt6|fm\.rel|fm\.
 // the keys built with a template: fm.rel.st.<status>, fm.rel.kind.<kind>, fm.legend.rel.<status>
 const built = ["derived", "declared", "consolidated", "conflict"].flatMap((s) => [`fm.rel.st.${s}`, `fm.legend.rel.${s}`])
   .concat(["order", "same_time", "succession", "contact"].map((k) => `fm.rel.kind.${k}`));
-const keys = [...new Set([...used.filter((k) => !k.endsWith(".")), ...built, "fm.scale.region", "pt5.groupHowTo", "fm.issue.relation"])];
+// MICRO-PT25 · a key said with `tn` is a FAMILY: its members `.one` / `.other`
+const fams = new Set([...`${main}\n${fm}`.matchAll(/\btn\("([\w.]+)"/g)].map((m) => m[1]));
+const keys = [...new Set([...used.filter((k) => !k.endsWith(".")), ...built, "fm.scale.region", "pt5.groupHowTo", "fm.issue.relation"]
+  .flatMap((k) => (fams.has(k) ? [`${k}.one`, `${k}.other`] : [k])))];
 ok(keys.length >= 35, `the PT6 texts (${keys.length})`);
 eq(labBlocks.length >= 2, true, "two LAB_TEXTS blocks (EN, IT)");
 for (const k of keys) {

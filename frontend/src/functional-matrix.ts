@@ -31,6 +31,9 @@ import { nodeStyle } from "./palette";
 import { patternRole, patternRules, roleInnerDash } from "./pattern-rules";
 import { polygonOf } from "./shape-geom";
 import { trackpadClassifier } from "./wheel-kind";
+// MICRO-PT25 · the plural of a count (`tn`, MICRO-CONTENTS-3 G8): the family is
+// chosen by the language's plural rules, the words still come through `FmHost.t`
+import { tn } from "./i18n";
 
 // ── the answer of the bridge (s3dgraphy.functional_matrix) ──────────────────
 
@@ -739,7 +742,7 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
       const pr = patternRules();
       const home = u.lane ? c.laneName.get(u.lane) ?? u.lane : "";
       const title = `${u.name}${u.scale ? ` · ${c.t(`fm.scale.${u.scale}`)}` : ""} · ${fmSpan(u.life)} · ${c.t(`fm.ev.${u.evidence}`)} · ` +
-        (empty ? c.t("fm.bubble.emptyTitle") : c.t("fm.bubble.title", { n: u.count_all })) +
+        (empty ? c.t("fm.bubble.emptyTitle") : tn("fm.bubble.title", u.count_all, undefined, c.t)) +
         (appearance ? ` · ${c.t("fm.appearance", { lane: home })}` : "") +
         ` · ${repStatusWords(u, c.t, (i) => c.by.get(i)?.name ?? i)}`;
       const rs = fmRepStatus(u).status;
@@ -884,7 +887,7 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
           const shared = c.readers?.[m.id]?.length ?? 1;
           const isShared = shared >= patternRules().sharedMin;
           const tip = `${m.name}${m.from_name ? ` · ↑${m.from_name}` : ""} · ${fmSpan(m.life)}${m.alive ? "" : ` · ${c.t("fm.notAlive")}`}` +
-            (isShared ? ` · ${c.t("fm.shared", { n: shared })}` : "");
+            (isShared ? ` · ${tn("fm.shared", shared, undefined, c.t)}` : "");
           s += `<g class="fm-inst${mdim}${m.alive ? "" : " fm-dead"}" data-fm-inst="${esc(id)}:${esc(m.id)}" data-fm-member="${esc(m.id)}"` +
             `${m.from_lane ? ` data-fm-from="${esc(m.from_lane)}"` : ""}${msel ? ' data-fm-selected="1"' : ""}${isShared ? ` data-fm-shared="${shared}"` : ""}>`;
           s += `<title>${esc(tip)}</title>`;
@@ -1624,7 +1627,7 @@ function proposedBox(c: DrawCtx, u: FmUnit, inner: Box): Box {
   return {
     id: inner.id, w, h, bubble: inner.bubble,
     draw(x: number, y: number): string {
-      const tip = c.t("fm.proposed.title", { span: fmSpan(p.life), n: p.from.length });
+      const tip = tn("fm.proposed.title", p.from.length, { span: fmSpan(p.life) }, c.t);
       return `<g class="fm-proposed" data-fm-proposed="${esc(u.id)}" data-fm-proposed-life="${esc(fmSpan(p.life))}">` +
         `<rect class="fm-proposed-band" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"><title>${esc(tip)}</title></rect>` +
         `<text class="fm-proposed-txt" x="${x + 6}" y="${y + 11}">${esc(c.t("fm.proposed.band", { span: fmSpan(p.life) }))}</text>` +
@@ -1636,7 +1639,11 @@ function proposedBox(c: DrawCtx, u: FmUnit, inner: Box): Box {
 /** MICRO-PT24 (E.D., 8 Dec 2026) · the name of a unit on a path (the steps of
  *  an indirect order): the name the drawing gives the members (`FmMember.name`),
  *  else the node's name in the graph, else a pattern's; a unit with no name is
- *  its type and «unnamed» — numbers are never invented (E.D.'s rule) */
+ *  its type and «unnamed» — numbers are never invented (E.D.'s rule).
+ *  MICRO-PT25 (E.D., 9 Dec 2026, «ok tue proposte», PT24 question 1) · the
+ *  type is written as its EM ABBREVIATION, the graph's `node_type` («serUSVn
+ *  senza nome»), not the datamodel's label: it is what the drawing already
+ *  writes on the nodes. Confirmed, no change of behaviour. */
 export function fmUnitName(id: string, t: FmHost["t"], pattern?: (id: string) => string,
                            a: FmAnswer | null = state.answer): string {
   const real = (n: string | null | undefined): string | null => (n ?? "").trim() || null;
@@ -1665,17 +1672,20 @@ export function fmRelationText(r: FmRelation, name: (id: string) => string, t: F
     : r.kind === "succession" ? t("fm.rel.succession", { a, b })
     : r.kind === "comparison" ? t("pt8.rel.comparison", { a, b, role: r.declared?.role || "—" })
     // MICRO-PT22 · a contact is born from physical relations only (no «N in common»)
-    : t("fm.rel.contact", { a, b, phys: r.derived?.n_physical ?? 0 });
+    // MICRO-PT25 · «1 rapporto fisico», «2 rapporti fisici» (tn)
+    : tn("fm.rel.contact", r.derived?.n_physical ?? 0, { a, b }, t);
   const n = (r.derived?.ab ?? 0) + (r.derived?.ba ?? 0);
   const src = r.declared?.source ? t("fm.rel.source", { s: r.declared.source.name }) : r.declared ? t("fm.rel.noSource") : "";
   const st = r.kind === "contact" ? t("fm.rel.st.derivedContact")
+    : r.status === "derived" ? tn("fm.rel.st.derived", n, { src }, t)
+    : r.status === "consolidated" ? tn("fm.rel.st.consolidated", n, { src }, t)
     : t(`fm.rel.st.${r.status}`, { n, src });
   // MICRO-PT24 · the path through the units: their NAMES (as the drawing writes
   // the members), never the raw ids; a unit with no name: its type, «unnamed»
   const via = r.kind === "order" && r.derived?.transitive && r.derived.paths?.[0]
-    ? " · " + t("pt8.rel.via", { steps: r.derived.steps ?? 0, path: r.derived.paths[0].map((id) => fmUnitName(id, t, name, answer)).join(" → ") }) : "";
+    ? " · " + tn("pt8.rel.via", r.derived.steps ?? 0, { path: r.derived.paths[0].map((id) => fmUnitName(id, t, name, answer)).join(" → ") }, t) : "";
   // MICRO-PT23 · the contact inside an order line is said in its title — no new sign
-  const touch = r.kind !== "contact" && contactPhys ? t("fm.rel.andContact", { phys: contactPhys }) : "";
+  const touch = r.kind !== "contact" && contactPhys ? tn("fm.rel.andContact", contactPhys, undefined, t) : "";
   return `${head}${touch} · ${st}${via}`;
 }
 

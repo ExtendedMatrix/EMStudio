@@ -51,8 +51,8 @@ const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \
 const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
 const keys = ["mode.pattern", "mode.patternTitle", "mode.braces", "mode.matrixBraces", "mode.matrixBracesTitle",
   "lm.zoom.closer", "lm.zoom.farther", "lm.zoom.toMatrix", "lm.zoom.first", "lm.zoom.last", "lm.zoom.stepOf",
-  "fm.bubble.title", "fm.bubble.emptyTitle", "fm.bubble.close", "fm.legend.bubble", "fm.legend.empty", "fm.legend.type",
-  "fm.shared", "fm.steps.aria", "fm.steps.hint", "fm.steps.widest", "fm.role.title", "fm.role.hint",
+  "fm.bubble.title.one", "fm.bubble.title.other", "fm.bubble.emptyTitle", "fm.bubble.close", "fm.legend.bubble", "fm.legend.empty", "fm.legend.type",
+  "fm.shared.one", "fm.shared.other", "fm.steps.aria", "fm.steps.hint", "fm.steps.widest", "fm.role.title", "fm.role.hint",
   "fm.role.none", "fm.role.exemplar", "fm.role.type", "fm.role.other",
   // MICRO-PT3 · the two roles more, the scale's field, the double scale
   "fm.role.variety", "fm.role.variant", "fm.scaleField.title", "fm.scaleField.hint", "fm.scaleField.none",
