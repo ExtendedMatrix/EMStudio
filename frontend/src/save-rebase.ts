@@ -7,7 +7,7 @@
 // the SAME file from the new place (relative again when both are on one disk,
 // absolute when the new place is on another disk or share). `check-save-rebase.mjs`
 // asks it, and opens the rewritten Templu Mare from another folder.
-import { dirname, hasScheme, isAbsolute, normalize, relativeTo, resolveRelative } from "./paths";
+import { dirname, hasScheme, isAbsolute, isInside, normalize, relativeTo, resolveRelative, toPosix } from "./paths";
 import { makeBlendLocator, parseBlendLocator } from "./resources";
 
 /** a node's url, by the graph it is in */
@@ -74,4 +74,27 @@ export function applyRebase(c: Container, plan: RebaseRow[]): void {
     const to = by.get(`${gid}\u0000${n.id}`);
     if (to != null && n.data) n.data.url = to;
   }
+}
+
+// ── MICRO-PT28 I (E.D., 9 Dec 2026, 183 p.10: «i percorsi dei file in EMStudio,
+// ad esempio un cesium tileset, sono relativi? Devono essere relativi!») ──────
+// Every path INSIDE the project's folder is written relative to the em.json;
+// one outside it stays absolute, and is said. Pure: the save and the opening
+// ask it (main.ts `relativizeOpenFile`), `check-save-rebase.mjs` too.
+export interface AbsPlan { inside: RebaseRow[]; outside: Array<{ graph: string; id: string; url: string }> }
+export function absolutePlan(c: Container, em: string, root: string): AbsPlan {
+  const inside: RebaseRow[] = [];
+  const outside: AbsPlan["outside"] = [];
+  for (const [gid, n] of nodesOf(c)) {
+    const u = n.data?.url;
+    if (typeof u !== "string" || !u.trim()) continue;
+    const blend = parseBlendLocator(u);
+    const loc = toPosix(blend ? blend[0] : u.trim());
+    if (hasScheme(loc) && !/^[A-Za-z]:/.test(loc)) continue;
+    if (!isAbsolute(loc)) continue;
+    if (!isInside(root, loc)) { outside.push({ graph: gid, id: n.id, url: u }); continue; }
+    const rel = relativeTo(em, loc);
+    inside.push({ graph: gid, id: n.id, from: u, to: blend ? makeBlendLocator(rel, blend[1], blend[2]) : rel });
+  }
+  return { inside, outside };
 }

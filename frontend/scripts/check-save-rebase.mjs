@@ -51,6 +51,31 @@ eq(R.rebaseUrl("proxies/SU002.glb", "C:/Users/Ed/T6.5/EM/x.em.json", "C:/Users/E
 eq(R.sameFolder("/a/b/x.em.json", "/a/b/y.em.json"), true, "same folder");
 eq(R.sameFolder("/a/b/x.em.json", "/a/c/x.em.json"), false, "another folder");
 
+// MICRO-PT28 I · absolute inside the project → relative; outside → stays (said); round trip
+{
+  const EM = "/Users/ed/OneDrive/Basilica/06_EM/Basilica.em.json", ROOT = "/Users/ed/OneDrive/Basilica";
+  const c = { graphs: { g: { nodes: [
+    { id: "t1", data: { url: "/Users/ed/OneDrive/Basilica/05_RB/03_Model_library/Cesium/a.3tz" } },
+    { id: "t2", data: { url: "../05_RB/b.3tz" } },
+    { id: "t3", data: { url: "/Volumes/T7/elsewhere/c.glb" } },
+    { id: "t4", data: { url: "blend:///Users/ed/OneDrive/Basilica/05_RB/B.blend#Mesh/x" } },
+    { id: "t5", data: { url: "onedrive://Basilica/d.obj" } },
+    { id: "t6", data: { url: "/Users/ed/OneDrive/Basilica/06_EM/proxies/p.glb" } },
+  ] } } };
+  const p = R.absolutePlan(c, EM, ROOT);
+  eq(p.inside.map((r) => [r.id, r.to]), [["t1", "../05_RB/03_Model_library/Cesium/a.3tz"], ["t4", "blend://../05_RB/B.blend#Mesh/x"], ["t6", "proxies/p.glb"]],
+     "I · the absolute paths inside the project become relative to the em.json (a tileset, a .blend, a proxy beside it)");
+  eq(p.outside.map((r) => r.id), ["t3"], "I · one outside the project stays absolute, and is said");
+  const before = Object.fromEntries(c.graphs.g.nodes.map((n) => [n.id, n.data.url]));
+  R.applyRebase(c, p.inside);
+  eq(c.graphs.g.nodes.map((n) => R.resolveRelative(EM, (R.parseBlendLocator(n.data.url)?.[0]) ?? n.data.url)),
+     c.graphs.g.nodes.map((n) => R.resolveRelative(EM, (R.parseBlendLocator(before[n.id])?.[0]) ?? before[n.id])),
+     "I · round trip: every rewritten path names the same file as before");
+  eq(R.absolutePlan(c, EM, ROOT).inside, [], "I · a second pass finds nothing (idempotent)");
+  eq(R.absolutePlan({ graphs: { g: { nodes: [{ id: "w", data: { url: "C:/Progetti/Basilica/05_RB/a.3tz" } }] } } }, "C:/Progetti/Basilica/06_EM/B.em.json", "C:/Progetti/Basilica").inside.map((r) => r.to),
+     ["../05_RB/a.3tz"], "I · Windows: a drive path inside the project, relative too");
+}
+
 const doc = { graphs: {
   g1: { nodes: [{ id: "n1", data: { url: "DosCo/a.pdf" } }, { id: "n2", data: { url: "https://x" } }, { id: "n3", data: {} }, { id: "n4" }] },
   shelf: { nodes: [{ id: "s1", data: { url: "../SB/foto/1.jpg" } }] },
