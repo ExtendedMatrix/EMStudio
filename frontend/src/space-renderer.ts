@@ -16,36 +16,104 @@
  *  · the first time something the mirror cannot carry is in the scene (a
  *    tileset the page draws, the splats, the globe, a material of its own), or
  *    the worker fails, `toPage(why)` makes the WebGLRenderer on that same
- *    canvas and everything goes to it from then on (a Proxy): the page draws,
- *    as in ME4, the worker keeps the tilesets it had.
+ *    canvas and everything goes to it (a Proxy): the page draws, as in ME4,
+ *    the worker keeps the tilesets it had.
+ *  · MICRO-PT31 (E.D., 11 Dec 2026: «accendo il globo → flippa; spengo il globo
+ *    → flippa lo stesso») · the move is REVERSIBLE: when what made the page
+ *    draw is gone (the globe off, no splats, no tileset of the page's),
+ *    `toWorker()` hands the whole Space back to the worker — a NEW mirror on
+ *    both sides (`mirrorOn`: the worker drops its own lights again), the
+ *    page's WebGL let go (disposed, its context lost: the GPU process holds
+ *    nothing of the page's) and the canvas plain and transparent again. One
+ *    loop, one camera. A later `toPage` asks the lost context back
+ *    (`restoreContext`, asynchronous): until it comes the worker keeps
+ *    drawing the mirror as it is. What cannot come back (the worker failed,
+ *    the mirror refused an object, a Space with no worker) stays on the page.
  */
-import { emptyMirrorFrame, type SceneMirror } from "./space-mirror";
+import { createSceneMirror, emptyMirrorFrame, type SceneMirror } from "./space-mirror";
 import type { RemoteEngine } from "./tiles-remote";
 
-export interface DrawState { thread: "worker" | "page"; why: string; since: number }
+export interface DrawState {
+  thread: "worker" | "page"; why: string; since: number;
+  /** MICRO-PT31 · the hand-overs so far (page ← worker, worker ← page), the page's context asked back and not there yet */
+  toPage: number; toWorker: number; restoring: boolean;
+  /** MICRO-PT31 · why the page draws for good (no way back), else null */
+  final: string | null;
+}
+
+/** MICRO-PT31 · the causes that end (the globe, splats, a tileset of the page's): the others keep the page drawing */
+export const returnableWhy = (why: string): boolean => why === "the globe" || why === "Gaussian splats" || why.startsWith("tiles on the page");
 
 export interface SpaceRendererParts {
   renderer: any;
-  /** the page draws from now on (once: the WebGL renderer made on the scene's canvas) */
+  /** the page draws (the WebGL renderer made on the scene's canvas; null while a lost context comes back) */
   toPage(why: string): any;
+  /** MICRO-PT31 · the worker draws the whole Space again (false: it cannot: no worker, failed, refused for good) */
+  toWorker(why: string): boolean;
+  /** the page's mirror now (a new one at each return to the worker) */
+  mirror(): SceneMirror | null;
   state(): DrawState;
 }
 
-export function spaceRenderer(THREE: any, remote: RemoteEngine | null, mirror: SceneMirror | null,
+export function spaceRenderer(THREE: any, remote: RemoteEngine | null, mirror0: SceneMirror | null,
     refuse: () => string | null): SpaceRendererParts {
   const canvas = document.createElement("canvas");
   let gl: any = null;
+  let mirror = mirror0;
   let dpr = 1, w = 1, h = 1;
-  const state: DrawState = { thread: "worker", why: "worker", since: performance.now() };
-  const toPage = (why: string): any => {
-    if (gl) return gl;
+  const state: DrawState = { thread: "worker", why: "worker", since: performance.now(), toPage: 0, toWorker: 0, restoring: false, final: null };
+  /** MICRO-PT31 · the page's context once let go (WEBGL_lose_context), to ask it back */
+  let lose: { restoreContext(): void } | null = null;
+  let lost = false, pendingWhy: string | null = null;
+  // a lost context can come back only if its loss was cancelled
+  canvas.addEventListener("webglcontextlost", (e) => { if (lost) e.preventDefault(); });
+  canvas.addEventListener("webglcontextrestored", () => {
+    if (!lost) return;
+    lost = false; state.restoring = false;
+    const why = pendingWhy; pendingWhy = null;
+    if (why) make(why);
+  });
+  const make = (why: string): any => {
     gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, logarithmicDepthBuffer: true });
     gl.setPixelRatio(dpr);
     gl.setSize(w, h);
     gl.localClippingEnabled = stub.localClippingEnabled;
+    try { lose = gl.getContext().getExtension("WEBGL_lose_context"); } catch { lose = null; }
     Object.assign(state, { thread: "page", why, since: performance.now() });
+    state.toPage++;
+    if (!returnableWhy(why)) state.final ??= why;
     remote?.mirrorOff(why);
     return gl;
+  };
+  const toPage = (why: string): any => {
+    if (gl) { if (!returnableWhy(why)) state.final ??= why; return gl; }
+    if (lost) {
+      // the context asked back: until it comes, the worker keeps the mirror (as it was)
+      if (!pendingWhy) { pendingWhy = why; state.restoring = true; try { lose?.restoreContext(); } catch { /* not cancelled */ } }
+      if (!returnableWhy(why)) state.final ??= why;
+      return null;
+    }
+    return make(why);
+  };
+  const toWorker = (why: string): boolean => {
+    if (!gl || !remote || remote.failed() || state.final || refuse()) return false;
+    // the page's size and flags, as the page's renderer had them
+    dpr = gl.getPixelRatio();
+    const v = gl.getSize(new THREE.Vector2());
+    w = v.x; h = v.y;
+    stub.localClippingEnabled = gl.localClippingEnabled;
+    // the canvas plain again: cleared (transparent over the worker's), the renderer and its context let go
+    try { gl.setClearColor(0x000000, 0); gl.clear(true, true, true); } catch { /* lost already */ }
+    lost = !!lose;
+    try { gl.dispose(); } catch { /* gone */ }
+    try { if (lose) gl.forceContextLoss(); } catch { lost = false; }
+    gl = null;
+    mirror?.dispose();
+    mirror = createSceneMirror();
+    remote.mirrorOn(why);
+    Object.assign(state, { thread: "worker", why, since: performance.now() });
+    state.toWorker++;
+    return true;
   };
   const info = { render: { calls: 0, triangles: 0, points: 0, lines: 0, frame: 0 }, memory: { geometries: 0, textures: 0 }, programs: [] as unknown[],
     autoReset: true, reset() { /* the worker's */ } };
@@ -69,11 +137,12 @@ export function spaceRenderer(THREE: any, remote: RemoteEngine | null, mirror: S
     compile() { /* the worker compiles */ },
     render(scene: any, camera: any) {
       const why = refuse();
-      if (why) { toPage(why).render(scene, camera); return; }
+      if (why) { toPage(why)?.render(scene, camera); return; }
       scene.updateMatrixWorld();
       if (camera.parent === null) camera.updateMatrixWorld();
-      const r = mirror!.collect(scene);
-      if (r.refused) { toPage(r.refused).render(scene, camera); return; }
+      if (!mirror) return;
+      const r = mirror.collect(scene);
+      if (r.refused) { toPage(r.refused)?.render(scene, camera); return; }
       if (!emptyMirrorFrame(r.frame)) remote!.scene(r.frame, r.transfer);
       const i = remote!.info();
       if (i) {
@@ -94,5 +163,5 @@ export function spaceRenderer(THREE: any, remote: RemoteEngine | null, mirror: S
     },
     set(t, k, v) { if (gl) gl[k] = v; else t[k as string] = v; return true; },
   });
-  return { renderer, toPage, state: () => ({ ...state }) };
+  return { renderer, toPage, toWorker, mirror: () => mirror, state: () => ({ ...state }) };
 }

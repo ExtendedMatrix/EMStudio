@@ -217,7 +217,8 @@ export interface SceneTexts {
   /** MICRO-SPAZIO-COMPATTO p.4 · …in short, on one small line (a click gives the words above) */
   statsShort?: (s: SceneStats) => string;
   /** MICRO-PT29 · the FPS alone, for the mid viewport's line (`tiles`: the worker's, when it draws the tiles apart) */
-  fpsLine?: (fps: number, tiles: number | null) => string;
+  /** MICRO-PT31 · `who`: who draws the scene now (the worker all of it, or the page — then `tiles` is the worker's) */
+  fpsLine?: (fps: number, tiles: number | null, who: "worker" | "page") => string;
   /** p.3 · the chip in the scene's corner: a tileset's mode, levels and memory */
   tilesChip?: (s: import("./tiles3d").TilesStatus, more: number) => string;
   /** …its tooltip */
@@ -836,6 +837,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
   let geoCtx: GeoCtx | null = null;
   /** MICRO-ME5 · the page draws from now on (the globe has a renderer of its own on the page) */
   let pageDraws: (why: string) => void = () => undefined;
+  /** MICRO-PT31 · the cause the page drew for is gone (the globe off): the whole Space back to the worker if it can */
+  let pageLeaves: (why: string) => boolean = () => false;
   let holdOff: (() => void) | null = null;
   let cursorAt: V3 = [0, 0, 0];
   let cursorSet = false;
@@ -1239,7 +1242,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         layers: [...layers.entries()].map(([u, l]) => ({ id: l.itemId, thread: (l.layer as { thread?: string }).thread ?? "page", why: threadWhy.get(u) ?? null })),
         engine: remote?.stats() ?? null,
         // MICRO-ME5 · who draws the scene, and why; the mirror's weight
-        draw: { ...draw.state(), wanted: wantFull, start: fullWhy }, mirror: mirror?.stats() ?? null, info: remote?.info?.() ?? null });
+        draw: { ...draw.state(), wanted: wantFull, start: fullWhy }, mirror: draw.mirror()?.stats() ?? null, info: remote?.info?.() ?? null });
       /** MICRO-PX7 · the Gaussian splats drawn, by their file (kept across rebuilds, as a tileset) */
       const splatLayers = new Map<string, { layer: SplatLayer; itemId: string }>();
       let S: any = null;
@@ -1888,7 +1891,11 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           const th = draw.state().thread;
           const pageFps = th === "worker" && wFps != null ? wFps : fps;
           const tilesFps = th === "page" && wFps != null && liveLayers().some((l) => (l.layer as { thread?: string }).thread === "worker") ? wFps : null;
-          fpsEl.textContent = opts.texts.fpsLine?.(pageFps, tilesFps) ?? (tilesFps == null ? `${pageFps} FPS` : `${pageFps} FPS · tiles ${tilesFps} FPS`);
+          fpsEl.textContent = opts.texts.fpsLine?.(pageFps, tilesFps, th) ?? (tilesFps == null ? `${pageFps} FPS · ${th}` : `page ${pageFps} FPS · tiles ${tilesFps} FPS`);
+          // MICRO-PT31 · who draws, at every moment (and why, on hover)
+          const ds = draw.state();
+          fpsEl.dataset.fpsDraw = th;
+          fpsEl.title = `${th}: ${ds.why}${ds.restoring ? " …" : ""}`;
           fpsEl.dataset.fpsPage = String(pageFps);
           if (tilesFps == null) delete fpsEl.dataset.fpsTiles; else fpsEl.dataset.fpsTiles = String(tilesFps);
         }
@@ -4992,12 +4999,15 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         return s;
       };
       (probe as Record<string, unknown>).__spaceSync = () => ({ ...syncStats, on: (globalThis as { __EM_SPACE_SYNC__?: boolean }).__EM_SPACE_SYNC__ !== false });
+      /** MICRO-PT31 · while the page draws, once a second: is its cause gone (splats, a tileset of the page's)? */
+      let leaveAt = 0;
       const tick = () => {
         if (disposed) { restOff(); return; }
         rafWin = frameWin();
         raf = rafWin.requestAnimationFrame(tick);
         if (opts.paused?.()) return;
         const now0 = performance.now();
+        if (now0 - leaveAt > 1000) { leaveAt = now0; const st = draw.state(); if (st.thread === "page" && !st.final && pageLeaves("nothing for the page")) wakeScene(300); }
         const live0 = liveLayers();
         const busy = loading(live0);
         if (!busy && !statsOn && !splatLayers.size && now0 >= wakeUntil && now0 - drawnAt < KEEP_MS && sceneMut.n === drawnMut
@@ -6343,6 +6353,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         },
       };
       pageDraws = (why) => { draw.toPage(why); };
+      pageLeaves = (why) => !geo && draw.toWorker(why);
       // MICRO-ME5 · what the mirror cannot carry: tilesets the page draws, splats (also refused when they come)
       refuseMirror = () => {
         if (splatLayers.size) return "Gaussian splats";
@@ -6412,6 +6423,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       geo?.detach();
       geo = g;
       if (g && geoCtx) { pageDraws("the globe"); g.attach(geoCtx); }
+      // MICRO-PT31 · the globe off: the worker draws everything again (one loop, one camera)
+      if (!g) pageLeaves("the globe off");
     },
     setGis: (g) => {
       if (g === gis) return;

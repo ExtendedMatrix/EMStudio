@@ -48008,7 +48008,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
       boxZoom: t("s3.boxZoom"), modalHint: t("s3.modalHint"),
       viewName, centreEmpty: t("s3.centreEmpty"), stats: sceneStatsWords,
       // MICRO-SPAZIO-COMPATTO p.3–4 · the stats in short, the tileset's chip
-      statsShort: sceneStatsShort, fpsLine: (fps: number, tiles: number | null) => tiles == null ? t("s3.fps", { fps: String(fps) }) : t("s3.fpsTiles", { fps: String(fps), tiles: String(tiles) }),
+      statsShort: sceneStatsShort, fpsLine: (fps: number, tiles: number | null, who: "worker" | "page") => tiles != null ? t("s3.fpsTiles", { fps: String(fps), tiles: String(tiles) }) : t(who === "worker" ? "s3.fpsWorker" : "s3.fps", { fps: String(fps) }),
       tilesChip: tilesChipWords, tilesChipTitle: t("tl.chipTitle"),
       // MICRO-GIZMO-ASSI · the navigation gizmo: an end names its view and its key
       gizmo: { axis: (_a, view) => { const name = t(VIEW_NAMES[view]);

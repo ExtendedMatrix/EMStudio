@@ -410,6 +410,15 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
         dirty = true;
         return;
       }
+      case "mirrorOn": {
+        // MICRO-PT31 · the page let its WebGL go: the whole Space here again, from a new mirror (the page's is new too)
+        if (mirror) { mirror.clear(); mirror.root.removeFromParent(); }
+        mirror = createMirrorApply(THREE);
+        scene.add(mirror.root);
+        for (const l of ownLights) l.removeFromParent();
+        dirty = true;
+        return;
+      }
       case "input": holdUploads(m.ms); return;
       case "close": { const wl = layers.get(m.id); if (!wl) return; layers.delete(m.id); wl.layer.dispose(); wl.pose.removeFromParent(); return; }
       case "rest": { const wl = layers.get(m.id); if (!wl) return; wl.layer.rest(); wl.pose.visible = false; return; }

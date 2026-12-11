@@ -58,6 +58,8 @@ export type ToWorker =
   | ({ t: "scene" } & MirrorFrame)
   /** MICRO-ME5 · the page draws from now on (something the mirror cannot carry): the worker keeps the tiles only */
   | { t: "mirrorOff"; why: string }
+  /** MICRO-PT31 · the worker draws the whole Space again (the page let its WebGL go): a NEW mirror, its own lights aside */
+  | { t: "mirrorOn"; why: string }
   /** MICRO-ME5 · the page's wheel or pointer is busy: the worker holds its texture uploads for `ms` */
   | { t: "input"; ms: number };
 

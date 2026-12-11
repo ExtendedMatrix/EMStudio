@@ -139,4 +139,76 @@ eq([P.spaceThreadWanted({}, true), P.spaceThreadWanted({ spaceWorker: false }, t
   P.spaceThreadWanted({ spaceWorker: true }, false), P.spaceThreadWanted({ spaceThread: "on" }, false), P.spaceThreadWanted(null, false)],
   [true, true, false, true, true, false], "the default unless chosen: ME4's false (its default) is no choice, its true is; «off» stays off");
 
+// MICRO-PT31 (E.D., 11 Dec 2026: «spengo il globo → flippa lo stesso») · the page's drawing is REVERSIBLE:
+// the globe (or splats, a tileset of the page's) gone, the whole Space goes back to the worker — a new mirror on
+// both sides, the page's WebGL let go (disposed, context lost); a later cause asks the context back (async).
+{
+  class Canvas extends EventTarget { constructor() { super(); this.width = 1; this.height = 1; this.style = {}; } }
+  globalThis.document ??= { createElement: () => new Canvas() };
+  const R = await load(`export * from "./space-renderer";`);
+  const made = [];
+  class FakeGL {
+    constructor(o) { this.o = o; this.domElement = o.canvas; this.calls = []; this.localClippingEnabled = false; this.pr = 1; this.sz = [1, 1]; made.push(this);
+      this.lose = { lost: 0, restored: 0, restoreContext: () => { this.lose.restored++; } }; }
+    getContext() { return { getExtension: (n) => (n === "WEBGL_lose_context" ? this.lose : null) }; }
+    setPixelRatio(v) { this.pr = v; } getPixelRatio() { return this.pr; }
+    setSize(w, h) { this.sz = [w, h]; } getSize(t) { return t.set(...this.sz); }
+    setClearColor() { this.calls.push("clearColor"); } clear() { this.calls.push("clear"); }
+    dispose() { this.calls.push("dispose"); } forceContextLoss() { this.calls.push("lose"); this.lose.lost++; }
+    render() { this.calls.push("render"); }
+  }
+  const T = { WebGLRenderer: FakeGL, Vector2: class { set(x, y) { this.x = x; this.y = y; return this; } } };
+  const said = [];
+  let failed = null;
+  const remote = { mirrorOff: (w) => said.push("off:" + w), mirrorOn: (w) => said.push("on:" + w), failed: () => failed,
+    scene: () => said.push("scene"), info: () => null, exts: () => new Set(), onFail: () => {} };
+  let refusal = null;
+  const d = R.spaceRenderer(T, remote, M.createSceneMirror(), () => refusal);
+  const m0 = d.mirror();
+  eq(d.state().thread, "worker", "PT31 · the Space starts in the worker");
+  d.renderer.setPixelRatio(2); d.renderer.setSize(300, 200);
+  const cv = d.renderer.domElement;
+  const g1 = d.toPage("the globe");
+  eq([d.state().thread, d.state().why, d.state().final, said.at(-1), g1.pr, g1.sz], ["page", "the globe", null, "off:the globe", 2, [300, 200]],
+    "PT31 · the globe: the page draws (its size), the worker told, a cause that ends (not final)");
+  d.renderer.setSize(320, 210);
+  eq([g1.o.canvas === cv, d.renderer.domElement === cv], [true, true], "PT31 · one canvas: the page's renderer is made on the Space's own");
+  eq(d.toWorker("the globe off"), true, "PT31 · the globe off: back to the worker");
+  eq([d.state().thread, d.state().toPage, d.state().toWorker, said.at(-1), g1.calls.slice(-3)], ["worker", 1, 1, "on:the globe off", ["clear", "dispose", "lose"]],
+    "PT31 · …the worker told (mirrorOn), the page's renderer cleared, disposed, its context lost");
+  eq([d.mirror() !== m0, d.renderer.getSize({ set: (w, h) => [w, h] })], [true, [320, 210]], "PT31 · a NEW mirror (the worker's is new), the size the page had");
+  // the stub draws again: the new mirror sends the whole scene
+  const sc = new THREE.Scene(); sc.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+  d.renderer.render(sc, new THREE.PerspectiveCamera());
+  eq(said.at(-1), "scene", "PT31 · back in the worker, the scene goes to it again");
+  // a cause again: the lost context is asked back; meanwhile nothing of the page's draws
+  const r2 = d.toPage("the globe");
+  eq([r2, d.state().restoring, g1.lose.restored, d.state().thread, made.length], [null, true, 1, "worker", 1],
+    "PT31 · the globe again: the context asked back (async), the worker keeps drawing meanwhile");
+  d.renderer.domElement.dispatchEvent(new Event("webglcontextrestored"));
+  eq([d.state().thread, d.state().restoring, made.length, d.state().toPage, said.at(-1)], ["page", false, 2, 2, "off:the globe"],
+    "PT31 · the context back: a new renderer, the page draws");
+  refusal = "Gaussian splats";
+  eq(d.toWorker("x"), false, "PT31 · something only the page draws still there: no way back");
+  refusal = null;
+  d.toPage("failed: webgl2");
+  eq([d.toWorker("x"), d.state().final], [false, "failed: webgl2"], "PT31 · a failure (or a refusal of the mirror) keeps the page for good");
+  eq([R.returnableWhy("the globe"), R.returnableWhy("Gaussian splats"), R.returnableWhy("tiles on the page (source)"), R.returnableWhy("a ShaderMaterial"), R.returnableWhy("off")],
+    [true, true, true, false, false], "PT31 · the causes that end, the ones that do not");
+  const d2 = R.spaceRenderer(T, null, null, () => null);
+  eq([d2.state().thread, d2.state().final, d2.toWorker("x")], ["page", "off", false], "PT31 · no worker: the page, for good");
+  failed = "lost";
+  const d3 = R.spaceRenderer(T, remote, M.createSceneMirror(), () => null);
+  d3.toPage("the globe");
+  eq(d3.toWorker("x"), false, "PT31 · a worker that failed: the page stays");
+}
+// the wiring: the globe off hands the Space back; the FPS line says who draws
+{
+  const sc3 = (await import("node:fs")).readFileSync(SRC + "scene3d.ts", "utf8");
+  eq(/if \(!g\) pageLeaves\("the globe off"\)/.test(sc3), true, "PT31 · setGeo(null) asks the worker back");
+  eq(/fpsEl\.dataset\.fpsDraw = th/.test(sc3), true, "PT31 · the FPS line carries who draws");
+  const wk = (await import("node:fs")).readFileSync(SRC + "space-tiles-worker.ts", "utf8");
+  eq(/case "mirrorOn":/.test(wk), true, "PT31 · the worker takes the mirror back");
+}
+
 console.log(`check-space-thread: ${n} ok`);

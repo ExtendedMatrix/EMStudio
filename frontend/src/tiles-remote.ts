@@ -65,6 +65,10 @@ export interface RemoteEngine {
   scene(f: MirrorFrame, transfer: Transferable[]): void;
   /** the page draws from now on: the worker keeps its tiles only */
   mirrorOff(why: string): void;
+  /** MICRO-PT31 · the worker draws the whole Space again (a new mirror: the page's must be new too) */
+  mirrorOn(why: string): void;
+  /** MICRO-PT31 · the worker draws the whole Space now */
+  mirroring(): boolean;
   /** the worker's WebGL extensions (KTX2's `detectSupport` on the page reads them) */
   exts(): Set<string>;
   /** what the worker drew in its last frame (the page's `renderer.info`) */
@@ -398,6 +402,8 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement, o: { full?: boo
     full,
     scene(f, transfer) { if (mirrorOn) post({ t: "scene", ...f }, transfer); },
     mirrorOff(why) { if (!mirrorOn) return; mirrorOn = false; post({ t: "mirrorOff", why }); },
+    mirrorOn(why) { if (mirrorOn || !full || failed) return; mirrorOn = true; drawnAt = 0; lags.length = 0; post({ t: "mirrorOn", why }); },
+    mirroring: () => mirrorOn,
     exts: () => exts,
     info: () => lastInfo,
     onFail(cb) { failCbs.push(cb); },
