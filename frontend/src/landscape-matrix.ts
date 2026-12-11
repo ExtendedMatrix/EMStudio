@@ -27,7 +27,7 @@
  * lanes of each row, the members it takes from the bound graph, its degree,
  * the neighbours of a site. This module asks, keeps the answer, draws it.
  */
-import { armEngineView, esc, evidenceColour, fit, fmFit, fmPanJustEnded, fmPickIn, setEngineScene, type Evidence } from "./functional-matrix";
+import { armEngineView, esc, evidenceColour, fit, fmArmLasso, fmFit, fmPanJustEnded, fmPickIn, setEngineScene, type Evidence } from "./functional-matrix";
 import { patternRole, patternRules, roleInnerDash } from "./pattern-rules";
 import { nodeStyle } from "./palette";
 import { shapeGlyph } from "./landscape-footprints";
@@ -106,6 +106,40 @@ export interface LmHost {
   /** MICRO-PT37 · a row dragged onto a lane (PT35's rules: «Move here», Alt
    *  «Extend here too»; a horizon refused) — main.ts's `dropOnLane` */
   dropOnLane?(ids: string[], hit: LaneHit, extend: boolean): void;
+  /** MICRO-PT39 · the multiple selection of the page (node ids of the active graph) */
+  selection?(): ReadonlySet<string>;
+  /** MICRO-PT39 · the lasso and ⇧ / ⌘ click, as the Palimpsest's: these nodes
+   *  become the selection (`add`: added to it) */
+  selectMany?(ids: string[], add: boolean): void;
+  /** MICRO-PT39 · the right click on a row (`row` set) or on the empty of a
+   *  lane: main.ts builds the menu (Open, Select in the Space, Read as… the
+   *  geometries, Remove from the view) */
+  menu?(m: LmMenu): void;
+  /** MICRO-PT39 · «Open» a node of the active graph: its Inspector */
+  open?(id: string): void;
+}
+
+/** MICRO-PT39 · what the right click gives the page's menu */
+export interface LmMenu {
+  x: number; y: number;
+  /** the row under the pointer (null: the empty of a lane) and its words */
+  row: string | null; kind: "identity" | "ut" | null; name: string;
+  /** the node of the active graph the row stands for (null: a row of a cited graph) */
+  node: string | null;
+  /** the nodes the verbs act on: the selection when the row's node is in it, else the row's node */
+  nodes: string[];
+  /** the rows «Remove from the view» takes away (the selection's rows, else this one) */
+  rows: string[];
+  /** the lane under the pointer (its epoch proposed to «Read as…») */
+  lane: LaneHit | null;
+  /** rows removed from this view so far */
+  hidden: number;
+  /** «Open»: the node's Inspector, or the row's card (a row of a cited graph) */
+  open(): void;
+  /** «Remove from the view»: `rows` no longer drawn here (nothing removed from the graph) */
+  hide(): void;
+  /** «Show the removed rows» */
+  showAll(): void;
 }
 
 let host: LmHost | null = null;
@@ -284,6 +318,10 @@ export interface LmDrawOpts {
   sel?: string | null;
   /** MICRO-PT11 · rows lit (the UT of the selected pattern) */
   lit?: ReadonlySet<string> | null;
+  /** MICRO-PT39 · the multiple selection (node ids: a row selected when it, or its handle, is in it) */
+  selSet?: ReadonlySet<string> | null;
+  /** MICRO-PT39 · rows removed from this view («Remove from the view»): not drawn */
+  hidden?: ReadonlySet<string> | null;
   t: LmHost["t"];
 }
 
@@ -304,7 +342,8 @@ function lmDraw(a: LmAnswer, o: LmDrawOpts, withScene: boolean): { svg: string; 
   const sc = withScene ? new PalBuild() : null;
   const keep = o.columns ? new Set(o.columns) : null;
   const cols = a.columns.filter((c) => !keep || keep.has(c.id));
-  const rows = new Map(a.rows.map((r) => [r.id, r]));
+  // MICRO-PT39 · a row removed from the view is not drawn (its chains with it)
+  const rows = new Map(a.rows.filter((r) => !o.hidden?.has(r.id)).map((r) => [r.id, r]));
   const lanes: Array<{ id: string; name: string; start: number | null; end: number | null }> = [...a.lanes];
   const shown = cols.flatMap((c) => c.rows.map((id) => rows.get(id)!).filter(Boolean));
   if (shown.some((r) => !r.lane || !a.lanes.some((l) => l.id === r.lane)))
@@ -420,7 +459,9 @@ function lmDraw(a: LmAnswer, o: LmDrawOpts, withScene: boolean): { svg: string; 
   let body = "";
   for (const { id, p, lane: inLane, instance } of apps) {
     const r = rows.get(id)!;
-    const selected = o.sel === id || r.members_from.some((m) => m.handle && m.handle === o.sel);
+    const selected = o.sel === id || r.members_from.some((m) => m.handle && m.handle === o.sel) ||
+      // MICRO-PT39 · the multiple selection (the lasso, ⇧ / ⌘ click)
+      !!o.selSet?.has(id) || r.members_from.some((m) => !!m.handle && !!o.selSet?.has(m.handle));
     const lit = !selected && !!o.lit?.has(id);
     const share = r.present?.find((x) => x.id === inLane)?.share ?? null;
     // MICRO-PT33 · the box (world) the engine's chips read: a chip stuck over it is see-through
@@ -682,11 +723,48 @@ function rowAt(wrap: HTMLElement, ev: MouseEvent): string | null {
 }
 
 let rowDragJustEnded = false;
-function wire(wrap: HTMLElement, a: LmAnswer): void {
+
+// ── MICRO-PT39 · «Remove from the view»: rows not drawn in ONE view ─────────
+// (E.D., PT37 q.3: the Palimpsest's gestures here too). Nothing leaves the
+// graph: the view forgets the row until «Show the removed rows»; kept for the
+// session, per view (`lm:<win>`, `lmz:<win>`, the panel) [scelta PT39].
+const hiddenOf = new Map<string, Set<string>>();
+const viewKey = (key: string | null): string => key ?? "lm:panel";
+/** the rows removed from a view (probes, checks) */
+export function lmHidden(key: string | null): string[] { return [...(hiddenOf.get(viewKey(key)) ?? [])]; }
+export function lmHide(key: string | null, rows: string[]): void {
+  const k = viewKey(key);
+  const set = hiddenOf.get(k) ?? new Set<string>();
+  for (const r of rows) set.add(r);
+  hiddenOf.set(k, set);
+}
+export function lmShowAll(key: string | null): void { hiddenOf.delete(viewKey(key)); }
+
+/** MICRO-PT39 · the nodes a row's verbs act on and the rows that go with
+ *  them: the selection when the row's node is in it, else the row alone */
+function verbsOf(a: LmAnswer, row: string): { nodes: string[]; rows: string[] } {
+  const node = nodeOfRow(a, row);
+  const sel = host?.selection?.() ?? new Set<string>();
+  if (!node || !sel.has(node) || sel.size < 2) return { nodes: node ? [node] : [], rows: [row] };
+  const nodes = [...sel];
+  const rows = a.rows.filter((r) => r.id === row || nodes.includes(nodeOfRow(a, r.id) ?? "\u0000")).map((r) => r.id);
+  return { nodes, rows };
+}
+
+function wire(wrap: HTMLElement, a: LmAnswer, key: string | null = null): void {
   wrap.addEventListener("click", (ev) => {
     if (!host || fmPanJustEnded() || rowDragJustEnded) return;
     const id = rowAt(wrap, ev);
     if (!id) return;
+    // MICRO-PT39 · ⇧ / ⌘ click: the row's node in or out of the multiple selection
+    if ((ev.shiftKey || ev.metaKey || ev.ctrlKey) && host.selectMany) {
+      const node = nodeOfRow(a, id);
+      if (!node) return;
+      const sel = new Set(host.selection?.() ?? []);
+      if (sel.has(node)) { sel.delete(node); host.selectMany([...sel], false); }
+      else host.selectMany([node], true);
+      return;
+    }
     // the identity IS a unit of the active graph (the handle it took its
     // members from): select that one — the Inspector, the Matrix follow
     const node = nodeOfRow(a, id);
@@ -696,6 +774,42 @@ function wire(wrap: HTMLElement, a: LmAnswer): void {
     host.changed();
   });
   if (host?.dropOnLane) armRowDrag(wrap, a);
+  // MICRO-PT39 · the lasso on the empty of the drawing (the engine's scene):
+  // the rows (masters, not their later appearances) whose centre falls inside
+  // select their nodes — a row of a cited graph has none and is skipped
+  if (host?.selectMany && wrap.classList.contains("fm-canvas"))
+    fmArmLasso(wrap, (sc, inside) => sc.pal.hits.filter((hh) => hh.kind === "row" && !hh.appearance && inside(hh)).map((hh) => hh.id),
+      (ids, add) => {
+        const nodes = [...new Set(ids.map((id) => nodeOfRow(a, id)).filter((x): x is string => !!x))];
+        host?.selectMany?.(nodes, add);
+      });
+  // MICRO-PT39 · the right click: on a row its menu, on the empty of a lane the lane's
+  if (host?.menu) wrap.addEventListener("contextmenu", (ev) => {
+    if (!host?.menu) return;
+    const row = rowAt(wrap, ev);
+    const lane = laneAtPoint(ev.clientX, ev.clientY);
+    if (!row && !lane) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const r = row ? a.rows.find((x) => x.id === row) ?? null : null;
+    const node = row ? nodeOfRow(a, row) : null;
+    // the right click on a row out of the selection selects it (as the Palimpsest's)
+    const sel = host.selection?.() ?? new Set<string>();
+    if (node && !sel.has(node)) host.select(node);
+    const v = row ? verbsOf(a, row) : { nodes: [], rows: [] };
+    const k = key;
+    host.menu({
+      x: ev.clientX, y: ev.clientY, row, kind: r?.kind ?? null, name: r?.name ?? lane?.name ?? "", node,
+      nodes: v.nodes, rows: v.rows, lane, hidden: lmHidden(k).length,
+      open: () => {
+        if (!host) return;
+        if (node) { localSel = node !== row ? row : null; host.select(node); host.open?.(node); return; }
+        if (row) { localSel = row; host.changed(); }
+      },
+      hide: () => { lmHide(k, v.rows); if (v.rows.includes(localSel ?? "")) localSel = null; host?.changed(); },
+      showAll: () => { lmShowAll(k); host?.changed(); },
+    });
+  });
 }
 
 /** MICRO-PT37 (gestures as the Palimpsest's, PT35's rules of the drag) · a row
@@ -762,7 +876,8 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
   const keep = opts.columns ? new Set(opts.columns) : null;
   const cols = a.columns.filter((c) => !keep || keep.has(c.id));
   const ids = cols.flatMap((c) => c.rows);
-  const rows = a.rows.filter((r) => ids.includes(r.id));
+  const hidden = hiddenOf.get(viewKey(key)) ?? null;
+  const rows = a.rows.filter((r) => ids.includes(r.id) && !hidden?.has(r.id));
   const count = document.createElement("span");
   count.className = "fm-count-line";
   count.dataset.lmIdentities = String(rows.filter((r) => r.kind === "identity").length);
@@ -782,6 +897,17 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
     fitB.addEventListener("click", () => fmFit(key!));
     head.appendChild(fitB);
   }
+  // MICRO-PT39 · rows removed from this view: how many, and the way back
+  if (hidden?.size) {
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "fm-foldall lm-show-hidden";
+    back.dataset.lmShowHidden = String(hidden.size);
+    back.textContent = t("pt39.showHidden", { n: hidden.size });
+    back.title = t("pt39.showHiddenTitle");
+    back.addEventListener("click", () => { lmShowAll(key); host?.changed(); });
+    head.appendChild(back);
+  }
   if (asks.landscape.stale || (!host.landscape() && asks.observations.stale)) head.classList.add("fm-stale");
   body.appendChild(head);
   if (withBar) body.appendChild(bindingsBar(a, t));
@@ -797,7 +923,7 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
   // engine's canvas, touched by its hit test; no SVG in the page (the panel
   // drawn without the engine — step 2 read alone — keeps its SVG)
   if (canvas && engineOn()) {
-    const drawn = lmScene(a, { ...opts, sel, t, lit: host.lit?.() ?? null });
+    const drawn = lmScene(a, { ...opts, sel, t, lit: host.lit?.() ?? null, selSet: host.selection?.() ?? null, hidden });
     body.classList.add("fm-body-canvas");
     wrap.dataset.lmScene = String(drawn.scene.pal.lm?.shown ?? 0);
     setEngineScene(wrap, drawn.scene);
@@ -805,7 +931,7 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
     armEngineView(wrap, key!, { lanes: () => drawn.scene.lanes, boxList: () => rows });
   } else {
     // the SVG shown; its scene kept beside it (the hit test, the probes), not painted
-    const drawn = lmScene(a, { ...opts, sel, t, lit: host.lit?.() ?? null });
+    const drawn = lmScene(a, { ...opts, sel, t, lit: host.lit?.() ?? null, selSet: host.selection?.() ?? null, hidden });
     wrap.innerHTML = drawn.svg;
     setEngineScene(wrap, drawn.scene, false);
     if (canvas) {
@@ -813,7 +939,7 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
       armEngineView(wrap, key!, { boxes: { sel: "g[data-lm-x]", x: "data-lm-x", y: "data-lm-y", w: "data-lm-w", h: "data-lm-h" } });
     }
   }
-  wire(wrap, a);
+  wire(wrap, a, key);
   const c = sel ? card(a, sel, t) : null;
   if (c) body.appendChild(c);
 }

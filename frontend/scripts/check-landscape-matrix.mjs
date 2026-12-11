@@ -126,6 +126,35 @@ const LM = await load("landscape-matrix.ts", "lab", [paletteStub]);
   eq(LM.relPath("C:/x", "D:/y/e.em.json"), "D:/y/e.em.json", "relPath: another root, the path itself");
 }
 
+// ── 2b · MICRO-PT39 · the Palimpsest's gestures here: the multiple selection
+// drawn, «Remove from the view» (a view forgets rows, the graph keeps them) ──
+{
+  const row = (id, kind, extra = {}) => ({ id, kind, name: id.toUpperCase(), site: "S", lanes: ["L1"], lane: "L1", lane_rule: null,
+    uncertain: false, scale: null, evidence: kind === "identity" ? "stratigraphic" : null, members: kind === "identity" ? 2 : 0,
+    members_rule: null, members_from: [], rooms: [], alternative: null, life: null, declared_horizon: null, ...extra });
+  const A = { lanes: [{ id: "L1", name: "E1", start: 0, end: 100, codes: [] }],
+    columns: [{ id: "S", name: "Site", code: "S", rows: ["u1", "u2", "i1"] }],
+    rows: [row("u1", "ut"), row("u2", "ut"), row("i1", "identity", { members_from: [{ graph_id: "G", rule: null, handle: "H1", handle_name: "h", members: 2 }] })],
+    chain: [], after: [], bindings: [], sites: [], neighbours: {}, focus: null, types: { u1: "UT", u2: "UT0" } };
+  const t = (k) => k;
+  const rowsOf = (o) => LM.lmScene(A, { counts: true, t, ...o }).scene.pal.hits.filter((h) => h.kind === "row" && !h.appearance);
+  eq(rowsOf({}).map((h) => h.id).sort(), ["i1", "u1", "u2"], "PT39: the three rows drawn");
+  const sel = rowsOf({ selSet: new Set(["u1", "H1"]) });
+  eq(sel.filter((h) => h.facts.selected).map((h) => h.id).sort(), ["i1", "u1"],
+     "PT39: the multiple selection drawn — a UT by its id, an identity by its handle in the active graph");
+  eq(rowsOf({ hidden: new Set(["u2"]) }).map((h) => h.id).sort(), ["i1", "u1"], "PT39: a row removed from the view is not drawn");
+  ok(/U2/.test(LM.lmScene(A, { counts: true, t }).svg) && !/U2/.test(LM.lmScene(A, { counts: true, t, hidden: new Set(["u2"]) }).svg),
+     "PT39: …nor in the SVG of the panel drawn without the engine");
+  LM.lmHide("lm:w1", ["u2"]);
+  eq([LM.lmHidden("lm:w1"), LM.lmHidden("lm:w2")], [["u2"], []], "PT39: removed from ONE view (per window), not from the others");
+  LM.lmShowAll("lm:w1");
+  eq(LM.lmHidden("lm:w1"), [], "PT39: «Show the removed rows» brings them back");
+  // the gestures are wired in the module (source): the lasso shared with the Palimpsest, the right click to the page
+  const src = fs.readFileSync(path.join(ROOT, "frontend/src/landscape-matrix.ts"), "utf8");
+  ok(/fmArmLasso\(wrap,/.test(src) && /addEventListener\("contextmenu"/.test(src) && /host\.menu\(\{/.test(src),
+     "PT39: the Landscape Matrix arms the Palimpsest's lasso (fmArmLasso) and its own right click (host.menu)");
+}
+
 // ── 3 · 4 · 5 · the bridge and the page ─────────────────────────────────────
 const S3D = process.env.S3D ?? path.resolve(ROOT, "../s3Dgraphy");
 const py = path.join(S3D, ".venv/bin/python");

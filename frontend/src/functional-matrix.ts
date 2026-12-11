@@ -3456,6 +3456,24 @@ function armBubbleDrag(wrap: HTMLElement, h: FmHost): void {
  *  inside; ⇧ / ⌘ held adds to the selection. MICRO-PT36 · «the empty» and
  *  «inside» are the scene's (its hit test, its centres). */
 function armLasso(wrap: HTMLElement, h: FmHost): void {
+  fmArmLasso(wrap, (s, inside) => {
+    const ids: string[] = [];
+    const push = (id: string | null) => { if (id && !ids.includes(id)) ids.push(id); };
+    // the same order as before: the works (not their later appearances), the sub-works, the members
+    for (const hh of s.pal.hits) if ((hh.kind === "bubble" || hh.kind === "brace") && !hh.appearance && inside(hh)) push(hh.id);
+    for (const hh of s.pal.hits) if (hh.kind === "sub" && inside(hh)) push(hh.id);
+    for (const hh of s.pal.hits) if (hh.kind === "inst" && inside(hh)) push(hh.id);
+    return ids;
+  }, (ids, add) => h.create?.selectMany?.(ids, add));
+}
+
+/** MICRO-PT39 · the lasso of the Palimpsest, for every scene on the engine
+ *  (the Landscape Matrix too): a drag on the EMPTY of the drawing (the scene's
+ *  hit test finds nothing there) draws the box `div.fm-lasso[data-fm-lasso]`;
+ *  at the release `collect` names the hits whose screen centre is inside,
+ *  `apply` takes them (`add`: ⇧ / ⌘ held at the press). Esc: nothing. */
+export function fmArmLasso(wrap: HTMLElement, collect: (s: PalScene, inside: (hh: PalHit) => boolean) => string[],
+                           apply: (ids: string[], add: boolean) => void): void {
   wrap.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 0 || spaceDown) return;
     if ((ev.target as Element).closest("button, a, input, select")) return;
@@ -3496,13 +3514,7 @@ function armLasso(wrap: HTMLElement, h: FmHost): void {
       setTimeout(() => { dragJustEnded = false; }, 0);
       const r = rect(e);
       const inside = (hh: PalHit): boolean => { const c = screenOf(wrap, hh); return c.x >= r.l && c.x <= r.r && c.y >= r.t && c.y <= r.b; };
-      const ids: string[] = [];
-      const push = (id: string | null) => { if (id && !ids.includes(id)) ids.push(id); };
-      // the same order as before: the works (not their later appearances), the sub-works, the members
-      for (const hh of s.pal.hits) if ((hh.kind === "bubble" || hh.kind === "brace") && !hh.appearance && inside(hh)) push(hh.id);
-      for (const hh of s.pal.hits) if (hh.kind === "sub" && inside(hh)) push(hh.id);
-      for (const hh of s.pal.hits) if (hh.kind === "inst" && inside(hh)) push(hh.id);
-      h.create?.selectMany?.(ids, add);
+      apply(collect(s, inside), add);
     };
     const esc = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
