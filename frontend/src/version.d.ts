@@ -15,3 +15,8 @@ declare const __EM_LAZY_3D__: boolean;
 // `features.ts LAB`, never directly: that one survives a bundle without the
 // define.
 declare const __EM_LAB__: boolean;
+
+// MICRO-PT38 · the `s3dgraphy==X` pin of tools/requirements.txt at build time
+// (vite.config.ts); "" when the file was not there (a build without tools/).
+// Read it through `s3d-version.ts S3D_PINNED`.
+declare const __S3DGRAPHY_PIN__: string;

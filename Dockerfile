@@ -74,6 +74,9 @@ RUN npm ci
 # `scripts/` sta fuori da frontend/ ed è quello che `set-version` e i controlli
 # usano; `../scripts` perché il package.json li chiama così.
 COPY scripts /build/scripts
+# MICRO-PT38 · la versione di s3Dgraphy pinnata, letta da vite.config.ts per il
+# riquadro delle versioni
+COPY tools/requirements.txt /build/tools/requirements.txt
 COPY frontend ./
 
 # ENTRAMBE, in un comando solo perché sono un artefatto solo.

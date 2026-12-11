@@ -11,6 +11,16 @@ const readVersion = () =>
   (JSON.parse(readFileSync(PKG_PATH, "utf-8")) as { version: string }).version;
 const pkg = { version: readVersion() };
 
+// MICRO-PT38 · the s3Dgraphy this build pins (tools/requirements.txt), shown in
+// the version box beside the one the bridge really imported. Read once, at
+// start; "" when the file is not there (the Docker build copies it, see Dockerfile).
+const readS3dPin = (): string => {
+  try {
+    const req = readFileSync(fileURLToPath(new URL("../tools/requirements.txt", import.meta.url)), "utf-8");
+    return /^\s*s3dgraphy(?:\[[^\]]*\])?\s*==\s*([^\s;#]+)/im.exec(req)?.[1] ?? "";
+  } catch { return ""; }
+};
+
 // …and in DEV the badge must not lie either. `define` is read once, when Vite
 // starts, so a `./em.sh devrel` bump left em.localhost showing dev.8 for weeks
 // while serving current code. A version change in package.json restarts the
@@ -208,7 +218,8 @@ export default defineConfig(({ command }) => {
   // every module request resolve against whatever directory the page was asked
   // for. Two situations, two answers, one line each.
   base: command === "serve" ? devBase : "./",
-  define: { __EMSTUDIO_VERSION__: JSON.stringify(pkg.version), __EM_LAZY_3D__: JSON.stringify(lazy3d),
+  define: { __EMSTUDIO_VERSION__: JSON.stringify(pkg.version), __S3DGRAPHY_PIN__: JSON.stringify(readS3dPin()),
+            __EM_LAZY_3D__: JSON.stringify(lazy3d),
             __EM_LAB__: JSON.stringify(lab) },
   // The EDITOR is one file you can double-click, and that is a product
   // property: it opens from a USB stick, in a trench, with no server. The
