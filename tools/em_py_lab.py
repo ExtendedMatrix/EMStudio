@@ -130,6 +130,28 @@ def landscape_matrix_answer(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         return 501, {"ok": False, "error": f"this s3dgraphy has no functional_zoom: {exc}"}
     lang = "it" if str(body.get("lang") or "en").lower().startswith("it") else "en"
     lanes = body.get("lanes") if isinstance(body.get("lanes"), list) else None
+    if body.get("mode") == "observations":
+        # MICRO-PT34 · the Landscape Matrix of a STUDY (no landscape file): the
+        # graph read as its own landscape — its UT and −UT (and its works, the
+        # handles) by lane; the lanes the page's, else the graph's epochs (so a
+        # drop on a lane is «Move here»: has_first_epoch)
+        doc = body.get("graph")
+        if not isinstance(doc, dict):
+            return 400, {"ok": False, "error": "graph (an em.json) is required"}
+        graph, _w = api.load_emjson(doc)
+        if not lanes:
+            from s3dgraphy.functional_matrix import matrix_lanes  # noqa: PLC0415
+            lanes = [dict(ln) for ln in matrix_lanes(graph, None)]
+        out = Z.landscape_view(graph, header={}, lanes=lanes, sources=[], base_dir=None,
+                               read_missing=False, lang=lang)
+        # the frame of the question: the districts (the trays) of the graph
+        from s3dgraphy import landscape as LS  # noqa: PLC0415
+        out["districts"] = [{"id": n.node_id, "name": n.name,
+                             "kind": (getattr(n, "data", None) or {}).get("district_kind")}
+                            for n in LS.landscape_units_of(graph) if LS.kind_of(n) == "district"]
+        out["types"] = {r["id"]: getattr(graph.find_node_by_id(r["id"]), "node_type", None) for r in out["rows"]}
+        out["ok"] = True
+        return 200, out
     if body.get("mode") == "identities":
         doc = body.get("graph")
         if not isinstance(doc, dict):
@@ -369,6 +391,79 @@ def _functional_proposals_route(handler: Any, route: str, raw: bytes) -> None:
     handler._json(out, status)
 
 
+# ── MICRO-PT34 · «Read as…»: a free geometry becomes an observation or an extent ─
+#
+# ``POST /read-as {doc, doc_path?, kind: UT|UT0|district, name, wkt, epoch?,
+# source?, district_kind?}`` → a NEW landscape unit of the datamodel
+# (s3Dgraphy ``landscape.add_topographic_unit`` / ``add_negative_topographic_unit``
+# / ``add_district``), the geometry its representation: the quale footprint
+# (``gis.footprint.write_footprint``, a vector: the boundaries are vectors), its
+# source the document chosen; its first epoch (``has_first_epoch``) when given.
+# The work is not here: it is ``/graph/pattern-from-geometry`` (MICRO-PT8).
+# One delta, one undo step. Nothing new in the grammar.
+
+READ_AS_KINDS = ("UT", "UT0", "district")
+
+
+def read_as_answer(handler: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    try:
+        from s3dgraphy import landscape as LS  # noqa: PLC0415
+        from s3dgraphy.gis import footprint as FP  # noqa: PLC0415
+    except ImportError as exc:
+        return 501, {"ok": False, "error": f"this s3dgraphy has no landscape units: {exc}"}
+    kind = str(body.get("kind") or "")
+    if kind not in READ_AS_KINDS:
+        return 400, {"ok": False, "error": f"kind must be one of {', '.join(READ_AS_KINDS)}"}
+    if not isinstance(body.get("doc"), dict):
+        return 400, {"ok": False, "error": "doc (an em.json) is required"}
+    wkt = str(body.get("wkt") or "")
+    if not wkt:
+        return 400, {"ok": False, "error": "wkt (the geometry) is required"}
+    name = str(body.get("name") or "").strip() or kind
+    graph, _folder = handler._graph_of(body)
+    epoch = str(body.get("epoch") or "") or None
+    if epoch and getattr(graph.find_node_by_id(epoch), "node_type", None) != "EpochNode":
+        return 422, {"ok": False, "error": f"{epoch!r} is not an epoch of this graph"}
+    source = str(body.get("source") or "") or None
+    if source and graph.find_node_by_id(source) is None:
+        return 422, {"ok": False, "error": f"{source!r} is not a node of this graph"}
+
+    def write() -> Dict[str, Any]:
+        if kind == "UT":
+            node = LS.add_topographic_unit(graph, name)
+        elif kind == "UT0":
+            node = LS.add_negative_topographic_unit(graph, name)
+        else:
+            node = LS.add_district(graph, name, district_kind=body.get("district_kind") or None)
+        fp = FP.write_footprint(graph, node.node_id, wkt, sources=[source] if source else (),
+                                method="sketch", note="Footprint drawn in EMStudio's Space and read as this unit")
+        if epoch:
+            graph.add_edge(f"{node.node_id}__has_first_epoch__{epoch}", node.node_id, epoch, "has_first_epoch")
+        return {"id": node.node_id, "node_type": node.node_type, "footprint": fp.get("property_id")}
+
+    try:
+        got, delta = handler._gis_delta(graph, write)
+    except (FP.FootprintRefused, ValueError, KeyError) as exc:
+        return 422, {"ok": False, "error": str(exc)}
+    return 200, {"ok": True, **got, "delta": delta}
+
+
+def _read_as_route(handler: Any, route: str, raw: bytes) -> None:
+    import json  # noqa: PLC0415
+    try:
+        body = json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception as exc:  # noqa: BLE001
+        handler._fail(400, f"bad JSON: {exc}")
+        return
+    try:
+        status, out = read_as_answer(handler, body if isinstance(body, dict) else {})
+    except Exception as exc:  # pragma: no cover — surface to the UI
+        import traceback  # noqa: PLC0415
+        traceback.print_exc()
+        status, out = 500, {"ok": False, "error": f"read as failed: {exc}"}
+    handler._json(out, status)
+
+
 #: the bridge's POST routes this module adds (em_bridge.py merges them into
 #: POST_ROUTES when this module is importable: the dev stack and the lab sidecar)
 POST_ROUTES: Dict[str, Callable[[Any, str, bytes], None]] = {
@@ -376,6 +471,7 @@ POST_ROUTES: Dict[str, Callable[[Any, str, bytes], None]] = {
     "/landscape-matrix": _landscape_matrix_route,
     "/landscape-cube": _landscape_cube_route,
     "/functional-proposals": _functional_proposals_route,
+    "/read-as": _read_as_route,
 }
 
 
