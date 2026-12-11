@@ -894,6 +894,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
      *  make on the screen, a share of the canvas diagonal — 1e9 when the camera is inside it or the box crosses
      *  behind it (as close as it gets), null when none of them has a proxy */
     __spaceFootprints?: (groups: string[][]) => Array<number | null>;
+    /** MICRO-PT33 · the camera at the distance where `units` fill `share` of the diagonal */
+    __spaceFrameShare?: (units: string[], share: number, smooth?: boolean) => boolean;
   };
   probe.__spaceSelected = () => ({ selected: items.filter((i) => i.selected).map((i) => `${i.kind}:${i.id}`),
     active: items.find((i) => i.active) ? `${items.find((i) => i.active)!.kind}:${items.find((i) => i.active)!.id}` : null });
@@ -3645,6 +3647,49 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           }
           return Math.round(Math.hypot(x1 - x0, y1 - y0) / Math.max(1, Math.hypot(r.width, r.height)) * 1000) / 1000;
         });
+      };
+      // MICRO-PT33 (183 p.3: la scala del grafo e quella dello Spazio si
+      // seguono) · the camera brought to the distance at which `units` fill
+      // `share` of the view's diagonal — the measure of `__spaceFootprints`,
+      // the rule the Pattern's «from the distance» reads back. The view does
+      // not turn; a flight, unless `smooth` is false. false: no proxy drawn.
+      probe.__spaceFrameShare = (units: string[], share: number, smooth = true): boolean => {
+        if (isOrtho || !(share > 0)) return false;
+        const want = new Set(units);
+        const bb = new THREE.Box3();
+        content.updateMatrixWorld(true);
+        content.traverseVisible((o: any) => {
+          if (o.isMesh && o.userData?.unitId && want.has(o.userData.unitId)) bb.expandByObject(o);
+        });
+        if (bb.isEmpty()) return false;
+        const r = renderer.domElement.getBoundingClientRect();
+        const shareNow = (): number | null => {
+          camera.updateMatrixWorld(true);
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+          for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
+            const q = new THREE.Vector3(cx, cy, cz).project(camera);
+            if (q.z > 1 || q.z < -1) return null;
+            const x = (q.x + 1) / 2 * r.width, y = (1 - q.y) / 2 * r.height;
+            x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+          }
+          return Math.hypot(x1 - x0, y1 - y0) / Math.max(1, Math.hypot(r.width, r.height));
+        };
+        finishAnim();
+        const start = camState();
+        const sphere = bb.getBoundingSphere(new THREE.Sphere());
+        let rad = sphere.radius * 0.5 / share;
+        let to = frameSphere(start, arr(sphere.center), rad, FOV, persp.aspect);
+        // two passes: the projection of a box is not the sphere's
+        for (let i = 0; i < 3; i++) {
+          applyCam(to);
+          const m = shareNow();
+          if (m == null || Math.abs(m - share) < 0.01) break;
+          rad *= m / share;
+          to = frameSphere(start, arr(sphere.center), rad, FOV, persp.aspect);
+        }
+        applyCam(start);
+        if (smooth) flyCam(to, "scale"); else applyCam(to);
+        return true;
       };
       // ── MICRO-PT7 · the patterns' representation: volume, areal, point ─────
       // (E.D., 7 Dec 2026: «il tempio da lontano è un punto»). The caller says

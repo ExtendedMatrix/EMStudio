@@ -14067,6 +14067,15 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .fm-canvas > svg.fm-svg { will-change: transform; }
 .fm-canvas.fm-panning { cursor: grabbing; }
 .fm-canvas.fm-nesting, .fm-canvas.fm-nesting * { cursor: copy !important; }
+/* MICRO-PT33 · one engine: the lanes of the Palimpsest and of the Landscape
+   Matrix drawn by the Matrix's renderer on two canvases (lane-engine.ts) —
+   the washes under the drawing, the rails and chips over it, pinned left */
+.fm-engine { position: relative; }
+.fm-engine > canvas.fm-lanes-cv { position: absolute; left: 0; top: 0; pointer-events: none; }
+.fm-engine > canvas.fm-lanes-back { z-index: 0; }
+.fm-engine > svg.fm-svg { position: relative; z-index: 1; }
+.fm-engine > canvas.fm-lanes-front { z-index: 2; }
+.fm-engine .fm-lane > :is(.fm-lanebg, .fm-lanebg2, .fm-laneline, .fm-lanetxt, .fm-lanedate) { display: none; }
 .fm-svg .fm-box.fm-moving { opacity: .88; cursor: grabbing; }
 .fm-svg .fm-box.fm-moving .fm-bubble-disc { filter: drop-shadow(0 2px 4px rgba(0,0,0,.25)); }
 /* at the lane's edge the moved circle stops: the lane's border says it */
@@ -14110,6 +14119,13 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
    glyph (lower left corner); open, a «×» in its upper right corner closes it */
 .dc-body { position: relative; }
 .dc-body > .dc-legend-btn { left: 10px; bottom: 10px; }
+/* MICRO-PT33 · the one Cube: the distance between the planes, compact → exploded */
+.dc-gap { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-muted); }
+.dc-gap input[type="range"] { width: 96px; margin: 0; }
+.dc-gap-end { white-space: nowrap; }
+/* MICRO-PT33 · «⇄ 3D»: the scale of the graph and of the Space follow each other */
+.fm-scale-sync { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); cursor: pointer; }
+.fm-scale-sync[aria-pressed="true"] { background: var(--accent-soft, var(--bg-hover)); color: var(--text); border-color: var(--accent); }
 .dc-body .lc-footer[data-dc-legend="open"] { position: relative; padding-right: 24px; }
 .dc-body .lc-footer[hidden] { display: none !important; }   /* MICRO-PT28 E · folded: the class sets display, the attribute must win */
 .dc-legend-close {

@@ -451,8 +451,13 @@ import {
   drawnDateInvites,
   invalidateRoutes,
   render,
+  renderLanes,
   type ConnectDrag,
 } from "./renderer";
+// MICRO-PT33 · one engine: the lanes of the Palimpsest and of the Landscape
+// Matrix drawn by the Matrix's renderer, given here (never imported by them)
+import { setLaneRenderer } from "./lane-engine";
+setLaneRenderer(renderLanes);
 import { cardItems, makeRoom, sceneItems, sceneOverlaps } from "./scene-overlaps";
 import {
   allowedEdgeTypes,
@@ -562,7 +567,7 @@ import { FU_TYPE as JAR_FU_TYPE, MEMBER_EDGE as JAR_MEMBER_EDGE, defaultEpoch as
 // MICRO-PT5 · EMBARGO (functional-matrix) · creating a pattern, of a wider scale
 // too: «Group into a pattern…», «New pattern…», «Part of…» — behind FM_ON
 import { SCALES as PT5_SCALES } from "./functional-jar";
-import { fmScaleMode, fmSpaceScale, setFmScaleStep, FM_SCALES } from "./functional-matrix";
+import { fmScaleMode, fmScaleSync, fmSpaceScale, fmSyncLog, setFmScaleStep, setFmScaleSync, FM_SCALES } from "./functional-matrix";
 // MICRO-PT7 · EMBARGO (functional-matrix) · the representation of a pattern in the Space
 import { inRing as ptInRing, pointWkt as ptPointWkt, polygonRingsWkt as ptPolygonRingsWkt, polygonWkt as ptPolygonWkt, repRingDiag, repScaleFromSize } from "./pattern-representation";
 import { patternRules } from "./pattern-rules";
@@ -3890,6 +3895,9 @@ window.__EM_SCENE__ = () => {
     const sc = sceneOfWinBase(winId, "matrix");
     return { shown: ptNodesShown(winId), drawn: (sc?.nodes ?? []).filter((n) => isPatternType(n.node.node_type)).map((n) => n.id) };
   },
+  /** MICRO-PT33 · the scale that follows (graph ⇄ 3D): read (no `on`) or set; its log */
+  fmScaleSync: (on?: boolean) => { if (FM_ON && typeof on === "boolean") { setFmScaleSync(on); renderAreaHeaders(); } return FM_ON ? fmScaleSync() : null; },
+  fmSyncLog: () => (FM_ON ? fmSyncLog() : null),
   /** MICRO-PT28 C/D · the Space's pins as given to the scene: the scale they are
    *  labelled by and, per pin, the pattern of that scale that names it */
   ptRep: (winId?: string) => {
@@ -20742,6 +20750,14 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
       if (f && el.getClientRects().length) return f(groups);
     }
     return null;
+  },
+  // MICRO-PT33 · the scale that follows: the first Space shown brought to the step's distance
+  frameShare: (units: string[], share: number) => {
+    for (const el of document.querySelectorAll<HTMLElement>(".scn-host[data-scn]:not(.vw-scene):not(.nv-scene-host)")) {
+      const f = (el as unknown as { __spaceFrameShare?: (u: string[], s: number) => boolean }).__spaceFrameShare;
+      if (f && el.getClientRects().length) return f(units, share);
+    }
+    return false;
   } } : {}),
   // MICRO-SP6 p.3 · ONE declared scale: «create one» above it — MICRO-PT5's
   // «Group into a pattern…» on the patterns of that step (the scale proposed:
@@ -81431,7 +81447,9 @@ registerBuiltinSurfaces({
   },
   // MICRO-PT11 · the Data cube: the Cube, the plan by horizon or the exploded view (its mode)
   renderDataCubeInto: (body: HTMLElement, win: Win) => {
-    if (LC_ON) renderDataCubeInto(body, win.id, winModeOf(win) as DcMode);
+    // MICRO-PT33 · the old mode «Exploded» is the Cube with its planes parted
+    if (LC_ON && win.state?.["mode.data-cube"] === "exploded") { win.state["mode.data-cube"] = "cube"; renderDataCubeInto(body, win.id, "exploded"); }
+    else if (LC_ON) renderDataCubeInto(body, win.id, winModeOf(win) as DcMode);
     else { body.textContent = ""; body.appendChild(emptyState("lc.offSwitch")); }
   } } : {}),
   // …and the two the hosted panels need: which tab this window shows, and how a
