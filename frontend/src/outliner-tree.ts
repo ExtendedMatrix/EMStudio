@@ -111,6 +111,17 @@ export const DEFAULT_OPTS: OutlinerOpts = {
  *  A unit's group (PD_SU004…) is the unit's paradata and stays. */
 let systemParadataShown = false;
 export function setSystemParadataShown(on: boolean): void { systemParadataShown = on; }
+/** MICRO-PT35 p.1 (E.D., 11 Dec 2026, PT34 d.3: «sì») · EMBARGO (lab: main.ts
+ *  sets it with the Landscape / Functional Matrix on) · the units of the other
+ *  scales — the `LandscapeUnitNode`s (UT, −UT, district) and the works
+ *  (`FunctionalUnitNodeGroup`) — are listed in the dimension «units», not in
+ *  «Other», so the search finds them and a drag onto a lane starts from there.
+ *  They stay apart from the stratigraphic units (`isUnitType` is unchanged):
+ *  counts, proxies, finds and the Sheets read only those. */
+let scaleUnitsInUnits = false;
+export function setScaleUnitsInUnits(on: boolean): void { scaleUnitsInUnits = on; }
+/** MICRO-PT35 · a unit of another scale: a landscape unit or a work (by the datamodel's classes) */
+export const isScaleUnit = (n: EmNode): boolean => n.node_type === "FunctionalUnitNodeGroup" || is(n, "LandscapeUnitNode");
 /** the paradata groups of the graph itself and of the epochs, by their owner */
 export function systemParadataGroups(doc: EmDocument): Set<string> {
   const byId = new Map(doc.graph.nodes.map((n) => [n.id, n]));
@@ -431,6 +442,7 @@ export function dimOf(n: EmNode, gisIds: Set<string>): Dim | null {
   if (t === "representation_model_doc" || t === "representation_model_sf") return null;   // under its owner
   if (gisIds.has(n.id)) return "gis";
   if (isUnitType(t)) return "units";
+  if (scaleUnitsInUnits && isScaleUnit(n)) return "units";
   if (is(n, "DocumentNode")) return "documents";
   if (is(n, "AuthorNode")) return "authors";
   if (t === "EpochNode") return "epochs";
@@ -462,10 +474,14 @@ function graphKids(g: OutlinerGraphIn, b: BuildIn): TNode[] {
   const gisIds = new Set(facts.gis.map((x) => x.id));
   const lists = new Map<Dim, EmNode[]>();
   const sysPd = systemParadataShown ? null : systemParadataGroups(doc);
+  // MICRO-PT35 · the units of the other scales (UT, −UT, district, works): in
+  // the dimension «units», kept in a list of their own (see setScaleUnitsInUnits)
+  const scaleUnits: EmNode[] = [];
   for (const n of live) {
     const d = dimOf(n, gisIds);
     if (!d) continue;
     if (sysPd?.has(n.id)) continue;
+    if (d === "units" && !isUnitType(n.node_type)) { if (!opts.strata) scaleUnits.push(n); continue; }
     const l = lists.get(d);
     if (l) l.push(n); else lists.set(d, [n]);
   }
@@ -644,9 +660,23 @@ function graphKids(g: OutlinerGraphIn, b: BuildIn): TNode[] {
           glyph: String(rm.node_type), eye: `rm:${rm.id}` }, present: true, match: nameOf(rm).toLowerCase() }));
       return leaf(n, `units/${n.id}`, present(n), facts.proxies.has(n.id) ? { eye: `proxy:${n.id}` } : {}, sub);
     };
-    if (opts.hierarchy !== "epoch") return grouped("units", units, mk);
+    if (opts.hierarchy !== "epoch") return grouped("units", [...units, ...scaleUnits], mk);
     const ol = outlineOf();
     const out: TNode[] = [];
+    // MICRO-PT35 · the works and the landscape units by their own epochs
+    // (has_first_epoch, survive_in_epoch), after the stratigraphic units
+    const scaleAt = new Map<string, EmNode[]>();
+    const scaleNone: EmNode[] = [];
+    for (const n of [...scaleUnits].sort(byName)) {
+      const e = epochsOfNode(n.id).filter((x) => byId.has(x));
+      if (!e.length) scaleNone.push(n);
+      for (const x of e) { const l = scaleAt.get(x); if (l) l.push(n); else scaleAt.set(x, [n]); }
+    }
+    const scaleRows = (epId: string, list: EmNode[]): TNode[] => list.map((u) => {
+      const t = leaf(u, `units/ep:${epId}/su:${u.id}`, false);
+      t.row = { ...t.row, epochAt: epId };
+      return t;
+    });
     // an epoch with no unit of its own stays as the heading of its sub-epochs
     // that have some (the outline lists them depth first: read it backwards)
     const keepEp = new Set<string>();
@@ -668,17 +698,32 @@ function graphKids(g: OutlinerGraphIn, b: BuildIn): TNode[] {
         return t;
       });
     ol.epochs.forEach((e) => { if (!keepEp.has(e.node.id) && presU(e.node.id, false).survive.length) keepEp.add(e.node.id); });
+    // an epoch that holds only works or landscape units stays, and so do its parents
+    ol.epochs.forEach((e, i) => {
+      if (!scaleAt.has(e.node.id)) return;
+      keepEp.add(e.node.id);
+      for (let j = i - 1, d = e.depth; j >= 0 && d > 0; j--) if (ol.epochs[j].depth < d) { keepEp.add(ol.epochs[j].node.id); d = ol.epochs[j].depth; }
+    });
     for (const e of ol.epochs) {
       if (!keepEp.has(e.node.id)) continue;
       out.push({ row: { key: k(`units/ep:${e.node.id}`), kind: "group", label: nameOf(e.node), id: e.node.id, slot: g.slot, glyph: "EpochNode",
         title: e.start != null || e.end != null ? `${e.start ?? "…"} – ${e.end ?? "…"}` : undefined },
         kids: [...e.units.map((u) => { const t = mk(u.node); t.row = { ...t.row, key: k(`units/ep:${e.node.id}/${u.node.id}`), epochAt: e.node.id }; (t as TNode & { indent?: number }).indent = u.depth; return t; }),
-          ...survivors(e.node.id)],
+          ...survivors(e.node.id), ...scaleRows(e.node.id, scaleAt.get(e.node.id) ?? [])],
         def: true, present: true, match: nameOf(e.node).toLowerCase() });
       (out[out.length - 1] as TNode & { indent?: number }).indent = e.depth;
     }
-    if (ol.unplaced.length) out.push({ row: { key: k("units/ep:-"), kind: "group", label: texts.noEpoch },
-      kids: ol.unplaced.map((u) => { const t = mk(u.node); t.row = { ...t.row, epochAt: "" }; return t; }), def: true });
+    // MICRO-PT35 · a work or a landscape unit in an epoch the outline does not list
+    const listed = new Set(ol.epochs.map((e) => e.node.id));
+    for (const [epId, l] of scaleAt) {
+      if (listed.has(epId)) continue;
+      const ep = byId.get(epId)!;
+      out.push({ row: { key: k(`units/ep:${epId}`), kind: "group", label: nameOf(ep), id: epId, slot: g.slot, glyph: "EpochNode" },
+        kids: scaleRows(epId, l), def: true, present: true, match: nameOf(ep).toLowerCase() });
+    }
+    if (ol.unplaced.length || scaleNone.length) out.push({ row: { key: k("units/ep:-"), kind: "group", label: texts.noEpoch },
+      kids: [...ol.unplaced.map((u) => { const t = mk(u.node); t.row = { ...t.row, epochAt: "" }; return t; }),
+        ...scaleRows("", scaleNone).map((t) => ({ ...t, row: { ...t.row, key: k(`units/ep:-/su:${t.row.id}`) } }))], def: true });
     return out;
   };
 

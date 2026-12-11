@@ -96,13 +96,17 @@ export type OverlayKey =
   /** MICRO-PT14 · the extractors placed in the world, lit to model on them (lab:
    *  under embargo; OFF by default — «da accendere nei contesti molto complessi») */
   | "s3_extractors"
+  /** MICRO-PT35 · the footprints of the landscape units (UT, −UT, district; lab:
+   *  under embargo; on), and the sketches already read as one of them (off: the
+   *  footprint stands for its sketch, which shows again only when asked) */
+  | "s3_land_footprints" | "s3_land_sketches_read"
   // Drawing
   | "genre"
   | "lock"
   | "fold_count";
 
 export type OverlayGroupKey = "rights" | "paradata" | "time" | "checks" | "threed" | "drawing"
-  | "s3_guides" | "s3_text" | "s3_objects" | "space3d_decor" | "s3_geometry" | "s3_categories" | "s3_patterns" | "s3_paleo" | "s3_extractors";
+  | "s3_guides" | "s3_text" | "s3_objects" | "space3d_decor" | "s3_geometry" | "s3_categories" | "s3_patterns" | "s3_paleo" | "s3_extractors" | "s3_landscape";
 
 /** MICRO-GIZMO-ASSI · a value of a view's overlays, not a switch: a slider of
  *  the «Geometry» group (Blender's Overlays ▸ Geometry) */
@@ -263,6 +267,13 @@ export const OVERLAY_GROUPS: readonly OverlayGroup[] = [
   // section of its own, OFF by default, lab only; the filters, the legend and the
   // count are drawn by main.ts under the switch
   ...(LAB ? [{ key: "s3_extractors" as OverlayGroupKey, items: [{ key: "s3_extractors" as OverlayKey, kind: "extractor" }] }] : []),
+  // MICRO-PT35 (E.D., 11 Dec 2026, PT34 d.6) · the landscape units by their
+  // footprint (the glyph and colours of the visual rules), and the sketches read
+  // as one of them, shown only when asked; lab only
+  ...(LAB ? [{ key: "s3_landscape" as OverlayGroupKey, items: [
+    { key: "s3_land_footprints" as OverlayKey, kind: "UT" },
+    { key: "s3_land_sketches_read" as OverlayKey, text: "◇" },
+  ] }] : []),
 ];
 
 export const OVERLAY_VALUES: readonly OverlayValueItem[] = OVERLAY_GROUPS.flatMap((g) => g.values ?? []);
@@ -313,7 +324,7 @@ export function defaultOverlays(view: OverlayView): OverlayState {
   // MICRO-SPAZIO-3D · the Space opens as it did: the proxies FILLED (the wire is
   // a choice), everything else on. MICRO-GIZMO-ASSI · as it did too: the axis
   // Z was never drawn (Blender's default: X and Y), the sketches had no label
-  return { master: true, off: view === "space" ? ["s3_axis_z", "s3_labels_sketch", "s3_proxy_wire", "s3_stats", ...(LAB ? ["s3_proxy_gradient", "s3_extractors"] as OverlayKey[] : [])] : [...GRAPH_DEFAULT_OFF] };
+  return { master: true, off: view === "space" ? ["s3_axis_z", "s3_labels_sketch", "s3_proxy_wire", "s3_stats", ...(LAB ? ["s3_proxy_gradient", "s3_extractors", "s3_land_sketches_read"] as OverlayKey[] : [])] : [...GRAPH_DEFAULT_OFF] };
 }
 
 /** A slider's value under this state (its default when untouched). */
@@ -341,7 +352,8 @@ export function withValue(st: OverlayState, key: OverlayValueKey, v: number): Ov
 }
 
 /** The Space's items (a group of their own). */
-const SPACE_GROUPS = new Set<OverlayGroupKey>(["s3_guides", "s3_text", "s3_objects", "space3d_decor", "s3_geometry", "s3_categories", "s3_patterns", "s3_paleo"]);
+const SPACE_GROUPS = new Set<OverlayGroupKey>(["s3_guides", "s3_text", "s3_objects", "space3d_decor", "s3_geometry", "s3_categories", "s3_patterns", "s3_paleo",
+  ...(LAB ? ["s3_landscape"] as OverlayGroupKey[] : [])]);
 const SPACE_KEYS = new Set<OverlayKey>(OVERLAY_GROUPS.filter((g) => SPACE_GROUPS.has(g.key)).flatMap((g) => g.items.map((i) => i.key)));
 
 /** The items a view can draw: the liquid Graph draws only its own few. */
@@ -408,7 +420,7 @@ export const NOBODY = "-";
 
 type Stored = Record<string, Partial<Record<OverlayView, OverlayState & { rev?: number }>>>;
 /** MICRO-GIZMO-ASSI · the revision of the Space's keys a remembered state was written with */
-export const SPACE_REV = 4;
+export const SPACE_REV = 5;
 
 function readAll(): Stored {
   try {
@@ -439,7 +451,9 @@ export function cleanOverlays(v: unknown, view: OverlayView): OverlayState {
   // the extractors) start off for a Space remembered before them — a remembered
   // `off` that does not name them would have lit them
   const born: OverlayKey[] = [...(before ? ["s3_axis_z", "s3_labels_sketch"] as OverlayKey[] : []), ...(rev < 3 ? ["s3_stats"] as OverlayKey[] : []),
-    ...(rev < 4 && LAB ? ["s3_proxy_gradient", "s3_extractors"] as OverlayKey[] : [])];
+    ...(rev < 4 && LAB ? ["s3_proxy_gradient", "s3_extractors"] as OverlayKey[] : []),
+    // MICRO-PT35 · rev 5: the sketches already read are born hidden (lab)
+    ...(rev < 5 && LAB ? ["s3_land_sketches_read"] as OverlayKey[] : [])];
   const off = was
     ? OVERLAY_KEYS.filter((k) => was.includes(k) || old.includes(k) || born.includes(k))
     : d.off;

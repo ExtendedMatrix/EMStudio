@@ -10358,6 +10358,16 @@ tr.tt-hidden { display: none; }
    colour of its source, the role a second ring (solid / dashed / dotted), a declared
    one dashed; its name beside (visual rules pattern.representation.point) */
 .scn-rep-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+/* MICRO-PT35 p.4 · the footprints of the landscape units: the glyph of the type (its
+   shape and colours from the visual rules) and the name on the centroid */
+.scn-lfp-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+.scn-lfp-pin { position: absolute; display: inline-flex; align-items: center; gap: 4px; transform: translate(-9px, -50%);
+  pointer-events: auto; cursor: pointer; white-space: nowrap; }
+.scn-lfp-glyph { display: inline-flex; width: 18px; height: 18px; }
+.scn-lfp-glyph > svg { width: 100%; height: 100%; overflow: visible; }
+.scn-lfp-name { font-size: 11px; padding: 1px 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.9); color: #111;
+  border: 1px solid var(--lfp-border, #8B5A2B); }
+.scn-lfp-pin.sel .scn-lfp-name { border-color: #f15800; background: #fff3e0; }
 /* MICRO-PT9 · the palaeosurface: the spot heights as glyphs of CONSTANT screen size
    (render_modes.point_glyph / spot_glyphs), their colour the family's */
 .scn-paleo-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; overflow: hidden; }

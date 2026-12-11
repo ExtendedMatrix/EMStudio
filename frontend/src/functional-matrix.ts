@@ -2081,7 +2081,7 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   sum.textContent = t("fm.legend.title");
   fold.append(sum, legend);
   head.append(count);
-  // MICRO-MF05 · «Read as…»: the selection read as a functional unit
+  // MICRO-MF05 · «Group as…» (PT35, was «Read as…»): the selection grouped as a functional unit
   if (h.jar) {
     const ra = document.createElement("button");
     ra.type = "button";

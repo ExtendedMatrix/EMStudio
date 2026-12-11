@@ -475,6 +475,22 @@ export interface ScenePatterns { sig: string; roots: string[]; items: ScenePatte
   /** MICRO-PT28 C/D · the scale the labels follow (null: each pin its own name) */
   scale?: string | null }
 
+/** MICRO-PT35 p.4 · EMBARGO (lab) · the FOOTPRINTS of the landscape units (UT,
+ *  −UT, district): the quale `footprint` (WKT) of each, already in three's axes
+ *  (main.ts + landscape-footprints.ts), drawn flat on the ground with the
+ *  colours, the line and the shape of its type in the visual rules
+ *  (`em_visual_rules` node_styles UT · UT0 · district): the outline in its
+ *  border colour and style, the inside in its fill, the glyph (its shape, an
+ *  inline <svg> made by the caller) and the name on the centroid. */
+export interface SceneLandFootprints {
+  sig: string;
+  items: Array<{ id: string; name: string; type: string;
+    /** the outer ring and the holes, (x, z) */
+    rings: Array<Array<[number, number]>>;
+    border: string; fill: string; style: "solid" | "dashed" | "dotted";
+    glyphHtml: string; selected: boolean }>;
+}
+
 /** MICRO-PT9 · EMBARGO (lab) · the palaeosurface of the epoch in front, already in
  *  three's axes and coloured by the render mode (main.ts + paleosurface.ts): the
  *  interpolated surfaces (a mesh per USV/s), the spot heights (a glyph of CONSTANT
@@ -583,6 +599,10 @@ export interface SpaceSceneOptions {
   onPatternPick?: (id: string) => void;
   /** MICRO-PT8 · the right click on a pattern's point (its menu: «Dai una rappresentazione…», «Confronta con…») */
   onPatternMenu?: (id: string, x: number, y: number) => void;
+  /** MICRO-PT35 · the footprints of the landscape units (null: the overlay off, the community build) */
+  landFootprints?: () => SceneLandFootprints | null;
+  /** …a click on one (its glyph or its name): the node */
+  onLandFootprintPick?: (id: string) => void;
   /** MICRO-PT9 · the palaeosurface of the epoch in front (null: the overlay off, the community build) */
   paleo?: () => ScenePaleo | null;
   /** …a click on an interpolated surface: its USV/s and the point (three's axes) */
@@ -2668,7 +2688,9 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         for (const id of [...sketchSet]) if (!want.has(id)) sketchSet.delete(id);
         attachGizmo();
       };
-      probe.__spaceSketches = () => listSketches().map((s: Sketch) => ({ ...s, selected: s.id === sketchSel || sketchSet.has(s.id), active: s.id === sketchSel }));
+      probe.__spaceSketches = () => listSketches().map((s: Sketch) => ({ ...s, selected: s.id === sketchSel || sketchSet.has(s.id), active: s.id === sketchSel,
+        // MICRO-PT35 · drawn now (the eye, «Isola», a sketch read as a landscape unit)
+        shown: sketchMeshes.get(s.id)?.visible ?? null }));
 
       // ── the decorators: grid and axes, the epoch's box ───────────────────
       const buildDecor = () => {
@@ -4086,6 +4108,92 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         return { patterns: out, faded: Object.fromEntries(repFaded), rules: repRules(), drawn, groupVisible: repGroup.visible, sample: { unit: u0 ?? null, mats },
           clusters: repClusterSeen };
       };
+      // ── MICRO-PT35 p.4 · EMBARGO (lab) · the footprints of the landscape units
+      // (E.D., 11 Dec 2026, PT34 d.6: «ok»). The UT read from a geometry shows its
+      // footprint from then on: flat on the ground (the lowest point of the
+      // Space, as the patterns' areal), the type's colours and line, its glyph
+      // and its name on the centroid.
+      const lfpGroup = new THREE.Group();
+      lfpGroup.name = "landscape-footprints";
+      lfpGroup.userData.helper = true;
+      scene.add(lfpGroup);
+      const lfpLayer = document.createElement("div");
+      lfpLayer.className = "scn-lfp-layer";
+      let lfpSigDrawn = "";
+      let lfpPins: Array<{ id: string; el: HTMLElement; p: V3 }> = [];
+      const lfpClear = () => {
+        for (const o of [...lfpGroup.children]) { lfpGroup.remove(o); o.traverse((x: any) => { x.geometry?.dispose?.(); x.material?.dispose?.(); }); }
+        for (const q of lfpPins) q.el.remove();
+        lfpPins = [];
+      };
+      const lfpBuild = (set: SceneLandFootprints) => {
+        lfpClear();
+        const y = extent().min.y + 0.04;
+        for (const it of set.items) {
+          const outer = it.rings[0];
+          if (!outer || outer.length < 3) continue;
+          const holes = it.rings.slice(1).filter((h) => h.length >= 3);
+          const holder = new THREE.Group();
+          holder.userData.landFootprint = it.id;
+          const contour = outer.map((q) => new THREE.Vector2(q[0], q[1]));
+          const tris = THREE.ShapeUtils.triangulateShape(contour, holes.map((h) => h.map((q) => new THREE.Vector2(q[0], q[1]))));
+          const all = [...outer, ...holes.flat()];
+          const pos: number[] = [];
+          for (const t of tris) for (const k of t) pos.push(all[k][0], y, all[k][1]);
+          const g = new THREE.BufferGeometry();
+          g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+          const fill = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(it.fill), transparent: true, opacity: 0.35,
+            side: THREE.DoubleSide, depthWrite: false }));
+          fill.renderOrder = 6;
+          fill.userData.helper = true;
+          holder.add(fill);
+          const col = new THREE.Color(it.selected ? "#f15800" : it.border);
+          holder.add(repOutline(outer, y + 0.01, col, it.style));
+          for (const h of holes) holder.add(repOutline(h, y + 0.01, col, it.style));
+          lfpGroup.add(holder);
+          let cx = 0, cz = 0; for (const q of outer) { cx += q[0]; cz += q[1]; } cx /= outer.length; cz /= outer.length;
+          const el = document.createElement("div");
+          el.className = `scn-lfp-pin${it.selected ? " sel" : ""}`;
+          el.dataset.lfp = it.id;
+          el.dataset.lfpType = it.type;
+          el.style.setProperty("--lfp-border", it.border);
+          const ic = document.createElement("span");
+          ic.className = "scn-lfp-glyph";
+          ic.innerHTML = it.glyphHtml;
+          const nm = document.createElement("span");
+          nm.className = "scn-lfp-name";
+          nm.textContent = it.name;
+          el.append(ic, nm);
+          el.addEventListener("pointerdown", (e) => e.stopPropagation());
+          el.addEventListener("click", (e) => { e.stopPropagation(); opts.onLandFootprintPick?.(it.id); });
+          lfpLayer.appendChild(el);
+          lfpPins.push({ id: it.id, el, p: [cx, y, cz] });
+        }
+      };
+      const placeLandFootprints = () => {
+        const set = opts.landFootprints?.() ?? null;
+        if ((set?.sig ?? "") !== lfpSigDrawn) {
+          lfpSigDrawn = set?.sig ?? "";
+          if (!set) lfpClear(); else lfpBuild(set);
+        }
+        if (!set) return;
+        const W = renderer.domElement.clientWidth || w, H = renderer.domElement.clientHeight || h;
+        const v = new THREE.Vector3();
+        for (const q of lfpPins) {
+          v.set(q.p[0], q.p[1], q.p[2]).project(camera);
+          const ok = v.z < 1 && v.z > -1 && Math.abs(v.x) <= 1.05 && Math.abs(v.y) <= 1.05;
+          q.el.style.display = ok ? "" : "none";
+          if (ok) { q.el.style.left = `${((v.x + 1) / 2) * W}px`; q.el.style.top = `${((1 - v.y) / 2) * H}px`; }
+        }
+      };
+      (probe as Record<string, unknown>).__spaceLandFootprints = () => ({
+        sig: lfpSigDrawn, groupVisible: lfpGroup.visible,
+        drawn: lfpGroup.children.map((hh: any) => { const bb = new THREE.Box3().setFromObject(hh);
+          return { id: hh.userData.landFootprint, parts: hh.children.length,
+            min: bb.min.toArray().map((x: number) => Math.round(x * 100) / 100), max: bb.max.toArray().map((x: number) => Math.round(x * 100) / 100) }; }),
+        pins: lfpPins.map((q) => ({ id: q.id, shown: q.el.style.display !== "none", x: parseFloat(q.el.style.left), y: parseFloat(q.el.style.top),
+          type: q.el.dataset.lfpType, glyph: !!q.el.querySelector("svg") })),
+      });
       // ── MICRO-PT9 · EMBARGO (lab) · the palaeosurface ──────────────────────
       // (E.D., 7 Dec 2026: «una superficie … se è binaria … rende invisibili i
       // punti quota»). Drawn from what main.ts prepared (ScenePaleo): nothing of
@@ -5060,7 +5168,9 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
             && (opts.patterns?.()?.sig ?? "") === repSigDrawn
             // MICRO-PT16 · the extractors changed (lit, filtered, drawn, coloured): a frame
             // more — without it a resting scene kept the old drawing (PT14's strokes too)
-            && (opts.extractors?.()?.sig ?? "") === extSigDrawn) {
+            && (opts.extractors?.()?.sig ?? "") === extSigDrawn
+            // MICRO-PT35 · the landscape units' footprints changed: a frame more
+            && (opts.landFootprints?.()?.sig ?? "") === lfpSigDrawn) {
           restStats.rested++;
           if (!rested) {
             // the last word of the bars and the chip, as the scene stops
@@ -5099,6 +5209,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         placePaleo();
         // MICRO-PT14 · the extractors lit in the Space
         placeExtractors();
+        // MICRO-PT35 · the footprints of the landscape units
+        placeLandFootprints();
         // MICRO-PT7 · the patterns' forms and the members' fade, before the render
         placePatterns();
         // the camera moved in this frame (the damping, a passage, the globe's hands): a few more
@@ -6081,6 +6193,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       host.appendChild(labels);
       host.append(marksEl, markLabels, handlesEl);
       host.appendChild(repLayer);
+      host.appendChild(lfpLayer);
       host.appendChild(paleoLayer);
       host.appendChild(extLayer);
       host.appendChild(strips);
