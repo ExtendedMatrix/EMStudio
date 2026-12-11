@@ -289,7 +289,12 @@ try {
   ok(rows.TOMBS.unc && rows.ALT.alt && rows.ALT.lane === "", "…«H2–H3?» uncertain, the alternative reading marked, in «no horizon»");
   ok(await H(page, () => !!document.querySelector('.tile-fmbody [data-lm-chain="RUIN_cf_TEMPLE"]') && !!document.querySelector('.tile-fmbody [data-lm-after="TOMBS_after_COLONY"]')),
      "…the changed_from chain (dotted) and is_after (thin)");
-  ok(await H(page, () => { const s = document.querySelector(".tile-fmbody .lm-scroll"); return getComputedStyle(s).overflowX === "auto"; }), "…it scrolls sideways");
+  // MICRO-PT33 (E.D., 11 Dec 2026: «un solo motore») · it no longer scrolls
+  // sideways: a canvas with the Matrix's pan, zoom and «Fit», its lanes drawn
+  // by the Matrix's renderer (the chips pinned to the left), one per horizon
+  ok(await H(page, () => { const s = document.querySelector(".tile-fmbody .lm-scroll"); return s.classList.contains("fm-canvas") && s.classList.contains("fm-engine")
+       && Number(s.dataset.fmEngine) === s.querySelectorAll("g[data-lane-y]").length && s.querySelectorAll(":scope > canvas.fm-lanes-cv").length === 2
+       && !!s.parentElement.querySelector("[data-fm-fit]"); }), "…on the Matrix's engine: pan, zoom, «Fit», the lanes drawn by its renderer");
   // MICRO-MF09 · a row in EVERY horizon its life touches: the master in its
   // home lane, the others instances (dashed braces); no dotted line any more
   const apps = await H(page, () => Object.fromEntries(["TOMBS", "RUIN", "TEMPLE"].map((id) => [id,

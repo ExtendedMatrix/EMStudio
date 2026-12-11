@@ -31,6 +31,7 @@ import { nodeStyle } from "./palette";
 import { patternRole, patternRules, roleInnerDash } from "./pattern-rules";
 import { polygonOf } from "./shape-geom";
 import { trackpadClassifier } from "./wheel-kind";
+import { armLanes, ENGINE_MAX_K, ENGINE_MIN_K, fitView, paintLanes } from "./lane-engine";
 // MICRO-PT25 · the plural of a count (`tn`, MICRO-CONTENTS-3 G8): the family is
 // chosen by the language's plural rules, the words still come through `FmHost.t`
 import { tn } from "./i18n";
@@ -204,6 +205,9 @@ export interface FmHost {
    *  share of the open 3D Space's diagonal their proxies fill on the screen
    *  (null for a group with no proxy); null altogether when no Space is open */
   footprints?(groups: string[][]): Array<number | null> | null;
+  /** MICRO-PT33 · the open 3D Space's camera brought to where `units` fill
+   *  `share` of its diagonal (false: no Space, or none of them drawn) */
+  frameShare?(units: string[], share: number): boolean;
   /** MICRO-PT1/PT2 · the role of a pattern, read from its node
    *  (`data.pattern_role`, node datamodel 1.6.60, an OPEN vocabulary): «type»
    *  (the synthetic pattern) is drawn with a double border
@@ -1137,6 +1141,10 @@ function distanceTick(): void {
     const m = stepModel(w);
     if (!m.scaleStep) continue;
     const cur = m.scaleStep;
+    // MICRO-PT33 · a step just chosen in the graph holds while the camera flies to it
+    const hold = syncHold.get(w);
+    if (hold && performance.now() < hold.until && hold.step === cur) continue;
+    if (hold) syncHold.delete(w);
     const next = fmStepFromShares(m.steps, shares, cur);
     if (next && next !== cur) {
       if (m.landStep && next === "territory") zoom!.set?.(w, 4);
@@ -1151,6 +1159,90 @@ function distanceTick(): void {
   }
   if (moved) host.changed();
 }
+// ── MICRO-PT33 (183 p.3: «sincronia di scala grafo ↔ 3D») · THE SCALE THAT FOLLOWS ──
+// On (default, per page, `emstudio.fmScaleSync`): a step chosen in the graph
+// brings the Space's camera to the distance of that step (its pattern under
+// the eye fills FM_SYNC_SHARE of the view), and the window stays «from the
+// distance», so moving in the Space chooses the step again. Off: the arrows
+// are the manual scale, the Space is not moved (PT3's behaviour).
+export const FM_SYNC_SHARE = 0.45;
+/** the time the step chosen in the graph holds while the camera flies there */
+const SYNC_HOLD_MS = 2500;
+let scaleSync = (() => { try { return localStorage.getItem("emstudio.fmScaleSync") !== "off"; } catch { return true; } })();
+export function fmScaleSync(): boolean { return scaleSync; }
+export function setFmScaleSync(on: boolean): void {
+  scaleSync = on;
+  try { localStorage.setItem("emstudio.fmScaleSync", on ? "on" : "off"); } catch { /* storage refused */ }
+}
+const syncHold = new Map<string, { step: string; until: number }>();
+/** what the last graph → Space steps did (the checks read it) */
+const syncLog: Array<{ at: number; win: string; step: string; pattern: string | null; framed: boolean; share: number }> = [];
+export function fmSyncLog(): Array<{ at: number; win: string; step: string; pattern: string | null; framed: boolean; share: number }> { return syncLog.map((x) => ({ ...x })); }
+/** the Space follows the step `sc` of a window: the pattern of that scale
+ *  under the eye (the one filling most of the Space now, or holding the
+ *  camera) is brought to FM_SYNC_SHARE of the view */
+function followInSpace(winId: string, sc: string): void {
+  const a = state.answer;
+  if (!a || !host?.footprints || !host.frameShare) return;
+  const by = unitsById(a);
+  const roots = fmScaleRoots(a, sc);
+  const groups = roots.map((id) => unitsUnder(by, id));
+  const got = host.footprints(groups);
+  if (!got) return;
+  // the selection inside one of them wins; else the one most in view
+  const sel = host.selected();
+  let best = -1, bestV = -Infinity;
+  roots.forEach((id, i) => {
+    const v = got[i];
+    if (v == null || !groups[i].length) return;
+    const score = (sel && (id === sel || groups[i].includes(sel) || descendants(by, id).includes(sel)) ? 1e12 : 0) + v;
+    if (score > bestV) { bestV = score; best = i; }
+  });
+  // the share it is brought to: the one nearest FM_SYNC_SHARE at which the
+  // rule of the distance (`fmStepFromShares`) reads back THIS step — every
+  // footprint grows alike as the camera comes closer. An «echo» (a wider
+  // pattern measuring what its narrower one measures: Templu v14, only the
+  // room Temple has proxies) is read only farther than the share alone.
+  const share = best >= 0 ? syncShare(winId, sc, got[best]) : FM_SYNC_SHARE;
+  const framed = best >= 0 && host.frameShare(groups[best], share);
+  syncHold.set(winId, { step: sc, until: performance.now() + SYNC_HOLD_MS });
+  syncLog.push({ at: Date.now(), win: winId, step: sc, pattern: best >= 0 ? roots[best] : null, framed, share });
+  if (syncLog.length > 50) syncLog.shift();
+}
+/** the share (of the Space's diagonal) at which the pattern now filling `now`
+ *  makes the distance read the step `sc` (pure but for the Space's reading) */
+function syncShare(winId: string, sc: string, now: number | null): number {
+  const a = state.answer;
+  if (!a || now == null || !(now > 0) || now >= 1e8) return FM_SYNC_SHARE;
+  const m = stepModel(winId);
+  const shares = sharesNow(a, m.own);
+  if (!shares) return FM_SYNC_SHARE;
+  let best: number | null = null;
+  for (let k = 3; k <= 95; k++) {
+    const want = k / 100, f = want / now;
+    const scaled: Record<string, number[]> = {};
+    for (const [key, xs] of Object.entries(shares)) scaled[key] = xs.map((x) => (x >= 1e8 ? x : x * f));
+    if (fmStepFromShares(m.steps, scaled, sc) !== sc) continue;
+    if (best == null || Math.abs(want - FM_SYNC_SHARE) < Math.abs(best - FM_SYNC_SHARE)) best = want;
+  }
+  return best ?? FM_SYNC_SHARE;
+}
+function syncSwitch(winId: string, t: FmHost["t"], changed: () => void): HTMLElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "fm-scale-sync";
+  b.dataset.fmScaleSync = scaleSync ? "on" : "off";
+  b.setAttribute("aria-pressed", String(scaleSync));
+  b.textContent = t("fm.scaleSync.label");
+  b.title = t(scaleSync ? "fm.scaleSync.onHint" : "fm.scaleSync.offHint");
+  b.addEventListener("click", () => {
+    setFmScaleSync(!scaleSync);
+    if (scaleSync && spaceOpenNow()) setFmScaleMode(winId, "distance");
+    changed();
+  });
+  return b;
+}
+
 export function setFmScaleMode(winId: string, mode: FmScaleMode): void {
   scaleModeOf.set(winId, mode);
   if (mode === "distance") { ensureDistanceTimer(); distanceTick(); }
@@ -1360,8 +1452,14 @@ function stepControls(winId: string, m: StepModel, opts: FmRenderOpts, bodyOf: (
     const ctl = scaleControl(winId, m.steps, m.scaleStep, t, (sc) => {
       if (m.landStep && sc === "territory") zoom!.set?.(winId, 4);
       else { if (m.landStep) zoom!.set?.(winId, 1); setFmScaleStep(winId, sc); }
-      // MICRO-PT3 p.7 · an arrow is the manual scale again [scelta PT3]
-      if (fmScaleMode(winId) === "distance") scaleModeOf.set(winId, "manual");
+      // MICRO-PT33 · the scale that follows: the Space goes to the step's
+      // distance and the window stays «from the distance»; off, an arrow is
+      // the manual scale again [scelta PT3]
+      if (scaleSync && spaceOpenNow() && !(m.landStep && sc === "territory")) {
+        scaleModeOf.set(winId, "distance");
+        ensureDistanceTimer();
+        followInSpace(winId, sc);
+      } else if (fmScaleMode(winId) === "distance") scaleModeOf.set(winId, "manual");
       const b = bodyOf();
       if (b) recordStep(b, winId, before, levelOf(sc));
       after();
@@ -1374,6 +1472,8 @@ function stepControls(winId: string, m: StepModel, opts: FmRenderOpts, bodyOf: (
     // MICRO-SP6 p.3 · also on the landscape's step (the distance climbs there
     // and comes back); with ONE scale and no landscape, off with its reason
     if (m.own.length > 1 || m.landStep) out.push(scaleModeSwitch(winId, t, after));
+    // MICRO-PT33 · «⇄ 3D»: the scale of the graph and of the Space follow each other (off: they don't)
+    if (m.own.length > 1 && h.frameShare) out.push(syncSwitch(winId, t, after));
     else if (m.own.length === 1)
       out.push(scaleModeSwitch(winId, t, after, { scale: m.own[0], of: state.answer ? fmScaleRoots(state.answer, m.own[0]) : [] }));
   } else if (zoom) {
@@ -1590,7 +1690,13 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
     const pl = placed[i];
     const h = Math.max(pl.h, auto[i] + spare);
     const lid = ln.id === NOLANE ? "" : ln.id;
-    rails += `<g class="fm-lane" data-fm-lane="${esc(lid)}" data-fm-lane-y="${y.toFixed(1)}" data-fm-lane-h="${h.toFixed(1)}">` +
+    // MICRO-PT33 · the lane's geometry and words as data: the engine of the
+    // Matrix draws it (lane-engine.ts), the SVG's own rect and texts stay for
+    // the drawing exported alone
+    rails += `<g class="fm-lane" data-fm-lane="${esc(lid)}" data-fm-lane-y="${y.toFixed(1)}" data-fm-lane-h="${h.toFixed(1)}"` +
+      ` data-lane-id="${esc(lid)}" data-lane-name="${esc(ln.name)}" data-lane-y="${y.toFixed(1)}" data-lane-h="${h.toFixed(1)}"` +
+      `${ln.start != null ? ` data-lane-start="${esc(year(ln.start))}"` : ""}${ln.end != null ? ` data-lane-end="${esc(year(ln.end))}"` : ""}` +
+      `${lid ? "" : ' data-lane-kind="undated"'}>` +
       `<rect class="${i % 2 ? "fm-lanebg" : "fm-lanebg2"}" x="0" y="${y}" width="${W}" height="${h}"/>` +
       `<line class="fm-laneline" x1="0" x2="${W}" y1="${y}" y2="${y}"/>` +
       `<text class="fm-lanetxt" x="8" y="${y + 15}">${esc(fit(ln.name, RAIL - 12, 5.4))}</text>` +
@@ -2076,7 +2182,19 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
                                                                        height: avail > 0 ? avail : null });
   if (scaleStep) wrap.dataset.fmScaleStep = scaleStep;
   if (def) wrap.dataset.fmFoldDefault = def;
-  if (opts.tab) applyView(wrap, winId);
+  if (opts.tab) {
+    // MICRO-PT33 · one engine: the lanes of the tab drawn by the Matrix's
+    // (washes and borders under the drawing, rails and chips pinned to the left)
+    const doc = h.doc();
+    const colours = new Map<string, string>();
+    for (const n of doc?.nodes ?? []) {
+      const c = (n.data as Record<string, unknown> | undefined)?.color;
+      if (typeof c === "string" && c) colours.set(n.id, c);
+    }
+    armLanes(wrap, { colour: (id) => colours.get(id), selectedId: h.selected(),
+                     boxes: { sel: "g[data-fm-box]", x: "data-fm-box-x", y: "data-fm-box-y", w: "data-fm-box-w", h: "data-fm-box-h" } });
+    applyView(wrap, winId);
+  }
   afterDraw(body, wrap, winId, h);
 }
 
@@ -2091,7 +2209,8 @@ const viewOf = new Map<string, FmView>();
 export function fmView(winId: string): FmView { return { ...(viewOf.get(winId) ?? { k: 1, x: 0, y: 0 }) }; }
 export function setFmView(winId: string, v: Partial<FmView>): void {
   const cur = viewOf.get(winId) ?? { k: 1, x: 0, y: 0 };
-  const k = Math.max(0.2, Math.min(4, v.k ?? cur.k));
+  // MICRO-PT33 · the Matrix's bounds of the zoom (`Viewport.zoomAt`)
+  const k = Math.max(ENGINE_MIN_K, Math.min(ENGINE_MAX_K, v.k ?? cur.k));
   viewOf.set(winId, { k, x: v.x ?? cur.x, y: v.y ?? cur.y });
   for (const w of document.querySelectorAll<HTMLElement>(`.fm-canvas[data-fm-win="${CSS.escape(winId)}"]`)) applyView(w, winId);
 }
@@ -2102,7 +2221,11 @@ function applyView(wrap: HTMLElement, winId: string): void {
   const v = viewOf.get(winId) ?? { k: 1, x: 0, y: 0 };
   svg.style.transformOrigin = "0 0";
   svg.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
-  wrap.dataset.fmZoom = v.k.toFixed(3);
+  // MICRO-PT33 · the zoom of the view, under its own name: `data-fm-zoom` names
+  // the windows drawing steps (`stepWindows`), and «1.000» was read as one
+  wrap.dataset.fmViewK = v.k.toFixed(3);
+  // MICRO-PT33 · the lanes follow, drawn by the Matrix's engine
+  if (wrap.classList.contains("fm-engine")) paintLanes(wrap, v);
 }
 /** «Fit»: the whole drawing in the panel (never enlarged past 1) */
 export function fmFit(winId: string): void {
@@ -2110,9 +2233,22 @@ export function fmFit(winId: string): void {
   const svg = wrap?.querySelector<SVGSVGElement>("svg.fm-svg");
   if (!wrap || !svg) { viewOf.delete(winId); return; }
   const W = Number(svg.getAttribute("width")) || 1, H = Number(svg.getAttribute("height")) || 1;
-  const k = Math.min(1, (wrap.clientWidth - 4) / W, (wrap.clientHeight - 4) / H);
-  setFmView(winId, { k: Math.max(0.2, k), x: 0, y: 0 });
+  // MICRO-PT33 · «Fit» as the Matrix's (`Viewport.fit`: centred, 40 px of margin, at most ×2)
+  setFmView(winId, fitView(W, H, wrap.clientWidth, wrap.clientHeight));
 }
+
+/** MICRO-PT33 · another SVG view on the same engine (the Landscape Matrix):
+ *  its canvas `wrap` keyed `key`, with the pan, the zoom and «Fit» of this
+ *  tab (the Matrix's), and its lanes drawn by the Matrix's renderer */
+export function armEngineView(wrap: HTMLElement, key: string, lanes: Parameters<typeof armLanes>[1] = {}): void {
+  wrap.classList.add("fm-canvas");
+  wrap.dataset.fmWin = key;
+  armLanes(wrap, lanes);
+  armView(wrap, key);
+  applyView(wrap, key);
+}
+/** a pan just ended: the click that follows it is not a choice */
+export function fmPanJustEnded(): boolean { return dragJustEnded; }
 
 /** Space held: the drag on the empty pans (as in the Matrix) */
 let spaceDown = false;
@@ -2131,7 +2267,7 @@ function armView(wrap: HTMLElement, winId: string): void {
     const v = fmView(winId);
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.height : 1;
     const zoomAt = (f: number) => {
-      const k = Math.max(0.2, Math.min(4, v.k * f));
+      const k = Math.max(ENGINE_MIN_K, Math.min(ENGINE_MAX_K, v.k * f));
       const px = e.clientX - r.left, py = e.clientY - r.top;
       setFmView(winId, { k, x: px - (px - v.x) * (k / v.k), y: py - (py - v.y) * (k / v.k) });
     };
@@ -2147,7 +2283,7 @@ function armView(wrap: HTMLElement, winId: string): void {
     const sc = typeof g.scale === "number" && g.scale > 0 ? g.scale : 1;
     const r = wrap.getBoundingClientRect();
     const v = fmView(winId);
-    const k = Math.max(0.2, Math.min(4, v.k * (sc / gs)));
+    const k = Math.max(ENGINE_MIN_K, Math.min(ENGINE_MAX_K, v.k * (sc / gs)));
     const px = (g.clientX ?? r.left + r.width / 2) - r.left, py = (g.clientY ?? r.top + r.height / 2) - r.top;
     setFmView(winId, { k, x: px - (px - v.x) * (k / v.k), y: py - (py - v.y) * (k / v.k) });
     gs = sc;

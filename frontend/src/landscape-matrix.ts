@@ -27,7 +27,7 @@
  * lanes of each row, the members it takes from the bound graph, its degree,
  * the neighbours of a site. This module asks, keeps the answer, draws it.
  */
-import { esc, evidenceColour, fit, type Evidence } from "./functional-matrix";
+import { armEngineView, esc, evidenceColour, fit, fmFit, fmPanJustEnded, type Evidence } from "./functional-matrix";
 import { patternRole, patternRules, roleInnerDash } from "./pattern-rules";
 import { nodeStyle } from "./palette";
 
@@ -304,7 +304,12 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
   let s = "";
   lanes.forEach((ln, i) => {
     const { y0, y1 } = laneY.get(ln.id)!;
-    s += `<g class="fm-lane" data-lm-lane="${esc(ln.id === NOLANE ? "" : ln.id)}">` +
+    // MICRO-PT33 · the lane as data for the Matrix's engine (lane-engine.ts):
+    // the horizons are drawn as the Matrix draws a reading by horizons
+    const lid = ln.id === NOLANE ? "" : ln.id;
+    s += `<g class="fm-lane" data-lm-lane="${esc(lid)}" data-lane-id="${esc(lid)}" data-lane-name="${esc(ln.name)}"` +
+      ` data-lane-y="${y0.toFixed(1)}" data-lane-h="${(y1 - y0).toFixed(1)}" data-lane-kind="${lid ? "horizon" : "undated"}"` +
+      `${ln.start != null ? ` data-lane-start="${esc(String(ln.start))}"` : ""}${ln.end != null ? ` data-lane-end="${esc(String(ln.end))}"` : ""}>` +
       `<rect class="${i % 2 ? "fm-lanebg" : "fm-lanebg2"}" x="0" y="${y0}" width="${W}" height="${y1 - y0}"/>` +
       `<line class="fm-laneline" x1="0" x2="${W}" y1="${y0}" y2="${y0}"/>` +
       `<text class="fm-lanetxt" x="8" y="${y0 + 15}">${esc(fit(ln.name, RAIL - 12, 5.4))}<title>${esc(ln.name)}</title></text>` +
@@ -350,7 +355,9 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
     const selected = o.sel === id || r.members_from.some((m) => m.handle && m.handle === o.sel);
     const lit = !selected && !!o.lit?.has(id);
     const share = r.present?.find((x) => x.id === inLane)?.share ?? null;
+    // MICRO-PT33 · the box (world) the engine's chips read: a chip stuck over it is see-through
     const attrs = `data-lm-row="${esc(id)}" data-lm-kind="${r.kind}" data-lm-lane="${esc(r.lane ?? "")}" ` +
+      `data-lm-x="${p.x.toFixed(1)}" data-lm-y="${p.y.toFixed(1)}" data-lm-w="${p.w.toFixed(1)}" data-lm-h="${p.h.toFixed(1)}" ` +
       `data-lm-in="${esc(inLane === NOLANE ? "" : inLane)}"${instance ? ` data-lm-appearance="${esc(r.lane ?? "")}"` : ""}` +
       `${share !== null ? ` data-lm-share="${share}"` : ""} ` +
       `data-lm-site="${esc(r.site ?? "")}" data-lm-members="${r.members}"` +
@@ -538,7 +545,7 @@ function card(a: LmAnswer, id: string, t: LmHost["t"]): HTMLElement | null {
 
 function wire(wrap: HTMLElement, a: LmAnswer): void {
   wrap.addEventListener("click", (ev) => {
-    if (!host) return;
+    if (!host || fmPanJustEnded()) return;
     const g = (ev.target as Element).closest<SVGElement>("[data-lm-row]");
     if (!g) return;
     const id = g.getAttribute("data-lm-row")!;
@@ -555,7 +562,7 @@ function wire(wrap: HTMLElement, a: LmAnswer): void {
 }
 
 /** Draw the drawing of a step (or of the area) into `body`. */
-function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "sel">, withBar: boolean): void {
+function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "sel">, withBar: boolean, key: string | null = null): void {
   if (!host) return;
   const t = host.t;
   const head = document.createElement("div");
@@ -571,6 +578,18 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
   count.textContent = t("lm.count", { n: rows.filter((r) => r.kind === "identity").length,
                                       s: cols.filter((c) => c.id).length, u: rows.filter((r) => r.kind === "ut").length });
   head.append(count, legend(t));
+  // MICRO-PT33 · on the Matrix's engine: «Fit» as the Matrix's
+  const canvas = !!key && body.classList.contains("tile-fmbody");
+  if (canvas) {
+    const fitB = document.createElement("button");
+    fitB.type = "button";
+    fitB.className = "fm-foldall fm-fit";
+    fitB.dataset.fmFit = "1";
+    fitB.textContent = t("pt10.fit");
+    fitB.title = t("pt10.fitTitle");
+    fitB.addEventListener("click", () => fmFit(key!));
+    head.appendChild(fitB);
+  }
   if (asks.landscape.stale) head.classList.add("fm-stale");
   body.appendChild(head);
   if (withBar) body.appendChild(bindingsBar(a, t));
@@ -580,6 +599,13 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
   const sel = localSel ?? host.selected();
   wrap.innerHTML = lmSvg(a, { ...opts, sel, t, lit: host.lit?.() ?? null });
   body.appendChild(wrap);
+  // MICRO-PT33 (E.D., 11 Dec 2026: the two views with lanes together) · the
+  // Landscape Matrix on the Matrix's engine: lanes, chips pinned to the left,
+  // pan, zoom, «Fit» — the same as the Palimpsest's
+  if (canvas) {
+    body.classList.add("fm-body-canvas");
+    armEngineView(wrap, key!, { boxes: { sel: "g[data-lm-x]", x: "data-lm-x", y: "data-lm-y", w: "data-lm-w", h: "data-lm-h" } });
+  }
   wire(wrap, a);
   const c = sel ? card(a, sel, t) : null;
   if (c) body.appendChild(c);
@@ -594,7 +620,7 @@ function statusNote(st: Ask): HTMLElement | null {
 }
 
 /** The area «Landscape Matrix»: the whole city, the bar of the bonds. */
-export function renderLandscapeMatrixInto(body: HTMLElement, _winId: string): void {
+export function renderLandscapeMatrixInto(body: HTMLElement, winId: string): void {
   if (!host) return;
   lmAsk();
   body.textContent = "";
@@ -603,7 +629,7 @@ export function renderLandscapeMatrixInto(body: HTMLElement, _winId: string): vo
   const st = asks.landscape;
   const n = statusNote(st);
   if (n) { body.appendChild(n); return; }
-  drawInto(body, st.answer!, { columns: null, colW: 150, counts: true }, true);
+  drawInto(body, st.answer!, { columns: null, colW: 150, counts: true }, true, `lm:${winId}`);
 }
 
 // ── the zoom of the Functional Matrix ───────────────────────────────────────
@@ -688,7 +714,7 @@ export function renderZoomInto(body: HTMLElement, winId: string): void {
     const hint = note(`lm.zoom.hint${level}`, undefined, `zoom${level}`);
     hint.classList.add("lm-zoom-hint");
     body.appendChild(hint);
-    drawInto(body, a, { columns: cols, colW, counts: true }, level === 4);
+    drawInto(body, a, { columns: cols, colW, counts: true }, level === 4, `lmz:${winId}`);
     return;
   }
   if (land) {

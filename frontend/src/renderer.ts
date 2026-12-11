@@ -64,6 +64,10 @@ export interface ConnectDrag {
 }
 
 export interface RenderState {
+  /** MICRO-PT33 · a lane chip over a box is see-through also at its own place:
+   *  the views whose layout does not keep the boxes clear of the chips (the
+   *  Palimpsest, the Landscape Matrix — `renderLanes`) */
+  chipsSeeThrough?: boolean;
   /** G3 · the liquid Graph's state (filter, local graph, epochs): a scene that
    *  is liquid is drawn by `renderLiquid` when this is given */
   liquid?: LiquidState;
@@ -761,118 +765,9 @@ export function render(
   const worldLeft = -vp.x / vp.scale;
   const worldRight = (viewW - vp.x) / vp.scale;
 
-  // lanes whose colour wash is provided by their phase sub-bands instead (so
-  // the lane's own wash is suppressed there — otherwise the two stack and the
-  // phase colour muddies against the epoch colour underneath)
-  const lanesWithBands = new Set(scene.subBands?.map((sb) => sb.laneId));
-
-  // epoch swimlanes
-  scene.lanes.forEach((lane, i) => {
-    ctx.fillStyle = LANE_COLORS()[i % 2];
-    ctx.fillRect(worldLeft, lane.y, worldRight - worldLeft, lane.height);
-    // tint the whole lane with the epoch's own colour (data.color) at a very
-    // low alpha — a 5%-visible wash; the strong colour lives in the left rail
-    // + the label circle (drawn screen-space below). Skip it when sub-bands
-    // cover the lane: each band paints its own single-colour wash below.
-    if (lane.color && !lanesWithBands.has(lane.id)) {
-      ctx.save();
-      ctx.globalAlpha = lane.horizon ? 0.07 : 0.05;
-      ctx.fillStyle = lane.color;
-      ctx.fillRect(worldLeft, lane.y, worldRight - worldLeft, lane.height);
-      ctx.restore();
-    }
-    // MICRO-LAB orizzonti come bande · what falls outside every visible horizon,
-    // or has no date: a hatched band, so it never reads as one more horizon
-    if (lane.horizon === "outside" || lane.horizon === "undated") {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(worldLeft, lane.y, worldRight - worldLeft, lane.height);
-      ctx.clip();
-      ctx.strokeStyle = canvasTheme().laneLine;
-      ctx.globalAlpha = 0.35;
-      ctx.lineWidth = 1 / vp.scale;
-      const step = 14 / Math.max(vp.scale, 0.05);
-      const x0 = Math.floor(worldLeft / step) * step;
-      ctx.beginPath();
-      for (let x = x0 - lane.height; x < worldRight; x += step) {
-        ctx.moveTo(x, lane.y + lane.height);
-        ctx.lineTo(x + lane.height, lane.y);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-    // COLLEGARE · the lane the current chapter narrates: a wash and a rail
-    if (lane.id === state.storyLane) {
-      ctx.save();
-      ctx.globalAlpha = 0.12;
-      ctx.fillStyle = accentColor();
-      ctx.fillRect(worldLeft, lane.y, worldRight - worldLeft, lane.height);
-      ctx.globalAlpha = 0.9;
-      ctx.fillRect(worldLeft, lane.y, 5 / vp.scale, lane.height);
-      ctx.restore();
-    }
-    // selected epoch → a faint accent wash over the whole lane (visual feedback)
-    if (lane.id === state.selectedId) {
-      ctx.save();
-      ctx.globalAlpha = 0.1;
-      ctx.fillStyle = accentColor();
-      ctx.fillRect(worldLeft, lane.y, worldRight - worldLeft, lane.height);
-      ctx.restore();
-    }
-    ctx.strokeStyle = canvasTheme().laneLine;
-    ctx.lineWidth = 1 / vp.scale;
-    // MICRO-LAB orizzonti come bande · an horizon's border is DASHED and in its
-    // colour (an epoch's is the thin solid line): the sign of a shared measure
-    if (lane.horizon) {
-      ctx.save();
-      ctx.strokeStyle = lane.color || canvasTheme().laneLine;
-      ctx.lineWidth = 1.6 / vp.scale;
-      ctx.setLineDash([9 / vp.scale, 6 / vp.scale]);
-    }
-    ctx.beginPath();
-    ctx.moveTo(worldLeft, lane.y);
-    ctx.lineTo(worldRight, lane.y);
-    ctx.stroke();
-    if (lane.horizon) ctx.restore();
-  });
-
-  // phase sub-bands: a faint per-phase colour wash + a dashed separator at the
-  // top edge of every band below the first (the first band's top is the lane
-  // border already drawn above)
-  if (scene.subBands?.length) {
-    for (const sb of scene.subBands) {
-      if (sb.color) {
-        // single wash per band (the lane wash is suppressed under bands), so a
-        // touch stronger than the old stacked 6% for a clean, legible tint
-        ctx.save();
-        ctx.globalAlpha = 0.09;
-        ctx.fillStyle = sb.color;
-        ctx.fillRect(worldLeft, sb.y, worldRight - worldLeft, sb.height);
-        ctx.restore();
-      }
-      // selected phase → accent wash over its band (same feedback as an epoch
-      // lane); the residual band defers to the epoch's own lane highlight
-      if (!sb.residual && sb.phaseId === state.selectedId) {
-        ctx.save();
-        ctx.globalAlpha = 0.1;
-        ctx.fillStyle = accentColor();
-        ctx.fillRect(worldLeft, sb.y, worldRight - worldLeft, sb.height);
-        ctx.restore();
-      }
-      if (sb.first) continue; // topmost band: the lane border is its top edge
-      ctx.save();
-      ctx.strokeStyle = sb.color || canvasTheme().labelMuted;
-      ctx.globalAlpha = 0.85;
-      ctx.lineWidth = 1.5 / vp.scale;
-      ctx.setLineDash([9 / vp.scale, 6 / vp.scale]);
-      ctx.beginPath();
-      const sepY = sb.y - BAND_GAP / 2; // centre the line in the inter-band gap
-      ctx.moveTo(worldLeft, sepY);
-      ctx.lineTo(worldRight, sepY);
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
+  // MICRO-PT33 · the lanes (washes, borders, phase bands) are drawn by one
+  // function the Palimpsest and the Landscape Matrix share (`renderLanes`)
+  drawLaneWashes(ctx, scene, vp, state, worldLeft, worldRight);
 
   // MICRO-MF02 · EMBARGO · the functional overlay: the braces of the functional
   // units around their members (under the edges and the nodes), the borders
@@ -2195,6 +2090,149 @@ export function render(
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
 
+  // MICRO-PT33 · rails and chips pinned to the left: one function, shared
+  drawLaneChips(ctx, scene, vp, state, viewW, viewH, dpr, ov, pdFill);
+
+  // MICRO-PT3 · the braces' names and the EMPTY braces, after the lanes'
+  // cartouches and out of them (screen space: the cartouches stick to the view)
+  if (scene.functional) {
+    ctx.save();
+    ctx.translate(vp.x, vp.y);
+    ctx.scale(vp.scale, vp.scale);
+    drawFunctionalBraceTops(ctx, scene, vp, state, drawLabels0(vp.scale), [...laneChipHits, ...bandLabelHits, ...rmChipHits]);
+    ctx.restore();
+  }
+}
+
+/** MICRO-PT33 · what the lanes read of a viewport (the Matrix's, or a plain view) */
+type LaneVp = Pick<Viewport, "x" | "y" | "scale">;
+
+/** MICRO-PT33 · the lanes in world space: the alternate washes, the epoch's
+ *  tint, the borders, the phase sub-bands. The Matrix's own drawing, shared
+ *  with the Palimpsest and the Landscape Matrix (`renderLanes`). */
+function drawLaneWashes(ctx: CanvasRenderingContext2D, scene: Pick<Scene, "lanes" | "subBands">, vp: LaneVp,
+                        state: Pick<RenderState, "storyLane" | "selectedId">, worldLeft: number, worldRight: number): void {
+  // lanes whose colour wash is provided by their phase sub-bands instead (so
+  // the lane's own wash is suppressed there — otherwise the two stack and the
+  // phase colour muddies against the epoch colour underneath)
+  const lanesWithBands = new Set(scene.subBands?.map((sb) => sb.laneId));
+
+  // epoch swimlanes
+  scene.lanes.forEach((lane, i) => {
+    ctx.fillStyle = LANE_COLORS()[i % 2];
+    ctx.fillRect(worldLeft, lane.y, worldRight - worldLeft, lane.height);
+    // tint the whole lane with the epoch's own colour (data.color) at a very
+    // low alpha — a 5%-visible wash; the strong colour lives in the left rail
+    // + the label circle (drawn screen-space below). Skip it when sub-bands
+    // cover the lane: each band paints its own single-colour wash below.
+    if (lane.color && !lanesWithBands.has(lane.id)) {
+      ctx.save();
+      ctx.globalAlpha = lane.horizon ? 0.07 : 0.05;
+      ctx.fillStyle = lane.color;
+      ctx.fillRect(worldLeft, lane.y, worldRight - worldLeft, lane.height);
+      ctx.restore();
+    }
+    // MICRO-LAB orizzonti come bande · what falls outside every visible horizon,
+    // or has no date: a hatched band, so it never reads as one more horizon
+    if (lane.horizon === "outside" || lane.horizon === "undated") {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(worldLeft, lane.y, worldRight - worldLeft, lane.height);
+      ctx.clip();
+      ctx.strokeStyle = canvasTheme().laneLine;
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = 1 / vp.scale;
+      const step = 14 / Math.max(vp.scale, 0.05);
+      const x0 = Math.floor(worldLeft / step) * step;
+      ctx.beginPath();
+      for (let x = x0 - lane.height; x < worldRight; x += step) {
+        ctx.moveTo(x, lane.y + lane.height);
+        ctx.lineTo(x + lane.height, lane.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    // COLLEGARE · the lane the current chapter narrates: a wash and a rail
+    if (lane.id === state.storyLane) {
+      ctx.save();
+      ctx.globalAlpha = 0.12;
+      ctx.fillStyle = accentColor();
+      ctx.fillRect(worldLeft, lane.y, worldRight - worldLeft, lane.height);
+      ctx.globalAlpha = 0.9;
+      ctx.fillRect(worldLeft, lane.y, 5 / vp.scale, lane.height);
+      ctx.restore();
+    }
+    // selected epoch → a faint accent wash over the whole lane (visual feedback)
+    if (lane.id === state.selectedId) {
+      ctx.save();
+      ctx.globalAlpha = 0.1;
+      ctx.fillStyle = accentColor();
+      ctx.fillRect(worldLeft, lane.y, worldRight - worldLeft, lane.height);
+      ctx.restore();
+    }
+    ctx.strokeStyle = canvasTheme().laneLine;
+    ctx.lineWidth = 1 / vp.scale;
+    // MICRO-LAB orizzonti come bande · an horizon's border is DASHED and in its
+    // colour (an epoch's is the thin solid line): the sign of a shared measure
+    if (lane.horizon) {
+      ctx.save();
+      ctx.strokeStyle = lane.color || canvasTheme().laneLine;
+      ctx.lineWidth = 1.6 / vp.scale;
+      ctx.setLineDash([9 / vp.scale, 6 / vp.scale]);
+    }
+    ctx.beginPath();
+    ctx.moveTo(worldLeft, lane.y);
+    ctx.lineTo(worldRight, lane.y);
+    ctx.stroke();
+    if (lane.horizon) ctx.restore();
+  });
+
+  // phase sub-bands: a faint per-phase colour wash + a dashed separator at the
+  // top edge of every band below the first (the first band's top is the lane
+  // border already drawn above)
+  if (scene.subBands?.length) {
+    for (const sb of scene.subBands) {
+      if (sb.color) {
+        // single wash per band (the lane wash is suppressed under bands), so a
+        // touch stronger than the old stacked 6% for a clean, legible tint
+        ctx.save();
+        ctx.globalAlpha = 0.09;
+        ctx.fillStyle = sb.color;
+        ctx.fillRect(worldLeft, sb.y, worldRight - worldLeft, sb.height);
+        ctx.restore();
+      }
+      // selected phase → accent wash over its band (same feedback as an epoch
+      // lane); the residual band defers to the epoch's own lane highlight
+      if (!sb.residual && sb.phaseId === state.selectedId) {
+        ctx.save();
+        ctx.globalAlpha = 0.1;
+        ctx.fillStyle = accentColor();
+        ctx.fillRect(worldLeft, sb.y, worldRight - worldLeft, sb.height);
+        ctx.restore();
+      }
+      if (sb.first) continue; // topmost band: the lane border is its top edge
+      ctx.save();
+      ctx.strokeStyle = sb.color || canvasTheme().labelMuted;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 1.5 / vp.scale;
+      ctx.setLineDash([9 / vp.scale, 6 / vp.scale]);
+      ctx.beginPath();
+      const sepY = sb.y - BAND_GAP / 2; // centre the line in the inter-band gap
+      ctx.moveTo(worldLeft, sepY);
+      ctx.lineTo(worldRight, sepY);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+}
+
+/** MICRO-PT33 · the lanes' rails and label chips, pinned to the left edge of
+ *  the view (screen space): they stay readable when the drawing pans. The
+ *  hit rects land in this module's lists (`drawnLabelRects`, …). */
+function drawLaneChips(ctx: CanvasRenderingContext2D, scene: Pick<Scene, "lanes" | "subBands" | "nodes">, vp: LaneVp,
+                       state: RenderState, viewW: number, viewH: number, dpr: number,
+                       ov: (k: OverlayKey) => boolean, pdFill: string): void {
   // lane colour rail + label chip, pinned to the left edge (screen space)
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.textAlign = "left";
@@ -2363,7 +2401,7 @@ export function render(
     ctx.fillStyle = chipFill;
     // only a chip the scroll carried (stuck to the view's top): at its own
     // place over its lane's top the layout keeps the nodes clear of it
-    const laneSeeThrough = ty > sy + 4 + 0.5 && chipOverNode(chipX, ty - 2, chipW, chipH);
+    const laneSeeThrough = (state.chipsSeeThrough || ty > sy + 4 + 0.5) && chipOverNode(chipX, ty - 2, chipW, chipH);
     ctx.save();
     if (laneSeeThrough) ctx.globalAlpha = CHIP_SEE_THROUGH;
     if (hzChip && typeof ctx.roundRect === "function") {
@@ -2631,15 +2669,39 @@ export function render(
       bandLabelHits.push({ id: sb.phaseId, x: chipX, y: ty - 1, w: chipW, h: chipH });
     }
   }
-  // MICRO-PT3 · the braces' names and the EMPTY braces, after the lanes'
-  // cartouches and out of them (screen space: the cartouches stick to the view)
-  if (scene.functional) {
-    ctx.save();
-    ctx.translate(vp.x, vp.y);
-    ctx.scale(vp.scale, vp.scale);
-    drawFunctionalBraceTops(ctx, scene, vp, state, drawLabels0(vp.scale), [...laneChipHits, ...bandLabelHits, ...rmChipHits]);
-    ctx.restore();
-  }
+}
+
+/** MICRO-PT33 (E.D., 11 Dec 2026: «un solo motore») · the lanes of a view that
+ *  is not the Matrix — the Palimpsest, the Landscape Matrix — drawn by the
+ *  Matrix's engine on their own canvas: the same washes, borders, rails and
+ *  chips pinned to the left. The Matrix's hit rects are left as they were
+ *  (this drawing has its own, returned). */
+export function renderLanes(ctx: CanvasRenderingContext2D, lanes: Scene["lanes"], vp: LaneVp,
+                            viewW: number, viewH: number,
+                            opts: { selectedId?: string | null;
+                                    /** the canvas ABOVE the view's drawing, for the chips (else `ctx`) */
+                                    front?: CanvasRenderingContext2D | null;
+                                    /** the view's boxes (world): a chip stuck over one is see-through */
+                                    boxes?: ReadonlyArray<{ x: number; y: number; w: number; h: number }> } = {}):
+                            Array<{ id: string; x: number; y: number; w: number; h: number }> {
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, viewW, viewH);
+  ctx.translate(vp.x, vp.y);
+  ctx.scale(vp.scale, vp.scale);
+  const nodes = (opts.boxes ?? []).map((b) => ({ ...b, collapsed: false })) as unknown as SceneNode[];
+  const scene = { lanes, subBands: [], nodes };
+  const state: RenderState = { hoverId: null, selectedId: opts.selectedId ?? null, edgeVisible: () => true,
+                               editable: false, addPhase: false, dateInvite: null, chipsSeeThrough: true };
+  drawLaneWashes(ctx, scene, vp, state, -vp.x / vp.scale, (viewW - vp.x) / vp.scale);
+  const keep = { pdTagHits, addPhaseHits, laneChipHits, bandLabelHits, dateInviteHits, rmChipHits };
+  // no overlay of the Matrix is drawn (nor counted) here: the chips say name and dates
+  const fc = opts.front ?? ctx;
+  if (opts.front) { fc.setTransform(dpr, 0, 0, dpr, 0, 0); fc.clearRect(0, 0, viewW, viewH); }
+  drawLaneChips(fc, scene, vp, state, viewW, viewH, dpr, () => false, "#000");
+  const mine = laneChipHits;
+  ({ pdTagHits, addPhaseHits, laneChipHits, bandLabelHits, dateInviteHits, rmChipHits } = keep);
+  return mine.map((r) => ({ ...r }));
 }
 
 /** MICRO-V · the «senza epoca» mark: a dotted frame in the muted ink, 5 px
