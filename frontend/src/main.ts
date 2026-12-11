@@ -265,7 +265,7 @@ import { buildOverview, type OverviewApi } from "./overview";
 import { edgeStyle, nodeMaterialRgb, nodeStyle, nodeThreedStyle, placementColour } from "./palette";
 import { glyphMarkupFor, typeIconElement } from "./type-icons";
 import { buildDiscLegend, buildLegendPanel, discLegendContent, legendContent, showLegendModal } from "./legend";
-import { datamodelPhraseBook, linkedPhrase, phraseDirFor } from "./phrases";
+import { datamodelPhraseBook, linkedPhrase, phraseDirFor, type PhraseBook, type PhraseDir } from "./phrases";
 import connectionsDatamodel from "./assets/s3Dgraphy_connections_datamodel.json";
 import datamodelTranslations from "./assets/datamodel_translations.json";
 import { keepOnDisk, newEmProject, refreshFileStates, reorderApply, reorderPreview, revealFile, revealProjectRoot, guessProjectRoot,
@@ -562,7 +562,7 @@ import { bindSite, composition as lmComposition, lmAsk, lmColumnsOf, lmFocus, lm
 import { setFmZoom } from "./functional-matrix";
 // MICRO-PT34 · EMBARGO · the lanes take what is dragged onto them (LM_ON / FM_ON)
 import { laneAtPoint, lightLane, type LaneHit } from "./lane-drop";
-import { workTwins, type WorkTwin } from "./works-twins";
+import { twinsFromCoherence, workTwins, type WorkTwin } from "./works-twins";
 import { landFootprints, LAND_FOOTPRINT_TYPES } from "./landscape-footprints";
 const LM_ON = LAB && featureOn("landscape-matrix");
 // MICRO-MF05 · EMBARGO (functional-matrix) · the jar: the gestures that write the
@@ -18990,7 +18990,7 @@ function existingMenu(selId: string, anchor: boolean, dir?: HandleDir): {
   const selName = String(sel?.name ?? selId);
   // CATENA · the maniglia: only the links in its direction (down = X is the
   // source, up = the existing node is)
-  const links = existingLinks(store.doc, selId, { anchor })
+  const links = existingLinks(store.doc, selId, { anchor, works: FM_ON })
     .filter((l) => !dir || l.dir === (dir === "down" ? "out" : "in"));
   const perNode = new Map<string, number>();
   for (const l of links) perNode.set(l.nodeId, (perNode.get(l.nodeId) ?? 0) + 1);
@@ -19677,7 +19677,24 @@ function existingMatches(e: AddMenuEntry, q: string): boolean {
  *  the datamodel, in the interface language, then English (`phrases.ts`); until
  *  the datamodel has one, the preposition of before — position for units
  *  (invariant 3), «per» otherwise. */
-const DATAMODEL_PHRASES = datamodelPhraseBook(connectionsDatamodel, datamodelTranslations);
+const DATAMODEL_PHRASES = labPhrases(datamodelPhraseBook(connectionsDatamodel, datamodelTranslations));
+/** MICRO-PT40 · EMBARGO · the lab says the membership of a work with its own
+ *  words over the datamodel's public phrase (connections 1.6.66, «{node} in
+ *  functional unit {x}»): «{node} è nel work {x}», from the `LAB_TEXTS` keys
+ *  `pt40.phrase.<edge>.<dir>`; the community has no such key and reads the
+ *  datamodel. */
+function labPhrases(book: PhraseBook): PhraseBook {
+  if (!FM_ON) return book;
+  const lab = (e: string, dir: PhraseDir, lang: string): string | undefined => {
+    const key = `pt40.phrase.${e}.${dir}`;
+    const v = t(key, undefined);
+    return v && v !== key && (lang === "en" || lang === getLocale()) ? v : undefined;
+  };
+  return {
+    canonical: (e, dir) => book.canonical(e, dir),
+    translated: (e, dir, lang) => lab(e, dir, lang) ?? book.translated(e, dir, lang),
+  };
+}
 function linkedLabel(it: LinkedItem, otherName: string): string {
   const key = it.relation === "above" ? "add.above" : it.relation === "below" ? "add.below" : "add.for";
   return linkedPhrase(DATAMODEL_PHRASES, it.edgeType, phraseDirFor(it.dir), getLocale(),
@@ -30398,7 +30415,12 @@ function refreshIssues(): void {
  *  origin (created on…, inside…) and the others of its group; a click on the
  *  row selects it. Only a warning: nothing is deleted. */
 function twinIssues(st: DocumentStore): Issue[] {
-  const groups = workTwins(st.doc, isStratigraphicType);
+  // MICRO-PT40 · the rule is s3Dgraphy's (coherence.twins, the bridge's answer);
+  // the page's own reading only as a reserve, and the row says which spoke
+  const fromBridge = fmState().answer?.coherence?.twins;
+  const bridged = Array.isArray(fromBridge);
+  const groups = bridged ? twinsFromCoherence(fromBridge!) : workTwins(st.doc, isStratigraphicType);
+  const src = t(bridged ? "pt40.twinBridge" : "pt40.twinLocal");
   const nm = (id: string) => String(st.node(id)?.name || id);
   const born = (c: string | null) => {
     if (!c) return t("pt35.twinBornNone");
@@ -30411,7 +30433,7 @@ function twinIssues(st: DocumentStore): Issue[] {
     const others = g.filter((x) => x.id !== w.id).map((x) => `${born(x.created)}, ${where(x)}`).join(" · ");
     out.push({ id: `functional:twin:${w.id}`, node: w.id, sev: "warn", rule: "functional",
       txt: t("pt35.twin", { name: w.name, scale: w.scale ? t(`fm.scale.${w.scale}`) : "—", n: String(w.members),
-        k: String(i + 1), of: String(g.length), born: born(w.created), where: where(w), others }) });
+        k: String(i + 1), of: String(g.length), born: born(w.created), where: where(w), others }) + ` (${src})` });
   });
   return out;
 }

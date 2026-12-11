@@ -6322,6 +6322,13 @@ const EN: Dict = {
     "pt38.menuVoid": "From the work {name}",
     "pt38.context": "Palimpsest",
     "pt38.none": "The datamodel admits no link between {a} and {b}",
+    // MICRO-PT40 · EMBARGO · the phrase of the work's membership (connections 1.6.66
+    // ui_phrase, public «in functional unit»): the member first both ways
+    "pt40.phrase.is_in_functional_unit.as_source": "{node} is in work {x}",
+    "pt40.phrase.is_in_functional_unit.as_target": "{x} is in work {node}",
+    "link.g.work": "Works",
+    "pt40.twinBridge": "computed by s3Dgraphy",
+    "pt40.twinLocal": "computed here: the bridge did not answer",
     "pt39.chronoOnly": "Between {a} and {b} only the chronology: set it in the Inspector",
     // MICRO-PT39 · EMBARGO · the Landscape Matrix's right click (the Palimpsest's gestures)
     "pt39.open": "Open",
@@ -17943,6 +17950,13 @@ const IT: Dict = {
     "pt38.menuVoid": "Dal work {name}",
     "pt38.context": "Palinsesto",
     "pt38.none": "Il datamodel non ammette collegamenti tra {a} e {b}",
+    // MICRO-PT40 · EMBARGO · la frase dell'appartenenza a un work (connections 1.6.66
+    // ui_phrase, pubblica «nell'unità funzionale»): prima il membro, nei due versi
+    "pt40.phrase.is_in_functional_unit.as_source": "{node} è nel work {x}",
+    "pt40.phrase.is_in_functional_unit.as_target": "{x} è nel work {node}",
+    "link.g.work": "Works",
+    "pt40.twinBridge": "calcolato da s3Dgraphy",
+    "pt40.twinLocal": "calcolato qui: il bridge non ha risposto",
     "pt39.chronoOnly": "Tra {a} e {b} c'è solo la cronologia: si imposta nell'Inspector",
     // MICRO-PT39 · EMBARGO · il tasto destro della Landscape Matrix (i gesti del Palinsesto)
     "pt39.open": "Apri",
