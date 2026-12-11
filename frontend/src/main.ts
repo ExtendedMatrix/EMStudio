@@ -158,7 +158,7 @@ import {
   unknownCapabilities,
 } from "./connectors";
 import type { ConnectorVersions } from "./connectors";
-import { narrativesIn, queryInputFor, renderNarrativeView, setQueryContext, transformKeyOf } from "./narrative";
+import { narrativesIn, NODE_MIME, queryInputFor, renderNarrativeView, setQueryContext, transformKeyOf } from "./narrative";
 import * as nq from "./narrative-query";
 import { acceptInvite, canManage, pendingJoin } from "./members";
 
@@ -372,7 +372,7 @@ import { renderTransformForm, type TransformFormTexts } from "./transform-ui";
 import { NumGroup, numField } from "./num-field";
 import { checkForUpdates, RELEASES_PAGE, type UpdateCheck } from "./updates";
 import { implicitGroups, isImplicitGroup, outsideMembers, unitOfImplicit, withImplicitGroups } from "./implicit-pd";
-import { addDrawnSketch, addElevationSketch, addFileSketch, addSketch, addWallSketch, listSketches, loadSketches, onSketches, removeSketch, serializeSketches, SHAPES, shapeById, shapeLabel, sketchById, drawnOf, updateDrawn, updateElevation, updateSketch, updateWall, type DrawnShape, type ProxyDrawing, type Sketch, type SurfaceStored } from "./shapes3d";
+import { addDrawnSketch, addElevationSketch, addFileSketch, addSketch, addWallSketch, listSketches, loadSketches, onSketches, removeSketch, serializeSketches, setSketchReading, SHAPES, shapeById, shapeLabel, sketchById, drawnOf, updateDrawn, updateElevation, updateSketch, updateWall, type DrawnShape, type ProxyDrawing, type Sketch, type SurfaceStored } from "./shapes3d";
 import { bakeElevationPose, buildElevation, depthFromPoint, depthHandle, depthOnAxis, editElevation, elevationSides, elevationSig, ELEV_TOL, facingOf, snapEdge,
          type DepthFrom, type ElevationError, type ElevationInput, type ElevationResult, type ElevationWarning } from "./from-elevation";
 import { bakeBoxPose, BOX_POINT_TYPES, BOX_ROLES, boxDocuments, boxNextRole, boxSig, buildBox, editBox,
@@ -555,6 +555,8 @@ import { bindSite, composition as lmComposition, lmAsk, lmColumnsOf, lmFocus, lm
          relPath as lmRelPath, renderLandscapeMatrixInto, renderZoomInto, setLandscapeMatrixHost, setLmZoom,
          zoomControl } from "./landscape-matrix";
 import { setFmZoom } from "./functional-matrix";
+// MICRO-PT34 · EMBARGO · the lanes take what is dragged onto them (LM_ON / FM_ON)
+import { laneAtPoint, lightLane, type LaneHit } from "./lane-drop";
 const LM_ON = LAB && featureOn("landscape-matrix");
 // MICRO-MF05 · EMBARGO (functional-matrix) · the jar: the gestures that write the
 // memberships (a unit dropped in a brace, an instance moved or copied, «Read
@@ -3896,6 +3898,10 @@ window.__EM_SCENE__ = () => {
     return { shown: ptNodesShown(winId), drawn: (sc?.nodes ?? []).filter((n) => isPatternType(n.node.node_type)).map((n) => n.id) };
   },
   /** MICRO-PT33 · the scale that follows (graph ⇄ 3D): read (no `on`) or set; its log */
+  // MICRO-PT34 · probes: a sketch's place (the pose only; the gestures stay the real ones),
+  // and the geometries «to read»
+  sketchPose: (id: string, position: [number, number, number]) => { updateSketch(id, { position }); return sketchById(id)?.position ?? null; },
+  toRead: () => (LM_ON || FM_ON ? sketchesToRead() : null),
   fmScaleSync: (on?: boolean) => { if (FM_ON && typeof on === "boolean") { setFmScaleSync(on); renderAreaHeaders(); } return FM_ON ? fmScaleSync() : null; },
   fmSyncLog: () => (FM_ON ? fmSyncLog() : null),
   /** MICRO-PT28 C/D · the Space's pins as given to the scene: the scale they are
@@ -16620,6 +16626,21 @@ function unifiedDeps(win: Win): Parameters<typeof mountUnifiedOutliner>[1] {
     hideKey: (mode) => spaceHide(mode),
     // MICRO-OUTLINER-EPOCHE-TOOLTIP p.2 · a row dropped on an epoch: moved (or, with Alt, extended)
     epochDrop: (r: URow, epoch: string, extend: boolean) => { if (r.id) void epochGesture(r.id, extend ? "extend" : "move", epoch, r.epochAt || null); },
+    // MICRO-PT34 · EMBARGO · a row onto a lane of the Landscape Matrix or of the Palimpsest
+    ...(LM_ON || FM_ON ? {
+      laneDropLabel: (r: URow, x: number, y: number, extend: boolean) => {
+        const hit = x < 0 ? null : laneAtPoint(x, y);
+        lightLane(hit);
+        if (!hit || !r.id || r.slot !== emtree.activeId || !store?.node(r.id)) return null;
+        return t(extend ? "pt34.dropExtend" : "pt34.dropMove", { lane: hit.name || "—" });
+      },
+      laneDrop: (r: URow, x: number, y: number, extend: boolean) => {
+        const hit = laneAtPoint(x, y);
+        lightLane(null);
+        if (hit && r.id) dropOnLane(selectedIds.has(r.id) && selectedIds.size > 1 ? [...selectedIds] : [r.id], hit, extend);
+      },
+      sketchDrag: (id: string, e: PointerEvent) => { const w = windowsOf().find((x) => x.type === "scene"); if (w) beginSketchDrag(w, id, e); },
+    } : {}),
     chapterDropLabel: (r: URow, chapter: string) => (r.id && r.slot === emtree.activeId && store?.node(r.id) ? t("uo.dropChapter", { chapter }) : null),
     dropLabel: (r: URow, epoch: string, extend: boolean) => (r.id && r.slot === emtree.activeId ? epochDropLabel(r.id, epoch, extend, r.epochAt || null) : null),
     // p.1 · a container out of step: «Allinea le epoche dei membri…» (MICRO-SPAZIO-CONTAINER's)
@@ -21763,7 +21784,9 @@ function pt8RingSize(ring: number[][]): number {
 /** «Crea un pattern da questa geometria…»: the PT5 form, the scale proposed
  *  from the size, the geometry declared, its source the layer or the sketch */
 async function pt8PatternFromGeometry(g: { wkt: string; ring: number[][] | null; method: "sketch" | "gis_layer";
-                                           source: string | null; feature?: string | null; featureKey?: string | null; label: string }): Promise<string | null> {
+                                           source: string | null; feature?: string | null; featureKey?: string | null; label: string;
+                                           /** MICRO-PT34 · the epoch proposed (a lane the geometry was dropped on) */
+                                           epoch?: string | null }): Promise<string | null> {
   const st = store;
   if (!FM_ON || !st || refuseReadOnly()) return null;
   const size = g.ring ? pt8RingSize(g.ring) : null;
@@ -21771,7 +21794,7 @@ async function pt8PatternFromGeometry(g: { wkt: string; ring: number[][] | null;
   const epochs = jarEpochs(st);
   const form = pt5GroupForm({
     doc: document, t: (k, v) => t(k, v as Record<string, string>), members: [], refused: [],
-    scale: proposed, memberScales: [], epochs, epoch: null,
+    scale: proposed, memberScales: [], epochs, epoch: g.epoch ?? null,
     parents: pt5ParentChoices(st.doc.graph, null),
     namePlaceholder: g.label || pt5FreeName(st.doc.graph, t("pt5.stem")),
   });
@@ -21801,20 +21824,188 @@ async function pt8PatternFromGeometry(g: { wkt: string; ring: number[][] | null;
   refreshSurfaces("functional-matrix");
   return j.fu_id;
 }
-/** «Crea un pattern da questo schizzo…» (the sketch's outline in plan) */
-function pt8PatternFromSketch(skId: string): void {
+/** «Crea un pattern da questo schizzo…» (the sketch's outline in plan);
+ *  MICRO-PT34 · also «Read as… › work»: the epoch proposed, the sketch read */
+async function pt8PatternFromSketch(skId: string, epoch: string | null = null): Promise<string | null> {
   const st = store;
-  if (!FM_ON || !st) return;
+  if (!FM_ON || !st) return null;
+  const g = sketchWkt(skId);
+  if (!g) return null;
+  const fu = await pt8PatternFromGeometry({ wkt: g.wkt, ring: g.ring, method: "sketch", source: null,
+    label: String(sketchById(skId)?.name ?? ""), epoch });
+  if (fu) markSketchRead(skId, fu, "work");
+  return fu;
+}
+/** MICRO-PT34 · a sketch's outline in plan, in the graph's CRS (a WKT
+ *  polygon): null, and said, when the graph has no georeference or the
+ *  sketch no outline */
+function sketchWkt(skId: string): { wkt: string; ring: number[][] } | null {
+  const st = store;
+  if (!st) return null;
   const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
-  if (!frame) { toast(t("pt7.noGeoref")); return; }
+  if (!frame) { toast(t("pt7.noGeoref")); return null; }
   const h = [...sceneHandles.values()][0];
   const hull = h?.planHull ? h.planHull(`sketch:${skId}`) : null;
-  if (!hull) { toast(t("pt7.noSketch")); return; }
+  if (!hull) { toast(t("pt7.noSketch")); return null; }
   const geo = (st.doc.graph.nodes.find((n) => n.node_type === "geo_position")?.data ?? {}) as Record<string, unknown>;
   const ring = hull.ring.map(([x, z]) => localToCrs(geo, x, -z));
-  void pt8PatternFromGeometry({ wkt: ptPolygonWkt(`EPSG:${frame.epsg}`, ring), ring, method: "sketch", source: null,
-    label: String(sketchById(skId)?.name ?? "") });
+  return { wkt: ptPolygonWkt(`EPSG:${frame.epsg}`, ring), ring };
 }
+// ── MICRO-PT34 · EMBARGO · «Read as…»: a free geometry becomes a node ─────
+//
+// E.D., 11 Dec 2026 (decisioni/posizione-stratigrafia-landscape-pattern-hdt,
+// 05:50): a geometry is born free; a right click «Read as…» with four voices —
+// OBSERVATION (UT, −UT, territorial US) → the Landscape Matrix; WORK → the
+// Palimpsest; EXTENT (the tray, the district) → the frame of the question;
+// LANDFORM → waiting for the datamodel (shown disabled, «coming»). The node is
+// born with the geometry as its representation (the quale footprint, a vector)
+// and asks its epoch. Nothing new in the grammar: the classes UT, UT0,
+// district of the datamodel (s3Dgraphy `landscape`), the work of PT8. The
+// territorial US is not a class of the datamodel: disabled, and said.
+type ReadAsKind = "UT" | "UT0" | "district" | "work";
+/** the epoch the Space shows (a reading by horizons has none) */
+function readAsEpochHere(): string | null {
+  const sp = currentSpace();
+  const shown = sp ? spaceEpochOf(sp) : null;
+  return shown && !shown.startsWith(HZ_LANE) && store?.node(shown)?.node_type === "EpochNode" ? shown : null;
+}
+/** the menu «Read as…» of a free geometry (the Space's right click, the
+ *  row «to read» of the Review); `only` keeps the voices of one view (a drop
+ *  on its lane), `epoch` the epoch proposed */
+function readAsMenu(x: number, y: number, win: Win | null, skId: string,
+                    o: { epoch?: string | null; only?: "landscape" | "palimpsest" } = {}): void {
+  const sk = sketchById(skId);
+  if (!sk) return;
+  const w = win ?? windowsOf().find((x2) => x2.type === "scene") ?? null;
+  const go = (k: ReadAsKind) => { void readSketchAs(w, skId, k, o.epoch ?? readAsEpochHere()); };
+  const obs = o.only !== "palimpsest" && LM_ON;
+  const wk = o.only !== "landscape" && FM_ON;
+  const entries: Array<{ label: string; act: string; run: () => void; disabled?: boolean } | "sep"> = [];
+  if (obs) entries.push(
+    { label: t("pt34.as.UT"), act: "read-as:UT", run: () => go("UT") },
+    { label: t("pt34.as.UT0"), act: "read-as:UT0", run: () => go("UT0") },
+    { label: t("pt34.as.usTerritorial"), act: "read-as:us-territorial", run: () => {}, disabled: true });
+  if (wk) { if (entries.length) entries.push("sep"); entries.push({ label: t("pt34.as.work"), act: "read-as:work", run: () => go("work") }); }
+  if (o.only !== "palimpsest" && LM_ON) {
+    entries.push("sep", { label: t("pt34.as.district"), act: "read-as:district", run: () => go("district") });
+    entries.push({ label: t("pt34.as.landform"), act: "read-as:landform", run: () => {}, disabled: true });
+  }
+  spaceMenu(x, y, t("pt34.readAsHead", { name: sk.name }), entries);
+}
+/** the node a sketch was read as, when still in the graph */
+function sketchReadNode(sk: Sketch): string | null {
+  return sk.readAs && store?.node(sk.readAs.node) ? sk.readAs.node : null;
+}
+function markSketchRead(skId: string, node: string, as: string): void {
+  setSketchReading(skId, node, as);
+}
+/** MICRO-PT34 · the geometries not read yet: the sketches of the Space with
+ *  no reading (or whose node left the graph) — Review · Proposals «to read» */
+function sketchesToRead(): Array<{ id: string; name: string; shape: string }> {
+  return listSketches().filter((sk) => !sketchReadNode(sk)).map((sk) => {
+    const spec = shapeById(sk.shape);
+    return { id: sk.id, name: sk.name, shape: spec ? shapeLabel(spec, getLocale()) : sk.shape };
+  });
+}
+/** «Read as… › kind»: the work by PT8's form; an observation or an extent by
+ *  a small form (name, epoch, source; the district's kind), written by the
+ *  bridge (`/read-as`, s3Dgraphy) as one delta, one Undo */
+async function readSketchAs(win: Win | null, skId: string, kind: ReadAsKind, epoch: string | null): Promise<string | null> {
+  const st = store;
+  if (!st || refuseReadOnly()) return null;
+  if (kind === "work") { if (!FM_ON) return null; return pt8PatternFromSketch(skId, epoch); }
+  if (!LM_ON) return null;
+  void win;
+  const g = sketchWkt(skId);
+  if (!g) return null;
+  const sk = sketchById(skId);
+  const body = document.createElement("div");
+  body.className = "pt34-read jar-grid";
+  body.dataset.pt34Kind = kind;
+  const field = (key: string, el: HTMLElement) => {
+    const l = document.createElement("label"); l.className = "jar-field"; l.dataset.pt34Field = key;
+    const k = document.createElement("span"); k.className = "jar-k"; k.textContent = t(`pt34.field.${key}`);
+    l.append(k, el); body.appendChild(l);
+  };
+  const name = document.createElement("input");
+  name.type = "text"; name.className = "insp-input"; name.dataset.pt34Name = "1";
+  const stem = kind === "district" ? t("pt34.stem.district") : kind === "UT0" ? "−UT" : "UT";
+  const nth = st.doc.graph.nodes.filter((n) => n.node_type === kind).length + 1;
+  name.value = (kind === "UT" ? nextFreeName(st.doc, "UT") : null) ?? `${stem} ${nth}`;
+  field("name", name);
+  const ep = document.createElement("select");
+  ep.className = "insp-select"; ep.dataset.pt34Epoch = "1";
+  const none = document.createElement("option"); none.value = ""; none.textContent = t("pt34.noEpoch"); ep.appendChild(none);
+  for (const e of jarEpochs(st)) { const o2 = document.createElement("option"); o2.value = e.id; o2.textContent = e.name; ep.appendChild(o2); }
+  ep.value = epoch && [...ep.options].some((o2) => o2.value === epoch) ? epoch : "";
+  field("epoch", ep);
+  let dk: HTMLSelectElement | null = null;
+  if (kind === "district") {
+    dk = document.createElement("select");
+    dk.className = "insp-select"; dk.dataset.pt34DistrictKind = "1";
+    for (const v of ["", "urban", "rural"]) { const o2 = document.createElement("option"); o2.value = v; o2.textContent = v ? t(`pt34.districtKind.${v}`) : "—"; dk.appendChild(o2); }
+    field("districtKind", dk);
+  }
+  const src = pt8SourceSelect(st, null);
+  field("source", src);
+  const why = document.createElement("p");
+  why.className = "jar-epoch-from";
+  why.textContent = t(`pt34.why.${kind}`);
+  body.appendChild(why);
+  const ans = await openDialog({ title: t("pt34.formTitle", { what: t(`pt34.as.${kind}`), name: sk?.name ?? "" }), body,
+    ok: t("pt34.formOk"), kind: "pt34-read-as" });
+  if (!ans.ok || store !== st) return null;
+  const j = await postGraph<{ delta?: GraphDelta; id?: string; node_type?: string }>("/read-as",
+    { doc: st.doc, doc_path: currentFilePath ?? "", kind, name: name.value.trim() || `${stem} ${nth}`, wkt: g.wkt,
+      epoch: ep.value || null, source: src.value || null, district_kind: dk?.value || null });
+  if (!j.ok || !j.delta || !j.id) { toast(t("pt34.failed", { why: String(j.error ?? j.status) })); return null; }
+  applyBlendDelta(j.delta, "pt34.written");
+  markSketchRead(skId, j.id, kind);
+  logInfo(t("pt34.done", { name: name.value.trim(), what: t(`pt34.as.${kind}`) }), [j.id]);
+  select(j.id);
+  if (LM_ON) lmAsk();
+  refreshSurfaces("landscape-matrix"); refreshSurfaces("functional-proposals"); ltRefreshAll();
+  return j.id;
+}
+
+/** MICRO-PT34 · a node dropped on a lane of the Landscape Matrix or of the
+ *  Palimpsest: that lane's epoch, as the Inspector's «Move here» (Alt:
+ *  «Extend here too»); a lane that is not an epoch of the graph says so */
+function dropOnLane(ids: string[], hit: LaneHit, extend: boolean): void {
+  const st = store;
+  if (!st || !ids.length) return;
+  if (!hit.lane || st.node(hit.lane)?.node_type !== "EpochNode") {
+    toast(t(hit.lane ? "pt34.laneNotEpoch" : "pt34.laneNone", { lane: hit.name }));
+    return;
+  }
+  void epochMoveSelection(ids, hit.lane, extend ? "extend" : "move", { quiet: true }).then((ok) => {
+    if (ok) { if (LM_ON) lmAsk(); refreshSurfaces("landscape-matrix"); ltRefreshAll(); if (FM_ON) fmAsk(); }
+  });
+}
+if (LM_ON || FM_ON) {
+  // an Outliner row (HTML5 drag, `application/x-em-node-id`) over a lane
+  document.addEventListener("dragover", (e) => {
+    if (!e.dataTransfer?.types.includes(NODE_MIME)) return;
+    const hit = laneAtPoint(e.clientX, e.clientY);
+    lightLane(hit);
+    if (!hit) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
+  }, true);
+  document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) lightLane(null); }, true);
+  document.addEventListener("dragend", () => lightLane(null), true);
+  document.addEventListener("drop", (e) => {
+    const id = e.dataTransfer?.getData(NODE_MIME);
+    const hit = id ? laneAtPoint(e.clientX, e.clientY) : null;
+    lightLane(null);
+    if (!id || !hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const ids = selectedIds.has(id) && selectedIds.size > 1 ? [...selectedIds] : [id];
+    dropOnLane(ids, hit, e.altKey);
+  }, true);
+}
+
 /** a vector layer's features (the scene's CRS), its fields (a dry run of the bridge) */
 async function pt8LayerFeatures(l: ReturnType<typeof gisLayersOf>[number], epsg: number) {
   return postGraph<{ features?: Array<{ type: string; label: string | null; coords: number[][][] }> }>("/gis/features",
@@ -23754,7 +23945,14 @@ if (FW_ON && FM_ON) {
     show: (ids) => { selectMany(ids); },
     exists: (id) => !!store?.node(id),
     changed: () => { refreshSurfaces("functional-proposals"); rvRefresh(); },
+    // MICRO-PT34 · the geometries «to read» and «Read as…» on one of them
+    toRead: () => sketchesToRead(),
+    readAs: (id, at) => readAsMenu(at.x, at.y, null, id),
+    frameGeometry: (id) => { const h = [...sceneHandles.values()][0]; if (h) h.frameKeys([`sketch:${id}`], true); else toast(t("pt34.noSpace")); },
   });
+  // a sketch drawn, read or removed: the row «to read» follows
+  let fpSketchTimer = 0;
+  onSketches(() => { window.clearTimeout(fpSketchTimer); fpSketchTimer = window.setTimeout(() => { refreshSurfaces("functional-proposals"); rvRefresh(); }, 120); });
 }
 /** MICRO-MF01 · the lanes of the Functional Matrix: the horizons a Matrix
  *  reads by (newest first, the hidden ones left out), else null — the
@@ -43766,7 +43964,9 @@ function sceneMenu(win: Win, h: SpaceSceneHandle, m: SceneMenuRequest): void {
       // Shift+D in the Space yet)
       { label: t("s3.associate"), act: "associate", run: () => revealAssociate() },
       { label: t("s3.createUnit"), act: "create-unit", run: () => { void createUnitFromSketch(win, sk.id); } },
-      ...(FM_ON ? [{ label: t("pt8.fromGeom"), act: "pt8-from-geometry", run: () => pt8PatternFromSketch(sk.id) }] : []),
+      ...(FM_ON ? [{ label: t("pt8.fromGeom"), act: "pt8-from-geometry", run: () => { void pt8PatternFromSketch(sk.id); } }] : []),
+      // MICRO-PT34 · EMBARGO · «Read as…»: observation · work · extent (· landform, coming)
+      ...(LM_ON || FM_ON ? [{ label: t("pt34.readAs"), act: "read-as", run: () => readAsMenu(m.x, m.y, win, sk.id) }] : []),
       "sep",
       // MICRO-RIFINITURE p.4 · the cube as a detail
       { label: t("det.blender"), act: "blender-detail", run: () => { void blenderOnDetail(win, sk.id); } },
@@ -44648,20 +44848,25 @@ function beginSketchDrag(win: Win, sketchId: string, e0: PointerEvent): void {
   const move = (e: PointerEvent) => {
     if (!dragging && Math.hypot(e.clientX - x0, e.clientY - y0) > 6) {
       dragging = true;
-      ghost = document.createElement("div");
+ghost = document.createElement("div");
       ghost.className = "s3-drag-ghost";
       ghost.textContent = sel.length > 1 ? t("s3.associateHeadMany", { n: String(sel.length) }) : sketchById(sketchId)?.name ?? "";
       document.body.appendChild(ghost);
     }
     if (!dragging || !ghost) return;
+    if (LM_ON || FM_ON) window.getSelection()?.removeAllRanges();
     ghost.style.left = `${e.clientX + 12}px`;
     ghost.style.top = `${e.clientY + 10}px`;
     const tg = sketchDropTarget(e.clientX, e.clientY);
     unlight();
     if (tg?.el) { lit = tg.el; lit.classList.add("s3-drop-hi"); }
     else if (tg) { litNode = tg.unit; hoverId = tg.unit; draw(); }
-    ghost.classList.toggle("on", !!tg);
-    ghost.dataset.target = tg?.unit ?? "";
+    // MICRO-PT34 · over a lane of the Landscape Matrix or of the Palimpsest:
+    // dropped there, the geometry is read with that lane's epoch
+    const lane = !tg && (LM_ON || FM_ON) && sel.length === 1 ? laneAtPoint(e.clientX, e.clientY) : null;
+    if (LM_ON || FM_ON) lightLane(lane);
+    ghost.classList.toggle("on", !!tg || !!lane);
+    ghost.dataset.target = tg?.unit ?? (lane ? `lane:${lane.lane}` : "");
   };
   const up = (e: PointerEvent) => {
     document.removeEventListener("pointermove", move, true);
@@ -44669,9 +44874,13 @@ function beginSketchDrag(win: Win, sketchId: string, e0: PointerEvent): void {
     ghost?.remove();
     const tg = dragging ? sketchDropTarget(e.clientX, e.clientY) : null;
     unlight();
+    if (LM_ON || FM_ON) lightLane(null);
     if (!dragging) return;
     sketchDragEnded = Date.now();
-    if (tg) void associateFlow(win, sel, tg.unit);
+    if (tg) { void associateFlow(win, sel, tg.unit); return; }
+    const lane = (LM_ON || FM_ON) && sel.length === 1 ? laneAtPoint(e.clientX, e.clientY) : null;
+    if (lane) readAsMenu(e.clientX, e.clientY, win, sel[0],
+      { only: lane.view, epoch: lane.lane && store?.node(lane.lane)?.node_type === "EpochNode" ? lane.lane : null });
   };
   document.addEventListener("pointermove", move, true);
   document.addEventListener("pointerup", up, true);

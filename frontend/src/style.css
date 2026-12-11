@@ -13510,6 +13510,15 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .lm-bindings { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px; margin: 0 0 6px; }
 .lm-bindings-title { font-weight: 600; color: var(--text-muted); }
 .lm-binding { display: inline-flex; align-items: center; gap: 6px; }
+/* MICRO-PT34 · the frame of the question (the districts) and the lane a drag is over */
+.lm-frame { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; margin: 0 0 6px; }
+.lm-frame-title { font-weight: 600; color: var(--text-muted); }
+.lm-frame-chip { font: inherit; font-size: 11px; border: 2px dotted #8B5A2B; border-radius: 6px; background: #FAF6F0; color: #3b2a1a; padding: 1px 7px; cursor: pointer; }
+.lane-drop-band { position: fixed; z-index: 9000; pointer-events: none; background: rgba(74, 140, 255, 0.14); outline: 2px solid #4a8cff; outline-offset: -2px; border-radius: 3px; }
+.fm-lane.lane-drop-hi > rect { fill: rgba(74, 140, 255, 0.16) !important; stroke: #4a8cff; stroke-width: 2px; }
+.fp-toread { display: grid; gap: 4px; margin: 0 0 8px; }
+.fp-toread-head { font-weight: 600; font-size: 12px; color: var(--text-muted); }
+.fp-toread-row { border-left-color: #8B5A2B; border-left-style: dashed; }
 .lm-binding select { font: inherit; max-width: 22em; }
 .lm-svg .lm-coltxt { font-size: 10.5px; font-weight: 600; fill: var(--text-muted); }
 .lm-svg .lm-colline { stroke: var(--border); stroke-dasharray: 3 3; }
