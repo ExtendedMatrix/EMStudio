@@ -11,7 +11,8 @@
  * `epoch_scope.plan_epoch_move`). This module only FINDS the lane under a
  * point of the page and lights it: the lanes are the SVG's `g[data-lane-id]`
  * (the data the Matrix's engine reads, PT33), measured on the screen, so pan
- * and zoom need nothing more.
+ * and zoom need nothing more — or, for a drawing that is a scene (PT36, PT37:
+ * the Palimpsest and the Landscape Matrix on the engine), the scene's lanes.
  */
 
 export type LaneView = "landscape" | "palimpsest";
@@ -21,8 +22,9 @@ export interface LaneHit {
   /** the lane's id ("" the lane «no epoch» / «no horizon») */
   lane: string;
   name: string;
-  /** the lane's group in the SVG (lit while a drag is over it) */
-  el: SVGGElement;
+  /** the lane's group in the SVG (lit while a drag is over it); null: a
+   *  drawing on the engine, which has no SVG in the page (MICRO-PT37) */
+  el: SVGGElement | null;
   /** the panel that holds the drawing */
   body: HTMLElement;
   /** the lane's band on the screen (clipped to the drawing's frame) */
@@ -41,14 +43,14 @@ export function laneAtPoint(x: number, y: number, doc: Document = document): Lan
   if (x < wr.left || x > wr.right || y < wr.top || y > wr.bottom) return null;
   // MICRO-PT36 · a drawing that is a SCENE (the Palimpsest) says its lane itself
   // (the scene's lanes, under its view): nothing is read from the SVG
-  const fromScene = (wrap as HTMLElement & { __fmLanesAt?: (x: number, y: number) => { lane: string; name: string; top: number; bottom: number } | null }).__fmLanesAt;
+  // MICRO-PT37 · …the Landscape Matrix too; with no SVG in the page the band alone lights it
+  const fromScene = (wrap as HTMLElement & { __fmLanesAt?: (x: number, y: number) => { lane: string; name: string; top: number; bottom: number; view?: LaneView } | null }).__fmLanesAt;
   if (fromScene) {
     const l = fromScene(x, y);
     if (!l) return null;
-    const g = [...body.querySelectorAll<SVGGElement>("g[data-lane-id]")].find((e) => (e.getAttribute("data-lane-id") ?? "") === l.lane);
-    if (!g) return null;
+    const g = [...body.querySelectorAll<SVGGElement>("g[data-lane-id]")].find((e) => (e.getAttribute("data-lane-id") ?? "") === l.lane) ?? null;
     const t0 = Math.max(l.top, wr.top), b0 = Math.min(l.bottom, wr.bottom);
-    return { view: "palimpsest", lane: l.lane, name: l.name, el: g, body,
+    return { view: l.view ?? "palimpsest", lane: l.lane, name: l.name, el: g, body,
              box: { left: wr.left, top: t0, width: wr.width, height: Math.max(0, b0 - t0) } };
   }
   // the lane's place in the drawing's units (`data-lane-y/h`, the data the
@@ -78,7 +80,7 @@ let band: HTMLElement | null = null;
  *  (the SVG drawn alone), a band over the drawing shows it on the engine */
 export function lightLane(hit: LaneHit | null): void {
   if (lit && lit !== hit?.el) { lit.classList.remove("lane-drop-hi"); lit = null; }
-  if (hit && hit.el !== lit) { hit.el.classList.add("lane-drop-hi"); lit = hit.el; }
+  if (hit?.el && hit.el !== lit) { hit.el.classList.add("lane-drop-hi"); lit = hit.el; }
   if (!hit) { band?.remove(); band = null; return; }
   if (!band) {
     band = document.createElement("div");

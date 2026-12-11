@@ -543,7 +543,7 @@ const SITE_ON = featureOn("site");
 // below is behind FM_ON (`LAB` first, so the community build folds it away)
 import { evidenceColour, fmAsk, fmInspectorInto, fmIssues, fmLegendSection, fmLitOf, fmMatrixLit, fmMemberTypes,
          fmState, fmStepHead, renderFunctionalMatrixInto, setFunctionalMatrixHost, type FmRenderOpts,
-         fmView, setFmView, fmRepStatus, repStatusSign, repStatusWords, fmGeom, fmPickAt } from "./functional-matrix";
+         fmView, setFmView, fmRepStatus, repStatusSign, repStatusWords, fmGeom, fmPickAt, fmGeomAll, fmFind, lmGeom, fmRevealIn } from "./functional-matrix";
 const FM_ON = LAB && featureOn("functional-matrix");
 // MICRO-MF02 · EMBARGO · the functional overlay on the Matrix (the braces on the
 // Matrix itself, a spatial layout, the view by activity off): behind FO_ON
@@ -702,6 +702,9 @@ function ptRefreshAll(): void {
 /** the selection drawn in the tab, in sight (the Matrix's pick found again) */
 function ptReveal(win: Win): void {
   const layer = ptLayerOf(win.id);
+  // MICRO-PT37 · the tab on the engine has no SVG: its scene says where the selection is
+  const sw = layer?.querySelector<HTMLElement>(".fm-scroll.fm-canvas");
+  if (FM_ON && sw && !sw.querySelector(":scope > svg.fm-svg") && fmRevealIn(sw)) return;
   const el = layer?.querySelector<Element>("[data-fm-selected], [data-fm-holds-sel], [data-lm-selected]");
   el?.scrollIntoView?.({ block: "center", inline: "nearest" });
 }
@@ -3912,7 +3915,11 @@ window.__EM_SCENE__ = () => {
    *  what its hit test finds under a page point — the probes' and checks' way
    *  in, instead of the SVG's attributes */
   fmGeom: (winId?: string) => (FM_ON ? fmGeom(winId) : null),
-  fmPickAt: (x: number, y: number) => (FM_ON ? fmPickAt(x, y) : null),
+  // MICRO-PT37 · the checks read the Palimpsest and the Landscape Matrix from the scene (lab; null outside)
+  fmGeomAll: (scope?: string) => (FM_ON ? fmGeomAll(scope) : null),
+  fmFind: (q?: Parameters<typeof fmFind>[0]) => (FM_ON || LM_ON ? fmFind(q) : null),
+  lmGeom: (where?: string) => (LM_ON ? lmGeom(where) : null),
+  fmPickAt: (x: number, y: number) => (FM_ON || LM_ON ? fmPickAt(x, y) : null),
   /** MICRO-PT28 C/D · the Space's pins as given to the scene: the scale they are
    *  labelled by and, per pin, the pattern of that scale that names it */
   ptRep: (winId?: string) => {
@@ -23853,6 +23860,8 @@ if (LM_ON) {
     // selected lights its UT (its sub-patterns' too); a UT selected lights
     // the patterns that hold it (the tab Pattern does that itself, PT1)
     lit: () => lmLitOfSelection(),
+    // MICRO-PT37 · a row of the active graph dragged onto a lane of the Landscape Matrix (PT35's rules)
+    dropOnLane: (ids, hit, extend) => dropOnLane(ids, hit, extend),
     changed: () => { refreshSurfaces("landscape-matrix"); refreshSurfaces("functional-matrix"); if (FM_ON) ptRefreshAll(); ltRefreshAll(); },
   });
   // the zoom lives in the Functional Matrix (its steps 2–4 are the landscape's)
