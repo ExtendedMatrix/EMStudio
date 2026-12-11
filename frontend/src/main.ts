@@ -306,6 +306,7 @@ import {
   workExistingLinks,
   workHandleEdges,
   workHandleItems,
+  WORK_CHRONOLOGY,
 } from "./add-menu";
 import { descriptionFromFile, mediumOfFile, openNewDocumentForm, type NewDocumentValues } from "./doc-form";
 import type { Arrangement, STORAGE_MODES } from "./workspace";
@@ -557,7 +558,7 @@ const FO_ON = LAB && featureOn("functional-overlay");
 // the Functional Matrix, from the room to the city: behind LM_ON
 import { bindSite, composition as lmComposition, lmAsk, lmColumnsOf, lmFocus, lmLocalSelection, lmState, lmZoom,
          relPath as lmRelPath, renderLandscapeMatrixInto, renderZoomInto, setLandscapeMatrixHost, setLmZoom,
-         zoomControl } from "./landscape-matrix";
+         zoomControl, type LmHost, type LmMenu } from "./landscape-matrix";
 import { setFmZoom } from "./functional-matrix";
 // MICRO-PT34 · EMBARGO · the lanes take what is dragged onto them (LM_ON / FM_ON)
 import { laneAtPoint, lightLane, type LaneHit } from "./lane-drop";
@@ -5400,6 +5401,8 @@ function selectMany(ids: string[]): void {
   dropSketchSel();
   // MICRO-MF07 · EMBARGO · what is lit (a proposal shown, a lasso) in the lab areas
   if (FM_ON) queueMicrotask(() => refreshSurfaces("functional-matrix"));
+  // MICRO-PT39 · the Landscape Matrix draws the multiple selection too (its lasso, ⇧ / ⌘ click)
+  if (LM_ON) queueMicrotask(() => { refreshSurfaces("landscape-matrix"); ltRefreshAll(); });
   if (LC_ON) queueMicrotask(() => { refreshSurfaces("landscape-cube"); refreshSurfaces("data-cube"); if (FW_ON) refreshSurfaces("functional-plan"); });
   // MICRO-SPAZIO-3D-3 · the Space sees the same selection, and the tables
   if (windowsOf().some((w) => w.type === "scene")) queueMicrotask(() => refreshSurfaces("scene"));
@@ -18408,7 +18411,11 @@ function workHandleRelease(workId: string, targetId: string | null, x: number, y
   if (!tgt) return;
   const all = workHandleEdges(work.node_type, tgt.node_type);
   if (!all.length) {
-    toast(t("pt38.none", { a: String(work.name ?? workId), b: String(tgt.name ?? targetId) }));
+    // MICRO-PT39 · the short menu: when only the chronology joins the two (a
+    // work and a document), the gesture says where it lives — the Inspector
+    const chrono = [...allowedEdgeTypes(work.node_type, tgt.node_type), ...allowedEdgeTypes(tgt.node_type, work.node_type)]
+      .some((e) => WORK_CHRONOLOGY.includes(e));
+    toast(t(chrono ? "pt39.chronoOnly" : "pt38.none", { a: String(work.name ?? workId), b: String(tgt.name ?? targetId) }));
     return;
   }
   const edges = all.filter((w) => {
@@ -22187,6 +22194,72 @@ function sketchWkt(skId: string): { wkt: string; ring: number[][] } | null {
   const ring = hull.ring.map(([x, z]) => localToCrs(geo, x, -z));
   return { wkt: ptPolygonWkt(`EPSG:${frame.epsg}`, ring), ring };
 }
+/** MICRO-PT39 · EMBARGO · the Palimpsest's gestures in the Landscape Matrix:
+ *  the lasso and ⇧ / ⌘ click (the page's ONE selection), the right click's
+ *  menu, «Open» (the Inspector, opened when there is none) */
+function lmHostGestures(): Pick<LmHost, "selection" | "selectMany" | "menu" | "open"> {
+  return {
+    selection: () => (selectedIds.size ? selectedIds : new Set(selectedId ? [selectedId] : [])),
+    selectMany: (ids, add) => {
+      const next = add ? [...new Set([...selectedIds, ...ids])] : ids;
+      if (next.length === 1) select(next[0]); else selectMany(next);
+    },
+    menu: (m) => lmMenu(m),
+    open: () => { if (ensureInspectorWin()) refreshInspector(); },
+  };
+}
+/** MICRO-PT39 · EMBARGO · the right click in the Landscape Matrix (E.D., PT37
+ *  q.3: «sì»): the Palimpsest's gesture, with the verbs that make sense here —
+ *  on a row (an identity, a UT) «Open» (the Inspector), «Select in the Space»
+ *  (the nodes selected and their geometries framed), «Remove from the view»;
+ *  on a row and on the empty of a lane «Read as…» each geometry of the Space
+ *  not read yet (the lane's epoch proposed, the landscape's voices only);
+ *  «Show the removed rows» when some are. */
+function lmMenu(m: LmMenu): void {
+  const entries: Array<{ label: string; act: string; run: () => void; disabled?: boolean } | "sep"> = [];
+  const many = m.nodes.length > 1;
+  if (m.row) {
+    entries.push({ label: t("pt39.open"), act: "lm-open", run: () => m.open() });
+    entries.push({ label: many ? t("pt39.inSpaceN", { n: m.nodes.length }) : t("pt39.inSpace"), act: "lm-space",
+                   run: () => lmSelectInSpace(m.nodes), disabled: !m.nodes.length });
+  }
+  // the geometries still free: read here, with the epoch of the lane under the pointer
+  const toRead = LM_ON && store && !canvasWritesToCorpus() ? sketchesToRead() : [];
+  const epoch = m.lane?.lane && store?.node(m.lane.lane)?.node_type === "EpochNode" ? m.lane.lane : null;
+  const MAX = 8;
+  if (toRead.length) {
+    if (entries.length) entries.push("sep");
+    for (const g of toRead.slice(0, MAX))
+      entries.push({ label: t("pt39.readAs", { name: g.name }), act: `lm-read-as:${g.id}`,
+                     run: () => readAsMenu(m.x, m.y, null, g.id, { only: "landscape", epoch }) });
+    if (toRead.length > MAX) entries.push({ label: t("pt39.readAsMore", { n: toRead.length - MAX }), act: "lm-read-as-more", run: () => {}, disabled: true });
+  }
+  if (m.row) {
+    entries.push("sep", { label: m.rows.length > 1 ? t("pt39.hideN", { n: m.rows.length }) : t("pt39.hide"), act: "lm-hide", run: () => m.hide() });
+  }
+  if (m.hidden) entries.push(...(m.row ? [] : ["sep" as const]), { label: t("pt39.showHidden", { n: m.hidden }), act: "lm-show-hidden", run: () => m.showAll() });
+  if (!entries.length) entries.push({ label: t("pt39.nothing"), act: "lm-nothing", run: () => {}, disabled: true });
+  const head = m.row ? (many ? tn("sel.count", m.nodes.length) : m.name) : t("pt39.laneHead", { lane: m.name || t("lm.noHorizon") });
+  const menu = spaceMenu(m.x, m.y, head, entries);
+  menu.dataset.lmMenu = m.row ?? "";
+  menu.dataset.lmMenuLane = m.lane?.lane ?? "";
+}
+/** MICRO-PT39 · «Select in the Space»: the nodes selected (the page's one
+ *  selection, which the Space reads) and what of them the Space draws framed —
+ *  their proxies or containers, the geometries read as them */
+function lmSelectInSpace(ids: string[]): void {
+  const live = ids.filter((id) => !!store?.node(id));
+  if (!live.length) return;
+  if (live.length === 1) select(live[0]); else selectMany(live);
+  const scenes = [...sceneHandles.values()];
+  if (!scenes.length) { toast(t("pt34.noSpace")); return; }
+  const sp = currentSpace();
+  const keys = [...live.map((id) => spaceKeyOf(id, sp)).filter((k): k is string => !!k && !k.startsWith("epoch:")),
+                ...listSketches().filter((sk) => live.includes(sketchReadNode(sk) ?? "\u0000")).map((sk) => `sketch:${sk.id}`)];
+  let framed = false;
+  if (keys.length) for (const h of scenes) framed = h.frameKeys(keys, true) || framed;
+  if (!framed) toast(t("pt39.notInSpace"));
+}
 // ── MICRO-PT34 · EMBARGO · «Read as…»: a free geometry becomes a node ─────
 //
 // E.D., 11 Dec 2026 (decisioni/posizione-stratigrafia-landscape-pattern-hdt,
@@ -24178,6 +24251,7 @@ if (LM_ON) {
     lit: () => lmLitOfSelection(),
     // MICRO-PT37 · a row of the active graph dragged onto a lane of the Landscape Matrix (PT35's rules)
     dropOnLane: (ids, hit, extend) => dropOnLane(ids, hit, extend),
+    ...lmHostGestures(),   // MICRO-PT39 · the lasso, ⇧ / ⌘ click, the right click's menu
     changed: () => { refreshSurfaces("landscape-matrix"); refreshSurfaces("functional-matrix"); if (FM_ON) ptRefreshAll(); ltRefreshAll(); },
   });
   // the zoom lives in the Functional Matrix (its steps 2–4 are the landscape's)
