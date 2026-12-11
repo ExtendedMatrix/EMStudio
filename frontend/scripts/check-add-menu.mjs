@@ -47,7 +47,7 @@ const bundle = await esbuild.build({
       export { buildMatrixScene, newRestackMemo } from "./views/matrix";
       export { DocumentStore } from "./model";
       export { setLocale } from "./i18n";
-      export { classOf, nodeTypeForClass, typeLabel } from "./rules";
+      export { classOf, nodeTypeForClass, typeLabel, allowedEdgeTypes } from "./rules";
       export { nextFreeName } from "./naming";
     `,
     resolveDir: SRC,
@@ -412,6 +412,30 @@ function doc() {
     "the Blender object is packaging: datablock");
   eq(declared.map((i) => i.preset?.data?.packaging), ["directory", "datablock", "file", "file_set"],
     "…the photographs a directory, the textured mesh a file_set");
+}
+
+// ── MICRO-PT38 · the maniglia of a WORK: the datamodel's edges, both ways ─────
+{
+  const W = "FunctionalUnitNodeGroup";
+  const us = M.workHandleEdges(W, "US");
+  eq(us[0], { edgeType: "is_in_functional_unit", dir: "in" },
+    "work ↔ US: the membership first (US → work, «Is in work»), though it has no ui_phrase");
+  ok(us.some((w) => w.edgeType === "is_part_of" && w.dir === "out"), "…and the work part of a US (is_part_of, work → US)");
+  for (const t of ["US", "USVs", "SF", W, "document", "property", "author", "LocationNodeGroup", "EpochNode"])
+    for (const w of M.workHandleEdges(W, t))
+      ok((w.dir === "out" ? M.allowedEdgeTypes(W, t) : M.allowedEdgeTypes(t, W)).includes(w.edgeType),
+        `work ↔ ${t}: ${w.edgeType} (${w.dir}) is an edge the datamodel admits — nothing invented`);
+  eq(M.workHandleEdges(W, "property"), [{ edgeType: "has_property", dir: "out" }], "work → property: has_property only");
+  ok(M.workHandleEdges(W, W).some((w) => w.edgeType === "is_comparable_to"), "work ↔ work: is_comparable_to offered");
+  ok(M.workHandleEdges(W, W).filter((w) => w.edgeType === "is_in_functional_unit").length === 2,
+    "work ↔ work: nesting both ways (the page drops the one that would close a cycle)");
+  ok(!M.workHandleEdges(W, "US").some((w) => w.edgeType === "generic_connection"), "no generic connector");
+  const items = M.workHandleItems("matrix", W);
+  ok(items.length > 0 && items.every((i) => M.workHandleEdges(W, i.nodeType).some((w) => w.edgeType === i.edgeType && w.dir === i.dir)),
+    "the void's «Nuovo»: only types one of the work's edges admits, each with that edge");
+  ok(items.some((i) => i.nodeType === "US" && i.edgeType === "is_in_functional_unit" && i.dir === "in"),
+    "…a new US «in the work»");
+  ok(!items.some((i) => i.nodeType === W), "…no new work from the void (works are not in the add catalogue)");
 }
 
 // `ADD_TABLE=1 node scripts/check-add-menu.mjs` prints the context × type table

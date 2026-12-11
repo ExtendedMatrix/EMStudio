@@ -64,6 +64,7 @@ import {
   connectValidity,
   dtcAuthoringKinds,
   hdtoAuthoringTypes,
+  GENERIC_EDGE,
   isGroupType,
   isParadataType,
   isStratigraphicType,
@@ -349,6 +350,73 @@ export function handleItems(ctx: AddContext, selType: string | undefined, dir: H
   return out;
 }
 
+// ── MICRO-PT38 · the maniglia of a WORK (FunctionalUnitNodeGroup) ──────────
+//
+// A work is not placed by the arrows-down rule: in the Palimpsest it is a disc
+// or a pair of braces, and its relations run both ways (a US `is_in_functional_
+// unit` the work, the work `is_part_of` a US, `is_in_location` a site,
+// `has_property`, the chronology). So its maniglia has NO vertical sense: it
+// offers every edge the datamodel admits between the work and the other node,
+// in either direction — `allowedEdgeTypes(work, other)` (the work the source)
+// and `allowedEdgeTypes(other, work)` (the other the source). Nothing invented:
+// an edge the datamodel does not list is not offered.
+
+/** one edge the work's maniglia can draw: `out` = work → other, `in` = other → work */
+export interface WorkEdge { edgeType: string; dir: "out" | "in" }
+
+/** the order a person reads them in: the membership first, the work's own
+ *  relations, the composition, then the chronology (shared by every unit) */
+const WORK_EDGE_ORDER = ["is_in_functional_unit", "is_comparable_to", "is_part_of", "is_in_location",
+  "has_property", "has_first_epoch", "survive_in_epoch", "has_author", "has_license", "has_semantic_shape"];
+const workEdgeRank = (e: string): number => {
+  const i = WORK_EDGE_ORDER.indexOf(e);
+  return i >= 0 ? i : WORK_EDGE_ORDER.length + (e === "is_after" || e === "changed_from" || e === "has_same_time" ? 1 : 0);
+};
+
+/** The edges of the work's maniglia between two types: `allowedEdgeTypes`, NOT
+ *  only the phrased ones of `menuEdgeTypes` — the membership of a work
+ *  (`is_in_functional_unit`) and the comparison of two (`is_comparable_to`)
+ *  have no `ui_phrase` (connections 1.6.65: «created by a structural
+ *  gesture»), and this IS that gesture: the menu names them by `edgeLabel`, no
+ *  phrase is needed. Still out: what no tool writes (`read_only_sources`, the
+ *  property → document of the extractor's chain), the revision of a file
+ *  (`was_revision_of`, written by `replaceFile`), the generic connector. */
+const WORK_NEVER = new Set(["was_revision_of", GENERIC_EDGE]);
+function workEdgeTypes(from: string | undefined, to: string | undefined): string[] {
+  if (throughExtractor(from, to)) return [];
+  const readOnly = readOnlyEdgeTypes(from, to);
+  return allowedEdgeTypes(from, to).filter((e) => !WORK_NEVER.has(e) && !readOnly.includes(e));
+}
+
+/** Every edge the datamodel admits between a work and a node of `otherType`,
+ *  both directions; a symmetric relation once (the work its source). */
+export function workHandleEdges(workType: string | undefined, otherType: string | undefined): WorkEdge[] {
+  const out: WorkEdge[] = [];
+  for (const e of workEdgeTypes(workType, otherType)) out.push({ edgeType: e, dir: "out" });
+  for (const e of workEdgeTypes(otherType, workType)) {
+    if (isSymmetricEdgeType(e) && out.some((o) => o.edgeType === e)) continue;
+    // the same relation both ways (a work with a work): kept, the arrow differs
+    out.push({ edgeType: e, dir: "in" });
+  }
+  return out.map((w, i) => ({ w, i }))
+    .sort((a, b) => workEdgeRank(a.w.edgeType) - workEdgeRank(b.w.edgeType) || a.i - b.i)
+    .map((x) => x.w);
+}
+
+/** The «Nuovo» half of the work's maniglia dropped in the void: every addable
+ *  type of the context that one of those edges admits, one entry per edge —
+ *  the shape of `handleItems` (groups left out, as for a unit's maniglia). */
+export function workHandleItems(ctx: AddContext, workType: string | undefined): LinkedItem[] {
+  const out: LinkedItem[] = [];
+  for (const c of addCategories(ctx).filter((k) => k.state !== "off"))
+    for (const it of c.items) {
+      if (isGroupType(it.nodeType)) continue;
+      for (const w of workHandleEdges(workType, it.nodeType))
+        out.push({ ...it, dir: w.dir, edgeType: w.edgeType, relation: "for" });
+    }
+  return out;
+}
+
 /**
  * RISORSA-FILE · the maniglia in the DTC: «Sopra» is above IN THE DTC PICTURE.
  *
@@ -568,6 +636,32 @@ export function sharedPropertyOwners(doc: EmDocument, propertyId: string): strin
  * `renameOnAttach` — the same trigger `createEdge` uses), so «estrattore senza
  * documento → D.03» comes out as D.03.nn in the same step.
  */
+/** MICRO-PT38 · «Collega a un nodo esistente» of a work's maniglia dropped in
+ *  the void: the nodes of the menu's groups (`linkGroupOf`) one edge each, the
+ *  first of `workHandleEdges` not already there (a pick with several admitted
+ *  is the drop on the node, which asks). Another work is reached by dropping
+ *  the maniglia on it (works are not a group of this list). */
+export function workExistingLinks(doc: EmDocument, workId: string): ExistingLink[] {
+  const work = doc.graph.nodes.find((n) => n.id === workId);
+  if (!work) return [];
+  const have = new Set(doc.graph.edges.map((e) => relationKey(e)));
+  const out: ExistingLink[] = [];
+  for (const n of doc.graph.nodes) {
+    if (n.id === workId) continue;
+    const group = linkGroupOf(n.node_type);
+    if (!group) continue;
+    const e = workHandleEdges(work.node_type, n.node_type).find((w) => {
+      const [a, b] = w.dir === "out" ? [workId, n.id] : [n.id, workId];
+      return !have.has(relationKey({ source: a, target: b, edge_type: w.edgeType }))
+        && !(w.edgeType === "is_after" && have.has(relationKey({ source: b, target: a, edge_type: w.edgeType })));
+    });
+    if (!e) continue;
+    out.push({ nodeId: n.id, nodeType: n.node_type, name: String(n.name ?? n.id), description: String(n.description ?? ""),
+               group, edgeType: e.edgeType, dir: e.dir, relation: "for" });
+  }
+  return out;
+}
+
 export function applyExistingLink(
   store: DocumentStore,
   selId: string,

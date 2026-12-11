@@ -249,6 +249,13 @@ export interface FmHost {
      *  one of its descendants) — the ⌥-drag lights it «no» */
     canNest?(member: string, into: string): boolean;
   };
+  /** MICRO-PT38 · the maniglia of a work (the bullet on the right of its
+   *  circle, or of its braces' head row), as a unit's in the Matrix: released
+   *  on a node (`target`: another work, a member drawn in braces) it links
+   *  them — the edges the datamodel admits, a menu when more than one; in the
+   *  void (`target` null) the menu of the new nodes those edges admit, born in
+   *  the epoch of the lane under the release (`lane`, null: none). Page point. */
+  link?(work: string, target: string | null, x: number, y: number, lane: string | null): void;
   /** MICRO-PT10 · where the hand put the patterns (the layout's view layer,
    *  `layout.views.pattern`, one step of the store per gesture) */
   pins?: {
@@ -2562,6 +2569,7 @@ function paintSceneNow(wrap: HTMLElement): void {
   if (!cv || !s) return;
   const id = wrap.dataset.fmWin;
   const how = paintPalimpsest(cv, wrap, s, id ? fmView(id) : { k: 1, x: 0, y: 0 }, (wrap as SceneWrap).__fmLive ?? {});
+  paintHandles(wrap);
   // MICRO-PT37 · a zoom shown scaled: painted crisp again once it holds
   if (how === "scaled" || how === "zoom") {
     const w = wrap as SceneWrap & { __fmSettle?: ReturnType<typeof setTimeout> };
@@ -2900,6 +2908,9 @@ function afterDraw(body: HTMLElement, wrap: HTMLElement, winId: string, h: FmHos
   // element of the SVG the event landed on
   // MICRO-MF05 · the jar: an instance dragged from its brace to another one
   // moves the membership, Alt (⌥) held at the release copies it
+  // MICRO-PT38 · the maniglia of a work: armed FIRST (capture), so a press on
+  // the bullet is a link and never the drag of the circle under it
+  if (h.link && wrap.classList.contains("fm-canvas")) armWorkHandle(wrap, h);
   if (h.jar) armInstanceDrag(wrap, h);
   // MICRO-PT5 p.3 · a circle dropped on another one: the pattern inside it
   // MICRO-PT6 · …dragged out of its pattern, out of it
@@ -2969,6 +2980,192 @@ function afterDraw(body: HTMLElement, wrap: HTMLElement, winId: string, h: FmHos
     fmToggleFold(winId, p.unit.id);
     h.changed();
   });
+}
+
+// ── MICRO-PT38 · the maniglia of a work ─────────────────────────────────────
+//
+// E.D., 11 Dec 2026: «per TempluMare work node mi aspetterei la possibilità di
+// collegare dei nuovi nodi con la maniglia laterale come per le US». The
+// bullet of the Matrix (`renderer.ts`, «connect handles»: a disc of the canvas
+// colours on a node's right edge) on the right of a work's drawing: its
+// circle (a closed work, a sub-work when selected) or its braces' head row.
+// Shown on the work under the pointer and on the selected one; drawn on a
+// canvas of its own over the scene (the scene's cached layer is not repainted
+// for a hover), in the scene's coordinates, hit by the same geometry.
+
+interface HandleState { hover: string | null; link: { from: string; x0: number; y0: number; x: number; y: number; target: string | null; ok: boolean } | null }
+const handleOf = new WeakMap<HTMLElement, HandleState>();
+/** the bullet's radius on the screen (px): as the Matrix's active one */
+const HANDLE_R = 5.5;
+/** the world anchor of a work's maniglia: the right of its circle, or of its
+ *  braces' head row */
+function workAnchor(h: PalHit): { x: number; y: number } | null {
+  if ((h.kind === "bubble" || h.kind === "sub") && h.cx != null && h.cy != null) return { x: h.cx + (h.r ?? 0), y: h.cy };
+  if (h.kind === "brace") return { x: h.x + h.w, y: h.y + Math.min(h.head ?? 14, h.h) / 2 };
+  return null;
+}
+/** the works whose maniglia is shown: the hovered and the selected one (a
+ *  sub-work only when it is the selected one: its circle is small) */
+function shownHandles(wrap: HTMLElement): Array<{ id: string; x: number; y: number }> {
+  const s = fmSceneOf(wrap);
+  const st = handleOf.get(wrap);
+  if (!s) return [];
+  const ids = new Set<string>();
+  if (st?.hover) ids.add(st.hover);
+  const sel = host?.selected() ?? null;
+  if (sel) ids.add(sel);
+  if (st?.link) ids.add(st.link.from);
+  const out: Array<{ id: string; x: number; y: number }> = [];
+  const seen = new Set<string>();
+  for (const h of s.pal.hits) {
+    if (!ids.has(h.id) || h.kind === "inst" || h.kind === "row" || h.kind === "col") continue;
+    if (h.kind === "sub" && h.id !== sel) continue;
+    const a = workAnchor(h);
+    const key = `${h.id}|${h.box}`;
+    if (!a || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ id: h.id, ...a });
+  }
+  return out;
+}
+/** the maniglia under a page point (its work), null: none */
+function handleAt(wrap: HTMLElement, x: number, y: number): { id: string; x: number; y: number } | null {
+  for (const a of shownHandles(wrap)) {
+    const p = pageOf(wrap, a.x, a.y);
+    if (Math.hypot(p.x - x, p.y - y) <= HANDLE_R + 3) return a;
+  }
+  return null;
+}
+function paintHandles(wrap: HTMLElement): void {
+  if (typeof document === "undefined" || !handleOf.has(wrap)) return;
+  let cv = wrap.querySelector<HTMLCanvasElement>(":scope > canvas.fm-handle-cv");
+  if (!cv) {
+    cv = document.createElement("canvas");
+    cv.className = "fm-handle-cv";
+    cv.setAttribute("aria-hidden", "true");
+    wrap.appendChild(cv);
+  }
+  const W = Math.max(1, wrap.clientWidth), H = Math.max(1, wrap.clientHeight), dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+  const ctx = cv.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const r = wrap.getBoundingClientRect();
+  const ox = r.left + wrap.clientLeft, oy = r.top + wrap.clientTop;
+  const cs = getComputedStyle(wrap);
+  const col = (name: string, fb: string) => cs.getPropertyValue(name).trim() || fb;
+  const accent = col("--accent", "#4a7bd0"), fill = col("--bg", "#fff"), danger = col("--danger", "#c0392b");
+  const st = handleOf.get(wrap)!;
+  const shown = shownHandles(wrap);
+  // the probes read the bullets where they are drawn (page px)
+  wrap.dataset.fmHandles = shown.map((a) => { const p = pageOf(wrap, a.x, a.y); return `${a.id}@${Math.round(p.x)},${Math.round(p.y)}`; }).join(" ");
+  if (st.link) {
+    const L = st.link;
+    ctx.strokeStyle = L.target && !L.ok ? danger : accent;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(L.x0 - ox, L.y0 - oy);
+    ctx.lineTo(L.x - ox, L.y - oy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  for (const a of shown) {
+    const p = pageOf(wrap, a.x, a.y);
+    ctx.beginPath();
+    ctx.arc(p.x - ox, p.y - oy, HANDLE_R, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+}
+/** what a release at a page point links the work to: another work, a member
+ *  (an instance in braces), null: the void */
+function linkTargetAt(wrap: HTMLElement, from: string, x: number, y: number): string | null {
+  const p = pickAt(wrap, x, y);
+  if (!p?.top) return null;
+  if (p.top.kind === "inst") return p.top.id;
+  const id = p.top.kind === "sub" ? p.top.id : p.unit?.id ?? null;
+  return id && id !== from ? id : null;
+}
+function armWorkHandle(wrap: HTMLElement, h: FmHost): void {
+  if (handleOf.has(wrap)) return;
+  handleOf.set(wrap, { hover: null, link: null });
+  wrap.addEventListener("pointermove", (ev) => {
+    const st = handleOf.get(wrap)!;
+    if (ev.buttons || st.link) return;
+    // over the bullet the work stays the hovered one (the bullet is outside its circle)
+    const onHandle = handleAt(wrap, ev.clientX, ev.clientY);
+    let id = onHandle?.id ?? null;
+    if (!id) {
+      const p = pickAt(wrap, ev.clientX, ev.clientY);
+      id = p?.top?.kind === "sub" ? p.top.id : p?.unit?.id ?? null;
+    }
+    wrap.classList.toggle("fm-on-handle", !!onHandle);
+    if (id !== st.hover) { st.hover = id; paintHandles(wrap); }
+  });
+  wrap.addEventListener("pointerleave", () => {
+    const st = handleOf.get(wrap)!;
+    if (st.link || !st.hover) return;
+    st.hover = null;
+    paintHandles(wrap);
+  });
+  wrap.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.shiftKey || ev.metaKey || ev.ctrlKey || ev.altKey || spaceDown) return;
+    const a = handleAt(wrap, ev.clientX, ev.clientY);
+    if (!a) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    const st = handleOf.get(wrap)!;
+    const p0 = pageOf(wrap, a.x, a.y);
+    st.link = { from: a.id, x0: p0.x, y0: p0.y, x: ev.clientX, y: ev.clientY, target: null, ok: true };
+    paintHandles(wrap);
+    const stop = (): void => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("keydown", esc, true);
+      st.link = null;
+      fmDropHover(null);
+      paintHandles(wrap);
+    };
+    const move = (e: PointerEvent): void => {
+      if (!st.link) return;
+      st.link.x = e.clientX; st.link.y = e.clientY;
+      const tg = linkTargetAt(wrap, a.id, e.clientX, e.clientY);
+      st.link.target = tg;
+      st.link.ok = true;
+      // a work under the release is lit as a drop is (the jar's light)
+      const unit = tg && fmSceneOf(wrap)?.pal.hits.some((x) => x.id === tg && x.kind !== "inst") ? tg : null;
+      fmDropHover(unit);
+      paintHandles(wrap);
+    };
+    const up = (e: PointerEvent): void => {
+      const moved = Math.hypot(e.clientX - p0.x, e.clientY - p0.y) > DRAG_PX;
+      const r = wrap.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      const tg = inside && moved ? linkTargetAt(wrap, a.id, e.clientX, e.clientY) : null;
+      const lane = inside ? (wrap as SceneWrap).__fmLanesAt?.(e.clientX, e.clientY)?.lane ?? null : null;
+      stop();
+      dragJustEnded = true;
+      setTimeout(() => { dragJustEnded = false; }, 0);
+      // a click on the bullet (no drag) opens the menu of the void, as the
+      // Matrix's does; a release out of the drawing is nothing
+      if (!inside && moved) return;
+      h.link!(a.id, tg, e.clientX, e.clientY, lane || null);
+    };
+    const esc = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      stop();
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("keydown", esc, true);
+  }, true);
 }
 
 // ── MICRO-MF05 · the jar: the braces as drop targets ─────────────────────────
