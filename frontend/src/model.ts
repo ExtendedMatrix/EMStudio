@@ -13,6 +13,7 @@ import type {
   Swimlane,
 } from "./types";
 import { MEMBERSHIP_EDGES } from "./folding";
+import { edgeRemoved } from "./epoch-lanes";
 import { emIdMigration, isCodeProposed, isSaggio, proposalFor, settleHeaderCode, studyCode, isSite, makeSitePlace, placeEdgeType, placesIn, siteOf, sitePlaceId, studyPlace, studyKinds, withinType } from "./hdto";
 import type { HdtoRole } from "./hdto";
 import { paradataGroupName, rememberDocumentNumber } from "./naming";
@@ -1665,8 +1666,9 @@ export class DocumentStore {
 
   /** The parent epoch of a phase (via has_sub_epoch), or null if top-level. */
   parentEpoch(phaseId: string): string | null {
+    // MICRO-PT30 · a nesting removed in a room is a tombstone, not a parent
     for (const e of this.doc.graph.edges)
-      if (e.edge_type === "has_sub_epoch" && e.target === phaseId)
+      if (e.edge_type === "has_sub_epoch" && e.target === phaseId && !edgeRemoved(e))
         return e.source;
     return null;
   }

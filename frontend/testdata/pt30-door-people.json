@@ -1,0 +1,8 @@
+{
+  "//": "MICRO-PT30 · TEST PEOPLE for the room-door checks (frontend/scripts/check-pt30-door.mjs and the bench in the PT30 report). They do not exist: their iDs are in the range ORCID never issues (0000-0000-…, check digit correct), the same convention as stratigraph-server's dev-stack/TEST-PEOPLE.md. Never a real person's iD, never a real password: the bench signs their tokens with a key made for the run, on a fake realm in /tmp.",
+  "people": [
+    { "orcid": "0000-0000-0000-001X", "name": "Prova Uno", "role": "owner of the test room" },
+    { "orcid": "0000-0000-0000-0028", "name": "Prova Due", "role": "signed in, no grant in the test room" },
+    { "orcid": "0000-0000-0000-0036", "name": "Prova Tre", "role": "who signs in EMStudio while the node session is another person" }
+  ]
+}

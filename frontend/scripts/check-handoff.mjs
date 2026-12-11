@@ -211,8 +211,13 @@ ok(/toast\(why\)/.test(main),
    "a link the parser refuses is said ON SCREEN, not only in the log — it was "
    + "`logWarn` alone, and a button that cannot work silently is what makes "
    + "people doubt their own machine");
-ok(/authorizeUrl\(handoffAuth\)/.test(main),
-   "…and the token comes from an OIDC round trip, not from the link");
+// MICRO-PT30 · the token comes from the NODE — its sign-in shown in «Io» (the
+// OIDC round trip of `signIntoNode`), or an entry ticket spent once against it
+// — never from the link, and never from a sign-in started behind the person's
+// back: the handoff goes through the room's door (`joinHubRoom` → `roomDoorCheck`)
+ok(/await joinHubRoom\(handoff\.room\)/.test(main) && /async function roomDoorCheck\(/.test(main)
+   && /async function redeemEntryTicket\(/.test(main),
+   "…and the token comes from the node (its sign-in, or a ticket spent there), not from the link");
 const oidc = readFileSync(join(SRC, "oidc.ts"), "utf8");
 ok(/code_challenge_method"?,\s*"S256"/.test(oidc),
    "PKCE S256 — `plain` would make the interception it prevents possible again");

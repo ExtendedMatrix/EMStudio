@@ -46,7 +46,7 @@
  *  link names no room» — into `logWarn`, i.e. the app's console, not in front of
  *  whoever had pressed the button. Measured in Chrome on 4 September. */
 export type Handoff =
-  | { kind: "room"; server: string; room: string; node?: string; view?: HandoffView }
+  | { kind: "room"; server: string; room: string; node?: string; view?: HandoffView; ticket?: string }
   | { kind: "study"; catalog: string; study: string; node?: string; view?: HandoffView };
 
 /** MICRO-ARCHIVE-ASSET · `&view=assets[&target=web]`: the place to land on in
@@ -84,6 +84,35 @@ export function asRoom(handoff: Handoff): { server: string; room: string } | nul
 export const SCHEME = "stratigraph";
 export const ACTION = "open";
 
+/** MICRO-PT30 (E.D., 11 Dec 2026) · AN ENTRY TICKET, NOT A TOKEN.
+ *
+ *  The room page of a node, for a person ALREADY signed in there, may put a
+ *  `&ticket=` on its «Open in EMStudio» link: short-lived, single use, good for
+ *  THAT room only, issued by the node to that person. It is not a permission
+ *  that travels — it is spent once, against the node that issued it, for an
+ *  access token of the person it was issued to (`POST /v1/handoff/redeem`,
+ *  proposed to stratigraph-server). So the rule below still holds for what it
+ *  was written for: a bearer token in a link stays REFUSED, and a link
+ *  forwarded after its first use opens nothing.
+ *
+ *  Its value is never written: not in the log, not in a message, not in the
+ *  sessionStorage the web round trip uses, and it is taken off the address
+ *  bar (`clearHandoffFromLocation`). */
+export const TICKET_KEY = "ticket";
+const TICKET_SHAPE = /^[A-Za-z0-9_-]{16,512}$/;
+
+/** A link with its ticket's value hidden — for any sentence that quotes it. */
+export function redactLink(raw: string): string {
+  return String(raw ?? "").replace(/([?&#]ticket=)[^&#]*/gi, "$1…");
+}
+
+/** The handoff without its ticket: what may be remembered or logged. */
+export function withoutTicket<T extends Handoff>(h: T): T {
+  if (h.kind !== "room" || !h.ticket) return h;
+  const { ticket: _spent, ...rest } = h;
+  return rest as T;
+}
+
 /** Query keys that must never appear in a handoff. Refused rather than ignored:
  *  accepting one teaches whoever built the link that sending one works, and then
  *  the contract has no property left. */
@@ -96,12 +125,14 @@ export class HandoffError extends Error {}
 export function parseHandoff(link: string): Handoff {
   const raw = (link || "").trim();
   if (!raw) throw new HandoffError("empty link");
+  // MICRO-PT30 · every sentence below quotes the link without its ticket
+  const said = redactLink(raw);
 
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new HandoffError(`not a link: ${raw}`);
+    throw new HandoffError(`not a link: ${said}`);
   }
 
   const scheme = url.protocol.replace(/:$/, "");
@@ -115,11 +146,11 @@ export function parseHandoff(link: string): Handoff {
   } else if (scheme === "http" || scheme === "https") {
     if (!url.pathname.replace(/\/+$/, "").endsWith(`/${ACTION}`)) {
       throw new HandoffError(
-        `not a handoff link: ${raw} (expected a path ending in /${ACTION})`);
+        `not a handoff link: ${said} (expected a path ending in /${ACTION})`);
     }
   } else {
     throw new HandoffError(
-      `not a handoff link: ${raw} (expected ${SCHEME}://${ACTION}?… or an https link to /${ACTION})`);
+      `not a handoff link: ${said} (expected ${SCHEME}://${ACTION}?… or an https link to /${ACTION})`);
   }
 
   const carried = FORBIDDEN.filter((key) => url.searchParams.has(key));
@@ -132,6 +163,14 @@ export function parseHandoff(link: string): Handoff {
 
   const room = (url.searchParams.get("room") || "").trim();
   const study = (url.searchParams.get("study") || "").trim();
+  const ticket = (url.searchParams.get(TICKET_KEY) || "").trim();
+  if (ticket && !TICKET_SHAPE.test(ticket)) {
+    throw new HandoffError("the entry ticket of this link is not one (letters, digits, - and _; "
+      + "16 to 512 of them): the link is refused, nothing was entered");
+  }
+  if (ticket && !room) {
+    throw new HandoffError("an entry ticket opens a ROOM: this link names none, and it is refused");
+  }
 
   // AMBIGUITY FIRST. One namespace with two actions needs exactly one rule for
   // "which one is this", and a link naming both is not a link with a preference
@@ -180,7 +219,8 @@ export function parseHandoff(link: string): Handoff {
   }
   const node = nodeOf(url);
   const view = viewOf(url);
-  return { kind: "room", server, room, ...(node ? { node } : {}), ...(view ? { view } : {}) };
+  return { kind: "room", server, room, ...(node ? { node } : {}), ...(view ? { view } : {}),
+           ...(ticket ? { ticket } : {}) };
 }
 
 /** A handoff on THIS page's URL, if there is one.
@@ -202,10 +242,12 @@ export function handoffFromLocation(search?: string): Handoff | null {
   // means something else entirely.
   if (!room || !server || params.has("join")) return null;
   const node = (params.get("node") || "").trim();
+  const ticket = (params.get(TICKET_KEY) || "").trim();
   try {
     return parseHandoff(`${SCHEME}://${ACTION}?server=`
       + `${encodeURIComponent(server)}&room=${encodeURIComponent(room)}`
-      + (node ? `&node=${encodeURIComponent(node)}` : ""));
+      + (node ? `&node=${encodeURIComponent(node)}` : "")
+      + (ticket ? `&${TICKET_KEY}=${encodeURIComponent(ticket)}` : ""));
   } catch {
     return null;
   }
@@ -233,7 +275,7 @@ export function clearHandoffFromLocation(): void {
   // credential-shaped things out of an address that gets copied into chats and
   // screenshots. A spent code is not a live credential; it still does not belong
   // there.
-  for (const key of ["handoff", "server", "room", "node",
+  for (const key of ["handoff", "server", "room", "node", TICKET_KEY,
                      "code", "state", "session_state", "iss",
                      "error", "error_description"]) {
     url.searchParams.delete(key);
@@ -310,4 +352,55 @@ export function buildHandoff(handoff: Handoff): string {
   });
   if (handoff.node) query.set("node", handoff.node);
   return `${SCHEME}://${ACTION}?${query.toString()}`;
+}
+
+
+/**
+ * MICRO-PT30 (E.D. and Simone Berto, 9 Dec 2026) · THE DOOR OF A ROOM: what a
+ * session does with «Open in EMStudio» once it knows who the node says it is.
+ *
+ * Measured on strativerse-test: Simone's EMStudio, signed in nowhere, entered
+ * the room from the link — the sign-in ran in the system browser, where the
+ * node's realm still had the session of the room page, and came back without a
+ * question. NO ENTRY WITHOUT AN IDENTITY THE NODE HAS VERIFIED AND THAT THE
+ * PERSON HAS SEEN:
+ *
+ *  - `node-silent` — the node does not answer: nothing changes;
+ *  - `open-node`   — the node runs open (a dev stack): it has nobody to verify,
+ *                    the entry goes on and SAYS so;
+ *  - `sign-in`     — no access to that node (or the node refused the one
+ *                    there): the node's own sign-in, ORCID or its password,
+ *                    shown in «Io» — never started behind the person's back;
+ *  - `no-access`   — signed in, and the node says this person has no grant in
+ *                    the room: said, with «Sign in as another user»;
+ *  - `wrong-user`  — signed in as somebody other than who signs in EMStudio:
+ *                    said, «Enter as …» or «Sign in as another user»;
+ *  - `enter`       — the person the node verified, with a grant in the room.
+ */
+export type DoorVerdict = "node-silent" | "open-node" | "sign-in" | "no-access" | "wrong-user" | "enter";
+export interface DoorFacts {
+  /** the node answers at all */
+  reachable: boolean;
+  /** the node asks a sign-in (`/v1/auth-config` enforcing) */
+  enforcing: boolean;
+  /** an access token of that node is in memory */
+  token: boolean;
+  /** the node's answer to «may I open this room» (`GET /v1/rooms/{id}/open`):
+   *  200 yes · 401 the token is not good · 403/404 no grant · null not asked */
+  access: "yes" | "unauthenticated" | "no" | null;
+  /** the ORCID the node says this token is (`/v1/whoami`) */
+  nodeOrcid: string | null;
+  /** the ORCID that signs in EMStudio (the identity), if any */
+  myOrcid: string | null;
+  /** the person already said «Enter as …» for this node user */
+  acceptedOther?: boolean;
+}
+export function roomDoor(f: DoorFacts): DoorVerdict {
+  if (!f.reachable) return "node-silent";
+  if (!f.enforcing) return "open-node";
+  if (!f.token || f.access === "unauthenticated") return "sign-in";
+  if (f.access === "no") return "no-access";
+  const norm = (o: string | null) => (o || "").replace(/^https?:\/\/orcid\.org\//, "").trim();
+  if (norm(f.myOrcid) && norm(f.nodeOrcid) && norm(f.myOrcid) !== norm(f.nodeOrcid) && !f.acceptedOther) return "wrong-user";
+  return "enter";
 }

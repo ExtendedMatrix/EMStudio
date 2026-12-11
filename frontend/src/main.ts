@@ -1043,6 +1043,7 @@ import { renderPeople } from "./roster";
 import { applyOp as crdtApplyOp, fieldClock as crdtFieldClock, fieldTombstone as crdtFieldTombstone,
          getField as crdtGetField, nowOpIso, type CrdtOp } from "./crdt";
 import { isRemoved, sectionLanguage } from "./crdt";
+import { edgeRemoved, followRoomEpochs, opTouchesEpochs, type EpochGraph, type LanesLayout } from "./epoch-lanes";
 import {
   AI_PROVIDERS,
   isExcludedModel,
@@ -1259,6 +1260,7 @@ import {
 } from "./ingest";
 import {
   clearHandoffFromLocation, handoffFromLocation, parseHandoff, roomPlan, type Handoff,
+  roomDoor, withoutTicket, sameNode, type DoorVerdict,
 } from "./handoff";
 import {
   clearStudyLinkFromLocation, publishedOrigin, readStudyLink, readerLink, type StudyLink,
@@ -3659,6 +3661,58 @@ window.__EM_SCENE__ = () => {
   born: (nodeType: string, name: string) =>
     store ? store.addNode({ id: store.newId(), node_type: nodeType, name } as EmNode) : null,
   nodeCount: () => store?.liveNodes().length ?? 0,
+  /** MICRO-PT30 · the epochs' gestures as the interface makes them (the «+»,
+   *  the Chronology's bounds, «Rendi fase di», «Elimina», «+ Add phase»), and
+   *  the lanes as the Matrix draws them, for the two-client bench */
+  pt30: {
+    add: (index = 0, start?: number, end?: number, name?: string): string | null => {
+      if (!store) return null;
+      const before = new Set(store.doc.graph.nodes.map((n) => n.id));
+      addEpochEmMode(index, start, end, name);
+      return store.doc.graph.nodes.find((n) => !before.has(n.id) && n.node_type === "EpochNode")?.id ?? null;
+    },
+    del: (id: string) => promptDeleteEpoch(id),
+    bound: (id: string, which: "start" | "end", v: number) => store?.setEpochBound(id, which, String(v)),
+    phase: (inner: string, outer: string) => restructureEpochs((s) => s.makePhaseOf(inner, outer), "pt30"),
+    top: (id: string) => restructureEpochs((s) => s.makeTopEpoch(id), "pt30"),
+    addPhase: (epochId: string) => store?.addPhase(epochId, (n) => t("l.phaseDefault", { n: String(n) }))?.id ?? null,
+    link: (source: string, target: string, type: string) => store?.addEdge(source, target, type),
+    unlink: (source: string, target: string) => {
+      const e = store?.liveEdges().find((x) => x.source === source && x.target === target);
+      if (e) store!.deleteEdge(e);
+    },
+    edges: (type: string) => (store?.doc.graph.edges ?? []).filter((e) => e.edge_type === type)
+      .map((e) => ({ id: e.id, s: e.source, t: e.target, removed: edgeRemoved(e) })),
+    epochs: () => (store ? store.liveNodes().filter((n) => n.node_type === "EpochNode")
+      .map((n) => ({ id: n.id, name: n.name, parent: store!.parentEpoch(n.id) ?? null })) : []),
+    lanes: () => {
+      ensureScenes();
+      const s = scenes.matrix;
+      return s ? {
+        lanes: s.lanes.map((l) => ({ id: l.id, label: l.label, start: l.start ?? null, end: l.end ?? null, y: Math.round(l.y), h: Math.round(l.height) })),
+        bands: (s.subBands ?? []).filter((b) => !b.residual).map((b) => ({ lane: b.laneId, phase: b.phaseId })),
+        // the units, and the lane their middle falls in (as drawn)
+        units: s.nodes.filter((n) => isStratigraphicType(n.node.node_type)).map((n) => {
+          const cy = n.y + n.h / 2;
+          return { name: String(n.node.name ?? n.id), lane: s.lanes.find((l) => cy >= l.y && cy < l.y + l.height)?.label ?? null };
+        }).sort((a, b) => a.name.localeCompare(b.name)),
+      } : null;
+    },
+    archLanes: () => (store?.doc.layout?.swimlanes ?? []).map((l) => l.epoch_id),
+    /** a `stratigraph://open?…` link followed as the desktop follows one
+     *  (`wireDesktopDeepLink`): parsed, opened, a refusal said on screen */
+    deepLink: async (url: string) => {
+      try { await openHandoff(parseHandoff(url)); return "followed"; } catch (error) {
+        const why = String((error as Error).message); logWarn(why); toast(why); return why;
+      }
+    },
+    /** the door's state: in a room, connected, the who-menu open, its why line */
+    door: () => ({ room: sync.room ?? null, connected: sync.connected, token: !!hubToken,
+      whoMenu: !!document.querySelector("#who-menu:not([hidden])"),
+      why: document.querySelector("#who-menu .who-why, #who-menu [data-who-why]")?.textContent ?? null,
+      after: roomAfterEntry, node: getSettings().sync.hubUrl }),
+    viewLanes: () => (matrixViewLayout?.swimlanes ?? []).map((l) => l.epoch_id),
+  },
   // FONTE · the stack of «Indietro», a jump, the computed instances
   backDepth: () => viewHistory.length,
   goBack: () => goBack(),
@@ -8532,7 +8586,7 @@ function authorMastersOf(doc: EmDocument): Set<string> {
 function phasedTopEpochs(): Set<string> {
   const parent = new Map<string, string>();
   for (const e of store!.doc.graph.edges)
-    if (e.edge_type === "has_sub_epoch") parent.set(e.target, e.source);
+    if (e.edge_type === "has_sub_epoch" && !edgeRemoved(e)) parent.set(e.target, e.source);
   const topOf = (id: string): string => {
     let c = id;
     const seen = new Set<string>();
@@ -9134,14 +9188,17 @@ function matrixViewInput(doc: EmDocument): { v: ReturnType<typeof filteredView>;
   // by default) but a window may turn it on: its place is kept all the same
   const nodes = drawn ? v.nodes.filter((n) => drawn.has(n.id) || (FO_ON && isPatternType(n.node_type))) : v.nodes;
   const ids = new Set(nodes.map((n) => n.id));
-  const epochs = doc.graph.nodes.filter((n) => !ids.has(n.id) && classOf(n.node_type) === "EpochNode");
+  // MICRO-PT30 · not an epoch somebody removed in the room (a tombstone here):
+  // em-core gave it a lane in the view
+  const epochs = doc.graph.nodes.filter((n) => !ids.has(n.id) && classOf(n.node_type) === "EpochNode"
+    && !isRemoved(n as unknown as Record<string, unknown>));
   for (const n of epochs) ids.add(n.id);
   const both = (e: EmEdge): boolean => ids.has(e.source) && ids.has(e.target);
   const kept = v.edges.filter(both);
   const seen = new Set(kept.map((e) => `${e.source}|${e.target}|${e.edge_type}`));
   const extra = doc.graph.edges.filter((e) => both(e)
     && !seen.has(`${e.source}|${e.target}|${e.edge_type}`)
-    && !isRemoved(e as unknown as Record<string, unknown>));
+    && !edgeRemoved(e));
   const subGraph = {
     ...doc.graph,
     nodes: [...nodes, ...epochs],
@@ -12162,6 +12219,10 @@ function hubApplyRemote(message: Record<string, unknown>, graphId?: string): voi
   const kind = String(op.op ?? "");
   // MICRO-STANZA-POSIZIONI · what this op moves here is not sent back
   remoteFlush = true;
+  // MICRO-PT30 · an op that touches the epochs (one born, removed, dated,
+  // nested, a unit given to one): read BEFORE it lands, a removal leaves a
+  // tombstone whose type is still known, an addition carries its node
+  const epochs = opTouchesEpochs(message, (id) => target.node(id)?.node_type);
 
   if (kind === "update_field") {
     const node = target.node(String(op.node_id ?? op.id ?? ""));
@@ -12196,12 +12257,42 @@ function hubApplyRemote(message: Record<string, unknown>, graphId?: string): voi
 
   hubBase = String(op.ts ?? hubBase ?? "");
   sync.setSince(hubBase);
+  // MICRO-PT30 · …and the Matrix's lanes follow them, as after the hand's own
+  // gesture: the lane is layout and never travels with the op
+  if (epochs) followRemoteEpochs(target, (kind === "add_edge" || kind === "remove_edge")
+    && String((op as unknown as { edge_type?: string }).edge_type ?? (op as unknown as { edge?: { edge_type?: string } }).edge?.edge_type ?? "") === "has_sub_epoch");
   refreshEMTree();          // the node/edge counts are part of "it arrived"
   if (target !== store) return;   // another graph: its canvas is drawn when shown
   buildScenes();
   draw();
   refreshInspector();
   nodeList.refresh();
+}
+
+/**
+ * MICRO-PT30 · the lanes a room's epoch operation owes this screen.
+ *
+ * The archive's lanes first (`doc.layout`: what `followNewLanes` and a relayout
+ * read), then the Matrix's VIEW layout (what is drawn). A lane missing opens
+ * where the hand's «+» would have opened it, an empty dead one closes; a lane
+ * with units in it (a full epoch deleted, a nesting, a phase made an epoch
+ * again) asks the view's relayout, as the hand's own gesture does
+ * (`runLayout` / `restructureEpochs`). Nothing here is sent back: it runs
+ * inside `remoteFlush`.
+ */
+function followRemoteEpochs(st: DocumentStore, nesting = false): void {
+  const dead = (x: Record<string, unknown>) => isRemoved(x as unknown as Parameters<typeof isRemoved>[0]);
+  const view = st === store && matrixViewLayout ? matrixViewLayout as unknown as LanesLayout : null;
+  const a = followRoomEpochs(st.doc.graph as unknown as EpochGraph, dead, (st.doc.layout ??= {}) as LanesLayout, view, nesting);
+  if (a.changed || a.relayout) {
+    viewDocDirty = true;
+    scenesDirty = true;
+    logInfo(t("room.epochLanes", { opened: String(a.opened.length), closed: String(a.closed.length) }));
+  }
+  if (a.relayout && st === store) {
+    matrixViewSig = "";        // the view's layout is stale: recomputed once
+    matrixViewMaybeStale();
+  }
 }
 
 /** What a structural operation is ABOUT, for the awareness feed. */
@@ -12422,17 +12513,10 @@ function hubWhen(ts: string | null | undefined): string {
  * and the sentence says to ask for an invite — which is the other link, the one
  * that carries a role.
  */
-let handoffAuth: AuthConfig | null = null;
-
-/** Keep the handoff across the IdP round trip. Not a secret — there is nothing
- *  secret in it — but the tab is replaced by the IdP and comes back empty. */
+/** The handoff kept across the IdP round trip, by builds before MICRO-PT30:
+ *  read once if a tab comes back with one (a room link now waits in «Io» and
+ *  comes back through `signIntoNode`'s own record, `rejoin`). */
 const HANDOFF_KEY = "emstudio.handoff";
-
-function rememberHandoff(handoff: Handoff): void {
-  try {
-    sessionStorage.setItem(HANDOFF_KEY, JSON.stringify(handoff));
-  } catch { /* a private window: the link is simply followed again */ }
-}
 
 function recallHandoff(): Handoff | null {
   try {
@@ -12471,6 +12555,11 @@ export async function openHandoff(handoff: Handoff): Promise<void> {
     landOnHandoffNode();
     return;
   }
+  // MICRO-PT30 · the entry ticket, if the room page gave one: taken off the
+  // handoff at once (it is spent below, once, and kept nowhere)
+  const ticket = handoff.ticket;
+  handoff = withoutTicket(handoff);
+  if (ticket) clearHandoffFromLocation();
   // APRI IN EMSTUDIO (13 Oct 2026) · THE LINK OPENS, IT DOES NOT SIGN IN AGAIN.
   // Measured on the desktop: in the room as Editor Due, Blender's «Open in
   // EMStudio» sent the same room and the MAIN WINDOW went to the realm's login,
@@ -12487,38 +12576,137 @@ export async function openHandoff(handoff: Handoff): Promise<void> {
     landOnHandoffNode();
     return;
   }
-  if (plan === "enter") {
-    logInfo(t("handoff.enter", { room: handoff.room, server: handoff.server }));
-    pendingHandoffNode = handoff.node ?? null;
-    handoffLanded = null;
-    enterRoom(handoff.room);
-    return;
+  // MICRO-PT30 (E.D. and Simone Berto, 9 Dec 2026) · THE DOOR. Measured on
+  // strativerse-test: the link took Simone's EMStudio — signed in nowhere —
+  // into the room, because the sign-in it started in the system browser found
+  // the realm's session of the room page and came back without a question. Now
+  // the link sets the node, and the entry goes through `joinHubRoom`, which
+  // asks the node WHO this is and WHETHER they may enter before anything is
+  // left (`roomDoorCheck`); with no access the node's own sign-in is shown in
+  // «Io» (ORCID or its password) and the room opens after it — never a login
+  // started behind the person's back.
+  const before = hubNodeUrl || getSettings().sync.hubUrl || "";
+  if (!sameNode(handoff.server, before) && hubToken) {
+    // a token is ONE node's: another node's must not be shown to this one
+    logInfo(t("rdoor.otherNode", { node: shortNode(handoff.server) }));
+    hubToken = null; hubRefreshToken = null; hubIdToken = null; hubAuthConfig = null;
+    nodeIdentity = null;
   }
-  handoffAuth = await loadAuthConfig(handoff.server);
+  const s = getSettings();
+  saveSettings({ ...s, sync: { ...s.sync, hubUrl: handoff.server } });
+  pendingHandoffNode = handoff.node ?? null;
+  handoffLanded = null;
+  if (ticket) await redeemEntryTicket(handoff.server, handoff.room, ticket);
+  logInfo(t("handoff.enter", { room: handoff.room, server: handoff.server }));
+  await joinHubRoom(handoff.room);
+}
 
-  if (!handoffAuth) {
-    // No OIDC on that node. Not an error — a dev stack runs open — but SAID, so
-    // nobody concludes from a working laptop that the token flow is wired.
-    logInfo(t("handoff.noAuth", { server: handoff.server }));
-    joinFromHandoff(handoff, null);
-    return;
+/**
+ * MICRO-PT30 · spend the room page's entry ticket on the node that issued it:
+ * `POST {node}/v1/handoff/redeem` `{ticket, room}` → an access token of the
+ * person it was issued to (proposed to stratigraph-server: its prompt is in the
+ * PT30 report). In MEMORY like every token here; the ticket itself is never
+ * logged, stored, or sent anywhere else. A node that does not know the route
+ * (404/405) is said once and the ordinary sign-in follows; a ticket refused
+ * (expired, already used, another room's) is said plainly — the door then asks
+ * for the sign-in as if there had been no ticket.
+ */
+async function redeemEntryTicket(server: string, room: string, ticket: string): Promise<boolean> {
+  const base = server.replace(/\/+$/, "");
+  let answer: Response;
+  try {
+    answer = await fetch(`${base}/v1/handoff/redeem`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ticket, room }), credentials: "omit", cache: "no-store",
+    });
+  } catch {
+    const said = t("rdoor.ticketSilent", { node: shortNode(base) });
+    logWarn(said); toast(said);
+    return false;
   }
-  if (isTauri()) {
-    // THE DESKTOP's way in (ENTRARE DAL DESKTOP): the realm in the SYSTEM
-    // browser, back on `org.extendedmatrix.emstudio:/oidc-return` (or pasted),
-    // then the room is entered — never the main window on the realm's page. The
-    // node becomes this session's node first, as `joinFromHandoff` would make it:
-    // `signIntoNode` signs into the node in Settings.
-    logInfo(t("handoff.signInBrowser", { room: handoff.room, server: handoff.server }));
-    const s = getSettings();
-    saveSettings({ ...s, sync: { ...s.sync, hubUrl: handoff.server } });
-    pendingHandoffNode = handoff.node ?? null;
-    handoffLanded = null;
-    await signIntoNode({ rejoin: handoff.room });
-    return;
+  if (answer.status === 404 || answer.status === 405 || answer.status === 501) {
+    logInfo(t("rdoor.ticketUnsupported", { node: shortNode(base) }));
+    return false;
   }
-  rememberHandoff(handoff);
-  window.location.assign(await authorizeUrl(handoffAuth));
+  if (!answer.ok) {
+    const said = t("rdoor.ticketRefused", { room });
+    logWarn(`${said} (${answer.status})`); toast(said);
+    return false;
+  }
+  let body: { access_token?: string; refresh_token?: string; id_token?: string } = {};
+  try { body = await answer.json(); } catch { /* an answer that is not one */ }
+  if (!body.access_token) {
+    const said = t("rdoor.ticketRefused", { room });
+    logWarn(`${said} (no token)`); toast(said);
+    return false;
+  }
+  hubToken = body.access_token;
+  hubRefreshToken = body.refresh_token || null;
+  hubIdToken = body.id_token || null;
+  hubAuthConfig = await loadAuthConfig(base);
+  hubTokenRefused = null;
+  logInfo(t("rdoor.ticketSpent", { node: shortNode(base) }));
+  return true;
+}
+
+/** MICRO-PT30 · «Enter as …» said once for a node user: not asked again in
+ *  this session for the same node and person */
+const doorAccepted = new Set<string>();
+
+/**
+ * MICRO-PT30 · the door of a room, asked of the node before anything is left:
+ * who this token is (`/v1/whoami`) and whether that person has a grant in the
+ * room (`/v1/rooms/{id}/open`), against who signs in EMStudio. `enter` → go in;
+ * anything else has been said (and, where there is one, the way out offered).
+ */
+async function roomDoorCheck(node: string, room: string): Promise<DoorVerdict> {
+  const base = node.replace(/\/+$/, "");
+  let access: "yes" | "unauthenticated" | "no" | null = null;
+  try {
+    const r = await nodeAuthFetch(`${base}/v1/rooms/${encodeURIComponent(room)}/open`);
+    access = r.ok ? "yes" : r.status === 401 ? "unauthenticated" : (r.status === 403 || r.status === 404) ? "no" : null;
+  } catch { access = null; }
+  if (access !== "unauthenticated") await askNodeWhoIAm(base);
+  const me = currentIdentity()?.orcid ?? null;
+  const them = nodeIdentity?.orcid ?? null;
+  const whoThem = nodeIdentity?.name || them || t("hub.somebody");
+  const verdict = roomDoor({
+    reachable: true, enforcing: true, token: !!hubToken, access, nodeOrcid: them, myOrcid: me,
+    acceptedOther: doorAccepted.has(`${shortNode(base)}|${them}`),
+  });
+  if (verdict === "enter") {
+    logInfo(t("rdoor.entering", { who: whoThem, room }));
+    return verdict;
+  }
+  if (verdict === "sign-in") {
+    logInfo(`room: «${room}» — the node refused this access: its sign-in again`);
+    openWhoMenu("node", t("where.enterNodeFirst", { room, node: shortNode(base) }));
+    roomAfterEntry = room;
+    return verdict;
+  }
+  if (verdict === "no-access") {
+    const said = t("rdoor.noAccess", { who: whoThem, room, node: shortNode(base) });
+    logWarn(said);
+    const a = await openDialog({ kind: "pt30-door-no-access", message: said,
+      ok: t("rdoor.switchUser"), cancel: t("l.cancel") });
+    if (a.ok) await signIntoNode({ fresh: true, rejoin: room });
+    return verdict;
+  }
+  // wrong-user
+  const mine = currentIdentity();
+  const meSaid = [mine?.name, mine?.surname].filter(Boolean).join(" ") || me || "";
+  const said = t("rdoor.wrongUser", { who: whoThem, me: meSaid, room, node: shortNode(base) });
+  logWarn(said);
+  const a = await openDialog({ kind: "pt30-door-wrong-user", message: said,
+    ok: t("rdoor.enterAs", { who: whoThem }), cancel: t("l.cancel"),
+    choices: [{ key: "switch", label: t("rdoor.switchUser") }] });
+  if (a.ok && a.choice === "switch") { await signIntoNode({ fresh: true, rejoin: room }); return verdict; }
+  if (a.ok) {
+    doorAccepted.add(`${shortNode(base)}|${them}`);
+    logInfo(t("rdoor.entering", { who: whoThem, room }));
+    return "enter";
+  }
+  return verdict;
 }
 
 /** E4 · the node a handoff (`&node=`) asked to land on, until its graph is
@@ -24375,7 +24563,12 @@ async function joinHubRoom(roomId?: string): Promise<void> {
   if (first === "nothing") return;   // already there
   // the node asked now, before anything is left: does it answer, does it ask a sign-in
   const reach = (await probeNode(node)).reach;
-  const open = reach === "reachable" && !hubToken ? !(await loadAuthConfig(node)) : false;
+  // MICRO-PT30 · open = no sign-in to offer: no configuration, OR one that says
+  // `enforcing: false` (a node running open answers its auth-config all the
+  // same — measured on a dev-no-auth copy: «In a room» asked a sign-in there
+  // that could not exist)
+  const open = reach === "reachable" && !hubToken
+    ? await loadAuthConfig(node).then((c) => !c || c.enforcing === false) : false;
   const steps = whereSteps(whereNow(), "hub", { node, room, token: !!hubToken, open, reachable: reach === "reachable" });
   if (steps[0] === "node-silent") {
     const said = t("where.nodeSilentRoom", { node: shortNode(node), room });
@@ -24390,12 +24583,20 @@ async function joinHubRoom(roomId?: string): Promise<void> {
     return;
   }
   if (steps[0] === "nothing") return;
+  // MICRO-PT30 · THE DOOR: who the node says this is, and whether they may
+  // enter — asked before anything is left; a node that runs open has nobody to
+  // verify, and that is SAID (once per node), not assumed
+  if (open) {
+    if (!openNodeSaid.has(node)) { openNodeSaid.add(node); const w = t("rdoor.openNode", { node: shortNode(node) }); logWarn(w); toast(w); }
+  } else if (hubToken && (await roomDoorCheck(node, room)) !== "enter") return;
   if (steps.includes("leave")) leavePlace();
   if (s.hubRoom !== room) saveSettings({ ...getSettings(), sync: { ...getSettings().sync, hubRoom: room } });
   // A4 · the room's socket is opened with the token: a fresh one, if it can be
   await renewIfDueSoon();
   connectToHub(s.hubUrl, room, hubToken);
 }
+/** MICRO-PT30 · the open nodes already said to be open, this session */
+const openNodeSaid = new Set<string>();
 /** MICRO-UX5 · the room «In a room» was going into when the node asked for an
  *  access: the sign-in started from «Io» comes back into it (`rejoin`). Any
  *  other opening or closing of the menu forgets it. */
@@ -25198,7 +25399,6 @@ async function signIntoNode(opts: { silent?: boolean; idpHint?: string; loginHin
   try {
     sessionStorage.setItem(SIGNIN_KEY, JSON.stringify(pending));
   } catch { /* a private window: the sign-in simply cannot be resumed */ }
-  handoffAuth = config;
   // ENTRARE DAL DESKTOP (3 Oct 2026) · the realm's login opens in the SYSTEM
   // browser and comes back STRAIGHT to the app, on its own scheme
   // (`org.extendedmatrix.emstudio:/oidc-return`, `desktop-return.ts`) — not

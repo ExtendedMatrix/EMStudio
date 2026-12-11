@@ -16,6 +16,7 @@ import type { EmDocument } from "../types";
 import { threedInstances, viewIndex, viewInstances, type ViewInstance } from "../paradata-view";
 import { paradataGroupScene, reattachedReadings } from "./pd-arrange";
 import { isRemoved } from "../crdt";
+import { edgeRemoved } from "../epoch-lanes";
 import { ownerMap } from "../followers";
 import { epochRmCounts } from "../rm-chips";
 import { t } from "../i18n";
@@ -137,8 +138,11 @@ export function buildMatrixScene(
   // them their own swimlane — but they must NOT appear as top-level lanes
   // (they render as lane sub-bands later). Drop phase lanes here.
   const phaseIds = new Set<string>();
+  // MICRO-PT30 · a nesting or an epoch REMOVED in a room is a tombstone here
+  // (the CRDT keeps it), not a missing edge: a phase made an epoch again by
+  // somebody else stays a phase on this screen if the dead edge still counts
   for (const e of doc.graph.edges)
-    if (e.edge_type === "has_sub_epoch") phaseIds.add(e.target);
+    if (e.edge_type === "has_sub_epoch" && !edgeRemoved(e)) phaseIds.add(e.target);
   for (const lane of [...(layout.swimlanes ?? [])].sort((a, b) => a.y - b.y)) {
     if (phaseIds.has(lane.epoch_id)) continue; // sub-epoch, not a top-level lane
     const epoch = nodeById.get(lane.epoch_id);
@@ -146,6 +150,8 @@ export function buildMatrixScene(
     // file's layout given to the wrong graph, dev.17): it is not drawn, and its
     // id never becomes a label
     if (!epoch) continue;
+    // MICRO-PT30 · …nor the lane of an epoch somebody removed in the room
+    if (isRemoved(epoch as unknown as Record<string, unknown>)) continue;
     const ed = (epoch?.data as Record<string, unknown> | undefined) ?? {};
     const ecolor = ed.color;
     const asText = (v: unknown): string | undefined =>
@@ -184,7 +190,7 @@ export function buildMatrixScene(
   // the Matrix — they live behind the tag. The Graph view still shows them.
   const parentOfPhase = new Map<string, string>(); // phase → immediate parent
   for (const e of doc.graph.edges)
-    if (e.edge_type === "has_sub_epoch") parentOfPhase.set(e.target, e.source);
+    if (e.edge_type === "has_sub_epoch" && !edgeRemoved(e)) parentOfPhase.set(e.target, e.source);
   const topEpochOf = (id: string): string => {
     let cur = id;
     const seen = new Set<string>();
@@ -409,7 +415,7 @@ export function buildMatrixScene(
     for (const e of doc.graph.edges) {
       if (e.edge_type !== "has_first_epoch" && e.edge_type !== "survive_in_epoch")
         continue;
-      if (!phaseIds.has(e.target)) continue;
+      if (!phaseIds.has(e.target) || edgeRemoved(e)) continue;
       const top = topEpochOf(e.target);
       const li = laneIndexOf.get(top);
       const sn = scene.byId.get(e.source);
@@ -816,7 +822,7 @@ export function buildMatrixScene(
     for (const e of doc.graph.edges) {
       if (e.edge_type !== "has_first_epoch" && e.edge_type !== "survive_in_epoch")
         continue;
-      if (phaseIds.has(e.target) && !phaseOfNode.has(e.source))
+      if (phaseIds.has(e.target) && !phaseOfNode.has(e.source) && !edgeRemoved(e))
         phaseOfNode.set(e.source, e.target);
     }
     const rootOf = (id: string): string => {
