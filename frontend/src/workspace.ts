@@ -171,7 +171,10 @@ export const SHELF_MODES = ["list", "table"] as const;
 /** MICRO-PT11 · the Data cube's modes: the cube (the Landscape cube of MF04),
  *  the plan by horizon (the Space of MF07), the exploded view (ES1's Shift +
  *  wheel made a mode of its own: the planes parted) */
-export const DATA_CUBE_MODES = ["cube", "plan", "exploded"] as const;
+// MICRO-PT33 (E.D., 11 Dec 2026: «Cube ed Exploded fanno lo stesso mestiere») ·
+// one Cube, the distance of its planes by a cursor (landscape-cube.ts); a
+// window saved «exploded» opens as the Cube with its planes parted
+export const DATA_CUBE_MODES = ["cube", "plan"] as const;
 export type DataCubeMode = (typeof DATA_CUBE_MODES)[number];
 /** MICRO-PT11 · the views of a graph window that are TABS mounted over its
  *  Matrix (the window's mode stays `matrix` underneath): the key a saved

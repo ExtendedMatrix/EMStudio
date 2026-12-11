@@ -978,6 +978,8 @@ interface Live {
   hz: string | null; shown: LcGeometry["shown"];
   /** the cost of a frame of the turn (ms): the last, the worst */
   ms: number; maxMs: number;
+  /** MICRO-PT33 · the compact distance (the planes joined: the cursor's start) */
+  gap0?: number;
 }
 const lives = new Map<string, Live>();
 /** geometry cache: per window, the answer it was built from */
@@ -1016,6 +1018,66 @@ function applyView(live: Live): void {
   live.svg.setAttribute("viewBox", `0 0 ${f.width} ${hh.toFixed(0)}`);
   live.ms = performance.now() - t0;
   if (live.frames > 1) live.maxMs = Math.max(live.maxMs, live.ms);
+  // MICRO-PT33 · the cursor of the distance follows the wheel
+  const cur = document.querySelector<HTMLInputElement>(`input[data-dc-gap="${CSS.escape(live.win)}"]`);
+  if (cur && document.activeElement !== cur) cur.value = String(dcGapToSlider(v.gap, live.gap0 ?? GAP_MIN));
+}
+
+// ── MICRO-PT33 (E.D., 11 Dec 2026: «Cube ed Exploded fanno lo stesso mestiere») ──
+// ONE «Cube» in the Data cube: the distance between the planes runs from the
+// compact block (the planes joined) to the exploded view, by a cursor in the
+// head or Shift + wheel — the same `gap` the reset and the lock carry.
+export const DC_GAP_STEPS = 1000;
+/** the cursor's place for a distance (0: the compact block, `gap` null) */
+export function dcGapToSlider(gap: number | null, gap0: number): number {
+  if (gap == null || gap <= gap0) return 0;
+  const lo = Math.max(1, gap0), hi = GAP_MAX;
+  return Math.round(DC_GAP_STEPS * Math.min(1, Math.log(gap / lo) / Math.log(hi / lo)));
+}
+/** the distance for a place of the cursor (log: fine near the block) */
+export function dcSliderToGap(pos: number, gap0: number): number | null {
+  if (pos <= 0) return null;
+  const lo = Math.max(1, gap0), hi = GAP_MAX;
+  return Math.max(GAP_MIN, lo * Math.exp((Math.min(DC_GAP_STEPS, pos) / DC_GAP_STEPS) * Math.log(hi / lo)));
+}
+/** set a Data cube's distance between the planes (null: compact), live */
+export function dcSetGap(winId: string, gap: number | null): void {
+  const v = vs(winId);
+  const live = lives.get(winId);
+  v.gap = gap == null ? null : Math.max(GAP_MIN, Math.min(GAP_MAX, gap));
+  if (live) {
+    live.fit.gap = v.gap ?? live.gap0 ?? live.fit.gap;
+    live.apply();
+    shareTurn(winId);
+  }
+}
+function dcGapControl(winId: string): HTMLElement {
+  const t = host!.t;
+  const box = document.createElement("label");
+  box.className = "dc-gap";
+  box.title = t("dc.gap.title");
+  const a = document.createElement("span");
+  a.className = "dc-gap-end";
+  a.textContent = t("dc.gap.compact");
+  const r = document.createElement("input");
+  r.type = "range";
+  r.min = "0";
+  r.max = String(DC_GAP_STEPS);
+  r.step = "1";
+  r.dataset.dcGap = winId;
+  r.setAttribute("aria-label", t("dc.gap.aria"));
+  const live = lives.get(winId);
+  r.value = String(dcGapToSlider(vs(winId).gap, live?.gap0 ?? GAP_MIN));
+  r.addEventListener("pointerdown", (e) => e.stopPropagation());
+  r.addEventListener("input", () => {
+    const g0 = lives.get(winId)?.gap0 ?? GAP_MIN;
+    dcSetGap(winId, dcSliderToGap(Number(r.value), g0));
+  });
+  const b = document.createElement("span");
+  b.className = "dc-gap-end";
+  b.textContent = t("dc.gap.exploded");
+  box.append(a, r, b);
+  return box;
 }
 
 function wireTurntable(live: Live, onClick: (target: Element, at: P2) => void): void {
@@ -1157,8 +1219,10 @@ export function renderLandscapeCubeInto(body: HTMLElement, winId: string, lead?:
   const v = vs(winId);
   const head = document.createElement("div");
   head.className = "fm-head lc-head";
-  // MICRO-PT11 · the Data cube's horizon, first in the head (its three modes share it)
+  // MICRO-PT11 · the Data cube's horizon, first in the head (its modes share it)
   if (lead) head.appendChild(lead);
+  // MICRO-PT33 · the Data cube's one Cube: the distance between the planes
+  if (body.classList.contains("dc-body")) head.appendChild(dcGapControl(winId));
   // MICRO-MF08 · the functional scale, up and down, the unit entered, the lock, a cube beside
   head.appendChild(scaleBar(winId, fs, scale));
   if (fs === "all" && h.landscape() && h.active()) {
@@ -1279,8 +1343,10 @@ export function renderLandscapeCubeInto(body: HTMLElement, winId: string, lead?:
   el.dataset.lcOutliers = g.outliers.join(" ");
   const screen = el.querySelector<SVGGElement>(".lc-screen")!;
   const prev = lives.get(winId);
+  // MICRO-PT33 · the compact distance of this drawing: where the cursor starts
+  const gap0 = compactOn.has(winId) ? lcFit(g, width, height, { tilt: v.tilt, gap: null, auto: GAP_COMPACT }).gap : undefined;
   const live: Live = { win: winId, svg: el, g, fit: f, screen, renders: (prev?.renders ?? renderCount.get(winId) ?? 0) + 1, frames: 0, turning: false,
-                       ms: 0, maxMs: 0, apply: () => applyView(live), hz: hzLane, shown: g.shown ?? null };
+                       ms: 0, maxMs: 0, apply: () => applyView(live), hz: hzLane, shown: g.shown ?? null, gap0 };
   renderCount.set(winId, live.renders);
   lives.set(winId, live);
   live.apply();
@@ -1760,8 +1826,7 @@ export function lcPlanOf(winId: string): null | { lane: string | null; items: nu
 export type DcMode = "cube" | "plan" | "exploded";
 /** the distance between the planes of the exploded view, when it is entered */
 const EXPLODED_GAP = 220;
-/** the Cube's own distance, kept while the window is exploded */
-const cubeGapOf = new Map<string, number | null>();
+/** MICRO-PT33 · the windows saved in the old mode «Exploded», already parted once */
 const explodedOn = new Set<string>();
 
 /** the planes of the window's horizon selector: the answer of the scale it draws */
@@ -1894,17 +1959,11 @@ export function renderDataCubeInto(body: HTMLElement, winId: string, mode: DcMod
   body.classList.add("dc-body");
   body.dataset.dcWin = winId;
   body.dataset.dcMode = mode;
-  // the exploded view: the planes parted on entering it (Shift + wheel still
-  // moves them), the Cube's own distance given back on leaving it
+  // MICRO-PT33 · one Cube: compact at rest, the distance of its planes chosen
+  // by the cursor (or Shift + wheel) up to the exploded view. A window saved
+  // in the old mode «Exploded» opens as the Cube with its planes parted.
+  if (mode === "exploded") { mode = "cube"; if (!explodedOn.has(winId)) { explodedOn.add(winId); setLcView(winId, { gap: EXPLODED_GAP }); } }
   if (mode === "cube") compactOn.add(winId); else compactOn.delete(winId);
-  if (mode === "exploded" && !explodedOn.has(winId)) {
-    cubeGapOf.set(winId, vs(winId).gap);
-    explodedOn.add(winId);
-    setLcView(winId, { gap: EXPLODED_GAP });
-  } else if (mode === "cube" && explodedOn.has(winId)) {
-    explodedOn.delete(winId);
-    setLcView(winId, { gap: cubeGapOf.get(winId) ?? null });
-  }
   // the plan's lane follows the window's horizon
   if (mode === "plan") {
     const lane = lcMatchLane(hzOf.get(winId), dcPlanes(winId, "plan").map((p) => ({ id: p.lane, name: p.name, start: p.start, end: p.end })));
@@ -1914,12 +1973,10 @@ export function renderDataCubeInto(body: HTMLElement, winId: string, mode: DcMod
   if (mode === "plan") renderFunctionalPlanInto(body, winId, lead);
   else renderLandscapeCubeInto(body, winId, lead);
   body.dataset.dcMode = mode;
-  if (mode === "exploded") {
-    const hint = body.querySelector<HTMLElement>("[data-lc-wheel-hint]");
-    if (hint) hint.textContent = host.t("dc.explodedHint");
-  }
 }
 /** What a Data cube window shows, for a test or a script. */
-export function dcStateOf(winId: string): { exploded: boolean; compact: boolean; gap: number | null; hz: string | null; lane: string | null } {
-  return { exploded: explodedOn.has(winId), compact: compactOn.has(winId), gap: vs(winId).gap, hz: hzOf.get(winId)?.id ?? null, lane: planLane.get(winId) ?? null };
+export function dcStateOf(winId: string): { exploded: boolean; compact: boolean; gap: number | null; gap0: number | null; hz: string | null; lane: string | null } {
+  // MICRO-PT33 · «exploded»: the planes parted past the compact block
+  const g = vs(winId).gap, g0 = lives.get(winId)?.gap0 ?? null;
+  return { exploded: g != null && (g0 == null || g > g0 + 0.5), compact: compactOn.has(winId), gap: g, gap0: g0, hz: hzOf.get(winId)?.id ?? null, lane: planLane.get(winId) ?? null };
 }
