@@ -303,6 +303,9 @@ import {
   type AddItem,
   type ExistingLink,
   type LinkedItem,
+  workExistingLinks,
+  workHandleEdges,
+  workHandleItems,
 } from "./add-menu";
 import { descriptionFromFile, mediumOfFile, openNewDocumentForm, type NewDocumentValues } from "./doc-form";
 import type { Arrangement, STORAGE_MODES } from "./workspace";
@@ -536,6 +539,7 @@ import { mountScriptEditor, newScriptBuffer, pyNames, scriptTitle, type ScriptBu
 import { EXPERIMENTAL, experimentalStored, setExperimental } from "./experimental";
 // MICRO-SEG30 · the register of the functions (public · experimental · embargo):
 // the site passes through it; the embargo exists only in the lab build
+import { s3dFooterText, s3dVersionState } from "./s3d-version";
 import { APP_NAME, EMBARGO_ON, LAB, embargoStored, featureOn, featuresOf, featuresWire, setEmbargo } from "./features";
 /** EXPERIMENTAL · the site and its footprint, through the register (features.ts) */
 const SITE_ON = featureOn("site");
@@ -1129,7 +1133,7 @@ import {
   type Scene,
   type SubBand,
 } from "./scene";
-import { HIT_TOL_PX } from "./shape-geom";
+import { HIT_TOL_PX, handleAnchor } from "./shape-geom";
 import { drawnGlyphRect, plateOf } from "./plate";
 import { glyphFor } from "./glyphs";
 import { GROUP_HEADER, GROUP_PAD, LANE_PAD, newRestackMemo } from "./views/matrix";
@@ -1933,6 +1937,8 @@ verBtn.textContent = EM_VERSION;
   if (brandEl) brandEl.title = `EMStudio ${__EMSTUDIO_VERSION__} · Extended Matrix ${EM_VERSION}`;
   const footVer = document.getElementById("footer-app-version");
   if (footVer) footVer.textContent = `· ${APP_NAME} ${__EMSTUDIO_VERSION__}`;
+  // MICRO-PT38 · …and the s3Dgraphy the bridge imported, once it answers
+  // (paintS3dFooter, from askServiceSeen)
   // MICRO-SEG30 · the lab build says so: the window's title, before any file
   if (LAB) document.title = APP_NAME;
 }
@@ -2292,7 +2298,31 @@ async function askServiceSeen(): Promise<void> {
   }
   const changed = JSON.stringify(next) !== JSON.stringify(serviceSeen ?? null);
   serviceSeen = next;
-  if (changed) renderStatusLine();
+  if (changed) { renderStatusLine(); paintS3dFooter(); }
+}
+/** MICRO-PT38 · «· s3Dgraphy 1.6.0.dev189» after the app's version in the status
+ *  bar: the library the bridge REALLY imported (its /health), orange when it is
+ *  not the one tools/requirements.txt pins. Community and lab alike. */
+/** the last s3Dgraphy a bridge said, by its address: a /health that does not
+ *  answer in 4 s (a bridge busy computing the works of Templu) is not a bridge
+ *  that changed library — the bar keeps what that bridge said last */
+var s3dLastSeen: { url: string; version: string } | null = null;
+function s3dLoadedNow(): string | null {
+  const seen = serviceSeen;
+  if (seen?.reach === "reachable" && seen.s3dgraphy) { s3dLastSeen = { url: seen.url, version: seen.s3dgraphy }; return seen.s3dgraphy; }
+  return seen && s3dLastSeen?.url === seen.url ? s3dLastSeen.version : null;
+}
+function paintS3dFooter(): void {
+  const el = document.getElementById("footer-s3d-version");
+  if (!el) return;
+  const s = s3dVersionState(s3dLoadedNow());
+  el.textContent = s3dFooterText(s);
+  el.dataset.s3dLoaded = s.loaded ?? "";
+  el.dataset.s3dPinned = s.pinned ?? "";
+  el.classList.toggle("s3d-differs", s.differs);
+  el.title = s.differs
+    ? t("ver.s3dDiffersTitle", { loaded: s.loaded ?? "", pinned: s.pinned ?? "" })
+    : t("ver.s3dTitle");
 }
 /** MICRO-DOVE-CHI-MENU p.3 · the nodes this computer knows, the active one
  *  first, with what was measured of each (the active one's access is this
@@ -2955,6 +2985,36 @@ verBtn.addEventListener("click", () => {
   const b = versionBreakdown();
   const pop = document.createElement("div");
   pop.className = "ver-pop";
+  // MICRO-PT38 · first of all, which s3Dgraphy is behind this EMStudio: the one
+  // the bridge imported (its /health, asked again now) beside the pinned one
+  const s3dRow = document.createElement("div");
+  s3dRow.className = "ver-s3d";
+  const paintS3dRow = (): void => {
+    const seen = serviceSeen;
+    const s = s3dVersionState(s3dLoadedNow());
+    s3dRow.textContent = "";
+    s3dRow.classList.toggle("s3d-differs", s.differs);
+    s3dRow.dataset.s3dLoaded = s.loaded ?? "";
+    s3dRow.dataset.s3dPinned = s.pinned ?? "";
+    s3dRow.dataset.s3dDiffers = String(s.differs);
+    const head = document.createElement("div");
+    head.className = "ver-s3d-head";
+    const name = document.createElement("span");
+    name.textContent = "s3Dgraphy";
+    const v = document.createElement("b");
+    v.textContent = s.loaded ?? (seen === undefined ? t("ver.s3dAsking") : t("ver.s3dNoBridge"));
+    head.append(name, v);
+    const sub = document.createElement("div");
+    sub.className = "ver-s3d-sub";
+    sub.textContent = s.differs
+      ? t("ver.s3dDiffers", { pinned: s.pinned ?? "" })
+      : s.pinned ? t("ver.s3dPinned", { pinned: s.pinned }) : t("ver.s3dNoPin");
+    s3dRow.title = t("ver.s3dTitle");
+    s3dRow.append(head, sub);
+  };
+  paintS3dRow();
+  pop.appendChild(s3dRow);
+  void askServiceSeen().then(() => { if (verPop === pop) paintS3dRow(); });
   const title = document.createElement("h4");
   title.textContent = `Extended Matrix ${b.emLanguage}`;
   pop.appendChild(title);
@@ -3637,6 +3697,17 @@ window.__EM_SCENE__ = () => {
   /** AUDIT · ONE graph window's picture, in THAT window's page coordinates: its
    *  mode, the boxes of its own scene through its own camera, and whose store
    *  it writes to. What a click in that window should resolve against. */
+  /** MICRO-PT38 · where a node's maniglia is drawn in a window (page px): the
+   *  anchor the renderer and `hitHandle` share (shape-geom.ts) */
+  handleOf: (winId: string, id: string) => {
+    const mount = graphWindows.get(winId);
+    const n = mount ? sceneOfWin(winId, graphModeOf(winId))?.byId.get(id) : null;
+    if (!mount || !n) return null;
+    const vp = viewportFor(winId, graphModeOf(winId));
+    const r = mount.cv.getBoundingClientRect();
+    const a = handleAnchor(visibleBoxOf(n));
+    return { x: r.x + a.x * vp.scale + vp.x, y: r.y + a.y * vp.scale + vp.y };
+  },
   winScene: (winId: string) => {
     const mount = graphWindows.get(winId);
     if (!mount) return null;
@@ -18161,16 +18232,22 @@ function updateConnect(wx: number, wy: number): void {
   // CATENA · the maniglia: the drag's vertical sense decides the direction —
   // up proposes the nodes above (they are the edge's source), down the nodes
   // below — once the pointer has moved a few pixels (invariant 3)
-  if (connect.y0 === undefined) connect.y0 = wy;
-  const dy = (wy - connect.y0) * viewport().scale;
-  if (Math.abs(dy) > 8) connect.dir = dy < 0 ? "up" : "down";
-  const s = scene();
-  const hit = s ? hitTest(s, wx, wy, hitTol()) : null;
   // DAG · resolve the SOURCE in its own document: on the corpus canvas it
   // is a corpus node, and `store.node` there returns nothing — which read as
   // "no EM connection allows undefined → …" and refused every link.
   const srcType = storeOfNode(connect.fromId)?.node(connect.fromId)?.node_type;
-  if (hit && hit.id !== connect.fromId) {
+  // MICRO-PT38 · a WORK's maniglia has no vertical sense (lab): its edges run
+  // both ways (workHandleEdges), the release decides with a menu
+  const isWork = workHandleOn(connect.fromId);
+  if (connect.y0 === undefined) connect.y0 = wy;
+  const dy = (wy - connect.y0) * viewport().scale;
+  if (!isWork && Math.abs(dy) > 8) connect.dir = dy < 0 ? "up" : "down";
+  const s = scene();
+  const hit = s ? hitTest(s, wx, wy, hitTol()) : null;
+  if (hit && hit.id !== connect.fromId && isWork) {
+    connect.targetId = hit.id;
+    connect.validity = workHandleEdges(srcType, hit.node.node_type).length ? "valid" : "invalid";
+  } else if (hit && hit.id !== connect.fromId) {
     connect.targetId = hit.id;
     // with a direction, only an EM relation in that verso is admitted: the
     // generic fallback of the old connector would be a link nobody asked for
@@ -18217,6 +18294,18 @@ function finishConnect(forceCreate = false): void {
   draw();
   if (dir) {
     finishHandle(fromId, targetId, validity, x, y, dir, forceCreate);
+    return;
+  }
+  // MICRO-PT38 · a work's maniglia (lab): the work's edges, both ways
+  if (workHandleOn(fromId)) {
+    const vp = viewport();
+    const r = liveCanvas()?.getBoundingClientRect();
+    const cx = (r?.left ?? 0) + x * vp.scale + vp.x, cy = (r?.top ?? 0) + y * vp.scale + vp.y;
+    if (forceCreate || !targetId) {
+      const s = scene();
+      const lane = view === "matrix" && s && !inContext() ? laneTargetAt(s, y) : null;
+      openWorkAddMenu(fromId, cx, cy, lane?.epochId ?? null, { wx: x, wy: y });
+    } else workHandleRelease(fromId, targetId, cx, cy, null);
     return;
   }
   // Dropped in the void → offer to CREATE a target node. Hold Shift/Alt to
@@ -18292,6 +18381,230 @@ function finishHandle(fromId: string, targetId: string | null, validity: Connect
   const [s, d] = dir === "down" ? [fromId, targetId] : [targetId, fromId];
   if (types.length === 1) createEdge(s, d, types[0]);
   else showEdgeMenu(s, d, types);
+}
+
+// ── MICRO-PT38 · the maniglia of a WORK (FunctionalUnitNodeGroup) ──────────
+//
+// The gesture of a unit's maniglia, for a work in the Palimpsest: released on
+// a node it links them (`workHandleEdges`: every edge the datamodel admits
+// between the two, either direction; a menu of the edges' names when more than
+// one), in the void it opens «Nuovo» (the types those edges admit) and
+// «Collega a un nodo esistente». Each gesture is ONE step of the store; the
+// Log says what was linked (`linkExisting`, the «Collega» of COLLEGARE).
+
+/** a work's maniglia is the work's own (lab): a FunctionalUnitNodeGroup of the study */
+function workHandleOn(id: string): boolean {
+  return FM_ON && !canvasWritesToCorpus() && store?.node(id)?.node_type === "FunctionalUnitNodeGroup";
+}
+
+/** the maniglia of a work released at a page point (lab: functional-matrix.ts) */
+function workHandleRelease(workId: string, targetId: string | null, x: number, y: number, lane: string | null): void {
+  if (!store) return;
+  const st = store;
+  const work = st.node(workId);
+  if (!work) return;
+  if (!targetId) { openWorkAddMenu(workId, x, y, lane); return; }
+  const tgt = st.node(targetId);
+  if (!tgt) return;
+  const all = workHandleEdges(work.node_type, tgt.node_type);
+  if (!all.length) {
+    toast(t("pt38.none", { a: String(work.name ?? workId), b: String(tgt.name ?? targetId) }));
+    return;
+  }
+  const edges = all.filter((w) => {
+    const [a, b] = w.dir === "out" ? [workId, targetId] : [targetId, workId];
+    // a work never inside what is inside it (the jar's rule: no cycle)
+    if (w.edgeType === "is_in_functional_unit" && insideWork(st, a, b)) return false;
+    return !hasRelation(st.doc.graph.edges, a, b, w.edgeType);
+  });
+  if (!edges.length) { toast(t("edge.exists", { rel: edgeLabel(all[0].edgeType) })); return; }
+  const linkOf = (w: { edgeType: string; dir: "out" | "in" }): ExistingLink => ({
+    nodeId: targetId, nodeType: tgt.node_type, name: String(tgt.name ?? targetId),
+    description: String(tgt.description ?? ""), group: linkGroupOf(tgt.node_type) ?? "strat",
+    edgeType: w.edgeType, dir: w.dir, relation: "for" });
+  if (edges.length === 1) { linkExisting(workId, linkOf(edges[0])); return; }
+  showWorkEdgeMenu(workId, targetId, edges.map((w) => ({ w, run: () => linkExisting(workId, linkOf(w)) })), x, y);
+}
+
+/** is `inner` inside the work `outer`, at any depth (`is_in_functional_unit`)? */
+function insideWork(st: DocumentStore, outer: string, inner: string): boolean {
+  if (outer === inner) return true;
+  const up = new Map<string, string[]>();
+  for (const e of st.doc.graph.edges)
+    if (e.edge_type === "is_in_functional_unit") up.set(e.source, [...(up.get(e.source) ?? []), e.target]);
+  const seen = new Set<string>();
+  const stack = [inner];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (id === outer) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...(up.get(id) ?? []));
+  }
+  return false;
+}
+
+/** the edges a work and a node admit, as a menu at a page point: the edge's
+ *  name (lab words: «Is in work»…) and its verso «A → B» */
+function showWorkEdgeMenu(workId: string, targetId: string,
+                          rows: Array<{ w: { edgeType: string; dir: "out" | "in" }; run: () => void }>,
+                          x: number, y: number): void {
+  const st = store;
+  if (!st) return;
+  const nm = (id: string): string => String(st.node(id)?.name ?? id);
+  edgeMenu.innerHTML = "";
+  edgeMenu.dataset.pt38 = workId;
+  const title = document.createElement("div");
+  title.className = "edge-menu-title";
+  title.textContent = t("pt38.menuTitle", { a: nm(workId), b: nm(targetId) });
+  edgeMenu.appendChild(title);
+  for (const { w, run } of rows) {
+    const [a, b] = w.dir === "out" ? [workId, targetId] : [targetId, workId];
+    const btn = document.createElement("button");
+    btn.dataset.pt38Edge = `${w.edgeType}|${w.dir}`;
+    const sw = document.createElement("span");
+    sw.className = "legend-swatch";
+    const es = edgeStyle(w.edgeType);
+    sw.style.borderBottomColor = es.color;
+    sw.style.borderBottomStyle = es.dash.length ? "dashed" : "solid";
+    const words = document.createElement("span");
+    words.textContent = ` ${edgeLabel(w.edgeType)}`;
+    const verso = document.createElement("small");
+    verso.className = "edge-menu-verso";
+    verso.textContent = ` · ${nm(a)} → ${nm(b)}`;
+    btn.append(sw, words, verso);
+    btn.addEventListener("click", () => { hideEdgeMenu(); run(); });
+    edgeMenu.appendChild(btn);
+  }
+  const cancel = document.createElement("button");
+  cancel.className = "edge-menu-cancel";
+  cancel.textContent = t("l.cancel");
+  cancel.addEventListener("click", hideEdgeMenu);
+  edgeMenu.appendChild(cancel);
+  const root = tileRoot.getBoundingClientRect();
+  edgeMenu.classList.remove("hidden");
+  floating(edgeMenu, { close: hideEdgeMenu, name: "edge" });
+  const mw = edgeMenu.offsetWidth || 240, mh = edgeMenu.offsetHeight || 40 * (rows.length + 2);
+  const left = Math.max(root.left, Math.min(x + 10, root.right - mw - 4));
+  const top = Math.max(root.top, Math.min(y, root.bottom - mh - 4));
+  edgeMenu.style.left = `${Math.round(left - root.left)}px`;
+  edgeMenu.style.top = `${Math.round(top - root.top)}px`;
+}
+
+/** the maniglia of a work released in the void: «Nuovo» (the types the work's
+ *  edges admit, `workHandleItems`) and «Collega a un nodo esistente» */
+function openWorkAddMenu(workId: string, x: number, y: number, lane: string | null,
+                         at?: { wx: number; wy: number }): void {
+  if (!store) return;
+  const st = store;
+  const work = st.node(workId);
+  if (!work) return;
+  // the Palimpsest reads the Matrix's units: its catalogue of types
+  const ctx: AddContext = "matrix";
+  addMenuPoint.x = x;
+  addMenuPoint.y = y;
+  const epoch = lane && st.node(lane)?.node_type === "EpochNode" ? lane : null;
+  const items = workHandleItems(ctx, work.node_type);
+  const entries: AddMenuEntry[] = items.map((i) => ({
+    key: `${itemKey(i)}|${i.dir}|${i.edgeType}`,
+    label: i.nodeType === "document" ? t("doc.newDoc") : i.label,
+    // the verso always said: «È posteriore a TempluMare» (the new node the
+    // source) or «TempluMare: è posteriore a questo» (the work the source)
+    detail: t(i.dir === "in" ? "pt38.newIn" : "pt38.newOut", { edge: edgeLabel(i.edgeType), work: String(work.name ?? workId) }),
+    nodeType: i.nodeType,
+    description: i.description,
+    alias: `${i.alias ?? ""} ${edgeLabel(i.edgeType)}`,
+    icon: () => typeIconElement(i.nodeType, i.kind),
+    run: () => {
+      const spec: AddSpec = { nodeType: i.nodeType, kind: i.kind, isResource: i.isResource,
+        link: { otherId: workId, edgeType: i.edgeType, dir: i.dir }, ...(i.preset ? { preset: i.preset } : {}) };
+      // on the Matrix the node is born under the cursor, as from a unit's
+      // maniglia (addNodeFromMenu: its lane, its group, ONE step); on the
+      // Palimpsest no place is written — it lays the node out
+      const make = (sp: AddSpec): void => void (at ? addNodeFromMenu(sp, at.wx, at.wy, false) : addFromWorkHandle(sp, epoch));
+      if (i.nodeType === "document") {
+        askNewDocument(addMenuPoint.x, addMenuPoint.y, {}, (v) => make({ ...spec, preset: documentPreset(v) }));
+        return;
+      }
+      make(spec);
+    },
+  }));
+  const byCat = new Map<string, AddMenuEntry[]>();
+  items.forEach((i, k) => {
+    const list = byCat.get(i.category) ?? [];
+    list.push(entries[k]);
+    byCat.set(i.category, list);
+  });
+  const links = workExistingLinks(st.doc, workId);
+  const exFlat: AddMenuEntry[] = links.map((l) => ({
+    key: `ex|${l.nodeId}|${l.dir}|${l.edgeType}`,
+    label: l.name,
+    detail: t(l.dir === "in" ? "pt38.newIn" : "pt38.newOut", { edge: edgeLabel(l.edgeType), work: String(work.name ?? workId) }),
+    nodeType: l.nodeType,
+    description: l.description,
+    alias: l.name,
+    icon: () => typeIconElement(l.nodeType),
+    // the drop on that node: one edge links at once, several ask
+    run: () => workHandleRelease(workId, l.nodeId, addMenuPoint.x, addMenuPoint.y, null),
+  }));
+  // the units first: a work is made of them (then the groups of COLLEGARE)
+  const exGroups = ["strat", ...LINK_GROUP_ORDER.filter((g) => g !== "strat")]
+    .map((g) => ({ label: t(`link.g.${g}`), entries: exFlat.filter((_, i) => links[i].group === g) }));
+  const exKeys = new Set(exFlat.map((e) => e.key));
+  const lanes = epoch ? ` · ${String(st.node(epoch)?.name ?? "")}` : "";
+  showAddMenu({
+    title: t("pt38.menuVoid", { name: String(work.name ?? workId) }),
+    context: (at ? t("add.context", { ctx: t("mode.matrix") }) : t("pt38.context")) + lanes,
+    placeholder: t("link.q"),
+    linked: [],
+    recent: [],
+    newHeader: t("link.new"),
+    categories: [...byCat].map(([c, list]) => ({ label: addCategoryLabel(c), entries: list })),
+    existing: { header: t("link.existing"), groups: exGroups, perGroup: EXISTING_PER_GROUP,
+                more: (n) => t("link.more", { n }), none: t("link.none") },
+    extra: [],
+    searchable: [...entries, ...exFlat],
+    matches: (e, q) => (exKeys.has(e.key) ? existingMatches(e, q)
+      : matchesAdd({ label: e.label, alias: e.alias, nodeType: e.nodeType ?? "", description: e.description ?? "", category: e.detail ?? "" }, q)),
+    footNote: entries.length || exFlat.length ? undefined : t("add.noTarget"),
+    count: `${t("add.count", { n: entries.length })} · ${t("link.count", { n: exFlat.length })}`,
+    noResults: t("add.noResults"),
+    keysHint: t("add.keys"),
+  }, x, y);
+}
+
+/** a node born from a work's maniglia: the node, its edge to the work and —
+ *  for a unit — the epoch of the lane it was dropped in: ONE step of the store.
+ *  No place is written: the Palimpsest and the Matrix lay it out. */
+async function addFromWorkHandle(spec: AddSpec, epochId: string | null): Promise<string | null> {
+  if (!store || !spec.link) return null;
+  const st = store;
+  const type = spec.nodeType;
+  const id = st.newId();
+  const name = spec.preset?.name ?? initialName(st.doc, type) ?? nextFreeName(st.doc, type) ?? st.freshLabel(type);
+  const node: EmNode = menuNode(type, id, name, spec.preset?.description ?? "", spec);
+  if (spec.preset?.data && type !== "resource") node.data = { ...(node.data ?? {}), ...spec.preset.data };
+  const other = st.node(spec.link.otherId);
+  if (!other) return null;
+  const [a, b] = spec.link.dir === "out" ? [other.id, id] : [id, other.id];
+  st.batch(() => {
+    st.addNode(node);
+    if (epochId && isStratigraphicType(type)) st.setFirstEpoch([id], epochId);
+    st.addEdge(a, b, spec.link!.edgeType);
+    const renamed = renameOnAttach(st.doc, a);
+    if (renamed) st.updateNode(a, { name: renamed });
+  });
+  buildScenes();
+  rememberType(itemKey(spec));
+  const msg = t("link.linked", { a: String(st.node(a)?.name ?? a), b: String(st.node(b)?.name ?? b), edge: edgeLabel(spec.link.edgeType) });
+  const born = epochId && isStratigraphicType(type)
+    ? t("add.createdIn", { name: String(st.node(id)?.name ?? name), epoch: String(st.node(epochId)?.name ?? "") })
+    : t("add.created", { name: String(st.node(id)?.name ?? name) });
+  logInfo(`${born} · ${msg}`, [id, other.id]);
+  select(id);
+  toastUndo(`${born} · ${msg}`, st);
+  draw();
+  return id;
 }
 
 /** The relation already stands, under any spelling and — when symmetric — from
@@ -20776,6 +21089,9 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
   },
   // MICRO-MF07 · the graph with no functional unit: the row with its actions
   ...(FM_ON ? { empty: (el: HTMLElement) => fwEmptyRow(el) } : {}),
+  // MICRO-PT38 · the maniglia of a work, released (lab: the Palimpsest)
+  ...(FM_ON ? { link: (work: string, target: string | null, x: number, y: number, lane: string | null) =>
+    workHandleRelease(work, target, x, y, lane) } : {}),
   // MICRO-PT2 · the role: `data.pattern_role` (node datamodel 1.6.60), an OPEN
   // vocabulary — any term is answered, the rules draw a type with a double
   // border and anything else as an exemplar

@@ -2406,6 +2406,25 @@ body.sync-active #footer-brand #em-version {
   color: var(--text-muted);
   text-decoration: none;
 }
+/* MICRO-PT38 · the s3Dgraphy behind this EMStudio, first in the box; orange
+   when the bridge imported another one than tools/requirements.txt pins */
+.ver-pop .ver-s3d {
+  margin: 0 0 8px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+.ver-pop .ver-s3d-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ver-pop .ver-s3d-head b { color: var(--brand-ink); font-variant-numeric: tabular-nums; }
+.ver-pop .ver-s3d-sub { color: var(--text-muted); font-size: 11px; margin-top: 2px; }
+.ver-pop .ver-s3d.s3d-differs .ver-s3d-head b,
+.ver-pop .ver-s3d.s3d-differs .ver-s3d-sub { color: var(--warn); }
+#statusbar #footer-s3d-version.s3d-differs { color: var(--warn); }
 .ver-pop .ver-row a.ver-link:hover {
   color: var(--brand-ink);
   text-decoration: underline;
@@ -14099,6 +14118,9 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
    stays over it TRANSPARENT (its titles are the tooltips, its cursors the
    hover; the gestures ask the scene) — what is left of it goes in PT37 */
 .fm-engine > canvas.fm-scene-cv { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 1; }
+/* MICRO-PT38 · the maniglia of a work: its own canvas over the scene and the chips */
+.fm-engine > canvas.fm-handle-cv { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 4; }
+.fm-engine.fm-on-handle { cursor: crosshair; }
 .fm-engine.fm-on-scene > svg.fm-svg { z-index: 2; opacity: 0; }
 .fm-engine .fm-lane > :is(.fm-lanebg, .fm-lanebg2, .fm-laneline, .fm-lanetxt, .fm-lanedate) { display: none; }
 .fm-svg .fm-box.fm-moving { opacity: .88; cursor: grabbing; }
