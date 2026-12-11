@@ -240,7 +240,7 @@ import {
 } from "./theme";
 import { buildNodeList, outlinerMark, type NodeListCallbacks } from "./nodelist";
 // MICRO-OUTLINER-UNICO · the one Outliner (sources → graphs → every dimension)
-import { countUnits, emptyFacts, setSystemParadataShown, type Dim, type ExtractorsFacts, type OutlinerOpts, type OutlinerSourceIn, type ThreeFacts, type URow } from "./outliner-tree";
+import { countUnits, emptyFacts, isUnitType as isStratUnitType, setScaleUnitsInUnits, setSystemParadataShown, type Dim, type ExtractorsFacts, type OutlinerOpts, type OutlinerSourceIn, type ThreeFacts, type URow } from "./outliner-tree";
 import { colourKeyBy, colourMap, drawChoice, extEyeKeys, extEyeOpen, extMatches, extTree, filterSummary, filtersOn, refersValue, refersWords, resolveRefers,
   type ExtAnswer, type ExtDrawChoice, type ExtFilters, type ExtItem,
   extGlyphHtml, extGlyphKey, extGlyphPx } from "./extractors-space";
@@ -557,6 +557,8 @@ import { bindSite, composition as lmComposition, lmAsk, lmColumnsOf, lmFocus, lm
 import { setFmZoom } from "./functional-matrix";
 // MICRO-PT34 · EMBARGO · the lanes take what is dragged onto them (LM_ON / FM_ON)
 import { laneAtPoint, lightLane, type LaneHit } from "./lane-drop";
+import { workTwins, type WorkTwin } from "./works-twins";
+import { landFootprints, LAND_FOOTPRINT_TYPES } from "./landscape-footprints";
 const LM_ON = LAB && featureOn("landscape-matrix");
 // MICRO-MF05 · EMBARGO (functional-matrix) · the jar: the gestures that write the
 // memberships (a unit dropped in a brace, an instance moved or copied, «Read
@@ -2892,6 +2894,8 @@ setModeIndicator("standalone");
 applyTheme(storedMode());
 // MICRO-UX2 p.22–24 · the Outliner lists the graph's and the epochs' paradata groups only if asked
 setSystemParadataShown(!!getSettings().interaction.systemParadata);
+// MICRO-PT35 p.1 · EMBARGO (lab) · the works and the landscape units among the Outliner's «units»
+setScaleUnitsInUnits(LM_ON || FM_ON);
 const setThemeSel = document.getElementById("set-theme") as HTMLSelectElement;
 setThemeSel.value = storedMode();
 setThemeSel.addEventListener("change", () => {
@@ -16499,7 +16503,8 @@ function auxTypeLabel(ft: string): string {
 }
 
 const UO_DIM_KEYS: Record<Dim, string> = {
-  units: "uo.dim.units", documents: "uo.dim.documents", authors: "uo.dim.authors", epochs: "uo.dim.epochs",
+  // MICRO-PT35 p.1 · EMBARGO (lab) · the works and the landscape units are in it too: «Units»
+  units: LM_ON || FM_ON ? "pt35.dimUnits" : "uo.dim.units", documents: "uo.dim.documents", authors: "uo.dim.authors", epochs: "uo.dim.epochs",
   models: "uo.dim.models", proxies: "uo.dim.proxies", gis: "uo.dim.gis", paradata: "uo.dim.paradata",
   other: "uo.dim.other", aux: "uo.dim.aux",
 };
@@ -16632,6 +16637,9 @@ function unifiedDeps(win: Win): Parameters<typeof mountUnifiedOutliner>[1] {
         const hit = x < 0 ? null : laneAtPoint(x, y);
         lightLane(hit);
         if (!hit || !r.id || r.slot !== emtree.activeId || !store?.node(r.id)) return null;
+        // MICRO-PT35 · a work with units: its units move
+        const nu = workUnits(store, r.id).length;
+        if (nu) return t(extend ? "pt35.dropExtendUnits" : "pt35.dropMoveUnits", { lane: hit.name || "—", n: String(nu) });
         return t(extend ? "pt34.dropExtend" : "pt34.dropMove", { lane: hit.name || "—" });
       },
       laneDrop: (r: URow, x: number, y: number, extend: boolean) => {
@@ -21899,6 +21907,31 @@ function sketchReadNode(sk: Sketch): string | null {
 function markSketchRead(skId: string, node: string, as: string): void {
   setSketchReading(skId, node, as);
 }
+/** MICRO-PT35 p.4 · is this sketch read as a landscape unit still in the graph (UT, −UT, district)? */
+function sketchReadAsLand(skId: string): boolean {
+  const sk = listSketches().find((x) => x.id === skId);
+  const id = sk ? sketchReadNode(sk) : null;
+  return !!id && LAND_FOOTPRINT_TYPES.has(String(store?.node(id)?.node_type ?? ""));
+}
+let lfpCache: { key: string; val: ReturnType<typeof landFootprints> } | null = null;
+/** MICRO-PT35 p.4 · EMBARGO (lab) · the footprints of the landscape units the
+ *  Space draws (null: the overlay off, no georeference, none) */
+function ptLandFootprints(winId: string): ReturnType<typeof landFootprints> {
+  const st = store;
+  if (!(LM_ON || FM_ON) || !st || !space3dShown("s3_land_footprints", winId)) return null;
+  const key = `${st.rev}|${selectedId ?? ""}`;
+  if (lfpCache?.key === key) return lfpCache.val;
+  const frame = gisFrameOf(st.doc as Parameters<typeof gisFrameOf>[0]);
+  const val = frame ? landFootprints(st.doc, {
+    sameCrs: (crs) => !crs || ptRepSameCrs(crs, frame.epsg),
+    toThree: (x, y) => { const t3 = gisToThree(frame, x, y, 0); return [t3[0], t3[2]]; },
+    style: (nt) => nodeStyle(nt),
+    selected: selectedId ?? null,
+  }) : null;
+  if (val?.otherCrs) logWarn(t("pt7.otherCrs", { n: String(val.otherCrs) }));
+  lfpCache = { key, val };
+  return val;
+}
 /** MICRO-PT34 · the geometries not read yet: the sketches of the Space with
  *  no reading (or whose node left the graph) — Review · Proposals «to read» */
 function sketchesToRead(): Array<{ id: string; name: string; shape: string }> {
@@ -21978,10 +22011,128 @@ function dropOnLane(ids: string[], hit: LaneHit, extend: boolean): void {
     toast(t(hit.lane ? "pt34.laneNotEpoch" : "pt34.laneNone", { lane: hit.name }));
     return;
   }
+  // MICRO-PT35 p.5 (E.D., 11 Dec 2026: «il work è figlio di una US laddove
+  // esiste») · a work holding stratigraphic units: the gesture moves its UNITS,
+  // not the work; a work without units moves itself (its declared epoch)
+  const withUnits = ids.map((id) => ({ id, units: workUnits(st, id) })).filter((x) => x.units.length);
+  if (withUnits.length) { void moveWorkUnits(st, ids, withUnits, hit.lane, extend); return; }
   void epochMoveSelection(ids, hit.lane, extend ? "extend" : "move", { quiet: true }).then((ok) => {
     if (ok) { if (LM_ON) lmAsk(); refreshSurfaces("landscape-matrix"); ltRefreshAll(); if (FM_ON) fmAsk(); }
   });
 }
+/** MICRO-PT35 · the stratigraphic units of a work: its members, and those of
+ *  the works nested in it (`is_in_functional_unit`, as s3Dgraphy
+ *  `functional_units.members(recursive=True)`); [] for anything else */
+function workUnits(st: DocumentStore, id: string): string[] {
+  if (st.node(id)?.node_type !== "FunctionalUnitNodeGroup") return [];
+  const into = new Map<string, string[]>();
+  for (const e of st.liveEdges()) if (e.edge_type === "is_in_functional_unit") {
+    const l = into.get(e.target); if (l) l.push(e.source); else into.set(e.target, [e.source]);
+  }
+  const out: string[] = [];
+  const seen = new Set([id]);
+  const todo = [id];
+  while (todo.length) {
+    for (const m of into.get(todo.shift()!) ?? []) {
+      const n = st.node(m);
+      if (!n) continue;
+      if (n.node_type === "FunctionalUnitNodeGroup") { if (!seen.has(m)) { seen.add(m); todo.push(m); } continue; }
+      if (isStratUnitType(n.node_type) && !out.includes(m)) out.push(m);
+    }
+  }
+  return out;
+}
+
+/** MICRO-PT35 p.5 · a work with units dropped on an epoch lane: its units move
+ *  (Alt: extend) — the same plan as «Move here» (s3Dgraphy
+ *  `epoch_scope.plan_epoch_move`), asked for the units —, after a confirmation
+ *  that says how many and from which epochs (a line per epoch of origin); then
+ *  the epoch of every work holding a unit that moved (the one dragged, its nested
+ *  works, the works it lies in, a twin), where it declares one
+ *  (`has_first_epoch`), is read again from its units: the earliest first epoch
+ *  among them. ONE step of undo. */
+async function moveWorkUnits(st: DocumentStore, ids: string[], works: { id: string; units: string[] }[], epoch: string, extend: boolean): Promise<void> {
+  if (refuseReadOnly()) return;
+  const mode = extend ? "extend" : "move";
+  const workIds = new Set(works.map((w) => w.id));
+  const targets = [...new Set([...ids.filter((id) => !workIds.has(id)), ...works.flatMap((w) => w.units)])];
+  const ask = (withOwn: boolean) => postGraph<{ plan: PyEpochPlan }>("/graph/epoch-move", { doc: st.doc, ids: targets, epoch, mode, with_own: withOwn });
+  let j = await ask(false);
+  if (!j.ok || !j.plan) { toast(String(j.error ?? j.status)); return; }
+  let plan = j.plan;
+  const ep = String(st.node(epoch)?.name ?? epoch);
+  const nameOfId = (x: string) => String(st.node(x)?.name ?? x);
+  const moving = () => plan.items.filter((x) => works.some((w) => w.units.includes(x.id)));
+  if (!plan.items.length) {
+    toast(t("pt35.unitsNothing", { works: works.map((w) => nameOfId(w.id)).join(", "), epoch: ep }));
+    return;
+  }
+  const holder = document.createElement("div");
+  holder.dataset.pt35Move = mode;
+  const draw = () => {
+    const head = document.createElement("p");
+    head.className = "em-plan-counts";
+    head.dataset.pt35Head = String(moving().length);
+    head.textContent = t(extend ? "pt35.unitsHeadExtend" : "pt35.unitsHead",
+      { n: String(moving().length), works: works.map((w) => nameOfId(w.id)).join(", "), epoch: ep });
+    // a line per epoch of origin (the unit's first epoch; none: «no epoch»)
+    const by = new Map<string, number>();
+    for (const it of moving()) {
+      const from = it.from.length ? it.from.map(nameOfId).join(", ") : t("pt35.noEpoch");
+      by.set(from, (by.get(from) ?? 0) + 1);
+    }
+    const ul = document.createElement("ul");
+    ul.className = "em-plan-items";
+    for (const [from, n] of by) {
+      const li = document.createElement("li");
+      li.dataset.pt35From = from;
+      li.dataset.pt35N = String(n);
+      li.textContent = t("pt35.fromLine", { n: String(n), from });
+      ul.appendChild(li);
+    }
+    const note = document.createElement("p");
+    note.className = "em-plan-note";
+    note.textContent = t("pt35.workFollows");
+    holder.replaceChildren(head, ul, note, epochPlanBody(st, plan, (on) => {
+      void ask(on).then((r) => { if (r.ok && r.plan) { plan = r.plan; draw(); } });
+    }));
+  };
+  draw();
+  const a = await openDialog({ kind: "pt35-work-units", title: t(extend ? "pt35.titleExtend" : "pt35.title", { epoch: ep }),
+    body: holder, ok: t(extend ? "em.okExtend" : "em.okMove", { n: String(plan.items.length) }) });
+  if (!a.ok || !plan.items.length || store !== st) return;
+  const rewritten: string[] = [];
+  st.batch(() => {
+    applyPyEdges(st, plan.remove, plan.add);
+    // the epoch of every work holding a unit that moved (the one dragged, the
+    // works nested in it, the works it lies in, a twin) read again from its units
+    const start = (x: string) => { const v = Number((st.node(x)?.data as Record<string, unknown> | undefined)?.start_time); return Number.isFinite(v) ? v : Infinity; };
+    const moved = new Set(plan.items.map((x) => x.id));
+    const touched = st.doc.graph.nodes.filter((n) => n.node_type === "FunctionalUnitNodeGroup" && st.node(n.id)).map((n) => n.id)
+      .filter((fu) => workUnits(st, fu).some((u) => moved.has(u)));
+    for (const fu of touched) {
+      const own = st.liveEdges().filter((e) => e.source === fu && e.edge_type === "has_first_epoch" && st.node(e.target)?.node_type === "EpochNode");
+      if (!own.length) continue;   // a work that declares no epoch: its proposed life follows its units by itself
+      const firsts = new Set<string>();
+      for (const u of workUnits(st, fu)) for (const e of st.liveEdges())
+        if (e.source === u && e.edge_type === "has_first_epoch" && st.node(e.target)?.node_type === "EpochNode") firsts.add(e.target);
+      if (!firsts.size) continue;
+      const earliest = [...firsts].sort((x, y) => start(x) - start(y) || nameOfId(x).localeCompare(nameOfId(y)))[0];
+      if (own.length === 1 && own[0].target === earliest) continue;
+      for (const e of own) st.deleteEdge(e);
+      if (!st.hasEdge(fu, earliest, "has_first_epoch")) st.addEdge(fu, earliest, "has_first_epoch");
+      rewritten.push(fu);
+    }
+  });
+  const msg = t(extend ? "pt35.doneExtend" : "pt35.done", { n: String(moving().length), epoch: ep, works: works.map((w) => nameOfId(w.id)).join(", ") })
+    + (rewritten.length ? ` · ${t("pt35.workEpochs", { works: rewritten.map(nameOfId).join(", ") })}` : "");
+  logInfo(msg, [...plan.items.map((x) => x.id), ...rewritten, epoch]);
+  toastUndo(msg, st);
+  refreshInspector();
+  if (LM_ON) lmAsk();
+  refreshSurfaces("landscape-matrix"); ltRefreshAll(); if (FM_ON) fmAsk();
+}
+
 if (LM_ON || FM_ON) {
   // an Outliner row (HTML5 drag, `application/x-em-node-id`) over a lane
   document.addEventListener("dragover", (e) => {
@@ -29826,6 +29977,7 @@ function refreshIssues(): void {
   // asked when the document moved
   if (FM_ON) {
     currentIssues.push(...fmIssues((id) => String(s.node(id)?.name || id)));
+    currentIssues.push(...twinIssues(s));   // MICRO-PT35 p.3 · two works that are the same
     fmAsk();
     if (LM_ON) lmAsk();   // MICRO-MF03 · the landscape and the zoom follow the document
   } else if (FO_ON) fmAsk();   // MICRO-MF02 · the overlay reads the same answer
@@ -29835,6 +29987,29 @@ function refreshIssues(): void {
   issueUnitOf = unitOfIssue(s.doc, isStratigraphicType, nodes);
   warnedNodes = new Set(currentIssues.filter((i) => i.sev === "warn" && i.node).map((i) => i.node));
   renderWarningsPill();
+}
+
+/** MICRO-PT35 p.3 · EMBARGO (lab, `FM_ON`) · «two works with the same name,
+ *  the same scale and the same members» (works-twins.ts): a row per work, its
+ *  origin (created on…, inside…) and the others of its group; a click on the
+ *  row selects it. Only a warning: nothing is deleted. */
+function twinIssues(st: DocumentStore): Issue[] {
+  const groups = workTwins(st.doc, isStratigraphicType);
+  const nm = (id: string) => String(st.node(id)?.name || id);
+  const born = (c: string | null) => {
+    if (!c) return t("pt35.twinBornNone");
+    const d = new Date(c);
+    return Number.isNaN(d.getTime()) ? c : t("pt35.twinBorn", { date: d.toLocaleString(getLocale(), { dateStyle: "medium", timeStyle: "short" }) });
+  };
+  const where = (w: WorkTwin) => (w.parents.length ? t("pt35.twinInside", { parent: w.parents.map(nm).join(", ") }) : t("pt35.twinNoParent"));
+  const out: Issue[] = [];
+  for (const g of groups) g.forEach((w, i) => {
+    const others = g.filter((x) => x.id !== w.id).map((x) => `${born(x.created)}, ${where(x)}`).join(" · ");
+    out.push({ id: `functional:twin:${w.id}`, node: w.id, sev: "warn", rule: "functional",
+      txt: t("pt35.twin", { name: w.name, scale: w.scale ? t(`fm.scale.${w.scale}`) : "—", n: String(w.members),
+        k: String(i + 1), of: String(g.length), born: born(w.created), where: where(w), others }) });
+  });
+  return out;
 }
 
 /** MICRO-A-PROPRIO-EREDITATO · the own/inherited rows of the warnings: the
@@ -48332,6 +48507,9 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     paleo: FM_ON ? () => pt9Scene(win.id) : undefined,
     onPaleoPick: FM_ON ? (unit, p) => pt9OnPick(unit, p) : undefined,
     onPaleoSpot: FM_ON ? (xid) => { pt9Pick = null; select(xid); refreshInspector(); } : undefined,
+    // MICRO-PT35 · the footprints of the landscape units (lab, Overlays ▸ Landscape)
+    landFootprints: LM_ON || FM_ON ? () => ptLandFootprints(win.id) : undefined,
+    onLandFootprintPick: LM_ON || FM_ON ? (id) => { select(id); refreshInspector(); } : undefined,
     // MICRO-PT14 · the extractors lit, their click, the drawing tools that snap to them
     extractors: FM_ON ? () => pt14Scene(win.id) : undefined,
     onExtractorPick: FM_ON ? (xid) => pt14Pick(xid) : undefined,
@@ -48342,7 +48520,9 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     // MICRO-RITOCCHI-CHIARI p.4 · the padlock of the Outliner: no G / R / S on them
     pinned: () => new Set(space3dPrefs().pinned ?? []),
     onPinned: (k: string) => toast(t("uo.pinRefused", { name: spaceKeyName(k) })),
-    sketchVisible: (id) => { const k = `sketch:${id}`; return !eyesOf(win.id).hidden.has(k) && (!spaceIsolated || spaceIsolated === k); },
+    sketchVisible: (id) => { const k = `sketch:${id}`; return !eyesOf(win.id).hidden.has(k) && (!spaceIsolated || spaceIsolated === k)
+      // MICRO-PT35 p.4 · a sketch read as a landscape unit: its footprint stands for it (Overlays ▸ «sketches read» shows it again)
+      && !((LM_ON || FM_ON) && sketchReadAsLand(id) && !space3dShown("s3_land_sketches_read", win.id)); },
     epochLabel: () => { const sp = currentSpace(); const e = sp ? spaceEpochOf(sp) : null;
       return e ? String(store?.node(e)?.name ?? sp?.epochs.find((x) => x.id === e)?.name ?? e) : ""; },
     // MICRO-SPAZIO-3D · ⌘-click selects the model; opening it is the menu's
