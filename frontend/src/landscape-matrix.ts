@@ -27,12 +27,18 @@
  * lanes of each row, the members it takes from the bound graph, its degree,
  * the neighbours of a site. This module asks, keeps the answer, draws it.
  */
-import { armEngineView, esc, evidenceColour, fit, fmFit, fmPanJustEnded, type Evidence } from "./functional-matrix";
+import { armEngineView, esc, evidenceColour, fit, fmFit, fmPanJustEnded, fmPickIn, setEngineScene, type Evidence } from "./functional-matrix";
 import { patternRole, patternRules, roleInnerDash } from "./pattern-rules";
 import { nodeStyle } from "./palette";
+import { shapeGlyph } from "./landscape-footprints";
+import { PalBuild, dashOfAttr, palFacts, type PalScene } from "./palimpsest-scene";
+import { laneAtPoint, lightLane, type LaneHit } from "./lane-drop";
+import { laneEngineOn as engineOn } from "./lane-engine";
 
 /** the UT's glyph colours (em_visual_rules «UT», a draft: E.D. decides);
- *  MICRO-PT34 · «UT0» (−UT): the same hexagon, dashed and white (its rule) */
+ *  MICRO-PT34 · «UT0» (−UT): the same hexagon, dashed and white (its rule).
+ *  MICRO-PT37 · the legend's swatches; the rows draw the type's glyph
+ *  (`shapeGlyph`, the footprint's of PT35) */
 function utStyle(type: string = "UT"): { stroke: string; fill: string; dashed: boolean } {
   const st = nodeStyle(type === "UT0" ? "UT0" : "UT");
   return { stroke: st.border, fill: st.fill, dashed: type === "UT0" };
@@ -97,6 +103,9 @@ export interface LmHost {
   /** MICRO-PT11 · the rows to light with the selection: a pattern selected,
    *  its UT (and its sub-patterns'); absent, nothing lit beyond the selection */
   lit?(): ReadonlySet<string>;
+  /** MICRO-PT37 · a row dragged onto a lane (PT35's rules: «Move here», Alt
+   *  «Extend here too»; a horizon refused) — main.ts's `dropOnLane` */
+  dropOnLane?(ids: string[], hit: LaneHit, extend: boolean): void;
 }
 
 let host: LmHost | null = null;
@@ -278,9 +287,21 @@ export interface LmDrawOpts {
   t: LmHost["t"];
 }
 
-/** The SVG of a Landscape Matrix (exported for the checks). */
-export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
+/** The SVG of a Landscape Matrix (exported for the checks; the panel drawn
+ *  without the engine). */
+export function lmSvg(a: LmAnswer, o: LmDrawOpts): string { return lmDraw(a, o, false).svg; }
+/** MICRO-PT37 · the drawing AND its scene, from the same layout (pure:
+ *  exported for the checks) — the scene is what the engine paints and what
+ *  the gestures touch */
+export function lmScene(a: LmAnswer, o: LmDrawOpts): { svg: string; scene: PalScene } {
+  const r = lmDraw(a, o, true);
+  return { svg: r.svg, scene: r.scene! };
+}
+const TEXT = "--text|#222";
+const ACCENT = "--accent|#4a7bd0";
+function lmDraw(a: LmAnswer, o: LmDrawOpts, withScene: boolean): { svg: string; scene: PalScene | null } {
   const t = o.t;
+  const sc = withScene ? new PalBuild() : null;
   const keep = o.columns ? new Set(o.columns) : null;
   const cols = a.columns.filter((c) => !keep || keep.has(c.id));
   const rows = new Map(a.rows.map((r) => [r.id, r]));
@@ -329,6 +350,10 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
       `<text class="fm-lanetxt" x="8" y="${y0 + 15}">${esc(fit(ln.name, RAIL - 12, 5.4))}<title>${esc(ln.name)}</title></text>` +
       (ln.start != null || ln.end != null ? `<text class="fm-lanedate" x="8" y="${y0 + 28}">${ln.start ?? "…"}–${ln.end ?? "…"}</text>` : "") +
       `</g>`;
+    // MICRO-PT37 · the lane of the scene: a horizon a neutral dashed lane (PT33)
+    if (sc) sc.lanes.push({ id: ln.id === NOLANE ? "\u0000none" : ln.id, label: ln.name, y: y0, height: y1 - y0,
+                            ...(ln.start != null ? { start: String(ln.start) } : {}), ...(ln.end != null ? { end: String(ln.end) } : {}),
+                            horizon: lid ? "horizon" : "undated" });
   });
   // the columns: a dashed separator, the site's code and name on top
   const pos = new Map<string, { x: number; y: number; w: number; h: number }>();
@@ -339,6 +364,12 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
     s += `<g class="lm-col" data-lm-col="${esc(c.id)}" data-lm-code="${esc(c.code)}">` +
       `<line class="lm-colline" x1="${x}" x2="${x}" y1="${TOP - 4}" y2="${H - 4}"/>` +
       `<text class="lm-coltxt" x="${x + 6}" y="${TOP - 10}">${esc(fit(name, colW - 10, 5.2))}<title>${esc(name)}</title></text></g>`;
+    if (sc) {
+      sc.push({ k: "path", d: `M${x},${TOP - 4}V${H - 4}`, stroke: "--border|#ccc", width: 1, dash: [3, 3] });
+      sc.push({ k: "text", x: x + 6, y: TOP - 10, s: fit(name, colW - 10, 5.2), font: { w: 600, px: 10.5 }, ink: TEXT });
+      sc.hit({ kind: "col", id: c.id, appearance: false, x, y: 0, w: colW, h: TOP - 4, tip: name, facts: { col: c.id, code: c.code } });
+      (sc.lm ??= { columns: [], chains: [], after: [], spans: [], shown: 0 }).columns.push({ id: c.id, code: c.code, name, x });
+    }
     const stack = new Map<string, number>();
     for (const id of c.rows) {
       const r = rows.get(id);
@@ -362,7 +393,30 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
     const top = laneY.get(r.lanes[0]);
     if (!top || top.y0 + 14 >= p.y) continue;
     spans += `<line class="lm-span" data-lm-span="${esc(id)}" x1="${p.x + p.w - 4}" x2="${p.x + p.w - 4}" y1="${p.y}" y2="${top.y0 + 10}"/>`;
+    if (sc) { sc.push({ k: "path", d: `M${p.x + p.w - 4},${p.y}V${top.y0 + 10}`, stroke: "--text-faint|#999", width: 1, dash: [2, 3] }); sc.lm!.spans.push(id); }
   }
+  // MICRO-PT37 · the chains under the rows, as in the SVG (spans, chains, rows)
+  const chainScene = (): void => {
+    if (!sc) return;
+    for (const c of a.chain) {
+      const p = pos.get(c.former), q = pos.get(c.latter);
+      if (!p || !q) continue;
+      const d = `M${q.x + q.w / 2},${q.y + 30}L${p.x + p.w / 2},${p.y}`;
+      sc.push({ k: "path", d, stroke: TEXT, width: 2, cap: "round", dash: [0.1, 5] });
+      sc.edges.push({ source: c.former, target: c.latter, edge: { id: c.edge_id, source: c.former, target: c.latter, edge_type: "lm_chain" } });
+      sc.curves.set(`chain:${c.edge_id}`, { d, temporal: true, hitW: 4, pts: [[q.x + q.w / 2, q.y + 30], [p.x + p.w / 2, p.y]], tip: c.label,
+                                            facts: { chain: c.edge_id, kind: c.kind ?? "", former: c.former, latter: c.latter } });
+      sc.lm!.chains.push({ id: c.edge_id, kind: c.kind ?? "", former: c.former, latter: c.latter, label: c.label });
+    }
+    for (const c of a.after) {
+      const p = pos.get(c.earlier), q = pos.get(c.later);
+      if (!p || !q) continue;
+      sc.push({ k: "path", d: `M${q.x + q.w / 2},${q.y + 30}L${p.x + p.w / 2},${p.y}`, stroke: "--text-muted|#777", width: 1 });
+      sc.edges.push({ source: c.later, target: c.earlier, edge: { id: c.edge_id, source: c.later, target: c.earlier, edge_type: "lm_after" } });
+      sc.lm!.after.push({ id: c.edge_id, earlier: c.earlier, later: c.later });
+    }
+  };
+  chainScene();
   let body = "";
   for (const { id, p, lane: inLane, instance } of apps) {
     const r = rows.get(id)!;
@@ -378,6 +432,11 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
       `${r.evidence ? ` data-lm-evidence="${r.evidence}"` : ""}${r.members_rule ? ` data-lm-rule="${r.members_rule}"` : ""}` +
       `${r.uncertain ? ' data-lm-uncertain="1"' : ""}${r.alternative ? ' data-lm-alt="1"' : ""}${selected ? ' data-lm-selected="1"' : ""}${lit ? ' data-lm-lit="1"' : ""}`;
     const homeName = a.lanes.find((l) => l.id === r.lane)?.name ?? r.lane ?? "";
+    // MICRO-PT37 · what the row's SVG group says (its data-lm-*), for the probes
+    const facts: Record<string, string | number | boolean | null> = {
+      row: id, kind: r.kind, lane: r.lane ?? "", in: inLane === NOLANE ? "" : inLane, appearance: instance ? r.lane ?? "" : null,
+      share, site: r.site ?? "", members: r.members, evidence: r.evidence ?? null, rule: r.members_rule ?? null,
+      uncertain: r.uncertain, alt: !!r.alternative, selected, lit, name: r.name };
     const tip = [r.name, r.declared_horizon ? `${t("lm.horizon")}: ${r.declared_horizon}` : "",
                  r.evidence ? t(`fm.ev.${r.evidence}`) : "", r.members ? t("lm.members", { n: r.members }) : "",
                  r.alternative ?? "", instance ? t("fm.appearance", { lane: homeName }) : "",
@@ -385,6 +444,24 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
     if (r.kind === "ut") {
       const h = 22, cy = p.y + 4, w = p.w;
       const us = utStyle(a.types?.[id] ?? "UT");
+      if (sc) {
+        // MICRO-PT37 · the UT / −UT as its TYPE's glyph (em_visual_rules node_styles,
+        // `shapeGlyph`: the footprint's of PT35), its name beside it; an
+        // appearance in a later horizon dashed (MF09)
+        const type = a.types?.[id] ?? "UT";
+        const G = 22;
+        const gl = shapeGlyph(nodeStyle(type), p.x, cy, G);
+        if (selected) sc.push({ k: "path", d: `M${p.x - 2},${cy - 2}h${w + 4}v${h + 4}h${-(w + 4)}Z`, fill: ACCENT, fillA: 0.28 });
+        if (lit) sc.push({ k: "path", d: `M${p.x - 2},${cy - 2}h${w + 4}v${h + 4}h${-(w + 4)}Z`, fill: ACCENT, fillA: 0.28, stroke: ACCENT, width: 2, strokeA: 0.28 });
+        sc.push({ k: "path", d: gl.d, fill: gl.fill, stroke: gl.stroke, width: gl.width, dash: instance ? [3.5, 2] : gl.dash, cap: gl.cap });
+        const nm = fit(r.name, w - G - 8, 5.4);
+        sc.push({ k: "text", x: p.x + G + 6, y: cy + 15, s: nm, font: { w: 400, px: 10, it: instance }, ink: TEXT });
+        sc.hit({ kind: "row", id, appearance: instance, x: p.x, y: cy, w, h, label: r.name, tip,
+                 facts: { ...facts, type, glyph: nodeStyle(type).shape ?? null, stroke: gl.stroke, fill: gl.fill,
+                          dash: (instance ? [3.5, 2] : gl.dash).join(" "), label: nm } });
+        sc.nodes.push({ id: `row:${id}#${sc.nodes.length}`, x: p.x, y: cy, w, h, node: { id, node_type: type, name: r.name } });
+        sc.lm!.shown++;
+      }
       const dashU = instance ? ' stroke-dasharray="3.5 2"' : us.dashed ? ' stroke-dasharray="4 2.5"' : "";
       body += `<g class="lm-ut${instance ? " fm-appearance" : ""}" ${attrs} data-lm-type="${esc(a.types?.[id] ?? "UT")}"><title>${esc(tip)}</title>` +
         (selected ? `<rect class="fm-hl" x="${p.x - 2}" y="${cy - 2}" width="${w + 4}" height="${h + 4}" rx="4"/>` : "") +
@@ -410,6 +487,30 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
     let label = r.name;
     if (o.counts && r.members) label = `${r.name} · ${r.members}`;
     const tx = x + 2 * R + 10;
+    if (sc) {
+      // MICRO-PT37 · the identity a pattern node of the scene (its circle as the
+      // Palimpsest's closed work: radius by its members, border by its degree)
+      const dd = dashOfAttr(dash);
+      const rl = patternRole(r.role);
+      if (selected) sc.push({ k: "circle", cx, cy, r: R + 3.5, fill: ACCENT, fillA: 0.28 });
+      if (lit) sc.push({ k: "circle", cx, cy, r: R + 3.5, fill: ACCENT, fillA: 0.28, stroke: ACCENT, width: 2, strokeA: 0.28 });
+      sc.push({ k: "circle", cx, cy, r: R, disc: true, ...(empty ? {} : { fill: col, fillA: pr.closedFillOpacity }), stroke: col, width: 1.6, dash: dd });
+      if (rl.line === "double")
+        sc.push({ k: "circle", cx, cy, r: Math.max(3, R - Math.min(rl.gap, R / 3)), stroke: col, width: 1, dash: dashOfAttr(roleInnerDash(r.role, dash)) });
+      if (empty) sc.push({ k: "text", x: cx, y: cy + 3.5, s: pr.unknownLabel, font: { w: 400, px: 12 }, ink: TEXT, align: "center" });
+      const lab = fit(label + (r.uncertain ? " ?" : ""), w - (tx - x) - 4, 5.6);
+      sc.push({ k: "text", x: tx, y: yy + 13, s: lab, font: { w: 600, px: 11, it: instance }, ink: TEXT });
+      if (r.alternative) sc.push({ k: "text", x: x + w - 11, y: yy + 25, s: t("lm.alternative"), font: { w: 400, px: 9 }, ink: TEXT, align: "right" });
+      else if (r.scale) sc.push({ k: "text", x: tx, y: yy + 25, s: t(`fm.scale.${r.scale}`), font: { w: 400, px: 9.5 }, ink: TEXT });
+      const rooms = o.counts && r.rooms.length ? fit(r.rooms.map((n) => n.split(/[ (]/)[0]).join(" · "), w - 16, 5) : null;
+      if (rooms) sc.push({ k: "text", x: x + 12, y: yy + 39, s: rooms, font: { w: 400, px: 9 }, ink: TEXT });
+      sc.hit({ kind: "row", id, appearance: instance, x, y: yy, w, h, cx, cy, r: R, label, tip,
+               facts: { ...facts, bubble: true, empty, double: rl.line === "double", colour: col, dash: dd.join(" "), label: lab, rooms } });
+      sc.nodes.push({ id: `row:${id}#${sc.nodes.length}`, x: cx - R, y: cy - R, w: 2 * R, h: 2 * R,
+                      node: { id, node_type: "FunctionalUnitNodeGroup", name: r.name },
+                      pattern: palFacts(r.members, 0, (r.evidence ?? "symbol") as never, r.role ?? null, empty) });
+      sc.lm!.shown++;
+    }
     body += `<g class="lm-id fm-unit${instance ? " fm-appearance" : ""}" ${attrs} data-lm-bubble="1"${empty ? ' data-lm-empty="1"' : ""}><title>${esc(tip)}</title>` +
       (selected ? `<circle class="fm-hl" cx="${cx}" cy="${cy}" r="${R + 3.5}"/>` : "") +
       (lit ? `<circle class="fm-hl lm-lit-ring" cx="${cx}" cy="${cy}" r="${R + 3.5}" fill="none"/>` : "") +
@@ -438,8 +539,10 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
     if (!p || !q) continue;
     chains += `<line class="lm-after" data-lm-after="${esc(c.edge_id)}" x1="${q.x + q.w / 2}" y1="${q.y + 30}" x2="${p.x + p.w / 2}" y2="${p.y}"/>`;
   }
-  return `<svg xmlns="${NS}" class="fm-svg lm-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t("feat.landscapeMatrix.title"))}">` +
+  const svg = `<svg xmlns="${NS}" class="fm-svg lm-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t("feat.landscapeMatrix.title"))}">` +
     s + spans + chains + body + "</svg>";
+  if (sc && !sc.lm) sc.lm = { columns: [], chains: [], after: [], spans: [], shown: 0 };
+  return { svg, scene: sc ? sc.scene(W, H, RAIL, W) : null };
 }
 
 // ── the window ──────────────────────────────────────────────────────────────
@@ -560,21 +663,93 @@ function card(a: LmAnswer, id: string, t: LmHost["t"]): HTMLElement | null {
   return box;
 }
 
+/** the node of the active graph a row stands for: the identity's handle in
+ *  it (the unit it took its members from), or the row itself; null: none */
+function nodeOfRow(a: LmAnswer, id: string): string | null {
+  const r = a.rows.find((x) => x.id === id);
+  const act = host?.active() ?? null;
+  const mine = r?.members_from.find((m) => m.handle && act && m.graph_id === act.graphId && act.has(m.handle));
+  if (mine?.handle) return mine.handle;
+  return act?.has(id) ? id : null;
+}
+
+/** the row under a page point: the scene's hit test on the engine
+ *  (MICRO-PT37), the SVG's element in a panel drawn without it */
+function rowAt(wrap: HTMLElement, ev: MouseEvent): string | null {
+  const p = fmPickIn(wrap, ev.clientX, ev.clientY);
+  if (p) return p.top?.kind === "row" ? p.top.id : null;
+  return (ev.target as Element).closest<SVGElement>("[data-lm-row]")?.getAttribute("data-lm-row") ?? null;
+}
+
+let rowDragJustEnded = false;
 function wire(wrap: HTMLElement, a: LmAnswer): void {
   wrap.addEventListener("click", (ev) => {
-    if (!host || fmPanJustEnded()) return;
-    const g = (ev.target as Element).closest<SVGElement>("[data-lm-row]");
-    if (!g) return;
-    const id = g.getAttribute("data-lm-row")!;
-    const r = a.rows.find((x) => x.id === id);
-    const act = host.active();
+    if (!host || fmPanJustEnded() || rowDragJustEnded) return;
+    const id = rowAt(wrap, ev);
+    if (!id) return;
     // the identity IS a unit of the active graph (the handle it took its
     // members from): select that one — the Inspector, the Matrix follow
-    const mine = r?.members_from.find((m) => m.handle && act && m.graph_id === act.graphId && act.has(m.handle));
-    if (mine?.handle) { localSel = id; host.select(mine.handle); return; }
-    if (act?.has(id)) { localSel = null; host.select(id); return; }
+    const node = nodeOfRow(a, id);
+    if (node && node !== id) { localSel = id; host.select(node); return; }
+    if (node) { localSel = null; host.select(node); return; }
     localSel = localSel === id ? null : id;
     host.changed();
+  });
+  if (host?.dropOnLane) armRowDrag(wrap, a);
+}
+
+/** MICRO-PT37 (gestures as the Palimpsest's, PT35's rules of the drag) · a row
+ *  of the active graph dragged onto a lane takes that lane: «Move here», Alt
+ *  held «Extend here too» — main.ts's `dropOnLane`, the same as a row of the
+ *  Outliner dropped there (a horizon, or «no horizon», says it is not an epoch
+ *  and changes nothing). The band of the lane under the pointer is lit. Esc:
+ *  nothing. A row of another graph (a cited one) does not move. */
+function armRowDrag(wrap: HTMLElement, a: LmAnswer): void {
+  wrap.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.shiftKey || ev.metaKey || ev.ctrlKey) return;
+    const p = fmPickIn(wrap, ev.clientX, ev.clientY);
+    if (p?.top?.kind !== "row") return;
+    const id = p.top.id;
+    const node = nodeOfRow(a, id);
+    if (!node || !host?.dropOnLane) return;
+    const label = p.top.label ?? id;
+    const x0 = ev.clientX, y0 = ev.clientY;
+    let ghost: HTMLElement | null = null;
+    const stop = (): void => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("keydown", esc, true);
+      ghost?.remove();
+      ghost = null;
+      lightLane(null);
+    };
+    const move = (e: PointerEvent): void => {
+      if (!ghost && Math.hypot(e.clientX - x0, e.clientY - y0) < 5) return;
+      if (!ghost) {
+        ghost = document.createElement("div");
+        ghost.className = "fm-ghost";
+        ghost.dataset.lmGhost = id;
+        ghost.textContent = label;
+        document.body.appendChild(ghost);
+      }
+      ghost.style.left = `${e.clientX + 10}px`;
+      ghost.style.top = `${e.clientY + 8}px`;
+      ghost.dataset.fmCopy = e.altKey ? "1" : "";
+      lightLane(laneAtPoint(e.clientX, e.clientY));
+    };
+    const up = (e: PointerEvent): void => {
+      const was = !!ghost;
+      stop();
+      if (!was) return;
+      rowDragJustEnded = true;
+      setTimeout(() => { rowDragJustEnded = false; }, 0);
+      const hit = laneAtPoint(e.clientX, e.clientY);
+      if (hit && hit.view === "landscape") host?.dropOnLane?.([node], hit, e.altKey);
+    };
+    const esc = (e: KeyboardEvent): void => { if (e.key === "Escape") { e.stopPropagation(); stop(); } };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("keydown", esc, true);
   });
 }
 
@@ -614,14 +789,29 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
   const wrap = document.createElement("div");
   wrap.className = "fm-scroll lm-scroll";
   const sel = localSel ?? host.selected();
-  wrap.innerHTML = lmSvg(a, { ...opts, sel, t, lit: host.lit?.() ?? null });
   body.appendChild(wrap);
   // MICRO-PT33 (E.D., 11 Dec 2026: the two views with lanes together) · the
   // Landscape Matrix on the Matrix's engine: lanes, chips pinned to the left,
-  // pan, zoom, «Fit» — the same as the Palimpsest's
-  if (canvas) {
+  // pan, zoom, «Fit» — the same as the Palimpsest's.
+  // MICRO-PT37 · and a SCENE as the Palimpsest's (PT36): painted on the
+  // engine's canvas, touched by its hit test; no SVG in the page (the panel
+  // drawn without the engine — step 2 read alone — keeps its SVG)
+  if (canvas && engineOn()) {
+    const drawn = lmScene(a, { ...opts, sel, t, lit: host.lit?.() ?? null });
     body.classList.add("fm-body-canvas");
-    armEngineView(wrap, key!, { boxes: { sel: "g[data-lm-x]", x: "data-lm-x", y: "data-lm-y", w: "data-lm-w", h: "data-lm-h" } });
+    wrap.dataset.lmScene = String(drawn.scene.pal.lm?.shown ?? 0);
+    setEngineScene(wrap, drawn.scene);
+    const rows = drawn.scene.pal.hits.filter((x) => x.kind === "row").map((x) => ({ x: x.x, y: x.y, w: x.w, h: x.h }));
+    armEngineView(wrap, key!, { lanes: () => drawn.scene.lanes, boxList: () => rows });
+  } else {
+    // the SVG shown; its scene kept beside it (the hit test, the probes), not painted
+    const drawn = lmScene(a, { ...opts, sel, t, lit: host.lit?.() ?? null });
+    wrap.innerHTML = drawn.svg;
+    setEngineScene(wrap, drawn.scene, false);
+    if (canvas) {
+      body.classList.add("fm-body-canvas");
+      armEngineView(wrap, key!, { boxes: { sel: "g[data-lm-x]", x: "data-lm-x", y: "data-lm-y", w: "data-lm-w", h: "data-lm-h" } });
+    }
   }
   wire(wrap, a);
   const c = sel ? card(a, sel, t) : null;

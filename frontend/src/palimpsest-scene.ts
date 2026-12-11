@@ -31,9 +31,16 @@
  * CSS), so the change on the screen is the engine's own (sharpness at every
  * zoom, one canvas instead of thousands of elements).
  *
- * The SVG is still produced (`fmSvg`: the checks read it, its `<title>`s are
- * the tooltips) and stays in the page, transparent, over the canvas: MICRO-PT37
- * removes what is no longer needed of it.
+ * MICRO-PT37 · the SVG is no longer in the page on the engine: every hit
+ * carries what its SVG group said (`facts`: the `data-fm-*` / `data-lm-*` of
+ * before, read by the checks through `fmGeom` / `lmGeom`) and its tooltip
+ * (`tip`, the `<title>` of before, shown by the view under the pointer). The
+ * SVG string is still produced (`fmSvg` / `lmSvg`) for the panel drawn
+ * without the engine and for the drawing exported alone.
+ *
+ * The Landscape Matrix (`landscape-matrix.ts`) is a scene of the same kind:
+ * its rows are hits of kind `row` (an identity a pattern's circle, a UT / −UT
+ * the glyph of its type), its columns and chains kept in `pal.lm`.
  */
 import type { Lane, Scene, SceneEdge, SceneNode } from "./scene";
 import type { FoBrace, FoDrawing } from "./functional-overlay";
@@ -63,7 +70,9 @@ export type PalItem = ItemBase & (
   | { k: "area"; unit: string; d?: string; circle?: { cx: number; cy: number; r: number } }
 );
 
-export type PalHitKind = "bubble" | "sub" | "brace" | "inst";
+export type PalHitKind = "bubble" | "sub" | "brace" | "inst" | "row" | "col";
+/** MICRO-PT37 · what an SVG group said of a thing (its `data-*`), for the probes */
+export type PalFacts = Record<string, string | number | boolean | null>;
 /** a touchable thing of the scene, in draw order (the last on top) */
 export interface PalHit {
   kind: PalHitKind;
@@ -87,13 +96,19 @@ export interface PalHit {
   halo?: number;
   /** the words drawn for it (a drag's ghost) */
   label?: string;
+  /** MICRO-PT37 · its tooltip (the SVG's `<title>` of before) */
+  tip?: string;
+  /** MICRO-PT37 · what its SVG group said (`data-fm-*` / `data-lm-*`) */
+  facts?: PalFacts;
 }
 /** a top-level box of a lane, as `placeLane` placed it */
 export interface PalBox {
   key: string; id: string; lane: string; x: number; y: number; w: number; h: number;
   pinned: boolean; appearance: boolean;
 }
-export interface PalEdgeGeo { d: string; temporal: boolean; hitW: number; pts: Array<[number, number]> }
+export interface PalEdgeGeo { d: string; temporal: boolean; hitW: number; pts: Array<[number, number]>;
+  /** MICRO-PT37 · its tooltip and what its SVG group said */
+  tip?: string; facts?: PalFacts }
 
 /** the scene of a Palimpsest drawing */
 export interface PalScene extends Scene {
@@ -106,7 +121,18 @@ export interface PalScene extends Scene {
     curves: Map<string, PalEdgeGeo>;
     /** the drawing's left and right where boxes may be moved (fmSvg's L0 … L1) */
     left: number; right: number;
+    /** MICRO-PT37 · the Landscape Matrix's own: its columns and its chains */
+    lm?: PalLm;
   };
+}
+/** MICRO-PT37 · the columns (a site each) and the chains of a Landscape Matrix */
+export interface PalLm {
+  columns: Array<{ id: string; code: string; name: string; x: number }>;
+  chains: Array<{ id: string; kind: string; former: string; latter: string; label: string }>;
+  after: Array<{ id: string; earlier: string; later: string }>;
+  spans: string[];
+  /** the identities / UT drawn (rows, appearances included) */
+  shown: number;
 }
 
 /** what a gesture is doing now (the painter shows it) */
@@ -114,6 +140,8 @@ export interface PalLive {
   moving?: Map<string, { dx: number; dy: number }>;
   drop?: { unit: string; ok: boolean } | null;
   dragging?: string | null;
+  /** MICRO-PT37 · a moved box held at its lane's edge (the probes read it) */
+  edge?: { lane: string; side: "top" | "bottom" } | null;
 }
 
 // ── the build (functional-matrix.ts's draw calls push here) ─────────────────
@@ -144,13 +172,15 @@ export class PalBuild {
   hit(h: Omit<PalHit, "holder" | "box"> & Partial<Pick<PalHit, "holder" | "box">>): void {
     this.hits.push({ holder: this.holder, box: this.box, ...h });
   }
+  lm?: PalLm;
   scene(width: number, height: number, left: number, right: number): PalScene {
     const byId = new Map<string, SceneNode>();
     for (const n of this.nodes) if (!byId.has(n.id)) byId.set(n.id, n);
     const functional: FoDrawing = { braces: this.braces, borders: [], placed: 0, instances: [], rest: 0, stats: null };
     return {
       nodes: this.nodes, byId, edges: this.edges, lanes: this.lanes, functional,
-      pal: { width, height, items: this.items, hits: this.hits, boxes: this.boxes, curves: this.curves, left, right },
+      pal: { width, height, items: this.items, hits: this.hits, boxes: this.boxes, curves: this.curves, left, right,
+             ...(this.lm ? { lm: this.lm } : {}) },
     };
   }
 }
@@ -296,48 +326,91 @@ function inkReader(el: HTMLElement): (ink: Ink | undefined) => string {
  *  ~24 fps when every frame re-rasterised thousands of paths) */
 interface PalLayer { cv: HTMLCanvasElement; s: PalScene; k: number; dpr: number; W: number; H: number; theme: string; vx: number; vy: number }
 const layerOf = new WeakMap<HTMLCanvasElement, PalLayer>();
+/** the layer the canvas holds now, at the layer's size (moved, not repainted) */
+const layerShown = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
 /** the zoom of the last paint: a layer is built only when the zoom holds
  *  (a zoom in progress paints the panel directly, frame by frame) */
 const lastKOf = new WeakMap<HTMLCanvasElement, number>();
 const LAYER_MARGIN = 200;            // CSS px around the panel
 const LAYER_MAX_PX = 16e6;           // device pixels: beyond, painted directly
 
-/** Paint a Palimpsest scene on `cv` (sized to `wrap`), view `v` (k, x, y). */
-export function paintPalimpsest(cv: HTMLCanvasElement, wrap: HTMLElement, s: PalScene, v: { k: number; x: number; y: number }, live: PalLive = {}): void {
+/** Paint a Palimpsest scene on `cv` (sized to `wrap`), view `v` (k, x, y).
+ *  Says how: «layer» (the cached layer copied), «direct» (painted item by
+ *  item), «scaled» (MICRO-PT37: a zoom in progress shows the layer scaled —
+ *  the caller paints again when the zoom holds, crisp), «zoom» (a zoom in
+ *  progress painted directly: the same, once it holds, builds the layer). */
+export function paintPalimpsest(cv: HTMLCanvasElement, wrap: HTMLElement, s: PalScene, v: { k: number; x: number; y: number }, live: PalLive = {}): "layer" | "direct" | "scaled" | "zoom" {
   const W = Math.max(1, wrap.clientWidth), H = Math.max(1, wrap.clientHeight);
   const dpr = window.devicePixelRatio || 1;
-  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-  cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+  const m = LAYER_MARGIN, LW = W + 2 * m, LH = H + 2 * m;
+  // MICRO-PT37 · the canvas has two sizes: the panel's (painted every frame:
+  // a zoom, a gesture) or the layer's (painted once, MOVED by a CSS
+  // transform while panning: the compositor moves it, nothing is painted —
+  // measured on the Landscape Matrix magnified, copying the layer at every
+  // frame cost a third of the frames of the SVG it replaced)
+  const panel = () => {
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+    if (cv.style.transform) cv.style.transform = "";
+    layerShown.delete(cv);
+  };
   const ctx = cv.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) return "direct";
   const ink = inkReader(wrap);
   const isLive = !!(live.moving?.size || live.drop || live.dragging);
-  const m = LAYER_MARGIN, LW = W + 2 * m, LH = H + 2 * m;
+  const showLayer = (Ly: PalLayer, lw: number, lh: number) => {
+    if (layerShown.get(cv) === Ly.cv && cv.width === Ly.cv.width && cv.height === Ly.cv.height) return;
+    cv.width = Ly.cv.width; cv.height = Ly.cv.height;
+    cv.style.width = `${lw}px`; cv.style.height = `${lh}px`;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(Ly.cv, 0, 0);
+    layerShown.set(cv, Ly.cv);
+  };
   const zooming = lastKOf.get(cv) !== v.k;
   lastKOf.set(cv, v.k);
-  if (isLive || zooming || LW * LH * dpr * dpr > LAYER_MAX_PX || typeof document === "undefined") {
-    layerOf.delete(cv);
-    drawScene(ctx, W, H, dpr, s, v, live, ink);
-    return;
-  }
   const theme = `${ink("--text|#222")}|${ink("--bg|#fff")}|${ink("--accent|#4a7bd0")}|${ink("--font-ui|system-ui, sans-serif")}`;
   let L = layerOf.get(cv);
+  // MICRO-PT37 · a zoom in progress: the layer painted at the zoom that held,
+  // scaled (measured: a pan + zoom at every frame of the Landscape Matrix fell
+  // to ~32 fps when every frame painted thousands of words and paths). Only
+  // while the scaled layer still covers the panel and is not stretched past
+  // ×3 / ÷2; else painted directly, as before
+  if (zooming && !isLive && L && L.s === s && L.dpr === dpr && L.W === W && L.H === H && L.theme === theme) {
+    const f = v.k / L.k;
+    const dx = v.x - (m + L.vx) * f, dy = v.y - (m + L.vy) * f;
+    if (f >= 0.5 && f <= 3 && dx <= 0 && dy <= 0 && dx + LW * f >= W && dy + LH * f >= H) {
+      // the layer on the canvas, scaled by the compositor (nothing painted)
+      showLayer(L, LW, LH);
+      cv.style.transformOrigin = "0 0";
+      cv.style.transform = `translate(${dx}px, ${dy}px) scale(${f})`;
+      return "scaled";
+    }
+  }
+  if (isLive || zooming || LW * LH * dpr * dpr > LAYER_MAX_PX || typeof document === "undefined") {
+    if (!zooming || isLive) layerOf.delete(cv);
+    panel();
+    drawScene(ctx, W, H, dpr, s, v, live, ink);
+    return zooming && !isLive ? "zoom" : "direct";
+  }
   const ox = L ? v.x - L.vx : 0, oy = L ? v.y - L.vy : 0;
   if (!L || L.s !== s || L.k !== v.k || L.dpr !== dpr || L.W !== W || L.H !== H || L.theme !== theme
       || ox > m || ox < -m || oy > m || oy < -m) {
     const lcv = L?.cv ?? document.createElement("canvas");
     lcv.width = Math.round(LW * dpr); lcv.height = Math.round(LH * dpr);
     const lctx = lcv.getContext("2d");
-    if (!lctx) { drawScene(ctx, W, H, dpr, s, v, live, ink); return; }
+    if (!lctx) { panel(); drawScene(ctx, W, H, dpr, s, v, live, ink); return "direct"; }
     // the layer's view: the panel's, moved by the margin
     drawScene(lctx, LW, LH, dpr, s, { k: v.k, x: v.x + m, y: v.y + m }, {}, ink);
+    layerShown.delete(cv);
     L = { cv: lcv, s, k: v.k, dpr, W, H, theme, vx: v.x, vy: v.y };
     layerOf.set(cv, L);
   }
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, cv.width, cv.height);
+  // the layer shown once on the canvas (at the layer's size), then only moved;
   // whole device pixels: the layer is copied, never resampled
-  ctx.drawImage(L.cv, Math.round(dpr * (v.x - L.vx - m)), Math.round(dpr * (v.y - L.vy - m)));
+  showLayer(L, LW, LH);
+  cv.style.transform = `translate(${Math.round(dpr * (v.x - L.vx - m)) / dpr}px, ${Math.round(dpr * (v.y - L.vy - m)) / dpr}px)`;
+  return "layer";
 }
 
 function drawScene(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: number, s: PalScene, v: { k: number; x: number; y: number }, live: PalLive, ink: (i: Ink | undefined) => string): void {

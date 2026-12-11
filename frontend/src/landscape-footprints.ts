@@ -25,20 +25,37 @@ import type { EmDocument } from "./types";
 /** the node types of the landscape units drawn by their footprint */
 export const LAND_FOOTPRINT_TYPES: ReadonlySet<string> = new Set(["UT", "UT0", "district"]);
 
-/** The shape of a node style as a small inline <svg> (24 × 24): hexagon,
- *  rounded rectangle, ellipse, else a rectangle — border colour, width and
- *  style, fill, as the rules give them. */
-export function shapeGlyphSvg(st: Pick<NodeStyle, "shape" | "fill" | "border" | "borderStyle" | "borderWidth">): string {
+/** MICRO-PT37 · the GEOMETRY of a node style's shape in a square of `size`
+ *  at (x, y) — hexagon, rounded rectangle, ellipse, else a rectangle — with
+ *  the border colour, width and style and the fill the rules give: ONE source
+ *  for the footprint's glyph in the Space (below, as an inline <svg>) and for
+ *  the UT / −UT rows of the Landscape Matrix (its scene). */
+export interface ShapeGlyph { d: string; fill: string; stroke: string; width: number; dash: number[]; cap: "round" | "butt" }
+export function shapeGlyph(st: Pick<NodeStyle, "shape" | "fill" | "border" | "borderStyle" | "borderWidth">, x = 0, y = 0, size = 24): ShapeGlyph {
+  const u = size / 24;
+  const X = (v: number) => (x + v * u).toFixed(2), Y = (v: number) => (y + v * u).toFixed(2);
   const w = Math.max(1, Math.min(3, (st.borderWidth ?? 2) * 0.6));
-  const dash = st.borderStyle === "dashed" ? ` stroke-dasharray="4 2.5"` : st.borderStyle === "dotted" ? ` stroke-dasharray="1 2.2" stroke-linecap="round"` : "";
-  const paint = `fill="${st.fill}" stroke="${st.border}" stroke-width="${w.toFixed(2)}"${dash}`;
+  const dash = st.borderStyle === "dashed" ? [4, 2.5] : st.borderStyle === "dotted" ? [1, 2.2] : [];
   const shape = String(st.shape ?? "rectangle");
-  let body: string;
-  if (shape === "hexagon") body = `<polygon points="6,3 18,3 23,12 18,21 6,21 1,12" ${paint}/>`;
-  else if (shape === "rounded_rectangle" || shape === "roundrectangle") body = `<rect x="2" y="4" width="20" height="16" rx="4" ${paint}/>`;
-  else if (shape === "ellipse" || shape === "circle") body = `<ellipse cx="12" cy="12" rx="10" ry="8" ${paint}/>`;
-  else body = `<rect x="2" y="4" width="20" height="16" ${paint}/>`;
-  return `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+  let d: string;
+  if (shape === "hexagon") d = `M${X(6)},${Y(3)}L${X(18)},${Y(3)}L${X(23)},${Y(12)}L${X(18)},${Y(21)}L${X(6)},${Y(21)}L${X(1)},${Y(12)}Z`;
+  else if (shape === "rounded_rectangle" || shape === "roundrectangle") {
+    const r = 4 * u, x0 = x + 2 * u, y0 = y + 4 * u, ww = 20 * u, hh = 16 * u;
+    d = `M${(x0 + r).toFixed(2)},${y0.toFixed(2)}H${(x0 + ww - r).toFixed(2)}A${r.toFixed(2)},${r.toFixed(2)} 0 0 1 ${(x0 + ww).toFixed(2)},${(y0 + r).toFixed(2)}` +
+      `V${(y0 + hh - r).toFixed(2)}A${r.toFixed(2)},${r.toFixed(2)} 0 0 1 ${(x0 + ww - r).toFixed(2)},${(y0 + hh).toFixed(2)}H${(x0 + r).toFixed(2)}` +
+      `A${r.toFixed(2)},${r.toFixed(2)} 0 0 1 ${x0.toFixed(2)},${(y0 + hh - r).toFixed(2)}V${(y0 + r).toFixed(2)}A${r.toFixed(2)},${r.toFixed(2)} 0 0 1 ${(x0 + r).toFixed(2)},${y0.toFixed(2)}Z`;
+  } else if (shape === "ellipse" || shape === "circle")
+    d = `M${X(2)},${Y(12)}A${(10 * u).toFixed(2)},${(8 * u).toFixed(2)} 0 1 0 ${X(22)},${Y(12)}A${(10 * u).toFixed(2)},${(8 * u).toFixed(2)} 0 1 0 ${X(2)},${Y(12)}Z`;
+  else d = `M${X(2)},${Y(4)}H${X(22)}V${Y(20)}H${X(2)}Z`;
+  return { d, fill: st.fill, stroke: st.border, width: w * u, dash: dash.map((n) => n * u), cap: st.borderStyle === "dotted" ? "round" : "butt" };
+}
+
+/** The shape of a node style as a small inline <svg> (24 × 24): the geometry
+ *  of `shapeGlyph`, border colour, width and style, fill, as the rules give them. */
+export function shapeGlyphSvg(st: Pick<NodeStyle, "shape" | "fill" | "border" | "borderStyle" | "borderWidth">): string {
+  const g = shapeGlyph(st);
+  const dash = g.dash.length ? ` stroke-dasharray="${g.dash.join(" ")}"${g.cap === "round" ? ' stroke-linecap="round"' : ""}` : "";
+  return `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="${g.d}" fill="${g.fill}" stroke="${g.stroke}" stroke-width="${g.width.toFixed(2)}"${dash}/></svg>`;
 }
 
 export interface LandFootprintDeps {

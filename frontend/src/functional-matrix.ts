@@ -31,7 +31,7 @@ import { nodeStyle } from "./palette";
 import { patternRole, patternRules, roleInnerDash } from "./pattern-rules";
 import { polygonOf } from "./shape-geom";
 import { trackpadClassifier } from "./wheel-kind";
-import { armLanes, ENGINE_MAX_K, ENGINE_MIN_K, fitView, paintLanes } from "./lane-engine";
+import { armLanes, ENGINE_MAX_K, ENGINE_MIN_K, fitView, laneEngineOn, paintLanes } from "./lane-engine";
 // MICRO-PT25 · the plural of a count (`tn`, MICRO-CONTENTS-3 G8): the family is
 // chosen by the language's plural rules, the words still come through `FmHost.t`
 import { tn } from "./i18n";
@@ -769,7 +769,8 @@ function subCircles(c: DrawCtx, u: FmUnit, cx: number, cy: number, R: number, de
                       : { k: "circle", cx: p.x, cy: p.y, r: p.r + 3, fill: ACCENT, fillA: 0.28 });
       sc.push({ k: "circle", cx: p.x, cy: p.y, r: p.r, ...(fmIsEmpty(k) ? {} : { fill: col, fillA: pr.subFillOpacity }),
                 stroke: col, width: 1.2, dash: dashOfAttr(bubbleDash(k, false)) });
-      sc.hit({ kind: "sub", id: k.id, label: k.name, appearance: false, x: p.x - p.r, y: p.y - p.r, w: 2 * p.r, h: 2 * p.r, cx: p.x, cy: p.y, r: p.r, halo: sel || holds ? 3 : 0 });
+      sc.hit({ kind: "sub", id: k.id, label: k.name, appearance: false, x: p.x - p.r, y: p.y - p.r, w: 2 * p.r, h: 2 * p.r, cx: p.x, cy: p.y, r: p.r, halo: sel || holds ? 3 : 0,
+               tip: k.name, facts: { sub: k.id, parent: u.id, evidence: k.evidence, selected: sel, holdsSel: holds, dim: !!dim, empty: fmIsEmpty(k) } });
       workNode(c, k, "sub", p.x - p.r, p.y - p.r, 2 * p.r, 2 * p.r, k.children.length);
     }
     if (depth < pr.subMaxDepth && p.r > 7) s += subCircles(c, k, p.x, p.y, p.r, depth + 1, new Set([...path, k.id]));
@@ -832,7 +833,13 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
           sc.push({ k: "circle", cx, cy, r: R - rl.gap, stroke: col, width: rl.width, dash: dashOfAttr(roleInnerDash(role, dash)) });
         const tw = Math.min(w, nm.length * 6.2 + 4);
         sc.hit({ kind: "bubble", id, label: nm, appearance, x, y, w, h, cx, cy, r: R, halo: selected || holds ? 4 : 0,
-                 name: { x: cx - tw / 2, y: cy + R + 3, w: tw, h: 14 } });
+                 name: { x: cx - tw / 2, y: cy + R + 3, w: tw, h: 14 }, tip: title,
+                 // MICRO-PT37 · what the SVG group said (data-fm-*), for the probes
+                 facts: { unit: id, bubble: true, evidence: u.evidence, lit: c.lit ? (c.lit.fus.has(id) ? 1 : 0) : "", collapsed: true,
+                          empty, role, double: rl.line === "double", in: lane, appearance: appearance ? u.lane ?? "" : null,
+                          selected, holdsSel: holds, dim: !!dim, count: n, name: nm, colour: col, dash: dash ? dashOfAttr(dash).join(" ") : "",
+                          fill: empty ? "none" : col, fillOpacity: empty ? 0 : pr.closedFillOpacity,
+                          innerDash: rl.line === "double" ? dashOfAttr(roleInnerDash(role, dash)).join(" ") : null, rep: rs } });
         workNode(c, u, "work", x, y + 4, w, 2 * R + 14, kids.length);
         sc.holder = id;
       }
@@ -961,7 +968,11 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
                   ` M${x + 12},${y + 1.5} L${x + w - 12},${y + 1.5} M${x + 12},${y + h - 1.5} L${x + w - 12},${y + h - 1.5}`,
                   stroke: col, width: swB, dash: dd });
         const fold = u.count > 0 || u.children.length ? { x: x + w - PAD - 10, y: y + h - 16, w: 10, h: 14 } : null;
-        sc.hit({ kind: "brace", id, label: u.name, appearance, x, y, w, h, head: HEAD, fold });
+        sc.hit({ kind: "brace", id, label: u.name, appearance, x, y, w, h, head: HEAD, fold, tip: title,
+                 facts: { unit: id, evidence: u.evidence, lit: c.lit ? (c.lit.fus.has(id) ? 1 : 0) : "", in: lane,
+                          appearance: appearance ? u.lane ?? "" : null, share, collapsed: false, selected, dim: !!dim,
+                          name: fit(u.name, w - 2 * PAD - (scaleW ? scaleW.length * 5 + 10 : 0)), scale: scaleW || null, colour: col,
+                          dash: dd.join(" ") } });
         sc.braces.push({ unit: id, name: u.name, scale: u.scale ?? null, evidence: u.evidence, x, y, w, h, depth: d0, lane: lane ?? u.lane ?? "",
                          instance: appearance, colour: col, scaleText: scaleW, empty: fmIsEmpty(u) });
       }
@@ -1026,7 +1037,10 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
             // the glyph's rect (and «↑epoch» over it), as the SVG's group was touched
             const top0 = m.from_name ? my - 9 : my;
             sc.hit({ kind: "inst", id: m.id, fu: id, label: fit(m.name, IW - 4, 5), appearance, x: mx, y: top0, w: IW, h: my + IH - top0, holder: id,
-                     ...(msel ? { x: mx - 2, w: IW + 4, h: my + IH + 2 - top0 } : {}) });
+                     ...(msel ? { x: mx - 2, w: IW + 4, h: my + IH + 2 - top0 } : {}), tip,
+                     facts: { inst: key, member: m.id, type: m.type ?? null, from: m.from_lane ?? null, fromName: m.from_name ? "↑" + fit(m.from_name, IW, 4.2) : null,
+                              selected: msel, shared: isShared ? shared : null, sharedMark: isShared && patternRules().sharedMark === "count",
+                              dim: !!mdim, dead: !m.alive, dash: m.alive ? "3.5 2" : "1 2.5" } });
             sc.nodes.push({ id: `inst:${key}#${sc.nodes.length}`, instanceOf: m.id, x: mx, y: my, w: IW, h: IH,
                             node: { id: m.id, node_type: m.type ?? "US", name: m.name },
                             functional: { fu: id, reason: "pattern_member", from: m.from_lane ?? null } });
@@ -1888,7 +1902,9 @@ function fmDraw(a: FmAnswer, width: number, sel: string | null, t: FmHost["t"],
       const d = `M${ra.x + ra.w},${ya} C${x + 26},${ya} ${x + 26},${yb} ${rb.x + rb.w},${yb}`;
       const ca = (dim ? 0.18 : 1);
       sc.edges.push({ source: ch.former, target: ch.latter, edge: { id: ch.edge_id, source: ch.former, target: ch.latter, edge_type: "fm_chain", status: st } });
-      sc.curves.set(`chain:${ch.edge_id}`, { d, temporal: true, hitW: 2, pts: cubicPts(ra.x + ra.w, ya, x + 26, ya, x + 26, yb, rb.x + rb.w, yb) });
+      sc.curves.set(`chain:${ch.edge_id}`, { d, temporal: true, hitW: 2, pts: cubicPts(ra.x + ra.w, ya, x + 26, ya, x + 26, yb, rb.x + rb.w, yb),
+                                             facts: { chain: ch.edge_id, kind: ch.transformation_kind ?? ch.change_type ?? "", label: ch.label, status: st, dim: !!dim, dash: "0.1 5",
+                                                      former: ch.former, latter: ch.latter } });
       sc.push({ k: "path", d, stroke: st === "conflict" ? "--danger|#c0392b" : "--text|#222", width: st === "consolidated" ? 2.6 : 2, cap: "round", dash: [0.1, 5],
                 a: ca * (st === "declared" ? 0.6 : 1) });
       sc.push({ k: "text", x: x + 34, y: mid, s: ch.label, font: { w: 400, px: 9.5 }, ink: "--text|#222", align: "center", rot: true, a: ca });
@@ -2062,7 +2078,14 @@ function relationsSvg(c: DrawCtx): string {
     const d = `M${x1.toFixed(1)},${y1.toFixed(1)} C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
     const dim = c.lit && !(c.lit.fus.has(r.a) && c.lit.fus.has(r.b)) ? " fm-dim" : "";
     const mixed = r.kind === "order" && r.status === "derived" && !!r.derived?.mixed;
-    if (c.sc) relScene(c.sc, r, d, [x1, y1, c1x, c1y, c2x, c2y, x2, y2], temporal, !!dim, mixed, mx, my);
+    if (c.sc) {
+      relScene(c.sc, r, d, [x1, y1, c1x, c1y, c2x, c2y, x2, y2], temporal, !!dim, mixed, mx, my);
+      // MICRO-PT37 · its tooltip and what its group said (data-fm-rel-*)
+      const g = c.sc.curves.get(`rel:${r.id}`)!;
+      g.tip = fmRelationText(r, name, c.t, folded.get(key(r.a, r.b)), c.a);
+      g.facts = { rel: r.id, kind: r.kind, status: r.status, a: r.a, b: r.b, dir: temporal ? "down" : "side", mixed, dim: !!dim,
+                  contact: folded.get(key(r.a, r.b)) ?? null, role: r.kind === "comparison" ? r.declared?.role ?? null : null };
+    }
     s += `<g class="fm-rel fm-rel-${r.kind} fm-rel-${r.status}${mixed ? " fm-rel-mixed" : ""}${dim}" data-fm-rel="${esc(r.id)}"` +
       ` data-fm-rel-kind="${r.kind}" data-fm-rel-status="${r.status}" data-fm-rel-a="${esc(r.a)}" data-fm-rel-b="${esc(r.b)}"` +
       ` data-fm-rel-dir="${temporal ? "down" : "side"}"` +
@@ -2152,8 +2175,14 @@ function focusOf(body: HTMLElement): { fx: number; fy: number; r: number; col: s
   const b = body.getBoundingClientRect();
   // MICRO-PT2 · a unit in several patterns is drawn several times but is ONE
   // unit: one burst, from its drawing nearest the middle of what is in view
-  const all = [...body.querySelectorAll<SVGGraphicsElement>("[data-fm-selected], [data-fm-holds-sel], [data-lm-selected]")];
   const mid = { x: b.left + b.width / 2, y: b.top + Math.min(b.height, 420) / 2 };
+  // MICRO-PT37 · a drawing on the engine: the selection from its scene
+  const sw = body.querySelector<HTMLElement>(".fm-scroll");
+  const fromScene = sw ? fmSelectedRect(sw, mid) : null;
+  if (fromScene)
+    return { fx: fromScene.x + fromScene.w / 2 - b.left + body.scrollLeft, fy: fromScene.y + fromScene.h / 2 - b.top + body.scrollTop,
+             r: Math.max(12, Math.min(fromScene.w, fromScene.h) / 2), col: fromScene.col ?? "var(--accent, #4a7bd0)" };
+  const all = [...body.querySelectorAll<SVGGraphicsElement>("[data-fm-selected], [data-fm-holds-sel], [data-lm-selected]")];
   const dist = (e: Element): number => { const r = e.getBoundingClientRect(); return Math.hypot(r.left + r.width / 2 - mid.x, r.top + r.height / 2 - mid.y); };
   const sel = all.filter((e) => e.hasAttribute("data-fm-selected") || e.hasAttribute("data-lm-selected"));
   const el = (sel.length ? sel : all).sort((x, y) => dist(x) - dist(y))[0] ?? null;
@@ -2389,13 +2418,16 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   const step = pinStep(scaleStep);
   wrap.dataset.fmPinStep = step;
   // MICRO-PT36 · the drawing and its scene from ONE layout: the scene is what
-  // the canvas paints and what the gestures touch; the SVG stays (transparent
-  // on the tab: its titles are the tooltips, the checks read it — PT37)
+  // the canvas paints and what the gestures touch.
+  // MICRO-PT37 · on the engine the SVG is no longer put in the page (the double
+  // drawing gone): the tooltips, the cursor and the probes come from the scene;
+  // the panel drawn without the engine keeps its SVG (and its own lanes)
   const drawn = fmScene(a, width, h.selected(), t, foldsOf(winId), { shows: opts.shows, role: h.role, scaleStep, def,
                                                                      selAll: h.create?.selection(),
                                                                      pins: h.pins?.get(step) ?? null,
                                                                      height: avail > 0 ? avail : null });
-  wrap.innerHTML = drawn.svg;
+  const onEngine = !!opts.tab && laneEngineOn();
+  if (onEngine) wrap.textContent = ""; else wrap.innerHTML = drawn.svg;
   setSceneOf(wrap, drawn.scene);
   if (scaleStep) wrap.dataset.fmScaleStep = scaleStep;
   if (def) wrap.dataset.fmFoldDefault = def;
@@ -2437,10 +2469,13 @@ export function setFmView(winId: string, v: Partial<FmView>): void {
 function applyView(wrap: HTMLElement, winId: string): void {
   wrap.dataset.fmWin = winId;
   const svg = wrap.querySelector<SVGSVGElement>("svg.fm-svg");
-  if (!svg) return;
+  // MICRO-PT37 · a drawing on the engine has no SVG: its scene alone
+  if (!svg && !fmSceneOf(wrap)) return;
   const v = viewOf.get(winId) ?? { k: 1, x: 0, y: 0 };
-  svg.style.transformOrigin = "0 0";
-  svg.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
+  if (svg) {
+    svg.style.transformOrigin = "0 0";
+    svg.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
+  }
   // MICRO-PT33 · the zoom of the view, under its own name: `data-fm-zoom` names
   // the windows drawing steps (`stepWindows`), and «1.000» was read as one
   wrap.dataset.fmViewK = v.k.toFixed(3);
@@ -2453,7 +2488,7 @@ function applyView(wrap: HTMLElement, winId: string): void {
 // ── MICRO-PT36 · the scene of a drawing: its canvas, its picks ─────────────
 
 type SceneWrap = HTMLElement & { __fmScene?: PalScene; __fmLive?: PalLive;
-  __fmLanesAt?: (x: number, y: number) => { lane: string; name: string; top: number; bottom: number } | null };
+  __fmLanesAt?: (x: number, y: number) => { lane: string; name: string; top: number; bottom: number; view: "landscape" | "palimpsest" } | null };
 function setSceneOf(wrap: HTMLElement, s: PalScene): void {
   const w = wrap as SceneWrap;
   w.__fmScene = s;
@@ -2467,23 +2502,49 @@ function setSceneOf(wrap: HTMLElement, s: PalScene): void {
     for (const l of s.lanes) {
       if (p.y < l.y || p.y >= l.y + l.height) continue;
       const o = originOf(wrap);
-      return { lane: l.id === "\u0000none" ? "" : l.id, name: l.label, top: o.y + l.y * k, bottom: o.y + (l.y + l.height) * k };
+      return { lane: l.id === "\u0000none" ? "" : l.id, name: l.label, top: o.y + l.y * k, bottom: o.y + (l.y + l.height) * k,
+               view: s.pal.lm ? "landscape" : "palimpsest" };
     }
     return null;
   };
 }
 /** the scene drawn in `wrap` (null: none) */
 export function fmSceneOf(wrap: Element | null): PalScene | null { return (wrap as SceneWrap | null)?.__fmScene ?? null; }
+/** MICRO-PT37 · another view drawn as a scene (the Landscape Matrix): its
+ *  scene on `wrap`, painted on the engine's canvas, its tooltips from it */
+export function setEngineScene(wrap: HTMLElement, s: PalScene, paint = true): void { setSceneOf(wrap, s); if (paint) armScene(wrap); }
+/** MICRO-PT37 · what the scene drawn in `wrap` has under a page point (null: no scene) */
+export function fmPickIn(wrap: HTMLElement, x: number, y: number): PalPick | null { return fmSceneOf(wrap) ? pickAt(wrap, x, y) : null; }
 /** the canvas of the scene, between the lanes' washes and the (transparent) SVG */
 function armScene(wrap: HTMLElement): void {
   if (typeof document === "undefined") return;
   wrap.classList.add("fm-on-scene");
+  armTips(wrap);
   if (wrap.querySelector(":scope > canvas.fm-scene-cv")) return;
   const cv = document.createElement("canvas");
   cv.className = "fm-scene-cv";
   cv.setAttribute("aria-hidden", "true");
   const back = wrap.querySelector(":scope > canvas.fm-lanes-back");
   if (back) back.after(cv); else wrap.prepend(cv);
+}
+/** MICRO-PT37 · the tooltip and the cursor from the scene (the SVG's `<title>`s
+ *  and `cursor: pointer` of before): what is under the pointer says its words */
+const tipsArmed = new WeakSet<HTMLElement>();
+function armTips(wrap: HTMLElement): void {
+  if (tipsArmed.has(wrap)) return;
+  tipsArmed.add(wrap);
+  let last = "";
+  wrap.addEventListener("pointermove", (ev) => {
+    if (ev.buttons) return;
+    const p = pickAt(wrap, ev.clientX, ev.clientY);
+    const s = fmSceneOf(wrap);
+    const tip = (p?.fold ? host?.t("fm.bubble.close") : p?.top?.tip) ?? "";
+    const words = tip || (p?.rel && s ? s.pal.curves.get(p.rel)?.tip ?? "" : "");
+    if (words !== last) { last = words; if (words) wrap.title = words; else wrap.removeAttribute("title"); }
+    const hand = !!(p?.top || p?.rel);
+    if (hand !== wrap.classList.contains("fm-on-hit")) wrap.classList.toggle("fm-on-hit", hand);
+  });
+  wrap.addEventListener("pointerleave", () => { last = ""; wrap.removeAttribute("title"); wrap.classList.remove("fm-on-hit"); });
 }
 /** one paint per frame: a pan sends many views between two frames, only the
  *  last one is painted (the view is read again when the frame comes) */
@@ -2500,7 +2561,13 @@ function paintSceneNow(wrap: HTMLElement): void {
   const s = fmSceneOf(wrap);
   if (!cv || !s) return;
   const id = wrap.dataset.fmWin;
-  paintPalimpsest(cv, wrap, s, id ? fmView(id) : { k: 1, x: 0, y: 0 }, (wrap as SceneWrap).__fmLive ?? {});
+  const how = paintPalimpsest(cv, wrap, s, id ? fmView(id) : { k: 1, x: 0, y: 0 }, (wrap as SceneWrap).__fmLive ?? {});
+  // MICRO-PT37 · a zoom shown scaled: painted crisp again once it holds
+  if (how === "scaled" || how === "zoom") {
+    const w = wrap as SceneWrap & { __fmSettle?: ReturnType<typeof setTimeout> };
+    if (w.__fmSettle) clearTimeout(w.__fmSettle);
+    w.__fmSettle = setTimeout(() => { w.__fmSettle = undefined; if (wrap.isConnected) paintScene(wrap); }, 140);
+  }
 }
 /** the drawing's origin on the page and its zoom: the view on the tab, the
  *  SVG's place in the panel (no view there: the drawing scrolls) */
@@ -2545,33 +2612,148 @@ function screenOf(wrap: HTMLElement, h: PalHit): { x: number; y: number } {
 }
 /** MICRO-PT36 · the geometry of a Palimpsest drawing, for the probes and the
  *  checks (what `matrixGeom()` is for the Matrix): its lanes, its works and
- *  members in world units and on the page, its edges, the view */
-export function fmGeom(winId?: string): null | {
-  win: string | null; view: FmView | null; width: number; height: number;
-  lanes: Array<{ id: string; name: string; y: number; h: number }>;
-  hits: Array<{ kind: string; id: string; fu: string | null; holder: string | null; box: string | null; appearance: boolean;
-                x: number; y: number; w: number; h: number; r: number | null; sx: number; sy: number; label: string | null;
-                /** the page point of a circle's rim (top) or of a brace's head row, and of its «−» */
-                grab: { x: number; y: number }; fold: { x: number; y: number } | null }>;
+ *  members in world units and on the page, its edges, the view.
+ *  MICRO-PT37 · the checks read the drawing HERE, no longer from the SVG's
+ *  attributes (the SVG is out of the page on the engine): every hit with its
+ *  `facts` (the `data-fm-*` of before), its `tip` (the `<title>`), the works
+ *  it is drawn inside (`within`); the curves with theirs; the gesture's live
+ *  state (`drop`, `dragging`, `edge`). `winId` a window, or a CSS scope
+ *  (".pt-layer", ".tile-fmbody") — the first drawing in sight under it. */
+type GeomHit = { kind: string; id: string; fu: string | null; holder: string | null; box: string | null; appearance: boolean;
+                 x: number; y: number; w: number; h: number; r: number | null; sx: number; sy: number; label: string | null;
+                 /** the page point of a circle's rim (top) or of a brace's head row, and of its «−» */
+                 grab: { x: number; y: number }; fold: { x: number; y: number } | null;
+                 /** a circle's name row under it (its middle, on the page) */
+                 name: { x: number; y: number } | null;
+                 /** the page rect of its circle or box */
+                 page: { x: number; y: number; w: number; h: number };
+                 tip: string | null; facts: Record<string, unknown>; within: string[] };
+export type FmGeom = {
+  win: string | null; view: FmView | null; width: number; height: number; svg: boolean;
+  wrap: { scaleStep: string | null; foldDefault: string | null; pinStep: string | null; engine: boolean };
+  lanes: Array<{ id: string; name: string; y: number; h: number; kind: string | null; start: string | null; end: string | null }>;
+  hits: GeomHit[];
   boxes: Array<{ key: string; id: string; lane: string; x: number; y: number; w: number; h: number; pinned: boolean }>;
   nodes: number; braces: number; edges: Array<{ id: string; type: string; source: string; target: string }>;
-} {
-  const all = [...document.querySelectorAll<HTMLElement>(".fm-on-scene, .fm-scroll")].filter((w) => fmSceneOf(w) && w.offsetWidth > 0);
-  const wrap = winId ? all.find((w) => w.dataset.fmWin === winId) ?? null : all[0] ?? null;
+  curves: Array<{ id: string; tip: string | null; facts: Record<string, unknown> }>;
+  live: { drop: { unit: string; ok: boolean } | null; dragging: string | null; edge: { lane: string; side: string } | null; moving: string[] };
+  lm: PalScene["pal"]["lm"] | null;
+};
+function geomOf(wrap: HTMLElement): FmGeom | null {
   const s = fmSceneOf(wrap);
-  if (!wrap || !s) return null;
+  if (!s) return null;
   const id = wrap.dataset.fmWin ?? null;
+  const k = viewK(wrap);
+  // the works a hit is drawn inside: its holder, its holder's… (the SVG's nesting)
+  const byKey = new Map<string, PalHit>();
+  for (const h of s.pal.hits) if (h.kind === "bubble" || h.kind === "brace" || h.kind === "sub") byKey.set(`${h.box}|${h.id}`, h);
+  // (a sub-circle inside a sub-circle: its `parent`, then the bubble that holds them)
+  const up = (h: PalHit): string | null => (typeof h.facts?.parent === "string" ? h.facts.parent : h.kind === "inst" ? h.fu ?? h.holder : h.holder);
+  const within = (h: PalHit): string[] => {
+    const out: string[] = [];
+    let cur: string | null = up(h);
+    while (cur && !out.includes(cur)) { out.push(cur); const nx = byKey.get(`${h.box}|${cur}`); cur = nx ? up(nx) : null; }
+    return out;
+  };
+  const live = (wrap as SceneWrap).__fmLive ?? {};
   return {
     win: id, view: id && wrap.classList.contains("fm-canvas") ? fmView(id) : null, width: s.pal.width, height: s.pal.height,
-    lanes: s.lanes.map((l) => ({ id: l.id, name: l.label, y: l.y, h: l.height })),
-    hits: s.pal.hits.map((h) => { const c = screenOf(wrap, h); return { kind: h.kind, id: h.id, fu: h.fu ?? null, holder: h.holder, box: h.box,
+    svg: !!wrap.querySelector(":scope > svg.fm-svg"),
+    wrap: { scaleStep: wrap.dataset.fmScaleStep ?? null, foldDefault: wrap.dataset.fmFoldDefault ?? null, pinStep: wrap.dataset.fmPinStep ?? null,
+            engine: wrap.classList.contains("fm-engine") },
+    lanes: s.lanes.map((l) => ({ id: l.id, name: l.label, y: l.y, h: l.height, kind: l.horizon ?? null, start: l.start ?? null, end: l.end ?? null })),
+    hits: s.pal.hits.map((h) => { const c = screenOf(wrap, h); const o = pageOf(wrap, h.x, h.y);
+      return { kind: h.kind, id: h.id, fu: h.fu ?? null, holder: h.holder, box: h.box,
       appearance: h.appearance, x: h.x, y: h.y, w: h.w, h: h.h, r: h.r ?? null, sx: c.x, sy: c.y, label: h.label ?? null,
       grab: pageOf(wrap, h.cx != null ? h.cx! : h.x + h.w * 0.5, h.cy != null ? h.cy! - (h.r ?? 0) * 0.8 : h.y + (h.head ?? 10) * 0.45),
-      fold: h.fold ? pageOf(wrap, h.fold.x + h.fold.w / 2, h.fold.y + h.fold.h * 0.6) : null }; }),
+      fold: h.fold ? pageOf(wrap, h.fold.x + h.fold.w / 2, h.fold.y + h.fold.h * 0.6) : null,
+      name: h.name ? pageOf(wrap, h.name.x + h.name.w / 2, h.name.y + h.name.h / 2) : null,
+      page: h.cx != null && h.r != null ? { x: o.x + (h.cx - h.r - h.x) * k, y: o.y + (h.cy! - h.r - h.y) * k, w: 2 * h.r * k, h: 2 * h.r * k }
+                                         : { x: o.x, y: o.y, w: h.w * k, h: h.h * k },
+      tip: h.tip ?? null, facts: { ...(h.facts ?? {}) }, within: within(h) }; }),
     boxes: [...s.pal.boxes.values()].map((b) => ({ key: b.key, id: b.id, lane: b.lane, x: b.x, y: b.y, w: b.w, h: b.h, pinned: b.pinned })),
     nodes: s.nodes.length, braces: s.functional?.braces.length ?? 0,
     edges: s.edges.map((e) => ({ id: String(e.edge.id ?? ""), type: String(e.edge.edge_type ?? ""), source: e.source, target: e.target })),
+    curves: [...s.pal.curves].map(([cid, g]) => ({ id: cid, tip: g.tip ?? null, facts: { ...(g.facts ?? {}) } })),
+    live: { drop: live.drop ?? null, dragging: live.dragging ?? null, edge: live.edge ?? null, moving: [...(live.moving?.keys() ?? [])] },
+    lm: s.pal.lm ?? null,
   };
+}
+/** MICRO-PT37 · the selection drawn in a scene (selected first, else a work
+ *  holding it), the one nearest `near`, as a page rect (null: none drawn) */
+export function fmSelectedRect(wrap: HTMLElement, near?: { x: number; y: number }): { x: number; y: number; w: number; h: number; col: string | null } | null {
+  const g = fmSceneOf(wrap) ? geomOf(wrap) : null;
+  if (!g) return null;
+  const sel = g.hits.filter((h) => h.facts.selected === true);
+  const pool = sel.length ? sel : g.hits.filter((h) => h.facts.holdsSel === true);
+  if (!pool.length) return null;
+  const c = (h: GeomHit) => ({ x: h.page.x + h.page.w / 2, y: h.page.y + h.page.h / 2 });
+  const at = near ?? { x: 0, y: 0 };
+  const best = pool.sort((p, q) => Math.hypot(c(p).x - at.x, c(p).y - at.y) - Math.hypot(c(q).x - at.x, c(q).y - at.y))[0];
+  return { ...best.page, col: typeof best.facts.colour === "string" ? best.facts.colour : null };
+}
+/** MICRO-PT37 · the selection of a drawing on the engine brought in sight
+ *  (the SVG's `scrollIntoView` of before): the view pans only when it is out */
+export function fmRevealIn(wrap: HTMLElement): boolean {
+  const id = wrap.dataset.fmWin;
+  if (!id || !wrap.classList.contains("fm-canvas")) return false;
+  const b = wrap.getBoundingClientRect();
+  const r = fmSelectedRect(wrap, { x: b.left + b.width / 2, y: b.top + b.height / 2 });
+  if (!r) return false;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  if (cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom) return true;
+  const v = fmView(id);
+  setFmView(id, { x: v.x + (b.left + b.width / 2 - cx), y: v.y + (b.top + b.height / 2 - cy) });
+  return true;
+}
+/** the drawings with a scene in sight under a scope (a CSS selector), or of a window */
+function sceneWraps(where?: string, lm = false): HTMLElement[] {
+  const scoped = !!where && /^[.[#:]/.test(where);
+  const sel = scoped ? `${where} .fm-scroll` : ".fm-on-scene, .fm-scroll";
+  const all = [...new Set(document.querySelectorAll<HTMLElement>(sel))]
+    .filter((w) => { const s = fmSceneOf(w); return !!s && !!s.pal.lm === lm && w.offsetWidth > 0; });
+  return where && !scoped ? all.filter((w) => w.dataset.fmWin === where) : all;
+}
+export function fmGeom(winId?: string): FmGeom | null {
+  const wrap = sceneWraps(winId)[0] ?? null;
+  return wrap ? geomOf(wrap) : null;
+}
+/** MICRO-PT37 · every Palimpsest drawing in sight under a scope */
+export function fmGeomAll(scope?: string): FmGeom[] {
+  return sceneWraps(scope).map(geomOf).filter((g): g is FmGeom => !!g);
+}
+/** MICRO-PT37 · the hits of the drawings under a scope that answer a query —
+ *  `kind` "unit" (a bubble or braces: the SVG's `[data-fm-unit]`), "bubble",
+ *  "brace", "sub", "inst"; `id`; `fu` (an instance's work); `in` (drawn inside
+ *  that work); `facts` (each key equal; `true` = set and not false/empty) */
+export function fmFind(q: { scope?: string; kind?: string; id?: string; fu?: string; in?: string; facts?: Record<string, unknown>; lm?: boolean } = {}): GeomHit[] {
+  const out: GeomHit[] = [];
+  for (const w of sceneWraps(q.scope, !!q.lm)) {
+    const g = geomOf(w);
+    if (!g) continue;
+    for (const h of g.hits) {
+      if (q.kind && !(q.kind === "unit" ? h.kind === "bubble" || h.kind === "brace" : h.kind === q.kind)) continue;
+      if (q.id != null && h.id !== q.id) continue;
+      if (q.fu != null && h.fu !== q.fu) continue;
+      if (q.in != null && !h.within.includes(q.in)) continue;
+      if (q.facts && !Object.entries(q.facts).every(([k, v]) => {
+        const f = h.facts[k];
+        return v === true ? f != null && f !== false && f !== "" && f !== 0 : f === v;
+      })) continue;
+      out.push(h);
+    }
+  }
+  return out;
+}
+/** MICRO-PT37 · the geometry of a Landscape Matrix on the engine (the scope a
+ *  CSS selector or its key `lm:<win>` / `lmz:<win>`): lanes, columns, rows
+ *  (identities and UT, with what their SVG groups said), chains, view */
+export function lmGeom(where?: string): null | (FmGeom & { rows: GeomHit[]; columns: NonNullable<PalScene["pal"]["lm"]>["columns"];
+  chains: NonNullable<PalScene["pal"]["lm"]>["chains"]; after: NonNullable<PalScene["pal"]["lm"]>["after"] }) {
+  const wrap = sceneWraps(where, true)[0] ?? null;
+  const g = wrap ? geomOf(wrap) : null;
+  if (!g || !g.lm) return null;
+  return { ...g, rows: g.hits.filter((h) => h.kind === "row"), columns: g.lm.columns, chains: g.lm.chains, after: g.lm.after };
 }
 /** MICRO-PT36 · what the scene has under a page point (probes) */
 export function fmPickAt(x: number, y: number): null | { top: string | null; kind: string | null; unit: string | null; head: string | null; fold: string | null; rel: string | null } {
@@ -2585,8 +2767,10 @@ export function fmPickAt(x: number, y: number): null | { top: string | null; kin
 export function fmFit(winId: string): void {
   const wrap = document.querySelector<HTMLElement>(`.fm-canvas[data-fm-win="${CSS.escape(winId)}"]`);
   const svg = wrap?.querySelector<SVGSVGElement>("svg.fm-svg");
-  if (!wrap || !svg) { viewOf.delete(winId); return; }
-  const W = Number(svg.getAttribute("width")) || 1, H = Number(svg.getAttribute("height")) || 1;
+  // MICRO-PT37 · the drawing's size from its scene (no SVG on the engine)
+  const sc = fmSceneOf(wrap ?? null);
+  if (!wrap || (!svg && !sc)) { viewOf.delete(winId); return; }
+  const W = (sc ? sc.pal.width : Number(svg!.getAttribute("width"))) || 1, H = (sc ? sc.pal.height : Number(svg!.getAttribute("height"))) || 1;
   // MICRO-PT33 · «Fit» as the Matrix's (`Viewport.fit`: centred, 40 px of margin, at most ×2)
   setFmView(winId, fitView(W, H, wrap.clientWidth, wrap.clientHeight));
 }
@@ -2970,7 +3154,7 @@ function armBubbleDrag(wrap: HTMLElement, h: FmHost): void {
     const resetMove = (): void => {
       for (const m of moving) { const g = gOf(m); g?.removeAttribute("transform"); g?.classList.remove("fm-moving"); m.nx = m.x; m.ny = m.y; }
       clearEdge();
-      setLive(wrap, { moving: undefined });
+      setLive(wrap, { moving: undefined, edge: null });
     };
     const end = (): void => {
       window.removeEventListener("pointermove", move, true);
@@ -3017,17 +3201,21 @@ function armBubbleDrag(wrap: HTMLElement, h: FmHost): void {
       clearEdge();
       const left = s.pal.left, right = s.pal.width - 56;   // the drawing's L0 … L1 (fmSvg)
       const live = new Map<string, { dx: number; dy: number }>();
+      let edge: PalLive["edge"] = null;
       for (const m of moving) {
         const wantY = m.y + dy;
         m.nx = Math.max(left, Math.min(m.x + dx, Math.max(left, right - m.w)));
         m.ny = Math.max(m.top + 2, Math.min(wantY, m.bot - m.h - 2));
-        if (Math.abs(m.ny - wantY) > 0.5) svgLane(m.lane)?.setAttribute("data-fm-lane-edge", wantY < m.ny ? "top" : "bottom");
+        if (Math.abs(m.ny - wantY) > 0.5) {
+          svgLane(m.lane)?.setAttribute("data-fm-lane-edge", wantY < m.ny ? "top" : "bottom");
+          edge = { lane: m.lane, side: wantY < m.ny ? "top" : "bottom" };
+        }
         const g = gOf(m);
         g?.setAttribute("transform", `translate(${(m.nx - m.x).toFixed(1)} ${(m.ny - m.y).toFixed(1)})`);
         g?.classList.add("fm-moving");
         live.set(m.key, { dx: m.nx - m.x, dy: m.ny - m.y });
       }
-      setLive(wrap, { moving: live });
+      setLive(wrap, { moving: live, edge });
     };
     const up = (e: PointerEvent): void => {
       const was = started;

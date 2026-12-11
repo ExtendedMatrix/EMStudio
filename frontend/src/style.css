@@ -14167,3 +14167,5 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .mf-node { font-weight: 400; color: var(--text-muted); }
 .mf-path { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--text-muted); word-break: break-all; }
 .mf-find { align-self: flex-start; margin-top: 4px; }
+/* MICRO-PT37 · a drawing on the engine has no SVG in the page: the pointer's hand over a thing of its scene */
+.fm-on-scene.fm-on-hit { cursor: pointer; }

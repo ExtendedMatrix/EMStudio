@@ -27,6 +27,8 @@ type LaneRenderer = (ctx: CanvasRenderingContext2D, lanes: Lane[], vp: { x: numb
 let render: LaneRenderer | null = null;
 /** main.ts gives the Matrix's `renderer.ts::renderLanes` */
 export function setLaneRenderer(r: LaneRenderer | null): void { render = r; }
+/** MICRO-PT37 · is the engine there (a view drawn as a scene leaves its SVG out of the page) */
+export function laneEngineOn(): boolean { return !!render; }
 
 export interface EngineView { k: number; x: number; y: number }
 
