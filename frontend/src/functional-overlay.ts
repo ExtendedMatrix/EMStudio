@@ -45,7 +45,10 @@ import type { Evidence, FmAnswer, FmUnit } from "./functional-matrix";
 
 export type FoReason = "three_or_more" | "not_contiguous" | "other_scale" | "other_lane" | "no_lane"
   /** the page's own: the plan put a unit in a lane the Matrix draws it elsewhere */
-  | "matrix_lane";
+  | "matrix_lane"
+  /** MICRO-PT36 · a member drawn inside the braces of a work in the Palimpsest
+   *  (EM's rule: a node in more groups is instanced in each) */
+  | "pattern_member";
 export type FoSlot = { kind: "own"; unit: string } | { kind: "border"; units: [string, string] };
 export interface FoPlanLane { lane: string; slots: FoSlot[];
   /** `instance` (MICRO-MF09): the lane is not the unit's home lane — a later

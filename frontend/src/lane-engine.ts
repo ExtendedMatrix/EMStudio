@@ -74,6 +74,10 @@ export interface EngineOpts {
   selectedId?: string | null;
   /** the selector of the content's boxes (world rects in `data-*-x/y/w/h`) */
   boxes?: { sel: string; x: string; y: string; w: string; h: string };
+  /** MICRO-PT36 · a view drawn as a scene gives its lanes and boxes itself
+   *  (the Palimpsest): nothing is read from its SVG */
+  lanes?: () => Lane[];
+  boxList?: () => ReadonlyArray<{ x: number; y: number; w: number; h: number }>;
 }
 const optsOf = new WeakMap<HTMLElement, EngineOpts>();
 
@@ -102,8 +106,9 @@ export function paintLanes(wrap: HTMLElement, v: EngineView): void {
   const svg = wrap.querySelector<SVGSVGElement>(":scope > svg.fm-svg");
   const back = wrap.querySelector<HTMLCanvasElement>(":scope > canvas.fm-lanes-back");
   const front = wrap.querySelector<HTMLCanvasElement>(":scope > canvas.fm-lanes-front");
-  if (!svg || !back || !front || !render) return;
+  if (!back || !front || !render) return;
   const o = optsOf.get(wrap) ?? {};
+  if (!svg && !o.lanes) return;
   const w = Math.max(1, wrap.clientWidth), h = Math.max(1, wrap.clientHeight);
   const dpr = window.devicePixelRatio || 1;
   for (const cv of [back, front]) {
@@ -114,9 +119,9 @@ export function paintLanes(wrap: HTMLElement, v: EngineView): void {
   }
   const bctx = back.getContext("2d"), fctx = front.getContext("2d");
   if (!bctx || !fctx) return;
-  const lanes = lanesOfSvg(svg, o.colour);
-  const boxes: Array<{ x: number; y: number; w: number; h: number }> = [];
-  if (o.boxes) {
+  const lanes = o.lanes ? o.lanes().map((l) => ({ ...l, color: o.colour?.(l.id) ?? l.color })) : lanesOfSvg(svg!, o.colour);
+  const boxes: Array<{ x: number; y: number; w: number; h: number }> = o.boxList ? o.boxList().map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h })) : [];
+  if (o.boxes && svg && !o.boxList) {
     const b = o.boxes;
     for (const el of svg.querySelectorAll<SVGElement>(b.sel))
       boxes.push({ x: Number(el.getAttribute(b.x)) || 0, y: Number(el.getAttribute(b.y)) || 0,

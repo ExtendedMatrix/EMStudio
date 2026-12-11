@@ -35,6 +35,10 @@ import { armLanes, ENGINE_MAX_K, ENGINE_MIN_K, fitView, paintLanes } from "./lan
 // MICRO-PT25 · the plural of a count (`tn`, MICRO-CONTENTS-3 G8): the family is
 // chosen by the language's plural rules, the words still come through `FmHost.t`
 import { tn } from "./i18n";
+// MICRO-PT36 · the Palimpsest as a Scene: built with the drawing, painted on a
+// canvas, touched by hit tests (palimpsest-scene.ts)
+import { PalBuild, cubicPts, dashOfAttr, ellipseD, hitCentre, paintPalimpsest, palFacts, palPick, roundRectD,
+         type PalHit, type PalLive, type PalPick, type PalScene } from "./palimpsest-scene";
 
 // ── the answer of the bridge (s3dgraphy.functional_matrix) ──────────────────
 
@@ -567,13 +571,39 @@ function glyphSvg(type: string | null, x: number, y: number, w: number, h: numbe
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" ${common}/>`;
 }
 
+/** MICRO-PT36 · the same glyph as path data, for the scene's canvas: what
+ *  `glyphSvg` draws, mark by mark (`open`: the corner brackets, a stroke only) */
+function glyphD(type: string | null, x: number, y: number, w: number, h: number): { d: string; fill: string; stroke: string; open: boolean } {
+  const st = nodeStyle(type ?? undefined);
+  const poly = polygonOf(st.shape, { x, y, w, h });
+  if (poly) return { d: "M" + poly.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join("L") + "Z", fill: st.fill, stroke: st.border, open: false };
+  if (st.shape === "ellipse" || st.shape === "circle") return { d: ellipseD(x + w / 2, y + h / 2, w / 2, h / 2), fill: st.fill, stroke: st.border, open: false };
+  if (st.shape === "corner_brackets") {
+    const t = Math.min(6, h / 3);
+    return { d: `M${x},${y + t}V${y}H${x + t}M${x + w - t},${y}H${x + w}V${y + t}M${x + w},${y + h - t}V${y + h}H${x + w - t}M${x + t},${y + h}H${x}V${y + h - t}`,
+             fill: "none", stroke: st.border, open: true };
+  }
+  return { d: roundRectD(x, y, w, h, 2), fill: st.fill, stroke: st.border, open: false };
+}
+const ACCENT = "--accent|#4a7bd0";
+/** MICRO-PT36 · a work as a node of the scene (its pattern facts: the circle
+ *  the Matrix's `patternCircle` places in its box) */
+function workNode(c: DrawCtx, u: FmUnit, kind: string, x: number, y: number, w: number, h: number, kids: number): void {
+  const sc = c.sc!;
+  sc.nodes.push({ id: `${kind}:${u.id}#${sc.nodes.length}`, instanceOf: u.id, x, y, w, h,
+                  node: { id: u.id, node_type: "FunctionalUnitNodeGroup", name: u.name },
+                  pattern: palFacts(u.count_all, kids, u.evidence, c.role?.(u.id) ?? u.role ?? null, fmIsEmpty(u)) });
+}
+
 /** a text that fits `max` px (≈ 5.6 px a character at 9 px) */
 export function fit(s: string, max: number, px = 5.6): string {
   const n = Math.max(3, Math.floor(max / px));
   return s.length > n ? s.slice(0, n - 1) + "…" : s;
 }
 
-interface Box { id: string; w: number; h: number; bubble?: boolean; draw(x: number, y: number): string }
+interface Box { id: string; w: number; h: number; bubble?: boolean; draw(x: number, y: number): string;
+  /** MICRO-PT36 · a later appearance (another lane of its life), not the master */
+  appearance?: boolean }
 
 interface DrawCtx {
   a: FmAnswer; by: Map<string, FmUnit>; laneName: Map<string, string>;
@@ -591,6 +621,8 @@ interface DrawCtx {
   def?: FmFoldDefault | null;
   /** MICRO-PT5 · the rest of the multiple selection (⇧ / ⌘ click), marked too */
   selAll?: Set<string>;
+  /** MICRO-PT36 · the scene written with the drawing (the tab on the engine) */
+  sc?: PalBuild;
 }
 /** MICRO-PT5 · the node is the selection or in the multiple selection */
 const isSel = (c: DrawCtx, id: string): boolean => c.sel === id || !!c.selAll?.has(id);
@@ -651,6 +683,17 @@ export function repStatusSign(status: "declared" | "derived" | "none", x: number
   if (status === "derived") return `<g ${a}><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" fill="var(--bg, #fff)" stroke="${col}" stroke-width="1.4" stroke-dasharray="1.6 1.4"/></g>`;
   return `<g ${a}><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r + 0.6}" fill="var(--bg, #fff)" stroke="var(--text-faint, #999)" stroke-width="1"/>` +
     `<text class="fm-rep-q" x="${x.toFixed(1)}" y="${(y + 2.6).toFixed(1)}" text-anchor="middle">?</text></g>`;
+}
+
+/** MICRO-PT36 · the same sign in the scene */
+function repSignScene(sc: PalBuild, status: "declared" | "derived" | "none", x: number, y: number, col: string): void {
+  const r = 4.2;
+  if (status === "declared") sc.push({ k: "circle", cx: x, cy: y, r, fill: col, stroke: "--bg|#fff", width: 1.2 });
+  else if (status === "derived") sc.push({ k: "circle", cx: x, cy: y, r, fill: "--bg|#fff", stroke: col, width: 1.4, dash: [1.6, 1.4] });
+  else {
+    sc.push({ k: "circle", cx: x, cy: y, r: r + 0.6, fill: "--bg|#fff", stroke: "--text-faint|#999", width: 1 });
+    sc.push({ k: "text", x, y: y + 2.6, s: "?", font: { w: 700, px: 7 }, ink: "--text|#222", align: "center" });
+  }
 }
 
 /** the radius of a bubble of `n` members (+ sub-patterns) */
@@ -716,7 +759,21 @@ function subCircles(c: DrawCtx, u: FmUnit, cx: number, cy: number, R: number, de
       (sel || holds ? `<circle class="fm-hl${holds ? " fm-hl-holds" : ""}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(p.r + 3).toFixed(1)}"/>` : "") +
       `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.r.toFixed(1)}" fill="${fmIsEmpty(k) ? "none" : col}" fill-opacity="${pr.subFillOpacity}" ` +
       `stroke="${col}" stroke-width="1.2"${bubbleDash(k, false)}/>`;
+    // MICRO-PT36 · the same marks in the scene; the sub-work a node of it
+    const sc = c.sc;
+    const a0 = sc?.a ?? 1;
+    if (sc) {
+      sc.a = a0 * (dim ? 0.18 : 1);
+      if (sel || holds)
+        sc.push(holds ? { k: "circle", cx: p.x, cy: p.y, r: p.r + 3, stroke: ACCENT, width: 2.4, strokeA: 0.9 }
+                      : { k: "circle", cx: p.x, cy: p.y, r: p.r + 3, fill: ACCENT, fillA: 0.28 });
+      sc.push({ k: "circle", cx: p.x, cy: p.y, r: p.r, ...(fmIsEmpty(k) ? {} : { fill: col, fillA: pr.subFillOpacity }),
+                stroke: col, width: 1.2, dash: dashOfAttr(bubbleDash(k, false)) });
+      sc.hit({ kind: "sub", id: k.id, label: k.name, appearance: false, x: p.x - p.r, y: p.y - p.r, w: 2 * p.r, h: 2 * p.r, cx: p.x, cy: p.y, r: p.r, halo: sel || holds ? 3 : 0 });
+      workNode(c, k, "sub", p.x - p.r, p.y - p.r, 2 * p.r, 2 * p.r, k.children.length);
+    }
     if (depth < pr.subMaxDepth && p.r > 7) s += subCircles(c, k, p.x, p.y, p.r, depth + 1, new Set([...path, k.id]));
+    if (sc) sc.a = a0;
     s += "</g>";
   });
   return s;
@@ -731,7 +788,7 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
   const w = Math.max(2 * R + 12, 96);
   const h = 2 * R + 24;
   return {
-    id, w, h, bubble: true,
+    id, w, h, bubble: true, appearance,
     draw(x: number, y: number): string {
       const col = evidenceColour(u.evidence);
       const cx = x + w / 2, cy = y + 4 + R;
@@ -757,7 +814,28 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
         `${selected ? ' data-fm-selected="1"' : ""}${holds ? ' data-fm-holds-sel="1"' : ""}` +
         ` data-fm-cx="${cx.toFixed(1)}" data-fm-cy="${cy.toFixed(1)}" data-fm-r="${R.toFixed(1)}">`;
       s += `<title>${esc(title)}</title>`;
-      if (selected || holds) s += `<circle class="fm-hl${holds ? " fm-hl-holds" : ""}" cx="${cx}" cy="${cy}" r="${R + 4}"/>`;
+      // MICRO-PT36 · the scene: the same marks, the work a node with its pattern
+      const sc = c.sc;
+      const a0 = sc?.a ?? 1, h0 = sc?.holder ?? null;
+      const n = empty || u.count_all === 0 ? pr.unknownLabel : String(u.count_all);
+      const ny = kids.length ? cy - R * 0.62 + 4 : cy + 4;
+      const nm = fit(u.name, w - 4);
+      if (sc) {
+        sc.a = a0 * (dim ? 0.18 : 1);
+        if (selected || holds)
+          sc.push(holds ? { k: "circle", cx, cy, r: R + 4, stroke: ACCENT, width: 2.4, strokeA: 0.9 }
+                        : { k: "circle", cx, cy, r: R + 4, fill: ACCENT, fillA: 0.28 });
+        sc.push({ k: "area", unit: id, circle: { cx, cy, r: R } });
+        sc.push({ k: "circle", cx, cy, r: R, disc: true, ...(empty ? {} : { fill: col, fillA: pr.closedFillOpacity }),
+                  stroke: col, width: pr.borderWidth, dash: dashOfAttr(dash) });
+        if (rl.line === "double")
+          sc.push({ k: "circle", cx, cy, r: R - rl.gap, stroke: col, width: rl.width, dash: dashOfAttr(roleInnerDash(role, dash)) });
+        const tw = Math.min(w, nm.length * 6.2 + 4);
+        sc.hit({ kind: "bubble", id, label: nm, appearance, x, y, w, h, cx, cy, r: R, halo: selected || holds ? 4 : 0,
+                 name: { x: cx - tw / 2, y: cy + R + 3, w: tw, h: 14 } });
+        workNode(c, u, "work", x, y + 4, w, 2 * R + 14, kids.length);
+        sc.holder = id;
+      }
       // the jar: a unit dropped on the bubble enters the pattern (MF05)
       s += `<circle class="fm-area" cx="${cx}" cy="${cy}" r="${R}" fill="transparent"/>`;
       s += `<circle class="fm-bubble-disc" data-fm-fold="${esc(id)}" cx="${cx}" cy="${cy}" r="${R}" ` +
@@ -768,13 +846,20 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
       if (!empty) s += subCircles(c, u, cx, cy, R, 1, new Set([...path, id]));
       // MICRO-PT5 · a pattern holding only patterns whose units are not known
       // (a province over an empty city): no unit counted is «?», not «0»
-      const n = empty || u.count_all === 0 ? pr.unknownLabel : String(u.count_all);
-      const ny = kids.length ? cy - R * 0.62 + 4 : cy + 4;
       s += `<text class="fm-count${empty ? " fm-count-empty" : ""}" data-fm-fold="${esc(id)}" x="${cx}" y="${ny}" text-anchor="middle">${n}</text>`;
-      s += `<text class="fm-label fm-bubble-name" x="${cx}" y="${cy + R + 14}" text-anchor="middle">${esc(fit(u.name, w - 4))}</text>`;
+      s += `<text class="fm-label fm-bubble-name" x="${cx}" y="${cy + R + 14}" text-anchor="middle">${esc(nm)}</text>`;
       // MICRO-PT10 · the status of its representation, a small sign on the rim
       // (full = declared, ring = derived, empty with «?» = none)
       s += repStatusSign(rs, cx + R * 0.72, cy + R * 0.72, col);
+      if (sc) {
+        // the words: the page's CSS gives every text of the drawing the text's
+        // ink (`.fm-svg text:not(.fm-inst-name)` outweighs the classes; measured)
+        sc.push({ k: "text", x: cx, y: ny, s: n, font: { w: 600, px: 12 }, ink: "--text|#222", align: "center" });
+        sc.push({ k: "text", x: cx, y: cy + R + 14, s: nm, font: { w: 600, px: 10.5, it: appearance }, ink: "--text|#222", align: "center" });
+        repSignScene(sc, rs, cx + R * 0.72, cy + R * 0.72, col);
+        sc.a = a0;
+        sc.holder = h0;
+      }
       return s + "</g>";
     },
   };
@@ -841,7 +926,7 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
   }
   const h = HEAD + mh + chH + 6;
   return {
-    id, w, h,
+    id, w, h, appearance,
     draw(x: number, y: number): string {
       // the chain of identities joins the masters
       if (!appearance) c.rects.set(id, { x, y, w, h });
@@ -861,6 +946,25 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
         `${closed ? ' data-fm-collapsed="1"' : ""}${selected ? ' data-fm-selected="1"' : ""}>`;
       s += `<title>${esc(title)}</title>`;
       if (selected) s += `<rect class="fm-hl" x="${x}" y="${y}" width="${w}" height="${h}" rx="4"/>`;
+      // MICRO-PT36 · the scene: the braces are the overlay's `FoBrace`, the
+      // members instances; the same marks, in the same order
+      const sc = c.sc;
+      const a0 = sc?.a ?? 1, h0 = sc?.holder ?? null, d0 = sc?.depth ?? 0;
+      const swB = patternRules().openWidth;
+      const scaleW = u.scale ? c.t(`fm.scale.${u.scale}`) : "";
+      if (sc) {
+        sc.a = a0 * (dim ? 0.18 : 1);
+        if (selected) sc.push({ k: "path", d: roundRectD(x, y, w, h, 4), fill: ACCENT, fillA: 0.28 });
+        sc.push({ k: "area", unit: id, d: roundRectD(x, y, w, h, 4) });
+        const dd = dashOfAttr(dash);
+        sc.push({ k: "path", d: bracePath(x + 1, y, h, 1) + " " + bracePath(x + w - 1, y, h, -1) +
+                  ` M${x + 12},${y + 1.5} L${x + w - 12},${y + 1.5} M${x + 12},${y + h - 1.5} L${x + w - 12},${y + h - 1.5}`,
+                  stroke: col, width: swB, dash: dd });
+        const fold = u.count > 0 || u.children.length ? { x: x + w - PAD - 10, y: y + h - 16, w: 10, h: 14 } : null;
+        sc.hit({ kind: "brace", id, label: u.name, appearance, x, y, w, h, head: HEAD, fold });
+        sc.braces.push({ unit: id, name: u.name, scale: u.scale ?? null, evidence: u.evidence, x, y, w, h, depth: d0, lane: lane ?? u.lane ?? "",
+                         instance: appearance, colour: col, scaleText: scaleW, empty: fmIsEmpty(u) });
+      }
       // MICRO-MF05 · the whole inside of the braces is where a unit is dropped
       // (the jar), drawn under everything else of the unit
       s += `<rect class="fm-area" x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="transparent"/>`;
@@ -877,6 +981,12 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
       // MICRO-PT1 · every open pattern can be closed into its bubble («−»)
       if (u.count > 0 || u.children.length)
         s += `<text class="fm-fold" data-fm-fold="${esc(id)}" x="${x + w - PAD - 1}" y="${y + h - 5}" text-anchor="end"><title>${esc(c.t("fm.bubble.close"))}</title>−</text>`;
+      if (sc) {
+        sc.push({ k: "text", x: x + PAD + 1, y: y + 14, s: fit(u.name, labW), font: { w: 600, px: 11, it: appearance }, ink: "--text|#222" });
+        if (scale) sc.push({ k: "text", x: x + w - PAD - 1, y: y + 14, s: scale, font: { w: 400, px: 9.5 }, ink: "--text|#222", align: "right" });
+        if (u.count > 0 || u.children.length)
+          sc.push({ k: "text", x: x + w - PAD - 1, y: y + h - 5, s: "−", font: { w: 400, px: 13 }, ink: "--text|#222", align: "right" });
+      }
       if (!closed) {
         shown.forEach((m, i) => {
           const mx = x + PAD + (i % cols) * (IW + GAP);
@@ -897,6 +1007,30 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
           s += `<title>${esc(tip)}</title>`;
           if (msel) s += `<rect class="fm-hl" x="${mx - 2}" y="${my - 2}" width="${IW + 4}" height="${IH + 4}" rx="3"/>`;
           s += glyphSvg(m.type, mx, my, IW, IH, true);
+          // MICRO-PT36 · the member an INSTANCE of the scene (`instanceOf`, `functional`)
+          if (sc) {
+            const key = `${id}:${m.id}`;
+            const ma = sc.a * (mdim ? 0.18 : 1);
+            const base = { a: ma, inst: key };
+            if (msel) sc.push({ ...base, k: "path", d: roundRectD(mx - 2, my - 2, IW + 4, IH + 4, 3), fill: ACCENT, fillA: 0.28 });
+            const g = glyphD(m.type, mx, my, IW, IH);
+            sc.push({ ...base, k: "path", d: g.d, ...(g.open ? {} : { fill: g.fill }), stroke: g.stroke, width: 1.4, dash: m.alive ? [3.5, 2] : [1, 2.5] });
+            sc.push({ ...base, k: "text", x: mx + IW / 2, y: my + IH / 2 + 3, s: fit(m.name, IW - 4, 5), font: { w: 500, px: 9, mono: true },
+                      ink: nodeStyle(m.type ?? undefined).textColor, align: "center" });
+            if (m.from_name)
+              sc.push({ ...base, k: "text", x: mx + IW, y: my - 1, s: "↑" + fit(m.from_name, IW, 4.2), font: { w: 400, px: 8 }, ink: "--text|#222", align: "right" });
+            if (isShared && patternRules().sharedMark === "count") {
+              sc.push({ ...base, k: "circle", cx: mx + IW - 1, cy: my + 1, r: 5.6, fill: "--bg-panel|#fff", stroke: "--text-muted|#777", width: 0.9 });
+              sc.push({ ...base, k: "text", x: mx + IW - 1, y: my + 3.6, s: String(shared), font: { w: 600, px: 7.5 }, ink: msel ? ACCENT : "--text-muted|#777", align: "center" });
+            }
+            // the glyph's rect (and «↑epoch» over it), as the SVG's group was touched
+            const top0 = m.from_name ? my - 9 : my;
+            sc.hit({ kind: "inst", id: m.id, fu: id, label: fit(m.name, IW - 4, 5), appearance, x: mx, y: top0, w: IW, h: my + IH - top0, holder: id,
+                     ...(msel ? { x: mx - 2, w: IW + 4, h: my + IH + 2 - top0 } : {}) });
+            sc.nodes.push({ id: `inst:${key}#${sc.nodes.length}`, instanceOf: m.id, x: mx, y: my, w: IW, h: IH,
+                            node: { id: m.id, node_type: m.type ?? "US", name: m.name },
+                            functional: { fu: id, reason: "pattern_member", from: m.from_lane ?? null } });
+          }
           s += `<text class="fm-inst-name" x="${mx + IW / 2}" y="${my + IH / 2 + 3}" text-anchor="middle" style="fill:${esc(nodeStyle(m.type ?? undefined).textColor)}">${esc(fit(m.name, IW - 4, 5))}</text>`;
           if (m.from_name)
             s += `<text class="fm-from" x="${mx + IW}" y="${my - 1}" text-anchor="end">↑${esc(fit(m.from_name, IW, 4.2))}</text>`;
@@ -906,12 +1040,14 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
           s += "</g>";
         });
         let yy = y + HEAD + mh;
+        if (sc) { sc.holder = id; sc.depth = d0 + 1; }
         for (const { row, h: rh } of rows) {
           let xx = x + PAD - 2;
           for (const b of row) { s += b.draw(xx, yy); xx += b.w + 8; }
           yy += rh + 8;
         }
       }
+      if (sc) { sc.a = a0; sc.holder = h0; sc.depth = d0; }
       return s + "</g>";
     },
   };
@@ -1622,20 +1758,35 @@ export function placeLane(boxes: Array<{ id: string; w: number; h: number }>, pi
   return { h: Math.max(LANE_MIN, bottom + G + 4), at };
 }
 
+type FmMore = { shows?: (type: string | null) => boolean; role?: (id: string) => string | null;
+                scaleStep?: string | null; def?: FmFoldDefault | null; selAll?: string[];
+                /** MICRO-PT10 · where the hand put the patterns (per lane: x, dy from the lane's top) */
+                pins?: FmPins | null;
+                /** MICRO-PT10 · the height of the panel: few lanes spread over it */
+                height?: number | null };
 /** The SVG of the whole Matrix (exported for the checks). */
 export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost["t"],
                       fold: { open: Set<string>; closed: Set<string> } = { open: new Set(), closed: new Set() },
-                      more: { shows?: (type: string | null) => boolean; role?: (id: string) => string | null;
-                              scaleStep?: string | null; def?: FmFoldDefault | null; selAll?: string[];
-                              /** MICRO-PT10 · where the hand put the patterns (per lane: x, dy from the lane's top) */
-                              pins?: FmPins | null;
-                              /** MICRO-PT10 · the height of the panel: few lanes spread over it */
-                              height?: number | null } = {}): string {
+                      more: FmMore = {}): string {
+  return fmDraw(a, width, sel, t, fold, more, false).svg;
+}
+/** MICRO-PT36 · the drawing AND its scene, from the same layout (pure:
+ *  exported for the checks) */
+export function fmScene(a: FmAnswer, width: number, sel: string | null, t: FmHost["t"],
+                        fold: { open: Set<string>; closed: Set<string> } = { open: new Set(), closed: new Set() },
+                        more: FmMore = {}): { svg: string; scene: PalScene } {
+  const r = fmDraw(a, width, sel, t, fold, more, true);
+  return { svg: r.svg, scene: r.scene! };
+}
+function fmDraw(a: FmAnswer, width: number, sel: string | null, t: FmHost["t"],
+                fold: { open: Set<string>; closed: Set<string> }, more: FmMore, withScene: boolean): { svg: string; scene: PalScene | null } {
   const by = unitsById(a);
   const c: DrawCtx = { a, by, laneName: new Map(a.lanes.map((l) => [l.id, l.name])), lit: fmLitOf(sel, a), sel,
                        open: fold.open, closed: fold.closed, t, rects: new Map(), shows: more.shows, role: more.role,
                        readers: a.readers, scaleStep: more.scaleStep ?? null, def: more.def ?? null,
-                       selAll: more.selAll && more.selAll.length > 1 ? new Set(more.selAll) : undefined };
+                       selAll: more.selAll && more.selAll.length > 1 ? new Set(more.selAll) : undefined,
+                       ...(withScene ? { sc: new PalBuild() } : {}) };
+  const sc = c.sc ?? null;
   const W = Math.max(360, width);
   const inner = W - RAIL - 62;   // room on the right for the chain and its kind
   const lanes = [...a.lanes];
@@ -1702,11 +1853,23 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
       `<text class="fm-lanetxt" x="8" y="${y + 15}">${esc(fit(ln.name, RAIL - 12, 5.4))}</text>` +
       (ln.start != null || ln.end != null ? `<text class="fm-lanedate" x="8" y="${y + 28}">${esc(fmSpan([ln.start, ln.end]))}</text>` : "") +
       `</g>`;
+    // MICRO-PT36 · the lane of the scene (what the engine draws, PT33)
+    if (sc) sc.lanes.push({ id: ln.id === NOLANE ? "\u0000none" : ln.id, label: ln.name, y, height: h,
+                            ...(ln.start != null ? { start: year(ln.start) } : {}), ...(ln.end != null ? { end: year(ln.end) } : {}),
+                            ...(lid ? {} : { horizon: "undated" as const }) });
     for (const p of pl.at) {
       const by = y + p.dy;
+      // MICRO-PT36 · the box of the scene: every mark drawn inside it is moved with it
+      const key = `${lid}|${p.box.id}`;
+      if (sc) {
+        sc.box = key; sc.holder = null; sc.depth = 0; sc.a = 1;
+        const app = !!(p.box as Box & { appearance?: boolean }).appearance;
+        sc.boxes.set(key, { key, id: p.box.id, lane: lid, x: p.x, y: by, w: p.box.w, h: p.box.h, pinned: p.pinned, appearance: app });
+      }
       body += `<g class="fm-box" data-fm-box="${esc(p.box.id)}" data-fm-box-lane="${esc(lid)}" data-fm-box-x="${p.x.toFixed(1)}" ` +
         `data-fm-box-y="${by.toFixed(1)}" data-fm-box-w="${p.box.w.toFixed(1)}" data-fm-box-h="${p.box.h.toFixed(1)}"` +
         `${p.pinned ? ' data-fm-pinned="1"' : ""}>${p.box.draw(p.x, by)}</g>`;
+      if (sc) sc.box = null;
     }
     y += h;
   });
@@ -1719,6 +1882,17 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
     const ya = ra.y + ra.h / 2, yb = rb.y + rb.h / 2;
     const mid = (ya + yb) / 2;
     const dim = c.lit && !(c.lit.fus.has(ch.former) && c.lit.fus.has(ch.latter)) ? " fm-dim" : "";
+    // MICRO-PT36 · the chain an edge of the scene (`fm_chain`), its status from the relations (markChain)
+    if (sc) {
+      const st = a.relations?.relations.find((r) => r.kind === "succession" && r.declared?.edge_id === ch.edge_id)?.status ?? null;
+      const d = `M${ra.x + ra.w},${ya} C${x + 26},${ya} ${x + 26},${yb} ${rb.x + rb.w},${yb}`;
+      const ca = (dim ? 0.18 : 1);
+      sc.edges.push({ source: ch.former, target: ch.latter, edge: { id: ch.edge_id, source: ch.former, target: ch.latter, edge_type: "fm_chain", status: st } });
+      sc.curves.set(`chain:${ch.edge_id}`, { d, temporal: true, hitW: 2, pts: cubicPts(ra.x + ra.w, ya, x + 26, ya, x + 26, yb, rb.x + rb.w, yb) });
+      sc.push({ k: "path", d, stroke: st === "conflict" ? "--danger|#c0392b" : "--text|#222", width: st === "consolidated" ? 2.6 : 2, cap: "round", dash: [0.1, 5],
+                a: ca * (st === "declared" ? 0.6 : 1) });
+      sc.push({ k: "text", x: x + 34, y: mid, s: ch.label, font: { w: 400, px: 9.5 }, ink: "--text|#222", align: "center", rot: true, a: ca });
+    }
     chain += `<g class="fm-chain${dim}" data-fm-chain="${esc(ch.edge_id)}" data-fm-kind="${esc(ch.transformation_kind ?? ch.change_type ?? "")}">` +
       `<path d="M${ra.x + ra.w},${ya} C${x + 26},${ya} ${x + 26},${yb} ${rb.x + rb.w},${yb}" fill="none" class="fm-chainline"/>` +
       `<text class="fm-chaintxt" x="${x + 34}" y="${mid}" transform="rotate(90 ${x + 34} ${mid})" text-anchor="middle">${esc(ch.label)}</text></g>`;
@@ -1728,8 +1902,9 @@ export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost[
   // MICRO-PT20: the order in vertical, the others sideways, no same time
   const rels = relationsSvg(c);
   if (a.relations) chain = markChain(chain, a.relations);
-  return `<svg xmlns="${NS}" class="fm-svg" width="${W}" height="${y + 4}" viewBox="0 0 ${W} ${y + 4}" role="img" aria-label="${esc(t("fm.title"))}">` +
+  const svg = `<svg xmlns="${NS}" class="fm-svg" width="${W}" height="${y + 4}" viewBox="0 0 ${W} ${y + 4}" role="img" aria-label="${esc(t("fm.title"))}">` +
     rails + body + chain + rels + "</svg>";
+  return { svg, scene: sc ? sc.scene(W, y + 4, L0, L1) : null };
 }
 
 // ── MICRO-PT6 · the proposed life, the relations between patterns ──────────
@@ -1749,9 +1924,14 @@ function proposedBox(c: DrawCtx, u: FmUnit, inner: Box): Box {
   const h = inner.h + 16;
   const w = inner.w + 8;
   return {
-    id: inner.id, w, h, bubble: inner.bubble,
+    id: inner.id, w, h, bubble: inner.bubble, appearance: inner.appearance,
     draw(x: number, y: number): string {
       const tip = tn("fm.proposed.title", p.from.length, { span: fmSpan(p.life) }, c.t);
+      // MICRO-PT36 · the band in the scene
+      if (c.sc) {
+        c.sc.push({ k: "path", d: roundRectD(x, y, w, h, 6), stroke: "--text|#222", width: 1, dash: [5, 4], strokeA: 0.55 });
+        c.sc.push({ k: "text", x: x + 6, y: y + 11, s: c.t("fm.proposed.band", { span: fmSpan(p.life) }), font: { w: 400, px: 9.5, it: true }, ink: "--text|#222", a: c.sc.a * 0.7 });
+      }
       return `<g class="fm-proposed" data-fm-proposed="${esc(u.id)}" data-fm-proposed-life="${esc(fmSpan(p.life))}">` +
         `<rect class="fm-proposed-band" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"><title>${esc(tip)}</title></rect>` +
         `<text class="fm-proposed-txt" x="${x + 6}" y="${y + 11}">${esc(c.t("fm.proposed.band", { span: fmSpan(p.life) }))}</text>` +
@@ -1882,6 +2062,7 @@ function relationsSvg(c: DrawCtx): string {
     const d = `M${x1.toFixed(1)},${y1.toFixed(1)} C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
     const dim = c.lit && !(c.lit.fus.has(r.a) && c.lit.fus.has(r.b)) ? " fm-dim" : "";
     const mixed = r.kind === "order" && r.status === "derived" && !!r.derived?.mixed;
+    if (c.sc) relScene(c.sc, r, d, [x1, y1, c1x, c1y, c2x, c2y, x2, y2], temporal, !!dim, mixed, mx, my);
     s += `<g class="fm-rel fm-rel-${r.kind} fm-rel-${r.status}${mixed ? " fm-rel-mixed" : ""}${dim}" data-fm-rel="${esc(r.id)}"` +
       ` data-fm-rel-kind="${r.kind}" data-fm-rel-status="${r.status}" data-fm-rel-a="${esc(r.a)}" data-fm-rel-b="${esc(r.b)}"` +
       ` data-fm-rel-dir="${temporal ? "down" : "side"}"` +
@@ -1905,6 +2086,37 @@ function relationsSvg(c: DrawCtx): string {
     s += "</g>";
   }
   return s;
+}
+
+/** MICRO-PT36 · a relation as an edge of the scene (`fm_rel_<kind>`), its
+ *  line, head and words with the styles of the page's CSS (`.fm-rel-*`, in
+ *  their order: base, derived, declared, consolidated, conflict, contact,
+ *  mixed, comparison) */
+function relScene(sc: PalBuild, r: FmRelation, d: string, q: number[], temporal: boolean, dim: boolean, mixed: boolean, mx: number, my: number): void {
+  const [x1, y1, c1x, c1y, c2x, c2y, x2, y2] = q;
+  const line = { stroke: "--text|#222", width: 1.4, op: 0.85, dash: [] as number[] };
+  const head = { fill: "--text|#222", op: 0.85 };
+  if (r.status === "derived") { line.width = 1; line.op = 0.38; head.op = 0.38; }
+  if (r.status === "declared") line.dash = [6, 4];
+  if (r.status === "consolidated") { line.width = 2; line.op = 1; }
+  if (r.status === "conflict") { line.stroke = "--danger|#c0392b"; line.dash = [6, 4]; line.width = 1.8; line.op = 1; head.fill = "--danger|#c0392b"; head.op = 1; }
+  if (r.kind === "contact") { line.dash = [1, 3]; line.op = 0.3; }
+  if (mixed) line.dash = [2, 3];
+  if (r.kind === "comparison") { line.stroke = "#8E5BB5"; line.dash = [6, 4]; line.width = 1.5; }
+  const ga = dim ? 0.25 : 1;
+  sc.edges.push({ source: r.a, target: r.b, edge: { id: r.id, source: r.a, target: r.b, edge_type: `fm_rel_${r.kind}`, status: r.status } });
+  sc.curves.set(`rel:${r.id}`, { d, temporal, hitW: 9, pts: cubicPts(x1, y1, c1x, c1y, c2x, c2y, x2, y2) });
+  sc.push({ k: "path", d, stroke: line.stroke, width: line.width, dash: line.dash, a: ga * line.op });
+  if (r.kind === "order" && !mixed) {
+    const tx = x2 - c2x, ty = y2 - c2y;
+    const tl = Math.hypot(tx, ty) || 1;
+    const ax = tx / tl, ay = ty / tl;
+    sc.push({ k: "path", d: `M${x2.toFixed(1)},${y2.toFixed(1)} L${(x2 - ax * 7 - ay * 3.5).toFixed(1)},${(y2 - ay * 7 + ax * 3.5).toFixed(1)} ` +
+              `L${(x2 - ax * 7 + ay * 3.5).toFixed(1)},${(y2 - ay * 7 - ax * 3.5).toFixed(1)}Z`, fill: head.fill, a: ga * head.op });
+  }
+  if (r.kind === "comparison" && r.declared?.role)
+    sc.push({ k: "text", x: mx, y: my - 3, s: r.declared.role, font: { w: 400, px: 9 }, ink: "--text|#222", align: "center", a: ga });
+  if (mixed) sc.push({ k: "text", x: mx, y: my + 3, s: "?", font: { w: 700, px: 10 }, ink: "--text|#222", align: "center", a: ga });
 }
 
 /** the chain (succession) marked with the status of its relation */
@@ -2176,10 +2388,15 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   const avail = opts.tab ? wrap.clientHeight - 4 : 0;
   const step = pinStep(scaleStep);
   wrap.dataset.fmPinStep = step;
-  wrap.innerHTML = fmSvg(a, width, h.selected(), t, foldsOf(winId), { shows: opts.shows, role: h.role, scaleStep, def,
-                                                                       selAll: h.create?.selection(),
-                                                                       pins: h.pins?.get(step) ?? null,
-                                                                       height: avail > 0 ? avail : null });
+  // MICRO-PT36 · the drawing and its scene from ONE layout: the scene is what
+  // the canvas paints and what the gestures touch; the SVG stays (transparent
+  // on the tab: its titles are the tooltips, the checks read it — PT37)
+  const drawn = fmScene(a, width, h.selected(), t, foldsOf(winId), { shows: opts.shows, role: h.role, scaleStep, def,
+                                                                     selAll: h.create?.selection(),
+                                                                     pins: h.pins?.get(step) ?? null,
+                                                                     height: avail > 0 ? avail : null });
+  wrap.innerHTML = drawn.svg;
+  setSceneOf(wrap, drawn.scene);
   if (scaleStep) wrap.dataset.fmScaleStep = scaleStep;
   if (def) wrap.dataset.fmFoldDefault = def;
   if (opts.tab) {
@@ -2191,8 +2408,11 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
       const c = (n.data as Record<string, unknown> | undefined)?.color;
       if (typeof c === "string" && c) colours.set(n.id, c);
     }
+    // MICRO-PT36 · …and from the scene: its lanes, its boxes (no longer read from the SVG)
+    const sc0 = drawn.scene;
     armLanes(wrap, { colour: (id) => colours.get(id), selectedId: h.selected(),
-                     boxes: { sel: "g[data-fm-box]", x: "data-fm-box-x", y: "data-fm-box-y", w: "data-fm-box-w", h: "data-fm-box-h" } });
+                     lanes: () => sc0.lanes, boxList: () => [...sc0.pal.boxes.values()] });
+    armScene(wrap);
     applyView(wrap, winId);
   }
   afterDraw(body, wrap, winId, h);
@@ -2226,6 +2446,130 @@ function applyView(wrap: HTMLElement, winId: string): void {
   wrap.dataset.fmViewK = v.k.toFixed(3);
   // MICRO-PT33 · the lanes follow, drawn by the Matrix's engine
   if (wrap.classList.contains("fm-engine")) paintLanes(wrap, v);
+  // MICRO-PT36 · and the scene, on its canvas, with the same view
+  paintScene(wrap, v);
+}
+
+// ── MICRO-PT36 · the scene of a drawing: its canvas, its picks ─────────────
+
+type SceneWrap = HTMLElement & { __fmScene?: PalScene; __fmLive?: PalLive;
+  __fmLanesAt?: (x: number, y: number) => { lane: string; name: string; top: number; bottom: number } | null };
+function setSceneOf(wrap: HTMLElement, s: PalScene): void {
+  const w = wrap as SceneWrap;
+  w.__fmScene = s;
+  w.__fmLive = {};
+  wrap.dataset.fmScene = String(s.pal.hits.length);
+  // PT35's drop on a lane: the lane under a page point, from the scene
+  w.__fmLanesAt = (x, y) => {
+    const p = worldAt(wrap, x, y);
+    if (!p) return null;
+    const k = viewK(wrap);
+    for (const l of s.lanes) {
+      if (p.y < l.y || p.y >= l.y + l.height) continue;
+      const o = originOf(wrap);
+      return { lane: l.id === "\u0000none" ? "" : l.id, name: l.label, top: o.y + l.y * k, bottom: o.y + (l.y + l.height) * k };
+    }
+    return null;
+  };
+}
+/** the scene drawn in `wrap` (null: none) */
+export function fmSceneOf(wrap: Element | null): PalScene | null { return (wrap as SceneWrap | null)?.__fmScene ?? null; }
+/** the canvas of the scene, between the lanes' washes and the (transparent) SVG */
+function armScene(wrap: HTMLElement): void {
+  if (typeof document === "undefined") return;
+  wrap.classList.add("fm-on-scene");
+  if (wrap.querySelector(":scope > canvas.fm-scene-cv")) return;
+  const cv = document.createElement("canvas");
+  cv.className = "fm-scene-cv";
+  cv.setAttribute("aria-hidden", "true");
+  const back = wrap.querySelector(":scope > canvas.fm-lanes-back");
+  if (back) back.after(cv); else wrap.prepend(cv);
+}
+function paintScene(wrap: HTMLElement, v?: FmView): void {
+  const cv = wrap.querySelector<HTMLCanvasElement>(":scope > canvas.fm-scene-cv");
+  const s = fmSceneOf(wrap);
+  if (!cv || !s) return;
+  const id = wrap.dataset.fmWin;
+  paintPalimpsest(cv, wrap, s, v ?? (id ? fmView(id) : { k: 1, x: 0, y: 0 }), (wrap as SceneWrap).__fmLive ?? {});
+}
+/** the drawing's origin on the page and its zoom: the view on the tab, the
+ *  SVG's place in the panel (no view there: the drawing scrolls) */
+function originOf(wrap: HTMLElement): { x: number; y: number } {
+  const id = wrap.dataset.fmWin;
+  if (wrap.classList.contains("fm-canvas") && id) {
+    const r = wrap.getBoundingClientRect(), v = fmView(id);
+    return { x: r.left + wrap.clientLeft + v.x, y: r.top + wrap.clientTop + v.y };
+  }
+  const r = wrap.querySelector("svg.fm-svg")?.getBoundingClientRect();
+  return { x: r?.left ?? 0, y: r?.top ?? 0 };
+}
+function viewK(wrap: HTMLElement): number {
+  const id = wrap.dataset.fmWin;
+  if (wrap.classList.contains("fm-canvas") && id) return fmView(id).k;
+  const svg = wrap.querySelector<SVGSVGElement>("svg.fm-svg");
+  const W = Number(svg?.getAttribute("width")) || 1;
+  return (svg ? svg.getBoundingClientRect().width / W : 1) || 1;
+}
+/** the world point of the scene under a page point */
+function worldAt(wrap: HTMLElement, x: number, y: number): { x: number; y: number } | null {
+  if (!fmSceneOf(wrap)) return null;
+  const o = originOf(wrap), k = viewK(wrap);
+  return { x: (x - o.x) / k, y: (y - o.y) / k };
+}
+/** what of the scene is under a page point (the renderer's hit test) */
+function pickAt(wrap: HTMLElement, x: number, y: number): PalPick | null {
+  const s = fmSceneOf(wrap);
+  const p = worldAt(wrap, x, y);
+  if (!s || !p) return null;
+  return palPick(s, p.x, p.y, 1);
+}
+/** a world point of the scene on the page */
+function pageOf(wrap: HTMLElement, x: number, y: number): { x: number; y: number } {
+  const o = originOf(wrap), k = viewK(wrap);
+  return { x: o.x + x * k, y: o.y + y * k };
+}
+/** the hits of the scene on the page (screen centres): probes and the lasso */
+function screenOf(wrap: HTMLElement, h: PalHit): { x: number; y: number } {
+  const o = originOf(wrap), k = viewK(wrap), c = hitCentre(h);
+  return { x: o.x + c.x * k, y: o.y + c.y * k };
+}
+/** MICRO-PT36 · the geometry of a Palimpsest drawing, for the probes and the
+ *  checks (what `matrixGeom()` is for the Matrix): its lanes, its works and
+ *  members in world units and on the page, its edges, the view */
+export function fmGeom(winId?: string): null | {
+  win: string | null; view: FmView | null; width: number; height: number;
+  lanes: Array<{ id: string; name: string; y: number; h: number }>;
+  hits: Array<{ kind: string; id: string; fu: string | null; holder: string | null; box: string | null; appearance: boolean;
+                x: number; y: number; w: number; h: number; r: number | null; sx: number; sy: number; label: string | null;
+                /** the page point of a circle's rim (top) or of a brace's head row, and of its «−» */
+                grab: { x: number; y: number }; fold: { x: number; y: number } | null }>;
+  boxes: Array<{ key: string; id: string; lane: string; x: number; y: number; w: number; h: number; pinned: boolean }>;
+  nodes: number; braces: number; edges: Array<{ id: string; type: string; source: string; target: string }>;
+} {
+  const all = [...document.querySelectorAll<HTMLElement>(".fm-on-scene, .fm-scroll")].filter((w) => fmSceneOf(w) && w.offsetWidth > 0);
+  const wrap = winId ? all.find((w) => w.dataset.fmWin === winId) ?? null : all[0] ?? null;
+  const s = fmSceneOf(wrap);
+  if (!wrap || !s) return null;
+  const id = wrap.dataset.fmWin ?? null;
+  return {
+    win: id, view: id && wrap.classList.contains("fm-canvas") ? fmView(id) : null, width: s.pal.width, height: s.pal.height,
+    lanes: s.lanes.map((l) => ({ id: l.id, name: l.label, y: l.y, h: l.height })),
+    hits: s.pal.hits.map((h) => { const c = screenOf(wrap, h); return { kind: h.kind, id: h.id, fu: h.fu ?? null, holder: h.holder, box: h.box,
+      appearance: h.appearance, x: h.x, y: h.y, w: h.w, h: h.h, r: h.r ?? null, sx: c.x, sy: c.y, label: h.label ?? null,
+      grab: pageOf(wrap, h.cx != null ? h.cx! : h.x + h.w * 0.5, h.cy != null ? h.cy! - (h.r ?? 0) * 0.8 : h.y + (h.head ?? 10) * 0.45),
+      fold: h.fold ? pageOf(wrap, h.fold.x + h.fold.w / 2, h.fold.y + h.fold.h * 0.6) : null }; }),
+    boxes: [...s.pal.boxes.values()].map((b) => ({ key: b.key, id: b.id, lane: b.lane, x: b.x, y: b.y, w: b.w, h: b.h, pinned: b.pinned })),
+    nodes: s.nodes.length, braces: s.functional?.braces.length ?? 0,
+    edges: s.edges.map((e) => ({ id: String(e.edge.id ?? ""), type: String(e.edge.edge_type ?? ""), source: e.source, target: e.target })),
+  };
+}
+/** MICRO-PT36 · what the scene has under a page point (probes) */
+export function fmPickAt(x: number, y: number): null | { top: string | null; kind: string | null; unit: string | null; head: string | null; fold: string | null; rel: string | null } {
+  const el = document.elementFromPoint(x, y);
+  const wrap = el?.closest<HTMLElement>(".fm-scroll");
+  const p = wrap ? pickAt(wrap, x, y) : null;
+  if (!p) return null;
+  return { top: p.top?.id ?? null, kind: p.top?.kind ?? null, unit: p.unit?.id ?? null, head: p.head?.id ?? null, fold: p.fold, rel: p.rel };
 }
 /** «Fit»: the whole drawing in the panel (never enlarged past 1) */
 export function fmFit(winId: string): void {
@@ -2357,6 +2701,9 @@ function afterDraw(body: HTMLElement, wrap: HTMLElement, winId: string, h: FmHos
     body.focus({ preventScroll: true });
   });
   if (wrap.classList.contains("fm-canvas")) armView(wrap, winId);
+  // MICRO-PT36 · every gesture below asks the SCENE what is under the pointer
+  // (`pickAt`: the renderer's hit test on the scene's geometry), never the
+  // element of the SVG the event landed on
   // MICRO-MF05 · the jar: an instance dragged from its brace to another one
   // moves the membership, Alt (⌥) held at the release copies it
   if (h.jar) armInstanceDrag(wrap, h);
@@ -2368,37 +2715,37 @@ function afterDraw(body: HTMLElement, wrap: HTMLElement, winId: string, h: FmHos
   if (h.create?.menu) {
     const cr = h.create;
     wrap.addEventListener("contextmenu", (ev) => {
-      const el = ev.target as Element;
-      if (el.closest("[data-fm-member]")) return;
-      const g = el.closest<SVGElement>("[data-fm-sub]") ?? el.closest<SVGElement>("[data-fm-unit]");
-      const id = g?.getAttribute("data-fm-sub") ?? g?.getAttribute("data-fm-unit");
+      const p = pickAt(wrap, ev.clientX, ev.clientY);
+      if (!p?.top || p.top.kind === "inst") return;
+      const sub = p.top.kind === "sub" ? p.top : null;
+      const id = sub?.id ?? p.unit?.id;
       if (!id) return;
       ev.preventDefault();
       ev.stopPropagation();
-      const open = !!g && g.hasAttribute("data-fm-unit") && !g.hasAttribute("data-fm-collapsed");
+      // open braces (not a circle, not a circle inside a circle)
+      const open = !sub && p.unit?.kind === "brace";
       cr.menu!(id, ev.clientX, ev.clientY, () => { fmToggleFold(winId, id); h.changed(); }, open);
     });
   }
   wrap.addEventListener("click", (ev) => {
     if (dragJustEnded) { dragJustEnded = false; return; }
-    const el = ev.target as Element;
+    if ((ev.target as Element).closest("input, select, textarea, button, a")) return;
+    const p = pickAt(wrap, ev.clientX, ev.clientY);
+    const top = p?.top ?? null;
+    if (!p || !top) return;
     // MICRO-PT5 · ⇧ / ⌘ click: a pattern (or a member) in or out of the
     // multiple selection, which «Group into a pattern…» reads
     if ((ev.shiftKey || ev.metaKey || ev.ctrlKey) && h.create) {
-      const hit = el.closest<SVGElement>("[data-fm-sub]")?.getAttribute("data-fm-sub")
-        ?? el.closest<SVGElement>("[data-fm-member]")?.getAttribute("data-fm-member")
-        ?? el.closest<SVGElement>("[data-fm-unit]")?.getAttribute("data-fm-unit");
+      const hit = top.kind === "sub" || top.kind === "inst" ? top.id : p.unit?.id;
       if (hit) { h.create.toggle(hit); return; }
     }
     // MICRO-PT1 · a circle inside a bubble: its sub-pattern, selected
-    const sub = el.closest<SVGElement>("[data-fm-sub]");
-    if (sub) { h.select(sub.getAttribute("data-fm-sub")!); return; }
+    if (top.kind === "sub") { h.select(top.id); return; }
     // MICRO-PT6 (E.D., 7 Dec 2026: «non li possiamo considerare come dei nodi?»)
     // · a circle behaves as a unit: a click SELECTS it; it opens with a double
     // click or «Open / Close» of its menu (the «−» of the braces still closes)
-    const disc = el.closest<SVGElement>("[data-fm-bubble]");
-    if (disc && !el.closest(".fm-fold")) {
-      const id = disc.getAttribute("data-fm-unit")!;
+    if (top.kind === "bubble") {
+      const id = top.id;
       // the selection redraws the circle, so the native dblclick never comes:
       // two clicks on the same circle within DOUBLE_MS open it
       const now = performance.now();
@@ -2412,49 +2759,58 @@ function afterDraw(body: HTMLElement, wrap: HTMLElement, winId: string, h: FmHos
       h.select(id);
       return;
     }
-    const fold = el.closest<SVGElement>("[data-fm-fold]");
-    if (fold) {
-      fmToggleFold(winId, fold.getAttribute("data-fm-fold")!);
+    if (p.fold) {
+      fmToggleFold(winId, p.fold);
       h.changed();
       return;
     }
-    const inst = el.closest<SVGElement>("[data-fm-member]");
-    if (inst) { h.select(inst.getAttribute("data-fm-member")!); return; }
-    const unit = el.closest<SVGElement>("[data-fm-unit]");
-    if (unit) h.select(unit.getAttribute("data-fm-unit")!);
+    if (top.kind === "inst") { h.select(top.id); return; }
+    if (p.unit) h.select(p.unit.id);
   });
   wrap.addEventListener("dblclick", (ev) => {
-    const unit = (ev.target as Element).closest<SVGElement>("[data-fm-unit]");
-    if (!unit || (ev.target as Element).closest("[data-fm-member]")) return;
+    const p = pickAt(wrap, ev.clientX, ev.clientY);
+    if (!p?.unit || p.top?.kind === "inst") return;
     // MICRO-PT6 · a circle opens by two clicks in time (the click handler)
-    if ((ev.target as Element).closest("[data-fm-bubble]")) return;
-    fmToggleFold(winId, unit.getAttribute("data-fm-unit")!);
+    if (p.top?.kind === "bubble" || p.top?.kind === "sub") return;
+    fmToggleFold(winId, p.unit.id);
     h.changed();
   });
 }
 
 // ── MICRO-MF05 · the jar: the braces as drop targets ─────────────────────────
 
+/** the drawing (with a scene) under a page point, in a Functional Matrix area */
+function wrapAt(clientX: number, clientY: number): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  const el = document.elementFromPoint(clientX, clientY);
+  const wrap = el?.closest<HTMLElement>(".tile-fmbody .fm-scroll") ?? null;
+  return wrap && fmSceneOf(wrap) ? wrap : null;
+}
+
 /** The functional unit whose braces are under a point of the page (the
  *  innermost), in any Functional Matrix area; null: none. The Matrix's drag
  *  asks it at every move and at the release. */
 export function fmDropTargetAt(clientX: number, clientY: number): string | null {
-  // MICRO-PT10 · the lines of the relations and of the chain are drawn over
-  // the patterns: they never take a drop (the pattern under them does)
-  for (const el of document.elementsFromPoint(clientX, clientY)) {
-    if (el.closest("[data-fm-rel], [data-fm-chain]")) continue;
-    const u = el.closest?.(".tile-fmbody [data-fm-unit]");
-    return u ? u.getAttribute("data-fm-unit") : null;
-  }
-  return null;
+  // MICRO-PT36 · the scene's hit test: the innermost work under the point (a
+  // circle, or braces); the lines of the relations and of the chain never take
+  // a drop — the pattern under them does (MICRO-PT10)
+  const wrap = wrapAt(clientX, clientY);
+  return wrap ? pickAt(wrap, clientX, clientY)?.unit?.id ?? null : null;
 }
 
 /** Light the braces a drop would land in (null: none), in every area. */
 export function fmDropHover(unit: string | null, ok = true): void {
   for (const e of document.querySelectorAll(".tile-fmbody [data-fm-drop]")) e.removeAttribute("data-fm-drop");
-  if (!unit) return;
-  for (const e of document.querySelectorAll(`.tile-fmbody [data-fm-unit="${CSS.escape(unit)}"]`))
-    e.setAttribute("data-fm-drop", ok ? "1" : "no");
+  if (unit)
+    for (const e of document.querySelectorAll(`.tile-fmbody [data-fm-unit="${CSS.escape(unit)}"]`))
+      e.setAttribute("data-fm-drop", ok ? "1" : "no");
+  // MICRO-PT36 · the scene paints it
+  for (const w of document.querySelectorAll<HTMLElement>(".tile-fmbody .fm-on-scene")) {
+    const live = (w as SceneWrap).__fmLive ??= {};
+    const was = live.drop ? `${live.drop.unit}|${live.drop.ok}` : "";
+    live.drop = unit ? { unit, ok } : null;
+    if (was !== (unit ? `${unit}|${ok}` : "")) paintScene(w);
+  }
 }
 
 let dragJustEnded = false;
@@ -2463,19 +2819,23 @@ const DRAG_PX = 5;
 let lastDisc: { id: string; t: number } | null = null;
 const DOUBLE_MS = 450;
 
+/** live state of a drawing's gesture: set, then repaint */
+function setLive(wrap: HTMLElement, patch: Partial<PalLive>): void {
+  const w = wrap as SceneWrap;
+  w.__fmLive = { ...(w.__fmLive ?? {}), ...patch };
+  paintScene(wrap);
+}
+
 /** The drag of an instance inside the Functional Matrix (pointer events: the
- *  SVG is drawn again on every answer, so the listeners live on the wrap). */
+ *  drawing is drawn again on every answer, so the listeners live on the wrap). */
 function armInstanceDrag(wrap: HTMLElement, h: FmHost): void {
   wrap.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 0) return;
-    const inst = (ev.target as Element).closest<SVGElement>("[data-fm-inst]");
-    if (!inst) return;
-    const [from, member] = (() => {
-      const v = inst.getAttribute("data-fm-inst") ?? "";
-      const i = v.indexOf(":");
-      return [v.slice(0, i), v.slice(i + 1)];
-    })();
-    if (!from || !member) return;
+    const p = pickAt(wrap, ev.clientX, ev.clientY);
+    if (p?.top?.kind !== "inst" || !p.top.fu) return;
+    const from = p.top.fu, member = p.top.id, label = p.top.label ?? member;
+    // the SVG's element, kept in step (the panel draws it; its class is read by the checks)
+    const inst = wrap.querySelector<SVGElement>(`[data-fm-inst="${CSS.escape(`${from}:${member}`)}"]`);
     const x0 = ev.clientX, y0 = ev.clientY;
     let ghost: HTMLElement | null = null;
     let target: string | null = null;
@@ -2485,9 +2845,10 @@ function armInstanceDrag(wrap: HTMLElement, h: FmHost): void {
         ghost = document.createElement("div");
         ghost.className = "fm-ghost";
         ghost.dataset.fmGhost = member;
-        ghost.textContent = inst.querySelector(".fm-inst-name")?.textContent ?? member;
+        ghost.textContent = label;
         document.body.appendChild(ghost);
-        inst.classList.add("fm-dragging");
+        inst?.classList.add("fm-dragging");
+        setLive(wrap, { dragging: `${from}:${member}` });
       }
       ghost.style.left = `${e.clientX + 10}px`;
       ghost.style.top = `${e.clientY + 8}px`;
@@ -2495,13 +2856,17 @@ function armInstanceDrag(wrap: HTMLElement, h: FmHost): void {
       target = fmDropTargetAt(e.clientX, e.clientY);
       fmDropHover(target && target !== from ? target : null);
     };
-    const up = (e: PointerEvent): void => {
+    const stop = (): void => {
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("keydown", esc, true);
+    };
+    const up = (e: PointerEvent): void => {
+      stop();
       if (!ghost) return;
       ghost.remove();
-      inst.classList.remove("fm-dragging");
+      inst?.classList.remove("fm-dragging");
+      setLive(wrap, { dragging: null });
       fmDropHover(null);
       dragJustEnded = true;
       setTimeout(() => { dragJustEnded = false; }, 0);
@@ -2511,11 +2876,10 @@ function armInstanceDrag(wrap: HTMLElement, h: FmHost): void {
     const esc = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
-      window.removeEventListener("pointermove", move, true);
-      window.removeEventListener("pointerup", up, true);
-      window.removeEventListener("keydown", esc, true);
+      stop();
       (ghost as HTMLElement | null)?.remove();
-      inst.classList.remove("fm-dragging");
+      inst?.classList.remove("fm-dragging");
+      setLive(wrap, { dragging: null });
       fmDropHover(null);
     };
     window.addEventListener("pointermove", move, true);
@@ -2538,69 +2902,65 @@ function armInstanceDrag(wrap: HTMLElement, h: FmHost): void {
  *
  *  WITH ⌥ held the drag PUTS INSIDE (PT6's gesture): dropped on a pattern it
  *  enters it, dropped outside the pattern it is drawn in (on no pattern) it
- *  leaves it; the target is lit, «no» when it would close a cycle. Esc: nothing. */
+ *  leaves it; the target is lit, «no» when it would close a cycle. Esc: nothing.
+ *
+ *  MICRO-PT36 · what is grabbed, the boxes, the lanes: from the scene. */
 function armBubbleDrag(wrap: HTMLElement, h: FmHost): void {
   wrap.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 0 || ev.shiftKey || ev.metaKey || ev.ctrlKey || spaceDown) return;
-    const el = ev.target as Element;
-    if (el.closest("[data-fm-inst]")) return;
-    const sub = el.closest<SVGElement>("[data-fm-sub]");
-    const bub = sub ? null : el.closest<SVGElement>("[data-fm-bubble]");
+    const s = fmSceneOf(wrap);
+    const p = pickAt(wrap, ev.clientX, ev.clientY);
+    if (!s || !p?.top || p.top.kind === "inst") return;
     // MICRO-PT6 · open braces are taken by their head (the name row)
-    const brace = sub || bub || !el.closest(".fm-hit") ? null : el.closest<SVGElement>("[data-fm-unit]");
-    const member = sub?.getAttribute("data-fm-sub") ?? bub?.getAttribute("data-fm-unit") ?? brace?.getAttribute("data-fm-unit") ?? null;
-    if (!member) return;
+    const grab: PalHit | null = p.top.kind === "sub" || p.top.kind === "bubble" ? p.top : p.head;
+    if (!grab) return;
+    const member = grab.id;
     // MICRO-PT6 · the pattern it is drawn inside (a sub-circle's bubble, the
     // braces around nested braces): dropped OUTSIDE it, it is taken out
-    const holder = (sub ?? bub ?? brace)?.parentElement?.closest<SVGElement>("[data-fm-unit]")?.getAttribute("data-fm-unit") ?? null;
-    const label = sub?.querySelector("title")?.textContent ?? bub?.querySelector(".fm-bubble-name")?.textContent
-      ?? brace?.querySelector(".fm-label")?.textContent ?? member;
+    const holder = grab.holder;
+    const label = grab.label ?? member;
     const x0 = ev.clientX, y0 = ev.clientY;
     // MICRO-PT10 · what a move carries: the grabbed box, and the boxes of the
     // rest of the selection (their masters, not their later appearances)
-    const svg = wrap.querySelector<SVGSVGElement>("svg.fm-svg");
-    const grabbed = (sub ?? bub ?? brace)?.closest<SVGGElement>("[data-fm-box]") ?? null;
     const sel = new Set(h.create?.selection() ?? []);
     const s1 = h.selected();
     if (s1) sel.add(s1);
-    const gid = grabbed?.getAttribute("data-fm-box") ?? null;
-    type Mv = { g: SVGGElement; id: string; lane: string; x: number; y: number; w: number; h: number; top: number; bot: number; nx: number; ny: number };
+    type Mv = { key: string; id: string; lane: string; x: number; y: number; w: number; h: number; top: number; bot: number; nx: number; ny: number };
     const laneBand = (lane: string): { top: number; bot: number } | null => {
-      const r = svg?.querySelector<SVGGElement>(`[data-fm-lane="${CSS.escape(lane)}"]`);
-      if (!r) return null;
-      const top = Number(r.getAttribute("data-fm-lane-y")), hh = Number(r.getAttribute("data-fm-lane-h"));
-      return { top, bot: top + hh };
+      const l = s.lanes.find((x) => x.id === (lane || "\u0000none"));
+      return l ? { top: l.y, bot: l.y + l.height } : null;
     };
-    const mvOf = (g: SVGGElement): Mv | null => {
-      const lane = g.getAttribute("data-fm-box-lane") ?? "";
-      const band = laneBand(lane);
-      if (!band) return null;
-      const n = (k: string) => Number(g.getAttribute(k));
-      const x = n("data-fm-box-x"), y = n("data-fm-box-y");
-      return { g, id: g.getAttribute("data-fm-box")!, lane, x, y, w: n("data-fm-box-w"), h: n("data-fm-box-h"), top: band.top, bot: band.bot, nx: x, ny: y };
+    const mvOf = (key: string): Mv | null => {
+      const b = s.pal.boxes.get(key);
+      const band = b ? laneBand(b.lane) : null;
+      if (!b || !band) return null;
+      return { key, id: b.id, lane: b.lane, x: b.x, y: b.y, w: b.w, h: b.h, top: band.top, bot: band.bot, nx: b.x, ny: b.y };
     };
     const moving: Mv[] = [];
-    if (grabbed && gid && h.pins) {
-      const m0 = mvOf(grabbed);
+    const grabbed = grab.box ? s.pal.boxes.get(grab.box) ?? null : null;
+    if (grabbed && h.pins) {
+      const m0 = mvOf(grabbed.key);
       if (m0) moving.push(m0);
-      if (sel.has(gid))
-        for (const g of svg?.querySelectorAll<SVGGElement>("[data-fm-box]") ?? []) {
-          const id = g.getAttribute("data-fm-box")!;
-          if (g === grabbed || !sel.has(id) || g.querySelector(":scope > [data-fm-appearance], :scope > .fm-proposed > [data-fm-appearance]")) continue;
-          if (moving.some((m) => m.id === id)) continue;
-          const m = mvOf(g);
+      if (sel.has(grabbed.id))
+        for (const b of s.pal.boxes.values()) {
+          if (b.key === grabbed.key || !sel.has(b.id) || b.appearance) continue;
+          if (moving.some((m) => m.id === b.id)) continue;
+          const m = mvOf(b.key);
           if (m) moving.push(m);
         }
     }
-    const svgW = Number(svg?.getAttribute("width")) || 0;
-    const k = (): number => (svg ? svg.getBoundingClientRect().width / Math.max(1, svgW) : 1) || 1;
+    // the SVG's groups follow too (the panel draws them; transparent on the tab)
+    const gOf = (m: Mv): SVGGElement | null =>
+      wrap.querySelector<SVGGElement>(`[data-fm-box="${CSS.escape(m.id)}"][data-fm-box-lane="${CSS.escape(m.lane)}"]`);
+    const svgLane = (lane: string): Element | null => wrap.querySelector(`svg.fm-svg [data-fm-lane="${CSS.escape(lane)}"]`);
     let ghost: HTMLElement | null = null;
     let started = false;
     let nesting = false;
     const clearEdge = (): void => { for (const e0 of wrap.querySelectorAll("[data-fm-lane-edge]")) e0.removeAttribute("data-fm-lane-edge"); };
     const resetMove = (): void => {
-      for (const m of moving) { m.g.removeAttribute("transform"); m.g.classList.remove("fm-moving"); m.nx = m.x; m.ny = m.y; }
+      for (const m of moving) { const g = gOf(m); g?.removeAttribute("transform"); g?.classList.remove("fm-moving"); m.nx = m.x; m.ny = m.y; }
       clearEdge();
+      setLive(wrap, { moving: undefined });
     };
     const end = (): void => {
       window.removeEventListener("pointermove", move, true);
@@ -2621,7 +2981,7 @@ function armBubbleDrag(wrap: HTMLElement, h: FmHost): void {
       nesting = e.altKey || !moving.length;
       wrap.classList.toggle("fm-nesting", nesting);
       if (nesting) {
-        resetMove();
+        if ((wrap as SceneWrap).__fmLive?.moving) resetMove();
         if (!ghost) {
           ghost = document.createElement("div");
           ghost.className = "fm-ghost fm-ghost-pattern";
@@ -2642,19 +3002,22 @@ function armBubbleDrag(wrap: HTMLElement, h: FmHost): void {
       ghost?.remove();
       ghost = null;
       fmDropHover(null);
-      const kk = k();
+      const kk = viewK(wrap);
       const dx = (e.clientX - x0) / kk, dy = (e.clientY - y0) / kk;
       clearEdge();
-      const left = RAIL + 6, right = svgW - 56;   // the drawing's L0 … L1 (fmSvg)
+      const left = s.pal.left, right = s.pal.width - 56;   // the drawing's L0 … L1 (fmSvg)
+      const live = new Map<string, { dx: number; dy: number }>();
       for (const m of moving) {
         const wantY = m.y + dy;
         m.nx = Math.max(left, Math.min(m.x + dx, Math.max(left, right - m.w)));
         m.ny = Math.max(m.top + 2, Math.min(wantY, m.bot - m.h - 2));
-        if (Math.abs(m.ny - wantY) > 0.5)
-          svg?.querySelector(`[data-fm-lane="${CSS.escape(m.lane)}"]`)?.setAttribute("data-fm-lane-edge", wantY < m.ny ? "top" : "bottom");
-        m.g.setAttribute("transform", `translate(${(m.nx - m.x).toFixed(1)} ${(m.ny - m.y).toFixed(1)})`);
-        m.g.classList.add("fm-moving");
+        if (Math.abs(m.ny - wantY) > 0.5) svgLane(m.lane)?.setAttribute("data-fm-lane-edge", wantY < m.ny ? "top" : "bottom");
+        const g = gOf(m);
+        g?.setAttribute("transform", `translate(${(m.nx - m.x).toFixed(1)} ${(m.ny - m.y).toFixed(1)})`);
+        g?.classList.add("fm-moving");
+        live.set(m.key, { dx: m.nx - m.x, dy: m.ny - m.y });
       }
+      setLive(wrap, { moving: live });
     };
     const up = (e: PointerEvent): void => {
       const was = started;
@@ -2695,13 +3058,19 @@ function armBubbleDrag(wrap: HTMLElement, h: FmHost): void {
 
 /** MICRO-PT6 · the LASSO: a drag on the empty of the drawing selects the
  *  patterns (circles, braces, sub-circles) and the members whose centre falls
- *  inside; ⇧ / ⌘ held adds to the selection. */
+ *  inside; ⇧ / ⌘ held adds to the selection. MICRO-PT36 · «the empty» and
+ *  «inside» are the scene's (its hit test, its centres). */
 function armLasso(wrap: HTMLElement, h: FmHost): void {
   wrap.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 0 || spaceDown) return;
-    const el = ev.target as Element;
-    if (el.closest("[data-fm-unit], [data-fm-sub], [data-fm-member], [data-fm-rel], [data-fm-chain], button, a, input, select")) return;
-    if (!el.closest("svg.fm-svg")) return;
+    if ((ev.target as Element).closest("button, a, input, select")) return;
+    const s = fmSceneOf(wrap);
+    const w0 = worldAt(wrap, ev.clientX, ev.clientY);
+    if (!s || !w0) return;
+    // on the drawing only, and on its empty
+    if (w0.x < 0 || w0.y < 0 || w0.x > s.pal.width || w0.y > s.pal.height) return;
+    const p = pickAt(wrap, ev.clientX, ev.clientY);
+    if (p?.top || p?.rel) return;
     const x0 = ev.clientX, y0 = ev.clientY;
     const add = ev.shiftKey || ev.metaKey || ev.ctrlKey;
     let box: HTMLElement | null = null;
@@ -2731,22 +3100,13 @@ function armLasso(wrap: HTMLElement, h: FmHost): void {
       dragJustEnded = true;
       setTimeout(() => { dragJustEnded = false; }, 0);
       const r = rect(e);
-      const inside = (b: DOMRect) => {
-        const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
-        return b.width > 0 && cx >= r.l && cx <= r.r && cy >= r.t && cy <= r.b;
-      };
+      const inside = (hh: PalHit): boolean => { const c = screenOf(wrap, hh); return c.x >= r.l && c.x <= r.r && c.y >= r.t && c.y <= r.b; };
       const ids: string[] = [];
       const push = (id: string | null) => { if (id && !ids.includes(id)) ids.push(id); };
-      for (const g of wrap.querySelectorAll<SVGGElement>("[data-fm-unit]:not([data-fm-appearance])")) {
-        const shape = g.querySelector<SVGGraphicsElement>(":scope > .fm-bubble-disc") ?? g.querySelector<SVGGraphicsElement>(":scope > .fm-area");
-        if (shape && inside(shape.getBoundingClientRect())) push(g.getAttribute("data-fm-unit"));
-      }
-      for (const g of wrap.querySelectorAll<SVGGElement>("[data-fm-sub]")) {
-        const c0 = g.querySelector<SVGGraphicsElement>(":scope > circle:not(.fm-hl)");
-        if (c0 && inside(c0.getBoundingClientRect())) push(g.getAttribute("data-fm-sub"));
-      }
-      for (const g of wrap.querySelectorAll<SVGGElement>("[data-fm-member]"))
-        if (inside(g.getBoundingClientRect())) push(g.getAttribute("data-fm-member"));
+      // the same order as before: the works (not their later appearances), the sub-works, the members
+      for (const hh of s.pal.hits) if ((hh.kind === "bubble" || hh.kind === "brace") && !hh.appearance && inside(hh)) push(hh.id);
+      for (const hh of s.pal.hits) if (hh.kind === "sub" && inside(hh)) push(hh.id);
+      for (const hh of s.pal.hits) if (hh.kind === "inst" && inside(hh)) push(hh.id);
       h.create?.selectMany?.(ids, add);
     };
     const esc = (e: KeyboardEvent): void => {
