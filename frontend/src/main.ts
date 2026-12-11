@@ -543,7 +543,7 @@ const SITE_ON = featureOn("site");
 // below is behind FM_ON (`LAB` first, so the community build folds it away)
 import { evidenceColour, fmAsk, fmInspectorInto, fmIssues, fmLegendSection, fmLitOf, fmMatrixLit, fmMemberTypes,
          fmState, fmStepHead, renderFunctionalMatrixInto, setFunctionalMatrixHost, type FmRenderOpts,
-         fmView, setFmView, fmRepStatus, repStatusSign, repStatusWords } from "./functional-matrix";
+         fmView, setFmView, fmRepStatus, repStatusSign, repStatusWords, fmGeom, fmPickAt } from "./functional-matrix";
 const FM_ON = LAB && featureOn("functional-matrix");
 // MICRO-MF02 · EMBARGO · the functional overlay on the Matrix (the braces on the
 // Matrix itself, a spatial layout, the view by activity off): behind FO_ON
@@ -3908,6 +3908,11 @@ window.__EM_SCENE__ = () => {
   toRead: () => (LM_ON || FM_ON ? sketchesToRead() : null),
   fmScaleSync: (on?: boolean) => { if (FM_ON && typeof on === "boolean") { setFmScaleSync(on); renderAreaHeaders(); } return FM_ON ? fmScaleSync() : null; },
   fmSyncLog: () => (FM_ON ? fmSyncLog() : null),
+  /** MICRO-PT36 · the Palimpsest's scene: its geometry (world and page), and
+   *  what its hit test finds under a page point — the probes' and checks' way
+   *  in, instead of the SVG's attributes */
+  fmGeom: (winId?: string) => (FM_ON ? fmGeom(winId) : null),
+  fmPickAt: (x: number, y: number) => (FM_ON ? fmPickAt(x, y) : null),
   /** MICRO-PT28 C/D · the Space's pins as given to the scene: the scale they are
    *  labelled by and, per pin, the pattern of that scale that names it */
   ptRep: (winId?: string) => {

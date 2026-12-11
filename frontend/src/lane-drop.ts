@@ -39,6 +39,18 @@ export function laneAtPoint(x: number, y: number, doc: Document = document): Lan
   const wrap = body.querySelector<HTMLElement>(".fm-scroll") ?? body;
   const wr = wrap.getBoundingClientRect();
   if (x < wr.left || x > wr.right || y < wr.top || y > wr.bottom) return null;
+  // MICRO-PT36 · a drawing that is a SCENE (the Palimpsest) says its lane itself
+  // (the scene's lanes, under its view): nothing is read from the SVG
+  const fromScene = (wrap as HTMLElement & { __fmLanesAt?: (x: number, y: number) => { lane: string; name: string; top: number; bottom: number } | null }).__fmLanesAt;
+  if (fromScene) {
+    const l = fromScene(x, y);
+    if (!l) return null;
+    const g = [...body.querySelectorAll<SVGGElement>("g[data-lane-id]")].find((e) => (e.getAttribute("data-lane-id") ?? "") === l.lane);
+    if (!g) return null;
+    const t0 = Math.max(l.top, wr.top), b0 = Math.min(l.bottom, wr.bottom);
+    return { view: "palimpsest", lane: l.lane, name: l.name, el: g, body,
+             box: { left: wr.left, top: t0, width: wr.width, height: Math.max(0, b0 - t0) } };
+  }
   // the lane's place in the drawing's units (`data-lane-y/h`, the data the
   // engine reads: on the engine its own rect is not drawn, its box is empty),
   // carried to the screen by the SVG's box (its CSS transform: pan and zoom)
