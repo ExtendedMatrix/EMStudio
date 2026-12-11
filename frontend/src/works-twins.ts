@@ -18,6 +18,12 @@
  *     the units only — a nested work is not compared: the 23 Nov «Lintel»
  *     holds «Courtyard» too, its copy does not, and they are the same lintel).
  * A pure reading of the document: nothing is written.
+ *
+ * MICRO-PT40 (E.D., 11 Dec 2026) · the rule now lives in s3Dgraphy
+ * (`functional_units.twins`, the `twins` entry of `coherence`, read by the
+ * bridge with the other checks of the works): `twinsFromCoherence` turns its
+ * answer into these groups. `workTwins` stays as the RESERVE, used — and said
+ * so in the row — only when the bridge did not answer or is older than PT40.
  */
 import type { EmDocument } from "./types";
 
@@ -66,4 +72,16 @@ export function workTwins(doc: EmDocument, isUnit: (nodeType: string | undefined
   return [...groups.values()].filter((g) => g.length > 1)
     .map((g) => g.sort((a, b) => old(a).localeCompare(old(b)) || a.id.localeCompare(b.id)))
     .sort((a, b) => a[0].name.localeCompare(b[0].name, undefined, { numeric: true }));
+}
+
+/** MICRO-PT40 · the bridge's `coherence.twins` (s3Dgraphy) as the groups above:
+ *  the same shape, the oldest first as s3Dgraphy sorts them. */
+export function twinsFromCoherence(groups: ReadonlyArray<{
+  name: string; scale: string | null; members: string[];
+  units: ReadonlyArray<{ id: string; name: string; created_at: string | null; parents: string[] }>;
+}>): WorkTwin[][] {
+  return groups.filter((g) => g.units.length > 1).map((g) => g.units.map((u) => ({
+    id: u.id, name: u.name || g.name, scale: g.scale ?? null, members: g.members.length,
+    created: u.created_at ?? null, parents: [...(u.parents ?? [])],
+  })));
 }

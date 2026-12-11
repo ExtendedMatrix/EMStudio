@@ -18,6 +18,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
+import fs from "node:fs";
 
 const mem = new Map();
 globalThis.localStorage = {
@@ -306,8 +307,8 @@ function doc() {
      "an extractor with no document is offered the existing documents (extracted_from)");
   ok(!ex.some((l) => l.nodeId === "X2"), "the node itself is not offered");
   ok(!ex.some((l) => ["ep", "au"].includes(l.nodeId)), "an epoch (a lane) and an ornament are not link targets");
-  eq(M.LINK_GROUP_ORDER, ["document", "strat", "property", "extractor", "combiner"],
-     "the groups: Documenti, Unità, Proprietà, Estrattori, Combiner");
+  eq(M.LINK_GROUP_ORDER, ["document", "strat", "property", "extractor", "combiner", "work"],
+     "the groups: Documenti, Unità, Proprietà, Estrattori, Combiner, Works (MICRO-PT40, lab only)");
   const st = new M.DocumentStore(JSON.parse(JSON.stringify(d)));
   const link = ex.find((l) => l.nodeId === "D3");
   const res = M.applyExistingLink(st, "X2", link);
@@ -419,7 +420,7 @@ function doc() {
   const W = "FunctionalUnitNodeGroup";
   const us = M.workHandleEdges(W, "US");
   eq(us[0], { edgeType: "is_in_functional_unit", dir: "in" },
-    "work ↔ US: the membership first (US → work, «Is in work»), though it has no ui_phrase");
+    "work ↔ US: the membership first (US → work, «Is in work»; its ui_phrase since connections 1.6.66)");
   ok(us.some((w) => w.edgeType === "is_part_of" && w.dir === "out"), "…and the work part of a US (is_part_of, work → US)");
   for (const t of ["US", "USVs", "SF", W, "document", "property", "author", "LocationNodeGroup", "EpochNode"])
     for (const w of M.workHandleEdges(W, t))
@@ -467,6 +468,37 @@ function doc() {
   const items = M.workHandleItems("matrix", W);
   ok(!items.some((i) => CHRONO.includes(i.edgeType)), "the void's «Nuovo»: no entry through the chronology");
   ok(!items.some((i) => i.nodeType === "document"), "…so no new document from a work's maniglia (only chronology joins them)");
+}
+
+// ── MICRO-PT40 · «È nel work X» in the menu of a unit ─────────────────────────
+{
+  const W = "FunctionalUnitNodeGroup";
+  const C = JSON.parse(fs.readFileSync(new URL("../src/assets/s3Dgraphy_connections_datamodel.json", import.meta.url), "utf8"));
+  eq(C.edge_types.is_in_functional_unit.ui_phrase,
+    { as_source: "{node} in functional unit {x}", as_target: "{x} in functional unit {node}" },
+    "connections 1.6.66: is_in_functional_unit has its phrase (the member first both ways)");
+  ok(!C.edge_types.is_comparable_to.ui_phrase, "…is_comparable_to has none (its own gesture, with its role)");
+  const N = (id, node_type, extra = {}) => ({ id, node_type, name: id, description: "", ...extra });
+  const E = (source, edge_type, target) => ({ id: `${source}-${edge_type}-${target}`, source, target, edge_type });
+  const d = { format: "em.json", version: "1.0", graph: { id: "g", nodes: [
+    N("u1", "US", { name: "US12" }), N("u2", "USVs", { name: "USV100" }), N("p1", "property"),
+    N("w1", W, { name: "TempluMare" }), N("w2", W, { name: "Courtyard" }), N("w3", W, { name: "Temple" }),
+  ], edges: [E("u1", "is_in_functional_unit", "w2"), E("w2", "is_in_functional_unit", "w1")] } };
+  const k = (ls) => ls.filter((l) => l.group === "work").map((l) => `${l.name}:${l.dir}:${l.edgeType}`).sort();
+  eq(k(M.existingLinks(d, "u1")), [], "community (works off): no work is offered to a unit");
+  eq(k(M.existingLinks(d, "u1", { works: true })), ["Temple:out:is_in_functional_unit", "TempluMare:out:is_in_functional_unit"],
+    "lab: a unit is offered the works it is not in yet, by is_in_functional_unit, unit → work");
+  eq(k(M.existingLinks(d, "u2", { works: true })).length, 3, "…a USV/s too, every work");
+  eq(k(M.existingLinks(d, "w1", { works: true })), [], "…a work is not offered works here (Fa parte di / its maniglia, no cycles)");
+  eq(k(M.existingLinks(d, "p1", { works: true })), [], "…nor is a property (the datamodel does not admit it)");
+  ok(M.existingLinks(d, "u1", { works: true, anchor: true }).some((l) => l.group === "work" && l.nodeId === "w3"),
+    "…and the anchor drag reaches them too");
+  const st = new M.DocumentStore(JSON.parse(JSON.stringify(d)));
+  const res = M.applyExistingLink(st, "u1", M.existingLinks(d, "u1", { works: true }).find((l) => l.nodeId === "w3"));
+  eq([res.source, res.target], ["u1", "w3"], "the pick writes US12 → Temple (is_in_functional_unit)");
+  ok(st.doc.graph.edges.some((e) => e.source === "u1" && e.target === "w3" && e.edge_type === "is_in_functional_unit"), "…in the graph");
+  st.undo();
+  ok(!st.doc.graph.edges.some((e) => e.target === "w3"), "…one undo step");
 }
 
 // `ADD_TABLE=1 node scripts/check-add-menu.mjs` prints the context × type table

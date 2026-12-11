@@ -163,6 +163,13 @@ export interface FmCoherence {
   children_outside: Array<{ child: string; parent: string; child_life: Span; parent_life: Span }>;
   undated: Array<{ unit: string; member: string }>;
   coverage: Record<string, { name: string; interval: Span; alive: number; read: number; unread: string[] }>;
+  /** MICRO-PT40 · the twin works (s3Dgraphy `functional_units.twins`; absent: an older bridge) */
+  twins?: FmTwinGroup[];
+}
+/** MICRO-PT40 · one group of twin works, the oldest first */
+export interface FmTwinGroup {
+  name: string; scale: string | null; members: string[];
+  units: Array<{ id: string; name: string; created_at: string | null; parents: string[] }>;
 }
 export interface FmAnswer {
   lanes: FmLane[]; units: FmUnit[]; roots: string[]; readers: Record<string, string[]>;

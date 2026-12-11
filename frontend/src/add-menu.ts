@@ -516,11 +516,17 @@ const DECLARED_PARENT_PRESETS: Array<{ label: string; alias: string; kind: strin
  * context nodes, epochs) is not a link target here — an epoch is a lane, a group
  * is grouped, an ornament has its own row.
  */
-export type LinkGroup = "document" | "strat" | "property" | "extractor" | "combiner";
+export type LinkGroup = "document" | "strat" | "property" | "extractor" | "combiner" | "work";
+/** MICRO-PT40 · EMBARGO (lab, `opts.works`) · the works a node can be put in:
+ *  their own group, last, and only `is_in_functional_unit` (connections 1.6.66
+ *  gave it its phrase, «{node} in functional unit {x}», in the lab «è nel work»). */
+export const WORK_TYPE = "FunctionalUnitNodeGroup";
+export const WORK_EDGE = "is_in_functional_unit";
 const PARADATA_TYPES = SECTIONS.find((s) => s.label === "Paradata")?.types ?? [];
 export const LINK_GROUP_ORDER: LinkGroup[] = [
   "document", "strat",
   ...(PARADATA_TYPES.filter((t) => t !== "document") as LinkGroup[]),
+  "work",
 ];
 
 export function linkGroupOf(nodeType: string | undefined): LinkGroup | null {
@@ -566,7 +572,7 @@ export interface ExistingLink {
 export function existingLinks(
   doc: EmDocument,
   selId: string,
-  opts: { anchor?: boolean } = {},
+  opts: { anchor?: boolean; works?: boolean } = {},
 ): ExistingLink[] {
   const nodes = doc.graph.nodes;
   const sel = nodes.find((n) => n.id === selId);
@@ -580,6 +586,17 @@ export function existingLinks(
   const out: ExistingLink[] = [];
   for (const n of nodes) {
     if (n.id === selId) continue;
+    // MICRO-PT40 · EMBARGO · a work: «X è nel work W», nothing else (the order
+    // in time and the comparison stay with the work's own gestures); from a
+    // work it is not offered — a work goes inside a work by «Fa parte di» and
+    // its maniglia, which refuse a cycle
+    if (opts.works && n.node_type === WORK_TYPE) {
+      if (selType === WORK_TYPE || !allowedEdgeTypes(selType, WORK_TYPE).includes(WORK_EDGE)) continue;
+      if (have.has(relationKey({ source: selId, target: n.id, edge_type: WORK_EDGE }))) continue;
+      out.push({ nodeId: n.id, nodeType: n.node_type, name: String(n.name ?? n.id),
+        description: String(n.description ?? ""), group: "work", edgeType: WORK_EDGE, dir: "out", relation: "for" });
+      continue;
+    }
     const group = linkGroupOf(n.node_type);
     if (!group) continue;
     const base = {
