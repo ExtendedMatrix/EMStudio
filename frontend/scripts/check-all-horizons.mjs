@@ -38,6 +38,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+// MICRO-PT37 · the drawing is read from its scene (lab hooks), no longer from an SVG
+import { count, find, waitHits } from "./scene-probe.mjs";
 
 const FE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = path.resolve(FE, "..");
@@ -114,6 +116,15 @@ const attrOf = (tag, a) => (new RegExp(`${a}="([^"]*)"`).exec(tag) ?? [])[1] ?? 
   eq(tagsOf(FM.fmSvg(fmAnswer([old]), 800, null, t), "data-fm-unit", "RUIN").length, 1, "…an older answer (no `present`): once, as before");
   eq(FM.fmLanesOf(ruin), ["L1", "L3", "L2"], "fmLanesOf: the home lane first, then the others");
   // a child inside an instance only when it is present there
+  // MICRO-PT37 · the same drawing as a SCENE (what the engine paints and the page's
+  // hooks give the checks): the same appearances, the same instances, the same dash
+  {
+    const sc = FM.fmScene(fmAnswer([ruin]), 800, null, t).scene;
+    const hs = sc.pal.hits.filter((h) => (h.kind === "brace" || h.kind === "bubble") && h.id === "RUIN");
+    eq(hs.map((h) => [h.facts.in, h.facts.appearance, h.facts.dash || null, h.facts.share]), [["L3", "L1", "3.5 2", 1], ["L2", "L1", "3.5 2", 1], ["L1", null, null, 1]],
+       "PT37 · the scene: the same three appearances (in, of, dashed, share) as the SVG");
+    eq(sc.pal.hits.filter((h) => h.kind === "inst" && h.fu === "RUIN").map((h) => h.id), ["W", "W", "W", "OLD"], "PT37 · …the same instances");
+  }
   const room = unit("ROOM", { parents: ["RUIN"], lanes: ["L1"], present: [{ id: "L1", share: 1 }] });
   const svg2 = FM.fmSvg(fmAnswer([{ ...ruin, children: ["ROOM"] }, room]), 800, null, t);
   eq(tagsOf(svg2, "data-fm-unit", "ROOM").length, 1, "…a room alive only in the home lane is not in the instances");
@@ -129,6 +140,14 @@ const attrOf = (tag, a) => (new RegExp(`${a}="([^"]*)"`).exec(tag) ?? [])[1] ?? 
   eq(g.map((x) => [attrOf(x, "data-lm-in"), attrOf(x, "data-lm-appearance")]), [["L1", null], ["L3", "L1"], ["L2", "L1"]],
      "LM · a row on three horizons: the master in its home lane, two instances");
   eq(tagsOf(svg, "data-lm-row", "T").length, 1, "…a row on one horizon once");
+  // MICRO-PT37 · the Landscape Matrix as a SCENE: the same rows, the same appearances
+  {
+    const sc = LM.lmScene(a, { t }).scene;
+    eq(sc.pal.hits.filter((h) => h.kind === "row" && h.id === "R").map((h) => [h.facts.in, h.facts.appearance]), [["L1", null], ["L3", "L1"], ["L2", "L1"]],
+       "PT37 · LM scene: the same master and instances as the SVG");
+    eq(sc.pal.hits.filter((h) => h.kind === "row" && h.id === "T").length, 1, "PT37 · …the row on one horizon once");
+    eq(sc.lanes.map((l) => [l.id, l.horizon]), [["L3", "horizon"], ["L2", "horizon"], ["L1", "horizon"]], "PT37 · …its lanes the horizons, neutral and dashed (PT33)");
+  }
   eq((svg.match(/class="lm-span"/g) ?? []).length, 0, "…no dotted life line: the instances say it");
   const legacy = { ...a, rows: a.rows.map((r) => { const c = { ...r }; delete c.present; return c; }) };
   const svgOld = LM.lmSvg(legacy, { t });
@@ -291,21 +310,24 @@ try {
   await page.waitForFunction(() => (window.__EM_SCENE__?.()?.nodes?.length ?? 0) > 5, null, { timeout: 120000 });
   const made = await H(page, () => { const D = window.__EM_DRAG__; const id = D.splitDoc(D.activeWinId()); return id && D.retype(id, "functional-matrix") ? id : null; });
   ok(!!made, "page · an area turned into «Matrix funzionale»");
-  await page.waitForSelector('.tile-fmbody [data-fm-unit="RUIN"]', { timeout: 60000 });
-  const ruin = await H(page, () => [...document.querySelectorAll('.tile-fmbody [data-fm-unit="RUIN"]')].map((e) => ({
-    in: e.getAttribute("data-fm-in"), app: e.getAttribute("data-fm-appearance"),
-    dash: e.querySelector(":scope > path")?.getAttribute("stroke-dasharray") ?? null,
-    members: [...e.querySelectorAll(":scope > [data-fm-member]")].map((m) => m.getAttribute("data-fm-member")) })));
+  await waitHits(page, { scope: ".tile-fmbody", kind: "unit", id: "RUIN" }, { timeout: 60000 });
+  const insts = await find(page, { scope: ".tile-fmbody", kind: "inst", fu: "RUIN" });
+  const ruin = (await find(page, { scope: ".tile-fmbody", kind: "unit", id: "RUIN" })).map((h) => ({
+    in: h.facts.in ?? null, app: h.facts.appearance ?? null,
+    // the braces' dash as the SVG wrote it (whole: none)
+    dash: h.facts.dash || null,
+    members: insts.filter((m) => m.box === h.box).map((m) => m.id) }));
   eq(ruin.map((r) => [r.in, r.app]), [["EP_MED", "EP_ROM"], ["EP_TARD", "EP_ROM"], ["EP_ROM", null]],
      "page · the ruin (Romana → Medievale) drawn THREE times: master in Romana, instances in Tardoantica and Medievale");
   eq(ruin.map((r) => r.dash), ["3.5 2", "3.5 2", null], "…the instances' braces dashed, the master's whole");
   ok(ruin.every((r) => r.members.includes("USM1")), "…the Roman wall, still standing, inside each of them");
-  eq(await H(page, () => [...document.querySelectorAll('.tile-fmbody [data-fm-unit="VILLA"]')].map((e) => e.getAttribute("data-fm-in"))), ["EP_ROM"],
+  eq((await find(page, { scope: ".tile-fmbody", kind: "unit", id: "VILLA" })).map((h) => h.facts.in), ["EP_ROM"],
      "…the villa (0–400) only in Romana: touching Tardoantica (400–600) at its border is not entering it");
   ok(await H(page, () => !!document.querySelector('.tile-fmbody [data-fm-legend="appearance"]')), "…the legend says what dashed braces are");
   await sceneClick(page, { id: "RUIN", kind: "brace", lane: "EP_MED" });
-  await page.waitForFunction(() => window.__EM_DRAG__.functionalMatrix()?.selected === "RUIN" || document.querySelector('.tile-fmbody [data-fm-unit="RUIN"][data-fm-selected="1"]'), null, { timeout: 15000 });
-  eq(await H(page, () => document.querySelectorAll('.tile-fmbody [data-fm-unit="RUIN"][data-fm-selected="1"]').length), 3,
+  await page.waitForFunction(() => window.__EM_DRAG__.functionalMatrix()?.selected === "RUIN" || (window.__EM_DRAG__.fmFind({ scope: ".tile-fmbody", kind: "unit", id: "RUIN", facts: { selected: true } }) ?? []).length, null, { timeout: 15000 });
+  await waitHits(page, { scope: ".tile-fmbody", kind: "unit", id: "RUIN", facts: { selected: true } }, { n: 3, timeout: 15000 }).catch(() => {});
+  eq(await count(page, { scope: ".tile-fmbody", kind: "unit", id: "RUIN", facts: { selected: true } }), 3,
      "…a click on an instance selects the unit: its three appearances marked");
   if (SHOTS) await (await page.$(".tile-fmbody"))?.screenshot({ path: path.join(SHOTS, "mf09-fm-ruin.png") });
   eq(errors, [], "no page error");

@@ -32,6 +32,13 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as esbuild from "esbuild";
+// MICRO-PT37 · the Functional Matrix is read from its scene (lab hooks), no longer from an SVG
+import { find, geoms, has, lm, waitHits, waitLm } from "./scene-probe.mjs";
+// a work's or an instance's box on the page (the scene's geometry: the old `.fm-area` / instance group)
+const hitBox = async (page, q) => { const h = (await find(page, q)).find((x) => !x.appearance) ?? (await find(page, q))[0];
+  return h ? { x: h.page.x, y: h.page.y, width: h.page.w, height: h.page.h } : null; };
+const unitQ = (id) => ({ scope: ".tile-fmbody", kind: "unit", id });
+const instQ = (key) => ({ scope: ".tile-fmbody", kind: "inst", facts: { inst: key } });
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -280,7 +287,7 @@ try {
   ok(true, "the tab «Funzionale» is on the bar (lab, switch on)");
   ok(await H(page, () => /Funzionale/.test(document.querySelector('[data-ws="functional"]')?.textContent ?? "")), "…named «Funzionale»");
   await page.click('[data-ws="functional"]');
-  await page.waitForSelector(".tile-fmbody [data-fm-unit]", { timeout: 60000 });
+  await waitHits(page, { scope: ".tile-fmbody", kind: "unit" }, { timeout: 60000 });
   const wins = await H(page, () => window.__EM_DRAG__.wins().map((w) => w.type).sort());
   eq(wins, ["functional-matrix", "functional-plan", "functional-proposals", "graph", "inspector", "landscape-cube", "table"].sort(),
      "the tab (MF07, the desk): Matrix | Functional Matrix | Space and Cube, the Proposals, the Inspector and the coherence");
@@ -306,15 +313,14 @@ try {
   const placeBefore = await H(page, () => window.__EM_DRAG__.stored("US7"));
   const from = await H(page, () => window.__EM_DRAG__.jarNodeScreen("US7"));
   ok(!!from, `US7 drawn in the Matrix (${JSON.stringify(from)})`);
-  const castle = await page.$('.tile-fmbody [data-fm-unit="CASTLE"] > .fm-area');
-  const cb = await castle.boundingBox();
+  const cb = await hitBox(page, unitQ("CASTLE"));
   const to = { x: cb.x + cb.width - 30, y: cb.y + cb.height - 12 };
   eq(await H(page, (p) => window.__EM_DRAG__.jarDropAt(p.x, p.y), to), "CASTLE", "the drop point is inside the castle's braces");
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 8 });
   await page.mouse.move(to.x, to.y, { steps: 8 });
-  ok(await H(page, () => document.querySelector('.tile-fmbody [data-fm-unit="CASTLE"]')?.getAttribute("data-fm-drop") === "1"),
+  ok((await geoms(page, ".tile-fmbody")).some((g) => g.live.drop?.unit === "CASTLE" && g.live.drop.ok),
      "during the drag the castle's braces light up");
   await page.mouse.up();
   await page.waitForFunction(() => window.__EM_DRAG__.hasEdge("US7", "CASTLE", "is_in_functional_unit"), null, { timeout: 20000 });
@@ -322,7 +328,7 @@ try {
   eq(await H(page, () => window.__EM_DRAG__.stored("US7")), placeBefore, "…the master stays where it was in the Matrix (nothing moved)");
   await waitToast(page, /US7 → «castello» · ✓ viva nella vita dell'unità/, "the check of coherence at the release: «✓ viva nella vita dell'unità», with Annulla");
   ok(await H(page, () => [...document.querySelectorAll("#toast .toast-action")].some((b) => /Annulla/.test(b.textContent))), "…the toast keeps «Annulla»");
-  await page.waitForSelector('.tile-fmbody [data-fm-inst="CASTLE:US7"]', { timeout: 20000 });
+  await waitHits(page, instQ("CASTLE:US7"), { timeout: 20000 });
   ok(true, "the Functional Matrix draws the instance CASTLE:US7");
   // the reading, signed and dated
   const rd = await H(page, () => {
@@ -356,8 +362,8 @@ try {
 
   // B · inside the Functional Matrix: an instance moved, then copied with Alt
   const drag = async (sel, toSel, alt) => {
-    const a = await (await page.$(sel)).boundingBox();
-    const bx = await (await page.$(toSel)).boundingBox();
+    const a = await hitBox(page, sel);
+    const bx = await hitBox(page, toSel);
     await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
     await page.mouse.down();
     await page.mouse.move(bx.x + bx.width - 20, bx.y + bx.height - 8, { steps: 10 });
@@ -366,20 +372,20 @@ try {
     await page.mouse.up();
     if (alt) await page.keyboard.up("Alt");
   };
-  await page.waitForSelector('.tile-fmbody [data-fm-inst="VILLA:USM4"]');
-  await drag('.tile-fmbody [data-fm-inst="VILLA:USM4"]', '.tile-fmbody [data-fm-unit="STABLE"] > .fm-area', false);
+  await waitHits(page, instQ("VILLA:USM4"));
+  await drag(instQ("VILLA:USM4"), unitQ("STABLE"), false);
   await page.waitForFunction(() => !window.__EM_DRAG__.hasEdge("USM4", "VILLA", "is_in_functional_unit"), null, { timeout: 20000 }).catch(() => {});
   eq([await member(page, "USM4", "VILLA"), await member(page, "USM4", "STABLE")], [false, true],
      "an instance dragged from the villa to the stable: the membership MOVES (USM4 was already in the stable: kept once)");
   await H(page, () => window.__EM_DRAG__.undo());
   ok(await member(page, "USM4", "VILLA"), "undo: back in the villa");
-  await page.waitForSelector('.tile-fmbody [data-fm-inst="CASTLE:USM10"]');
-  await drag('.tile-fmbody [data-fm-inst="CASTLE:USM10"]', '.tile-fmbody [data-fm-unit="HALL"] > .fm-area', true);
+  await waitHits(page, instQ("CASTLE:USM10"));
+  await drag(instQ("CASTLE:USM10"), unitQ("HALL"), true);
   await page.waitForFunction(() => window.__EM_DRAG__.hasEdge("USM10", "HALL", "is_in_functional_unit"), null, { timeout: 20000 });
   eq([await member(page, "USM10", "CASTLE"), await member(page, "USM10", "HALL")], [true, true],
      "with Alt: COPIED — USM10 in the castle and in the hall (the wall of two rooms)");
   await waitToast(page, /USM10 anche in «sala» \(copia\)/, "…said «anche in «sala» (copia)»");
-  await page.waitForSelector('.tile-fmbody [data-fm-inst="HALL:USM10"]', { timeout: 20000 });
+  await waitHits(page, instQ("HALL:USM10"), { timeout: 20000 });
   await shot(page, "jar-1-copied", ".tile-fmbody");
   await H(page, () => window.__EM_DRAG__.undo());
 
@@ -423,8 +429,7 @@ try {
   eq([made.name, made.scale, made.epoch, made.parent, made.members, made.fn, made.fnName, !!made.reading, made.selected],
      ["cappella", "room", "EP_MED", "CASTLE", ["US7", "USM20"], "cappella", "primary_function", true, true],
      "a new functional unit: name, scale, first epoch, inside the castle, its members, its function, the signed reading; selected");
-  await page.waitForFunction((u) => !!document.querySelector(`.tile-fmbody [data-fm-unit="CASTLE"] [data-fm-unit="${u}"]`),
-    await H(page, () => window.__EM_DRAG__.jar().last.unit), { timeout: 20000 });
+  await waitHits(page, { scope: ".tile-fmbody", kind: "unit", id: await H(page, () => window.__EM_DRAG__.jar().last.unit), in: "CASTLE" }, { timeout: 20000 });
   ok(true, "…drawn as braces nested in the castle's");
   await waitToast(page, /Nuovo pattern «cappella» con 2 membri · ✓/, "…the toast says it, checked");
   await shot(page, "jar-2-cappella", ".tile-fmbody");
@@ -487,7 +492,7 @@ try {
       await r.page.waitForFunction(() => window.__EM_DRAG__.allNodes().some((n) => n.name === "SU003"), null, { timeout: 120000 });
     }
     await r.page.click('[data-ws="functional"]');
-    await r.page.waitForSelector(".tile-fmbody [data-fm-unit]", { timeout: 90000 });
+    await waitHits(r.page, { scope: ".tile-fmbody", kind: "unit" }, { timeout: 90000 });
     const a = (await H(r.page, () => window.__EM_DRAG__.functionalMatrix())).answer;
     const id = Object.fromEntries(a.units.map((u) => [u.name, u.id]));
     eq(a.units.length, 9, "Templu Mare fu-prova in «Funzionale»: the nine units");
@@ -495,8 +500,8 @@ try {
     const nodes = Object.values(real.graphs)[0].nodes;
     const byName = (n) => nodes.find((x) => x.name === n)?.id;
     if (LAND) {
-      await r.page.waitForSelector(".tile-lmbody [data-lm-row], [data-lm-row]", { timeout: 90000 }).catch(() => {});
-      ok(await H(r.page, () => document.querySelectorAll("[data-lm-row]").length > 40), "the Landscape Matrix of Sarmizegetusa beside it (47 identities)");
+      await waitLm(r.page, undefined, "(g) => g.rows.length > 0", 90000).catch(() => {});
+      ok(((await lm(r.page))?.rows ?? []).filter((x) => !x.appearance).length > 40, "the Landscape Matrix of Sarmizegetusa beside it (47 identities)");
     }
     await shot(r.page, "jar-3-templu-workspace");
     // C · MF02's open point: the overlay's note says what the Matrix shows now —
@@ -522,9 +527,14 @@ try {
     const p0 = await H(r.page, (u) => window.__EM_DRAG__.jarNodeScreen(u), free);
     const portico = id["portico (colonnato e architrave)"];
     if (p0) {
-      await H(r.page, (u) => document.querySelector(`.tile-fmbody [data-fm-unit="${u}"] > .fm-area`)?.scrollIntoView({ block: "center" }), portico);
+      // the portico in sight: the panel scrolled (an SVG panel) or panned (on the engine) to it
+      await H(r.page, (u) => { const h = (window.__EM_DRAG__.fmFind({ scope: ".tile-fmbody", kind: "unit", id: u }) ?? [])[0];
+        const w = document.querySelector(".tile-fmbody .fm-scroll"); if (!h || !w) return;
+        const r = w.getBoundingClientRect(); const dx = h.sx - (r.left + r.width / 2), dy = h.sy - (r.top + r.height / 2);
+        if (w.classList.contains("fm-canvas") && w.dataset.fmWin && window.__EM_DRAG__.pt10View) { const v = window.__EM_DRAG__.pt10View(w.dataset.fmWin); window.__EM_DRAG__.pt10SetView(w.dataset.fmWin, { x: v.x - dx, y: v.y - dy }); }
+        else w.scrollBy(dx, dy); }, portico);
       await r.page.waitForTimeout(300);
-      const box2 = await (await r.page.$(`.tile-fmbody [data-fm-unit="${portico}"] > .fm-area`)).boundingBox();
+      const box2 = await hitBox(r.page, unitQ(portico));
       const tgt = { x: box2.x + box2.width - 25, y: box2.y + box2.height - 10 };
       const at = await H(r.page, (q) => window.__EM_DRAG__.jarDropAt(q.x, q.y), tgt);
       ok(at === portico, `the drop point is in the portico's braces (${at}; from ${JSON.stringify(p0)} to ${JSON.stringify(tgt)})`);
@@ -539,7 +549,7 @@ try {
       ok(chk.status === "ok", `…checked by the bridge (${JSON.stringify(chk)}; ${await toastText(r.page)})`);
       await H(r.page, () => window.__EM_DRAG__.undo());
       ok(!(await H(r.page, ([m, u]) => window.__EM_DRAG__.hasEdge(m, u, "is_in_functional_unit"), [free, portico])), "…undo takes it back");
-      await r.page.waitForFunction(([m, u]) => !document.querySelector(`.tile-fmbody [data-fm-inst="${u}:${m}"]`), [free, portico], { timeout: 20000 });
+      await waitHits(r.page, instQ(`${portico}:${free}`), { op: "==", n: 0, timeout: 20000 });
       ok(true, "…and the Functional Matrix draws it no more");
     } else ok(true, "(the unit is not on screen in the Matrix: the real drag skipped)");
     // the lasso in the Space on the proxies → a new functional unit

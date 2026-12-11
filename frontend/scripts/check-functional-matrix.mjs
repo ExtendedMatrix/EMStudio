@@ -30,6 +30,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as esbuild from "esbuild";
+// MICRO-PT37 · the drawing is read from its scene (lab hooks), no longer from an SVG
+import { clickHit, count, find, geoms, has, waitHits } from "./scene-probe.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -213,7 +215,7 @@ async function makeArea(page) {
     return id && D.retype(id, "functional-matrix") ? id : null;
   });
   ok(!!made, "an area turned into «Matrix funzionale» (the type menu's gesture)");
-  await page.waitForSelector(".tile-fmbody [data-fm-unit]", { timeout: 60000 });
+  await waitHits(page, { scope: ".tile-fmbody", kind: "unit" }, { timeout: 60000 });
   return made;
 }
 const shot = async (page, name, sel = ".tile-fmbody") => {
@@ -229,59 +231,57 @@ try {
   const st = await fm();
   eq([st.status, st.units], ["ok", 6], "the page asked the bridge: six functional units");
   // A · lanes, braces, instances
-  eq(await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-fm-lane]")].map((e) => e.getAttribute("data-fm-lane"))),
+  const G0 = (await geoms(page, ".tile-fmbody"))[0];
+  eq(G0.lanes.map((l) => (l.id === "\u0000none" ? "" : l.id)),
      ["EP_MED", "EP_TARD", "EP_ROM"], "the lanes of the Matrix, in its order");
-  const ev = await H(page, () => Object.fromEntries([...document.querySelectorAll(".tile-fmbody [data-fm-unit]")]
-    .map((e) => [e.getAttribute("data-fm-unit"), e.getAttribute("data-fm-evidence")])));
+  const ev = Object.fromEntries((await find(page, { scope: ".tile-fmbody", kind: "unit" })).map((h) => [h.id, h.facts.evidence]));
   eq([ev.CASTLE, ev.VILLA, ev.HALL, ev.STORES], ["stratigraphic", "stratigraphic", "symbol", "reconstructive"],
      "the colour of the braces is the evidence (US red, none grey, only USV blue)");
   // MICRO-PT1 · the hall has no member read: an EMPTY bubble («?», no fill),
   // its border dotted as a symbol's braces were
-  const colour = await H(page, () => [...document.querySelectorAll('.tile-fmbody [data-fm-unit="HALL"] > circle.fm-bubble-disc')]
-    .map((p) => [p.getAttribute("stroke-dasharray"), p.getAttribute("fill")]));
+  const colour = (await find(page, { scope: ".tile-fmbody", kind: "bubble", id: "HALL" })).map((h) => [h.facts.dash || null, h.facts.fill]);
   ok(colour.length === 1 && colour[0][0] && colour[0][1] === "none", "a symbol's bubble is dotted; content not known: empty");
-  ok(await H(page, () => document.querySelector('.tile-fmbody [data-fm-unit="HALL"]')?.getAttribute("data-fm-empty") === "1"
-                         && document.querySelector('.tile-fmbody [data-fm-unit="HALL"] .fm-count')?.textContent === "?"),
+  ok(await (async () => { const f = (await find(page, { scope: ".tile-fmbody", kind: "unit", id: "HALL" }))[0]?.facts; return f?.empty === true && f.count === "?"; })(),
      "…marked empty, «?» inside (PT1: not the same as a bubble closed by the zoom)");
-  ok(await H(page, () => !!document.querySelector('.tile-fmbody [data-fm-unit="CASTLE"] [data-fm-unit="HALL"]')
-                         && !!document.querySelector('.tile-fmbody [data-fm-unit="CASTLE"] [data-fm-unit="TOWER"]')),
+  ok(await has(page, { scope: ".tile-fmbody", kind: "unit", id: "HALL", in: "CASTLE" })
+     && await has(page, { scope: ".tile-fmbody", kind: "unit", id: "TOWER", in: "CASTLE" }),
      "the hall and the tower are braces nested in the castle's");
-  const inst = await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-fm-inst]")].map((e) => e.getAttribute("data-fm-inst")));
+  const inst = (await find(page, { scope: ".tile-fmbody", kind: "inst" })).map((h) => h.facts.inst);
   ok(inst.includes("VILLA:USM1") && inst.includes("CASTLE:USM1"), "USM1, shared, is an instance in the villa AND in the castle");
-  eq(await H(page, () => document.querySelector('.tile-fmbody [data-fm-inst="CASTLE:USM1"]')?.getAttribute("data-fm-from")), "EP_ROM",
+  const usm1 = (await find(page, { scope: ".tile-fmbody", kind: "inst", facts: { inst: "CASTLE:USM1" } }))[0]?.facts ?? {};
+  eq(usm1.from, "EP_ROM",
      "the Roman wall in the castle comes from an earlier lane");
-  ok(await H(page, () => document.querySelector('.tile-fmbody [data-fm-inst="CASTLE:USM1"] .fm-from')?.textContent === "↑Romana"),
+  ok(usm1.fromName === "↑Romana",
      "…and says «↑Romana»");
-  ok(await H(page, () => [...document.querySelectorAll('.tile-fmbody [data-fm-inst="CASTLE:USM1"] :is(rect,polygon,ellipse)')].some((e) => e.getAttribute("stroke-dasharray"))),
+  ok(!!usm1.dash,
      "an instance is the master's glyph, dashed");
-  ok(await H(page, () => document.querySelector('.tile-fmbody [data-fm-inst="CASTLE:USM2"]')?.classList.contains("fm-dead")),
+  ok(await has(page, { scope: ".tile-fmbody", kind: "inst", facts: { inst: "CASTLE:USM2", dead: true } }),
      "a member not alive in the unit is marked");
   // a unit with many members: closed with its number, a click opens it —
   // MICRO-PT1: closed, a pattern is a BUBBLE (a circle, its number inside)
-  ok(await H(page, () => document.querySelector('.tile-fmbody [data-fm-unit="STORES"]')?.getAttribute("data-fm-collapsed") === "1"
-                         && document.querySelector('.tile-fmbody [data-fm-unit="STORES"]')?.getAttribute("data-fm-bubble") === "1"
-                         && !!document.querySelector('.tile-fmbody [data-fm-unit="STORES"] circle.fm-bubble-disc')
-                         && document.querySelector('.tile-fmbody [data-fm-unit="STORES"] .fm-count')?.textContent === "26"),
+  ok(await (async () => { const h = (await find(page, { scope: ".tile-fmbody", kind: "unit", id: "STORES" }))[0];
+                          return h?.kind === "bubble" && h.facts.collapsed === true && h.facts.bubble === true && h.r > 0 && h.facts.count === "26"; })(),
      "the stores (26 members) are drawn closed: a bubble with «26» (PT1)");
   await shot(page, "fm-1-castello");
   // MICRO-PT6: one click SELECTS the circle (a node), two in time open it
   await sceneClick(page, { id: "STORES", kind: "bubble" }, 2);
-  await page.waitForFunction(() => !document.querySelector('.tile-fmbody [data-fm-unit="STORES"]')?.hasAttribute("data-fm-collapsed"));
-  eq(await H(page, () => document.querySelectorAll('.tile-fmbody [data-fm-inst^="STORES:"]').length), 26, "two clicks on the number (a double click, PT6) open them");
-  await page.click('.tile-fmbody [data-fm-unit="STORES"] .fm-fold');
-  await page.waitForFunction(() => document.querySelector('.tile-fmbody [data-fm-unit="STORES"]')?.getAttribute("data-fm-collapsed") === "1");
+  await waitHits(page, { scope: ".tile-fmbody", kind: "brace", id: "STORES", facts: { collapsed: false } });
+  eq(await count(page, { scope: ".tile-fmbody", kind: "inst", fu: "STORES" }), 26, "two clicks on the number (a double click, PT6) open them");
+  ok(await clickHit(page, { scope: ".tile-fmbody", kind: "brace", id: "STORES" }, { at: "fold" }), "…its «−» is in the scene");
+  await waitHits(page, { scope: ".tile-fmbody", kind: "bubble", id: "STORES", facts: { collapsed: true } });
   ok(true, "…and «−» closes them again");
   // the chain
-  eq(await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-fm-chain]")].map((e) => [e.getAttribute("data-fm-kind"), e.querySelector("text")?.textContent])),
+  const chains = (G) => G.flatMap((g) => g.curves.filter((c) => c.facts.chain)).map((c) => c.facts);
+  eq(chains(await geoms(page, ".tile-fmbody")).map((f) => [f.kind, f.label]),
      [["reuse", "riuso"], ["reuse", "riuso"]], "the changed_from chain dotted, its kind in Italian");
-  ok(await H(page, () => getComputedStyle(document.querySelector(".tile-fmbody .fm-chainline")).strokeDasharray.startsWith("0.1")),
+  ok(chains(await geoms(page, ".tile-fmbody")).every((f) => String(f.dash).startsWith("0.1")),
      "…dotted");
   // B · the cross selection
-  await page.click('.tile-fmbody [data-fm-inst="CASTLE:USM1"]');
+  await clickHit(page, { scope: ".tile-fmbody", kind: "inst", facts: { inst: "CASTLE:USM1" } }, { at: "centre" });
   await page.waitForFunction(() => window.__EM_DRAG__.selected()[0] === "USM1");
   let s = await fm();
   eq(s.lit.fus.sort(), ["CASTLE", "VILLA"], "a click on a unit: the functional units that read it light up");
-  eq(await H(page, () => Object.fromEntries([...document.querySelectorAll(".tile-fmbody [data-fm-unit]")].map((e) => [e.getAttribute("data-fm-unit"), e.getAttribute("data-fm-lit")]))),
+  eq(Object.fromEntries((await find(page, { scope: ".tile-fmbody", kind: "unit" })).map((h) => [h.id, String(h.facts.lit)])),
      { VILLA: "1", CASTLE: "1", STABLE: "0", HALL: "0", TOWER: "0", STORES: "0" }, "…drawn lit, the others dimmed");
   await page.waitForSelector('.fm-insp-fm-readers [data-fm-go="CASTLE"]', { timeout: 20000 });
   eq(await H(page, () => [...document.querySelectorAll(".fm-insp-fm-readers [data-fm-go]")].map((b) => b.getAttribute("data-fm-go"))), ["VILLA", "CASTLE"],
@@ -342,13 +342,13 @@ try {
     // MICRO-PT2 · the steps are the declared scales: building · room · component
     eq(await H(r.page, () => document.querySelector(".tile-fmbody [data-fm-scale-steps]")?.getAttribute("data-fm-scale-steps")),
        "building room component", "PT2 · the steps of Templu Mare are its declared scales");
-    eq(await H(r.page, () => [...document.querySelectorAll(".tile-fmbody [data-fm-chain] text")].map((t) => t.textContent).sort()),
+    eq(chains(await geoms(r.page, ".tile-fmbody")).map((f) => f.label).sort(),
        ["ricostruzione", "rovina"], "the chain temple → ruin → restored temple, in Italian (step «edificio»)");
     await shot(r.page, "fm-4-templu-mare");
     await r.page.click('.tile-fmbody [data-fm-step="detail"]');
     await r.page.waitForSelector('.tile-fmbody [data-fm-zoom-label="room"]', { timeout: 20000 });
-    await r.page.waitForSelector(".tile-fmbody [data-fm-inst]", { timeout: 20000 });
-    const inst = await H(r.page, () => [...document.querySelectorAll(".tile-fmbody [data-fm-inst]")].map((e) => e.getAttribute("data-fm-inst")));
+    await waitHits(r.page, { scope: ".tile-fmbody", kind: "inst" }, { timeout: 20000 });
+    const inst = (await find(r.page, { scope: ".tile-fmbody", kind: "inst" })).map((h) => h.facts.inst);
     ok(inst.includes(`${id["portico (colonnato e architrave)"]}:${su003}`) && inst.includes(`${id.cortile}:${su003}`),
        `the enclosure SU003 (step «ambiente»): an instance in the portico and one in the courtyard (${su003}; ${inst.filter((x) => x.endsWith(su003 ?? "?")).join(" ")})`);
     await shot(r.page, "fm-4b-templu-ambiente");

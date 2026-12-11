@@ -28,6 +28,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as esbuild from "esbuild";
+// MICRO-PT37 · the Landscape Matrix and the Palimpsest are read from their scenes (lab hooks), no longer from an SVG
+import { clickHit, find, geoms, has, lm, waitHits, waitLm } from "./scene-probe.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -266,20 +268,25 @@ const shot = async (page, name, sel = ".tile-fmbody") => {
   const el = await page.$(sel);
   await (el ?? page).screenshot({ path: path.join(SHOTS, `${name}.png`) });
 };
-const rowsDrawn = (page) => H(page, () => Object.fromEntries([...document.querySelectorAll(".tile-fmbody [data-lm-row]")]
-  .map((e) => [e.getAttribute("data-lm-row"), { ev: e.getAttribute("data-lm-evidence"), lane: e.getAttribute("data-lm-lane"),
-    kind: e.getAttribute("data-lm-kind"), members: Number(e.getAttribute("data-lm-members")), rule: e.getAttribute("data-lm-rule"),
-    unc: e.hasAttribute("data-lm-uncertain"), alt: e.hasAttribute("data-lm-alt") }])));
+// MICRO-PT37 · the rows as the scene draws them (`lmGeom`: each row's facts, its old data-lm-*)
+const rowsDrawn = async (page, scope = ".tile-fmbody") => {
+  const g = await lm(page, scope);
+  return Object.fromEntries((g?.rows ?? []).map((r) => [r.id, { ev: r.facts.evidence, lane: r.facts.lane, kind: r.facts.kind, members: Number(r.facts.members),
+    rule: r.facts.rule, unc: r.facts.uncertain === true, alt: r.facts.alt === true }]));
+};
+const lmCols = async (page, scope = ".tile-fmbody") => ((await lm(page, scope))?.columns ?? []).map((c) => c.code);
+const lmLanes = async (page, scope = ".tile-fmbody") => ((await lm(page, scope))?.lanes ?? []).map((l) => (l.id === "\u0000none" ? "" : l.id));
+const waitEvidence = (page, id, ev, timeout = 30000) => waitLm(page, ".tile-fmbody", `(g) => g.rows.find((r) => r.id === ${JSON.stringify(id)} && !r.appearance)?.facts.evidence === ${JSON.stringify(ev)}`, timeout);
 
 try {
   const { ctx, page, errors } = await open([TEMPLE, LAND]);
   const lmWin = await area(page, "landscape-matrix");
-  await page.waitForSelector(".tile-fmbody [data-lm-row]", { timeout: 60000 });
+  await waitLm(page, ".tile-fmbody");
   let st = await lmOf(page);
   eq([st.status, st.answer.rows.length], ["ok", 8], "the page asked the bridge: seven identities and a UT");
-  eq(await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-lm-col]")].map((e) => e.getAttribute("data-lm-code"))),
+  eq(await lmCols(page),
      ["S01", "S02", "S03", "S04", "S05", "S10"], "A · a column per site, in the order of the codes");
-  eq(await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-lm-lane]:not([data-lm-row])")].map((e) => e.getAttribute("data-lm-lane"))),
+  eq(await lmLanes(page),
      ["H7", "H56", "H4", "H3", "H2", "H1", "H0", ""], "…the lanes of the container's horizons, «no horizon» last");
   let rows = await rowsDrawn(page);
   eq([rows.TEMPLE.lane, rows.RUIN.lane, rows.REST.lane, rows.OLDER.lane], ["H2", "H4", "H7", "H1"],
@@ -287,32 +294,36 @@ try {
   ok(Object.values(rows).filter((r) => r.kind === "identity").every((r) => r.ev === "symbol"), "…all symbols (grey, dotted) while nothing is bound");
   eq([rows.UT20.kind, rows.UT20.lane], ["ut", "H7"], "…the UT a hexagon, in the lane of its observation (2015)");
   ok(rows.TOMBS.unc && rows.ALT.alt && rows.ALT.lane === "", "…«H2–H3?» uncertain, the alternative reading marked, in «no horizon»");
-  ok(await H(page, () => !!document.querySelector('.tile-fmbody [data-lm-chain="RUIN_cf_TEMPLE"]') && !!document.querySelector('.tile-fmbody [data-lm-after="TOMBS_after_COLONY"]')),
+  ok(await (async () => { const g = await lm(page, ".tile-fmbody"); return g.chains.some((c) => c.id === "RUIN_cf_TEMPLE") && g.after.some((c) => c.id === "TOMBS_after_COLONY"); })(),
      "…the changed_from chain (dotted) and is_after (thin)");
   // MICRO-PT33 (E.D., 11 Dec 2026: «un solo motore») · it no longer scrolls
   // sideways: a canvas with the Matrix's pan, zoom and «Fit», its lanes drawn
   // by the Matrix's renderer (the chips pinned to the left), one per horizon
-  ok(await H(page, () => { const s = document.querySelector(".tile-fmbody .lm-scroll"); return s.classList.contains("fm-canvas") && s.classList.contains("fm-engine")
-       && Number(s.dataset.fmEngine) === s.querySelectorAll("g[data-lane-y]").length && s.querySelectorAll(":scope > canvas.fm-lanes-cv").length === 2
-       && !!s.parentElement.querySelector("[data-fm-fit]"); }), "…on the Matrix's engine: pan, zoom, «Fit», the lanes drawn by its renderer");
+  ok(await (async () => { const n = (await lm(page, ".tile-fmbody")).lanes.length;
+       return H(page, (n) => { const s = document.querySelector(".tile-fmbody .lm-scroll"); return s.classList.contains("fm-canvas") && s.classList.contains("fm-engine")
+       && Number(s.dataset.fmEngine) === n && s.querySelectorAll(":scope > canvas.fm-lanes-cv").length === 2
+       && !!s.parentElement.querySelector("[data-fm-fit]"); }, n); })(), "…on the Matrix's engine: pan, zoom, «Fit», the lanes drawn by its renderer");
+  // MICRO-PT37 · a SCENE as the Palimpsest's: painted on the engine's canvas, no SVG in the page
+  ok(await H(page, () => { const s = document.querySelector(".tile-fmbody .lm-scroll"); return !!s.querySelector(":scope > canvas.fm-scene-cv") && !s.querySelector("svg"); }),
+     "PT37 · …a scene painted on the engine's canvas, no SVG of it in the page");
   // MICRO-MF09 · a row in EVERY horizon its life touches: the master in its
   // home lane, the others instances (dashed braces); no dotted line any more
-  const apps = await H(page, () => Object.fromEntries(["TOMBS", "RUIN", "TEMPLE"].map((id) => [id,
-    [...document.querySelectorAll(`.tile-fmbody [data-lm-row="${id}"]`)].map((e) => ({
-      in: e.getAttribute("data-lm-in"), app: e.getAttribute("data-lm-appearance"),
-      // MICRO-PT1 · the handle is a bubble now: its circle carries the dash
-      dashed: [...e.querySelectorAll("path, circle.lm-bubble")].every((p) => (p.getAttribute("stroke-dasharray") ?? "").startsWith("3.5 2")) }))])));
+  const lmRowsAll = (await lm(page, ".tile-fmbody")).rows;
+  const apps = Object.fromEntries(["TOMBS", "RUIN", "TEMPLE"].map((id) => [id, lmRowsAll.filter((r) => r.id === id).map((r) => ({
+    in: r.facts.in, app: r.facts.appearance ?? null,
+    // MICRO-PT1 · the handle is a bubble now: its circle carries the dash
+    dashed: String(r.facts.dash ?? "").startsWith("3.5 2") }))]));
   eq(apps.TOMBS.map((a) => [a.in, a.app]), [["H2", null], ["H3", "H2"]],
      "MF09 · «H2–H3?»: drawn in H2 (the master) AND in H3 (an instance of the H2 row)");
   eq(apps.RUIN.map((a) => [a.in, a.app]), [["H4", null], ["H7", "H4"], ["H56", "H4"]],
      "MF09 · the ruin on THREE horizons: master in H4, instances in H5–H6 and H7");
   ok(apps.RUIN.slice(1).every((a) => a.dashed) && !apps.RUIN[0].dashed, "…the instances drawn dashed (a symbol's dashed and dotted), the master not");
   eq(apps.TEMPLE.length, 1, "…a row whose life touches one horizon only once");
-  eq(await H(page, () => document.querySelectorAll(".tile-fmbody .lm-span").length), 0, "…no dotted life line: the instances say it");
+  eq((await lm(page, ".tile-fmbody")).lm.spans.length, 0, "…no dotted life line: the instances say it");
   // C · the bond declared from the page
   eq(await H(page, () => document.querySelector('[data-lm-bind="TEMPLE-GRAPH"]')?.value), "", "C · the bar «Grafi citati»: the temple, no site");
   await page.selectOption('[data-lm-bind="TEMPLE-GRAPH"]', "site_S03");
-  await page.waitForFunction(() => document.querySelector('.tile-fmbody [data-lm-row="TEMPLE"]')?.getAttribute("data-lm-evidence") === "stratigraphic", null, { timeout: 30000 });
+  await waitEvidence(page, "TEMPLE", "stratigraphic");
   rows = await rowsDrawn(page);
   eq([rows.TEMPLE.ev, rows.RUIN.ev, rows.REST.ev, rows.OLDER.ev], ["stratigraphic", "stratigraphic", "stratigraphic", "documentary"],
      "bound to S03: its identities take their members from the temple graph (red; the earlier phase, only USD, orange)");
@@ -325,12 +336,12 @@ try {
   await shot(page, "lm-2-bound");
   // «Annulla» takes it back
   await page.click(".toast-action");
-  await page.waitForFunction(() => document.querySelector('.tile-fmbody [data-lm-row="TEMPLE"]')?.getAttribute("data-lm-evidence") === "symbol", null, { timeout: 30000 });
+  await waitEvidence(page, "TEMPLE", "symbol");
   ok(true, "«Annulla»: the bond goes, the temple a symbol again");
   await page.selectOption('[data-lm-bind="TEMPLE-GRAPH"]', "site_S03");
-  await page.waitForFunction(() => document.querySelector('.tile-fmbody [data-lm-row="TEMPLE"]')?.getAttribute("data-lm-evidence") === "stratigraphic", null, { timeout: 30000 });
+  await waitEvidence(page, "TEMPLE", "stratigraphic");
   // the card of a row
-  await page.click('.tile-fmbody [data-lm-row="TEMPLE"] .fm-hit');
+  ok(await clickHit(page, { scope: ".tile-fmbody", kind: "row", id: "TEMPLE", lm: true }, { at: "centre" }), "PT37 · the temple's row in the scene, clicked at its point");
   await page.waitForSelector('[data-lm-card="TEMPLE"]', { timeout: 10000 });
   const card = await H(page, () => Object.fromEntries([...document.querySelectorAll('[data-lm-card="TEMPLE"] [data-lm-row-key]')]
     .map((r) => [r.getAttribute("data-lm-row-key"), r.querySelector(".fm-v")?.textContent ?? ""])));
@@ -341,10 +352,10 @@ try {
   await activate(page, "TEMPLE-GRAPH");
   await H(page, (w) => window.__EM_DRAG__.retype(w, "functional-matrix"), lmWin);
   await page.waitForSelector(".tile-fmbody [data-fm-zoom]", { timeout: 60000 });
-  await page.waitForSelector(".tile-fmbody [data-fm-unit]", { timeout: 60000 });
-  eq(await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-fm-lane]")].map((e) => e.getAttribute("data-fm-lane"))),
+  await waitHits(page, { scope: ".tile-fmbody", kind: "unit" }, { timeout: 60000 });
+  eq(((await geoms(page, ".tile-fmbody"))[0]?.lanes ?? []).map((l) => (l.id === "\u0000none" ? "" : l.id)),
      ["H7", "H56", "H4", "H3", "H2", "H1", "H0"], "B · step 1, inside the building: the same lanes, the container's horizons");
-  ok(await H(page, () => !!document.querySelector('.tile-fmbody [data-fm-unit="T"] [data-fm-unit="A"]')), "…the temple with its rooms");
+  ok(await has(page, { scope: ".tile-fmbody", kind: "unit", id: "A", in: "T" }), "…the temple with its rooms");
   // MICRO-PT2 · B1: the temple DECLARES its scales (building, room×2, component) → the steps are the scales,
   // and with the landscape open the widest is the territory (the city), as the Cube's
   const steps = () => H(page, () => {
@@ -363,13 +374,13 @@ try {
   await page.focus(".tile-fmbody.fm-body");
   await page.keyboard.press("ArrowRight");
   await waitCur("territory");
-  await page.waitForFunction(() => document.querySelectorAll(".tile-fmbody [data-lm-col]").length === 6, null, { timeout: 20000 });
+  await waitLm(page, ".tile-fmbody", "(g) => g.columns.length === 6", 20000);
   ok(true, "PT2 · → on the focused panel: the territory, the city (every column)");
   await shot(page, "lm-3-pt2-territorio");
   await page.focus(".tile-fmbody.fm-body");
   await page.keyboard.press("ArrowLeft");
   await waitCur("building");
-  await page.waitForSelector('.tile-fmbody [data-fm-unit="T"]', { timeout: 20000 });
+  await waitHits(page, { scope: ".tile-fmbody", kind: "unit", id: "T" }, { timeout: 20000 });
   ok(true, "PT2 · ← back to the building");
   eq(errors, [], "no page error");
   await ctx.close();
@@ -380,12 +391,12 @@ try {
   await area(page, "landscape-matrix");
   await page.waitForSelector('[data-lm-bind="TEMPLE-GRAPH"]', { timeout: 60000 });
   await page.selectOption('[data-lm-bind="TEMPLE-GRAPH"]', "site_S03");
-  await page.waitForFunction(() => document.querySelector('.tile-fmbody [data-lm-row="TEMPLE"]')?.getAttribute("data-lm-evidence") === "stratigraphic", null, { timeout: 30000 });
+  await waitEvidence(page, "TEMPLE", "stratigraphic");
   const lmWin2 = await H(page, () => window.__EM_DRAG__.activeWinId());
   await activate(page, "TEMPLE-GRAPH");
   await H(page, (w) => window.__EM_DRAG__.retype(w, "functional-matrix"), lmWin2);
   await page.waitForSelector(".tile-fmbody [data-fm-zoom]", { timeout: 60000 });
-  await page.waitForSelector(".tile-fmbody [data-fm-unit]", { timeout: 60000 });
+  await waitHits(page, { scope: ".tile-fmbody", kind: "unit" }, { timeout: 60000 });
   ok(await H(page, () => !document.querySelector(".tile-fmbody [data-fm-scale-steps]")), "B2 · no scale declared: the PT1 steps, not the scales");
   // MICRO-PT1 · the slider is gone: STEPS, ← closer · the step's name · → farther
   const level = async () => {
@@ -415,30 +426,30 @@ try {
   await page.waitForFunction(() => document.querySelector(".tile-fmbody [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") === "1", null, { timeout: 20000 });
   ok(true, "PT1 · ← back to step 1");
   await zoomTo(2);
-  await page.waitForSelector(".tile-fmbody [data-lm-row]", { timeout: 30000 });
-  eq(await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-lm-col]")].map((e) => e.getAttribute("data-lm-code"))), ["S03"],
+  await waitLm(page, ".tile-fmbody", "(g) => g.rows.length > 0", 30000);
+  eq(await lmCols(page), ["S03"],
      "step 2, the building in time: the column of its site");
   eq(await H(page, () => document.querySelector(".tile-fmbody .lm-zoom-label")?.textContent), "l'edificio nel tempo", "…named in Italian");
-  ok(await H(page, () => /tempio · 2/.test(document.querySelector('.tile-fmbody [data-lm-row="TEMPLE"] .lm-label')?.textContent ?? "")
-                         && document.querySelector('.tile-fmbody [data-lm-rooms="TEMPLE"]')?.textContent === "aedes · portico"),
+  ok(await (async () => { const r = (await lm(page, ".tile-fmbody")).rows.find((x) => x.id === "TEMPLE" && !x.appearance);
+                          return /tempio · 2/.test(String(r?.facts.label ?? "")) && r?.facts.rooms === "aedes · portico"; })(),
      "…the identity with the number of its members and the names of its rooms");
-  eq(await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-lm-lane]:not([data-lm-row])")].map((e) => e.getAttribute("data-lm-lane")).filter(Boolean)),
+  eq((await lmLanes(page)).filter(Boolean),
      ["H7", "H56", "H4", "H3", "H2", "H1", "H0"], "…the same lanes");
   await shot(page, "lm-3-zoom2");
   // a click on the identity selects the temple graph's own unit
-  await page.click('.tile-fmbody [data-lm-row="TEMPLE"] .fm-hit');
+  await clickHit(page, { scope: ".tile-fmbody", kind: "row", id: "TEMPLE", lm: true }, { at: "centre" });
   await page.waitForFunction(() => window.__EM_DRAG__.selected()[0] === "T", null, { timeout: 10000 });
   ok(true, "…a click on «tempio» selects the temple graph's «tempio» (the Inspector follows)");
   await zoomTo(3);
-  await page.waitForFunction(() => document.querySelectorAll(".tile-fmbody [data-lm-col]").length === 5, null, { timeout: 20000 });
-  eq(await H(page, () => [...document.querySelectorAll(".tile-fmbody [data-lm-col]")].map((e) => e.getAttribute("data-lm-code"))),
+  await waitLm(page, ".tile-fmbody", "(g) => g.columns.length === 5", 20000);
+  eq(await lmCols(page),
      ["S01", "S02", "S03", "S04", "S05"], "step 3, the site with its neighbours");
   await shot(page, "lm-4-zoom3");
   await zoomTo(4);
-  await page.waitForFunction(() => document.querySelectorAll(".tile-fmbody [data-lm-col]").length === 6, null, { timeout: 20000 });
+  await waitLm(page, ".tile-fmbody", "(g) => g.columns.length === 6", 20000);
   ok(true, "step 4, the city: every column (the Landscape Matrix)");
   await zoomTo(1);
-  await page.waitForSelector(".tile-fmbody [data-fm-unit]", { timeout: 20000 });
+  await waitHits(page, { scope: ".tile-fmbody", kind: "unit" }, { timeout: 20000 });
   ok(true, "back to step 1: the Functional Matrix of the building");
   eq(errors, [], "no page error (B2)");
   await ctx.close();
@@ -450,8 +461,8 @@ try {
     const w = await area(o.page, "functional-matrix");
     await o.page.waitForSelector(".tile-fmbody [data-fm-zoom]", { timeout: 60000 });
     await H(o.page, (x) => window.__EM_DRAG__.setZoom(x, 2), w);
-    await o.page.waitForSelector(".tile-fmbody [data-lm-row]", { timeout: 30000 });
-    eq(await H(o.page, () => [...document.querySelectorAll(".tile-fmbody [data-lm-row]")].map((e) => e.getAttribute("data-lm-row")).sort()), ["F", "T"],
+    await waitLm(o.page, ".tile-fmbody", "(g) => g.rows.length > 0", 30000);
+    eq(Object.keys(await rowsDrawn(o.page)).sort(), ["F", "T"],
        "no landscape: step 2 draws the graph's own identities");
     await H(o.page, (x) => window.__EM_DRAG__.setZoom(x, 3), w);
     await o.page.waitForSelector('.tile-fmbody [data-lm-state="nolandscape"]', { timeout: 20000 });
@@ -466,7 +477,7 @@ try {
     // a saved area of the type (the lab knows the type) says why it is empty
     await H(o.page, () => { const D = window.__EM_DRAG__; D.retype(D.splitDoc(D.activeWinId()), "landscape-matrix"); });
     await o.page.waitForFunction(() => /funzione in embargo/.test(document.querySelector(".tile-fmbody")?.textContent ?? ""), null, { timeout: 20000 });
-    ok(await H(o.page, () => !document.querySelector("[data-lm-row]")), "switch off: an area of the type draws nothing and says why");
+    ok(await H(o.page, () => !document.querySelector(".lm-scroll, [data-lm-row]") && !window.__EM_DRAG__.lmGeom?.()), "switch off: an area of the type draws nothing and says why");
     await o.ctx.close();
   }
 
@@ -474,7 +485,7 @@ try {
   if (REAL) {
     const r = await open([REAL.temple, REAL.land]);
     await area(r.page, "landscape-matrix");
-    await r.page.waitForSelector(".tile-fmbody [data-lm-row]", { timeout: 120000 });
+    await waitLm(r.page, ".tile-fmbody", "(g) => g.rows.length > 0", 120000);
     const a = (await lmOf(r.page)).answer;
     const ids = a.rows.filter((x) => x.kind === "identity");
     eq([ids.length, a.columns.filter((c) => c.id).length, a.lanes.length], [47, 25, 7],
@@ -491,8 +502,8 @@ try {
     await r.page.waitForSelector(".tile-fmbody [data-fm-zoom]", { timeout: 60000 });
     await H(r.page, (x) => window.__EM_DRAG__.setZoom(x, 3), fw);
     // two areas now: the Landscape Matrix and the Functional Matrix (the one with the zoom)
-    await r.page.waitForFunction(() => document.querySelectorAll(".tile-fmbody:has([data-fm-zoom]) [data-lm-col]").length === 5, null, { timeout: 60000 });
-    eq(await H(r.page, () => [...document.querySelectorAll(".tile-fmbody:has([data-fm-zoom]) [data-lm-col]")].map((e) => e.getAttribute("data-lm-code"))),
+    await waitLm(r.page, ".tile-fmbody:has([data-fm-zoom])", "(g) => g.columns.length === 5", 60000);
+    eq(await lmCols(r.page, ".tile-fmbody:has([data-fm-zoom])"),
        ["S13", "S14", "S15", "S16", "S17"], "the temple's zoom 3: S15 among S13–S17");
     await shot(r.page, "lm-6-templu-zoom3", ".tile-fmbody:has([data-fm-zoom])");
     eq(r.errors, [], "the real case: no page error");

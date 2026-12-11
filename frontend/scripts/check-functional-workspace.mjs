@@ -29,6 +29,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as esbuild from "esbuild";
+// MICRO-PT37 · the Palimpsest is read from its scene (lab hooks), no longer from an SVG
+import { find, waitHits } from "./scene-probe.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -423,8 +425,10 @@ try {
   await page.waitForFunction((id) => { const p = window.__EM_DRAG__.jarNodeScreen(id); return !!p && p.x > 0 && p.y > 0 && p.x < innerWidth && p.y < innerHeight; }, su2, { timeout: 8000 })
     .catch(async () => console.error("jump:", JSON.stringify(await H(page, (id) => ({ p: window.__EM_DRAG__.jarNodeScreen(id), active: window.__EM_DRAG__.activeWinId() }), su2))));
   const from = await H(page, (id) => window.__EM_DRAG__.jarNodeScreen(id), su2);
-  await page.waitForSelector(`.tile-fmbody [data-fm-unit="${acc.fu}"] > .fm-area`, { timeout: 30000 });
-  const area = await (await page.$(`.tile-fmbody [data-fm-unit="${acc.fu}"] > .fm-area`)).boundingBox();
+  await waitHits(page, { scope: ".tile-fmbody", kind: "unit", id: acc.fu }, { timeout: 30000 });
+  // the work's drop area: its circle or its braces, on the page (the scene's geometry)
+  const area = await (async () => { const h = (await find(page, { scope: ".tile-fmbody", kind: "unit", id: acc.fu })).find((x) => !x.appearance);
+    return { x: h.page.x, y: h.page.y, width: h.page.w, height: h.page.h }; })();
   const to = { x: area.x + area.width - 20, y: area.y + area.height - 8 };
   ok(!!from, "the trascinamento: SU002 drawn in the Matrix of the desk");
   await page.mouse.move(from.x, from.y);

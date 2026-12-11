@@ -27,6 +27,8 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+// MICRO-PT37 · the Palimpsest is read from its scene (lab hooks), no longer from an SVG
+import { count, find, geoms, waitHits } from "./scene-probe.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -152,7 +154,7 @@ try {
     const { ctx, page, errors } = await open(DOC);
     const win = await H(page, () => window.__EM_DRAG__.activeWinId());
     await page.locator(`[data-win="${win}"] [data-gview-pick]`).first().selectOption("pattern");   // MICRO-PT11 · the view selector
-    await page.waitForSelector(".pt-layer [data-fm-bubble]", { timeout: 60000 });
+    await waitHits(page, { scope: ".pt-layer", kind: "bubble" }, { timeout: 60000 });
     await W(page, 800);
     // ── 2 · the pure parts ──
     const pure = await H(page, async () => {
@@ -196,14 +198,16 @@ try {
     // ── 3 · group two circles into a pattern ──
     eq(await stepList(page), ["building", "room"], "3 · the steps before: building · room (PT11: «Matrix» is no option of the scales, ← still lands there)");
     const villa = await idOf(page, "villa"), stalla = await idOf(page, "stalla");
-    await page.locator(`.pt-layer [data-fm-unit="${villa}"][data-fm-bubble] .fm-bubble-name`).first().click();
+    // the circle's name row, a point of the scene (fmFind), clicked by the pointer
+    const nameAt = async (id) => (await find(page, { scope: ".pt-layer", kind: "bubble", id }))[0]?.name;
+    { const p = await nameAt(villa); await page.mouse.click(p.x, p.y); }
     await W(page, 300);
     ok(await H(page, () => document.querySelector(".pt-layer [data-pt5-group]")?.disabled === false), "3 · «Group into a pattern…» on the tab, enabled with a selection");
-    await page.locator(`.pt-layer [data-fm-unit="${stalla}"][data-fm-bubble] .fm-bubble-name`).first().click({ modifiers: ["Shift"] });
+    { const p = await nameAt(stalla); await page.keyboard.down("Shift"); await page.mouse.click(p.x, p.y); await page.keyboard.up("Shift"); }
     await W(page, 500);
-    eq(await H(page, () => [...document.querySelectorAll(".pt-layer [data-fm-bubble][data-fm-selected]")].map((g) => g.getAttribute("data-fm-unit")).sort()),
+    eq((await find(page, { scope: ".pt-layer", kind: "bubble", facts: { selected: true } })).map((h) => h.id).sort(),
        [stalla, villa].sort(), "3 · ⇧-click: both circles marked (the multiple selection)");
-    eq(await H(page, () => document.querySelectorAll(".pt-layer [data-fm-bubble][data-fm-selected].fm-dim").length), 0, "3 · …neither of them dimmed");
+    eq(await count(page, { scope: ".pt-layer", kind: "bubble", facts: { selected: true, dim: true } }), 0, "3 · …neither of them dimmed");
     await shot(page, "pt5-1-two-selected");
     await page.click(".pt-layer [data-pt5-group]");
     await page.waitForSelector(`${DLG} [data-pt5-form]`, { timeout: 10000 });
@@ -243,7 +247,7 @@ try {
     await page.click(`${DLG} [data-dialog-ok]`);
     await waitUnits(page, 8);
     await goStep(page, "territory");
-    const empty = await H(page, () => [...document.querySelectorAll(".pt-layer [data-fm-bubble][data-fm-empty]")].map((g) => g.querySelector(".fm-count")?.textContent));
+    const empty = (await find(page, { scope: ".pt-layer", kind: "bubble", facts: { empty: true } })).map((h) => h.facts.count);
     eq(empty, ["?"], "3 · «città»: the empty circle with «?» (the content not known) at its step");
     await page.click(".pt-layer [data-pt5-new]");
     await page.waitForSelector(`${DLG} [data-pt5-form="new"]`, { timeout: 10000 });
@@ -257,13 +261,12 @@ try {
     await goStep(page, "territory");
     // ── a circle dropped on a circle ──
     const citta = await idOf(page, "città"), prov = await idOf(page, "provincia");
-    const at = (id) => H(page, (x) => { const r = document.querySelector(`.pt-layer [data-fm-unit="${x}"][data-fm-bubble] .fm-bubble-disc`).getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, id);
+    const at = async (id) => { const h = (await find(page, { scope: ".pt-layer", kind: "bubble", id }))[0]; return { x: h.sx, y: h.sy }; };
     const a = await at(citta), z = await at(prov);
     // MICRO-PT10 (deliberate): a plain drag MOVES a circle (and pins it); ⌥ + drag puts it inside
     await page.mouse.move(a.x, a.y); await page.keyboard.down("Alt"); await page.mouse.down();
     for (let k = 1; k <= 10; k++) { await page.mouse.move(a.x + (z.x - a.x) * k / 10, a.y + (z.y - a.y) * k / 10); await W(page, 25); }
-    eq(await H(page, (x) => document.querySelector(`.pt-layer [data-fm-unit="${x}"]`)?.getAttribute("data-fm-drop"), prov), "1", "3 · ⌥ + dragging «città»: «provincia» lights up");
+    eq((await geoms(page, ".pt-layer")).map((g) => g.live.drop).find(Boolean)?.unit === prov && (await geoms(page, ".pt-layer")).some((g) => g.live.drop?.ok) ? "1" : null, "1", "3 · ⌥ + dragging «città»: «provincia» lights up");
     await page.mouse.up(); await page.keyboard.up("Alt");
     await page.waitForFunction(([c, p]) => window.__EM_DRAG__.functionalMatrix().answer.units.find((u) => u.id === c)?.parents?.includes(p), [citta, prov], { timeout: 15000 });
     ok(true, "3 · dropped: «città» inside «provincia» (is_in_functional_unit)");
