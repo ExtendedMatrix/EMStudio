@@ -438,6 +438,37 @@ function doc() {
   ok(!items.some((i) => i.nodeType === W), "…no new work from the void (works are not in the add catalogue)");
 }
 
+// ── MICRO-PT39 · the SHORT menu of the work's maniglia (E.D., PT38 q.3: ok) ──
+// membership, composition, comparison and the non-chronological edges it
+// already offered; the chronology (is_after, changed_from, has_same_time)
+// leaves the gesture and stays in the Inspector — DECLARED here.
+{
+  const W = "FunctionalUnitNodeGroup";
+  const CHRONO = ["is_after", "changed_from", "has_same_time"];
+  eq([...M.WORK_CHRONOLOGY], CHRONO, "the chronology the gesture leaves to the Inspector: is_after, changed_from, has_same_time");
+  // the datamodel still admits it (nothing removed there) …
+  ok(CHRONO.every((e) => M.allowedEdgeTypes(W, "US").includes(e) || M.allowedEdgeTypes("US", W).includes(e)),
+    "the datamodel still admits the chronology between a work and a US (the Inspector writes it)");
+  // … the gesture does not offer it, for any type
+  for (const t of ["US", "USD", "USVs", "SF", W, "document", "property", "author", "license", "LocationNodeGroup", "EpochNode"])
+    ok(!M.workHandleEdges(W, t).some((w) => CHRONO.includes(w.edgeType)), `work ↔ ${t}: no chronology in the gesture's menu`);
+  const key = (l) => l.map((w) => `${w.edgeType}|${w.dir}`).sort();
+  eq(key(M.workHandleEdges(W, "US")), ["is_in_functional_unit|in", "is_part_of|out"].sort(),
+    "work ↔ US: only «Is in work» and «Is part of» (was seven with the chronology)");
+  ok(M.workHandleEdges(W, "USVs").length === 1 && M.workHandleEdges(W, "USVs")[0].edgeType === "is_in_functional_unit",
+    "work ↔ USV: only the membership");
+  eq(key(M.workHandleEdges(W, W)), ["is_comparable_to|out", "is_in_functional_unit|in", "is_in_functional_unit|out"].sort(),
+    "work ↔ work: nesting both ways and «Is comparable to», nothing else");
+  eq(M.workHandleEdges(W, "property").map((w) => w.edgeType), ["has_property"], "the non-chronological ones stay: property");
+  ok(M.workHandleEdges(W, "LocationNodeGroup").map((w) => w.edgeType).join() === "is_in_location", "…site");
+  ok(M.workHandleEdges(W, "author").map((w) => w.edgeType).join() === "has_author", "…author");
+  ok(M.workHandleEdges(W, "license").map((w) => w.edgeType).join() === "has_license", "…licence");
+  eq(M.workHandleEdges(W, "document"), [], "work ↔ document: only chronology in the datamodel → nothing in the gesture (the page says «set it in the Inspector»)");
+  const items = M.workHandleItems("matrix", W);
+  ok(!items.some((i) => CHRONO.includes(i.edgeType)), "the void's «Nuovo»: no entry through the chronology");
+  ok(!items.some((i) => i.nodeType === "document"), "…so no new document from a work's maniglia (only chronology joins them)");
+}
+
 // `ADD_TABLE=1 node scripts/check-add-menu.mjs` prints the context × type table
 // as Markdown, for the night's report (generated, never written by hand)
 if (process.env.ADD_TABLE) {

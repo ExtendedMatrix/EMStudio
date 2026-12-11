@@ -360,6 +360,14 @@ export function handleItems(ctx: AddContext, selType: string | undefined, dir: H
 // in either direction — `allowedEdgeTypes(work, other)` (the work the source)
 // and `allowedEdgeTypes(other, work)` (the other the source). Nothing invented:
 // an edge the datamodel does not list is not offered.
+//
+// MICRO-PT39 (E.D., 11 Dec, PT38 q.3: «ok») · the SHORT menu: the gesture
+// offers membership (`is_in_functional_unit`), composition (`is_part_of`),
+// comparison (`is_comparable_to`) and the non-chronological edges it already
+// offered (property, site, author, licence, epoch). The CHRONOLOGY
+// (`is_after`, `changed_from`, `has_same_time`) leaves the gesture's menu and
+// stays in the Inspector — the datamodel still admits it, the gesture just
+// does not draw it (`WORK_CHRONOLOGY`).
 
 /** one edge the work's maniglia can draw: `out` = work → other, `in` = other → work */
 export interface WorkEdge { edgeType: string; dir: "out" | "in" }
@@ -370,8 +378,11 @@ const WORK_EDGE_ORDER = ["is_in_functional_unit", "is_comparable_to", "is_part_o
   "has_property", "has_first_epoch", "survive_in_epoch", "has_author", "has_license", "has_semantic_shape"];
 const workEdgeRank = (e: string): number => {
   const i = WORK_EDGE_ORDER.indexOf(e);
-  return i >= 0 ? i : WORK_EDGE_ORDER.length + (e === "is_after" || e === "changed_from" || e === "has_same_time" ? 1 : 0);
+  return i >= 0 ? i : WORK_EDGE_ORDER.length;
 };
+/** MICRO-PT39 · the chronology the work's maniglia no longer offers (the
+ *  Inspector keeps it) */
+export const WORK_CHRONOLOGY: readonly string[] = ["is_after", "changed_from", "has_same_time"];
 
 /** The edges of the work's maniglia between two types: `allowedEdgeTypes`, NOT
  *  only the phrased ones of `menuEdgeTypes` — the membership of a work
@@ -381,7 +392,7 @@ const workEdgeRank = (e: string): number => {
  *  phrase is needed. Still out: what no tool writes (`read_only_sources`, the
  *  property → document of the extractor's chain), the revision of a file
  *  (`was_revision_of`, written by `replaceFile`), the generic connector. */
-const WORK_NEVER = new Set(["was_revision_of", GENERIC_EDGE]);
+const WORK_NEVER = new Set(["was_revision_of", GENERIC_EDGE, ...WORK_CHRONOLOGY]);
 function workEdgeTypes(from: string | undefined, to: string | undefined): string[] {
   if (throughExtractor(from, to)) return [];
   const readOnly = readOnlyEdgeTypes(from, to);
