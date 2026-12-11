@@ -2485,12 +2485,22 @@ function armScene(wrap: HTMLElement): void {
   const back = wrap.querySelector(":scope > canvas.fm-lanes-back");
   if (back) back.after(cv); else wrap.prepend(cv);
 }
-function paintScene(wrap: HTMLElement, v?: FmView): void {
+/** one paint per frame: a pan sends many views between two frames, only the
+ *  last one is painted (the view is read again when the frame comes) */
+const scenePending = new Set<HTMLElement>();
+function paintScene(wrap: HTMLElement, _v?: FmView): void {
+  if (!wrap.querySelector(":scope > canvas.fm-scene-cv") || !fmSceneOf(wrap)) return;
+  if (typeof requestAnimationFrame === "undefined") { paintSceneNow(wrap); return; }
+  if (scenePending.has(wrap)) return;
+  scenePending.add(wrap);
+  requestAnimationFrame(() => { scenePending.delete(wrap); if (wrap.isConnected) paintSceneNow(wrap); });
+}
+function paintSceneNow(wrap: HTMLElement): void {
   const cv = wrap.querySelector<HTMLCanvasElement>(":scope > canvas.fm-scene-cv");
   const s = fmSceneOf(wrap);
   if (!cv || !s) return;
   const id = wrap.dataset.fmWin;
-  paintPalimpsest(cv, wrap, s, v ?? (id ? fmView(id) : { k: 1, x: 0, y: 0 }), (wrap as SceneWrap).__fmLive ?? {});
+  paintPalimpsest(cv, wrap, s, id ? fmView(id) : { k: 1, x: 0, y: 0 }, (wrap as SceneWrap).__fmLive ?? {});
 }
 /** the drawing's origin on the page and its zoom: the view on the tab, the
  *  SVG's place in the panel (no view there: the drawing scrolls) */

@@ -290,6 +290,18 @@ function inkReader(el: HTMLElement): (ink: Ink | undefined) => string {
   };
 }
 
+/** the layer of a scene's canvas: the scene painted once, at one zoom, over
+ *  the panel and a margin; a pan only moves it (the paths are rasterised once,
+ *  not at every frame — measured: the first pan of an open drawing fell to
+ *  ~24 fps when every frame re-rasterised thousands of paths) */
+interface PalLayer { cv: HTMLCanvasElement; s: PalScene; k: number; dpr: number; W: number; H: number; theme: string; vx: number; vy: number }
+const layerOf = new WeakMap<HTMLCanvasElement, PalLayer>();
+/** the zoom of the last paint: a layer is built only when the zoom holds
+ *  (a zoom in progress paints the panel directly, frame by frame) */
+const lastKOf = new WeakMap<HTMLCanvasElement, number>();
+const LAYER_MARGIN = 200;            // CSS px around the panel
+const LAYER_MAX_PX = 16e6;           // device pixels: beyond, painted directly
+
 /** Paint a Palimpsest scene on `cv` (sized to `wrap`), view `v` (k, x, y). */
 export function paintPalimpsest(cv: HTMLCanvasElement, wrap: HTMLElement, s: PalScene, v: { k: number; x: number; y: number }, live: PalLive = {}): void {
   const W = Math.max(1, wrap.clientWidth), H = Math.max(1, wrap.clientHeight);
@@ -299,10 +311,41 @@ export function paintPalimpsest(cv: HTMLCanvasElement, wrap: HTMLElement, s: Pal
   const ctx = cv.getContext("2d");
   if (!ctx) return;
   const ink = inkReader(wrap);
+  const isLive = !!(live.moving?.size || live.drop || live.dragging);
+  const m = LAYER_MARGIN, LW = W + 2 * m, LH = H + 2 * m;
+  const zooming = lastKOf.get(cv) !== v.k;
+  lastKOf.set(cv, v.k);
+  if (isLive || zooming || LW * LH * dpr * dpr > LAYER_MAX_PX || typeof document === "undefined") {
+    layerOf.delete(cv);
+    drawScene(ctx, W, H, dpr, s, v, live, ink);
+    return;
+  }
+  const theme = `${ink("--text|#222")}|${ink("--bg|#fff")}|${ink("--accent|#4a7bd0")}|${ink("--font-ui|system-ui, sans-serif")}`;
+  let L = layerOf.get(cv);
+  const ox = L ? v.x - L.vx : 0, oy = L ? v.y - L.vy : 0;
+  if (!L || L.s !== s || L.k !== v.k || L.dpr !== dpr || L.W !== W || L.H !== H || L.theme !== theme
+      || ox > m || ox < -m || oy > m || oy < -m) {
+    const lcv = L?.cv ?? document.createElement("canvas");
+    lcv.width = Math.round(LW * dpr); lcv.height = Math.round(LH * dpr);
+    const lctx = lcv.getContext("2d");
+    if (!lctx) { drawScene(ctx, W, H, dpr, s, v, live, ink); return; }
+    // the layer's view: the panel's, moved by the margin
+    drawScene(lctx, LW, LH, dpr, s, { k: v.k, x: v.x + m, y: v.y + m }, {}, ink);
+    L = { cv: lcv, s, k: v.k, dpr, W, H, theme, vx: v.x, vy: v.y };
+    layerOf.set(cv, L);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  // whole device pixels: the layer is copied, never resampled
+  ctx.drawImage(L.cv, Math.round(dpr * (v.x - L.vx - m)), Math.round(dpr * (v.y - L.vy - m)));
+}
+
+function drawScene(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: number, s: PalScene, v: { k: number; x: number; y: number }, live: PalLive, ink: (i: Ink | undefined) => string): void {
   const ui = ink("--font-ui|system-ui, sans-serif"), mono = ink("--font-mono|ui-monospace, monospace");
   const fontOf = (f: PalFont) => `${f.it ? "italic " : ""}${f.w} ${f.px}px ${f.mono ? mono : ui}`;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
+  ctx.textBaseline = "alphabetic";
   ctx.setTransform(dpr * v.k, 0, 0, dpr * v.k, dpr * v.x, dpr * v.y);
   // the world in view (culling by box)
   const x0 = -v.x / v.k, y0 = -v.y / v.k, x1 = (W - v.x) / v.k, y1 = (H - v.y) / v.k;
@@ -319,18 +362,24 @@ export function paintPalimpsest(cv: HTMLCanvasElement, wrap: HTMLElement, s: Pal
     }
     return on;
   };
+  // the state is set only when it changes (no save/restore per item: a pan
+  // repaints thousands of items each frame)
+  const base = (tx: number, ty: number) => ctx.setTransform(dpr * v.k, 0, 0, dpr * v.k, dpr * (v.x + tx * v.k), dpr * (v.y + ty * v.k));
+  let font = "", align = "", dash: number[] | null = null, cap = "", lw = -1;
+  const setDash = (d: number[]) => { if (dash !== d && (dash == null || dash.length !== d.length || dash.some((n, i) => n !== d[i]))) { ctx.setLineDash(d); dash = d; } };
+  const NONE: number[] = [];
+  let tx = 0, ty = 0;
   for (const it of s.pal.items) {
     if (!seen(it.box)) continue;
     const mv = it.box ? live.moving?.get(it.box) : undefined;
     const a = it.a * (mv ? 0.88 : 1) * (it.inst && live.dragging === it.inst ? 0.35 : 1);
     if (a <= 0) continue;
-    ctx.save();
-    if (mv) ctx.translate(mv.dx, mv.dy);
+    const dx = mv?.dx ?? 0, dy = mv?.dy ?? 0;
+    if (dx !== tx || dy !== ty) { tx = dx; ty = dy; base(tx, ty); }
     if (it.k === "area") {
       const d = live.drop;
       if (d && d.unit === it.unit) {
         const col = ink(d.ok ? "--accent|#4a7bd0" : "--danger|#c0392b");
-        ctx.globalAlpha = a;
         ctx.beginPath();
         if (it.circle) ctx.arc(it.circle.cx, it.circle.cy, it.circle.r, 0, Math.PI * 2);
         const p = it.d ? pathOf(it) : null;
@@ -339,42 +388,47 @@ export function paintPalimpsest(cv: HTMLCanvasElement, wrap: HTMLElement, s: Pal
         if (p) ctx.fill(p); else ctx.fill();
         ctx.globalAlpha = a;
         ctx.strokeStyle = col;
-        ctx.lineWidth = 2;
-        ctx.setLineDash(d.ok ? [5, 3] : [2, 3]);
+        if (lw !== 2) { ctx.lineWidth = 2; lw = 2; }
+        setDash(d.ok ? [5, 3] : [2, 3]);
         if (p) ctx.stroke(p); else ctx.stroke();
       }
-      ctx.restore();
       continue;
     }
     if (it.k === "text") {
       ctx.globalAlpha = a;
-      ctx.font = fontOf(it.font);
+      const f = fontOf(it.font);
+      if (f !== font) { ctx.font = f; font = f; }
       ctx.fillStyle = ink(it.ink);
-      ctx.textAlign = it.align ?? "left";
-      ctx.textBaseline = "alphabetic";
-      if (it.rot) { ctx.translate(it.x, it.y); ctx.rotate(Math.PI / 2); ctx.fillText(it.s, 0, 0); }
-      else ctx.fillText(it.s, it.x, it.y);
-      ctx.restore();
+      const al = it.align ?? "left";
+      if (al !== align) { ctx.textAlign = al; align = al; }
+      if (it.rot) {
+        ctx.translate(it.x, it.y); ctx.rotate(Math.PI / 2); ctx.fillText(it.s, 0, 0);
+        base(tx, ty);
+      } else ctx.fillText(it.s, it.x, it.y);
       continue;
     }
     let p: Path2D | null = null;
     if (it.k === "path") p = pathOf(it);
     else { ctx.beginPath(); ctx.arc(it.cx, it.cy, it.r, 0, Math.PI * 2); }
-    if (it.disc && mv) { ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 4 * v.k; ctx.shadowOffsetY = 2 * v.k; }
+    const shadow = !!(it.disc && mv);
+    if (shadow) { ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 4 * v.k; ctx.shadowOffsetY = 2 * v.k; }
     if (it.fill) {
       ctx.globalAlpha = a * (it.fillA ?? 1);
       ctx.fillStyle = ink(it.fill);
       if (p) ctx.fill(p); else ctx.fill();
-      ctx.shadowColor = "transparent";
     }
+    if (shadow) { ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; }
     if (it.stroke) {
       ctx.globalAlpha = a * (it.strokeA ?? 1);
       ctx.strokeStyle = ink(it.stroke);
-      ctx.lineWidth = it.width ?? 1;
-      ctx.setLineDash(it.dash ?? []);
-      ctx.lineCap = it.k === "path" ? it.cap ?? "butt" : "butt";
+      const w = it.width ?? 1;
+      if (w !== lw) { ctx.lineWidth = w; lw = w; }
+      setDash(it.dash ?? NONE);
+      const c = it.k === "path" ? it.cap ?? "butt" : "butt";
+      if (c !== cap) { ctx.lineCap = c; cap = c; }
       if (p) ctx.stroke(p); else ctx.stroke();
     }
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([]);
 }
