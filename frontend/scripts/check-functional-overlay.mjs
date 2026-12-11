@@ -443,14 +443,14 @@ if (REAL) {
     await r.page.locator('.fo-empty-row [data-fo-empty-act="proof"]').waitFor({ state: "visible", timeout: 20000 });
     const acts = await row.locator("[data-fo-empty-act]").evaluateAll((bs) => bs.map((b) => [b.dataset.foEmptyAct, b.textContent.trim()]));
     if (SHOTS) await r.page.screenshot({ path: path.join(SHOTS, "fo-3-v11-senza-unita.png") });
-    eq(acts, [["read-as", "Leggi come…"], ["workspace", "Apri lo spazio di lavoro Funzionale"], ["proof", "Apri il file di prova"]],
+    eq(acts, [["read-as", "Raggruppa come…"], ["workspace", "Apri lo spazio di lavoro Funzionale"], ["proof", "Apri il file di prova"]],
        "MF06 · v11: its three ways in");
     // «Read as…» on the selection: the jar's dialog, for the selected unit
     const us = on.nodes.find((n) => n.type === "US" && !n.of);
     await H(r.page, (id) => window.__EM_DRAG__.select(id), us.id);
     await row.locator('[data-fo-empty-act="read-as"]').click();
     await r.page.locator('[data-app-dialog="jar-read-as"]').waitFor({ state: "visible", timeout: 20000 });
-    ok(true, "MF06 · «Leggi come…» opens the jar's dialog on the selection");
+    ok(true, "MF06 · «Raggruppa come…» (PT35, was «Leggi come…») opens the jar's dialog on the selection");
     await r.page.keyboard.press("Escape");
     await r.page.locator('[data-app-dialog="jar-read-as"]').waitFor({ state: "detached", timeout: 20000 });
     // the workspace «Functional»

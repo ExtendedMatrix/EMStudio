@@ -390,8 +390,8 @@ try {
   const pos = await H(page, () => window.__EM_DRAG__.jarNodeScreen("US7"));
   await page.mouse.click(pos.x, pos.y, { button: "right" });
   await page.waitForSelector('.ctx-menu [data-cmd="jar-read-as"]', { timeout: 10000 });
-  ok(await H(page, () => document.querySelector('.ctx-menu [data-cmd="jar-read-as"]').textContent === "Leggi come…"),
-     "the right click on the selection: «Leggi come…»");
+  ok(await H(page, () => document.querySelector('.ctx-menu [data-cmd="jar-read-as"]').textContent === "Raggruppa come…"),
+     "the right click on the selection: «Raggruppa come…» (PT35, was «Leggi come…»)");
   await page.click('.ctx-menu [data-cmd="jar-read-as"]');
   await page.waitForSelector('[data-app-dialog="jar-read-as"] [data-jar-form]', { timeout: 10000 });
   const form = await H(page, () => {
