@@ -136,6 +136,14 @@ export type GraphMode = ViewKind;
  *  `multigraph` first shipped invisible to `winMode`). */
 export const GRAPH_MODES: GraphMode[] = ["matrix", "graph", "dtc", "graphs"];
 
+/** MICRO-PT32 (E.D., 11 Dec 2026: «paradata graph in cima all'elenco, prima del
+ *  Matrix») · the order the MENUS show the modes in: the paradata graph first
+ *  (the documentary plane: the graphs with their paradata), then the Matrix and
+ *  the rest. `GRAPH_MODES` keeps its order because a window whose mode is
+ *  unknown falls back to its FIRST entry (`winModeOf`), and that must stay the
+ *  Matrix — the standard view of every graph window (DEV30 U6). */
+export const GRAPH_MODES_MENU: GraphMode[] = ["graphs", ...GRAPH_MODES.filter((m) => m !== "graphs")];
+
 /** The backends a Storage («File») window can show: the disk, the files of the
  *  active graph (MICRO-CONTENTS-2: «Dove sono i file» in a home of its own),
  *  and the room's S3 store
@@ -440,6 +448,11 @@ const FUNCTIONAL_B_PT11: Arrangement = {
   ],
 };
 const FUNCTIONAL_ON: boolean = LAB && featureOn("functional-workspace");
+// MICRO-PT32 (E.D., 9–11 Dec 2026, «posizione di Stratigrafia, Landscape,
+// Pattern e HDT») · the desk is the PALIMPSEST («Palinsesto»): the works (the
+// FunctionalUnitNodeGroup, its technical name unchanged) nested in time, with
+// the patterns as their types. Only its label changed (`ws.functional`); the
+// id stays «functional» (every saved desk is keyed by it).
 const FUNCTIONAL: WorkspacePreset | null = FUNCTIONAL_ON ? {
   id: "functional", labelKey: "ws.functional", hintKey: "ws.qFunctional",
   icon: "{}", windowType: "graph", builtin: true,
@@ -512,7 +525,38 @@ const SPACE_PT28: Arrangement = {
                  b: { win: "models" } },
             b: { dir: "col", ratio: 0.32, a: { win: "outliner" }, b: { win: "inspector" } } },
 };
+/**
+ * MICRO-PT32 (E.D., 11 Dec 2026, 05:58: «sì» to the three planes, three desks)
+ * · STUDY SETUP — the documentary plane: the project (HC13), the study (HC9),
+ * the heritage (HC1 / HDT), the documents, the paradata graph. The Study window
+ * on the left (the study, the project, the HDT indicated and those computed
+ * from the graph, the doors to the Shelf and the DTC), the graph window on the
+ * paradata graph in the centre, the right column of every desk (PT28 L: the
+ * Outliner above, a third of the height, the Inspector below).
+ */
+const STUDY_SETUP: Arrangement = {
+  // the Study first: the ANCHOR (`windowType`) of the tab
+  wins: [
+    { name: "study", type: "study" },
+    { name: "paradata", type: "graph", state: { mode: "graphs" } },
+    { name: "outliner", type: "outliner" },
+    { name: "inspector", type: "inspector" },
+  ],
+  active: "study",
+  layout: { dir: "row", ratio: 0.79,
+            a: { dir: "row", ratio: 0.36, a: { win: "study" }, b: { win: "paradata" } },
+            b: { dir: "col", ratio: 0.3, a: { win: "outliner" }, b: { win: "inspector" } } },
+};
 const BUILTIN_WORKSPACES: WorkspacePreset[] = [
+  // MICRO-PT32 · STUDY SETUP · «Che cosa studio, di quale bene, con quali
+  // fonti?» The first of the three planes (Study setup · Stratigraphy ·
+  // Palimpsest); a new id, so no saved arrangement is touched: a registry that
+  // never knew it gets it seeded (`loadRegistry`), the person's stay as they were.
+  {
+    id: "setup", labelKey: "ws.setup", hintKey: "ws.qSetup",
+    icon: "◎", windowType: "study", builtin: true,
+    arrangement: STUDY_SETUP,
+  },
   // COLLEGARE · FOUR SPACES, ONE PER ACTIVITY (E.D., 29 set 2026). Each answers
   // one question, and its windows are the ones that answer it; the tooltip of
   // the tab IS the question (`hintKey`). The ids are the ones every saved

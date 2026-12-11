@@ -43,9 +43,19 @@ const eq = (got, want, what) => {
   // NIGHT-SPAZIO (30 set 2026) · and the fifth, «Spazio»
   // MICRO-G-SCHEDE (17 Nov 2026) · the sixth, «Schede»
   // MICRO-SEG02 p.0 (20 Nov 2026) · and the seventh, «Scripting»
-  eq(W.WORKSPACES.map((w) => w.id), ["canvas", "provenance", "assets", "narrative", "space", "sheets", "scripting"],
-     "the bar holds the seven spaces");
-  eq(W.WORKSPACES[0].labelKey, "ws.stratigraphy", "…the first called Stratigrafia");
+  // MICRO-PT32 (11 Dec 2026) · and «Study setup», first: the documentary plane
+  eq(W.WORKSPACES.map((w) => w.id), ["setup", "canvas", "provenance", "assets", "narrative", "space", "sheets", "scripting"],
+     "the bar holds the eight spaces (Study setup first)");
+  eq(W.WORKSPACES[0].labelKey, "ws.setup", "…the first called Study setup (PT32)");
+  eq(W.WORKSPACES[1].labelKey, "ws.stratigraphy", "…the second called Stratigrafia");
+  // MICRO-PT32 · Study setup: the Study, the paradata graph in the centre, the
+  // Outliner above the Inspector on the right
+  ok(W.applyArrangement("setup"), "the Study setup arrangement applies");
+  eq(W.windowsOf("setup").map((w) => [w.type, w.state?.mode ?? null]),
+     [["study", null], ["graph", "graphs"], ["outliner", null], ["inspector", null]],
+     "Study setup: the Study, the graph on the paradata graph, the Outliner, the Inspector");
+  eq(W.GRAPH_MODES_MENU[0], "graphs", "the menus show the paradata graph first (PT32)");
+  eq(W.GRAPH_MODES[0], "matrix", "…while the fallback of a graph window stays the Matrix");
   // MICRO-VIEWER-UNICO · the Annotator went (it was Fonti with the Viewer large)
   eq(W.PARKED_WORKSPACES.map((w) => w.id), ["dtc", "comparisons"],
      "the two others are parked with their ids unchanged");

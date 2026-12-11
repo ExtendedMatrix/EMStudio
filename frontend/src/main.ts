@@ -3,7 +3,7 @@ import "./style.css";
 import { cloudSourcesOf } from "./cloud-source";
 import { floating, floatingOpen, guardFloating } from "./floating";
 import { composeName } from "./person-name";
-import { hdtoDropped, shownCode, studyCode, withCode } from "./hdto";
+import { hdtoChain, hdtoDropped, shownCode, studyCode, withCode } from "./hdto";
 import { linksOf, resolveAddress, type GraphDocs } from "./links";
 import { applyFolding, buildMembership, MEMBERSHIP_EDGES } from "./folding";
 import { geoOf, georeferenceScene, reprojectPoint, setBridgeResolver } from "./geo";
@@ -800,10 +800,12 @@ function takeGraphTab(win: Win): void {
 type GraphView = "matrix" | "landscape" | "pattern" | GraphMode;
 function graphViewsOf(win: Win): GraphView[] {
   if (isChainWin(win)) return ["dtc"];
-  const out: GraphView[] = ["matrix"];
+  // MICRO-PT32 (E.D., 11 Dec 2026) · the paradata graph at the top of the list,
+  // before the Matrix (`GRAPH_MODES_MENU`); then the Matrix and its tabs
+  const out: GraphView[] = ["graphs", "matrix"];
   if (LT_ON) out.push("landscape");
   if (PT_ON) out.push("pattern");
-  for (const m of GRAPH_MODES) if (m !== "matrix") out.push(m);
+  for (const m of GRAPH_MODES_MENU) if (!out.includes(m)) out.push(m);
   return out;
 }
 function graphViewOf(win: Win): GraphView {
@@ -1173,7 +1175,7 @@ import {
   activeWorkspace,
   activeWindowType,
   closeWindow,
-  GRAPH_MODES,
+  GRAPH_MODES_MENU,
   type GraphMode,
   applyArrangement,
   joinWindow,
@@ -1347,6 +1349,7 @@ import { buildLiquidScene, isLiquid, LiquidSim, localNeighbourhood, type LiquidF
 import ForceWorker from "./force-worker.ts?worker&inline";
 import { buildMatrixScene, seatContinuity } from "./views/matrix";
 import { renderStudyPanel } from "./study-panel";
+import { renderStudySetup, type SetupWorks } from "./study-setup";
 import { perfCount, perfRelease, perfSettled, perfTime, perfTimeAsync } from "./perf";
 import {
   DRAG_START_PX,
@@ -7401,7 +7404,8 @@ function renderNameStrip(): void {
   const name = (id: string | undefined): string =>
     id ? String(store!.node(id)?.name || id) : "";
   ctx.textContent = [
-    packagingLabel(n) ?? nodeLabel(n.node_type),
+    // MICRO-PT32 · EMBARGO · the lab's word for the type when it has one («Work»)
+    packagingLabel(n) ?? (t(`typeLabel.${classOf(n.node_type)}`, undefined, "") || nodeLabel(n.node_type)),
     ep ? name(ep.target) : "",
     part ? t("strip.partOf", { x: name(part.target) }) : "",
   ].filter(Boolean).join(" · ");
@@ -51137,6 +51141,42 @@ function renderStudyInto(body: HTMLElement): void {
     otherStudyCodes: () => otherStudyCodes(),
     onChangeCode: () => { void changeGraphCode(); },
   });
+  // MICRO-PT32 · STUDY SETUP · the head of the Study: the HDT indicated, the
+  // HDT computed from the graph (the crowned works: lab, under embargo) and the
+  // doors to the Shelf and the DTC — existing places, no new function
+  const st = store;
+  let works: SetupWorks | null = null;
+  if (FM_ON && FW_ON) {
+    const by = new Map<string, number>();
+    let total = 0;
+    for (const n of st.doc.graph.nodes) {
+      if (n.node_type !== JAR_FU_TYPE) continue;
+      total++;
+      const sc = String(((n.data ?? {}) as Record<string, unknown>).scale ?? "");
+      by.set(sc, (by.get(sc) ?? 0) + 1);
+    }
+    const order = (s: string): number => { const i = (PT5_SCALES as readonly string[]).indexOf(s); return i < 0 ? 99 : i; };
+    works = { total, byScale: [...by.entries()].sort((a, b) => order(a[0]) - order(b[0])) };
+  }
+  const setup = renderStudySetup(body, {
+    chain: hdtoChain(st.doc),
+    works,
+    openShelf: () => {
+      const sh = windowsOf().find((w) => w.type === "shelf");
+      if (sh) selectWindow(sh.id);
+      else {
+        setWorkspace("assets");
+        const there = windowsOf().find((w) => w.type === "shelf");
+        if (there) selectWindow(there.id);
+      }
+    },
+    openDtc: () => {
+      const g = windowsOf().find((w) => w.type === "graph" && !isChainWin(w));
+      if (g) graphViewGo(g, "dtc");
+      else setWorkspace("assets");
+    },
+  });
+  body.prepend(setup);
 }
 
 /** MICRO-PX10 · a file moved beside the em.json, never over one that is
@@ -76065,7 +76105,8 @@ function headerModesOf(win: Win): {
     const fo = FO_ON && !hzWin(win.id);
     const pt = PT_ON && ptOn(win.id);
     const foNow = fo && cur === "matrix" && foOn(win.id);
-    const items: NonNullable<ReturnType<typeof headerModesOf>>["items"] = GRAPH_MODES.map((m) => ({
+    // MICRO-PT32 · in the menu's order: the paradata graph first (`GRAPH_MODES_MENU`)
+    const items: NonNullable<ReturnType<typeof headerModesOf>>["items"] = GRAPH_MODES_MENU.map((m) => ({
       label: t(`mode.${m}`),
       current: m === cur && !pt,
       key: m,
@@ -76081,7 +76122,8 @@ function headerModesOf(win: Win): {
         setWindowMode(win, m);
       }),
     }));
-    if (fo && cur === "matrix" && !pt) items[0].sub = {
+    const mx = items.find((it) => it.key === "matrix")!;
+    if (fo && cur === "matrix" && !pt) mx.sub = {
       label: t("mode.braces"),
       aria: t("mode.matrixBraces"),
       title: t("mode.matrixBracesTitle"),
@@ -76092,7 +76134,7 @@ function headerModesOf(win: Win): {
         else foTurnOn(win);
       }),
     };
-    if (PT_ON && !isChainWin(win)) items.splice(1, 0, {
+    if (PT_ON && !isChainWin(win)) items.splice(items.indexOf(mx) + 1, 0, {
       label: t("mode.pattern"),
       current: pt,
       key: "pattern",

@@ -196,8 +196,8 @@ try {
     const win = await H(page, () => window.__EM_DRAG__.activeWinId());
     await page.waitForSelector(tab("pattern"), { timeout: 60000 });
     eq(await H(page, () => [...document.querySelector(".tile-bar [data-gview-pick]").options].map((o) => o.value)),
-       ["matrix", "landscape", "pattern", "graph", "dtc", "graphs"],
-       "PT11 · the views: Matrix · Landscape Matrix · Pattern · Graph · DTC · Graphs paradata (a list, ← name ▾ →)");
+       ["graphs", "matrix", "landscape", "pattern", "graph", "dtc"],
+       "PT11/PT32 · the views: Paradata graph (first, PT32) · Matrix · Landscape Matrix · Pattern · Graph · DTC (a list, ← name ▾ →)");
     ok(await H(page, () => !!document.querySelector(".tile-bar [data-braces]") && ![...document.querySelector(".tile-bar [data-gview-pick]").options].some((o) => o.value === "braces")),
        "PT11 · the braces are not a view: a toggle of the Matrix beside the selector");
     eq(await H(page, () => [...document.querySelector(".tile-bar [data-gview-pick]").options].find((o) => o.value === "pattern")?.textContent.trim()), "Pattern", "«Pattern», in Italian too");

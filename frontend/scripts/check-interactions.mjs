@@ -7588,7 +7588,8 @@ test("PU3.views", "PULIZIA p.3 · viste del grafo: niente «Grafo completo»; «
   await p.waitForTimeout(800);
   await p.screenshot({ path: SHOT("pu3-filtro-grafo-hdto") }).catch(() => {});
   await p.evaluate(() => document.querySelector("#filter-panel .fp-close")?.click());
-  await mode("Paradati dei grafi");
+  // MICRO-PT32 · «Paradata graph» (it was «Paradati dei grafi»), first in the list
+  await mode("Paradata graph");
   await p.waitForTimeout(1200);
   // the graph's node: what is selected and clicked is its square glyph
   r.rootBox = await p.evaluate(async () => {
@@ -7602,7 +7603,7 @@ test("PU3.views", "PULIZIA p.3 · viste del grafo: niente «Grafo completo»; «
     return { draws: sh.drawsAsGlyph("graph"), aspect: sh.glyphAspect("graph") };
   });
   await ctx.close();
-  const pass = !r.segs.includes("Grafo completo") && !r.segs.includes("Multigrafo") && r.segs.includes("Paradati dei grafi") && !r.chip
+  const pass = !r.segs.includes("Grafo completo") && !r.segs.includes("Multigrafo") && r.segs.includes("Paradata graph") && !r.chip
     && r.matrixPanel.some((x) => /Monocromo/.test(x)) && !r.graphPanel.some((x) => /Monocromo/.test(x)) && r.graphPanel.some((x) => /^HDT-O/.test(x))
     && r.hdtoChecked === true && r.on > r.off && r.studyOn && !r.studyOff && r.square.draws === true && r.square.aspect === 1 && !errors.length;
   return { pass, detail: { ...r, errors } };
