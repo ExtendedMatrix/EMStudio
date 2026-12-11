@@ -70,6 +70,12 @@ export interface FpHost {
   /** the functional unit already written for a proposal key, if still there */
   exists(id: string): boolean;
   changed(): void;
+  /** MICRO-PT34 · the geometries of the Space not read yet («to read»), and
+   *  «Read as…» on one of them (the menu at the button); absent: not offered */
+  toRead?(): Array<{ id: string; name: string; shape: string }>;
+  readAs?(id: string, at: { x: number; y: number }): void;
+  /** frame one geometry in the Space */
+  frameGeometry?(id: string): void;
 }
 
 let host: FpHost | null = null;
@@ -377,6 +383,52 @@ export function renderFunctionalProposalsInto(body: HTMLElement, _winId: string)
   body.appendChild(bar);
   const list = document.createElement("div");
   list.className = "fp-list fm-scroll";
+  // MICRO-PT34 · the geometries «to read»: one row each, «Read as…» beside it
+  // (consegna 11 Dec 2026 §2 p.8: Review · Proposals holds them)
+  const unread = tri.tab === "open" && h.toRead ? h.toRead() : [];
+  if (h.toRead && tri.tab === "open") {
+    const sec = document.createElement("div");
+    sec.className = "fp-toread";
+    sec.dataset.fpToread = String(unread.length);
+    const hd = document.createElement("div");
+    hd.className = "fp-toread-head";
+    hd.textContent = t("pt34.toRead", { n: unread.length });
+    hd.title = t("pt34.toReadHint");
+    sec.appendChild(hd);
+    if (!unread.length) {
+      const p = document.createElement("p");
+      p.className = "fm-note";
+      p.textContent = t("pt34.toReadNone");
+      sec.appendChild(p);
+    }
+    for (const g of unread) {
+      const row = document.createElement("div");
+      row.className = "fp-card fp-toread-row";
+      row.dataset.fpGeometry = g.id;
+      const nm = document.createElement("b");
+      nm.className = "fp-name";
+      nm.textContent = g.name;
+      const kind = document.createElement("span");
+      kind.className = "fm-note";
+      kind.textContent = t("pt34.toReadKind", { shape: g.shape });
+      const acts = document.createElement("div");
+      acts.className = "fp-acts";
+      const rd = btn(t("pt34.readAs"), { fpReadAs: g.id });
+      rd.addEventListener("click", () => { const r = rd.getBoundingClientRect(); h.readAs?.(g.id, { x: r.left, y: r.bottom + 2 }); });
+      acts.appendChild(rd);
+      if (h.frameGeometry) {
+        const fr = btn(t("fwp.show"), { fpFrameGeometry: g.id }, t("pt34.frameGeometry"));
+        fr.addEventListener("click", () => h.frameGeometry?.(g.id));
+        acts.appendChild(fr);
+      }
+      const tt = document.createElement("div");
+      tt.className = "fp-t";
+      tt.append(nm, kind);
+      row.append(tt, acts);
+      sec.appendChild(row);
+    }
+    list.appendChild(sec);
+  }
   const all = shown;
   if (!all.length) {
     const p = document.createElement("p");

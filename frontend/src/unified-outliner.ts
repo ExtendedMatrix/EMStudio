@@ -62,6 +62,15 @@ export interface UnifiedDeps {
   /** MICRO-COR05 E12 · the words for a row carried onto a story's chapter
    *  (null: it cannot go there — a node of another source) */
   chapterDropLabel?: (r: URow, chapter: string) => string | null;
+  /** MICRO-PT34 · a row carried onto a LANE of a view beside (the Landscape
+   *  Matrix, the Palimpsest): the words at the page point (null: no lane
+   *  there, or the row cannot go) and the drop (Alt: extend); the page
+   *  finds and lights the lane */
+  laneDropLabel?: (r: URow, x: number, y: number, extend: boolean) => string | null;
+  laneDrop?: (r: URow, x: number, y: number, extend: boolean) => void;
+  /** MICRO-PT34 · a free geometry's row (a sketch, `skey` «sketch:…»): its
+   *  drag is the Space's (onto a unit, or a lane: «Read as…») */
+  sketchDrag?: (sketchId: string, e: PointerEvent) => void;
   /** p.1 · the ⚠ of a container out of step: its menu («allinea…») */
   warnMenu?: (row: URow, at: { x: number; y: number }) => void;
   /** MICRO-TESTATE-COERENTI p.11 · «Segui il container»: the member drops its own epoch */
@@ -704,6 +713,10 @@ export function mountUnifiedOutliner(host: HTMLElement, d: UnifiedDeps): Unified
   layer.addEventListener("pointerdown", (e0) => {
     if (e0.button !== 0) return;
     const r = rowOf(e0.target);
+    if (r && !r.id && r.skey?.startsWith("sketch:") && d.sketchDrag && !(e0.target as HTMLElement).closest("button,[data-tw]")) {
+      d.sketchDrag(r.skey.slice(7), e0);
+      return;
+    }
     if (!r || !r.id || r.version || (e0.target as HTMLElement).closest("button,[data-tw]")) return;
     // MICRO-COR05 E12 · any node's row may also go onto a chapter of a story
     // open beside (`[data-nv-drop]`, narrative.ts): it becomes a block there
@@ -712,6 +725,7 @@ export function mountUnifiedOutliner(host: HTMLElement, d: UnifiedDeps): Unified
     let on = false;
     let target: { el: HTMLElement; epoch: string; group?: string } | null = null;
     let chapter: HTMLElement | null = null;
+    let lane: string | null = null;   // MICRO-PT34 · the words of a lane under the pointer
     // MICRO-TESTATE-COERENTI p.10a · the container the row is listed in (a member's key)
     const fromGroup = /\/grp\/([^/]+)\/m\/[^/]+$/.exec(r.key)?.[1] ?? null;
     const isModel = /^representation_model|^RepresentationModelNodeGroup$/.test(String(r.glyph ?? ""));
@@ -726,6 +740,7 @@ export function mountUnifiedOutliner(host: HTMLElement, d: UnifiedDeps): Unified
     const say = () => {
       if (!tag) return;
       const txt = chapter ? d.chapterDropLabel?.(r, chapter.dataset.nvDrop ?? "") ?? null
+        : lane ? lane
         : target ? (target.group !== undefined ? d.containerDropLabel?.(r, target.group, fromGroup, alt) ?? null : d.dropLabel?.(r, target.epoch, alt) ?? null) : null;
       tag.textContent = txt ?? r.label;
       tag.classList.toggle("uo-dragtag-none", !txt);
@@ -740,6 +755,8 @@ export function mountUnifiedOutliner(host: HTMLElement, d: UnifiedDeps): Unified
       const ch = onCh && d.chapterDropLabel?.(r, onCh.dataset.nvDrop ?? "") ? onCh : null;
       if (ch !== chapter) clear();
       if (ch) { chapter = ch; say(); return; }
+      lane = d.laneDropLabel?.(r, lx, ly, alt) ?? null;
+      if (lane) { clear(); say(); return; }
       if (!epochable) { say(); return; }
       const under = document.elementFromPoint(lx, ly)?.closest<HTMLElement>(".uo-row");
       const tr = under && layer.contains(under) ? rows[Number(under.dataset.i ?? -1)] : null;
@@ -794,6 +811,11 @@ export function mountUnifiedOutliner(host: HTMLElement, d: UnifiedDeps): Unified
       clear();
       if (on) dragEnded = Date.now();
       if (drop && on && ch) { ch.dispatchEvent(new CustomEvent("em-node-drop", { detail: { id: r.id } })); return; }
+      if (on && d.laneDropLabel) {
+        const hit = drop ? d.laneDropLabel(r, lx, ly, alt) : null;
+        d.laneDropLabel(r, -1, -1, alt);   // the lane unlit
+        if (hit) { d.laneDrop?.(r, lx, ly, alt); return; }
+      }
       if (drop && on && t2) {
         if (t2.group !== undefined) d.containerDrop?.(r, t2.group, fromGroup, alt);
         else d.epochDrop!(r, t2.epoch, alt);

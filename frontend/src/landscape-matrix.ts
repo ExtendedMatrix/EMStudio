@@ -31,10 +31,11 @@ import { armEngineView, esc, evidenceColour, fit, fmFit, fmPanJustEnded, type Ev
 import { patternRole, patternRules, roleInnerDash } from "./pattern-rules";
 import { nodeStyle } from "./palette";
 
-/** the UT's glyph colours (em_visual_rules «UT», a draft: E.D. decides) */
-function utStyle(): { stroke: string; fill: string } {
-  const st = nodeStyle("UT");
-  return { stroke: st.border, fill: st.fill };
+/** the UT's glyph colours (em_visual_rules «UT», a draft: E.D. decides);
+ *  MICRO-PT34 · «UT0» (−UT): the same hexagon, dashed and white (its rule) */
+function utStyle(type: string = "UT"): { stroke: string; fill: string; dashed: boolean } {
+  const st = nodeStyle(type === "UT0" ? "UT0" : "UT");
+  return { stroke: st.border, fill: st.fill, dashed: type === "UT0" };
 }
 
 // ── the answer of the bridge (s3dgraphy.functional_zoom) ────────────────────
@@ -65,6 +66,11 @@ export interface LmAnswer {
   after: Array<{ later: string; earlier: string; edge_id: string }>;
   bindings: LmBinding[]; sites: Array<{ id: string; name: string; code: string }>;
   neighbours: Record<string, string[]>; focus: string | null;
+  /** MICRO-PT34 · a study read alone (mode observations): the node_type of
+   *  each row (UT / UT0 / FunctionalUnitNodeGroup) and the districts — the
+   *  frame of the question; absent for a landscape file */
+  types?: Record<string, string | null>;
+  districts?: Array<{ id: string; name: string; kind: string | null }>;
 }
 
 type Lanes = Array<{ id: string; name: string; start: number | null; end: number | null }>;
@@ -102,11 +108,12 @@ type Status = "idle" | "loading" | "ok" | "off" | "missing" | "error" | "none";
 interface Ask { status: Status; answer: LmAnswer | null; error?: string; stale: boolean;
                 sig: string | null; seq: number; timer: ReturnType<typeof setTimeout> | null; tried: number }
 const fresh = (): Ask => ({ status: "idle", answer: null, stale: false, sig: null, seq: 0, timer: null, tried: 0 });
-const asks: Record<"landscape" | "identities", Ask> = { landscape: fresh(), identities: fresh() };
+type AskKind = "landscape" | "identities" | "observations";
+const asks: Record<AskKind, Ask> = { landscape: fresh(), identities: fresh(), observations: fresh() };
 const DEBOUNCE_MS = 400;
 const RETRY_MS = 5000;
 
-export function lmState(kind: "landscape" | "identities" = "landscape"): Readonly<Ask> { return asks[kind]; }
+export function lmState(kind: AskKind = "landscape"): Readonly<Ask> { return asks[kind]; }
 
 function lang(): string { return host && host.lang().toLowerCase().startsWith("it") ? "it" : "en"; }
 
@@ -136,7 +143,7 @@ export function bindSite(header: Record<string, unknown> | null | undefined, gra
   return { ...(header ?? {}), composition: entries };
 }
 
-function schedule(kind: "landscape" | "identities", sig: string, body: () => string): void {
+function schedule(kind: AskKind, sig: string, body: () => string): void {
   const a = asks[kind];
   const retry = (a.status === "off" || a.status === "error") && Date.now() - a.tried > RETRY_MS && a.timer == null;
   if (sig === a.sig && !retry) return;
@@ -147,7 +154,7 @@ function schedule(kind: "landscape" | "identities", sig: string, body: () => str
   a.timer = setTimeout(() => { a.timer = null; void ask(kind, body()); }, wait);
 }
 
-async function ask(kind: "landscape" | "identities", body: string): Promise<void> {
+async function ask(kind: AskKind, body: string): Promise<void> {
   if (!host) return;
   const a = asks[kind];
   const mine = ++a.seq;
@@ -197,11 +204,18 @@ export function lmAsk(): void {
     schedule("identities", sig, () =>
       `{"mode":"identities","graph":${act.json()},"lanes":${JSON.stringify(lanes)},"lang":"${L}"}`);
   }
+  // MICRO-PT34 (Correzioni_183 p.6: «non ho modo di aggiungere nodi qui») · no
+  // landscape open: the Landscape Matrix reads the STUDY open — its UT and −UT
+  // by the lanes of its epochs (a drop on a lane is «Move here»)
+  if (act && !land) {
+    const sig = [act.graphId, act.sig, L].join("|");
+    schedule("observations", sig, () => `{"mode":"observations","graph":${act.json()},"lang":"${L}"}`);
+  }
 }
 
 /** For a test or a reload: forget the answers. */
 export function lmReset(): void {
-  for (const k of ["landscape", "identities"] as const) {
+  for (const k of ["landscape", "identities", "observations"] as const) {
     if (asks[k].timer != null) clearTimeout(asks[k].timer!);
     asks[k] = fresh();
   }
@@ -370,10 +384,12 @@ export function lmSvg(a: LmAnswer, o: LmDrawOpts): string {
                  share !== null ? t("fm.share", { pct: Math.round(share * 100) }) : ""].filter(Boolean).join(" · ");
     if (r.kind === "ut") {
       const h = 22, cy = p.y + 4, w = p.w;
-      body += `<g class="lm-ut${instance ? " fm-appearance" : ""}" ${attrs}><title>${esc(tip)}</title>` +
+      const us = utStyle(a.types?.[id] ?? "UT");
+      const dashU = instance ? ' stroke-dasharray="3.5 2"' : us.dashed ? ' stroke-dasharray="4 2.5"' : "";
+      body += `<g class="lm-ut${instance ? " fm-appearance" : ""}" ${attrs} data-lm-type="${esc(a.types?.[id] ?? "UT")}"><title>${esc(tip)}</title>` +
         (selected ? `<rect class="fm-hl" x="${p.x - 2}" y="${cy - 2}" width="${w + 4}" height="${h + 4}" rx="4"/>` : "") +
         (lit ? `<rect class="fm-hl lm-lit-ring" x="${p.x - 2}" y="${cy - 2}" width="${w + 4}" height="${h + 4}" rx="4" fill="none"/>` : "") +
-        `<polygon class="lm-hex" stroke="${esc(utStyle().stroke)}" fill="${esc(utStyle().fill)}"${instance ? ' stroke-dasharray="3.5 2"' : ""} points="${p.x + 6},${cy} ${p.x + w - 6},${cy} ${p.x + w},${cy + h / 2} ${p.x + w - 6},${cy + h} ${p.x + 6},${cy + h} ${p.x},${cy + h / 2}"/>` +
+        `<polygon class="lm-hex" stroke="${esc(us.stroke)}" fill="${esc(us.fill)}"${dashU} points="${p.x + 6},${cy} ${p.x + w - 6},${cy} ${p.x + w},${cy + h / 2} ${p.x + w - 6},${cy + h} ${p.x + 6},${cy + h} ${p.x},${cy + h / 2}"/>` +
         `<text class="lm-uttxt" x="${p.x + w / 2}" y="${cy + 15}" text-anchor="middle">${esc(fit(r.name, w - 14, 5.4))}</text></g>`;
       continue;
     }
@@ -447,6 +463,7 @@ function legend(t: LmHost["t"]): HTMLElement {
   el.innerHTML = (["stratigraphic", "documentary", "reconstructive", "symbol"] as Evidence[])
     .map((ev) => `<span class="fm-legend-item" data-lm-legend="${ev}">${sw(ev)}${esc(t(`fm.ev.${ev}`))}</span>`).join("") +
     `<span class="fm-legend-item"><span class="lm-sw-hex" style="border-color:${esc(utStyle().stroke)}"></span>${esc(t("lm.legend.ut"))}</span>` +
+    `<span class="fm-legend-item" data-lm-legend="UT0"><span class="lm-sw-hex" style="border-color:${esc(utStyle("UT0").stroke)};border-style:dashed"></span>${esc(t("pt34.legend.ut0"))}</span>` +
     `<span class="fm-legend-item">${esc(t("lm.legend.chain"))}</span>` +
     `<span class="fm-legend-item" data-lm-legend="appearance">${esc(t("fm.legend.appearance"))}</span>`;
   return el;
@@ -519,7 +536,7 @@ function card(a: LmAnswer, id: string, t: LmHost["t"]): HTMLElement | null {
   };
   const h = document.createElement("h3");
   h.className = "insp-sect";
-  h.textContent = r.kind === "ut" ? t("lm.card.ut") : t("lm.card.identity");
+  h.textContent = r.kind === "ut" ? t(a.types?.[id] === "UT0" ? "pt34.card.ut0" : "lm.card.ut") : t("lm.card.identity");
   box.appendChild(h);
   const site = a.sites.find((s) => s.id === r.site);
   kv(t("lm.card.name"), r.name, "name");
@@ -590,7 +607,7 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
     fitB.addEventListener("click", () => fmFit(key!));
     head.appendChild(fitB);
   }
-  if (asks.landscape.stale) head.classList.add("fm-stale");
+  if (asks.landscape.stale || (!host.landscape() && asks.observations.stale)) head.classList.add("fm-stale");
   body.appendChild(head);
   if (withBar) body.appendChild(bindingsBar(a, t));
   if (!a.lanes.length) body.appendChild(note("lm.noLanes", undefined, "nolanes"));
@@ -619,13 +636,76 @@ function statusNote(st: Ask): HTMLElement | null {
   return null;
 }
 
+/** MICRO-PT34 · the frame of the question: the districts (the trays,
+ *  `DistrictNode`) of the study, a chip each (a click selects it) */
+function frameLine(a: LmAnswer, t: LmHost["t"]): HTMLElement {
+  const line = document.createElement("div");
+  line.className = "lm-frame";
+  line.dataset.lmFrame = String(a.districts?.length ?? 0);
+  const k = document.createElement("span");
+  k.className = "lm-frame-title";
+  k.textContent = t("pt34.frame");
+  k.title = t("pt34.frameHint");
+  line.appendChild(k);
+  if (!a.districts?.length) {
+    const none = document.createElement("span");
+    none.className = "fm-note";
+    none.textContent = t("pt34.frameNone");
+    line.appendChild(none);
+    return line;
+  }
+  for (const d of a.districts) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "lm-frame-chip";
+    b.dataset.lmDistrict = d.id;
+    b.textContent = d.name + (d.kind ? ` · ${t(`pt34.districtKind.${d.kind}`)}` : "");
+    b.addEventListener("click", () => host?.select(d.id));
+    line.appendChild(b);
+  }
+  return line;
+}
+
+/** MICRO-PT34 · the Landscape Matrix of the study open (no landscape file):
+ *  its observations by the lanes of its epochs; the lanes take a node dragged
+ *  from the Outliner (main.ts, lane-drop.ts) and a free geometry «Read as…» */
+function observationsInto(body: HTMLElement, winId: string): void {
+  if (!host) return;
+  const st = asks.observations;
+  if (!host.active()) { body.appendChild(note("lm.noLandscape", undefined, "none")); return; }
+  const n = statusNote(st);
+  if (n) { body.appendChild(n); return; }
+  // the observations only: the works of the study are the Palimpsest's (a
+  // geometry «Read as… › work» goes there); the landscape file keeps its
+  // identities (the handles of the sites, MF03)
+  const a0 = st.answer!;
+  const keep = new Set(a0.rows.filter((r) => r.kind === "ut").map((r) => r.id));
+  const a: LmAnswer = { ...a0, rows: a0.rows.filter((r) => keep.has(r.id)),
+    columns: a0.columns.map((c) => ({ ...c, rows: c.rows.filter((id) => keep.has(id)) })).filter((c) => c.rows.length || !c.id),
+    chain: a0.chain.filter((c) => keep.has(c.former) && keep.has(c.latter)),
+    after: a0.after.filter((c) => keep.has(c.later) && keep.has(c.earlier)) };
+  if (!a.columns.length) a.columns = [{ id: "", name: null, code: "", rows: [] }];
+  const hint = note("pt34.studyHint", undefined, "study");
+  hint.classList.add("lm-zoom-hint");
+  body.appendChild(hint);
+  body.dataset.lmMode = "observations";
+  drawInto(body, a, { columns: null, colW: 220, counts: true }, false, `lm:${winId}`);
+  const head = body.querySelector(".fm-head");
+  if (head) head.after(frameLine(a, host.t)); else body.prepend(frameLine(a, host.t));
+  if (!a.rows.some((r) => r.kind === "ut")) {
+    const empty = note("pt34.noObservations", undefined, "empty");
+    body.querySelector(".lm-frame")?.after(empty);
+  }
+}
+
 /** The area «Landscape Matrix»: the whole city, the bar of the bonds. */
 export function renderLandscapeMatrixInto(body: HTMLElement, winId: string): void {
   if (!host) return;
   lmAsk();
   body.textContent = "";
   body.classList.add("fm-body", "lm-body");
-  if (!host.landscape()) { body.appendChild(note("lm.noLandscape", undefined, "none")); return; }
+  delete body.dataset.lmMode;
+  if (!host.landscape()) { observationsInto(body, winId); return; }
   const st = asks.landscape;
   const n = statusNote(st);
   if (n) { body.appendChild(n); return; }

@@ -216,6 +216,11 @@ export interface Sketch {
   /** Euler XYZ, radians */
   rotation: V3;
   scale: V3;
+  /** MICRO-PT34 · «Read as…»: the node this geometry was read as (its
+   *  representation, the quale footprint) and how — UT, UT0, district, work.
+   *  Kept in the layout beside the sketch (not in the node): absent, or its
+   *  node gone, the geometry is «to read» (Review · Proposals) */
+  readAs?: { node: string; as: string };
 }
 
 const sketches: Sketch[] = [];
@@ -272,7 +277,16 @@ export function serializeSketches(): Sketch[] {
     ...(s.wall ? { wall: wallWithEstimate(s.wall) } : {}),
     ...(s.elevation ? { elevation: JSON.parse(JSON.stringify(s.elevation)) } : {}),
     ...(s.box ? { box: JSON.parse(JSON.stringify(s.box)) } : {}),
-    ...(s.surface ? { surface: JSON.parse(JSON.stringify(s.surface)) } : {}) }));
+    ...(s.surface ? { surface: JSON.parse(JSON.stringify(s.surface)) } : {}),
+    ...(s.readAs ? { readAs: { ...s.readAs } } : {}) }));
+}
+
+/** MICRO-PT34 · the sketch read as `node` (`as`: UT · UT0 · district · work) */
+export function setSketchReading(id: string, node: string | null, as = ""): void {
+  const s = sketchById(id);
+  if (!s) return;
+  if (node) s.readAs = { node, as }; else delete s.readAs;
+  changed();
 }
 
 /** MICRO-PX1b · a wall as the layout keeps it: its inputs, and — written, not
@@ -313,6 +327,8 @@ export function loadSketches(list: unknown): void {
       ...(box ? { box: { ...box, ...drawingOf(o.box) } } : {}),
       ...(surface ? { surface: { ...surface, ...drawingOf(o.surface) } } : {}),
       position: tri(o.position, [0, 0, 0]), rotation: tri(o.rotation, [0, 0, 0]), scale: tri(o.scale, [1, 1, 1]),
+      ...(o.readAs && typeof (o.readAs as Record<string, unknown>).node === "string"
+        ? { readAs: { node: String((o.readAs as Record<string, unknown>).node), as: String((o.readAs as Record<string, unknown>).as ?? "") } } : {}),
       ...(f ? { file: { url: String(f.url), ...(typeof f.checksum === "string" ? { checksum: f.checksum } : {}), ...(typeof f.from === "string" ? { from: f.from } : {}) } } : {}) });
     const m = /(\d+)$/.exec(o.id);
     if (m) seq = Math.max(seq, Number(m[1]));
