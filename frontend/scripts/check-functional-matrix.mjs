@@ -298,8 +298,9 @@ try {
   const row = 'tr.tv-issue[data-rule="functional"][data-id="USM2"]';
   await page.waitForSelector(row, { timeout: 30000 });
   // MICRO-PT1 · «pattern» in place of «unità funzionali» in the texts
-  ok(await H(page, (r) => /^pattern$/.test((document.querySelector(r)?.querySelector(".tv-rule")?.textContent ?? "").trim()), row),
-     "the table of the warnings: the row of the patterns, named «pattern»");
+  // MICRO-PT32 · and «works» in place of «pattern» (the pattern is the type)
+  ok(await H(page, (r) => /^works$/.test((document.querySelector(r)?.querySelector(".tv-rule")?.textContent ?? "").trim()), row),
+     "the table of the warnings: the row of the works, named «works»");
   await page.click(`${row} .tv-msg`);
   await page.waitForFunction(() => window.__EM_DRAG__.selected()[0] === "USM2", null, { timeout: 10000 });
   ok(true, "…and a click on it goes to the member");

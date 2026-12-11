@@ -345,7 +345,8 @@ export function renderObliteration(root: HTMLElement, store: DocumentStore, id: 
 function section(host: HTMLElement, id: string, kind: "unit" | "container"): HTMLElement {
   const h = el("h3", "insp-sect", t("oblit.sect"));
   h.dataset.sect = "obliteration";
-  h.append(" ", helpGlyph(t("oblit.help"), "obliteration"));
+  // MICRO-PT32 · EMBARGO · the lab's help says «work» where the core's says «functional unit»
+  h.append(" ", helpGlyph(t("wk.oblitHelp", undefined, "") || t("oblit.help"), "obliteration"));
   host.appendChild(h);
   const box = el("div", "insp-propagative insp-obliteration");
   box.dataset.oblSect = id;
@@ -494,7 +495,7 @@ function windowRow(store: DocumentStore, unit: string, w: OblWindow, onJump: (id
   if (level === "inherited" && w.inherited_from) {
     const o = w.inherited_from;
     src.append(link(o.node, t("oblit.inheritedFrom", { node: o.name ?? nameOf(doc, o.node) }), onJump));
-    src.append(` (${t(`oblit.kind.${o.kind}`)})`);
+    src.append(` (${(o.kind === "functional_unit" ? t("wk.oblitKindFU", undefined, "") : "") || t(`oblit.kind.${o.kind}`)})`);
     if (o.via.length > 1) src.append(` · ${t("oblit.via", { nodes: o.via.slice(0, -1).map((v) => nameOf(doc, v)).join(" › ") })}`);
     src.append(` · ${t(`oblit.src.${w.source}`)}`);
   } else src.append(t(`oblit.src.${w.source}`));

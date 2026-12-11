@@ -213,15 +213,16 @@ let loadLab;
   ok(/MICRO-PT25[\s\S]{0,300}EM ABBREVIATION/.test(fm), "8 · fmUnitName says E.D.'s confirmation (the EM abbreviation)");
 }
 
+// (MICRO-PT32 · the FunctionalUnitNodeGroup is a «work» / «works»: the words below follow)
 // ── 9 · MICRO-PT26 · one word for the plural, the two counters (and the rearrange title) by tn ──
 {
   ok(!/physical relations\)/.test(i18n), "9 · no «(N physical relations)» left: the plural says «physical relationships»");
   const want = {
-    it: { "fm.count": ["1 pattern", "2 pattern"],
-          "fm.issue.unread": ["Non letta in E: 1 delle 5 unità vive non la legge nessun pattern (x)", "Non lette in E: 2 delle 5 unità vive non le legge nessun pattern (x)"],
+    it: { "fm.count": ["1 work", "2 works"],
+          "fm.issue.unread": ["Non letta in E: 1 delle 5 unità vive non la legge nessun work (x)", "Non lette in E: 2 delle 5 unità vive non le legge nessun work (x)"],
           "pt10.rearrangeTitle": ["Togli 1 posto dato a mano in questo passo", "Togli i 2 posti dati a mano in questo passo"] },
-    en: { "fm.count": ["1 pattern", "2 patterns"],
-          "fm.issue.unread": ["Not read in E: 1 of the 5 units alive is read by no pattern (x)", "Not read in E: 2 of the 5 units alive are read by no pattern (x)"],
+    en: { "fm.count": ["1 work", "2 works"],
+          "fm.issue.unread": ["Not read in E: 1 of the 5 units alive is read by no work (x)", "Not read in E: 2 of the 5 units alive are read by no work (x)"],
           "pt10.rearrangeTitle": ["Take away the 1 place set by hand at this step", "Take away the 2 places set by hand at this step"] },
   };
   for (const lang of ["it", "en"]) {

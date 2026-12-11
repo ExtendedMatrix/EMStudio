@@ -306,7 +306,7 @@ async function common(page, before, on, what) {
   const r = await open(DOC);
   ok(await r.page.locator(SW).count() > 0, "the switch «Matrix · graffe» sits in the Matrix's head, a verb (PT1, PT11)");
   eq([(await r.page.locator(`${SW} .win-braces-label`).first().textContent()).trim(), await r.page.locator(SW).first().getAttribute("aria-label")],
-     ["graffe dei pattern", "Matrix · graffe"], "its name, in Italian (PT11: «graffe dei pattern»)");
+     ["graffe dei works", "Matrix · graffe"], "its name, in Italian (PT11: «graffe dei pattern»; PT32: the works)");
   eq(await r.page.locator('.win-seg [data-mode="functional"]').count(), 0, "PT1 · no tab «Matrix funzionale» any more");
   // MICRO-PT11 · the views are the head's view selector now, not a segment of tabs
   eq(await r.page.locator('[data-gview-pick] option[value="pattern"]').count() > 0, true, "PT1 · «Pattern» beside Matrix (a view of the head, PT11)");
@@ -439,7 +439,7 @@ if (REAL) {
     const on = await fo(r.page);
     eq(on.activityBoxes, 0, "MF06 · v11: no activity box with the overlay on");
     eq(await r.page.locator('[data-fo-activities="off"]').first().getAttribute("data-fo-note"), "empty", "MF06 · v11: the header says «no functional unit»");
-    eq((await row.locator(".fo-empty-say").textContent()).trim(), "Nessun pattern culturale in questo grafo", "MF06 · v11: the row says it, in the area (PT1: «pattern culturale»)");
+    eq((await row.locator(".fo-empty-say").textContent()).trim(), "Nessun work in questo grafo", "MF06 · v11: the row says it, in the area (PT1: «pattern culturale»; PT32: «work»)");
     await r.page.locator('.fo-empty-row [data-fo-empty-act="proof"]').waitFor({ state: "visible", timeout: 20000 });
     const acts = await row.locator("[data-fo-empty-act]").evaluateAll((bs) => bs.map((b) => [b.dataset.foEmptyAct, b.textContent.trim()]));
     if (SHOTS) await r.page.screenshot({ path: path.join(SHOTS, "fo-3-v11-senza-unita.png") });

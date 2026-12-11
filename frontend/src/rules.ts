@@ -10,7 +10,7 @@ import nodeRegistry from "./assets/node_registry.generated.json";
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 import visualRules from "./assets/em_visual_rules.json";
 import datamodelTranslations from "./assets/datamodel_translations.json";
-import { getLocale } from "./i18n";
+import { getLocale, t } from "./i18n";
 
 interface EdgeTypeDef {
   name?: string;
@@ -448,6 +448,10 @@ const _TRANSLATIONS = (
 export function typeDescription(nodeType: string | undefined): string {
   const className = TYPE_TO_CLASS.get(nodeType ?? "");
   if (!className) return "";
+  // MICRO-PT32 · EMBARGO · as `typeLabel`: the lab's words for the type (the
+  // datamodel's definition still says «Functional Unit»)
+  const over = t(`typeDescription.${className}`, undefined, "");
+  if (over) return over;
   const field = _TRANSLATIONS[className]?.description;
   if (field) {
     const loc = field[getLocale()];
@@ -464,6 +468,13 @@ export function typeDescription(nodeType: string | undefined): string {
  *  datamodel says so, not because a UI string does. */
 export function typeLabel(nodeType: string): string {
   const className = TYPE_TO_CLASS.get(nodeType);
+  // MICRO-PT32 (E.D., 9 Dec 2026, 14:47) · EMBARGO · the interface's word for a
+  // type whose datamodel label is not the one shown — the FunctionalUnitNodeGroup
+  // is a «work»: «unità funzionale» leaves the interface, the technical name
+  // stays. The words are the lab's texts (`typeLabel.<class>` in i18n.ts
+  // LAB_TEXTS): the community build has none and reads the datamodel's label.
+  const over = className ? t(`typeLabel.${className}`, undefined, "") : "";
+  if (over) return over;
   const field = className ? _TRANSLATIONS[className]?.label : undefined;
   if (field) {
     const loc = field[getLocale()];
@@ -828,6 +839,9 @@ const _EDGE_TRANSLATIONS = (
  *  `entries[e]` of the same shape, then the datamodel's own English `label`,
  *  then the edge_type itself. */
 export function edgeLabel(edgeType: string): string {
+  // MICRO-PT32 · EMBARGO · as `typeLabel`: «is in work» (lab texts only)
+  const over = t(`edgeLabel.${edgeType}`, undefined, "");
+  if (over) return over;
   for (const field of [_EDGE_TRANSLATIONS[edgeType]?.label, _TRANSLATIONS[edgeType]?.label]) {
     const loc = field?.[getLocale()];
     if (typeof loc === "string" && loc.trim()) return loc;

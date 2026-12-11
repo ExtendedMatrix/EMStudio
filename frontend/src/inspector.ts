@@ -596,6 +596,22 @@ export function renderInspector(
       if (dl && !kindOf && !pack) chip.lastChild!.textContent = `${node.node_type} · ${dl}`;
     }
   }
+  // MICRO-PT32 (E.D., 9 Dec 2026, 14:47) · EMBARGO · a type the interface names
+  // otherwise than its class says that name, with what it declares: the
+  // FunctionalUnitNodeGroup is a «work», «at every level, the declared scale
+  // says the level» — «work · building». Only where the lab's texts carry the
+  // word (`typeLabel.<class>`); the technical name stays in the chip's title.
+  {
+    const cls = classOf(node.node_type);
+    const word = cls ? t(`typeLabel.${cls}`, undefined, "") : "";
+    if (word) {
+      const sc = String(((node.data ?? {}) as Record<string, unknown>).scale ?? "").trim();
+      const scale = sc ? t(`fm.scale.${sc}`, undefined, sc) : t("setup.noScale");
+      chip.lastChild!.textContent = `${word} · ${scale}`;
+      chip.dataset.work = sc || "-";
+      chip.title = [node.node_type, chip.title].filter(Boolean).join("\n");
+    }
+  }
   // MICRO-UX2 p.17 (E.D., dev.163: is_tileset… «proprietà da esporre in apertura
   // e tipo») · a model that IS a tileset says so in its type
   if (["representation_model", "representation_model_doc", "representation_model_sf"].includes(String(node.node_type))
