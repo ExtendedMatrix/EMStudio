@@ -65,7 +65,8 @@ ok(/RANK: Record<LcFScale, number> = \{ region: 0, territory: 1,/.test(read("fro
 ok(/"fm\.scale\.region": "region"/.test(i18n) && /"fm\.scale\.region": "regione"/.test(i18n), "«region» / «regione» are words");
 
 // ── 3 · the circles as nodes ─────────────────────────────────────────────────
-ok(/const disc = el\.closest<SVGElement>\("\[data-fm-bubble\]"\);/.test(fm) && /DOUBLE_MS/.test(fm),
+// MICRO-PT36 · the circle is a hit of the scene (palimpsest-scene.ts `palPick`), no longer an SVG element (adjusted on purpose)
+ok(/if \(top\.kind === "bubble"\) \{/.test(fm) && /DOUBLE_MS/.test(fm),
    "a click on a circle selects it; two in time open it (the double click by time)");
 ok(/function armLasso\(/.test(fm) && /h\.create\?\.selectMany\?\.\(ids, add\)/.test(fm), "the lasso on the empty selects the circles, braces and members inside");
 ok(/addEventListener\("contextmenu"/.test(fm) && /cr\.menu!\(id, ev\.clientX, ev\.clientY/.test(fm), "the right click on a pattern opens its menu");

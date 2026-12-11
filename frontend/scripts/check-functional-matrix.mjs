@@ -189,6 +189,21 @@ async function open(file, { embargo = true, lang = "it" } = {}) {
   await page.waitForFunction(() => (window.__EM_SCENE__?.()?.nodes?.length ?? 0) > 5, null, { timeout: 120000 });
   return { ctx, page, errors };
 }
+// MICRO-PT36 · the Palimpsest is a SCENE (palimpsest-scene.ts): a click is a POINT
+// of the page, asked to the scene's geometry (`fmGeom()`), and the drawing's
+// hit test finds what is there — an event with no point touches nothing (a point out of
+// view is clicked as the old element was, on the drawing that holds it)
+const sceneClick = (page, q, n = 1) => page.evaluate(([q, n]) => {
+  const g = window.__EM_DRAG__.fmGeom();
+  const h = g?.hits.find((x) => x.id === q.id && x.kind === q.kind && !(q.master && x.appearance) && (q.lane == null || (x.box ?? "").startsWith(q.lane + "|")));
+  const p = h ? (q.at === "fold" ? h.fold : h.grab) : null;
+  if (!p) return false;
+  // the drawing that holds the scene (as fmGeom: the first one on screen) takes the click at that point
+  // (asked again for each click: a selection draws it anew)
+  const wrap = () => [...document.querySelectorAll(".fm-on-scene, .fm-scroll")].find((w) => w.__fmScene && w.offsetWidth > 0);
+  for (let i = 0; i < n; i++) wrap().dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: p.x, clientY: p.y }));
+  return true;
+}, [q, n]);
 const H = (page, fn, arg) => page.evaluate(fn, arg);
 async function makeArea(page) {
   // the Matrix's window split, the new half turned into «Matrix funzionale»
@@ -250,7 +265,7 @@ try {
      "the stores (26 members) are drawn closed: a bubble with «26» (PT1)");
   await shot(page, "fm-1-castello");
   // MICRO-PT6: one click SELECTS the circle (a node), two in time open it
-  await H(page, () => { for (let i = 0; i < 2; i++) document.querySelector('.tile-fmbody [data-fm-unit="STORES"] .fm-count')?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  await sceneClick(page, { id: "STORES", kind: "bubble" }, 2);
   await page.waitForFunction(() => !document.querySelector('.tile-fmbody [data-fm-unit="STORES"]')?.hasAttribute("data-fm-collapsed"));
   eq(await H(page, () => document.querySelectorAll('.tile-fmbody [data-fm-inst^="STORES:"]').length), 26, "two clicks on the number (a double click, PT6) open them");
   await page.click('.tile-fmbody [data-fm-unit="STORES"] .fm-fold');

@@ -259,6 +259,21 @@ for (let i = 0; i < 240; i++) {
 }
 const browser = await pw.chromium.launch({ executablePath: fs.existsSync(CHR) ? CHR : undefined,
   args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+// MICRO-PT36 · the Palimpsest is a SCENE (palimpsest-scene.ts): a click is a POINT
+// of the page, asked to the scene's geometry (`fmGeom()`), and the drawing's
+// hit test finds what is there — an event with no point touches nothing (a point out of
+// view is clicked as the old element was, on the drawing that holds it)
+const sceneClick = (page, q, n = 1) => page.evaluate(([q, n]) => {
+  const g = window.__EM_DRAG__.fmGeom();
+  const h = g?.hits.find((x) => x.id === q.id && x.kind === q.kind && !(q.master && x.appearance) && (q.lane == null || (x.box ?? "").startsWith(q.lane + "|")));
+  const p = h ? (q.at === "fold" ? h.fold : h.grab) : null;
+  if (!p) return false;
+  // the drawing that holds the scene (as fmGeom: the first one on screen) takes the click at that point
+  // (asked again for each click: a selection draws it anew)
+  const wrap = () => [...document.querySelectorAll(".fm-on-scene, .fm-scroll")].find((w) => w.__fmScene && w.offsetWidth > 0);
+  for (let i = 0; i < n; i++) wrap().dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: p.x, clientY: p.y }));
+  return true;
+}, [q, n]);
 const H = (page, fn, arg) => page.evaluate(fn, arg);
 try {
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
@@ -288,8 +303,7 @@ try {
   eq(await H(page, () => [...document.querySelectorAll('.tile-fmbody [data-fm-unit="VILLA"]')].map((e) => e.getAttribute("data-fm-in"))), ["EP_ROM"],
      "…the villa (0–400) only in Romana: touching Tardoantica (400–600) at its border is not entering it");
   ok(await H(page, () => !!document.querySelector('.tile-fmbody [data-fm-legend="appearance"]')), "…the legend says what dashed braces are");
-  await H(page, () => document.querySelector('.tile-fmbody [data-fm-unit="RUIN"][data-fm-in="EP_MED"] .fm-hit')
-    ?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  await sceneClick(page, { id: "RUIN", kind: "brace", lane: "EP_MED" });
   await page.waitForFunction(() => window.__EM_DRAG__.functionalMatrix()?.selected === "RUIN" || document.querySelector('.tile-fmbody [data-fm-unit="RUIN"][data-fm-selected="1"]'), null, { timeout: 15000 });
   eq(await H(page, () => document.querySelectorAll('.tile-fmbody [data-fm-unit="RUIN"][data-fm-selected="1"]').length), 3,
      "…a click on an instance selects the unit: its three appearances marked");

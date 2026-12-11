@@ -167,6 +167,21 @@ async function open(files, { embargo = true, lang = "it", reduced = false } = {}
   await page.waitForFunction(() => (window.__EM_SCENE__?.()?.nodes?.length ?? 0) > 5, null, { timeout: 120000 });
   return { ctx, page, errors };
 }
+// MICRO-PT36 · the Palimpsest is a SCENE (palimpsest-scene.ts): a click is a POINT
+// of the page, asked to the scene's geometry (`fmGeom()`), and the drawing's
+// hit test finds what is there — an event with no point touches nothing (a point out of
+// view is clicked as the old element was, on the drawing that holds it)
+const sceneClick = (page, q, n = 1) => page.evaluate(([q, n]) => {
+  const g = window.__EM_DRAG__.fmGeom();
+  const h = g?.hits.find((x) => x.id === q.id && x.kind === q.kind && !(q.master && x.appearance) && (q.lane == null || (x.box ?? "").startsWith(q.lane + "|")));
+  const p = h ? (q.at === "fold" ? h.fold : h.grab) : null;
+  if (!p) return false;
+  // the drawing that holds the scene (as fmGeom: the first one on screen) takes the click at that point
+  // (asked again for each click: a selection draws it anew)
+  const wrap = () => [...document.querySelectorAll(".fm-on-scene, .fm-scroll")].find((w) => w.__fmScene && w.offsetWidth > 0);
+  for (let i = 0; i < n; i++) wrap().dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: p.x, clientY: p.y }));
+  return true;
+}, [q, n]);
 const H = (page, fn, arg) => page.evaluate(fn, arg);
 const shot = async (page, name, sel = ".pt-layer") => {
   if (!SHOTS) return;
@@ -223,11 +238,11 @@ try {
     ok(await H(page, () => !!document.querySelector('.pt-layer [data-fm-unit="CASTLE"][data-fm-bubble="1"]') && !document.querySelector('.pt-layer .fm-scroll[data-fm-fold-default="closed"] [data-fm-unit="CASTLE"]:not([data-fm-bubble])')),
        "PT4 · at «edificio» the castle is a circle (the patterns of the step closed by default)");
     // MICRO-PT6 (E.D.: the circles are nodes) · ONE click selects the circle, it stays a circle
-    await H(page, () => document.querySelector('.pt-layer [data-fm-unit="CASTLE"] .fm-bubble-disc').dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    ok(await sceneClick(page, { id: "CASTLE", kind: "bubble" }), "PT36 · the castle's circle is in the scene (fmGeom), clicked at its point");
     await page.waitForSelector('.pt-layer [data-fm-unit="CASTLE"][data-fm-bubble="1"][data-fm-selected="1"]', { timeout: 10000 });
     ok(true, "PT6 · a click on the circle SELECTS it (a node like a unit), it stays a circle");
     // …two clicks in time open it into its braces (the selection redraws: the double click by time)
-    await H(page, () => { for (let i = 0; i < 2; i++) document.querySelector('.pt-layer [data-fm-unit="CASTLE"] .fm-bubble-disc')?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await sceneClick(page, { id: "CASTLE", kind: "bubble" }, 2);
     await page.waitForSelector('.pt-layer [data-fm-unit="CASTLE"]:not([data-fm-bubble])', { timeout: 10000 });
     ok(true, "PT6 · two clicks on the circle (a double click) open it into its braces");
     // the clicks selected the castle: the Matrix's selection (USM1) back for what follows
@@ -256,7 +271,7 @@ try {
     ok(true, `a member of the closed «magazzini» (${m}) selected: its bubble marked as holding it`);
     await shot(page, "pt-1-villa-castello-bolla");
     // a click on a brace in the tab selects for the Matrix too (the one selection)
-    await H(page, () => document.querySelector('.pt-layer [data-fm-unit="VILLA"] .fm-hit')?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await sceneClick(page, { id: "VILLA", kind: "brace", master: true });
     await page.waitForFunction(() => window.__EM_DRAG__.selected()?.[0] === "VILLA", null, { timeout: 10000 });
     ok(true, "a click on a brace in the tab selects it (the Matrix's selection)");
     // the window's filter: a type hidden in the Matrix is hidden in the tab
@@ -359,10 +374,7 @@ try {
     const a = (await H(page, () => window.__EM_DRAG__.functionalMatrix())).answer;
     const id = Object.fromEntries(a.units.map((u) => [u.name, u.id]));
     // a pattern with sub-patterns, closed: the temple's bubble with its rooms inside
-    await H(page, (t) => {
-      const el = document.querySelector(`.pt-layer [data-fm-unit="${t}"] .fm-fold`);
-      el?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    }, id.tempio);
+    await sceneClick(page, { id: id.tempio, kind: "brace", master: true, at: "fold" });
     await page.waitForSelector(`.pt-layer [data-fm-unit="${id.tempio}"][data-fm-bubble="1"]`, { timeout: 20000 });
     const subs = await H(page, (t) => [...document.querySelectorAll(`.pt-layer [data-fm-unit="${t}"] [data-fm-sub]`)].map((e) => e.getAttribute("data-fm-sub")), id.tempio);
     ok(subs.includes(id.cortile) && subs.includes(id["aedes (podio e cella)"]),

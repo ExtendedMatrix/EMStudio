@@ -123,7 +123,8 @@ ok(/nesting = e\.altKey \|\| !moving\.length;/.test(fm), "⌥ held: put inside; 
 ok(/m\.ny = Math\.max\(m\.top \+ 2, Math\.min\(wantY, m\.bot - m\.h - 2\)\);/.test(fm), "the move is held in the band of its lane");
 ok(/setAttribute\("data-fm-lane-edge"/.test(fm) && /\[data-fm-lane-edge\]/.test(css), "at the lane's edge: a discreet sign");
 ok(/h\.create\?\.canNest && !h\.create\.canNest\(member, to\)/.test(fm) && /canNest: \(member: string, into: string\) => !!store && !pt5WouldCycle/.test(main), "⌥-drag refuses a cycle");
-ok(/if \(el\.closest\("\[data-fm-rel\], \[data-fm-chain\]"\)\) continue;/.test(fm), "the relation lines never take a drop");
+// MICRO-PT36 · the drop asks the scene for the innermost WORK under the point; the lines are a hit of their own (`rel`), never a work (adjusted on purpose)
+ok(/return wrap \? pickAt\(wrap, clientX, clientY\)\?\.unit\?\.id \?\? null : null;/.test(fm) && /out\.rel = id/.test(read("../src/palimpsest-scene.ts")), "the relation lines never take a drop");
 ok(/setPatternPins\(step: string,/.test(model) && /this\.checkpoint\(\);\s*\n\s*const layout = \(this\.doc\.layout \?\?= \{\}\);\s*\n\s*const views/.test(model), "the pins: one step of the store, in the layout");
 ok(/layout\.views\.pattern\[<step>\]\[<lane>\]\[<pattern id>\]/.test(model), "…in its view layer, per step and lane");
 ok(/if \(old\?\.views && typeof old\.views === "object" && !layout\.views\) layout\.views = old\.views;/.test(model), "a «Layout» of the Matrix keeps the view layer");
