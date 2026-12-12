@@ -183,11 +183,21 @@ const GLYPH_TYPES = rules["2d_render_glyph_types"].types;
   // the researcher's dashed variant), the HC12 declaration, the community (E74)
   // and the crown of a work (full, dashed) — drafts from the HC1 façade, awaiting
   // E.D.'s approval too
-  const DRAFTS_AWAITING = new Set(["site", "heritage_valuation", "heritage_valuation:researcher",
-    "heritage_declaration", "community", "crown", "crown:researcher"]);
+  // MICRO-PT48 (visual rules 1.6.66, 12 Dec 2026): E.D. APPROVED them all but the
+  // crown «in attesa», redrawn as an outline of the full pediment — the only one
+  // of PT45's still waiting
+  const DRAFTS_AWAITING = new Set(["site", "crown:researcher"]);
   eq(Object.entries(rules["2d_glyphs"]).filter(([, e]) => e && typeof e === "object" && e.draft)
        .map(([k]) => k).filter((k) => !DRAFTS_AWAITING.has(k)), [],
-     "no glyph is a draft but those awaiting approval: the site's (1.6.41), PT45's (1.6.65)");
+     "no glyph is a draft but those awaiting approval: the site's (1.6.41), the crown «in attesa» (1.6.66)");
+  for (const k of ["heritage_valuation", "heritage_valuation:researcher", "heritage_declaration", "community", "crown"])
+    ok(rules["2d_glyphs"][k] && !rules["2d_glyphs"][k].draft && !/\/bozze\//.test(rules["2d_glyphs"][k].source),
+       `${k}: approved by E.D. (MICRO-PT48), drawn from ${rules["2d_glyphs"][k]?.source}`);
+  {
+    const pend = rules["2d_glyphs"]["crown:researcher"];
+    ok(pend?.draft && pend.layers.filter((l) => l.fill === "#6E6E6E").every((l) => l.fill_rule === "evenodd" && !l.stroke),
+       "the crown «in attesa» is a draft and an OUTLINE (even-odd rings, no dashes)");
+  }
   // MICRO-PT45 · a VARIANT chosen by the data comes before the type's own entry,
   // and the crown follows the kinds in force (render_modes.work_crown)
   eq(M.glyphFor("heritage_valuation", { valuation_kind: "researcher" })?.key, "heritage_valuation:researcher",

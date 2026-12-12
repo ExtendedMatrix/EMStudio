@@ -28,9 +28,9 @@ import { drawGlyph, glyphByKey } from "./glyphs";
  * MICRO-PT45 (E.D., 12 Dec 2026, d.4) · its SIGN is the datamodel's
  * (`render_modes.work_crown`, visual rules 1.6.65): the PEDIMENT of the HC1
  * façade, FULL (`2d_glyphs.crown`) when at least one valuation in force is of a
- * kind in `full_when_any_kind` (community, institution), DASHED
+ * kind in `full_when_any_kind` (community, institution), «IN ATTESA»
  * (`2d_glyphs.crown:researcher`) when the only ones in force are researcher's
- * proposals (or say no kind). Until PT45 the whole HC1 glyph; with a datamodel
+ * proposals (or say no kind) — dashed in PT45, an outline since MICRO-PT48. Until PT45 the whole HC1 glyph; with a datamodel
  * older than 1.6.65 it still is.
  */
 let crownOf: ((id: string) => string[] | null) | null = null;
@@ -45,7 +45,9 @@ const CROWN_RULE: WorkCrownRule =
 const strip = (k: string | undefined): string => (k ?? "").replace(/^2d_glyphs\./, "");
 /** the glyph key of the crown before PT45, and the fallback: the HC1's (`heritage_entity`) */
 export const CROWN_GLYPH = "heritage_entity";
-/** MICRO-PT45 · the glyph key of the crown for the kinds in force: full or dashed */
+/** MICRO-PT45 · the glyph key of the crown for the kinds in force: full or «in attesa»
+ *  (MICRO-PT48: the pending crown is the full pediment as an OUTLINE, no longer dashed;
+ *  the rule's key keeps its name, `glyph_dashed`) */
 export function crownGlyphKey(kinds: readonly string[] | null | undefined): string {
   const full = CROWN_RULE.full_when_any_kind ?? ["community", "institution"];
   const isFull = (kinds ?? []).some((k) => full.includes(k));
@@ -279,7 +281,7 @@ export function drawPatternNode(
     ctx.restore();
     ctx.fillText(text, cx, captionY);
   }
-  // MICRO-PT43 · a crowned work: the crown, small, on its top (PT45: full or dashed)
+  // MICRO-PT43 · a crowned work: the crown, small, on its top (PT45: full or dashed; PT48: full or «in attesa», an outline)
   const nid = (n as { id?: string }).id;
   if (crowned(nid)) drawCrown(ctx, cx, cy - r, crownSize(r), crownSize(r) * opt.scale, crownKinds(nid));
   if (opt.selected || opt.hover) {

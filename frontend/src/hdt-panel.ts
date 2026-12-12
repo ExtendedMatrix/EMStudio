@@ -208,13 +208,14 @@ function btn(text: string, run: () => void, data: Record<string, string>, title?
   return b;
 }
 /** the crown, small (inline SVG). MICRO-PT45 · the pediment of the datamodel,
- *  FULL or DASHED by the kinds of the valuations in force (render_modes.work_crown);
+ *  FULL or «IN ATTESA» (pending: an outline since PT48, the dashed one of PT45 crumbled
+ *  at 12-16 px) by the kinds of the valuations in force (render_modes.work_crown);
  *  `kinds` given, or read from the crown the Palimpsest knows for `workId` */
 export function crownMark(px = 14, kinds?: readonly string[] | null, workId?: string): HTMLElement {
   const s = el("span", "hdt-crown");
   const k = kinds ?? (workId ? crownKinds(workId) : null);
   const key = crownGlyphKey(k);
-  s.dataset.hdtCrown = key === "crown" ? "full" : key === "crown:researcher" ? "dashed" : "1";
+  s.dataset.hdtCrown = key === "crown" ? "full" : key === "crown:researcher" ? "pending" : "1";
   const g = glyphByKey(key);
   const wpx = g && g.aspect > 1 ? Math.round(px * Math.min(g.aspect, 1.4)) : px;
   if (g) s.innerHTML = glyphSvg(g, null, px);

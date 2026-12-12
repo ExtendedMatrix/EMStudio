@@ -637,7 +637,7 @@ if (HDT_ON) {
     changed: () => { refreshSurfaces("study"); refreshInspector(); },
   });
   // the crown in the Matrix (the works as nodes): the Functional Matrix's answer
-  // MICRO-PT45 · with the kinds in force: the crown full or dashed
+  // MICRO-PT45 · with the kinds in force: the crown full or «in attesa» (PT48)
   setCrownOf((id) => hdtCrowned(id) ? fmCrownKinds(id) ?? [] : null);
 }
 /** the Matrix windows with the overlay on (per person, this machine) */

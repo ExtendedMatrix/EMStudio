@@ -654,7 +654,7 @@ interface DrawCtx {
   sc?: PalBuild;
   /** MICRO-PT43 · the crowned works (the crown drawn on them); absent: none drawn */
   crowned?: Set<string>;
-  /** MICRO-PT45 · the kinds of the valuations in force that crown each work (full or dashed crown) */
+  /** MICRO-PT45 · the kinds of the valuations in force that crown each work (full or «in attesa» crown, MICRO-PT48) */
   crownKinds?: Map<string, string[]>;
 }
 /** MICRO-PT5 · the node is the selection or in the multiple selection */
@@ -739,7 +739,7 @@ function crownSvg(cx: number, rimY: number, z: number, kinds: readonly string[] 
   if (!g) return "";
   const { w, h } = crownBox(key, z);
   const [bx, by, vw, vh] = g.viewBox;
-  return `<svg class="fm-crown" data-fm-crown="${key === "crown" ? "full" : key === "crown:researcher" ? "dashed" : "1"}" ` +
+  return `<svg class="fm-crown" data-fm-crown="${key === "crown" ? "full" : key === "crown:researcher" ? "pending" : "1"}" ` +
     `x="${(cx - w / 2).toFixed(1)}" y="${(rimY - h * 0.66).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" ` +
     `viewBox="${bx} ${by} ${vw} ${vh}" pointer-events="none">${glyphPathsSvg(g)}</svg>`;
 }
@@ -1116,7 +1116,7 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
       const scale = u.scale ? c.t(`fm.scale.${u.scale}`) : "";
       // MICRO-PT43 · a crowned work: the HC1 glyph before its name, in the head row
       const crown = !!c.crowned?.has(id);
-      // MICRO-PT45 · the crown full or dashed; its box (the pediment is wider than tall) sets the name's offset
+      // MICRO-PT45 · the crown full or «in attesa» (PT48: an outline); its box (the pediment is wider than tall) sets the name's offset
       const ckinds = c.crownKinds?.get(id) ?? null;
       const CZ = 12, cb = crown ? crownScene(x + PAD + 1 + CZ / 2, y + 4 + CZ * 0.66, CZ, ckinds) : null;
       const cOff = cb ? cb.w + 3 : 0;
