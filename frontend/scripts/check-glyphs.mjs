@@ -186,17 +186,25 @@ const GLYPH_TYPES = rules["2d_render_glyph_types"].types;
   // MICRO-PT48 (visual rules 1.6.66, 12 Dec 2026): E.D. APPROVED them all but the
   // crown «in attesa», redrawn as an outline of the full pediment — the only one
   // of PT45's still waiting
-  const DRAFTS_AWAITING = new Set(["site", "crown:researcher"]);
+  // MICRO-PT50 (visual rules 1.6.67, 12 Dec 2026): the crown «in attesa» approved
+  // too, and renamed crown:pending (crown:researcher an alias until 1.7.0)
+  const DRAFTS_AWAITING = new Set(["site"]);
   eq(Object.entries(rules["2d_glyphs"]).filter(([, e]) => e && typeof e === "object" && e.draft)
        .map(([k]) => k).filter((k) => !DRAFTS_AWAITING.has(k)), [],
-     "no glyph is a draft but those awaiting approval: the site's (1.6.41), the crown «in attesa» (1.6.66)");
-  for (const k of ["heritage_valuation", "heritage_valuation:researcher", "heritage_declaration", "community", "crown"])
+     "no glyph is a draft but the site's (1.6.41): the crown «in attesa» approved in 1.6.67");
+  for (const k of ["heritage_valuation", "heritage_valuation:researcher", "heritage_declaration", "community", "crown", "crown:pending"])
     ok(rules["2d_glyphs"][k] && !rules["2d_glyphs"][k].draft && !/\/bozze\//.test(rules["2d_glyphs"][k].source),
        `${k}: approved by E.D. (MICRO-PT48), drawn from ${rules["2d_glyphs"][k]?.source}`);
   {
-    const pend = rules["2d_glyphs"]["crown:researcher"];
-    ok(pend?.draft && pend.layers.filter((l) => l.fill === "#6E6E6E").every((l) => l.fill_rule === "evenodd" && !l.stroke),
-       "the crown «in attesa» is a draft and an OUTLINE (even-odd rings, no dashes)");
+    const pend = rules["2d_glyphs"]["crown:pending"];
+    ok(pend && !pend.draft && pend.layers.filter((l) => l.fill === "#6E6E6E").every((l) => l.fill_rule === "evenodd" && !l.stroke),
+       "the crown «in attesa» is approved and an OUTLINE (even-odd rings, no dashes)");
+    // the PASSAGE of the old names (visual rules 1.6.67): the old key resolves the new glyph
+    eq(M.glyphByKey("crown:researcher")?.key, "crown:pending", "crown:researcher is an alias of crown:pending");
+    ok(M.glyphByKey("crown:researcher")?.layers.length === M.glyphByKey("crown:pending")?.layers.length, "the alias draws the same glyph");
+    const wc = rules.render_modes.work_crown;
+    eq([wc.glyph_pending, wc.glyph_dashed], ["2d_glyphs.crown:pending", "2d_glyphs.crown:pending"], "glyph_pending, and glyph_dashed its alias");
+    ok(!("crown:researcher" in rules["2d_glyphs"]), "no entry is drawn under the old key");
   }
   // MICRO-PT45 · a VARIANT chosen by the data comes before the type's own entry,
   // and the crown follows the kinds in force (render_modes.work_crown)
@@ -204,7 +212,11 @@ const GLYPH_TYPES = rules["2d_render_glyph_types"].types;
      "the researcher's proposal draws the dashed plate (variant_glyphs)");
   eq(M.glyphFor("heritage_valuation", { valuation_kind: "institution" })?.key, "heritage_valuation",
      "an institution's valuation draws the solid plate");
-  eq(M.glyphFor("heritage_valuation", {})?.key, "heritage_valuation", "a valuation of no kind said: the solid plate");
+  // MICRO-PT50 (visual rules 1.6.67): a valuation of no kind said is DASHED (`""` in `when` = absent)
+  eq(M.glyphFor("heritage_valuation", {})?.key, "heritage_valuation:researcher", "a valuation of no kind said: the dashed plate");
+  eq(M.glyphFor("heritage_valuation", { valuation_kind: "" })?.key, "heritage_valuation:researcher", "an empty kind: the dashed plate");
+  eq(M.glyphFor("heritage_valuation", null)?.key, "heritage_valuation:researcher", "no data at all: the dashed plate");
+  eq(M.glyphFor("heritage_valuation", { valuation_kind: "community" })?.key, "heritage_valuation", "a community's valuation: the solid plate");
   eq(M.variantGlyphKey("FunctionalUnitNodeGroup", {}), null, "a computed variant (the crown) is never taken from data");
   // NIGHT-SPAZIO · the eight DTC glyphs drawn on 30 Sep and approved (visual
   // rules 1.6.25): each is drawn from paths on the canvas (the DTC) and has its

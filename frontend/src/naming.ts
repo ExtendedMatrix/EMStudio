@@ -84,11 +84,13 @@ export const DEFAULT_NAMING: NamingOptions = { strictDocumentNames: true };
 
 const DOC_RE = /^D\.(\d+)$/;
 /** MICRO-PT47 · an ENTRY of a bibliography (a document typed `publication`,
- *  s3Dgraphy `bibliography`, MICRO-PT46) is named by its CITATION, not in the
+ *  s3Dgraphy `bibliography`, MICRO-PT46; or `dataset`, MICRO-PT50) is named by its CITATION, not in the
  *  series D.<n>: the series numbers the sources of the paradata, a citation is
  *  already a name a reader recognises. */
 export function isPublicationEntry(n: { node_type?: string; data?: unknown } | undefined): boolean {
-  return n?.node_type === "document" && (n.data as Record<string, unknown> | undefined)?.document_subtype === "publication";
+  // MICRO-PT50 · a dataset (em_document_types 2.4) is an entry too
+  const st = (n?.data as Record<string, unknown> | undefined)?.document_subtype;
+  return n?.node_type === "document" && (st === "publication" || st === "dataset");
 }
 const COMBINER_RE = /^C\.(\d+)$/;
 const TEMP_RE = /^Temp(\d+)$/;

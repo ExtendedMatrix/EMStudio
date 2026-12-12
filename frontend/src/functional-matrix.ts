@@ -739,7 +739,7 @@ function crownSvg(cx: number, rimY: number, z: number, kinds: readonly string[] 
   if (!g) return "";
   const { w, h } = crownBox(key, z);
   const [bx, by, vw, vh] = g.viewBox;
-  return `<svg class="fm-crown" data-fm-crown="${key === "crown" ? "full" : key === "crown:researcher" ? "pending" : "1"}" ` +
+  return `<svg class="fm-crown" data-fm-crown="${key === "crown" ? "full" : key === "crown:pending" || key === "crown:researcher" ? "pending" : "1"}" ` +
     `x="${(cx - w / 2).toFixed(1)}" y="${(rimY - h * 0.66).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" ` +
     `viewBox="${bx} ${by} ${vw} ${vh}" pointer-events="none">${glyphPathsSvg(g)}</svg>`;
 }

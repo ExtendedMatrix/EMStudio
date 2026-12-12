@@ -215,7 +215,7 @@ export function crownMark(px = 14, kinds?: readonly string[] | null, workId?: st
   const s = el("span", "hdt-crown");
   const k = kinds ?? (workId ? crownKinds(workId) : null);
   const key = crownGlyphKey(k);
-  s.dataset.hdtCrown = key === "crown" ? "full" : key === "crown:researcher" ? "pending" : "1";
+  s.dataset.hdtCrown = key === "crown" ? "full" : key === "crown:pending" || key === "crown:researcher" ? "pending" : "1";
   const g = glyphByKey(key);
   const wpx = g && g.aspect > 1 ? Math.round(px * Math.min(g.aspect, 1.4)) : px;
   if (g) s.innerHTML = glyphSvg(g, null, px);

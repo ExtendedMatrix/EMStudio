@@ -18,6 +18,9 @@
 //     path is said («from X, through Y»), its cascade copies as text.
 //  5. THE EMBARGO: the works' words are in the LAB_TEXTS blocks, the route in
 //     em_py_lab.py, the module reached only behind FM_ON / HDT_ON.
+//  6. MICRO-PT50: the card WRITES the study's language (GraphNode.language,
+//     node datamodel 1.6.73); a bare ORCID gets its name from the bridge's
+//     /orcid-name, later, never awaited; what a study produced may be a DATASET.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as esbuild from "esbuild";
@@ -205,5 +208,89 @@ const lab_py = fs.readFileSync(new URL("../../tools/em_py_lab.py", import.meta.u
 const bridge = fs.readFileSync(new URL("../../tools/em_bridge.py", import.meta.url), "utf8");
 ok(lab_py.includes('"/work-bibliography": _work_bibliography_route') && !bridge.includes("work-bibliography"), "the route is the lab's (em_py_lab.py), not the community bridge's");
 ok(lab_py.includes("**area_proposals(graph, lang)") && !bridge.includes("propose_members_by_area"), "the proposals by area: the lab's route");
+
+// ── 6 · MICRO-PT50: the card writes the language, the ORCID's name, the dataset ──
+{
+  // linkedom's <select> has no value setter: choose an option the long way
+  const pick = (sel, v) => { for (const o of sel.querySelectorAll("option")) { if (o.getAttribute("value") === v) o.setAttribute("selected", ""); else o.removeAttribute("selected"); } };
+  // the card writes the study's language (the graph-self node's data.language,
+  // declared by node datamodel 1.6.73): a choice on the card, one gesture
+  const set = [];
+  const c1 = document.createElement("div");
+  D.renderStudyCard(c1, D.CARD_KEYS.map((k) => ({ key: k, value: null })), t, () => {},
+    { current: null, options: [{ value: "it", label: "it · italiano" }, { value: "ro", label: "ro · romeno" }], set: (x) => set.push(x) });
+  const sel = c1.querySelector("[data-desk-card=language] select[data-desk-lang]");
+  ok(!!sel, "the card's language line is a choice");
+  eq([...sel.querySelectorAll("option")].map((o) => o.getAttribute("value")), ["", "it", "ro"], "none declared: «— not declared» first, then the tags");
+  pick(sel, "ro");
+  sel.dispatchEvent(new window.Event("change"));
+  eq(set, ["ro"], "choosing a tag declares it (one call)");
+  const c2 = document.createElement("div");
+  D.renderStudyCard(c2, D.CARD_KEYS.map((k) => ({ key: k, value: k === "language" ? "la · latino" : null })), t, () => {},
+    { current: "la", options: [{ value: "it", label: "it" }], set: () => {} });
+  const sel2 = c2.querySelector("select[data-desk-lang]");
+  eq([sel2.value, [...sel2.querySelectorAll("option")].map((o) => o.getAttribute("value"))], ["la", ["la", "it"]],
+     "a declared tag not in the list is shown and chosen; no «not declared» once it is");
+  const c3 = document.createElement("div");
+  D.renderStudyCard(c3, D.CARD_KEYS.map((k) => ({ key: k, value: null })), t, () => {});
+  ok(!c3.querySelector("select[data-desk-lang]"), "without the gesture the card only reads (as in PT47)");
+  const ndm2 = JSON.parse(fs.readFileSync(`${SRC}assets/s3Dgraphy_node_datamodel.json`, "utf8"));
+  const lp = ndm2.container_nodes.GraphNode.properties.language;
+  eq([lp.em_json, lp.rdf], ["data.language", "dcterms:language"], "the language is the datamodel's (GraphNode.language, 1.6.73)");
+  const trxSrc = fs.readFileSync(`${SRC}translation.ts`, "utf8");
+  ok(/export const STUDY_LANG_KEY = "language";/.test(trxSrc), "translation.ts writes the same field");
+
+  // the ORCID's name: drawn with the iD, renamed when the resolver answers, never awaited
+  const asked = [];
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const h2 = document.createElement("div");
+  const d2 = { ...dash, writers: [{ who: "0000-0002-1825-0097", nodes: ["u1"] }, { who: "0000-0001", nodes: ["u2"] }, { who: "local-user", nodes: ["u1"] }] };
+  D.renderDashboard(h2, d2, { t, select: () => {}, openIssues: () => {}, ruleLabel: (r) => r, openGraph: () => {},
+    whoName: (w) => (w === "0000-0001" ? "Mario Rossi" : w),
+    whoResolve: (w) => { asked.push(w); return gate.then(() => (w === "0000-0002-1825-0097" ? "Josiah Carberry" : null)); } });
+  const chip = h2.querySelector('[data-desk-writer="0000-0002-1825-0097"]');
+  ok(chip.textContent.startsWith("0000-0002-1825-0097"), "first the iD: the page does not wait");
+  eq(asked, ["0000-0002-1825-0097"], "only a bare ORCID is asked (not a name the graph has, not a local user)");
+  release();
+  await gate; await new Promise((r) => setTimeout(r, 0));
+  ok(chip.textContent.startsWith("Josiah Carberry") && chip.dataset.deskWriterName === "Josiah Carberry", "then its name");
+  eq(D.ORCID_RE.test("0000-0002-1825-009X"), true, "an iD with its X checksum is an ORCID");
+
+  // the dataset: what a study produced may be one (em_document_types 2.4)
+  const ddoc = { graph: { nodes: [
+    { id: "S", node_type: "study", name: "Studio" },
+    { id: "ds", node_type: "document", name: "Demetrescu 2027 [dataset]", data: { document_type: "bibliographic_documentation", document_subtype: "dataset" } },
+  ], edges: [{ id: "h", source: "S", target: "ds", edge_type: "study_produced_proposition_set" }] } };
+  const sbd = D.studyBibliography(ddoc, "S");
+  eq(sbd.produced.map((e) => [e.document, e.dataset, e.publication]), [["ds", true, false]], "a dataset produced");
+  ok(D.isEntry(ddoc.graph.nodes[1]) && D.isDataset(ddoc.graph.nodes[1]) && !D.isPublication(ddoc.graph.nodes[1]), "a dataset is an entry");
+  const bd = document.createElement("div");
+  const got = [];
+  D.renderStudyBibliography(bd, sbd, { t, documents: () => [], select: () => {}, add: (l, s2) => got.push([l, s2]), annotate: () => {}, remove: () => {} });
+  ok(bd.querySelector("[data-bib-list=produced] .bib-dataset"), "its row says «dataset»");
+  ok(!bd.querySelector("[data-bib-add=cited] [data-bib-f=subtype]"), "what is cited has no kind to choose");
+  const pf = bd.querySelector("[data-bib-add=produced]");
+  pf.querySelector("[data-bib-f=citation]").value = "Punti quota 2027";
+  pick(pf.querySelector("[data-bib-f=subtype]"), "dataset");
+  pf.querySelector("[data-bib-add-go=produced]").click();
+  eq(got, [["produced", { citation: "Punti quota 2027", url: "", subtype: "dataset" }]], "a new product typed dataset");
+  eq(D.DATASET_SUBTYPE, "dataset", "the word of em_document_types 2.4");
+  const sub = ndm2.paradata_nodes.ParadataNode.subtypes.DocumentNode.properties.document_subtype;
+  eq(sub.rdf.concepts.dataset, "http://purl.org/dc/dcmitype/Dataset", "the datamodel types it with DCMI Dataset");
+  const N = await load("naming.ts");
+  ok(N.isPublicationEntry({ node_type: "document", data: { document_subtype: "dataset" } }), "a dataset is named by its citation (outside D.nn)");
+
+  // the wiring: the bridge's route, the levels, the words (community, EN and IT)
+  const mainSrc = fs.readFileSync(`${SRC}main.ts`, "utf8");
+  ok(/whoResolve: \(who\) => deskWhoResolve\(who\)/.test(mainSrc) && /\/orcid-name\?orcid=/.test(mainSrc), "the dashboard asks the bridge's /orcid-name");
+  ok(/const orcidNames = new Map/.test(mainSrc), "once per session (a promise per iD)");
+  ok(/deskCardGo, deskCardLanguage\(st\)\)/.test(mainSrc) && /trx\.declareStudyLanguage\(st, tag\)/.test(mainSrc), "the card writes through translation.ts");
+  const br = fs.readFileSync(new URL("../../tools/em_bridge.py", import.meta.url), "utf8");
+  ok(/elif route == "\/orcid-name":[\s\S]{0,600}api\.orcid_name\(/.test(br), "the bridge resolves with s3Dgraphy's authorities");
+  eq(Number(/^BRIDGE_LEVEL = (\d+)/m.exec(br)?.[1]), 101, "bridge level 101");
+  for (const k of ["desk.langPickTitle", "desk.langNone", "desk.writerOrcid", "bib.dataset", "bib.kindDataset", "bib.entryHintKind"])
+    ok(!inLab(k) && [...i18n.matchAll(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g"))].length === 2, `«${k}» EN and IT, the community's`);
+}
 
 console.log(`study desk: ${checks} checks passed`);

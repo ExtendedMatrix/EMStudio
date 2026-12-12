@@ -26,7 +26,7 @@ import { helpGlyph } from "./help-glyph";
 import { bibAddForm, bibRow, type BibActions, type BibEntry, type BibSource } from "./study-desk";
 import type { EmEdge } from "./types";
 
-export interface WbEntry { document: string; name: string; url: string | null; publication: boolean; annotation: string | null; of: string; edge: string }
+export interface WbEntry { document: string; name: string; url: string | null; publication: boolean; dataset?: boolean; annotation: string | null; of: string; edge: string }
 export interface WbInherited extends WbEntry { from: string; from_name: string; depth: number; path: string[]; also_own: boolean }
 export interface WbTree { id: string; name: string; scale: string | null; entries: WbEntry[]; children: WbTree[]; total: number; repeated?: boolean }
 export interface WbAnswer {
@@ -101,7 +101,7 @@ function el(tag: string, cls?: string, text?: string): HTMLElement {
   return n;
 }
 const asEntry = (e: WbEntry, edge: EmEdge | null): BibEntry =>
-  ({ document: e.document, name: e.name, url: e.url, publication: e.publication, annotation: e.annotation, edge });
+  ({ document: e.document, name: e.name, url: e.url, publication: e.publication, dataset: !!e.dataset, annotation: e.annotation, edge });   // dataset: MICRO-PT50
 
 /** «from the province of Dacia» · «through Sarmizegetusa»: the path of an inherited entry */
 export function inheritedNote(e: WbInherited, names: (id: string) => string, t: WbActions["t"]): string {

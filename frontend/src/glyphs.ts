@@ -103,6 +103,20 @@ const GLYPH_TYPES: ReadonlySet<string> = new Set(
 
 const cache = new Map<string, Glyph | null>();
 
+/**
+ * MICRO-PT50 · the PASSAGE of a renamed glyph key (visual rules 1.6.67,
+ * `2d_render_glyph_types.glyph_key_aliases`: `crown:researcher` →
+ * `crown:pending`, kept until 1.7.0): an old key resolves the new one.
+ */
+const KEY_ALIASES: Record<string, string> = Object.fromEntries(Object.entries(
+  ((rules as unknown as { "2d_render_glyph_types"?: { glyph_key_aliases?: Record<string, unknown> } })[
+    "2d_render_glyph_types"]?.glyph_key_aliases ?? {}) as Record<string, unknown>,
+).filter(([k, v]) => !k.startsWith("_") && typeof v === "string") as Array<[string, string]>);
+/** the key a possibly old key stands for today */
+export function glyphKeyOf(key: string): string {
+  return BLOCK[key] === undefined && KEY_ALIASES[key] ? KEY_ALIASES[key] : key;
+}
+
 /** The glyph of a KEY (a node_type, or `dtc:<kind>`), or null when the datamodel
  *  describes none. */
 export function glyphByKey(key: string): Glyph | null {
@@ -110,11 +124,11 @@ export function glyphByKey(key: string): Glyph | null {
   if (hit !== undefined) return hit;
   // MICRO-PULIZIA p.3 · the datamodel first; an HDT-O type it does not draw
   // yet takes its pending entry (hdto-glyphs.ts, the same format)
-  const raw = (BLOCK[key] ?? HDTO_GLYPHS[key]) as RawGlyph | undefined;
+  const raw = (BLOCK[glyphKeyOf(key)] ?? HDTO_GLYPHS[key]) as RawGlyph | undefined;
   let g: Glyph | null = null;
   if (raw && Array.isArray(raw.viewBox) && Array.isArray(raw.layers) && raw.layers.length) {
     g = {
-      key,
+      key: glyphKeyOf(key),
       viewBox: raw.viewBox,
       aspect: typeof raw.aspect === "number" && raw.aspect > 0 ? raw.aspect : raw.viewBox[2] / raw.viewBox[3],
       layers: raw.layers.map((l) => ({
@@ -194,7 +208,8 @@ export function dataGlyphKey(nodeType: string, data?: Record<string, unknown> | 
  * MICRO-PT45 · the VARIANTS of a glyph (`2d_render_glyph_types.variant_glyphs`,
  * visual rules 1.6.65): a pictogram drawn in the family of the glyph it varies,
  * chosen by the node's DATA (`when`, the fields of the data glyphs) — the
- * researcher's proposal of an HC10 valuation. A variant with `computed`
+ * researcher's proposal of an HC10 valuation, and since visual rules 1.6.67
+ * (MICRO-PT50) a valuation whose kind is not stated. A variant with `computed`
  * instead of `when` (the crown of a work) is never picked here: its rule says
  * where it is drawn (`crownGlyphKey`, pattern-canvas.ts).
  */
@@ -212,6 +227,9 @@ export function variantGlyphKey(nodeType: string, data?: Record<string, unknown>
         if (!f.startsWith("data.")) return false;
         const v = data?.[f.slice(5)];
         const got = Array.isArray(v) ? v.map(String) : v == null ? [] : [String(v)];
+        // MICRO-PT50 (visual rules 1.6.67) · "" in a `when` = the field ABSENT,
+        // null or empty: a valuation that does not say its kind
+        if (vals.includes("") && (got.length === 0 || got.every((x) => !x.trim()))) return true;
         return got.some((x) => vals.includes(x));
       });
       if (ok) return key;

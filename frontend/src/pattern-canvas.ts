@@ -29,8 +29,8 @@ import { drawGlyph, glyphByKey } from "./glyphs";
  * (`render_modes.work_crown`, visual rules 1.6.65): the PEDIMENT of the HC1
  * façade, FULL (`2d_glyphs.crown`) when at least one valuation in force is of a
  * kind in `full_when_any_kind` (community, institution), «IN ATTESA»
- * (`2d_glyphs.crown:researcher`) when the only ones in force are researcher's
- * proposals (or say no kind) — dashed in PT45, an outline since MICRO-PT48. Until PT45 the whole HC1 glyph; with a datamodel
+ * (`2d_glyphs.crown:pending`, `crown:researcher` until visual rules 1.6.67) when the only ones in force are researcher's
+ * proposals (or say no kind) — dashed in PT45, an outline since MICRO-PT48, approved in MICRO-PT50. Until PT45 the whole HC1 glyph; with a datamodel
  * older than 1.6.65 it still is.
  */
 let crownOf: ((id: string) => string[] | null) | null = null;
@@ -39,7 +39,7 @@ let crownOf: ((id: string) => string[] | null) | null = null;
 export function setCrownOf(fn: ((id: string) => string[] | null) | null): void { crownOf = fn; }
 export function crowned(id: string | undefined): boolean { return !!id && !!crownOf && crownOf(id) !== null; }
 export function crownKinds(id: string | undefined): string[] | null { return id && crownOf ? crownOf(id) : null; }
-interface WorkCrownRule { glyph_full?: string; glyph_dashed?: string; full_when_any_kind?: string[] }
+interface WorkCrownRule { glyph_full?: string; glyph_pending?: string; glyph_dashed?: string; full_when_any_kind?: string[] }
 const CROWN_RULE: WorkCrownRule =
   ((rules as unknown as { render_modes?: { work_crown?: WorkCrownRule } }).render_modes?.work_crown) ?? {};
 const strip = (k: string | undefined): string => (k ?? "").replace(/^2d_glyphs\./, "");
@@ -47,11 +47,11 @@ const strip = (k: string | undefined): string => (k ?? "").replace(/^2d_glyphs\.
 export const CROWN_GLYPH = "heritage_entity";
 /** MICRO-PT45 · the glyph key of the crown for the kinds in force: full or «in attesa»
  *  (MICRO-PT48: the pending crown is the full pediment as an OUTLINE, no longer dashed;
- *  the rule's key keeps its name, `glyph_dashed`) */
+ *  MICRO-PT50: the rule is `glyph_pending`, `glyph_dashed` its alias until visual rules 1.7.0) */
 export function crownGlyphKey(kinds: readonly string[] | null | undefined): string {
   const full = CROWN_RULE.full_when_any_kind ?? ["community", "institution"];
   const isFull = (kinds ?? []).some((k) => full.includes(k));
-  const key = strip(isFull ? CROWN_RULE.glyph_full : CROWN_RULE.glyph_dashed);
+  const key = strip(isFull ? CROWN_RULE.glyph_full : (CROWN_RULE.glyph_pending ?? CROWN_RULE.glyph_dashed));
   return key && glyphByKey(key) ? key : CROWN_GLYPH;
 }
 /** is the crown for these kinds the full one? (the probes, the legend) */

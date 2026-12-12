@@ -6,7 +6,11 @@
  *   1. THE IDENTITY CARD — always at the top: title, code, authors, date,
  *      kind, language, place, main heritage, project, twin. The fields of
  *      today, read back and put in order; each one leads to the field that
- *      writes it (the Study form below). Nothing new is written.
+ *      writes it (the Study form below). Nothing new is written. MICRO-PT50 ·
+ *      the LANGUAGE is written on the card itself (the Study form has no field
+ *      for it): the study's working language, declared by the datamodel since
+ *      node datamodel 1.6.73 (GraphNode.language, `data.language` of the
+ *      graph-self node, dcterms:language) — the road of `translation.ts`.
  *   2. THE DASHBOARD — computed, nothing to write: units, epochs, documents
  *      (works in the lab); the chronological arc; the 3D coverage; the health
  *      of the paradata (the status bar's warnings, grouped); who wrote in the
@@ -62,10 +66,15 @@ const isRemoved = (x: { data?: unknown; removed?: unknown; attributes?: unknown 
 export type CardKey = "title" | "code" | "authors" | "date" | "kind" | "language" | "place" | "heritage" | "project" | "twin";
 export const CARD_KEYS: readonly CardKey[] = ["title", "code", "authors", "date", "kind", "language", "place", "heritage", "project", "twin"];
 export interface CardField { key: CardKey; value: string | null; note?: string | null }
+/** MICRO-PT50 · the card writes the study's language: the tags offered, the
+ *  one declared (or null), and the gesture (one step of the store) */
+export interface CardLanguage { current: string | null; options: Array<{ value: string; label: string }>; set(tag: string): void }
 
 /** The card: one line per field, «—» for what is not said; a click on a line
- *  leads to the field that writes it (`go`). */
-export function renderStudyCard(root: HTMLElement, fields: CardField[], t: T, go: (key: CardKey) => void): HTMLElement {
+ *  leads to the field that writes it (`go`); the language line is a choice
+ *  (`lang`, MICRO-PT50). */
+export function renderStudyCard(root: HTMLElement, fields: CardField[], t: T, go: (key: CardKey) => void,
+                                lang?: CardLanguage | null): HTMLElement {
   const box = el("div", "insp-canvas study-card");
   box.dataset.studyCard = "1";
   const head = el("h3", "insp-sect", t("desk.card"));
@@ -81,6 +90,23 @@ export function renderStudyCard(root: HTMLElement, fields: CardField[], t: T, go
     k.addEventListener("click", () => go(f.key));
     const v = el("span", `desk-card-v${f.value ? "" : " desk-none"}`, f.value || "—");
     v.dataset.deskCard = f.key;
+    if (f.key === "language" && lang) {
+      v.textContent = "";
+      const sel = document.createElement("select");
+      sel.className = "desk-lang";
+      sel.dataset.deskLang = lang.current ?? "";
+      sel.title = t("desk.langPickTitle");
+      if (!lang.current) sel.appendChild(new Option(t("desk.langNone"), ""));
+      const opts = [...lang.options];
+      if (lang.current && !opts.some((o) => o.value === lang.current)) opts.unshift({ value: lang.current, label: lang.current });
+      for (const o of opts) {
+        const op = new Option(o.label, o.value);
+        if (o.value === lang.current) op.setAttribute("selected", "");   // the declared one is chosen
+        sel.appendChild(op);
+      }
+      sel.addEventListener("change", () => { if (sel.value && sel.value !== lang.current) lang.set(sel.value); });
+      v.appendChild(sel);
+    }
     if (f.note) v.appendChild(el("span", "insp-hint", ` · ${f.note}`));
     grid.append(k, v);
   }
@@ -191,6 +217,10 @@ export interface DeskActions {
   openIssues(): void;
   /** a person's name for a stamp (an ORCID → the author's name, when the graph has it) */
   whoName(who: string): string;
+  /** MICRO-PT50 · the name of a bare ORCID, asked once (the authorities'
+   *  resolver: its cache, then the public ORCID record); null = it stays the iD.
+   *  Never awaited by the page: the chip is drawn with the iD and renamed. */
+  whoResolve?(who: string): Promise<string | null>;
   /** the warning's rule, in the interface's words */
   ruleLabel(rule: string): string;
   /** bring another graph forward */
@@ -200,6 +230,9 @@ export interface DeskActions {
   /** the lab: a kind of valuation in words */
   kindLabel?(kind: string): string;
 }
+
+/** an ORCID iD, bare (the stamps of the editors) */
+export const ORCID_RE = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/;
 
 const span = (e: { start: number | null; end: number | null }): string =>
   e.start == null && e.end == null ? "" : `${e.start ?? "…"}–${e.end ?? "…"}`;
@@ -278,8 +311,18 @@ export function renderDashboard(root: HTMLElement, d: Dashboard, a: DeskActions)
   for (const w of d.writers.slice(0, 8)) {
     const s = el("span", "desk-chip");
     s.dataset.deskWriter = w.who;
-    s.append(document.createTextNode(`${a.whoName(w.who)} `), link(String(w.nodes.length), () => a.select(w.nodes), { deskWriterNodes: w.who, n: String(w.nodes.length) }, t("desk.writerTitle")));
+    const shown = a.whoName(w.who);
+    const name = document.createTextNode(`${shown} `);
+    s.append(name, link(String(w.nodes.length), () => a.select(w.nodes), { deskWriterNodes: w.who, n: String(w.nodes.length) }, t("desk.writerTitle")));
     wv.appendChild(s);
+    // MICRO-PT50 · a bare ORCID: its name arrives later, or never (the iD stays)
+    if (shown === w.who && a.whoResolve && ORCID_RE.test(w.who.replace(/^https?:\/\/orcid\.org\//, "")))
+      void a.whoResolve(w.who).then((nm) => {
+        if (!nm) return;
+        name.textContent = `${nm} `;
+        s.dataset.deskWriterName = nm;
+        s.title = t("desk.writerOrcid", { orcid: w.who });
+      }, () => { /* no answer: the iD stays */ });
   }
   if (d.writers.length > 8) wv.appendChild(el("span", "insp-hint", ` +${d.writers.length - 8}`));
 
@@ -323,9 +366,15 @@ export const PRODUCED_REVERSE = "was_created_by_study";
 /** the type of an entry (em_document_types 2.3; node datamodel 1.6.72) */
 export const PUBLICATION_TYPE = "bibliographic_documentation";
 export const PUBLICATION_SUBTYPE = "publication";
+/** MICRO-PT50 · what a study produced may be a DATASET (em_document_types 2.4,
+ *  DCMI Type Dataset): an entry too, named by its citation */
+export const DATASET_SUBTYPE = "dataset";
+export type EntrySubtype = typeof PUBLICATION_SUBTYPE | typeof DATASET_SUBTYPE;
 
 export interface BibEntry {
   document: string; name: string; url: string | null; publication: boolean;
+  /** MICRO-PT50 · typed dataset */
+  dataset: boolean;
   annotation: string | null; edge: EmEdge | null;
 }
 export interface StudyBib { study: string | null; cited: BibEntry[]; produced: BibEntry[] }
@@ -334,13 +383,18 @@ const dataOf = (n: EmNode | undefined): Record<string, unknown> => (n?.data ?? {
 export function isPublication(n: EmNode | undefined): boolean {
   return n?.node_type === "document" && dataOf(n).document_subtype === PUBLICATION_SUBTYPE;
 }
+export function isDataset(n: EmNode | undefined): boolean {
+  return n?.node_type === "document" && dataOf(n).document_subtype === DATASET_SUBTYPE;
+}
+/** an ENTRY: a publication or a dataset (s3Dgraphy `bibliography.is_entry`) */
+export function isEntry(n: EmNode | undefined): boolean { return isPublication(n) || isDataset(n); }
 function entry(doc: EmDocument, did: string, edge: EmEdge | null): BibEntry | null {
   const d = doc.graph.nodes.find((n) => n.id === did);
   if (!d || isRemoved(d)) return null;
   const ann = (edge?.attributes as Record<string, unknown> | undefined)?.annotation;
   const url = dataOf(d).url ?? (d as Record<string, unknown>).url;
   return { document: did, name: String(d.name ?? did), url: typeof url === "string" && url ? url : null,
-           publication: isPublication(d), annotation: typeof ann === "string" && ann.trim() ? ann : null, edge };
+           publication: isPublication(d), dataset: isDataset(d), annotation: typeof ann === "string" && ann.trim() ? ann : null, edge };
 }
 
 /** The literature of a node (a study, a work), read from its edges in either
@@ -375,10 +429,11 @@ export function studyBibliography(doc: EmDocument, studyId: string | null): Stud
 }
 
 /** What a new entry, or an existing document, is. */
-export type BibSource = { id: string } | { citation: string; url: string };
+export type BibSource = { id: string } | { citation: string; url: string; subtype?: EntrySubtype };
 export interface BibActions {
   t: T;
   /** the documents of the graph (to choose an existing one) */
+  /** `publication`: an ENTRY (a publication or a dataset, MICRO-PT50) */
   documents(): Array<{ id: string; name: string; publication: boolean }>;
   select(id: string): void;
   /** put `source` in the list `list` of the owner, with an annotation (cited only) */
@@ -400,7 +455,8 @@ export function bibRow(e: BibEntry, a: Pick<BibActions, "t" | "select">, opts: {
   const nm = el("a", "hdt-link bib-cit", e.name);
   nm.addEventListener("click", () => a.select(e.document));
   r.appendChild(nm);
-  if (!e.publication) r.appendChild(el("span", "insp-hint", ` · ${t("bib.notPublication")}`));
+  if (e.dataset) r.appendChild(el("span", "insp-hint bib-dataset", ` · ${t("bib.dataset")}`));
+  else if (!e.publication) r.appendChild(el("span", "insp-hint", ` · ${t("bib.notPublication")}`));
   if (e.url) {
     const u = el("a", "bib-url", e.url) as HTMLAnchorElement;
     if (/^https?:\/\//.test(e.url) || /^10\.\d+\//.test(e.url)) {
@@ -436,7 +492,7 @@ export function bibRow(e: BibEntry, a: Pick<BibActions, "t" | "select">, opts: {
 /** the small form: a new entry (citation, DOI/URL) or a document of the graph,
  *  and the annotation (when `withAnnotation`) */
 export function bibAddForm(a: Pick<BibActions, "t" | "documents">, probe: string, withAnnotation: boolean,
-                           go: (source: BibSource, annotation: string) => void): HTMLElement {
+                           go: (source: BibSource, annotation: string) => void, withKind = false): HTMLElement {
   const t = a.t;
   const add = el("details", "bib-add");
   add.dataset.bibAdd = probe;
@@ -471,9 +527,20 @@ export function bibAddForm(a: Pick<BibActions, "t" | "documents">, probe: string
   const cit = field(t("bib.citation"), "citation", t("bib.citationPh"));
   const url = field(t("bib.url"), "url", t("bib.urlPh"));
   const fresh = [cit.box, url.box];
+  // MICRO-PT50 · what a study produced: a publication or a dataset
+  let kind: HTMLSelectElement | null = null;
+  if (withKind) {
+    const box = el("label", "hdt-field");
+    box.appendChild(el("span", "insp-field-label", t("bib.kind")));
+    kind = document.createElement("select");
+    kind.dataset.bibF = "subtype";
+    kind.append(new Option(t("bib.kindPublication"), PUBLICATION_SUBTYPE), new Option(t("bib.kindDataset"), DATASET_SUBTYPE));
+    box.appendChild(kind);
+    fresh.push(box);
+  }
   sel.addEventListener("change", () => { for (const b of fresh) b.hidden = !!sel.value; });
   let ann: HTMLTextAreaElement | null = null;
-  form.append(pickBox, cit.box, url.box);
+  form.append(pickBox, ...fresh);
   if (withAnnotation) {
     const box = el("label", "hdt-field");
     box.appendChild(el("span", "insp-field-label", t("bib.annotation")));
@@ -489,12 +556,13 @@ export function bibAddForm(a: Pick<BibActions, "t" | "documents">, probe: string
   b.dataset.bibAddGo = probe;
   b.addEventListener("click", () => {
     const source: BibSource | null = sel.value ? { id: sel.value }
-      : cit.input.value.trim() ? { citation: cit.input.value.trim(), url: url.input.value.trim() } : null;
+      : cit.input.value.trim() ? { citation: cit.input.value.trim(), url: url.input.value.trim(),
+                                   ...(kind ? { subtype: kind.value as EntrySubtype } : {}) } : null;
     if (!source) { cit.input.focus(); return; }
     go(source, ann?.value.trim() ?? "");
   });
   form.appendChild(b);
-  form.appendChild(el("div", "insp-hint", t("bib.entryHint")));
+  form.appendChild(el("div", "insp-hint", t(withKind ? "bib.entryHintKind" : "bib.entryHint")));
   add.appendChild(form);
   return add;
 }
@@ -525,7 +593,7 @@ export function renderStudyBibliography(root: HTMLElement, b: StudyBib, a: BibAc
     for (const e of entries)
       s.appendChild(bibRow(e, a, { probe: key, remove: () => a.remove(key, e),
                                    annotate: key === "cited" && e.edge ? (text) => a.annotate(e.edge!, text) : undefined }));
-    s.appendChild(bibAddForm(a, key, key === "cited", (src, ann) => a.add(key, src, ann)));
+    s.appendChild(bibAddForm(a, key, key === "cited", (src, ann) => a.add(key, src, ann), key === "produced"));
     box.appendChild(s);
   };
   list("cited", b.cited);
