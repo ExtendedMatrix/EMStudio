@@ -45,6 +45,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 // ── 1 · the rules ────────────────────────────────────────────────────────────
 const main = read("frontend/src/main.ts");
 ok(/const FM_ON = LAB && featureOn\("functional-matrix"\);/.test(main), "main.ts: FM_ON = LAB && featureOn(\"functional-matrix\")");
+ok(/const HDT_ON = LAB && featureOn\("hdt-panel"\) && FM_ON;/.test(main), "main.ts: HDT_ON = LAB && featureOn(\"hdt-panel\") && FM_ON, the HDT panel and the crown (MICRO-PT43)");
 ok(/const FO_ON = LAB && featureOn\("functional-overlay"\);/.test(main), "main.ts: FO_ON = LAB && featureOn(\"functional-overlay\") (MICRO-MF02)");
 {
   // every name imported from functional-matrix.ts is used only behind FM_ON
@@ -60,7 +61,7 @@ ok(/const FO_ON = LAB && featureOn\("functional-overlay"\);/.test(main), "main.t
       // MICRO-MF02 · the functional overlay reads the same answer behind its own
       // guard FO_ON (= LAB && featureOn("functional-overlay"), checked above)
       const ctx = lines.slice(Math.max(0, i - 16), i + 1).join("\n");
-      if (!/FM_ON|FO_ON|\(LAB \?/.test(ctx)) bad.push(`${n} @${i + 1}`);
+      if (!/FM_ON|FO_ON|HDT_ON|\(LAB \?/.test(ctx)) bad.push(`${n} @${i + 1}`);
     });
   }
   eq(bad, [], "every use of the module in main.ts sits behind FM_ON (or LAB)");

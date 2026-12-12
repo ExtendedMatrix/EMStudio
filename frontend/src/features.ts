@@ -79,6 +79,9 @@ const EMBARGO: readonly Feature[] = LAB ? [
   // MICRO-MF05 · the workspace «Functional» (the scrivania: Matrix | Functional
   // Matrix | Landscape/Cube, the Inspector and the coherence under them)
   { id: "functional-workspace", state: "embargo", title: "feat.functionalWorkspace.title", desc: "feat.functionalWorkspace.desc", sentinel: "em-embargo:functional-workspace" },
+  // MICRO-PT43 · the HDT panel: the twin of a work, its valuations and
+  // declarations, the crown on the works, the HDT filter, the objects of the study
+  { id: "hdt-panel", state: "embargo", title: "feat.hdtPanel.title", desc: "feat.hdtPanel.desc", sentinel: "em-embargo:hdt-panel" },
 ] : [];
 
 /** The register as THIS build has it (the community: no embargo entry). */

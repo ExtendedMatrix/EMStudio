@@ -14,29 +14,23 @@
  *     the twin is created or looked up in the node's register there;
  *   · the ECCCH catalogue — no integration exists: a placeholder action, LISTED
  *     and disabled with its reason (as a planned mode is), never simulated;
- *   · the HDT COMPUTED from the graph — the crowned works. The grammar has no
- *     recognition of a work as heritage yet (the crown is a desk to design, and
- *     no edge joins a FunctionalUnitNodeGroup to an HC1 / HC2: `has_digital_twin`
- *     starts from a HeritageEntity or a StratigraphicNode): the block says so,
- *     with the works the graph holds, by declared scale. EMBARGO: the works and
- *     their crown are the lab's (`works` = null in the community build).
+ *   · MICRO-PT43 · THE OBJECTS OF THE STUDY (in place of «HDT computed from
+ *     the graph», which could not be computed before PT42): the main object
+ *     (HP23, a work or an HC1), the specific ones (HP26), the candidates the
+ *     graph proposes (crowned works, works of the highest scale) — the
+ *     researcher confirms — and the HDT panel of a work. EMBARGO: drawn by
+ *     `objects` (hdt-panel.ts), null in the community build.
  *
- * Pure DOM from data: the caller passes the chain, the works and the doors.
+ * Pure DOM from data: the caller passes the chain, the objects and the doors.
  */
-import { t, tn } from "./i18n";
+import { t } from "./i18n";
 import type { HdtoChain } from "./hdto";
-
-export interface SetupWorks {
-  /** every work of the graph (FunctionalUnitNodeGroup) */
-  total: number;
-  /** declared scale → how many; "" = no scale declared */
-  byScale: [string, number][];
-}
 
 export interface SetupInput {
   chain: HdtoChain;
-  /** null in the community build (works and crown under embargo) */
-  works: SetupWorks | null;
+  /** MICRO-PT43 · the objects of the study and the HDT panel (lab, under
+   *  embargo): drawn into the box; null in the community build */
+  objects: ((box: HTMLElement) => void) | null;
   openShelf: () => void;
   openDtc: () => void;
 }
@@ -53,7 +47,7 @@ export function renderStudySetup(root: HTMLElement, input: SetupInput): HTMLElem
   box.dataset.setup = "1";
   box.appendChild(el("h3", "insp-sect", t("setup.hdt")));
   // the lab says what an HDT is in the words of the works (`setup.hdtHintWorks`)
-  box.appendChild(el("div", "insp-hint", (input.works ? t("setup.hdtHintWorks", undefined, "") : "") || t("setup.hdtHint")));
+  box.appendChild(el("div", "insp-hint", (input.objects ? t("setup.hdtHintWorks", undefined, "") : "") || t("setup.hdtHint")));
 
   // the HDT indicated: the study's HC1 and its twin
   const ind = el("div", "setup-hdt");
@@ -78,20 +72,8 @@ export function renderStudySetup(root: HTMLElement, input: SetupInput): HTMLElem
   box.appendChild(ec);
   box.appendChild(el("div", "insp-hint", t("setup.eccchHint")));
 
-  // the HDT computed from the graph: the crowned works (lab)
-  if (input.works) {
-    const w = input.works;
-    const comp = el("div", "setup-hdt");
-    comp.dataset.setupHdt = "computed";
-    comp.dataset.works = String(w.total);
-    comp.appendChild(el("label", "insp-field-label", t("setup.computed")));
-    comp.appendChild(el("div", "insp-hint", t("setup.computedNot")));
-    const scales = w.byScale.map(([s, n]) => `${n} ${s ? t(`fm.scale.${s}`) : t("setup.noScale")}`).join(" · ");
-    comp.appendChild(el("div", "", w.total
-      ? `${tn("setup.works", w.total)}${scales ? ` (${scales})` : ""}`
-      : t("setup.worksNone")));
-    box.appendChild(comp);
-  }
+  // MICRO-PT43 · the objects of the study, the candidates, the HDT panel (lab)
+  if (input.objects) input.objects(box);
 
   // the doors: the Shelf and the DTC (existing places, no new function)
   box.appendChild(el("h3", "insp-sect", t("setup.doors")));

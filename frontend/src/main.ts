@@ -596,6 +596,36 @@ import { dcLegend, dcStateOf, renderDataCubeInto, type DcMode } from "./landscap
 import { fpAccept, fpAcceptAll, fpList, fpAsk, fpAskAi, fpDiscard, fpRename, fpShow, fpState, renderFunctionalProposalsInto, setProposalsHost,
          type Proposal } from "./functional-proposals";
 const FW_ON = LAB && featureOn("functional-workspace");
+// MICRO-PT43 · EMBARGO (hdt-panel) · the HDT panel (the twin of a work, its
+// valuations and declarations, how it stands towards the others), the crown on
+// the works, the HDT filter, the objects of the study: behind HDT_ON (on the
+// Functional Matrix's answer: FM_ON too)
+import { hdtAsk, hdtState, renderHdtPanel, renderStudyObjects, setHdtHost,
+         type HdtActions, type NewDeclaration, type NewValuation, type StudyActions } from "./hdt-panel";
+import { setCrownOf } from "./pattern-canvas";
+import { fmCrowned } from "./functional-matrix";
+import { allowedEdgeTypes as hdtAllowed } from "./rules";
+const HDT_ON = LAB && featureOn("hdt-panel") && FM_ON;
+/** MICRO-PT43 · the windows showing only the HDT (per person, this machine) */
+const hdtOnlyWins: Set<string> = HDT_ON ? (() => {
+  try { return new Set<string>(JSON.parse(localStorage.getItem("emstudio.hdtOnly") ?? "[]")); } catch { return new Set<string>(); }
+})() : new Set<string>();
+/** MICRO-PT43 · the work whose HDT panel the Study setup shows (null: the main object's) */
+let hdtSetupWork: string | null = null;
+if (HDT_ON) {
+  setHdtHost({
+    bridge: () => bridgeUrl(),
+    doc: () => {
+      const st = store;
+      if (!st) return null;
+      return { owner: st, json: () => st.toJSON(), nodes: st.doc.graph.nodes ?? [], edges: st.doc.graph.edges ?? [] };
+    },
+    lang: () => getLocale(),
+    changed: () => { refreshSurfaces("study"); refreshInspector(); },
+  });
+  // the crown in the Matrix (the works as nodes): the Functional Matrix's answer
+  setCrownOf((id) => hdtCrowned(id));
+}
 /** the Matrix windows with the overlay on (per person, this machine) */
 const foWins: Set<string> = FO_ON ? (() => {
   try { return new Set<string>(JSON.parse(localStorage.getItem("emstudio.fo") ?? "[]")); } catch { return new Set<string>(); }
@@ -1367,7 +1397,7 @@ import { buildLiquidScene, isLiquid, LiquidSim, localNeighbourhood, type LiquidF
 import ForceWorker from "./force-worker.ts?worker&inline";
 import { buildMatrixScene, seatContinuity } from "./views/matrix";
 import { renderStudyPanel } from "./study-panel";
-import { renderStudySetup, type SetupWorks } from "./study-setup";
+import { renderStudySetup } from "./study-setup";
 import { perfCount, perfRelease, perfSettled, perfTime, perfTimeAsync } from "./perf";
 import {
   DRAG_START_PX,
@@ -3635,6 +3665,8 @@ window.__EM_SCENE__ = () => {
   hovered: () => hoverId,
   /** COLLEGARE · the gestures a probe needs without aiming at pixels */
   select: (id: string | null) => select(id),
+  // MICRO-PT43 · the HDT panel's answer and the crown, for the probes (lab, hdt-panel)
+  hdt: () => HDT_ON ? { status: hdtState().status, crowned: [...fmCrowned()], answer: hdtState().answer, only: [...hdtOnlyWins] } : null,
   /** MICRO-CRONO-MULTIPLA · several nodes selected, the last one active */
   selectMany: (ids: string[]) => selectMany(ids),
   wins: () => windowsOf().map((w) => ({ id: w.id, type: w.type, state: w.state })),
@@ -5645,6 +5677,7 @@ function renderInspectorInto(host: HTMLElement): void {
     renderPoseSection(host, owning, selectedId);         // MICRO-PL10 · a landmark pose: placed, missing
     renderPluginSections(host, owning, selectedId);      // MICRO-PL25 · inspector.section@1
     if (FM_ON) fmInspectorInto(host, selectedId);        // MICRO-MF01 · «how we know it», «read by»
+    if (HDT_ON) hdtInspectorInto(host, selectedId);      // MICRO-PT43 · the HDT panel of a work
     const chip = aiChipFor(selectedId);
     if (chip) host.querySelector(".insp-head .insp-chip")?.after(chip);
     renderReviewLine(host, selectedId);   // TRADUZIONI · waits for / verified by
@@ -21115,6 +21148,8 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
   },
   // MICRO-MF07 · the graph with no functional unit: the row with its actions
   ...(FM_ON ? { empty: (el: HTMLElement) => fwEmptyRow(el) } : {}),
+  // MICRO-PT43 · the crown on the crowned works, «HDT only» per window
+  ...(HDT_ON ? { hdt: { only: (winId: string) => hdtOnlyWins.has(winId), setOnly: (winId: string, on: boolean) => setHdtOnly(winId, on) } } : {}),
   // MICRO-PT38 · the maniglia of a work, released (lab: the Palimpsest)
   ...(FM_ON ? { link: (work: string, target: string | null, x: number, y: number, lane: string | null) =>
     workHandleRelease(work, target, x, y, lane) } : {}),
@@ -52015,22 +52050,10 @@ function renderStudyInto(body: HTMLElement): void {
   // HDT computed from the graph (the crowned works: lab, under embargo) and the
   // doors to the Shelf and the DTC — existing places, no new function
   const st = store;
-  let works: SetupWorks | null = null;
-  if (FM_ON && FW_ON) {
-    const by = new Map<string, number>();
-    let total = 0;
-    for (const n of st.doc.graph.nodes) {
-      if (n.node_type !== JAR_FU_TYPE) continue;
-      total++;
-      const sc = String(((n.data ?? {}) as Record<string, unknown>).scale ?? "");
-      by.set(sc, (by.get(sc) ?? 0) + 1);
-    }
-    const order = (s: string): number => { const i = (PT5_SCALES as readonly string[]).indexOf(s); return i < 0 ? 99 : i; };
-    works = { total, byScale: [...by.entries()].sort((a, b) => order(a[0]) - order(b[0])) };
-  }
   const setup = renderStudySetup(body, {
     chain: hdtoChain(st.doc),
-    works,
+    // MICRO-PT43 · the objects of the study and the HDT panel of a work (lab)
+    objects: HDT_ON ? (box: HTMLElement) => hdtSetupInto(box) : null,
     openShelf: () => {
       const sh = windowsOf().find((w) => w.type === "shelf");
       if (sh) selectWindow(sh.id);
@@ -83698,3 +83721,199 @@ function renderPluginPanelNamed(body: HTMLElement, name: string | null): void {
   }, name ?? undefined);
 }
 
+
+
+// ── MICRO-PT43 · EMBARGO (hdt-panel) · THE HDT PANEL, THE CROWN, THE FILTER ──
+//
+// E.D., 11 Dec 2026 (brain `decisioni/posizione-stratigrafia-landscape-
+// pattern-hdt`, fifth round): the work acts as HC1 when crowned (an HC10 in
+// force values it); an HC12 opens or closes a valuation; the twin of a work is
+// an HDTNode it `has_digital_twin` (HP1, connections 1.6.68); the study
+// declares its objects (HP23 main, HP26 specific) and the researcher confirms
+// the candidates the graph proposes. What is shown comes from the bridge
+// (`POST /heritage`, s3Dgraphy `heritage`); every gesture below is ONE step
+// of the store with nodes and edges the datamodel declares — the dates are
+// `absolute_time_start` / `_end` properties, the source of a date its
+// extractor's document (paradata), the author `has_author`; nothing new in
+// any `data` (the valuation's own `valuation_kind` is its declared property).
+
+/** is the work crowned (the Functional Matrix's last answer)? Asks once when nothing was asked */
+function hdtCrowned(id: string): boolean {
+  if (!HDT_ON) return false;
+  const set = fmCrowned();
+  if (!set.size && fmState().status === "idle") queueMicrotask(() => fmAsk());
+  return set.has(id);
+}
+function setHdtOnly(winId: string, on: boolean): void {
+  if (!HDT_ON) return;
+  if (on) hdtOnlyWins.add(winId); else hdtOnlyWins.delete(winId);
+  try { localStorage.setItem("emstudio.hdtOnly", JSON.stringify([...hdtOnlyWins])); } catch { /* storage refused */ }
+  logInfo(t(on ? "hdt.log.filterOn" : "hdt.log.filterOff"));
+  if (FM_ON) ptRefreshAll();
+}
+
+/** the edge type `et` between two nodes, when the datamodel admits it (else null: not written) */
+function hdtEdge(st: DocumentStore, src: string, tgt: string, et: string): boolean {
+  const a = st.node(src), b = st.node(tgt);
+  if (!a || !b || !hdtAllowed(a.node_type, b.node_type).includes(et)) return false;
+  if (!st.hasEdge(src, tgt, et)) st.addEdge(src, tgt, et);
+  return true;
+}
+/** an author of the graph, or a new one by name: its id ("" none) */
+function hdtAuthor(st: DocumentStore, who: NewValuation["who"]): string {
+  if (!who) return "";
+  if ("id" in who) return st.node(who.id) ? who.id : "";
+  const name = who.name.trim();
+  const have = st.doc.graph.nodes.find((n) => n.node_type === "author" && !isRemoved(n as unknown as Record<string, unknown>)
+    && String(n.name ?? "").trim().toLowerCase() === name.toLowerCase());
+  return have ? have.id : st.addNode({ id: st.newId(), node_type: nodeTypeForClass("AuthorNode") ?? "author", name, description: "" } as EmNode).id;
+}
+/** a date of an act: an `absolute_time_start` / `_end` property, its source the document (paradata) */
+function hdtDate(st: DocumentStore, owner: string, quale: "absolute_time_start" | "absolute_time_end", value: string,
+                 source: NewValuation["source"]): void {
+  if (!value && !source) return;
+  const pid = st.newId();
+  st.addNode({ id: pid, node_type: nodeTypeForClass("PropertyNode") ?? "property", name: quale, description: value,
+               data: { property_type: quale } } as EmNode);
+  hdtEdge(st, owner, pid, "has_property");
+  if (source) {
+    if ("id" in source) chain.addReading(st, pid, { kind: "document", id: source.id });
+    else chain.addReading(st, pid, { kind: "new-document", name: source.name });
+  }
+}
+const hdtYear = (v: string): string => { const m = v.trim().match(/^-?\d+(\.\d+)?$/); return m ? v.trim() : ""; };
+
+function hdtActions(): HdtActions {
+  return {
+    t: (k, v) => t(k, v as Record<string, string>),
+    authors: () => (store?.doc.graph.nodes ?? []).filter((n) => (n.node_type === "author" || n.node_type === "author_ai") && !isRemoved(n as unknown as Record<string, unknown>))
+      .map((n) => ({ id: n.id, name: String(n.name ?? n.id) })),
+    documents: () => (store?.doc.graph.nodes ?? []).filter((n) => n.node_type === "document" && !isRemoved(n as unknown as Record<string, unknown>))
+      .map((n) => ({ id: n.id, name: String(n.name ?? n.id) })),
+    select: (id) => { select(id); draw(); },
+    createTwin: (work) => {
+      const st = store;
+      if (!st || refuseReadOnly()) return;
+      const w = st.node(work);
+      if (!w) return;
+      const ht = nodeTypeForClass("HDTNode") ?? "hdt";
+      if (!hdtAllowed(w.node_type, ht).includes("has_digital_twin")) { toast(t("hdt.twinRefused")); return; }
+      // s3Dgraphy hdto.declare_part_twin: the id `<work>__hdt`, provisional, no hdto_role
+      let id = `${work}__hdt`;
+      if (st.node(id)) id = st.newId();
+      st.batch(() => {
+        st.addNode({ id, node_type: ht, name: `${String(w.name ?? work)} HDT`, description: "", data: { hdt_status: "provisional" } } as EmNode);
+        st.addEdge(work, id, "has_digital_twin");
+      });
+      const msg = t("hdt.log.twin", { name: String(w.name ?? work) });
+      logInfo(msg, [work, id]);
+      toastUndo(msg, st);
+    },
+    addValuation: (work, v) => {
+      const st = store;
+      if (!st || refuseReadOnly()) return;
+      const w = st.node(work);
+      const vt = nodeTypeForClass("HeritageValuationNode");
+      if (!w || !vt) return;
+      if (!hdtAllowed(vt, w.node_type).includes("values")) { toast(t("hdt.valRefused")); return; }
+      const start = hdtYear(v.start), end = hdtYear(v.end);
+      if ((v.start.trim() && !start) || (v.end.trim() && !end)) { toast(t("hdt.yearBad")); return; }
+      const kindWord = v.kind ? t(`hdt.kind.${v.kind}`) : t("hdt.kind.none");
+      const id = st.newId();
+      st.batch(() => {
+        st.addNode({ id, node_type: vt, name: v.name || t("hdt.valDefaultName", { kind: kindWord, name: String(w.name ?? work) }),
+                     description: "", ...(v.kind ? { data: { valuation_kind: v.kind } } : {}) } as EmNode);
+        st.addEdge(id, work, "values");
+        const who = hdtAuthor(st, v.who);
+        if (who) hdtEdge(st, id, who, "has_author");
+        hdtDate(st, id, "absolute_time_start", start, v.source);
+        if (end) hdtDate(st, id, "absolute_time_end", end, null);
+      });
+      const msg = t("hdt.log.valuation", { kind: kindWord, name: String(w.name ?? work) });
+      logInfo(msg, [work, id]);
+      toastUndo(msg, st);
+    },
+    addDeclaration: (d: NewDeclaration) => {
+      const st = store;
+      if (!st || refuseReadOnly()) return;
+      const val = st.node(d.valuation);
+      const dt = nodeTypeForClass("HeritageDeclarationEventNode");
+      if (!val || !dt) return;
+      const date = hdtYear(d.date);
+      if (d.date.trim() && !date) { toast(t("hdt.yearBad")); return; }
+      const id = st.newId();
+      st.batch(() => {
+        st.addNode({ id, node_type: dt, name: d.name || t(d.verb === "initiated" ? "hdt.declDefaultOpen" : "hdt.declDefaultClose", { name: String(val.name ?? "") }),
+                     description: "" } as EmNode);
+        hdtEdge(st, id, d.valuation, d.verb);
+        const who = hdtAuthor(st, d.who);
+        if (who) hdtEdge(st, id, who, "has_author");
+        hdtDate(st, id, "absolute_time_start", date, d.source);
+      });
+      const msg = t(d.verb === "initiated" ? "hdt.log.declOpen" : "hdt.log.declClose", { name: String(val.name ?? "") });
+      logInfo(msg, [d.valuation, id]);
+      toastUndo(msg, st);
+    },
+  };
+}
+
+/** the Inspector of a work: its HDT panel */
+function hdtInspectorInto(host: HTMLElement, id: string): void {
+  if (!HDT_ON) return;
+  const n = storeOfNode(id)?.node(id);
+  if (!n || n.node_type !== JAR_FU_TYPE || storeOfNode(id) !== store) return;
+  hdtAsk(id);
+  renderHdtPanel(host, id, hdtActions(), studyActions());
+}
+
+/** the study (HC9) of the active graph, made from the graph's name when there is none */
+function hdtStudy(st: DocumentStore): string | null {
+  const have = st.doc.graph.nodes.find((n) => ((n.data ?? {}) as Record<string, unknown>).hdto_role === "study")
+    ?? st.doc.graph.nodes.find((n) => n.node_type === (nodeTypeForClass("StudyNode") ?? "study"));
+  return have?.id ?? null;
+}
+function studyActions(): StudyActions {
+  return {
+    t: (k, v) => t(k, v as Record<string, string>),
+    select: (id) => { select(id); draw(); },
+    openPanel: (work) => { hdtSetupWork = work; refreshSurfaces("study"); },
+    setMain: (id) => {
+      const st = store;
+      if (!HDT_ON || !st || refuseReadOnly()) return;
+      const sid = hdtStudy(st);
+      if (!sid) { toast(t("setup.noStudy")); return; }
+      // HP23 on ONE work: the work that was main goes (the HC1 of the fields below stays theirs)
+      const was = st.doc.graph.edges.filter((e) => e.source === sid && e.edge_type === "study_about_heritage" && st.node(e.target)?.node_type === JAR_FU_TYPE);
+      st.batch(() => {
+        for (const e of was) if (e.target !== id) st.deleteEdge(e);
+        if (id) hdtEdge(st, sid, id, "study_about_heritage");
+      });
+      const name = id ? String(st.node(id)?.name ?? id) : String(st.node(was[0]?.target ?? "")?.name ?? "");
+      const msg = t(id ? "setup.log.main" : "setup.log.mainOff", { name });
+      logInfo(msg, id ? [sid, id] : [sid]);
+      toastUndo(msg, st);
+    },
+    toggleSpecific: (id, on) => {
+      const st = store;
+      if (!HDT_ON || !st || refuseReadOnly()) return;
+      const sid = hdtStudy(st);
+      if (!sid) { toast(t("setup.noStudy")); return; }
+      if (on) hdtEdge(st, sid, id, "studied_specifically");
+      else st.batch(() => { for (const e of st.doc.graph.edges.filter((x) => x.source === sid && x.target === id && x.edge_type === "studied_specifically")) st.deleteEdge(e); });
+      const msg = t(on ? "setup.log.specific" : "setup.log.specificOff", { name: String(st.node(id)?.name ?? id) });
+      logInfo(msg, [sid, id]);
+      toastUndo(msg, st);
+    },
+  };
+}
+
+/** the Study setup: the objects of the study, then the HDT panel of a work */
+function hdtSetupInto(box: HTMLElement): void {
+  const ans = hdtState().answer;
+  const main = ans?.study?.main.find((o) => o.work)?.id ?? null;
+  const work = hdtSetupWork && store?.node(hdtSetupWork) ? hdtSetupWork : main;
+  hdtAsk(work);
+  renderStudyObjects(box, studyActions());
+  if (work) renderHdtPanel(box, work, hdtActions(), studyActions());
+  else box.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("setup.panelNone") }));
+}

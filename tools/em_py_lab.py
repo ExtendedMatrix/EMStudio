@@ -88,9 +88,30 @@ def functional_matrix_answer(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]
     if "scene_crs" in params and body.get("scene_crs"):
         kw["scene_crs"] = str(body.get("scene_crs"))
     out = FM.functional_matrix(graph, lanes=lanes if isinstance(lanes, list) and lanes else None, lang=lang, **kw)
+    # MICRO-PT43 · the CROWN of the works (s3Dgraphy heritage.crowned_works,
+    # computed, never written): the Palimpsest and the Matrix draw the HC1
+    # glyph on them, the HDT filter keeps only them. Absent with an s3Dgraphy
+    # older than PT42.
+    out["crowned"] = crowned_summary(graph)
     out["ok"] = True
     out["warnings"] = [w for w in warnings if "functional" in str(w).lower()]
     return 200, out
+
+
+def crowned_summary(graph: Any) -> Any:
+    """``[{work, kinds}]`` — the crowned works and the natures of the
+    valuations in force that crown them; None when this s3Dgraphy has no
+    ``heritage`` (older than MICRO-PT42)."""
+    try:
+        from s3dgraphy import heritage as HE  # noqa: PLC0415
+    except ImportError:
+        return None
+    out = []
+    for c in HE.crowned_works(graph):
+        live = set(c["in_force"])
+        kinds = sorted({v["kind"] for v in c["valuations"] if v["id"] in live and v["kind"]})
+        out.append({"work": c["work"], "kinds": kinds})
+    return out
 
 
 def _functional_matrix_route(handler: Any, route: str, raw: bytes) -> None:
@@ -464,6 +485,108 @@ def _read_as_route(handler: Any, route: str, raw: bytes) -> None:
     handler._json(out, status)
 
 
+# ── MICRO-PT43 · the HDT panel and the objects of the study ──────────────────
+#
+# ``POST /heritage`` with ``{doc, work?, lang?}`` → what EMStudio's HDT panel
+# and the Study setup show (s3Dgraphy ``heritage``, MICRO-PT42/PT43): every
+# work with its crown, its valuations (with who wrote them and the source of
+# their dates) and its twins; HP3 derived; the coherence of the crown; the
+# objects the study declares (HP23 main, HP26 specific) and the candidates
+# the graph proposes; with ``work``, how its HDT stands towards the others
+# (identities on the same object, part of, came before in the same place).
+# Computed, never written: the page writes the nodes and edges through its
+# store, one undo step per gesture.
+
+def _names_out(graph: Any, nid: str, edge_type: str) -> list:
+    out = []
+    for e in graph.edges:
+        if e.edge_source == nid and e.edge_type == edge_type:
+            n = graph.find_node_by_id(e.edge_target)
+            out.append({"id": e.edge_target, "name": (getattr(n, "name", None) or e.edge_target)})
+    return out
+
+
+def _date_sources(graph: Any, owner: str) -> list:
+    """The documents the DATES of an act are read from: its
+    ``absolute_time_start`` / ``_end`` properties → ``has_data_provenance`` →
+    extractor (or combiner → ``combines`` → extractor) → ``extracted_from``."""
+    out: list = []
+    seen = set()
+    for p in _names_out(graph, owner, "has_property"):
+        todo = [x["id"] for x in _names_out(graph, p["id"], "has_data_provenance")]
+        while todo:
+            cur = todo.pop(0)
+            if cur in seen:
+                continue
+            seen.add(cur)
+            todo += [x["id"] for x in _names_out(graph, cur, "combines")]
+            for d in _names_out(graph, cur, "extracted_from"):
+                if d["id"] not in [o["id"] for o in out]:
+                    out.append(d)
+    return out
+
+
+def heritage_answer(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """``{doc, work?, lang?}`` → ``(status, answer)``."""
+    try:
+        from s3dgraphy import api  # noqa: PLC0415
+        from s3dgraphy import functional_units as FU  # noqa: PLC0415
+        from s3dgraphy import heritage as HE  # noqa: PLC0415
+    except ImportError as exc:
+        return 501, {"ok": False, "error": f"this s3dgraphy has no heritage: {exc}"}
+    doc = body.get("doc")
+    if not isinstance(doc, dict):
+        return 400, {"ok": False, "error": "doc (an em.json) is required"}
+    lang = "it" if str(body.get("lang") or "en").lower().startswith("it") else "en"
+    graph, _warnings = api.load_emjson(doc)
+    crowned = {c["work"]: c for c in HE.crowned_works(graph)}
+    twins = getattr(HE, "twins_of", None)
+    works = []
+    for fu in FU.functional_units_of(graph):
+        recs = HE.valuations_of(graph, fu.node_id)
+        for r in recs:
+            r["authors"] = _names_out(graph, r["id"], "has_author")
+            r["sources"] = _date_sources(graph, r["id"])
+            for act in r["initiated_by"] + r["terminated_by"]:
+                act["sources"] = _date_sources(graph, act["id"])
+        works.append({"id": fu.node_id, "name": fu.name, "scale": FU.scale_of(fu),
+                      "crowned": fu.node_id in crowned,
+                      "in_force": (crowned.get(fu.node_id) or {}).get("in_force", []),
+                      "valuations": recs,
+                      "twins": twins(graph, fu.node_id) if twins else []})
+    out: Dict[str, Any] = {
+        "ok": True, "works": works,
+        "components": HE.hdt_components(graph),
+        "coherence": HE.heritage_coherence(graph, lang=lang),
+    }
+    if hasattr(HE, "study_objects"):
+        out["study"] = HE.study_objects(graph)
+        out["candidates"] = HE.study_candidates(graph)
+    work = str(body.get("work") or "")
+    if work and hasattr(HE, "hdt_neighbours"):
+        try:
+            out["neighbours"] = HE.hdt_neighbours(graph, work)
+        except KeyError as exc:
+            return 422, {"ok": False, "error": str(exc)}
+    return 200, out
+
+
+def _heritage_route(handler: Any, route: str, raw: bytes) -> None:
+    import json  # noqa: PLC0415
+    try:
+        body = json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception as exc:  # noqa: BLE001
+        handler._fail(400, f"bad JSON: {exc}")
+        return
+    try:
+        status, out = heritage_answer(body if isinstance(body, dict) else {})
+    except Exception as exc:  # pragma: no cover — surface to the UI
+        import traceback  # noqa: PLC0415
+        traceback.print_exc()
+        status, out = 500, {"ok": False, "error": f"heritage failed: {exc}"}
+    handler._json(out, status)
+
+
 #: the bridge's POST routes this module adds (em_bridge.py merges them into
 #: POST_ROUTES when this module is importable: the dev stack and the lab sidecar)
 POST_ROUTES: Dict[str, Callable[[Any, str, bytes], None]] = {
@@ -472,6 +595,7 @@ POST_ROUTES: Dict[str, Callable[[Any, str, bytes], None]] = {
     "/landscape-cube": _landscape_cube_route,
     "/functional-proposals": _functional_proposals_route,
     "/read-as": _read_as_route,
+    "/heritage": _heritage_route,
 }
 
 

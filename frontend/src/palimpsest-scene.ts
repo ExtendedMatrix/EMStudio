@@ -45,6 +45,7 @@
 import type { Lane, Scene, SceneEdge, SceneNode } from "./scene";
 import type { FoBrace, FoDrawing } from "./functional-overlay";
 import type { PatternFacts } from "./pattern-canvas";
+import { drawGlyph, glyphByKey } from "./glyphs";
 
 /** a colour, or `--name|fallback`: a CSS variable of the page, read at paint */
 export type Ink = string;
@@ -68,6 +69,9 @@ export type PalItem = ItemBase & (
   | { k: "text"; x: number; y: number; s: string; font: PalFont; ink: Ink; align?: CanvasTextAlign; rot?: boolean }
   /** where a unit is dropped (the jar): drawn only while a drop would land there */
   | { k: "area"; unit: string; d?: string; circle?: { cx: number; cy: number; r: number } }
+  /** MICRO-PT43 · a glyph of the datamodel (`2d_glyphs.<key>`) in a box: the
+   *  crown of a work is the HC1's, small */
+  | { k: "glyph"; key: string; x: number; y: number; w: number; h: number }
 );
 
 export type PalHitKind = "bubble" | "sub" | "brace" | "inst" | "row" | "col";
@@ -465,6 +469,11 @@ function drawScene(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: num
         setDash(d.ok ? [5, 3] : [2, 3]);
         if (p) ctx.stroke(p); else ctx.stroke();
       }
+      continue;
+    }
+    if (it.k === "glyph") {
+      const g = glyphByKey(it.key);
+      if (g) { ctx.globalAlpha = a; drawGlyph(ctx, g, it.x, it.y, it.w, it.h, null, it.w * v.k); }
       continue;
     }
     if (it.k === "text") {

@@ -16,6 +16,31 @@ import { patternRules, patternRole } from "./pattern-rules";
 import { nodeStyle } from "./palette";
 import { ancestorsOf } from "./rules";
 import rules from "./assets/em_visual_rules.json";
+import { drawGlyph, glyphByKey } from "./glyphs";
+
+/**
+ * MICRO-PT43 (E.D., 11 Dec 2026) · THE CROWN on a work: the HC1 glyph the
+ * datamodel already draws (`2d_glyphs.heritage_entity`, the façade), small,
+ * set on the top of the circle — no glyph of its own. The crown is COMPUTED
+ * (s3Dgraphy `heritage.crowned_works`, through the bridge), never written:
+ * whoever knows it says it here (`setCrownOf`, main.ts in the lab build with
+ * the HDT panel on); nobody sets it in the community build, and nothing is
+ * drawn.
+ */
+let crownOf: ((id: string) => boolean) | null = null;
+export function setCrownOf(fn: ((id: string) => boolean) | null): void { crownOf = fn; }
+export function crowned(id: string | undefined): boolean { return !!id && !!crownOf && crownOf(id); }
+/** the glyph key of the crown: the HC1's (`heritage_entity`) */
+export const CROWN_GLYPH = "heritage_entity";
+/** the crown's side, from the circle's radius (world units): small, never
+ *  larger than the circle */
+export function crownSize(r: number): number { return Math.max(9, Math.min(16, r * 0.75)); }
+/** draw the crown centred on (cx, top): its lower third over the rim */
+export function drawCrown(ctx: CanvasRenderingContext2D, cx: number, top: number, size: number, screenPx?: number): void {
+  const g = glyphByKey(CROWN_GLYPH);
+  if (!g) return;
+  drawGlyph(ctx, g, cx - size / 2, top - size * 0.66, size, size, null, screenPx);
+}
 
 export type PatternEvidence = "stratigraphic" | "documentary" | "reconstructive" | "symbol";
 
@@ -155,7 +180,7 @@ export function roleInnerStyle(role: string | null): string | null {
 /** Draw a pattern node (world coordinates; the caller has set the transform). */
 export function drawPatternNode(
   ctx: CanvasRenderingContext2D,
-  n: { x: number; y: number; w: number; h: number; node: { node_type?: string; name?: string | null } },
+  n: { id?: string; x: number; y: number; w: number; h: number; node: { node_type?: string; name?: string | null } },
   facts: PatternFacts | undefined,
   opt: { scale: number; label: string | null; ink: string; muted: string; font: (w: number, px: number) => string;
          mono?: boolean; selected?: boolean; hover?: boolean; accent: string; soft: string; paper: string },
@@ -219,6 +244,8 @@ export function drawPatternNode(
     ctx.restore();
     ctx.fillText(text, cx, captionY);
   }
+  // MICRO-PT43 · a crowned work: the HC1 glyph, small, on its top
+  if (crowned((n as { id?: string }).id)) drawCrown(ctx, cx, cy - r, crownSize(r), crownSize(r) * opt.scale);
   if (opt.selected || opt.hover) {
     ctx.beginPath();
     ctx.arc(cx, cy, r + 3, 0, Math.PI * 2);

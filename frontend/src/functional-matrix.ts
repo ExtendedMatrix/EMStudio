@@ -35,6 +35,9 @@ import { armLanes, ENGINE_MAX_K, ENGINE_MIN_K, fitView, laneEngineOn, paintLanes
 // MICRO-PT25 · the plural of a count (`tn`, MICRO-CONTENTS-3 G8): the family is
 // chosen by the language's plural rules, the words still come through `FmHost.t`
 import { tn } from "./i18n";
+// MICRO-PT43 · the crown of a work: the HC1 glyph of the datamodel, small
+import { CROWN_GLYPH, crownSize } from "./pattern-canvas";
+import { glyphByKey, glyphPathsSvg } from "./glyphs";
 // MICRO-PT36 · the Palimpsest as a Scene: built with the drawing, painted on a
 // canvas, touched by hit tests (palimpsest-scene.ts)
 import { PalBuild, cubicPts, dashOfAttr, ellipseD, hitCentre, paintPalimpsest, palFacts, palPick, roundRectD,
@@ -180,6 +183,10 @@ export interface FmAnswer {
   representation_issues?: Array<{ id: string; node: string; kind: "no_source" | "no_place"; text: string }>;
   /** MICRO-PT8 · the roles of a comparison (suggested + those in the graph) */
   comparison_roles?: string[];
+  /** MICRO-PT43 · the CROWNED works (s3Dgraphy heritage.crowned_works, in the
+   *  bridge) and the natures of the valuations in force; absent / null: an
+   *  older bridge or s3Dgraphy */
+  crowned?: Array<{ work: string; kinds: string[] }> | null;
 }
 
 export type FmStatus = "idle" | "loading" | "ok" | "off" | "missing" | "error";
@@ -212,6 +219,9 @@ export interface FmHost {
   };
   /** MICRO-MF07 · a graph with no functional unit: the row with its actions */
   empty?(body: HTMLElement): void;
+  /** MICRO-PT43 · the HDT panel is on (lab): the crown is drawn on the
+   *  crowned works, and a window may show only them («HDT only») */
+  hdt?: { only(winId: string): boolean; setOnly(winId: string, on: boolean): void };
   /** MICRO-PT3 p.7 · «the scale from the distance»: per group of units, the
    *  share of the open 3D Space's diagonal their proxies fill on the screen
    *  (null for a group with no proxy); null altogether when no Space is open */
@@ -347,6 +357,9 @@ export function fmSignature(doc: NonNullable<ReturnType<FmHost["doc"]>>,
       extra = `${String(d.start_time ?? "")}/${String(d.end_time ?? "")}`;
     else if (n.node_type === "FunctionalUnitNodeGroup")
       extra = String(d.scale ?? "");
+    // MICRO-PT43 · the nature of a valuation decides the crown's kinds
+    else if (n.node_type === "heritage_valuation")
+      extra = String(d.valuation_kind ?? "");
     parts.push(`${n.id}|${n.node_type ?? ""}|${n.name ?? ""}|${extra}`);
   }
   for (const e of doc.edges) parts.push(`${e.edge_type ?? ""}|${e.source}|${e.target}`);
@@ -637,6 +650,8 @@ interface DrawCtx {
   selAll?: Set<string>;
   /** MICRO-PT36 · the scene written with the drawing (the tab on the engine) */
   sc?: PalBuild;
+  /** MICRO-PT43 · the crowned works (the crown drawn on them); absent: none drawn */
+  crowned?: Set<string>;
 }
 /** MICRO-PT5 · the node is the selection or in the multiple selection */
 const isSel = (c: DrawCtx, id: string): boolean => c.sel === id || !!c.selAll?.has(id);
@@ -708,6 +723,64 @@ function repSignScene(sc: PalBuild, status: "declared" | "derived" | "none", x: 
     sc.push({ k: "circle", cx: x, cy: y, r: r + 0.6, fill: "--bg|#fff", stroke: "--text-faint|#999", width: 1 });
     sc.push({ k: "text", x, y: y + 2.6, s: "?", font: { w: 700, px: 7 }, ink: "--text|#222", align: "center" });
   }
+}
+
+/** MICRO-PT43 · the crown in the SVG (the panel without the engine, the
+ *  drawing exported): the HC1 glyph of the datamodel in a box */
+function crownSvg(x: number, y: number, z: number): string {
+  const g = glyphByKey(CROWN_GLYPH);
+  if (!g) return "";
+  const [bx, by, vw, vh] = g.viewBox;
+  return `<svg class="fm-crown" data-fm-crown="1" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${z.toFixed(1)}" height="${z.toFixed(1)}" ` +
+    `viewBox="${bx} ${by} ${vw} ${vh}" pointer-events="none">${glyphPathsSvg(g)}</svg>`;
+}
+
+/** MICRO-PT43 (E.D., 11 Dec 2026: «così li posso esporre») · THE HDT FILTER:
+ *  the answer kept to the CROWNED works — each one nested in the nearest
+ *  crowned work that holds it (HP3: the uncrowned ones between are jumped),
+ *  the lanes they are present in (their epochs), the chain and the relations
+ *  between two of them. Nothing is written; pure (exported for the checks).
+ *  No crowned work, or an answer without the crown: an empty drawing. */
+export function fmHdtOnly(a: FmAnswer): FmAnswer {
+  const crown = new Set((a.crowned ?? []).map((x) => x.work));
+  const by = new Map(a.units.map((u) => [u.id, u]));
+  const nearest = (id: string, step: (u: FmUnit) => string[]): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>([id]);
+    const todo = [...(by.get(id) ? step(by.get(id)!) : [])];
+    while (todo.length) {
+      const k = todo.shift()!;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (crown.has(k)) { if (!out.includes(k)) out.push(k); continue; }
+      const u = by.get(k);
+      if (u) todo.push(...step(u));
+    }
+    return out;
+  };
+  const units = a.units.filter((u) => crown.has(u.id))
+    .map((u) => ({ ...u, children: nearest(u.id, (x) => x.children), parents: nearest(u.id, (x) => x.parents) }));
+  const kept = new Set(units.map((u) => u.id));
+  const used = new Set<string>();
+  for (const u of units) { if (u.lane) used.add(u.lane); for (const l of u.lanes) used.add(l); }
+  const lanes = used.size ? a.lanes.filter((l) => used.has(l.id)) : a.lanes;
+  const both = (x: string, y: string) => kept.has(x) && kept.has(y);
+  return {
+    ...a, units, lanes,
+    roots: units.filter((u) => !u.parents.length).map((u) => u.id),
+    chain: a.chain.filter((c) => both(c.latter, c.former)),
+    ...(a.relations ? { relations: { ...a.relations, relations: a.relations.relations.filter((r) => both(r.a, r.b)),
+                                     conflicts: a.relations.conflicts.filter((r) => both(r.a, r.b)),
+                                     ...(a.relations.cycles ? { cycles: a.relations.cycles.filter((r) => both(r.a, r.b)) } : {}) } } : {}),
+  };
+}
+
+/** MICRO-PT43 · the crowned works of the last answer (empty: none, or no answer) */
+let crownMemo: { of: FmAnswer | null; set: Set<string> } = { of: null, set: new Set() };
+export function fmCrowned(): Set<string> {
+  if (crownMemo.of !== state.answer)
+    crownMemo = { of: state.answer, set: new Set((state.answer?.crowned ?? []).map((x) => x.work)) };
+  return crownMemo.set;
 }
 
 /** the radius of a bubble of `n` members (+ sub-patterns) */
@@ -853,7 +926,8 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
                           empty, role, double: rl.line === "double", in: lane, appearance: appearance ? u.lane ?? "" : null,
                           selected, holdsSel: holds, dim: !!dim, count: n, name: nm, colour: col, dash: dash ? dashOfAttr(dash).join(" ") : "",
                           fill: empty ? "none" : col, fillOpacity: empty ? 0 : pr.closedFillOpacity,
-                          innerDash: rl.line === "double" ? dashOfAttr(roleInnerDash(role, dash)).join(" ") : null, rep: rs } });
+                          innerDash: rl.line === "double" ? dashOfAttr(roleInnerDash(role, dash)).join(" ") : null, rep: rs,
+                          crowned: !!c.crowned?.has(id) } });
         workNode(c, u, "work", x, y + 4, w, 2 * R + 14, kids.length);
         sc.holder = id;
       }
@@ -878,6 +952,14 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
         sc.push({ k: "text", x: cx, y: ny, s: n, font: { w: 600, px: 12 }, ink: "--text|#222", align: "center" });
         sc.push({ k: "text", x: cx, y: cy + R + 14, s: nm, font: { w: 600, px: 10.5, it: appearance }, ink: "--text|#222", align: "center" });
         repSignScene(sc, rs, cx + R * 0.72, cy + R * 0.72, col);
+      }
+      // MICRO-PT43 · a crowned work: the HC1 glyph, small, set on the top of its circle
+      if (c.crowned?.has(id)) {
+        const z = crownSize(R);
+        s += crownSvg(cx - z / 2, cy - R - z * 0.66, z);
+        if (sc) sc.push({ k: "glyph", key: CROWN_GLYPH, x: cx - z / 2, y: cy - R - z * 0.66, w: z, h: z });
+      }
+      if (sc) {
         sc.a = a0;
         sc.holder = h0;
       }
@@ -986,7 +1068,7 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
                  facts: { unit: id, evidence: u.evidence, lit: c.lit ? (c.lit.fus.has(id) ? 1 : 0) : "", in: lane,
                           appearance: appearance ? u.lane ?? "" : null, share, collapsed: false, selected, dim: !!dim,
                           name: fit(u.name, w - 2 * PAD - (scaleW ? scaleW.length * 5 + 10 : 0)), scale: scaleW || null, colour: col,
-                          dash: dd.join(" ") } });
+                          dash: dd.join(" "), crowned: !!c.crowned?.has(id) } });
         sc.braces.push({ unit: id, name: u.name, scale: u.scale ?? null, evidence: u.evidence, x, y, w, h, depth: d0, lane: lane ?? u.lane ?? "",
                          instance: appearance, colour: col, scaleText: scaleW, empty: fmIsEmpty(u) });
       }
@@ -1000,14 +1082,19 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
       s += `<line x1="${x + 12}" y1="${y + 1.5}" x2="${x + w - 12}" y2="${y + 1.5}" stroke="${col}" stroke-width="${sw}"${dash}/>`;
       s += `<line x1="${x + 12}" y1="${y + h - 1.5}" x2="${x + w - 12}" y2="${y + h - 1.5}" stroke="${col}" stroke-width="${sw}"${dash}/>`;
       const scale = u.scale ? c.t(`fm.scale.${u.scale}`) : "";
-      const labW = w - 2 * PAD - (scale ? scale.length * 5 + 10 : 0);
-      s += `<text class="fm-label" x="${x + PAD + 1}" y="${y + 14}">${esc(fit(u.name, labW))}</text>`;
+      // MICRO-PT43 · a crowned work: the HC1 glyph before its name, in the head row
+      const crown = !!c.crowned?.has(id);
+      const CZ = 12, cOff = crown ? CZ + 3 : 0;
+      const labW = w - 2 * PAD - cOff - (scale ? scale.length * 5 + 10 : 0);
+      if (crown) s += crownSvg(x + PAD + 1, y + 4, CZ);
+      s += `<text class="fm-label" x="${x + PAD + 1 + cOff}" y="${y + 14}">${esc(fit(u.name, labW))}</text>`;
       if (scale) s += `<text class="fm-scale" x="${x + w - PAD - 1}" y="${y + 14}" text-anchor="end">${esc(scale)}</text>`;
       // MICRO-PT1 · every open pattern can be closed into its bubble («−»)
       if (u.count > 0 || u.children.length)
         s += `<text class="fm-fold" data-fm-fold="${esc(id)}" x="${x + w - PAD - 1}" y="${y + h - 5}" text-anchor="end"><title>${esc(c.t("fm.bubble.close"))}</title>−</text>`;
       if (sc) {
-        sc.push({ k: "text", x: x + PAD + 1, y: y + 14, s: fit(u.name, labW), font: { w: 600, px: 11, it: appearance }, ink: "--text|#222" });
+        if (crown) sc.push({ k: "glyph", key: CROWN_GLYPH, x: x + PAD + 1, y: y + 4, w: CZ, h: CZ });
+        sc.push({ k: "text", x: x + PAD + 1 + cOff, y: y + 14, s: fit(u.name, labW), font: { w: 600, px: 11, it: appearance }, ink: "--text|#222" });
         if (scale) sc.push({ k: "text", x: x + w - PAD - 1, y: y + 14, s: scale, font: { w: 400, px: 9.5 }, ink: "--text|#222", align: "right" });
         if (u.count > 0 || u.children.length)
           sc.push({ k: "text", x: x + w - PAD - 1, y: y + h - 5, s: "−", font: { w: 400, px: 13 }, ink: "--text|#222", align: "right" });
@@ -1791,7 +1878,9 @@ type FmMore = { shows?: (type: string | null) => boolean; role?: (id: string) =>
                 /** MICRO-PT10 · where the hand put the patterns (per lane: x, dy from the lane's top) */
                 pins?: FmPins | null;
                 /** MICRO-PT10 · the height of the panel: few lanes spread over it */
-                height?: number | null };
+                height?: number | null;
+                /** MICRO-PT43 · draw the crown on the crowned works (the HDT panel on) */
+                crown?: boolean };
 /** The SVG of the whole Matrix (exported for the checks). */
 export function fmSvg(a: FmAnswer, width: number, sel: string | null, t: FmHost["t"],
                       fold: { open: Set<string>; closed: Set<string> } = { open: new Set(), closed: new Set() },
@@ -1813,6 +1902,7 @@ function fmDraw(a: FmAnswer, width: number, sel: string | null, t: FmHost["t"],
                        open: fold.open, closed: fold.closed, t, rects: new Map(), shows: more.shows, role: more.role,
                        readers: a.readers, scaleStep: more.scaleStep ?? null, def: more.def ?? null,
                        selAll: more.selAll && more.selAll.length > 1 ? new Set(more.selAll) : undefined,
+                       ...(more.crown && a.crowned ? { crowned: new Set(a.crowned.map((x) => x.work)) } : {}),
                        ...(withScene ? { sc: new PalBuild() } : {}) };
   const sc = c.sc ?? null;
   const W = Math.max(360, width);
@@ -2319,8 +2409,11 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   if (state.status === "missing") { body.appendChild(note("fm.missing")); return; }
   if (state.status === "off") { body.appendChild(note("fm.off")); return; }
   if (state.status === "error") { body.appendChild(note("fm.error", { why: state.error ?? "" })); return; }
-  const a = state.answer;
-  if (!a) { body.appendChild(note("fm.loading")); return; }
+  const a0 = state.answer;
+  if (!a0) { body.appendChild(note("fm.loading")); return; }
+  // MICRO-PT43 · «HDT only»: the works filtered on the crowned ones, with their epochs
+  const hdtOnly = !!h.hdt?.only(winId);
+  const a = hdtOnly ? fmHdtOnly(a0) : a0;
   const legend = fmLegendSection(t);
   const count = document.createElement("span");
   count.className = "fm-count-line";
@@ -2336,6 +2429,21 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   sum.textContent = t("fm.legend.title");
   fold.append(sum, legend);
   head.append(count);
+  // MICRO-PT43 · the HDT filter: a toggle of the window (its pressed state the filter)
+  if (h.hdt) {
+    const hd = h.hdt;
+    const fb = document.createElement("button");
+    fb.type = "button";
+    fb.className = "fm-foldall fm-hdt-only";
+    fb.dataset.fmHdtOnly = hdtOnly ? "1" : "0";
+    fb.dataset.fmCrowned = String((a0.crowned ?? []).length);
+    fb.setAttribute("aria-pressed", String(hdtOnly));
+    fb.textContent = t("hdt.filter");
+    fb.title = a0.crowned ? t("hdt.filterTitle", { n: (a0.crowned ?? []).length }) : t("hdt.filterOld");
+    fb.disabled = !a0.crowned;
+    fb.addEventListener("click", () => { hd.setOnly(winId, !hdtOnly); h.changed(); });
+    head.appendChild(fb);
+  }
   // MICRO-MF05 · «Group as…» (PT35, was «Read as…»): the selection grouped as a functional unit
   if (h.jar) {
     const ra = document.createElement("button");
@@ -2418,6 +2526,7 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   else body.appendChild(head);
   // MICRO-SP6 p.3 · one declared scale: why the distance does not climb, and «create one…»
   if (opts.tab) { const why = singleScaleRow(winId, t); if (why) body.appendChild(why); }
+  if (!a.units.length && hdtOnly) { body.appendChild(note("hdt.filterNone")); return; }
   if (!a.units.length) { body.appendChild(note("fm.none")); host.empty?.(body); return; }
   const wrap = document.createElement("div");
   // MICRO-PT10 · the tab is a CANVAS (E.D.: «sembra selezionare tutti i testi
@@ -2439,7 +2548,8 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   const drawn = fmScene(a, width, h.selected(), t, foldsOf(winId), { shows: opts.shows, role: h.role, scaleStep, def,
                                                                      selAll: h.create?.selection(),
                                                                      pins: h.pins?.get(step) ?? null,
-                                                                     height: avail > 0 ? avail : null });
+                                                                     height: avail > 0 ? avail : null,
+                                                                     crown: !!h.hdt });
   const onEngine = !!opts.tab && laneEngineOn();
   if (onEngine) wrap.textContent = ""; else wrap.innerHTML = drawn.svg;
   setSceneOf(wrap, drawn.scene);

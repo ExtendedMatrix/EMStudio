@@ -74,10 +74,11 @@ const main = read("frontend/src/main.ts");
       while (k > 0 && !/^(async function |function |const |let |if \(|registerBuiltinSurfaces|\(window)/.test(lines[k])) k--;
       if (/^(async )?function jar|^function fmSpanOf/.test(lines[k])) return;
       const ctx = lines.slice(Math.max(0, i - 40), i + 1).join("\n");
-      if (!/FM_ON/.test(ctx)) bad.push(`${n} @${i + 1}`);
+      if (!/FM_ON|HDT_ON/.test(ctx)) bad.push(`${n} @${i + 1}`);
     });
   }
   eq(bad, [], "every use of the jar in main.ts sits behind FM_ON");
+  ok(/const HDT_ON = LAB && featureOn\("hdt-panel"\) && FM_ON;/.test(main), "main.ts: HDT_ON = LAB && featureOn(\"hdt-panel\") && FM_ON, the HDT panel and the crown (MICRO-PT43)");
   ok(/function jarGesture[\s\S]{0,200}if \(!FM_ON \|\| !st\) return false;/.test(main)
      && /async function jarReadAs[\s\S]{0,300}if \(!FM_ON \|\| !st\) return false;/.test(main),
      "the jar's entry points refuse when FM_ON is false (folded in the community)");
