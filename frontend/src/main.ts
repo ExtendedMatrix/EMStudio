@@ -293,6 +293,7 @@ import {
   EXISTING_PER_GROUP,
   itemKey,
   LINK_GROUP_ORDER,
+  linkGroupOrderFor,
   matchesExisting,
   linkedItems,
   matchesAdd,
@@ -19014,7 +19015,8 @@ function existingMenu(selId: string, anchor: boolean, dir?: HandleDir): {
     } : {}),
   });
   const flat = links.map(entryOf);
-  const groups = LINK_GROUP_ORDER.map((g) => ({
+  // MICRO-PT41 · a stratigraphic unit sees the works first (`linkGroupOrderFor`)
+  const groups = linkGroupOrderFor(sel?.node_type).map((g) => ({
     label: t(`link.g.${g}`),
     entries: flat.filter((_, i) => links[i].group === g),
   }));
@@ -22214,8 +22216,9 @@ function sketchWkt(skId: string): { wkt: string; ring: number[][] } | null {
 /** MICRO-PT39 · EMBARGO · the Palimpsest's gestures in the Landscape Matrix:
  *  the lasso and ⇧ / ⌘ click (the page's ONE selection), the right click's
  *  menu, «Open» (the Inspector, opened when there is none) */
-function lmHostGestures(): Pick<LmHost, "selection" | "selectMany" | "menu" | "open"> {
+function lmHostGestures(): Pick<LmHost, "selection" | "selectMany" | "menu" | "open" | "viewMemory"> {
   return {
+    viewMemory: lmViewMemory(),   // MICRO-PT41 · the rows removed, in the window's layout
     selection: () => (selectedIds.size ? selectedIds : new Set(selectedId ? [selectedId] : [])),
     selectMany: (ids, add) => {
       const next = add ? [...new Set([...selectedIds, ...ids])] : ids;
@@ -22223,6 +22226,42 @@ function lmHostGestures(): Pick<LmHost, "selection" | "selectMany" | "menu" | "o
     },
     menu: (m) => lmMenu(m),
     open: () => { if (ensureInspectorWin()) refreshInspector(); },
+  };
+}
+/** MICRO-PT41 · EMBARGO · where a view of the Landscape Matrix keeps the rows
+ *  removed from it (E.D., PT39 q.3): the layout of its window — the window's
+ *  UI state (`current.lm.hidden`, `current.lmz.hidden`, saved with the
+ *  workspace, never in em.json), per graph id. The panel, or a view whose
+ *  window is gone, keeps them in the page's storage. */
+function lmViewMemory(): NonNullable<LmHost["viewMemory"]> {
+  const winOf = (view: string): { win: Win; slot: string } | null => {
+    const m = /^(lmz?):(.+)$/.exec(view);
+    if (!m) return null;
+    const win = everyWindow().find((w) => w.id === m[2]);
+    return win ? { win, slot: `${m[1]}.hidden` } : null;
+  };
+  const lsKey = (view: string): string => `emstudio.lmHidden.${view}`;
+  const clean = (v: unknown): Record<string, string[]> | null => {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    const out: Record<string, string[]> = {};
+    for (const [g, rows] of Object.entries(v as Record<string, unknown>))
+      if (Array.isArray(rows)) out[g] = rows.filter((r): r is string => typeof r === "string");
+    return out;
+  };
+  return {
+    get: (view) => {
+      const w = winOf(view);
+      if (w) return clean(winCurrent(w.win, w.slot));
+      try { return clean(JSON.parse(localStorage.getItem(lsKey(view)) ?? "null")); } catch { return null; }
+    },
+    set: (view, byGraph) => {
+      const w = winOf(view);
+      if (w) { setWinCurrent(w.win, w.slot, byGraph); return; }
+      try {
+        if (byGraph) localStorage.setItem(lsKey(view), JSON.stringify(byGraph));
+        else localStorage.removeItem(lsKey(view));
+      } catch { /* storage refused */ }
+    },
   };
 }
 /** MICRO-PT39 · EMBARGO · the right click in the Landscape Matrix (E.D., PT37
