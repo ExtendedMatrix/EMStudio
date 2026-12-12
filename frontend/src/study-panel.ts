@@ -687,6 +687,7 @@ export function renderStudyPanel(
     inp.className = "insp-name-input";
     inp.value = hdto[key];
     inp.placeholder = placeholder;
+    inp.dataset.hdtoField = key;   // MICRO-PT47 · the identity card leads here
     inp.addEventListener("change", () => commit());
     panel.appendChild(inp);
     if (hint) panel.appendChild(el("div", "insp-hint", hint));

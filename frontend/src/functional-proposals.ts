@@ -38,6 +38,14 @@ export interface Proposal {
   members: string[]; why: string; unknown?: string[]; model?: string; date?: string | null;
 }
 export type ProposalStatus = "open" | "accepted";
+/** MICRO-PT47 · a PROPOSAL BY AREA (s3Dgraphy `propose_members_by_area`, PT46):
+ *  a work that falls inside the areal of another and is not nested in it yet.
+ *  Accepted one by one: `member —is_in_functional_unit→ container`. */
+export interface AreaProposal {
+  key: string; kind: "nest"; member: string; member_name: string; container: string; container_name: string;
+  scale: string | null; relation: string; representation: string; why: string; also?: string[];
+}
+export interface AreaStraddling { member: string; member_name: string; container: string; container_name: string; why: string }
 
 /** MICRO-MF09 · the lanes a proposal stands in, oldest first: all the lanes
  *  its epoch touches; an older answer, its one lane */
@@ -69,6 +77,9 @@ export interface FpHost {
   show(ids: string[]): void;
   /** the functional unit already written for a proposal key, if still there */
   exists(id: string): boolean;
+  /** MICRO-PT47 · accept a proposal by area: nest `member` in `container`
+   *  (one step of the store); false when refused (a cycle, gone, not admitted) */
+  nest?(member: string, container: string): boolean;
   changed(): void;
   /** MICRO-PT34 · the geometries of the Space not read yet («to read»), and
    *  «Read as…» on one of them (the menu at the button); absent: not offered */
@@ -84,6 +95,8 @@ export function setProposalsHost(h: FpHost): void { host = h; }
 type Status = "idle" | "loading" | "ok" | "off" | "missing" | "error" | "none";
 interface PerGraph {
   activities: { status: Status; list: Proposal[]; error?: string; sig: string | null; seq: number };
+  /** MICRO-PT47 · the proposals by area (null: the bridge does not say them) */
+  area: { list: AreaProposal[] | null; straddling: AreaStraddling[]; done: Map<string, AreaProposal> };
   ai: { status: Status | "unconfigured"; list: Proposal[]; error?: string; model?: string; provider?: string;
         dropped: Array<{ key: string; name: string; why: string }>; scope?: string; sent?: Record<string, number>; seq: number };
   status: Map<string, ProposalStatus>;
@@ -96,7 +109,7 @@ const graphs = new Map<string, PerGraph>();
 function pg(gid: string): PerGraph {
   let g = graphs.get(gid);
   if (!g) {
-    g = { activities: { status: "idle", list: [], sig: null, seq: 0 }, ai: { status: "idle", list: [], dropped: [], seq: 0 },
+    g = { activities: { status: "idle", list: [], sig: null, seq: 0 }, area: { list: null, straddling: [], done: new Map() }, ai: { status: "idle", list: [], dropped: [], seq: 0 },
           status: new Map(), written: new Map(), discarded: new Set(), renamed: new Map(), shown: null };
     graphs.set(gid, g);
   }
@@ -131,7 +144,11 @@ export function fpAsk(): void {
     if (mine !== g.activities.seq) return;
     if (status === 404) Object.assign(g.activities, { status: "missing", list: [] });
     else if (status !== 200 || !json?.ok) Object.assign(g.activities, { status: "error", list: [], error: String(json?.error ?? `bridge error ${status}`) });
-    else Object.assign(g.activities, { status: "ok", list: (json.proposals as Proposal[]) ?? [], error: undefined });
+    else {
+      Object.assign(g.activities, { status: "ok", list: (json.proposals as Proposal[]) ?? [], error: undefined });
+      g.area.list = Array.isArray(json.area) ? (json.area as AreaProposal[]) : null;
+      g.area.straddling = Array.isArray(json.area_straddling) ? (json.area_straddling as AreaStraddling[]) : [];
+    }
     host?.changed();
   }).catch(() => {
     if (mine !== g.activities.seq) return;
@@ -262,14 +279,45 @@ export function fpDiscard(key: string): void {
   host?.changed();
 }
 
+/** MICRO-PT47 · the proposals by area still open (discarded and accepted out) */
+export function fpAreaList(): AreaProposal[] {
+  const act = host?.active();
+  if (!act) return [];
+  const g = pg(act.graphId);
+  return (g.area.list ?? []).filter((p) => !g.discarded.has(p.key) && !g.area.done.has(p.key) && act.has(p.member) && act.has(p.container));
+}
+/** accept ONE proposal by area (there is no «accept all»: each is judged) */
+export function fpAreaAccept(key: string): boolean {
+  if (!host?.nest) return false;
+  const act = host.active();
+  const p = fpAreaList().find((x) => x.key === key);
+  if (!act || !p) return false;
+  if (!host.nest(p.member, p.container)) return false;
+  pg(act.graphId).area.done.set(key, p);
+  host.changed();
+  return true;
+}
+export function fpAreaShow(key: string): string[] {
+  const act = host?.active();
+  const p = fpAreaList().find((x) => x.key === key) ?? (act ? pg(act.graphId).area.done.get(key) : undefined);
+  if (!host || !act || !p) return [];
+  pg(act.graphId).shown = key;
+  const ids = [p.container, p.member].filter((m) => act.has(m));
+  host.show(ids);
+  host.changed();
+  return ids;
+}
+
 /** What the area shows, for a test or a script. */
 export function fpState(): null | { activities: Status; ai: string; aiError: string | null; model: string | null; dropped: number;
-                                    sent: Record<string, number> | null; proposals: ReturnType<typeof fpList>; shown: string | null } {
+                                    sent: Record<string, number> | null; proposals: ReturnType<typeof fpList>; shown: string | null;
+                                    area: AreaProposal[]; areaDone: string[]; straddling: AreaStraddling[] } {
   const act = host?.active();
   if (!act) return null;
   const g = pg(act.graphId);
   return { activities: g.activities.status, ai: g.ai.status, aiError: g.ai.error ?? null, model: g.ai.model ?? null,
-           dropped: g.ai.dropped.length, sent: g.ai.sent ?? null, proposals: fpList(), shown: g.shown };
+           dropped: g.ai.dropped.length, sent: g.ai.sent ?? null, proposals: fpList(), shown: g.shown,
+           area: fpAreaList(), areaDone: [...g.area.done.keys()], straddling: g.area.straddling };
 }
 
 // ── the area ─────────────────────────────────────────────────────────────────
@@ -343,8 +391,9 @@ export function renderFunctionalProposalsInto(body: HTMLElement, _winId: string)
   // MICRO-PT11 · the triage: to weigh · accepted (with their counts), the filter
   const tri = fpTriage(_winId);
   const every = fpList();
-  const nOpen = every.filter((p) => p.status === "open").length;
-  const nDone = every.length - nOpen;
+  const areaOpen = fpAreaList();
+  const nOpen = every.filter((p) => p.status === "open").length + areaOpen.length;
+  const nDone = every.length - every.filter((p) => p.status === "open").length + g.area.done.size;
   const bar = document.createElement("div");
   bar.className = "fp-triage";
   const seg = document.createElement("span");
@@ -429,8 +478,62 @@ export function renderFunctionalProposalsInto(body: HTMLElement, _winId: string)
     }
     list.appendChild(sec);
   }
+  // MICRO-PT47 · BY AREA: the works inside the areal of another, not nested
+  // yet — accepted one by one (no «accept all»: each is judged)
+  const areaShown = (tri.tab === "open" ? areaOpen : [...g.area.done.values()])
+    .filter((p) => !want || fold([p.member_name, p.container_name, p.why, t("fwp.src.area")].join(" ")).includes(want));
+  if (g.area.list !== null && (areaShown.length || (tri.tab === "open" && g.area.straddling.length))) {
+    const sec = document.createElement("div");
+    sec.className = "fp-area";
+    sec.dataset.fpArea = String(areaShown.length);
+    const hd = document.createElement("div");
+    hd.className = "fp-toread-head";
+    hd.textContent = t("fwp.area.head", { n: areaShown.length });
+    hd.title = t("fwp.area.hint");
+    sec.appendChild(hd);
+    for (const p of areaShown) {
+      const done = tri.tab !== "open";
+      const card = document.createElement("div");
+      card.className = `fp-card fp-area-card${done ? " fp-done" : ""}${g.shown === p.key ? " fp-shown" : ""}`;
+      card.dataset.fpAreaKey = p.key;
+      card.dataset.fpStatus = done ? "accepted" : "open";
+      card.innerHTML =
+        `<div class="fp-t"><span class="fp-src">${esc(t("fwp.src.area"))}</span>` +
+        `<b class="fp-name">${esc(t("fwp.area.name", { m: p.member_name, c: p.container_name }))}</b>` +
+        `<span class="fm-note">${esc([p.scale ? t(`fm.scale.${p.scale}`) : "", t(`fwp.area.rep.${p.representation === "declared" ? "declared" : "derived"}`)].filter(Boolean).join(" · "))}</span></div>` +
+        `<div class="fp-why">${esc(p.why)}</div>` +
+        (p.also?.length ? `<div class="fm-note fp-also">${esc(t("fwp.area.also", { list: p.also.join(", ") }))}</div>` : "");
+      const acts = document.createElement("div");
+      acts.className = "fp-acts";
+      if (done) {
+        const s2 = document.createElement("span");
+        s2.className = "fm-note";
+        s2.textContent = t("fwp.accepted");
+        acts.appendChild(s2);
+      } else {
+        const a = btn(t("fwp.accept"), { fpAreaAccept: p.key }, t("fwp.area.acceptTitle", { m: p.member_name, c: p.container_name }));
+        a.disabled = !h.nest;
+        a.addEventListener("click", () => { fpAreaAccept(p.key); });
+        const s2 = btn(t("fwp.show"), { fpAreaShow: p.key }, t("fwp.showTitle"));
+        s2.addEventListener("click", () => { fpAreaShow(p.key); });
+        const d = btn(t("fwp.discard"), { fpDiscard: p.key });
+        d.addEventListener("click", () => { fpDiscard(p.key); });
+        acts.append(a, s2, d);
+      }
+      card.appendChild(acts);
+      sec.appendChild(card);
+    }
+    if (tri.tab === "open") for (const s2 of g.area.straddling) {
+      const p = document.createElement("p");
+      p.className = "fm-note fp-straddling";
+      p.dataset.fpStraddling = `${s2.member}>${s2.container}`;
+      p.textContent = s2.why;
+      sec.appendChild(p);
+    }
+    list.appendChild(sec);
+  }
   const all = shown;
-  if (!all.length) {
+  if (!all.length && !areaShown.length) {
     const p = document.createElement("p");
     p.className = "fm-note";
     p.dataset.fpState = g.activities.status === "loading" ? "loading" : every.length ? "filtered" : "empty";

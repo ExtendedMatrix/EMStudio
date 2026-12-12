@@ -221,7 +221,9 @@ export interface FmHost {
   empty?(body: HTMLElement): void;
   /** MICRO-PT43 · the HDT panel is on (lab): the crown is drawn on the
    *  crowned works, and a window may show only them («HDT only») */
-  hdt?: { only(winId: string): boolean; setOnly(winId: string, on: boolean): void };
+  hdt?: { only(winId: string): boolean; setOnly(winId: string, on: boolean): void;
+          /** MICRO-PT47 · which crowned works: all · institutional · of a community */
+          kind?(winId: string): HdtFilterKind; setKind?(winId: string, k: HdtFilterKind): void };
   /** MICRO-PT3 p.7 · «the scale from the distance»: per group of units, the
    *  share of the open 3D Space's diagonal their proxies fill on the screen
    *  (null for a group with no proxy); null altogether when no Space is open */
@@ -749,14 +751,25 @@ function crownScene(cx: number, rimY: number, z: number, kinds: readonly string[
   return { key, x: cx - w / 2, y: rimY - h * 0.66, w, h };
 }
 
+/** MICRO-PT47 (the question of PT43, E.D. 12 Dec 2026) · the three voices of
+ *  the HDT filter: every crowned work (the researcher's proposal counts here),
+ *  the works crowned by an INSTITUTION, the works crowned by a COMMUNITY — read
+ *  on the kinds of the valuations in force (`crowned[].kinds`, s3Dgraphy
+ *  `crowned_works`) */
+export type HdtFilterKind = "all" | "institution" | "community";
+export const HDT_FILTER_KINDS: readonly HdtFilterKind[] = ["all", "institution", "community"];
+export function hdtKindPasses(kinds: readonly string[] | null | undefined, kind: HdtFilterKind): boolean {
+  return kind === "all" || (kinds ?? []).includes(kind);
+}
+
 /** MICRO-PT43 (E.D., 11 Dec 2026: «così li posso esporre») · THE HDT FILTER:
  *  the answer kept to the CROWNED works — each one nested in the nearest
  *  crowned work that holds it (HP3: the uncrowned ones between are jumped),
  *  the lanes they are present in (their epochs), the chain and the relations
  *  between two of them. Nothing is written; pure (exported for the checks).
  *  No crowned work, or an answer without the crown: an empty drawing. */
-export function fmHdtOnly(a: FmAnswer): FmAnswer {
-  const crown = new Set((a.crowned ?? []).map((x) => x.work));
+export function fmHdtOnly(a: FmAnswer, kind: HdtFilterKind = "all"): FmAnswer {
+  const crown = new Set((a.crowned ?? []).filter((x) => hdtKindPasses(x.kinds, kind)).map((x) => x.work));
   const by = new Map(a.units.map((u) => [u.id, u]));
   const nearest = (id: string, step: (u: FmUnit) => string[]): string[] => {
     const out: string[] = [];
@@ -2436,7 +2449,8 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   if (!a0) { body.appendChild(note("fm.loading")); return; }
   // MICRO-PT43 · «HDT only»: the works filtered on the crowned ones, with their epochs
   const hdtOnly = !!h.hdt?.only(winId);
-  const a = hdtOnly ? fmHdtOnly(a0) : a0;
+  const hdtKind: HdtFilterKind = h.hdt?.kind?.(winId) ?? "all";
+  const a = hdtOnly ? fmHdtOnly(a0, hdtKind) : a0;
   const legend = fmLegendSection(t);
   const count = document.createElement("span");
   count.className = "fm-count-line";
@@ -2466,6 +2480,23 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
     fb.disabled = !a0.crowned;
     fb.addEventListener("click", () => { hd.setOnly(winId, !hdtOnly); h.changed(); });
     head.appendChild(fb);
+    // MICRO-PT47 · the menu of three: all · institutional · of a community
+    if (hd.setKind) {
+      const ks = document.createElement("select");
+      ks.className = "fm-hdt-kind";
+      ks.dataset.fmHdtKind = hdtKind;
+      ks.title = t("hdt.kindFilterTitle");
+      ks.setAttribute("aria-label", t("hdt.kindFilterTitle"));
+      for (const k of HDT_FILTER_KINDS) {
+        const n = (a0.crowned ?? []).filter((x) => hdtKindPasses(x.kinds, k)).length;
+        ks.appendChild(new Option(t(`hdt.kindFilter.${k}`, { n }), k));
+      }
+      ks.value = hdtKind;
+      ks.disabled = !a0.crowned;
+      ks.addEventListener("pointerdown", (e) => e.stopPropagation());
+      ks.addEventListener("change", () => { hd.setKind!(winId, ks.value as HdtFilterKind); if (!hdtOnly) hd.setOnly(winId, true); h.changed(); });
+      head.appendChild(ks);
+    }
   }
   // MICRO-MF05 · «Group as…» (PT35, was «Read as…»): the selection grouped as a functional unit
   if (h.jar) {
@@ -2549,7 +2580,7 @@ export function renderFunctionalMatrixInto(body: HTMLElement, winId: string, opt
   else body.appendChild(head);
   // MICRO-SP6 p.3 · one declared scale: why the distance does not climb, and «create one…»
   if (opts.tab) { const why = singleScaleRow(winId, t); if (why) body.appendChild(why); }
-  if (!a.units.length && hdtOnly) { body.appendChild(note("hdt.filterNone")); return; }
+  if (!a.units.length && hdtOnly) { body.appendChild(note(hdtKind === "all" ? "hdt.filterNone" : `hdt.filterNone.${hdtKind}`)); return; }
   if (!a.units.length) { body.appendChild(note("fm.none")); host.empty?.(body); return; }
   const wrap = document.createElement("div");
   // MICRO-PT10 · the tab is a CANVAS (E.D.: «sembra selezionare tutti i testi

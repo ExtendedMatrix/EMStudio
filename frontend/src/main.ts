@@ -593,7 +593,7 @@ const LC_ON = LAB && featureOn("landscape-cube");
 import { lcPlanOf, planLassoAt, renderFunctionalPlanInto, setPlanView } from "./landscape-cube";
 // MICRO-PT11 · EMBARGO (landscape-cube) · the Data cube: the cube, the plan by horizon, the exploded view
 import { dcLegend, dcStateOf, renderDataCubeInto, type DcMode } from "./landscape-cube";
-import { fpAccept, fpAcceptAll, fpList, fpAsk, fpAskAi, fpDiscard, fpRename, fpShow, fpState, renderFunctionalProposalsInto, setProposalsHost,
+import { fpAccept, fpAcceptAll, fpAreaAccept, fpList, fpAsk, fpAskAi, fpDiscard, fpRename, fpShow, fpState, renderFunctionalProposalsInto, setProposalsHost,
          type Proposal } from "./functional-proposals";
 const FW_ON = LAB && featureOn("functional-workspace");
 // MICRO-PT43 · EMBARGO (hdt-panel) · the HDT panel (the twin of a work, its
@@ -603,13 +603,26 @@ const FW_ON = LAB && featureOn("functional-workspace");
 import { hdtAsk, hdtState, renderHdtPanel, renderStudyObjects, setHdtHost,
          type HdtActions, type NewDeclaration, type NewValuation, type StudyActions } from "./hdt-panel";
 import { setCrownOf } from "./pattern-canvas";
-import { fmCrowned, fmCrownKinds } from "./functional-matrix";
+import { fmCrowned, fmCrownKinds, HDT_FILTER_KINDS, type HdtFilterKind } from "./functional-matrix";
 import { allowedEdgeTypes as hdtAllowed } from "./rules";
+// MICRO-PT47 · the identity card, the dashboard and the bibliography of the
+// study (community: they name neither works nor HDT); the literature of a work
+// (lab: FM_ON, work-bibliography.ts behind the embargo of the works)
+import { CARD_KEYS, computeDashboard, PRODUCED, PUBLICATION_SUBTYPE, PUBLICATION_TYPE, REFERRED, isPublication,
+         renderDashboard, renderStudyBibliography, renderStudyCard, studyBibliography,
+         type BibEntry, type BibSource, type CardField, type CardKey } from "./study-desk";
+import { renderWorkBibliography, setWbHost, wbAsk, wbState } from "./work-bibliography";
+import { studyKindLabel } from "./hdto-card";
 const HDT_ON = LAB && featureOn("hdt-panel") && FM_ON;
 /** MICRO-PT43 · the windows showing only the HDT (per person, this machine) */
 const hdtOnlyWins: Set<string> = HDT_ON ? (() => {
   try { return new Set<string>(JSON.parse(localStorage.getItem("emstudio.hdtOnly") ?? "[]")); } catch { return new Set<string>(); }
 })() : new Set<string>();
+/** MICRO-PT47 · which crowned works a window's «HDT only» keeps (all · institutional · of a community) */
+const hdtKindWins: Map<string, HdtFilterKind> = HDT_ON ? (() => {
+  try { return new Map<string, HdtFilterKind>(Object.entries(JSON.parse(localStorage.getItem("emstudio.hdtKind") ?? "{}"))
+    .filter(([, v]) => (HDT_FILTER_KINDS as readonly string[]).includes(String(v))) as Array<[string, HdtFilterKind]>); } catch { return new Map<string, HdtFilterKind>(); }
+})() : new Map<string, HdtFilterKind>();
 /** MICRO-PT43 · the work whose HDT panel the Study setup shows (null: the main object's) */
 let hdtSetupWork: string | null = null;
 if (HDT_ON) {
@@ -3667,7 +3680,12 @@ window.__EM_SCENE__ = () => {
   /** COLLEGARE · the gestures a probe needs without aiming at pixels */
   select: (id: string | null) => select(id),
   // MICRO-PT43 · the HDT panel's answer and the crown, for the probes (lab, hdt-panel)
-  hdt: () => HDT_ON ? { status: hdtState().status, crowned: [...fmCrowned()], answer: hdtState().answer, only: [...hdtOnlyWins] } : null,
+  hdt: () => HDT_ON ? { status: hdtState().status, crowned: [...fmCrowned()], answer: hdtState().answer, only: [...hdtOnlyWins],
+                        kinds: Object.fromEntries(hdtKindWins) } : null,
+  // MICRO-PT47 · the study desk (card, dashboard, bibliography) and the literature of a work, for the probes
+  desk: () => deskProbe(),
+  ...(FM_ON ? { workBib: (id: string) => { wbAsk(id); return wbState(id); } } : {}),
+  ...(FW_ON && FM_ON ? { areaAccept: (key: string) => fpAreaAccept(key) } : {}),
   /** MICRO-CRONO-MULTIPLA · several nodes selected, the last one active */
   selectMany: (ids: string[]) => selectMany(ids),
   wins: () => windowsOf().map((w) => ({ id: w.id, type: w.type, state: w.state })),
@@ -5679,6 +5697,8 @@ function renderInspectorInto(host: HTMLElement): void {
     renderPluginSections(host, owning, selectedId);      // MICRO-PL25 · inspector.section@1
     if (FM_ON) fmInspectorInto(host, selectedId);        // MICRO-MF01 · «how we know it», «read by»
     if (HDT_ON) hdtInspectorInto(host, selectedId);      // MICRO-PT43 · the HDT panel of a work
+    if (FM_ON) workBibInto(host, selectedId);            // MICRO-PT47 · the literature of a work (own, inherited, cascade)
+    if (HDT_ON) specificObjectLine(host, selectedId);    // MICRO-PT47 · «Specific object of this study» (HP26), any node
     const chip = aiChipFor(selectedId);
     if (chip) host.querySelector(".insp-head .insp-chip")?.after(chip);
     renderReviewLine(host, selectedId);   // TRADUZIONI · waits for / verified by
@@ -21150,7 +21170,8 @@ if (FM_ON || FO_ON) setFunctionalMatrixHost({
   // MICRO-MF07 · the graph with no functional unit: the row with its actions
   ...(FM_ON ? { empty: (el: HTMLElement) => fwEmptyRow(el) } : {}),
   // MICRO-PT43 · the crown on the crowned works, «HDT only» per window
-  ...(HDT_ON ? { hdt: { only: (winId: string) => hdtOnlyWins.has(winId), setOnly: (winId: string, on: boolean) => setHdtOnly(winId, on) } } : {}),
+  ...(HDT_ON ? { hdt: { only: (winId: string) => hdtOnlyWins.has(winId), setOnly: (winId: string, on: boolean) => setHdtOnly(winId, on),
+                        kind: (winId: string) => hdtKindWins.get(winId) ?? "all", setKind: (winId: string, k: HdtFilterKind) => setHdtKind(winId, k) } } : {}),
   // MICRO-PT38 · the maniglia of a work, released (lab: the Palimpsest)
   ...(FM_ON ? { link: (work: string, target: string | null, x: number, y: number, lane: string | null) =>
     workHandleRelease(work, target, x, y, lane) } : {}),
@@ -24591,6 +24612,7 @@ if (FW_ON && FM_ON) {
     accept: (p, parentId) => fwAccept(p, parentId),
     show: (ids) => { selectMany(ids); },
     exists: (id) => !!store?.node(id),
+    nest: (member, container) => areaNest(member, container),
     changed: () => { refreshSurfaces("functional-proposals"); rvRefresh(); },
     // MICRO-PT34 · the geometries «to read» and «Read as…» on one of them
     toRead: () => sketchesToRead(),
@@ -52071,6 +52093,8 @@ function renderStudyInto(body: HTMLElement): void {
     },
   });
   body.prepend(setup);
+  // MICRO-PT47 · the identity card and the dashboard above, the bibliography of the study below
+  deskInto(setup);
 }
 
 /** MICRO-PX10 · a file moved beside the em.json, never over one that is
@@ -83917,4 +83941,290 @@ function hdtSetupInto(box: HTMLElement): void {
   renderStudyObjects(box, studyActions());
   if (work) renderHdtPanel(box, work, hdtActions(), studyActions());
   else box.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("setup.panelNone") }));
+}
+
+// ── MICRO-PT47 · THE STUDY DESK: the identity card, the dashboard, the
+// bibliography of the study (community); the literature of a work, the HDT
+// filter's three voices, «specific object of this study», the proposals by
+// area (lab). Every write is ONE step of the store, with nodes and edges the
+// datamodel declares; nothing new in any `data` (an entry's `document_type` /
+// `document_subtype` are declared since node datamodel 1.6.72).
+
+function setHdtKind(winId: string, k: HdtFilterKind): void {
+  if (!HDT_ON) return;
+  if (k === "all") hdtKindWins.delete(winId); else hdtKindWins.set(winId, k);
+  try { localStorage.setItem("emstudio.hdtKind", JSON.stringify(Object.fromEntries(hdtKindWins))); } catch { /* storage refused */ }
+  logInfo(t("hdt.log.kind", { kind: t(`hdt.kindFilter.${k}`, { n: "" }).replace(/\s*\(\s*\)\s*$/, "") }));
+  if (FM_ON) ptRefreshAll();
+}
+
+/** the identity card's fields: the ones of today, read back, in order */
+function deskCardFields(st: DocumentStore): CardField[] {
+  const ch = hdtoChain(st.doc);
+  const h = st.readHdto();
+  const lang = trx.workingLanguage(st.doc);
+  const ui = getLocale();
+  const main = HDT_ON ? (hdtState().answer?.study?.main ?? []).find((o) => o.work) : undefined;
+  const twin = ch.twin ? `${ch.twin.name} · ${t(ch.twin.state === "registered" ? "insp.twinStateRegistered" : "insp.twinStateProvisional")}` : null;
+  const v = (k: CardKey): CardField => {
+    switch (k) {
+      case "title": return { key: k, value: ch.study?.name || h.studyTitle || null };
+      case "code": return { key: k, value: h.studyCode || ch.study?.code || null, note: h.studyCodeProposed ? t("insp.hdtStudyCodeProposed") : null };
+      case "authors": return { key: k, value: h.studyAuthors || ch.study?.authors || null };
+      case "date": return { key: k, value: h.studyDate || ch.study?.date || null };
+      case "kind": return { key: k, value: h.studyKind ? studyKindLabel(h.studyKind) : null };
+      case "language": return { key: k, value: lang ? `${lang} · ${trx.languageName(lang, ui)}` : null };
+      case "place": return { key: k, value: ch.place?.name || h.placeName || null };
+      case "heritage": return { key: k, value: ch.about?.name || (h.heritageDeclared ? h.heritageName : "") || null,
+                                note: main ? t("desk.mainWork", { name: main.name }) : null };
+      case "project": return { key: k, value: ch.project?.name || h.projectName || null };
+      case "twin": return { key: k, value: twin };
+    }
+  };
+  return CARD_KEYS.map(v);
+}
+/** a line of the card leads to the field that writes it (the Study form below) */
+function deskCardGo(key: CardKey): void {
+  const win = windowsOf().find((w) => w.type === "study");
+  const root = win ? winAreas.get(win.id) : null;
+  if (!root) return;
+  if (key === "language") {
+    if (store && trx.workingLanguage(store.doc)) toast(t("desk.langSet"));
+    else openIssuesTable();
+    return;
+  }
+  const sel: Record<Exclude<CardKey, "language">, string> = {
+    title: "[data-hdto-field=studyTitle]", code: "[data-hdto=code]", authors: "[data-hdto-field=studyAuthors]",
+    date: "[data-hdto-field=studyDate]", kind: "[data-hdto=kind]", place: "[data-hdto=place]",
+    heritage: "[data-hdto=declared]", project: "[data-hdto-field=projectName]", twin: "[data-hdto=declared]",
+  };
+  const f = root.querySelector<HTMLElement>(sel[key]);
+  if (!f) return;
+  f.scrollIntoView({ block: "center" });
+  f.focus();
+  f.classList.add("flash");
+  setTimeout(() => f.classList.remove("flash"), 1100);
+}
+
+/** the other studies: the graphs open beside this one, the studies of the same project */
+function deskLinked(st: DocumentStore): Array<{ id: string; name: string; kind: "graph" | "project" }> {
+  const out: Array<{ id: string; name: string; kind: "graph" | "project" }> = [];
+  const act = emtree.active();
+  for (const sl of emtree.slots) {
+    if (sl === act || sl.store === st) continue;
+    const nodes = sl.store.doc.graph.nodes;
+    // a periodization alone is the chronology of the file, not a study
+    if (nodes.length && nodes.every((n) => n.node_type === "periodization" || n.node_type === "horizon")) continue;
+    out.push({ id: sl.id, name: slotLabel(sl), kind: "graph" });
+  }
+  const sid = hdtStudy(st);
+  const proj = sid ? st.doc.graph.edges.find((e) => e.edge_type === "includes_study" && e.target === sid)?.source : null;
+  if (proj) for (const e of st.doc.graph.edges)
+    if (e.edge_type === "includes_study" && e.source === proj && e.target !== sid && st.node(e.target))
+      out.push({ id: e.target, name: String(st.node(e.target)?.name ?? e.target), kind: "project" });
+  return out;
+}
+
+function deskDashboard(st: DocumentStore): ReturnType<typeof computeDashboard> {
+  const sp = st === store ? baseSpace() : null;
+  const units = st.liveNodes().filter((n) => isStratigraphicType(n.node_type)).map((n) => n.id);
+  const coverage = sp ? { units, withProxy: units.filter((u) => sp.proxies.has(u)), epochs: sp.epochs.map((e) => e.id),
+                          epochsWithModel: sp.epochs.filter((e) => sp.rms.some((r) => r.epochs.includes(e.id))).map((e) => e.id) } : null;
+  const ans = HDT_ON ? hdtState().answer : null;
+  return computeDashboard({
+    doc: st.doc, isUnit: isStratigraphicType, coverage,
+    issues: allIssues().map((i) => ({ rule: i.rule, sev: i.sev, node: i.node })),
+    linked: deskLinked(st),
+    lab: FM_ON ? {
+      works: st.liveNodes().filter((n) => n.node_type === JAR_FU_TYPE).map((n) => n.id),
+      hdt: HDT_ON ? (ans?.works ?? []).filter((w) => w.crowned).map((w) => ({
+        work: w.id, name: w.name, kinds: [...new Set(w.valuations.filter((x) => x.in_force && x.kind).map((x) => x.kind as string))],
+        valuations: w.valuations.length, inForce: w.valuations.filter((x) => x.in_force).length })) : [],
+    } : null,
+  });
+}
+
+/** a stamp's person: the author whose ORCID it is, else the stamp itself */
+function deskWho(st: DocumentStore, who: string): string {
+  const a = st.doc.graph.nodes.find((n) => (n.node_type === "author" || n.node_type === "author_ai")
+    && [((n.data ?? {}) as Record<string, unknown>).orcid, n.id].some((x) => typeof x === "string" && x.replace(/^https?:\/\/orcid\.org\//, "") === who));
+  return a ? `${a.name ?? who}` : who;
+}
+
+/** the documents of the graph, for «choose an existing one» */
+function deskDocuments(st: DocumentStore): Array<{ id: string; name: string; publication: boolean }> {
+  return st.liveNodes().filter((n) => n.node_type === "document").map((n) => ({ id: n.id, name: String(n.name ?? n.id), publication: isPublication(n) }))
+    .sort((a, b) => Number(b.publication) - Number(a.publication) || a.name.localeCompare(b.name));
+}
+
+/** a new ENTRY (s3Dgraphy `bibliography.add_publication`: a DocumentNode named
+ *  by its citation, typed publication, its DOI or URL its url), or the one chosen */
+function deskEntry(st: DocumentStore, source: BibSource): string | null {
+  if ("id" in source) return st.node(source.id)?.node_type === "document" ? source.id : null;
+  const id = st.newId();
+  const url = source.url.trim();
+  st.addNode({ id, node_type: "document", name: source.citation.trim(), description: "",
+               data: { document_type: PUBLICATION_TYPE, document_subtype: PUBLICATION_SUBTYPE, ...(url ? { url } : {}) } } as EmNode);
+  return id;
+}
+
+/** put a document in the literature of a study or a work (`is_referred_to_by`,
+ *  the annotation on the edge), or among what a study produced (HP25) */
+function deskBond(owner: string, list: "cited" | "produced", source: BibSource, annotation: string): void {
+  const st = store;
+  if (!st || refuseReadOnly()) return;
+  const o = st.node(owner);
+  if (!o) return;
+  const et = list === "cited" ? REFERRED : PRODUCED;
+  if (!hdtAllowed(o.node_type, "document").includes(et)) { toast(t("bib.refused")); return; }
+  if ("id" in source && st.hasEdge(owner, source.id, et)) {
+    const e = st.doc.graph.edges.find((x) => x.source === owner && x.target === source.id && x.edge_type === et);
+    if (e && list === "cited" && annotation) st.setEdgeAttributes(e, { annotation });
+    toast(t("bib.already"));
+    return;
+  }
+  let did: string | null = null;
+  st.batch(() => {
+    did = deskEntry(st, source);
+    if (did) st.addEdge(owner, did, et, list === "cited" && annotation ? { annotation } : undefined);
+  });
+  if (!did) return;
+  const msg = t(list === "cited" ? "bib.log.cite" : "bib.log.produced", { doc: String(st.node(did)?.name ?? did), name: String(o.name ?? owner) });
+  logInfo(msg, [owner, did]);
+  toastUndo(msg, st);
+}
+function deskAnnotate(edge: EmEdge, text: string): void {
+  const st = store;
+  if (!st || refuseReadOnly()) return;
+  const e = st.doc.graph.edges.find((x) => x === edge || (edge.id && x.id === edge.id));
+  if (!e) return;
+  st.setEdgeAttributes(e, { annotation: text.trim() || undefined });
+  const msg = t("bib.log.annotated", { doc: String(st.node(e.target)?.name ?? e.target) });
+  logInfo(msg, [e.source, e.target]);
+  toastUndo(msg, st);
+}
+function deskUnbond(owner: string, list: "cited" | "produced", document: string): void {
+  const st = store;
+  if (!st || refuseReadOnly()) return;
+  const ets = list === "cited" ? [REFERRED, "refers_to"] : [PRODUCED, "was_created_by_study"];
+  const gone = st.doc.graph.edges.filter((e) => ets.includes(e.edge_type ?? "")
+    && ((e.source === owner && e.target === document) || (e.source === document && e.target === owner)));
+  if (!gone.length) return;
+  st.batch(() => { for (const e of gone) st.deleteEdge(e); });
+  const msg = t("bib.log.removed", { doc: String(st.node(document)?.name ?? document), name: String(st.node(owner)?.name ?? owner) });
+  logInfo(msg, [owner, document]);
+  toastUndo(msg, st);
+}
+
+/** the card and the dashboard at the top of the Study window, the
+ *  bibliography of the study after the Study setup */
+function deskInto(setup: HTMLElement): void {
+  const st = store;
+  if (!st) return;
+  if (HDT_ON) hdtAsk(null);
+  const top = document.createElement("div");
+  top.className = "study-desk";
+  top.dataset.studyDesk = "1";
+  renderStudyCard(top, deskCardFields(st), (k, v) => t(k, v as Record<string, string>), deskCardGo);
+  renderDashboard(top, deskDashboard(st), {
+    t: (k, v) => t(k, v as Record<string, string>),
+    select: (ids) => { if (ids.length === 1) select(ids[0]); else selectMany(ids); draw(); refreshInspector(); },
+    openIssues: () => openIssuesTable(),
+    whoName: (who) => deskWho(st, who),
+    ruleLabel: (r) => { const k = `issues.rule.${r}`; const w = t(k); return w === k ? r : w; },
+    openGraph: (id) => activateSlot(id),
+    ...(HDT_ON ? { openHdt: (work: string) => { hdtSetupWork = work; refreshSurfaces("study"); },
+                   kindLabel: (k: string) => t(`hdt.kind.${k}`) } : {}),
+  });
+  setup.before(top);
+  const sid = hdtStudy(st);
+  const bib = document.createElement("div");
+  renderStudyBibliography(bib, studyBibliography(st.doc, sid), {
+    t: (k, v) => t(k, v as Record<string, string>),
+    documents: () => deskDocuments(st),
+    select: (id) => { select(id); draw(); },
+    add: (list, source, annotation) => { if (sid) deskBond(sid, list, source, annotation); },
+    annotate: (edge, text) => deskAnnotate(edge, text),
+    remove: (list, e: BibEntry) => { if (sid) deskUnbond(sid, list, e.document); },
+  });
+  setup.after(...bib.childNodes);
+}
+
+/** what the desk shows, for the probes */
+function deskProbe(): unknown {
+  const st = store;
+  if (!st) return null;
+  return { card: deskCardFields(st), dash: deskDashboard(st), bib: studyBibliography(st.doc, hdtStudy(st)), study: hdtStudy(st) };
+}
+
+/** MICRO-PT47 · the literature of a work in its Inspector (lab) */
+function workBibInto(host: HTMLElement, id: string): void {
+  if (!FM_ON) return;
+  const st = storeOfNode(id);
+  const n = st?.node(id);
+  if (!st || !n || n.node_type !== JAR_FU_TYPE || st !== store) return;
+  wbAsk(id);
+  renderWorkBibliography(host, id, {
+    t: (k, v) => t(k, v as Record<string, string>),
+    documents: () => deskDocuments(st),
+    select: (x) => { select(x); draw(); },
+    add: (work, source, annotation) => deskBond(work, "cited", source, annotation),
+    annotate: (edgeId, text) => { const e = st.doc.graph.edges.find((x) => x.id === edgeId); if (e) deskAnnotate(e, text); },
+    remove: (work, document) => deskUnbond(work, "cited", document),
+    edge: (eid) => st.doc.graph.edges.find((x) => x.id === eid) ?? null,
+    copy: (text) => { void navigator.clipboard?.writeText(text).then(() => toast(t("wb.copied")), () => toast(t("wb.copyFailed"))); },
+  }, (s) => (s ? t(`fm.scale.${s}`) : ""));
+}
+if (FM_ON) {
+  setWbHost({
+    bridge: () => bridgeUrl(),
+    doc: () => {
+      const st = store;
+      if (!st) return null;
+      return { owner: st, json: () => st.toJSON(), nodes: st.doc.graph.nodes ?? [], edges: st.doc.graph.edges ?? [] };
+    },
+    lang: () => getLocale(),
+    changed: () => refreshInspector(),
+  });
+}
+
+/** MICRO-PT47 (the question of PT43) · «Specific object of this study» (HP26)
+ *  in the Inspector of ANY node: on and off, one step */
+function specificObjectLine(host: HTMLElement, id: string): void {
+  if (!HDT_ON) return;
+  const st = storeOfNode(id);
+  if (!st || st !== store) return;
+  const n = st.node(id);
+  const sid = hdtStudy(st);
+  if (!n || !sid || id === sid) return;
+  if (!hdtAllowed(st.node(sid)?.node_type ?? "study", n.node_type).includes("studied_specifically")) return;
+  const on = st.hasEdge(sid, id, "studied_specifically");
+  const row = document.createElement("label");
+  row.className = "insp-check-row hdt-specific";
+  row.dataset.hdtSpecificLine = id;
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = on;
+  cb.dataset.hdtSpecificToggle = id;
+  cb.addEventListener("change", () => studyActions().toggleSpecific(id, cb.checked));
+  row.append(cb, document.createTextNode(` ${t("hdt.specificLine")}`));
+  row.title = t("hdt.specificLineTitle");
+  const at = host.querySelector(".hdt-panel, .work-bib");
+  if (at) at.before(row); else host.querySelector(".insp-head")?.after(row) ?? host.appendChild(row);
+}
+
+/** MICRO-PT47 · a proposal by area accepted: `member —is_in_functional_unit→ container` */
+function areaNest(member: string, container: string): boolean {
+  const st = store;
+  if (!FM_ON || !st || refuseReadOnly()) return false;
+  const m = st.node(member), c = st.node(container);
+  if (!m || !c) { toast(t("toast.nodeGone")); return false; }
+  if (!hdtAllowed(m.node_type, c.node_type).includes("is_in_functional_unit")) { toast(t("fwp.area.refused")); return false; }
+  if (insideWork(st, member, container)) { toast(t("fwp.area.cycle", { m: String(m.name ?? member), c: String(c.name ?? container) })); return false; }
+  if (!st.hasEdge(member, container, "is_in_functional_unit")) st.addEdge(member, container, "is_in_functional_unit");
+  const msg = t("fwp.area.log", { m: String(m.name ?? member), c: String(c.name ?? container) });
+  logInfo(msg, [member, container]);
+  toastUndo(msg, st);
+  fmAsk();
+  return true;
 }

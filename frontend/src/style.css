@@ -14191,3 +14191,31 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .mf-find { align-self: flex-start; margin-top: 4px; }
 /* MICRO-PT37 · a drawing on the engine has no SVG in the page: the pointer's hand over a thing of its scene */
 .fm-on-scene.fm-on-hit { cursor: pointer; }
+
+/* MICRO-PT47 · the study desk: the identity card, the dashboard, the bibliography */
+.study-card .desk-card-grid { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; align-items: baseline; }
+.desk-card-k { background: none; border: 0; padding: 0; text-align: left; color: var(--muted, #6b7280); font: inherit; font-size: 0.92em; cursor: pointer; }
+.desk-card-k:hover { text-decoration: underline; }
+.desk-card-v { font-weight: 600; overflow-wrap: anywhere; }
+.desk-card-v.desk-none { font-weight: 400; color: var(--muted, #9aa0a6); }
+.study-dashboard .desk-row { display: grid; grid-template-columns: 11em 1fr; gap: 8px; padding: 3px 0; border-top: 1px solid rgba(127,127,127,0.15); }
+.study-dashboard .desk-k { color: var(--muted, #6b7280); font-size: 0.92em; }
+.study-dashboard .desk-v { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.desk-num { background: none; border: 0; padding: 0 1px; font: inherit; font-weight: 700; color: var(--brand, #2563eb); cursor: pointer; }
+.desk-num:hover { text-decoration: underline; }
+.desk-num.desk-num-still { color: inherit; cursor: default; }
+.desk-chip { white-space: nowrap; }
+.desk-chip.desk-warn > .desk-num { color: var(--warn, #b26a00); }
+.desk-ok { color: var(--ok, #15803d); }
+.study-bib .bib-list, .work-bib .bib-list { margin: 6px 0; }
+.bib-row { padding: 3px 0; border-top: 1px dashed rgba(127,127,127,0.2); }
+.bib-row .bib-cit { font-weight: 600; cursor: pointer; }
+.bib-row .bib-url { font-size: 0.9em; overflow-wrap: anywhere; }
+.bib-row .bib-remove { margin-left: 6px; font-size: 0.85em; }
+.bib-row .bib-ann { display: block; width: 100%; box-sizing: border-box; margin-top: 2px; font: inherit; font-size: 0.92em; }
+.bib-ann-text { font-size: 0.92em; font-style: italic; margin: 1px 0 0 10px; }
+.bib-inherited { opacity: 0.6; }
+.bib-cascade .bib-node { border-left: 2px solid rgba(127,127,127,0.25); padding-left: 6px; margin-top: 4px; }
+.bib-cascade .bib-node.bib-here { border-left-color: var(--brand, #2563eb); }
+.bib-cascade .bib-node-head { font-weight: 600; }
+.fp-area .fp-straddling { font-style: italic; }

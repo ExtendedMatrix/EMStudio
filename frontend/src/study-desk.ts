@@ -1,0 +1,535 @@
+/**
+ * MICRO-PT47 (E.D., 12 Dec 2026, design table of the Study setup desk: «carta
+ * d'identità in alto, cruscotto sotto»; «diventerà il luogo in cui si
+ * raccolgono anche le parti bibliografiche dello studio») · THE STUDY DESK:
+ *
+ *   1. THE IDENTITY CARD — always at the top: title, code, authors, date,
+ *      kind, language, place, main heritage, project, twin. The fields of
+ *      today, read back and put in order; each one leads to the field that
+ *      writes it (the Study form below). Nothing new is written.
+ *   2. THE DASHBOARD — computed, nothing to write: units, epochs, documents
+ *      (works in the lab); the chronological arc; the 3D coverage; the health
+ *      of the paradata (the status bar's warnings, grouped); who wrote in the
+ *      graph; the linked studies; the HDT of the graph (lab). Every number
+ *      leads to what matters: a click selects, or opens the panel.
+ *   3. THE BIBLIOGRAPHY OF THE STUDY — two lists kept apart: what the study
+ *      CITES (`is_referred_to_by`, CIDOC P67i, the annotation on the edge) and
+ *      what it PRODUCED (HDT-O HP25 `study_produced_proposition_set` to a
+ *      document). An entry is a DocumentNode typed `publication` (its name the
+ *      citation, its url the DOI or URL: s3Dgraphy `bibliography`, MICRO-PT46).
+ *
+ * NOT UNDER EMBARGO: the card, the dashboard and the bibliography of the study
+ * name neither works nor HDT; what does (the works counted, the HDT of the
+ * graph) is handed in by main.ts only in the lab (`lab`), with its words in the
+ * `LAB_TEXTS` blocks of i18n.ts.
+ *
+ * Pure: the computation is a READING of the em.json (counts, edges, the
+ * stamps of the editors), no semantics of s3Dgraphy is re-implemented; the
+ * caller hands in what needs the store or the scene (the warnings, the 3D
+ * coverage of the Space, the other graphs) and binds every gesture.
+ */
+import type { EmDocument, EmEdge, EmNode } from "./types";
+import { helpGlyph } from "./help-glyph";
+
+type T = (key: string, vars?: Record<string, string | number>) => string;
+
+function el(tag: string, cls?: string, text?: string): HTMLElement {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function link(text: string, run: (() => void) | null, data: Record<string, string>, title?: string): HTMLElement {
+  if (!run) {
+    const s = el("span", "desk-num desk-num-still", text);
+    for (const [k, v] of Object.entries(data)) s.dataset[k] = v;
+    if (title) s.title = title;
+    return s;
+  }
+  const b = el("button", "desk-num", text) as HTMLButtonElement;
+  b.type = "button";
+  for (const [k, v] of Object.entries(data)) b.dataset[k] = v;
+  if (title) b.title = title;
+  b.addEventListener("click", run);
+  return b;
+}
+const isRemoved = (x: { data?: unknown; removed?: unknown; attributes?: unknown }): boolean =>
+  !!((x.data as Record<string, unknown> | undefined)?.removed) || !!(x as Record<string, unknown>).removed
+  || !!((x.attributes as Record<string, unknown> | undefined)?.removed);
+
+// ── 1 · THE IDENTITY CARD ───────────────────────────────────────────────────
+
+export type CardKey = "title" | "code" | "authors" | "date" | "kind" | "language" | "place" | "heritage" | "project" | "twin";
+export const CARD_KEYS: readonly CardKey[] = ["title", "code", "authors", "date", "kind", "language", "place", "heritage", "project", "twin"];
+export interface CardField { key: CardKey; value: string | null; note?: string | null }
+
+/** The card: one line per field, «—» for what is not said; a click on a line
+ *  leads to the field that writes it (`go`). */
+export function renderStudyCard(root: HTMLElement, fields: CardField[], t: T, go: (key: CardKey) => void): HTMLElement {
+  const box = el("div", "insp-canvas study-card");
+  box.dataset.studyCard = "1";
+  const head = el("h3", "insp-sect", t("desk.card"));
+  head.appendChild(document.createTextNode(" "));
+  head.appendChild(helpGlyph(t("desk.cardHelp"), "desk-card"));
+  box.appendChild(head);
+  const grid = el("div", "desk-card-grid");
+  for (const f of fields) {
+    const k = el("button", "desk-card-k", t(`desk.card.${f.key}`)) as HTMLButtonElement;
+    k.type = "button";
+    k.title = t("desk.cardGo");
+    k.dataset.deskCardGo = f.key;
+    k.addEventListener("click", () => go(f.key));
+    const v = el("span", `desk-card-v${f.value ? "" : " desk-none"}`, f.value || "—");
+    v.dataset.deskCard = f.key;
+    if (f.note) v.appendChild(el("span", "insp-hint", ` · ${f.note}`));
+    grid.append(k, v);
+  }
+  box.appendChild(grid);
+  root.appendChild(box);
+  return box;
+}
+
+// ── 2 · THE DASHBOARD ───────────────────────────────────────────────────────
+
+export interface DeskIssue { rule: string; sev: "warn" | "info"; node: string }
+export interface DeskInput {
+  doc: EmDocument;
+  isUnit(type: string | undefined): boolean;
+  /** the 3D coverage the Space reads (null: no Space for this graph) */
+  coverage: null | { units: string[]; withProxy: string[]; epochs: string[]; epochsWithModel: string[] };
+  /** the warnings of the status bar (the same list the pill counts) */
+  issues: DeskIssue[];
+  /** the other studies: the graphs open beside this one, the studies of the same project */
+  linked: Array<{ id: string; name: string; kind: "graph" | "project" }>;
+  /** the lab only (works, HDT: under embargo); null in the community build */
+  lab: null | { works: string[]; hdt: Array<{ work: string; name: string; kinds: string[]; valuations: number; inForce: number }> };
+}
+export interface Dashboard {
+  units: string[];
+  epochs: string[];
+  documents: string[];
+  works: string[] | null;
+  arc: null | { first: { id: string; name: string; start: number | null; end: number | null };
+                last: { id: string; name: string; start: number | null; end: number | null }; undated: string[] };
+  coverage: (NonNullable<DeskInput["coverage"]> & { without: string[]; epochsWithout: string[] }) | null;
+  health: Array<{ rule: string; warn: number; info: number; nodes: string[] }>;
+  writers: Array<{ who: string; nodes: string[] }>;
+  linked: DeskInput["linked"];
+  hdt: NonNullable<DeskInput["lab"]>["hdt"] | null;
+}
+
+const num = (v: unknown): number | null => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
+
+/** The numbers of the dashboard, read from the document (pure). */
+export function computeDashboard(input: DeskInput): Dashboard {
+  const nodes = input.doc.graph.nodes.filter((n) => !isRemoved(n));
+  const isEpoch = (n: EmNode) => n.node_type === "EpochNode" || n.node_type === "epoch";
+  const subs = new Set(input.doc.graph.edges.filter((e) => e.edge_type === "has_sub_epoch").map((e) => e.target));
+  const epochs = nodes.filter((n) => isEpoch(n) && !subs.has(n.id));
+  const units = nodes.filter((n) => input.isUnit(n.node_type)).map((n) => n.id);
+  const documents = nodes.filter((n) => n.node_type === "document").map((n) => n.id);
+
+  // the arc: the oldest and the newest epoch with a date (start, else end)
+  const dated = epochs.map((n) => {
+    const d = (n.data ?? {}) as Record<string, unknown>;
+    return { id: n.id, name: String(n.name ?? n.id), start: num(d.start_time), end: num(d.end_time) };
+  });
+  const withDate = dated.filter((e) => e.start != null || e.end != null);
+  const lo = (e: typeof dated[number]) => (e.start ?? e.end) as number;
+  const hi = (e: typeof dated[number]) => (e.end ?? e.start) as number;
+  const arc = withDate.length ? {
+    first: withDate.reduce((a, b) => (lo(b) < lo(a) ? b : a)),
+    last: withDate.reduce((a, b) => (hi(b) > hi(a) ? b : a)),
+    undated: dated.filter((e) => e.start == null && e.end == null).map((e) => e.id),
+  } : null;
+
+  const cov = input.coverage;
+  const coverage = cov ? { ...cov, without: cov.units.filter((u) => !cov.withProxy.includes(u)),
+                           epochsWithout: cov.epochs.filter((e) => !cov.epochsWithModel.includes(e)) } : null;
+
+  // the health: the status bar's warnings, grouped by their rule (warn first, then the most)
+  const by = new Map<string, { rule: string; warn: number; info: number; nodes: string[] }>();
+  for (const i of input.issues) {
+    const g = by.get(i.rule) ?? by.set(i.rule, { rule: i.rule, warn: 0, info: 0, nodes: [] }).get(i.rule)!;
+    if (i.sev === "warn") g.warn++; else g.info++;
+    if (i.node && !g.nodes.includes(i.node)) g.nodes.push(i.node);
+  }
+  const health = [...by.values()].sort((a, b) => (b.warn - a.warn) || ((b.warn + b.info) - (a.warn + a.info)) || a.rule.localeCompare(b.rule));
+
+  // who wrote in the graph: the editorial stamps and the per-field clocks
+  const writers = new Map<string, Set<string>>();
+  const put = (who: unknown, id: string) => {
+    if (typeof who !== "string" || !who.trim()) return;
+    (writers.get(who.trim()) ?? writers.set(who.trim(), new Set()).get(who.trim())!).add(id);
+  };
+  for (const n of input.doc.graph.nodes) {
+    const d = (n.data ?? {}) as Record<string, unknown>;
+    put(d.created_by, n.id);
+    put(d.modified_by, n.id);
+    const fc = d.field_clocks;
+    if (fc && typeof fc === "object") for (const c of Object.values(fc as Record<string, unknown>)) put((c as { by?: unknown } | null)?.by, n.id);
+  }
+  const ws = [...writers.entries()].map(([who, s]) => ({ who, nodes: [...s].filter((id) => nodes.some((n) => n.id === id)) }))
+    .filter((w) => w.nodes.length).sort((a, b) => b.nodes.length - a.nodes.length || a.who.localeCompare(b.who));
+
+  return {
+    units, epochs: epochs.map((n) => n.id), documents,
+    works: input.lab ? input.lab.works : null,
+    arc, coverage, health, writers: ws, linked: input.linked,
+    hdt: input.lab ? input.lab.hdt : null,
+  };
+}
+
+export interface DeskActions {
+  t: T;
+  /** select these nodes (and show them) */
+  select(ids: string[]): void;
+  /** the warnings table */
+  openIssues(): void;
+  /** a person's name for a stamp (an ORCID → the author's name, when the graph has it) */
+  whoName(who: string): string;
+  /** the warning's rule, in the interface's words */
+  ruleLabel(rule: string): string;
+  /** bring another graph forward */
+  openGraph(id: string): void;
+  /** the lab: the HDT panel of a work */
+  openHdt?(work: string): void;
+  /** the lab: a kind of valuation in words */
+  kindLabel?(kind: string): string;
+}
+
+const span = (e: { start: number | null; end: number | null }): string =>
+  e.start == null && e.end == null ? "" : `${e.start ?? "…"}–${e.end ?? "…"}`;
+
+/** The dashboard: computed, nothing to write; every number a door. */
+export function renderDashboard(root: HTMLElement, d: Dashboard, a: DeskActions): HTMLElement {
+  const t = a.t;
+  const box = el("div", "insp-canvas study-dashboard");
+  box.dataset.studyDashboard = "1";
+  const head = el("h3", "insp-sect", t("desk.dash"));
+  head.appendChild(document.createTextNode(" "));
+  head.appendChild(helpGlyph(t("desk.dashHelp"), "desk-dash"));
+  box.appendChild(head);
+  const row = (key: string, ...kids: Array<Node | string>): HTMLElement => {
+    const r = el("div", "desk-row");
+    r.dataset.deskRow = key;
+    r.appendChild(el("span", "desk-k", t(`desk.row.${key}`)));
+    const v = el("span", "desk-v");
+    for (const k of kids) v.append(k);
+    r.appendChild(v);
+    box.appendChild(r);
+    return r;
+  };
+  const n = (ids: string[], probe: string, title?: string) =>
+    link(String(ids.length), ids.length ? () => a.select(ids) : null, { deskCount: probe, n: String(ids.length) }, title ?? t("desk.selectTitle"));
+
+  // the consistency
+  const cons: Array<Node | string> = [n(d.units, "units"), ` ${t("desk.units")} · `, n(d.epochs, "epochs"), ` ${t("desk.epochs")} · `];
+  if (d.works) cons.push(n(d.works, "works"), ` ${t("desk.works")} · `);
+  cons.push(n(d.documents, "documents"), ` ${t("desk.documents")}`);
+  row("consistency", ...cons);
+
+  // the arc
+  if (d.arc) {
+    const f = d.arc.first, l = d.arc.last;
+    const first = link(f.name, () => a.select([f.id]), { deskArc: "first", id: f.id });
+    const last = link(l.name, () => a.select([l.id]), { deskArc: "last", id: l.id });
+    const parts: Array<Node | string> = [first, span(f) ? ` (${span(f)})` : ""];
+    if (l.id !== f.id) parts.push(" → ", last, span(l) ? ` (${span(l)})` : "");
+    if (d.arc.undated.length) parts.push(` · `, link(t("desk.undated", { n: d.arc.undated.length }), () => a.select(d.arc!.undated), { deskCount: "undated", n: String(d.arc.undated.length) }));
+    row("arc", ...parts);
+  } else row("arc", el("span", "insp-hint", d.epochs.length ? t("desk.arcUndated") : t("desk.arcNone")));
+
+  // the 3D coverage
+  const c = d.coverage;
+  if (c) {
+    row("coverage",
+      link(`${c.withProxy.length}/${c.units.length}`, c.without.length ? () => a.select(c.without) : null,
+        { deskCount: "proxy", n: String(c.withProxy.length), of: String(c.units.length) }, t("desk.proxyTitle", { n: c.without.length })),
+      ` ${t("desk.unitsWithProxy")} · `,
+      link(`${c.epochsWithModel.length}/${c.epochs.length}`, c.epochsWithout.length ? () => a.select(c.epochsWithout) : null,
+        { deskCount: "models", n: String(c.epochsWithModel.length), of: String(c.epochs.length) }, t("desk.modelsTitle", { n: c.epochsWithout.length })),
+      ` ${t("desk.epochsWithModel")}`);
+  } else row("coverage", el("span", "insp-hint", t("desk.coverageNone")));
+
+  // the health of the paradata
+  const hr = row("health");
+  const hv = hr.querySelector(".desk-v")!;
+  if (!d.health.length) hv.appendChild(el("span", "desk-ok", t("desk.healthOk")));
+  for (const h of d.health) {
+    const chip = el("span", `desk-chip${h.warn ? " desk-warn" : ""}`);
+    chip.dataset.deskHealth = h.rule;
+    chip.dataset.warn = String(h.warn);
+    chip.dataset.info = String(h.info);
+    chip.appendChild(link(`${h.warn ? `▲ ${h.warn}` : ""}${h.warn && h.info ? " " : ""}${h.info ? `● ${h.info}` : ""}`, () => a.openIssues(),
+      { deskHealthOpen: h.rule }, t("desk.healthTitle")));
+    chip.appendChild(document.createTextNode(` ${a.ruleLabel(h.rule)}`));
+    if (h.nodes.length) chip.append(" · ", link(t("desk.healthNodes", { n: h.nodes.length }), () => a.select(h.nodes), { deskHealthNodes: h.rule, n: String(h.nodes.length) }));
+    hv.appendChild(chip);
+  }
+
+  // who wrote in the graph
+  const wr = row("writers");
+  const wv = wr.querySelector(".desk-v")!;
+  if (!d.writers.length) wv.appendChild(el("span", "insp-hint", t("desk.writersNone")));
+  for (const w of d.writers.slice(0, 8)) {
+    const s = el("span", "desk-chip");
+    s.dataset.deskWriter = w.who;
+    s.append(document.createTextNode(`${a.whoName(w.who)} `), link(String(w.nodes.length), () => a.select(w.nodes), { deskWriterNodes: w.who, n: String(w.nodes.length) }, t("desk.writerTitle")));
+    wv.appendChild(s);
+  }
+  if (d.writers.length > 8) wv.appendChild(el("span", "insp-hint", ` +${d.writers.length - 8}`));
+
+  // the linked studies
+  const lr = row("linked");
+  const lv = lr.querySelector(".desk-v")!;
+  if (!d.linked.length) lv.appendChild(el("span", "insp-hint", t("desk.linkedNone")));
+  for (const l of d.linked) {
+    const s = el("span", "desk-chip");
+    s.dataset.deskLinked = l.id;
+    s.appendChild(link(l.name, l.kind === "graph" ? () => a.openGraph(l.id) : () => a.select([l.id]), { deskLinkedGo: l.id }));
+    s.appendChild(el("span", "insp-hint", ` · ${t(`desk.linked.${l.kind}`)}`));
+    lv.appendChild(s);
+  }
+
+  // the HDT of the graph (the lab)
+  if (d.hdt) {
+    const hr2 = row("hdt");
+    const v = hr2.querySelector(".desk-v")!;
+    if (!d.hdt.length) v.appendChild(el("span", "insp-hint", t("desk.hdtNone")));
+    for (const h of d.hdt) {
+      const s = el("span", "desk-chip");
+      s.dataset.deskHdt = h.work;
+      s.appendChild(link(h.name, a.openHdt ? () => a.openHdt!(h.work) : () => a.select([h.work]), { deskHdtGo: h.work }));
+      const kinds = h.kinds.map((k) => a.kindLabel?.(k) ?? k).join(", ");
+      s.appendChild(el("span", "insp-hint", ` · ${t("desk.hdtVals", { n: h.inForce, of: h.valuations })}${kinds ? ` (${kinds})` : ""}`));
+      v.appendChild(s);
+    }
+  }
+  root.appendChild(box);
+  return box;
+}
+
+// ── 3 · THE BIBLIOGRAPHY OF THE STUDY ───────────────────────────────────────
+
+/** s3Dgraphy `bibliography` (MICRO-PT46): the bond, its reverse spelling, HP25 */
+export const REFERRED = "is_referred_to_by";
+export const REFERS = "refers_to";
+export const PRODUCED = "study_produced_proposition_set";
+export const PRODUCED_REVERSE = "was_created_by_study";
+/** the type of an entry (em_document_types 2.3; node datamodel 1.6.72) */
+export const PUBLICATION_TYPE = "bibliographic_documentation";
+export const PUBLICATION_SUBTYPE = "publication";
+
+export interface BibEntry {
+  document: string; name: string; url: string | null; publication: boolean;
+  annotation: string | null; edge: EmEdge | null;
+}
+export interface StudyBib { study: string | null; cited: BibEntry[]; produced: BibEntry[] }
+
+const dataOf = (n: EmNode | undefined): Record<string, unknown> => (n?.data ?? {}) as Record<string, unknown>;
+export function isPublication(n: EmNode | undefined): boolean {
+  return n?.node_type === "document" && dataOf(n).document_subtype === PUBLICATION_SUBTYPE;
+}
+function entry(doc: EmDocument, did: string, edge: EmEdge | null): BibEntry | null {
+  const d = doc.graph.nodes.find((n) => n.id === did);
+  if (!d || isRemoved(d)) return null;
+  const ann = (edge?.attributes as Record<string, unknown> | undefined)?.annotation;
+  const url = dataOf(d).url ?? (d as Record<string, unknown>).url;
+  return { document: did, name: String(d.name ?? did), url: typeof url === "string" && url ? url : null,
+           publication: isPublication(d), annotation: typeof ann === "string" && ann.trim() ? ann : null, edge };
+}
+
+/** The literature of a node (a study, a work), read from its edges in either
+ *  spelling — the same reading as s3Dgraphy `bibliography.bibliography`. */
+export function bibliographyOf(doc: EmDocument, nodeId: string): BibEntry[] {
+  const out: BibEntry[] = [];
+  for (const e of doc.graph.edges) {
+    if (isRemoved(e as never)) continue;
+    const did = e.edge_type === REFERRED && e.source === nodeId ? e.target
+      : e.edge_type === REFERS && e.target === nodeId ? e.source : null;
+    if (!did || out.some((x) => x.document === did)) continue;
+    const en = entry(doc, did, e);
+    if (en) out.push(en);
+  }
+  return out;
+}
+
+/** The two lists of a study (s3Dgraphy `bibliography.study_bibliography`). */
+export function studyBibliography(doc: EmDocument, studyId: string | null): StudyBib {
+  if (!studyId) return { study: null, cited: [], produced: [] };
+  const produced: BibEntry[] = [];
+  for (const e of doc.graph.edges) {
+    if (isRemoved(e as never)) continue;
+    const did = e.edge_type === PRODUCED && e.source === studyId ? e.target
+      : e.edge_type === PRODUCED_REVERSE && e.target === studyId ? e.source : null;
+    if (!did || produced.some((x) => x.document === did)) continue;
+    if (doc.graph.nodes.find((n) => n.id === did)?.node_type !== "document") continue;   // a proposition set (GraphNode) is not an entry
+    const en = entry(doc, did, e);
+    if (en) produced.push({ ...en, annotation: null });
+  }
+  return { study: studyId, cited: bibliographyOf(doc, studyId), produced };
+}
+
+/** What a new entry, or an existing document, is. */
+export type BibSource = { id: string } | { citation: string; url: string };
+export interface BibActions {
+  t: T;
+  /** the documents of the graph (to choose an existing one) */
+  documents(): Array<{ id: string; name: string; publication: boolean }>;
+  select(id: string): void;
+  /** put `source` in the list `list` of the owner, with an annotation (cited only) */
+  add(list: "cited" | "produced", source: BibSource, annotation: string): void;
+  /** change the annotation on the bond */
+  annotate(edge: EmEdge, text: string): void;
+  /** take the document out of the list (the document stays) */
+  remove(list: "cited" | "produced", entry: BibEntry): void;
+}
+
+/** one entry's row: the citation (a link to the document), its DOI/URL, the
+ *  annotation (editable on the bond when `annotate`), «Remove» */
+export function bibRow(e: BibEntry, a: Pick<BibActions, "t" | "select">, opts: {
+  probe: string; annotate?: (text: string) => void; remove?: () => void; muted?: boolean; note?: string }): HTMLElement {
+  const t = a.t;
+  const r = el("div", `bib-row${opts.muted ? " bib-inherited" : ""}`);
+  r.dataset.bibRow = opts.probe;
+  r.dataset.document = e.document;
+  const nm = el("a", "hdt-link bib-cit", e.name);
+  nm.addEventListener("click", () => a.select(e.document));
+  r.appendChild(nm);
+  if (!e.publication) r.appendChild(el("span", "insp-hint", ` · ${t("bib.notPublication")}`));
+  if (e.url) {
+    const u = el("a", "bib-url", e.url) as HTMLAnchorElement;
+    if (/^https?:\/\//.test(e.url) || /^10\.\d+\//.test(e.url)) {
+      u.href = /^10\./.test(e.url) ? `https://doi.org/${e.url}` : e.url;
+      u.target = "_blank";
+      u.rel = "noopener";
+    }
+    r.append(document.createTextNode(" · "), u);
+  }
+  if (opts.note) r.appendChild(el("span", "insp-hint bib-from", ` · ${opts.note}`));
+  if (opts.remove) {
+    const x = el("button", "insp-btn bib-remove", t("bib.remove")) as HTMLButtonElement;
+    x.type = "button";
+    x.title = t("bib.removeTitle");
+    x.dataset.bibRemove = e.document;
+    x.addEventListener("click", opts.remove);
+    r.appendChild(x);
+  }
+  if (opts.annotate) {
+    const ann = document.createElement("textarea");
+    ann.className = "bib-ann";
+    ann.rows = 2;
+    ann.placeholder = t("bib.annotationPh");
+    ann.value = e.annotation ?? "";
+    ann.dataset.bibAnn = e.document;
+    ann.title = t("bib.annotationTitle");
+    ann.addEventListener("change", () => opts.annotate!(ann.value));
+    r.appendChild(ann);
+  } else if (e.annotation) r.appendChild(el("div", "bib-ann-text", e.annotation));
+  return r;
+}
+
+/** the small form: a new entry (citation, DOI/URL) or a document of the graph,
+ *  and the annotation (when `withAnnotation`) */
+export function bibAddForm(a: Pick<BibActions, "t" | "documents">, probe: string, withAnnotation: boolean,
+                           go: (source: BibSource, annotation: string) => void): HTMLElement {
+  const t = a.t;
+  const add = el("details", "bib-add");
+  add.dataset.bibAdd = probe;
+  add.appendChild(el("summary", "", t("bib.add")));
+  const form = el("div", "hdt-form");
+  const sel = document.createElement("select");
+  sel.dataset.bibF = "pick";
+  sel.appendChild(new Option(t("bib.new"), ""));
+  const docs = a.documents();
+  const pubs = docs.filter((d) => d.publication), others = docs.filter((d) => !d.publication);
+  const group = (label: string, list: typeof docs) => {
+    if (!list.length) return;
+    const g = document.createElement("optgroup");
+    g.label = label;
+    for (const d of list) g.appendChild(new Option(d.name, d.id));
+    sel.appendChild(g);
+  };
+  group(t("bib.pickPublications"), pubs);
+  group(t("bib.pickDocuments"), others);
+  const field = (label: string, key: string, ph: string): { box: HTMLElement; input: HTMLInputElement } => {
+    const box = el("label", "hdt-field");
+    box.appendChild(el("span", "insp-field-label", label));
+    const input = document.createElement("input");
+    input.type = "text";
+    input.dataset.bibF = key;
+    input.placeholder = ph;
+    box.appendChild(input);
+    return { box, input };
+  };
+  const pickBox = el("label", "hdt-field");
+  pickBox.append(el("span", "insp-field-label", t("bib.pick")), sel);
+  const cit = field(t("bib.citation"), "citation", t("bib.citationPh"));
+  const url = field(t("bib.url"), "url", t("bib.urlPh"));
+  const fresh = [cit.box, url.box];
+  sel.addEventListener("change", () => { for (const b of fresh) b.hidden = !!sel.value; });
+  let ann: HTMLTextAreaElement | null = null;
+  form.append(pickBox, cit.box, url.box);
+  if (withAnnotation) {
+    const box = el("label", "hdt-field");
+    box.appendChild(el("span", "insp-field-label", t("bib.annotation")));
+    ann = document.createElement("textarea");
+    ann.rows = 2;
+    ann.dataset.bibF = "annotation";
+    ann.placeholder = t("bib.annotationPh");
+    box.appendChild(ann);
+    form.appendChild(box);
+  }
+  const b = el("button", "insp-btn", t("bib.addGo")) as HTMLButtonElement;
+  b.type = "button";
+  b.dataset.bibAddGo = probe;
+  b.addEventListener("click", () => {
+    const source: BibSource | null = sel.value ? { id: sel.value }
+      : cit.input.value.trim() ? { citation: cit.input.value.trim(), url: url.input.value.trim() } : null;
+    if (!source) { cit.input.focus(); return; }
+    go(source, ann?.value.trim() ?? "");
+  });
+  form.appendChild(b);
+  form.appendChild(el("div", "insp-hint", t("bib.entryHint")));
+  add.appendChild(form);
+  return add;
+}
+
+/** «Bibliography of the study»: «Cites» and «Produced», kept apart. */
+export function renderStudyBibliography(root: HTMLElement, b: StudyBib, a: BibActions): HTMLElement {
+  const t = a.t;
+  const box = el("div", "insp-canvas study-bib");
+  box.dataset.studyBib = b.study ?? "";
+  const head = el("h3", "insp-sect", t("bib.study"));
+  head.appendChild(document.createTextNode(" "));
+  head.appendChild(helpGlyph(t("bib.studyHelp"), "bib-study"));
+  box.appendChild(head);
+  if (!b.study) {
+    box.appendChild(el("div", "insp-hint", t("bib.noStudy")));
+    root.appendChild(box);
+    return box;
+  }
+  const list = (key: "cited" | "produced", entries: BibEntry[]) => {
+    const s = el("div", "bib-list");
+    s.dataset.bibList = key;
+    s.dataset.n = String(entries.length);
+    const h = el("div", "setup-obj-head", t(`bib.${key}`));
+    h.appendChild(document.createTextNode(" "));
+    h.appendChild(helpGlyph(t(`bib.${key}Help`), `bib-${key}`));
+    s.appendChild(h);
+    if (!entries.length) s.appendChild(el("div", "insp-hint", t(`bib.${key}None`)));
+    for (const e of entries)
+      s.appendChild(bibRow(e, a, { probe: key, remove: () => a.remove(key, e),
+                                   annotate: key === "cited" && e.edge ? (text) => a.annotate(e.edge!, text) : undefined }));
+    s.appendChild(bibAddForm(a, key, key === "cited", (src, ann) => a.add(key, src, ann)));
+    box.appendChild(s);
+  };
+  list("cited", b.cited);
+  list("produced", b.produced);
+  root.appendChild(box);
+  return box;
+}

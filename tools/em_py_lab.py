@@ -324,6 +324,54 @@ def _landscape_cube_route(handler: Any, route: str, raw: bytes) -> None:
 # the AI is not configured (no key): the page says it and keeps «from the
 # activities».
 
+def area_proposals(graph: Any, lang: str = "en") -> Dict[str, Any]:
+    """MICRO-PT47 · the PROPOSALS BY AREA (s3Dgraphy ``pattern_representation.
+    propose_members_by_area``, MICRO-PT46): for every work with an AREAL
+    (declared, or derived from three places or more), the works that fall
+    inside it and are not nested in it yet. Never written: the page accepts
+    them one by one (``is_in_functional_unit``, member → container).
+    ``{area: [{key, member, member_name, container, container_name, scale,
+    relation, representation, why}], area_straddling: [...], area_engine}``;
+    an older s3dgraphy (no ``propose_members_by_area``) answers ``area: None``."""
+    try:
+        from s3dgraphy import functional_units as FU  # noqa: PLC0415
+        from s3dgraphy import pattern_representation as PR  # noqa: PLC0415
+    except ImportError:
+        return {"area": None}
+    if not hasattr(PR, "propose_members_by_area"):
+        return {"area": None}
+    out: list = []
+    straddling: list = []
+    engine = None
+    for fu in FU.functional_units_of(graph):
+        try:
+            got = PR.propose_members_by_area(graph, fu.node_id, lang=lang)
+        except Exception:  # noqa: BLE001 — no areal (a point, nothing): nothing to propose
+            continue
+        engine = engine or got.get("engine")
+        for p in got.get("proposals", []):
+            out.append({**p, "key": f"area:{p['member']}>{p['container']}"})
+        for s in got.get("straddling", []):
+            straddling.append({**s, "container": fu.node_id, "container_name": fu.name})
+    # a work inside several areals (the temple in the town AND in the
+    # province) is proposed in the NARROWEST one only — nesting it there puts
+    # it in the wider ones by containment; the others are said (`also`)
+    rank = {fu.node_id: FU.scale_rank(FU.scale_of(fu)) for fu in FU.functional_units_of(graph)}
+    best: Dict[str, Dict[str, Any]] = {}
+    for p in out:
+        r = rank.get(p["container"])
+        cur = best.get(p["member"])
+        if cur is None or (r if r is not None else -1) > (rank.get(cur["container"]) if rank.get(cur["container"]) is not None else -1):
+            best[p["member"]] = p
+    kept = []
+    for p in out:
+        if best.get(p["member"]) is not p:
+            continue
+        also = [q["container_name"] for q in out if q["member"] == p["member"] and q is not p]
+        kept.append({**p, "also": also})
+    return {"area": kept, "area_straddling": straddling, "area_engine": engine}
+
+
 def functional_proposals_answer(body: Dict[str, Any], inside: Any = None) -> Tuple[int, Dict[str, Any]]:
     """``{mode?, doc, base?, lanes?, units?, identities?, provider?, model?,
     instruction?, date?, lang?}`` → ``(status, answer)``."""
@@ -341,7 +389,8 @@ def functional_proposals_answer(body: Dict[str, Any], inside: Any = None) -> Tup
     graph, _w = api.load_emjson(doc)
     if body.get("mode", "activities") != "ai":
         return 200, {"ok": True, "mode": "activities",
-                     "proposals": FP.from_activities(graph, lanes=lanes, lang=lang)}
+                     "proposals": FP.from_activities(graph, lanes=lanes, lang=lang),
+                     **area_proposals(graph, lang)}
     try:
         import pathlib  # noqa: PLC0415
         import sys  # noqa: PLC0415
@@ -594,9 +643,60 @@ def _heritage_route(handler: Any, route: str, raw: bytes) -> None:
     handler._json(out, status)
 
 
+# ── MICRO-PT47 · the literature of a work ───────────────────────────────────
+#
+# ``POST /work-bibliography`` with ``{doc, work}`` → what the Inspector of a
+# work shows (s3Dgraphy ``bibliography``, MICRO-PT46): its own entries with
+# the annotation on the bond, the entries INHERITED from the works that
+# contain it (the nearest first, with the path: the temple from the town, the
+# town from the province), and the CASCADING view from the highest work that
+# contains it (``bibliography_tree``). Computed, never written.
+
+def work_bibliography_answer(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """``{doc, work}`` → ``(status, answer)``."""
+    try:
+        from s3dgraphy import api  # noqa: PLC0415
+        from s3dgraphy import bibliography as BI  # noqa: PLC0415
+    except ImportError as exc:
+        return 501, {"ok": False, "error": f"this s3dgraphy has no bibliography: {exc}"}
+    doc = body.get("doc")
+    if not isinstance(doc, dict):
+        return 400, {"ok": False, "error": "doc (an em.json) is required"}
+    work = str(body.get("work") or "")
+    graph, _warnings = api.load_emjson(doc)
+    try:
+        inherited = BI.inherited_bibliography(graph, work)
+    except KeyError as exc:
+        return 422, {"ok": False, "error": str(exc)}
+    ancestors = BI.ancestors(graph, work)
+    # the root of the cascade: the farthest container (the first of the
+    # deepest, in the order s3Dgraphy climbs), else the work itself
+    root = max(ancestors, key=lambda a: a["depth"])["id"] if ancestors else work
+    return 200, {"ok": True, "work": work, "own": BI.bibliography(graph, work),
+                 "inherited": inherited, "ancestors": ancestors, "root": root,
+                 "tree": BI.bibliography_tree(graph, root)}
+
+
+def _work_bibliography_route(handler: Any, route: str, raw: bytes) -> None:
+    import json  # noqa: PLC0415
+    try:
+        body = json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception as exc:  # noqa: BLE001
+        handler._fail(400, f"bad JSON: {exc}")
+        return
+    try:
+        status, out = work_bibliography_answer(body if isinstance(body, dict) else {})
+    except Exception as exc:  # pragma: no cover — surface to the UI
+        import traceback  # noqa: PLC0415
+        traceback.print_exc()
+        status, out = 500, {"ok": False, "error": f"bibliography failed: {exc}"}
+    handler._json(out, status)
+
+
 #: the bridge's POST routes this module adds (em_bridge.py merges them into
 #: POST_ROUTES when this module is importable: the dev stack and the lab sidecar)
 POST_ROUTES: Dict[str, Callable[[Any, str, bytes], None]] = {
+    "/work-bibliography": _work_bibliography_route,
     "/functional-matrix": _functional_matrix_route,
     "/landscape-matrix": _landscape_matrix_route,
     "/landscape-cube": _landscape_cube_route,

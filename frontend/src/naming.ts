@@ -83,6 +83,13 @@ export interface NamingOptions {
 export const DEFAULT_NAMING: NamingOptions = { strictDocumentNames: true };
 
 const DOC_RE = /^D\.(\d+)$/;
+/** MICRO-PT47 · an ENTRY of a bibliography (a document typed `publication`,
+ *  s3Dgraphy `bibliography`, MICRO-PT46) is named by its CITATION, not in the
+ *  series D.<n>: the series numbers the sources of the paradata, a citation is
+ *  already a name a reader recognises. */
+export function isPublicationEntry(n: { node_type?: string; data?: unknown } | undefined): boolean {
+  return n?.node_type === "document" && (n.data as Record<string, unknown> | undefined)?.document_subtype === "publication";
+}
 const COMBINER_RE = /^C\.(\d+)$/;
 const TEMP_RE = /^Temp(\d+)$/;
 
@@ -528,7 +535,7 @@ export function computeNameStatus(
   }
 
   if (node.node_type === "document") {
-    if (!opts.strictDocumentNames || DOC_RE.test(name)) return { status: "ok" };
+    if (!opts.strictDocumentNames || DOC_RE.test(name) || isPublicationEntry(node)) return { status: "ok" };
     return {
       status: "warn",
       suggestion: documentSeriesRenames(doc, [nodeId])[0]?.to ?? nextDocumentName(doc),
@@ -697,7 +704,7 @@ export function documentSeriesRenames(doc: NamingDoc, ids?: string[]): DocumentS
   const out: DocumentSeriesRename[] = [];
   for (const n of docs) {
     const name = nameOf(n);
-    if (DOC_RE.test(name)) continue;
+    if (DOC_RE.test(name) || isPublicationEntry(n)) continue;
     let to: string | null = null;
     let fromFormer = false;
     for (const f of [...formerNames(n)].reverse()) {
