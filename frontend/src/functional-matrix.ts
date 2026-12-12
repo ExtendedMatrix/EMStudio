@@ -36,7 +36,7 @@ import { armLanes, ENGINE_MAX_K, ENGINE_MIN_K, fitView, laneEngineOn, paintLanes
 // chosen by the language's plural rules, the words still come through `FmHost.t`
 import { tn } from "./i18n";
 // MICRO-PT43 · the crown of a work: the HC1 glyph of the datamodel, small
-import { CROWN_GLYPH, crownSize } from "./pattern-canvas";
+import { crownBox, crownGlyphKey, crownSize } from "./pattern-canvas";
 import { glyphByKey, glyphPathsSvg } from "./glyphs";
 // MICRO-PT36 · the Palimpsest as a Scene: built with the drawing, painted on a
 // canvas, touched by hit tests (palimpsest-scene.ts)
@@ -652,6 +652,8 @@ interface DrawCtx {
   sc?: PalBuild;
   /** MICRO-PT43 · the crowned works (the crown drawn on them); absent: none drawn */
   crowned?: Set<string>;
+  /** MICRO-PT45 · the kinds of the valuations in force that crown each work (full or dashed crown) */
+  crownKinds?: Map<string, string[]>;
 }
 /** MICRO-PT5 · the node is the selection or in the multiple selection */
 const isSel = (c: DrawCtx, id: string): boolean => c.sel === id || !!c.selAll?.has(id);
@@ -726,13 +728,25 @@ function repSignScene(sc: PalBuild, status: "declared" | "derived" | "none", x: 
 }
 
 /** MICRO-PT43 · the crown in the SVG (the panel without the engine, the
- *  drawing exported): the HC1 glyph of the datamodel in a box */
-function crownSvg(x: number, y: number, z: number): string {
-  const g = glyphByKey(CROWN_GLYPH);
+ *  drawing exported). MICRO-PT45 · the pediment of the datamodel, full or
+ *  dashed by the kinds in force, in a box `z` wide centred on `cx` whose lower
+ *  third sits over `rimY` */
+function crownSvg(cx: number, rimY: number, z: number, kinds: readonly string[] | null | undefined): string {
+  const key = crownGlyphKey(kinds);
+  const g = glyphByKey(key);
   if (!g) return "";
+  const { w, h } = crownBox(key, z);
   const [bx, by, vw, vh] = g.viewBox;
-  return `<svg class="fm-crown" data-fm-crown="1" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${z.toFixed(1)}" height="${z.toFixed(1)}" ` +
+  return `<svg class="fm-crown" data-fm-crown="${key === "crown" ? "full" : key === "crown:researcher" ? "dashed" : "1"}" ` +
+    `x="${(cx - w / 2).toFixed(1)}" y="${(rimY - h * 0.66).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" ` +
     `viewBox="${bx} ${by} ${vw} ${vh}" pointer-events="none">${glyphPathsSvg(g)}</svg>`;
+}
+/** MICRO-PT45 · the crown's glyph and box for the scene (the engine draws it like the SVG) */
+function crownScene(cx: number, rimY: number, z: number, kinds: readonly string[] | null | undefined):
+  { key: string; x: number; y: number; w: number; h: number } {
+  const key = crownGlyphKey(kinds);
+  const { w, h } = crownBox(key, z);
+  return { key, x: cx - w / 2, y: rimY - h * 0.66, w, h };
 }
 
 /** MICRO-PT43 (E.D., 11 Dec 2026: «così li posso esporre») · THE HDT FILTER:
@@ -781,6 +795,11 @@ export function fmCrowned(): Set<string> {
   if (crownMemo.of !== state.answer)
     crownMemo = { of: state.answer, set: new Set((state.answer?.crowned ?? []).map((x) => x.work)) };
   return crownMemo.set;
+}
+/** MICRO-PT45 · the kinds of the valuations in force that crown a work (null: not crowned) */
+export function fmCrownKinds(id: string): string[] | null {
+  const hit = (state.answer?.crowned ?? []).find((x) => x.work === id);
+  return hit ? [...(hit.kinds ?? [])] : null;
 }
 
 /** the radius of a bubble of `n` members (+ sub-patterns) */
@@ -955,9 +974,9 @@ function bubbleBox(c: DrawCtx, id: string, path: Set<string>, lane: string | nul
       }
       // MICRO-PT43 · a crowned work: the HC1 glyph, small, set on the top of its circle
       if (c.crowned?.has(id)) {
-        const z = crownSize(R);
-        s += crownSvg(cx - z / 2, cy - R - z * 0.66, z);
-        if (sc) sc.push({ k: "glyph", key: CROWN_GLYPH, x: cx - z / 2, y: cy - R - z * 0.66, w: z, h: z });
+        const z = crownSize(R), kinds = c.crownKinds?.get(id) ?? null;
+        s += crownSvg(cx, cy - R, z, kinds);
+        if (sc) sc.push({ k: "glyph", ...crownScene(cx, cy - R, z, kinds) });
       }
       if (sc) {
         sc.a = a0;
@@ -1084,16 +1103,19 @@ function unitBox(c: DrawCtx, id: string, w: number, path: Set<string>, lane: str
       const scale = u.scale ? c.t(`fm.scale.${u.scale}`) : "";
       // MICRO-PT43 · a crowned work: the HC1 glyph before its name, in the head row
       const crown = !!c.crowned?.has(id);
-      const CZ = 12, cOff = crown ? CZ + 3 : 0;
+      // MICRO-PT45 · the crown full or dashed; its box (the pediment is wider than tall) sets the name's offset
+      const ckinds = c.crownKinds?.get(id) ?? null;
+      const CZ = 12, cb = crown ? crownScene(x + PAD + 1 + CZ / 2, y + 4 + CZ * 0.66, CZ, ckinds) : null;
+      const cOff = cb ? cb.w + 3 : 0;
       const labW = w - 2 * PAD - cOff - (scale ? scale.length * 5 + 10 : 0);
-      if (crown) s += crownSvg(x + PAD + 1, y + 4, CZ);
+      if (cb) s += crownSvg(cb.x + cb.w / 2, y + 4 + CZ * 0.66, CZ, ckinds);
       s += `<text class="fm-label" x="${x + PAD + 1 + cOff}" y="${y + 14}">${esc(fit(u.name, labW))}</text>`;
       if (scale) s += `<text class="fm-scale" x="${x + w - PAD - 1}" y="${y + 14}" text-anchor="end">${esc(scale)}</text>`;
       // MICRO-PT1 · every open pattern can be closed into its bubble («−»)
       if (u.count > 0 || u.children.length)
         s += `<text class="fm-fold" data-fm-fold="${esc(id)}" x="${x + w - PAD - 1}" y="${y + h - 5}" text-anchor="end"><title>${esc(c.t("fm.bubble.close"))}</title>−</text>`;
       if (sc) {
-        if (crown) sc.push({ k: "glyph", key: CROWN_GLYPH, x: x + PAD + 1, y: y + 4, w: CZ, h: CZ });
+        if (cb) sc.push({ k: "glyph", ...cb });
         sc.push({ k: "text", x: x + PAD + 1 + cOff, y: y + 14, s: fit(u.name, labW), font: { w: 600, px: 11, it: appearance }, ink: "--text|#222" });
         if (scale) sc.push({ k: "text", x: x + w - PAD - 1, y: y + 14, s: scale, font: { w: 400, px: 9.5 }, ink: "--text|#222", align: "right" });
         if (u.count > 0 || u.children.length)
@@ -1902,7 +1924,8 @@ function fmDraw(a: FmAnswer, width: number, sel: string | null, t: FmHost["t"],
                        open: fold.open, closed: fold.closed, t, rects: new Map(), shows: more.shows, role: more.role,
                        readers: a.readers, scaleStep: more.scaleStep ?? null, def: more.def ?? null,
                        selAll: more.selAll && more.selAll.length > 1 ? new Set(more.selAll) : undefined,
-                       ...(more.crown && a.crowned ? { crowned: new Set(a.crowned.map((x) => x.work)) } : {}),
+                       ...(more.crown && a.crowned ? { crowned: new Set(a.crowned.map((x) => x.work)),
+                                                       crownKinds: new Map(a.crowned.map((x) => [x.work, x.kinds ?? []])) } : {}),
                        ...(withScene ? { sc: new PalBuild() } : {}) };
   const sc = c.sc ?? null;
   const W = Math.max(360, width);

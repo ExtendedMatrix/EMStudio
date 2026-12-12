@@ -603,7 +603,7 @@ const FW_ON = LAB && featureOn("functional-workspace");
 import { hdtAsk, hdtState, renderHdtPanel, renderStudyObjects, setHdtHost,
          type HdtActions, type NewDeclaration, type NewValuation, type StudyActions } from "./hdt-panel";
 import { setCrownOf } from "./pattern-canvas";
-import { fmCrowned } from "./functional-matrix";
+import { fmCrowned, fmCrownKinds } from "./functional-matrix";
 import { allowedEdgeTypes as hdtAllowed } from "./rules";
 const HDT_ON = LAB && featureOn("hdt-panel") && FM_ON;
 /** MICRO-PT43 · the windows showing only the HDT (per person, this machine) */
@@ -624,7 +624,8 @@ if (HDT_ON) {
     changed: () => { refreshSurfaces("study"); refreshInspector(); },
   });
   // the crown in the Matrix (the works as nodes): the Functional Matrix's answer
-  setCrownOf((id) => hdtCrowned(id));
+  // MICRO-PT45 · with the kinds in force: the crown full or dashed
+  setCrownOf((id) => hdtCrowned(id) ? fmCrownKinds(id) ?? [] : null);
 }
 /** the Matrix windows with the overlay on (per person, this machine) */
 const foWins: Set<string> = FO_ON ? (() => {

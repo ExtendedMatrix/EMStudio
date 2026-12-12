@@ -32,7 +32,7 @@
  */
 import { fmSignature } from "./functional-matrix";
 import { glyphByKey, glyphSvg } from "./glyphs";
-import { CROWN_GLYPH } from "./pattern-canvas";
+import { crownGlyphKey, crownKinds } from "./pattern-canvas";
 import { helpGlyph } from "./help-glyph";
 
 // ── the answer of the bridge (s3dgraphy.heritage) ───────────────────────────
@@ -207,14 +207,19 @@ function btn(text: string, run: () => void, data: Record<string, string>, title?
   b.addEventListener("click", run);
   return b;
 }
-/** the crown: the HC1 glyph of the datamodel, small (inline SVG) */
-export function crownMark(px = 14): HTMLElement {
+/** the crown, small (inline SVG). MICRO-PT45 · the pediment of the datamodel,
+ *  FULL or DASHED by the kinds of the valuations in force (render_modes.work_crown);
+ *  `kinds` given, or read from the crown the Palimpsest knows for `workId` */
+export function crownMark(px = 14, kinds?: readonly string[] | null, workId?: string): HTMLElement {
   const s = el("span", "hdt-crown");
-  s.dataset.hdtCrown = "1";
-  const g = glyphByKey(CROWN_GLYPH);
+  const k = kinds ?? (workId ? crownKinds(workId) : null);
+  const key = crownGlyphKey(k);
+  s.dataset.hdtCrown = key === "crown" ? "full" : key === "crown:researcher" ? "dashed" : "1";
+  const g = glyphByKey(key);
+  const wpx = g && g.aspect > 1 ? Math.round(px * Math.min(g.aspect, 1.4)) : px;
   if (g) s.innerHTML = glyphSvg(g, null, px);
   s.style.display = "inline-block";
-  s.style.width = `${px}px`;
+  s.style.width = `${wpx}px`;
   s.style.height = `${px}px`;
   s.style.verticalAlign = "-2px";
   s.style.marginRight = "4px";
@@ -278,7 +283,7 @@ export function renderHdtPanel(root: HTMLElement, workId: string, a: HdtActions,
   const ans = state.answer;
   const w = ans?.works.find((x) => x.id === workId) ?? null;
   const head = el("h3", "insp-sect");
-  if (w?.crowned) head.appendChild(crownMark());
+  if (w?.crowned) head.appendChild(crownMark(14, [...new Set(w.valuations.filter((v) => v.in_force && v.kind).map((v) => v.kind as string))]));
   head.appendChild(document.createTextNode(t("hdt.title", { name: w?.name ?? workId })));
   head.appendChild(document.createTextNode(" "));
   head.appendChild(helpGlyph(t("hdt.help"), "hdt-panel"));
@@ -408,7 +413,7 @@ export function renderHdtPanel(root: HTMLElement, workId: string, a: HdtActions,
       for (const n of items) {
         const r = el("div", "hdt-rel-row");
         r.dataset.hdtRelWork = n.work;
-        if (n.crowned) r.appendChild(crownMark(12));
+        if (n.crowned) r.appendChild(crownMark(12, null, n.work));
         const l = el("a", "hdt-link", n.name);
         l.addEventListener("click", () => a.select(n.work));
         r.append(l, document.createTextNode(line(n)));
@@ -466,7 +471,7 @@ export function renderStudyObjects(root: HTMLElement, a: StudyActions): HTMLElem
   const objRow = (o: HObject, role: "main" | "specific"): HTMLElement => {
     const r = el("div", "setup-obj");
     r.dataset.setupObj = `${role}:${o.id}`;
-    if (o.crowned) r.appendChild(crownMark(12));
+    if (o.crowned) r.appendChild(crownMark(12, null, o.id));
     const l = el("a", "hdt-link", o.name);
     l.addEventListener("click", () => a.select(o.id));
     r.appendChild(l);
@@ -502,7 +507,7 @@ export function renderStudyObjects(root: HTMLElement, a: StudyActions): HTMLElem
     const r = el("div", "setup-cand");
     r.dataset.setupCand = k.work;
     r.dataset.chosen = k.chosen ?? "";
-    if (k.crowned) r.appendChild(crownMark(12));
+    if (k.crowned) r.appendChild(crownMark(12, null, k.work));
     const l = el("a", "hdt-link", k.name);
     l.addEventListener("click", () => a.select(k.work));
     r.appendChild(l);

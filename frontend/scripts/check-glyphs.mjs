@@ -179,10 +179,23 @@ const GLYPH_TYPES = rules["2d_render_glyph_types"].types;
   // no glyph is a draft (em_visual_rules 1.6.20) — save the site's, drawn as a
   // DRAFT in visual rules 1.6.41 (MICRO lab sito, 30 Oct 2026) and awaiting
   // E.D.'s approval; it came with the datamodel sync of MICRO valore-proprietà
-  const DRAFTS_AWAITING = new Set(["site"]);
+  // MICRO-PT45 (visual rules 1.6.65, 12 Dec 2026): the HC10 valuation (solid and
+  // the researcher's dashed variant), the HC12 declaration, the community (E74)
+  // and the crown of a work (full, dashed) — drafts from the HC1 façade, awaiting
+  // E.D.'s approval too
+  const DRAFTS_AWAITING = new Set(["site", "heritage_valuation", "heritage_valuation:researcher",
+    "heritage_declaration", "community", "crown", "crown:researcher"]);
   eq(Object.entries(rules["2d_glyphs"]).filter(([, e]) => e && typeof e === "object" && e.draft)
        .map(([k]) => k).filter((k) => !DRAFTS_AWAITING.has(k)), [],
-     "no glyph is a draft but the site's, awaiting approval (em_visual_rules 1.6.20, 1.6.41)");
+     "no glyph is a draft but those awaiting approval: the site's (1.6.41), PT45's (1.6.65)");
+  // MICRO-PT45 · a VARIANT chosen by the data comes before the type's own entry,
+  // and the crown follows the kinds in force (render_modes.work_crown)
+  eq(M.glyphFor("heritage_valuation", { valuation_kind: "researcher" })?.key, "heritage_valuation:researcher",
+     "the researcher's proposal draws the dashed plate (variant_glyphs)");
+  eq(M.glyphFor("heritage_valuation", { valuation_kind: "institution" })?.key, "heritage_valuation",
+     "an institution's valuation draws the solid plate");
+  eq(M.glyphFor("heritage_valuation", {})?.key, "heritage_valuation", "a valuation of no kind said: the solid plate");
+  eq(M.variantGlyphKey("FunctionalUnitNodeGroup", {}), null, "a computed variant (the crown) is never taken from data");
   // NIGHT-SPAZIO · the eight DTC glyphs drawn on 30 Sep and approved (visual
   // rules 1.6.25): each is drawn from paths on the canvas (the DTC) and has its
   // SVG among the vendored pictograms, which is what the palette (Shift+A in a

@@ -542,8 +542,14 @@ def heritage_answer(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
     crowned = {c["work"]: c for c in HE.crowned_works(graph)}
     twins = getattr(HE, "twins_of", None)
     works = []
+    ident = getattr(HE, "identifications", None)
     for fu in FU.functional_units_of(graph):
-        recs = HE.valuations_of(graph, fu.node_id)
+        # MICRO-PT45 · the valuations of an HC1 identified with the work are the
+        # work's too (their record says `via`); older s3dgraphy: the work's own
+        try:
+            recs = HE.valuations_of(graph, fu.node_id, identified=True)
+        except TypeError:
+            recs = HE.valuations_of(graph, fu.node_id)
         for r in recs:
             r["authors"] = _names_out(graph, r["id"], "has_author")
             r["sources"] = _date_sources(graph, r["id"])
@@ -553,6 +559,7 @@ def heritage_answer(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
                       "crowned": fu.node_id in crowned,
                       "in_force": (crowned.get(fu.node_id) or {}).get("in_force", []),
                       "valuations": recs,
+                      "identified": ident(graph, work_id=fu.node_id) if ident else [],
                       "twins": twins(graph, fu.node_id) if twins else []})
     out: Dict[str, Any] = {
         "ok": True, "works": works,

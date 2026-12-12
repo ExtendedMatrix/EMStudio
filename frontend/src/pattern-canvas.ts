@@ -19,27 +19,62 @@ import rules from "./assets/em_visual_rules.json";
 import { drawGlyph, glyphByKey } from "./glyphs";
 
 /**
- * MICRO-PT43 (E.D., 11 Dec 2026) · THE CROWN on a work: the HC1 glyph the
- * datamodel already draws (`2d_glyphs.heritage_entity`, the façade), small,
- * set on the top of the circle — no glyph of its own. The crown is COMPUTED
- * (s3Dgraphy `heritage.crowned_works`, through the bridge), never written:
- * whoever knows it says it here (`setCrownOf`, main.ts in the lab build with
- * the HDT panel on); nobody sets it in the community build, and nothing is
- * drawn.
+ * MICRO-PT43 (E.D., 11 Dec 2026) · THE CROWN on a work, set on the top of the
+ * circle. The crown is COMPUTED (s3Dgraphy `heritage.crowned_works`, through
+ * the bridge), never written: whoever knows it says it here (`setCrownOf`,
+ * main.ts in the lab build with the HDT panel on); nobody sets it in the
+ * community build, and nothing is drawn.
+ *
+ * MICRO-PT45 (E.D., 12 Dec 2026, d.4) · its SIGN is the datamodel's
+ * (`render_modes.work_crown`, visual rules 1.6.65): the PEDIMENT of the HC1
+ * façade, FULL (`2d_glyphs.crown`) when at least one valuation in force is of a
+ * kind in `full_when_any_kind` (community, institution), DASHED
+ * (`2d_glyphs.crown:researcher`) when the only ones in force are researcher's
+ * proposals (or say no kind). Until PT45 the whole HC1 glyph; with a datamodel
+ * older than 1.6.65 it still is.
  */
-let crownOf: ((id: string) => boolean) | null = null;
-export function setCrownOf(fn: ((id: string) => boolean) | null): void { crownOf = fn; }
-export function crowned(id: string | undefined): boolean { return !!id && !!crownOf && crownOf(id); }
-/** the glyph key of the crown: the HC1's (`heritage_entity`) */
+let crownOf: ((id: string) => string[] | null) | null = null;
+/** who knows the crown: the kinds of the valuations in force that crown the
+ *  work, or null when it is not crowned */
+export function setCrownOf(fn: ((id: string) => string[] | null) | null): void { crownOf = fn; }
+export function crowned(id: string | undefined): boolean { return !!id && !!crownOf && crownOf(id) !== null; }
+export function crownKinds(id: string | undefined): string[] | null { return id && crownOf ? crownOf(id) : null; }
+interface WorkCrownRule { glyph_full?: string; glyph_dashed?: string; full_when_any_kind?: string[] }
+const CROWN_RULE: WorkCrownRule =
+  ((rules as unknown as { render_modes?: { work_crown?: WorkCrownRule } }).render_modes?.work_crown) ?? {};
+const strip = (k: string | undefined): string => (k ?? "").replace(/^2d_glyphs\./, "");
+/** the glyph key of the crown before PT45, and the fallback: the HC1's (`heritage_entity`) */
 export const CROWN_GLYPH = "heritage_entity";
+/** MICRO-PT45 · the glyph key of the crown for the kinds in force: full or dashed */
+export function crownGlyphKey(kinds: readonly string[] | null | undefined): string {
+  const full = CROWN_RULE.full_when_any_kind ?? ["community", "institution"];
+  const isFull = (kinds ?? []).some((k) => full.includes(k));
+  const key = strip(isFull ? CROWN_RULE.glyph_full : CROWN_RULE.glyph_dashed);
+  return key && glyphByKey(key) ? key : CROWN_GLYPH;
+}
+/** is the crown for these kinds the full one? (the probes, the legend) */
+export function crownIsFull(kinds: readonly string[] | null | undefined): boolean {
+  const full = CROWN_RULE.full_when_any_kind ?? ["community", "institution"];
+  return (kinds ?? []).some((k) => full.includes(k));
+}
 /** the crown's side, from the circle's radius (world units): small, never
  *  larger than the circle */
 export function crownSize(r: number): number { return Math.max(9, Math.min(16, r * 0.75)); }
+/** the crown's box for a side `size`: as wide as `size`, as tall as its aspect
+ *  says (the pediment is twice as wide as tall; the old HC1 glyph is square) */
+export function crownBox(key: string, size: number): { w: number; h: number } {
+  const g = glyphByKey(key);
+  const a = g && g.aspect > 0 ? g.aspect : 1;
+  return a >= 1 ? { w: size * Math.min(a, 1.4), h: (size * Math.min(a, 1.4)) / a } : { w: size * a, h: size };
+}
 /** draw the crown centred on (cx, top): its lower third over the rim */
-export function drawCrown(ctx: CanvasRenderingContext2D, cx: number, top: number, size: number, screenPx?: number): void {
-  const g = glyphByKey(CROWN_GLYPH);
+export function drawCrown(ctx: CanvasRenderingContext2D, cx: number, top: number, size: number, screenPx?: number,
+                          kinds?: readonly string[] | null): void {
+  const key = crownGlyphKey(kinds);
+  const g = glyphByKey(key);
   if (!g) return;
-  drawGlyph(ctx, g, cx - size / 2, top - size * 0.66, size, size, null, screenPx);
+  const { w, h } = crownBox(key, size);
+  drawGlyph(ctx, g, cx - w / 2, top - h * 0.66, w, h, null, screenPx);
 }
 
 export type PatternEvidence = "stratigraphic" | "documentary" | "reconstructive" | "symbol";
@@ -244,8 +279,9 @@ export function drawPatternNode(
     ctx.restore();
     ctx.fillText(text, cx, captionY);
   }
-  // MICRO-PT43 · a crowned work: the HC1 glyph, small, on its top
-  if (crowned((n as { id?: string }).id)) drawCrown(ctx, cx, cy - r, crownSize(r), crownSize(r) * opt.scale);
+  // MICRO-PT43 · a crowned work: the crown, small, on its top (PT45: full or dashed)
+  const nid = (n as { id?: string }).id;
+  if (crowned(nid)) drawCrown(ctx, cx, cy - r, crownSize(r), crownSize(r) * opt.scale, crownKinds(nid));
   if (opt.selected || opt.hover) {
     ctx.beginPath();
     ctx.arc(cx, cy, r + 3, 0, Math.PI * 2);

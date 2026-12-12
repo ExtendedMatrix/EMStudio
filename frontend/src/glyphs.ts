@@ -144,6 +144,10 @@ export function glyphByKey(key: string): Glyph | null {
  * falls back to its `shape`, as the page «Disegnare un glifo» says).
  */
 export function glyphFor(nodeType: string, data?: Record<string, unknown> | null): Glyph | null {
+  // MICRO-PT45 · a VARIANT chosen by the node's data comes before the type's own
+  // entry (the researcher's proposal of an HC10: the dashed plate)
+  const vk = variantGlyphKey(nodeType, data);
+  if (vk) { const vg = glyphByKey(vk); if (vg) return vg; }
   if (GLYPH_TYPES.has(nodeType)) return glyphByKey(nodeType);
   if (HDTO_GLYPH_TYPES.has(nodeType)) return glyphByKey(nodeType);
   const kind = data?.["dtc_kind"];
@@ -183,6 +187,36 @@ export function dataGlyphKey(nodeType: string, data?: Record<string, unknown> | 
   for (const [key, spec] of DATA_GLYPHS)
     for (const alt of spec.when!)
       if (Object.entries(alt).every(([f, vals]) => field(f).some((x) => vals.includes(x)))) return key;
+  return null;
+}
+
+/**
+ * MICRO-PT45 · the VARIANTS of a glyph (`2d_render_glyph_types.variant_glyphs`,
+ * visual rules 1.6.65): a pictogram drawn in the family of the glyph it varies,
+ * chosen by the node's DATA (`when`, the fields of the data glyphs) — the
+ * researcher's proposal of an HC10 valuation. A variant with `computed`
+ * instead of `when` (the crown of a work) is never picked here: its rule says
+ * where it is drawn (`crownGlyphKey`, pattern-canvas.ts).
+ */
+interface VariantGlyphSpec { of?: string; glyph?: string; when?: Array<Record<string, string[]>>; computed?: string }
+const VARIANT_GLYPHS: Array<[string, VariantGlyphSpec]> = Object.entries(
+  ((rules as unknown as { "2d_render_glyph_types"?: { variant_glyphs?: Record<string, unknown> } })[
+    "2d_render_glyph_types"]?.variant_glyphs ?? {}) as Record<string, VariantGlyphSpec>,
+).filter(([k, v]) => !k.startsWith("_") && v && typeof v.of === "string" && Array.isArray(v.when));
+
+export function variantGlyphKey(nodeType: string, data?: Record<string, unknown> | null): string | null {
+  for (const [key, spec] of VARIANT_GLYPHS) {
+    if (spec.of !== nodeType) continue;
+    for (const alt of spec.when!) {
+      const ok = Object.entries(alt).every(([f, vals]) => {
+        if (!f.startsWith("data.")) return false;
+        const v = data?.[f.slice(5)];
+        const got = Array.isArray(v) ? v.map(String) : v == null ? [] : [String(v)];
+        return got.some((x) => vals.includes(x));
+      });
+      if (ok) return key;
+    }
+  }
   return null;
 }
 
