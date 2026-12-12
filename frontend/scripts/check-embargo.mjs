@@ -130,7 +130,7 @@ for (const profile of ["community", "none"]) {
   eq([lab.ids, lab.lab, lab.name], [["site", ...EMBARGO_IDS], true, "EMStudio lab"], "the lab: the five in the register, «EMStudio lab»");
   eq([Object.values(lab.on).slice(1), lab.drawn.embargo, lab.searched.embargo], [EMBARGO_IDS.map(() => false), false, false],
     "the lab with its switch off: the embargo functions off, their commands absent");
-  eq(lab.words, { en: "Functional Matrix", it: "Matrix funzionale", section: "Functions under embargo" }, "the lab: their words EN + IT");
+  eq(lab.words, { en: "Works", it: "Works", section: "Functions under embargo" }, "the lab: their words EN + IT (MICRO-PT44: the view of the works is «Works»)");
   const labOn = probe(await load("lab", { embargo: true }));
   eq([Object.values(labOn.on).slice(1), labOn.drawn.embargo, labOn.searched.embargo], [EMBARGO_IDS.map(() => true), true, true],
     "the lab with «Functions under embargo» on: on, drawn, searched");
@@ -342,7 +342,7 @@ else {
       const l = await open(lab);
       const lp = await prefs(l.page);
       eq([lp.section, lp.box, lp.items], [true, true, EMBARGO_IDS], "lab: Preferences ▸ Advanced ▸ «Functions under embargo», the five listed");
-      ok(/Functions under embargo/.test(lp.text) && /Functional Matrix/.test(lp.text), "lab: in words (EN)");
+      ok(/Functions under embargo/.test(lp.text) && /\bWorks\b/.test(lp.text), "lab: in words (EN, MICRO-PT44 «Works»)");
       eq(lp.title, "EMStudio lab", "lab: the title says lab");
       await l.page.evaluate(() => { document.getElementById("set-embargo").checked = true; document.getElementById("settings-save").click(); });
       await l.page.waitForTimeout(300);
@@ -351,7 +351,7 @@ else {
       await l.page.close();
       const it = await open(lab, "localStorage.setItem('emstudio.locale','it')");
       const ip = await prefs(it.page);
-      ok(/Funzioni in embargo/.test(ip.text) && /Matrix funzionale/.test(ip.text), "lab: in words (IT)");
+      ok(/Funzioni in embargo/.test(ip.text) && /\bWorks\b/.test(ip.text), "lab: in words (IT, MICRO-PT44 «Works»)");
       await it.page.close();
     } finally {
       await browser.close();

@@ -221,7 +221,7 @@ try {
        "PT11/PT32 · the views: Paradata graph (first, PT32) · Matrix · Landscape Matrix · Pattern · Graph · DTC (a list, ← name ▾ →)");
     ok(await H(page, () => !!document.querySelector(".tile-bar [data-braces]") && ![...document.querySelector(".tile-bar [data-gview-pick]").options].some((o) => o.value === "braces")),
        "PT11 · the braces are not a view: a toggle of the Matrix beside the selector");
-    eq(await H(page, () => [...document.querySelector(".tile-bar [data-gview-pick]").options].find((o) => o.value === "pattern")?.textContent.trim()), "Pattern", "«Pattern», in Italian too");
+    eq(await H(page, () => [...document.querySelector(".tile-bar [data-gview-pick]").options].find((o) => o.value === "pattern")?.textContent.trim()), "Works", "«Works» (MICRO-PT44: the view of the works; «Pattern» is kept for the catalogue of the patterns), in Italian too");
     // the selection of the Matrix, then the tab
     await H(page, () => window.__EM_DRAG__.select("USM1"));
     await goTab(page, "pattern");
