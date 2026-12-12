@@ -57,6 +57,9 @@ export interface CidocTarget {
   label: string;
   extension: string;
   cidoc_direct: boolean;
+  /** MICRO-PT54 · the declared value the node gets to BE this class (E22
+   *  Human-Made Object → a work whose scale is building); absent otherwise */
+  via?: Record<string, string>;
 }
 
 export interface EdgeOption {
@@ -1008,9 +1011,10 @@ function fieldRow(state: MappingEditorState, h: MappingEditorHandlers,
     option.value = entry.cidoc;
     // the CIDOC class is what the author picks; the EM type it resolves to is
     // shown beside it, because that is the thing that will be in the graph
+    const via = Object.entries(entry.via ?? {}).map(([field, value]) => t("me.via", { field, value })).join(", ");
     option.textContent = entry.cidoc_direct
       ? `${entry.cidoc} · ${t("me.cidocDirect")}`
-      : `${entry.cidoc} → ${entry.em_type}`;
+      : `${entry.cidoc} → ${entry.em_type}${via ? ` (${via})` : ""}`;
     return option;
   };
   // GROUPED BY ONTOLOGY when the library grouped them — CRMarchaeo's

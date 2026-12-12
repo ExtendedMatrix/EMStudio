@@ -84265,11 +84265,43 @@ function hdtvWriteIdentification(st: DocumentStore, hc1: string, slotId: string,
     if (author) attrs.author = author;
     if (!st.hasEdge(hc1, workId, "identified_with")) st.addEdge(hc1, workId, "identified_with", attrs);
   });
+  // MICRO-PT54 · the identification reaches the study too: the HC1 (same id,
+  // name, IRI) and the edge, WITHOUT the valuations, which stay in the HDT
+  // document; an HC1 already in the study is not duplicated. One step of the study.
+  const copied = hdtvIdentificationToStudy(st, sl.store, hc1, workId);
   const msg = t("hdtv.log.identified", { hc1: String(h.name ?? hc1), work: String(w.name ?? workId), study: slotLabel(sl) });
   logInfo(msg, [hc1, workId]);
+  if (copied) logInfo(t("hdtv.log.identifiedInStudy", { hc1: String(h.name ?? hc1), study: slotLabel(sl) }), [hc1, workId]);
   toastUndo(msg, st);
   // the research stays in the works: the study comes in front, on the work
   hdtvShowStudy(sl, workId);
+}
+
+/** MICRO-PT54 · into the STUDY: the HC1 by reference (id, name, description,
+ *  its IRI = `data.authority_refs` and nothing else of its data), the author
+ *  of the identification by reference when there is one, and `identified_with`
+ *  HC1 → work with the same attributes. No valuation, no declaration, no twin.
+ *  ONE step of the study's store; false when there was nothing to write. */
+function hdtvIdentificationToStudy(hdt: DocumentStore, study: DocumentStore, hc1: string, workId: string): boolean {
+  if (!HDT_ON) return false;
+  const h = hdt.node(hc1);
+  const w = study.node(workId);
+  if (!h || !w || study.hasEdge(hc1, workId, "identified_with")) return false;
+  if (!hdtAllowed(h.node_type, w.node_type).includes("identified_with")) return false;
+  const e = hdt.doc.graph.edges.find((x) => x.source === hc1 && x.target === workId && x.edge_type === "identified_with");
+  const attrs: Record<string, unknown> = { ...((e as { attributes?: Record<string, unknown> } | undefined)?.attributes ?? {}) };
+  study.batch(() => {
+    if (!study.node(hc1)) {
+      const refs = (h.data as Record<string, unknown> | undefined)?.authority_refs;
+      study.addNode({ id: hc1, node_type: h.node_type, name: String(h.name ?? hc1), description: String(h.description ?? ""),
+                      ...(Array.isArray(refs) && refs.length ? { data: { authority_refs: refs } } : {}) } as EmNode);
+    }
+    const au = typeof attrs.author === "string" ? hdt.node(attrs.author) : undefined;
+    if (au && !study.node(au.id)) study.addNode({ id: au.id, node_type: au.node_type, name: String(au.name ?? au.id), description: "" } as EmNode);
+    else if (!au) delete attrs.author;
+    study.addEdge(hc1, workId, "identified_with", attrs);
+  });
+  return true;
 }
 
 /** At the open of a file: an HDT document (`header.kind`) goes to its view;
