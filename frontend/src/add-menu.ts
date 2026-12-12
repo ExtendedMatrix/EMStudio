@@ -529,6 +529,18 @@ export const LINK_GROUP_ORDER: LinkGroup[] = [
   "work",
 ];
 
+/** MICRO-PT41 (E.D., PT40 q.1: «procedi») · the order of the groups of
+ *  «Collega a un esistente…» for a selection: a stratigraphic unit (US, USV,
+ *  USM… every `isStratigraphicType`) sees the works first — the work it
+ *  belongs to is what it is asked for, before 50 documents and 200 units; any
+ *  other selection keeps `LINK_GROUP_ORDER`. (Only in the lab are works
+ *  offered: in the community the group is empty and the order changes nothing.) */
+export function linkGroupOrderFor(selType: string | undefined): LinkGroup[] {
+  return selType && isStratigraphicType(selType)
+    ? ["work", ...LINK_GROUP_ORDER.filter((g) => g !== "work")]
+    : LINK_GROUP_ORDER;
+}
+
 export function linkGroupOf(nodeType: string | undefined): LinkGroup | null {
   if (!nodeType) return null;
   if (isStratigraphicType(nodeType)) return "strat";
@@ -627,8 +639,9 @@ export function existingLinks(
       out.push({ ...base, edgeType: ei, dir: "in", relation: pair ? "above" : "for" });
   }
   const rank = (l: ExistingLink): number => (l.relation === "above" ? 0 : l.relation === "below" ? 1 : 2);
+  const order = linkGroupOrderFor(selType);   // MICRO-PT41 · a unit: the works first
   return out.sort((a, b) =>
-    LINK_GROUP_ORDER.indexOf(a.group) - LINK_GROUP_ORDER.indexOf(b.group) ||
+    order.indexOf(a.group) - order.indexOf(b.group) ||
     a.name.localeCompare(b.name, undefined, { numeric: true }) ||
     rank(a) - rank(b));
 }

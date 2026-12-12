@@ -501,6 +501,31 @@ function doc() {
   ok(!st.doc.graph.edges.some((e) => e.target === "w3"), "…one undo step");
 }
 
+// ── MICRO-PT41 · the works first in the menu of a unit ───────────────────────
+{
+  const W = "FunctionalUnitNodeGroup";
+  const N = (id, node_type, extra = {}) => ({ id, node_type, name: id, description: "", ...extra });
+  const E = (source, edge_type, target) => ({ id: `${source}-${edge_type}-${target}`, source, target, edge_type });
+  const d = { format: "em.json", version: "1.0", graph: { id: "g", nodes: [
+    N("u1", "US", { name: "US12" }), N("u2", "USVs", { name: "USV100" }), N("u3", "US", { name: "US13" }),
+    N("doc1", "document", { name: "D.01" }), N("p1", "property", { name: "material" }),
+    N("w1", W, { name: "Temple" }), N("w2", W, { name: "Courtyard" }),
+  ], edges: [E("p1", "has_property", "u1") ] } };
+  eq(M.linkGroupOrderFor("US"), ["work", "document", "strat", "property", "extractor", "combiner"],
+     "a US: the group Works first, then the order of LINK_GROUP_ORDER");
+  eq(M.linkGroupOrderFor("USVs")[0], "work", "…a USV/s too (every stratigraphic unit)");
+  eq(M.linkGroupOrderFor("property"), M.LINK_GROUP_ORDER, "…any other selection keeps the order (a property)");
+  eq(M.linkGroupOrderFor("document"), M.LINK_GROUP_ORDER, "…a document");
+  eq(M.linkGroupOrderFor(W), M.LINK_GROUP_ORDER, "…a work");
+  eq(M.linkGroupOrderFor(undefined), M.LINK_GROUP_ORDER, "…nothing selected");
+  const groups = (id, works) => [...new Set(M.existingLinks(d, id, { works }).map((l) => l.group))];
+  eq(groups("u1", true)[0], "work", "lab: the entries of US12 begin with the works");
+  ok(groups("u1", true).indexOf("work") < groups("u1", true).indexOf("document"), "…before the documents");
+  eq(groups("u2", true)[0], "work", "…USV100's too");
+  ok(!groups("u1", false).includes("work"), "community: no work, the order of the rest unchanged");
+  eq(groups("u1", false), groups("u1", true).filter((g) => g !== "work"), "…the same groups in the same order as the lab's after the works");
+}
+
 // `ADD_TABLE=1 node scripts/check-add-menu.mjs` prints the context × type table
 // as Markdown, for the night's report (generated, never written by hand)
 if (process.env.ADD_TABLE) {

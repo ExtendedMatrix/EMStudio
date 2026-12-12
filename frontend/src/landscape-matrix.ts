@@ -117,6 +117,13 @@ export interface LmHost {
   menu?(m: LmMenu): void;
   /** MICRO-PT39 · «Open» a node of the active graph: its Inspector */
   open?(id: string): void;
+  /** MICRO-PT41 · where a view keeps the rows removed from it: the layout of
+   *  its WINDOW (never the graph), per graph id — `get` the view's record
+   *  (`{ graphId: rowIds }`, null: none), `set` it (null: forget it) */
+  viewMemory?: {
+    get(view: string): Record<string, string[]> | null;
+    set(view: string, byGraph: Record<string, string[]> | null): void;
+  };
 }
 
 /** MICRO-PT39 · what the right click gives the page's menu */
@@ -726,19 +733,64 @@ let rowDragJustEnded = false;
 
 // ── MICRO-PT39 · «Remove from the view»: rows not drawn in ONE view ─────────
 // (E.D., PT37 q.3: the Palimpsest's gestures here too). Nothing leaves the
-// graph: the view forgets the row until «Show the removed rows»; kept for the
-// session, per view (`lm:<win>`, `lmz:<win>`, the panel) [scelta PT39].
+// graph: the view forgets the row until «Show the removed rows», per view
+// (`lm:<win>`, `lmz:<win>`, the panel).
+// MICRO-PT41 (E.D., PT39 q.3: «procedi») · kept in the layout of the view's
+// window (`host.viewMemory`, never the graph), per graph id: the page or the
+// file opened again finds the view as it was left; another graph in the same
+// window does not inherit the rows removed from this one.
 const hiddenOf = new Map<string, Set<string>>();
 const viewKey = (key: string | null): string => key ?? "lm:panel";
-/** the rows removed from a view (probes, checks) */
-export function lmHidden(key: string | null): string[] { return [...(hiddenOf.get(viewKey(key)) ?? [])]; }
-export function lmHide(key: string | null, rows: string[]): void {
-  const k = viewKey(key);
-  const set = hiddenOf.get(k) ?? new Set<string>();
-  for (const r of rows) set.add(r);
-  hiddenOf.set(k, set);
+/** the graph the Landscape Matrix draws: the landscape, else the active graph
+ *  (the observations) — the rows removed are this graph's */
+function drawnGraph(): string {
+  return host?.landscape()?.graphId ?? host?.active()?.graphId ?? "";
 }
-export function lmShowAll(key: string | null): void { hiddenOf.delete(viewKey(key)); }
+const memoKey = (view: string, graph: string): string => `${view}\u0000${graph}`;
+/** the set of a view for the graph drawn now, read from the window's layout once */
+function hiddenSet(key: string | null): Set<string> | null {
+  const view = viewKey(key), graph = drawnGraph();
+  const mk = memoKey(view, graph);
+  let set = hiddenOf.get(mk);
+  if (!set) {
+    const rows = host?.viewMemory?.get(view)?.[graph];
+    set = new Set(Array.isArray(rows) ? rows.filter((r): r is string => typeof r === "string") : []);
+    hiddenOf.set(mk, set);
+  }
+  return set.size ? set : null;
+}
+/** write the view's set for the graph drawn now back into the window's layout */
+function keepHidden(key: string | null): void {
+  const mem = host?.viewMemory;
+  if (!mem) return;
+  const view = viewKey(key), graph = drawnGraph();
+  const all = { ...(mem.get(view) ?? {}) };
+  const set = hiddenOf.get(memoKey(view, graph));
+  if (set?.size) all[graph] = [...set]; else delete all[graph];
+  mem.set(view, Object.keys(all).length ? all : null);
+}
+/** the rows removed from a view, for the graph drawn now (probes, checks) */
+export function lmHidden(key: string | null): string[] { return [...(hiddenSet(key) ?? [])]; }
+export function lmHide(key: string | null, rows: string[]): void {
+  const mk = memoKey(viewKey(key), drawnGraph());
+  const set = new Set(hiddenSet(key) ?? []);
+  for (const r of rows) set.add(r);
+  hiddenOf.set(mk, set);
+  keepHidden(key);
+}
+export function lmShowAll(key: string | null): void {
+  hiddenOf.set(memoKey(viewKey(key), drawnGraph()), new Set());
+  keepHidden(key);
+}
+/** MICRO-PT41 · forget what was read from the windows' layouts (probes: a
+ *  reload without reloading the page) */
+export function lmForgetHiddenCache(): void { hiddenOf.clear(); }
+/** how many of the rows removed from a view this drawing still has (a node
+ *  gone from the graph is not counted) */
+function hiddenCount(key: string | null, a: LmAnswer): number {
+  const set = hiddenSet(key);
+  return set ? a.rows.filter((r) => set.has(r.id)).length : 0;
+}
 
 /** MICRO-PT39 · the nodes a row's verbs act on and the rows that go with
  *  them: the selection when the row's node is in it, else the row alone */
@@ -800,7 +852,7 @@ function wire(wrap: HTMLElement, a: LmAnswer, key: string | null = null): void {
     const k = key;
     host.menu({
       x: ev.clientX, y: ev.clientY, row, kind: r?.kind ?? null, name: r?.name ?? lane?.name ?? "", node,
-      nodes: v.nodes, rows: v.rows, lane, hidden: lmHidden(k).length,
+      nodes: v.nodes, rows: v.rows, lane, hidden: hiddenCount(k, a),
       open: () => {
         if (!host) return;
         if (node) { localSel = node !== row ? row : null; host.select(node); host.open?.(node); return; }
@@ -876,7 +928,8 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
   const keep = opts.columns ? new Set(opts.columns) : null;
   const cols = a.columns.filter((c) => !keep || keep.has(c.id));
   const ids = cols.flatMap((c) => c.rows);
-  const hidden = hiddenOf.get(viewKey(key)) ?? null;
+  const hidden = hiddenSet(key);
+  const hiddenN = hiddenCount(key, a);
   const rows = a.rows.filter((r) => ids.includes(r.id) && !hidden?.has(r.id));
   const count = document.createElement("span");
   count.className = "fm-count-line";
@@ -898,12 +951,12 @@ function drawInto(body: HTMLElement, a: LmAnswer, opts: Omit<LmDrawOpts, "t" | "
     head.appendChild(fitB);
   }
   // MICRO-PT39 · rows removed from this view: how many, and the way back
-  if (hidden?.size) {
+  if (hiddenN) {
     const back = document.createElement("button");
     back.type = "button";
     back.className = "fm-foldall lm-show-hidden";
-    back.dataset.lmShowHidden = String(hidden.size);
-    back.textContent = t("pt39.showHidden", { n: hidden.size });
+    back.dataset.lmShowHidden = String(hiddenN);
+    back.textContent = t("pt39.showHidden", { n: hiddenN });
     back.title = t("pt39.showHiddenTitle");
     back.addEventListener("click", () => { lmShowAll(key); host?.changed(); });
     head.appendChild(back);

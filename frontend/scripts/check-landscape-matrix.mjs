@@ -155,6 +155,38 @@ const LM = await load("landscape-matrix.ts", "lab", [paletteStub]);
      "PT39: the Landscape Matrix arms the Palimpsest's lasso (fmArmLasso) and its own right click (host.menu)");
 }
 
+// ── 2c · MICRO-PT41 · the rows removed survive: kept in the window's layout,
+// per graph (a fake host: its `viewMemory` is the windows' saved state) ───────
+{
+  const saved = new Map();   // view → { graphId: rows }, as the workspace keeps it
+  let graph = "G1";
+  LM.setLandscapeMatrixHost({
+    landscape: () => ({ graphId: graph }), active: () => null, t: (k) => k,
+    viewMemory: { get: (v) => saved.get(v) ?? null,
+                  set: (v, b) => { if (b) saved.set(v, JSON.parse(JSON.stringify(b))); else saved.delete(v); } },
+  });
+  LM.lmHide("lm:w1", ["u2", "i1"]);
+  eq(saved.get("lm:w1"), { G1: ["u2", "i1"] }, "PT41: «Remove from the view» writes the rows into the window's layout, under the graph's id");
+  LM.lmForgetHiddenCache();   // the page opened again: only what the layout kept
+  eq(LM.lmHidden("lm:w1"), ["u2", "i1"], "PT41: …read back after a reload: the view stays clean");
+  eq(LM.lmHidden("lm:w2"), [], "PT41: …another window does not have them");
+  graph = "G2";
+  eq(LM.lmHidden("lm:w1"), [], "PT41: another graph in the same window does not inherit them");
+  LM.lmHide("lm:w1", ["x9"]);
+  eq(saved.get("lm:w1"), { G1: ["u2", "i1"], G2: ["x9"] }, "PT41: …its own rows kept beside the first graph's");
+  graph = "G1";
+  LM.lmForgetHiddenCache();
+  eq(LM.lmHidden("lm:w1"), ["u2", "i1"], "PT41: back to the first graph: its rows still removed");
+  LM.lmShowAll("lm:w1");
+  eq(saved.get("lm:w1"), { G2: ["x9"] }, "PT41: «Show the removed rows» forgets them in the layout (this graph only)");
+  graph = "G2"; LM.lmShowAll("lm:w1");
+  ok(!saved.has("lm:w1"), "PT41: …and the window's record goes when nothing is removed");
+  const msrc = fs.readFileSync(path.join(ROOT, "frontend/src/main.ts"), "utf8");
+  ok(/setWinCurrent\(w\.win, w\.slot, byGraph\)/.test(msrc) && /slot: `\$\{m\[1\]\}\.hidden`/.test(msrc),
+     "PT41: main.ts keeps them in the window's UI state (current.lm.hidden / current.lmz.hidden), not in the graph");
+  LM.setLandscapeMatrixHost(null);
+}
+
 // ── 3 · 4 · 5 · the bridge and the page ─────────────────────────────────────
 const S3D = process.env.S3D ?? path.resolve(ROOT, "../s3Dgraphy");
 const py = path.join(S3D, ".venv/bin/python");
