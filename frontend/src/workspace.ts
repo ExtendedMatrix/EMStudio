@@ -780,9 +780,10 @@ export const WORKSPACE_TEMPLATES: WorkspacePreset[] = [
   // MICRO-MF05 · EMBARGO · the two layouts of «Funzionale» (lab, its switch on)
   ...(FUNCTIONAL_ON ? [
     // MICRO-MF07 · the desk (the tab's own arrangement) as a model too
-    // (MICRO-PT11 · with the Data cube, the tabs of the graph window and the Review)
+    // (MICRO-PT11 · with the Data cube, the tabs of the graph window and the Review;
+    // MICRO-PT51 · the PT28 desk, with the Outliner: the «+» gives the tab's own desk)
     { id: "functional-desk", labelKey: "ws.functionalDesk", hintKey: "ws.qFunctional", icon: "{}", windowType: "graph" as WindowType,
-      arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_DESK_PT11)) as Arrangement },
+      arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_DESK_PT28)) as Arrangement },
     { id: "functional-a", labelKey: "ws.functionalA", hintKey: "ws.qFunctional", icon: "{}", windowType: "graph" as WindowType,
       arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_A_PT11)) as Arrangement },
     { id: "functional-b", labelKey: "ws.functionalB", hintKey: "ws.qFunctional", icon: "{}", windowType: "graph" as WindowType,

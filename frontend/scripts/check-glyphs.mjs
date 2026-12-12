@@ -192,7 +192,7 @@ const GLYPH_TYPES = rules["2d_render_glyph_types"].types;
   eq(Object.entries(rules["2d_glyphs"]).filter(([, e]) => e && typeof e === "object" && e.draft)
        .map(([k]) => k).filter((k) => !DRAFTS_AWAITING.has(k)), [],
      "no glyph is a draft but the site's (1.6.41): the crown «in attesa» approved in 1.6.67");
-  for (const k of ["heritage_valuation", "heritage_valuation:researcher", "heritage_declaration", "community", "crown", "crown:pending"])
+  for (const k of ["heritage_valuation", "heritage_valuation:pending", "heritage_declaration", "community", "crown", "crown:pending"])
     ok(rules["2d_glyphs"][k] && !rules["2d_glyphs"][k].draft && !/\/bozze\//.test(rules["2d_glyphs"][k].source),
        `${k}: approved by E.D. (MICRO-PT48), drawn from ${rules["2d_glyphs"][k]?.source}`);
   {
@@ -205,17 +205,23 @@ const GLYPH_TYPES = rules["2d_render_glyph_types"].types;
     const wc = rules.render_modes.work_crown;
     eq([wc.glyph_pending, wc.glyph_dashed], ["2d_glyphs.crown:pending", "2d_glyphs.crown:pending"], "glyph_pending, and glyph_dashed its alias");
     ok(!("crown:researcher" in rules["2d_glyphs"]), "no entry is drawn under the old key");
+    // MICRO-PT51 (visual rules 1.6.68): the dashed valuation renamed «pending» too, the same passage
+    eq(M.glyphByKey("heritage_valuation:researcher")?.key, "heritage_valuation:pending", "heritage_valuation:researcher is an alias of heritage_valuation:pending");
+    ok(M.glyphByKey("heritage_valuation:researcher")?.layers.length === M.glyphByKey("heritage_valuation:pending")?.layers.length
+       && M.glyphByKey("heritage_valuation:pending")?.layers.length === 4, "…the alias draws the same dashed plate");
+    ok(!("heritage_valuation:researcher" in rules["2d_glyphs"]) && !("heritage_valuation:researcher" in rules["2d_render_glyph_types"].variant_glyphs),
+       "…no entry under the old key");
   }
   // MICRO-PT45 · a VARIANT chosen by the data comes before the type's own entry,
   // and the crown follows the kinds in force (render_modes.work_crown)
-  eq(M.glyphFor("heritage_valuation", { valuation_kind: "researcher" })?.key, "heritage_valuation:researcher",
+  eq(M.glyphFor("heritage_valuation", { valuation_kind: "researcher" })?.key, "heritage_valuation:pending",
      "the researcher's proposal draws the dashed plate (variant_glyphs)");
   eq(M.glyphFor("heritage_valuation", { valuation_kind: "institution" })?.key, "heritage_valuation",
      "an institution's valuation draws the solid plate");
   // MICRO-PT50 (visual rules 1.6.67): a valuation of no kind said is DASHED (`""` in `when` = absent)
-  eq(M.glyphFor("heritage_valuation", {})?.key, "heritage_valuation:researcher", "a valuation of no kind said: the dashed plate");
-  eq(M.glyphFor("heritage_valuation", { valuation_kind: "" })?.key, "heritage_valuation:researcher", "an empty kind: the dashed plate");
-  eq(M.glyphFor("heritage_valuation", null)?.key, "heritage_valuation:researcher", "no data at all: the dashed plate");
+  eq(M.glyphFor("heritage_valuation", {})?.key, "heritage_valuation:pending", "a valuation of no kind said: the dashed plate");
+  eq(M.glyphFor("heritage_valuation", { valuation_kind: "" })?.key, "heritage_valuation:pending", "an empty kind: the dashed plate");
+  eq(M.glyphFor("heritage_valuation", null)?.key, "heritage_valuation:pending", "no data at all: the dashed plate");
   eq(M.glyphFor("heritage_valuation", { valuation_kind: "community" })?.key, "heritage_valuation", "a community's valuation: the solid plate");
   eq(M.variantGlyphKey("FunctionalUnitNodeGroup", {}), null, "a computed variant (the crown) is never taken from data");
   // NIGHT-SPAZIO · the eight DTC glyphs drawn on 30 Sep and approved (visual

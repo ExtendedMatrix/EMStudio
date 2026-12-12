@@ -287,7 +287,65 @@ ok(lab_py.includes("**area_proposals(graph, lang)") && !bridge.includes("propose
   ok(/const orcidNames = new Map/.test(mainSrc), "once per session (a promise per iD)");
   ok(/deskCardGo, deskCardLanguage\(st\)\)/.test(mainSrc) && /trx\.declareStudyLanguage\(st, tag\)/.test(mainSrc), "the card writes through translation.ts");
   const br = fs.readFileSync(new URL("../../tools/em_bridge.py", import.meta.url), "utf8");
-  ok(/elif route == "\/orcid-name":[\s\S]{0,600}api\.orcid_name\(/.test(br), "the bridge resolves with s3Dgraphy's authorities");
+  ok(/elif route == "\/orcid-name":[\s\S]{0,600}_orcid_name_for\(/.test(br) && /def _orcid_name_for[\s\S]{0,600}api\.orcid_name\(orcid, online=online\)/.test(br),
+     "the bridge resolves with s3Dgraphy's authorities");
+  // MICRO-PT51 · the registry only with «Consenti l'accesso in rete»: the same
+  // reading as the https repositories of the extensions
+  ok(/def _online_access[\s\S]{0,700}from s3dgraphy import extensions as _ext[\s\S]{0,80}_ext\.online_access\(\)/.test(br),
+     "the switch read as the extensions' repositories read it (s3dgraphy.extensions.online_access)");
+  ok(/orcidNames\.delete\(id\)/.test(mainSrc), "a name not found is not kept for the session (the switch may be turned on)");
+  {
+    // the bridge's own function, run: the switch off = no call to the network,
+    // the cache read, else the bare iD without an error; on = the registry asked
+    const path = await import("node:path");
+    const os = await import("node:os");
+    const { spawnSync } = await import("node:child_process");
+    const S3D = process.env.S3D ?? path.resolve(new URL("../../..", import.meta.url).pathname, "s3Dgraphy");
+    const PY = path.join(S3D, ".venv/bin/python");
+    if (fs.existsSync(PY)) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pt51-orcid-"));
+      fs.mkdirSync(path.join(dir, "auth"));
+      fs.writeFileSync(path.join(dir, "auth", "orcid_names.json"), JSON.stringify({ "0000-0002-1825-0097": { name: "Josiah Carberry", source: "pub.orcid.org" } }));
+      const code = String.raw`
+import json, socket, sys, urllib.request
+sys.argv = ["x"]
+sys.path.insert(0, ${JSON.stringify(new URL("../../tools", import.meta.url).pathname)})
+calls = []
+def _no_net(*a, **k):
+    calls.append(str(a[0])[:80] if a else "?")
+    raise OSError("network sealed by the check")
+urllib.request.urlopen = _no_net
+socket.create_connection = _no_net
+import em_bridge as b
+from s3dgraphy.authorities import people
+out = {"switch": b._online_access()}
+out["cached"] = b._orcid_name_for("0000-0002-1825-0097")
+out["bare"] = b._orcid_name_for("0000-0001-5109-3700")
+out["calls_off"] = list(calls)
+from s3dgraphy import extensions as E
+E.set_online_access(True)
+out["switch_on"] = b._online_access()
+out["asked"] = b._orcid_name_for("0000-0002-9079-593X")
+out["calls_on"] = len(calls)
+print(json.dumps(out))`;
+      const env = { ...process.env, PYTHONPATH: path.join(S3D, "src"), S3DGRAPHY_AUTHORITIES_DIR: path.join(dir, "auth"),
+                    S3DGRAPHY_EXTENSIONS_DIR: path.join(dir, "ext") };
+      delete env.S3DGRAPHY_ONLINE_ACCESS;
+      const r = spawnSync(PY, ["-c", code], { env, encoding: "utf8" });
+      let o = null;
+      try { o = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { o = null; }
+      ok(o, `the bridge's function runs (${(r.stderr || "").slice(-300)})`);
+      if (o) {
+        eq(o.switch, false, "«Consenti l'accesso in rete» off by default");
+        eq([o.cached.name, o.cached.source, o.cached.online], ["Josiah Carberry", "cache", false], "off: the local cache is read");
+        eq([o.bare.ok, o.bare.orcid, o.bare.name, "error" in o.bare], [false, "0000-0001-5109-3700", null, false], "off, not cached: the bare iD, no error");
+        eq(o.calls_off, [], "off: NO call to the network");
+        eq([o.switch_on, o.asked.online], [true, true], "on: the switch read again");
+        ok(o.calls_on >= 1, "on: the public registry is asked (sealed here: no name, the iD stays)");
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    } else console.log("  (s3Dgraphy .venv not found: the bridge's ORCID run skipped)");
+  }
   eq(Number(/^BRIDGE_LEVEL = (\d+)/m.exec(br)?.[1]), 101, "bridge level 101");
   for (const k of ["desk.langPickTitle", "desk.langNone", "desk.writerOrcid", "bib.dataset", "bib.kindDataset", "bib.entryHintKind"])
     ok(!inLab(k) && [...i18n.matchAll(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g"))].length === 2, `«${k}» EN and IT, the community's`);

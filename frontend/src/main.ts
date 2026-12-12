@@ -84091,6 +84091,11 @@ function deskWhoResolve(who: string): Promise<string | null> {
       } catch { return null; }
     })();
     orcidNames.set(id, p);
+    // MICRO-PT51 · a name not found is not kept for the session: the bridge
+    // asks the registry only with «Consenti l'accesso in rete» on, so after
+    // the switch is turned on the next dashboard asks again (the bridge's
+    // answer from its cache is local and cheap)
+    void p.then((nm) => { if (nm == null && orcidNames.get(id) === p) orcidNames.delete(id); });
   }
   return p;
 }

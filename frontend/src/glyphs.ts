@@ -107,6 +107,8 @@ const cache = new Map<string, Glyph | null>();
  * MICRO-PT50 · the PASSAGE of a renamed glyph key (visual rules 1.6.67,
  * `2d_render_glyph_types.glyph_key_aliases`: `crown:researcher` →
  * `crown:pending`, kept until 1.7.0): an old key resolves the new one.
+ * MICRO-PT51 (visual rules 1.6.68) · `heritage_valuation:researcher` →
+ * `heritage_valuation:pending`, the same passage, read from the same table.
  */
 const KEY_ALIASES: Record<string, string> = Object.fromEntries(Object.entries(
   ((rules as unknown as { "2d_render_glyph_types"?: { glyph_key_aliases?: Record<string, unknown> } })[

@@ -130,6 +130,14 @@ for (const [profile, embargo] of [["community", true], ["none", true], ["lab", f
     const B = W.WORKSPACE_TEMPLATES.find((w) => w.id === "functional-b");
     eq(sig(B.arrangement), ["graph:pattern", "graph", "data-cube", "inspector", "table"], "B: the Cube (a Data cube, PT11) in the place of the landscape");
     ok(B.arrangement.layout.dir === "col" && B.arrangement.layout.a.b.win === "cube", "B: the Cube across, under the two Matrices");
+    // MICRO-PT51 · the «+» Palinsesto is the PT28 desk: the same panes, the
+    // same layout, the Outliner over the Inspector — as the tab of the bar
+    const D = W.WORKSPACE_TEMPLATES.find((w) => w.id === "functional-desk");
+    eq(sig(D.arrangement), sig(f.arrangement), "the «+» Palinsesto: the same panes as the tab (PT28), the Outliner among them");
+    eq(JSON.stringify([D.arrangement.wins, D.arrangement.layout, D.arrangement.active]),
+       JSON.stringify([f.arrangement.wins, f.arrangement.layout, f.arrangement.active]),
+       "…the same layout too (the Outliner over the Inspector on the right), window by window");
+    ok(D.arrangement !== f.arrangement && D.arrangement.layout !== f.arrangement.layout, "…a copy: a desk opened from the «+» never reshapes the tab's model");
   }
   const M = await load("menu-table.ts", profile, embargo);
   const rows = JSON.stringify(M.MENUS ?? M.MENU_TABLE ?? M.menus ?? null);
