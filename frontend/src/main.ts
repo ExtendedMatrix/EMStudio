@@ -75,6 +75,10 @@ import {
   type MappingEditorHandlers,
   type MappingEditorState,
   type RelationDraft,
+  linkedPair,
+  recordKeyOf,
+  snapshotRecord,
+  typeOfRecord,
   spotDraft,
   spotMapping,
   type SpotState,
@@ -31574,8 +31578,13 @@ async function readMappingSource(): Promise<void> {
 /** The edges legal between the two ends of a relation — asked of the datamodel,
  *  cached by the pair, so switching an end asks once and not on every keystroke. */
 async function ensureMappingEdges(relation: RelationDraft): Promise<void> {
-  const sourceType = typeOfField(meState, relation.source_column);
-  const targetType = typeOfField(meState, relation.target_column);
+  await ensureMappingEdgesFor(typeOfField(meState, relation.source_column),
+                              typeOfField(meState, relation.target_column));
+}
+
+/** MICRO-PT55 · the same question for any pair of types: a linked entity (the
+ *  record → the class picked), a link between two records. */
+async function ensureMappingEdgesFor(sourceType: string | null, targetType: string | null): Promise<void> {
   if (!sourceType || !targetType) return;
   const key = edgeKey(sourceType, targetType);
   if (meState.edgeOptions[key]) return;
@@ -31815,6 +31824,10 @@ const meHandlers: MappingEditorHandlers = {
     meState.fields = [];
     meState.choices = {};
     meState.relations = [];
+    // MICRO-PT55 · a package belongs to its source
+    meState.records = [];
+    meState.activeRecord = undefined;
+    meState.recordLinks = [];
     meState.table = undefined;
     meState.recordPath = undefined;
     meState.headerRow = undefined;
@@ -31836,8 +31849,89 @@ const meHandlers: MappingEditorHandlers = {
     refreshMappingEditor();
   },
   setRecordPath: (path) => {
+    // MICRO-PT55 · a record of the package on screen stays in the package as it
+    // was left: another element is another record, with its own fields
+    const active = meState.records?.find((r) => r.key === meState.activeRecord);
+    if (active && path !== active.recordPath) {
+      meState.records = meState.records!.map((r) => r.key === active.key
+        ? snapshotRecord(meState, r.key, r.label) : r);
+      meState.activeRecord = undefined;
+      meState.choices = {};
+      meState.relations = [];
+    }
     meState.recordPath = path;
     void readMappingSource();
+  },
+  addRecord: () => {
+    const records = meState.records ?? [];
+    const on = records.find((r) => r.key === meState.activeRecord);
+    if (on) {
+      // the record on screen is in already: «add another» puts it back and
+      // empties the screen for the next element
+      meState.records = records.map((r) => r.key === on.key ? snapshotRecord(meState, r.key, r.label) : r);
+      meState.activeRecord = undefined;
+      meState.note = t("me.recordPickNext");
+      refreshMappingEditor();
+      return;
+    }
+    const key = recordKeyOf(meState.recordPath ?? "", records.map((r) => r.key));
+    const label = (meState.recordPath ?? "").split("/").filter(Boolean).pop();
+    meState.records = [...records, snapshotRecord(meState, key, label)];
+    meState.activeRecord = key;
+    meState.verdict = null;
+    refreshMappingEditor();
+  },
+  openRecord: (key) => {
+    let records = meState.records ?? [];
+    const target = records.find((r) => r.key === key);
+    if (!target) return;
+    const on = records.find((r) => r.key === meState.activeRecord);
+    if (on) {
+      records = records.map((r) => r.key === on.key ? snapshotRecord(meState, r.key, r.label) : r);
+    } else if (Object.keys(meState.choices).length && meState.recordPath) {
+      // an hour of work on a record not yet in the package is not thrown away
+      const k = recordKeyOf(meState.recordPath, records.map((r) => r.key));
+      records = [...records, snapshotRecord(meState, k, meState.recordPath.split("/").filter(Boolean).pop())];
+    }
+    meState.records = records;
+    meState.activeRecord = key;
+    meState.recordPath = target.recordPath;
+    meState.fields = target.fields;
+    meState.choices = { ...target.choices };
+    meState.relations = target.relations.map((r) => ({ ...r }));
+    meState.verdict = null;
+    refreshMappingEditor();
+    for (const relation of meState.relations) void ensureMappingEdges(relation);
+    for (const [field, c] of Object.entries(meState.choices)) {
+      if (c.role === "linked") { const pair = linkedPair(meState, field); if (pair) void ensureMappingEdgesFor(pair[0], pair[1]); }
+    }
+  },
+  removeRecord: (key) => {
+    meState.records = (meState.records ?? []).filter((r) => r.key !== key);
+    meState.recordLinks = (meState.recordLinks ?? []).filter((l) => l.source !== key && l.target !== key);
+    if (meState.activeRecord === key) meState.activeRecord = undefined;
+    meState.verdict = null;
+    refreshMappingEditor();
+  },
+  addLink: () => {
+    const keys = (meState.records ?? []).map((r) => r.key);
+    meState.recordLinks = [...(meState.recordLinks ?? []),
+      { source: keys[1] ?? "", target: keys[0] ?? "", by: "tree", edge_type: "" }];
+    refreshMappingEditor();
+    const l = meState.recordLinks[meState.recordLinks.length - 1];
+    void ensureMappingEdgesFor(typeOfRecord(meState, l.source), typeOfRecord(meState, l.target));
+  },
+  setLink: (index, link) => {
+    const links = [...(meState.recordLinks ?? [])];
+    links[index] = link;
+    meState.recordLinks = links;
+    meState.verdict = null;
+    refreshMappingEditor();
+    void ensureMappingEdgesFor(typeOfRecord(meState, link.source), typeOfRecord(meState, link.target));
+  },
+  removeLink: (index) => {
+    meState.recordLinks = (meState.recordLinks ?? []).filter((_, i) => i !== index);
+    refreshMappingEditor();
   },
   setName: (name) => {
     meState.name = name;
@@ -31849,6 +31943,8 @@ const meHandlers: MappingEditorHandlers = {
     meState.verdict = null;
     refreshMappingEditor();
     for (const relation of meState.relations) void ensureMappingEdges(relation);
+    // MICRO-PT55 · a linked entity asks for the edges between the record and its class
+    if (choice.role === "linked") { const pair = linkedPair(meState, field); if (pair) void ensureMappingEdgesFor(pair[0], pair[1]); }
   },
   addRelation: () => {
     meState.relations.push({ source_column: "", target_column: "",

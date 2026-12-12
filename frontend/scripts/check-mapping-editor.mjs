@@ -341,4 +341,73 @@ function xmlState(overrides = {}) {
   ok(M.spotMapping({ text: JSON.stringify(d), epochs: {}, graphEpochs: [], crs: "" }).mapping, "spotDraft · reads back as a spot mapping");
 }
 
+// ── MICRO-PT55 · the fifth role and the package of records ──
+{
+  const LINKCAT = [...CATALOG,
+    { cidoc: "E53 Place", em_type: "LocationNodeGroup", em_candidates: ["LocationNodeGroup"],
+      label: "Location", extension: "CIDOC-CRM", cidoc_direct: false }];
+  const doc = {
+    ...M.EMPTY_STATE, path: "/dati/doc.xml", format: "xml", name: "starc", catalog: LINKCAT,
+    recordPath: "/doc/Object",
+    fields: [
+      { name: "Name", source_path: "Name", samples: ["Church"], filled: 1, seen: 1 },
+      { name: "Material", source_path: "Material", samples: ["stone, wood"], filled: 1, seen: 1 },
+      { name: "Place", source_path: "Place", samples: ["Kalopanagiotis"], filled: 1, seen: 1 },
+    ],
+    choices: {
+      Name: { role: "id", cidoc: "E31 Document" },
+      Material: { role: "linked", cidoc: "E999 Nobody Built This", separator: "," },
+      Place: { role: "linked", cidoc: "E53 Place", link_edge_type: "is_in_location" },
+    },
+  };
+  // one record, no package: the mapping of before, with the fifth role
+  const one = M.buildMapping(doc);
+  ok(!("records" in one) && one.source_settings.record_path === "/doc/Object",
+     "PT55 · no records gathered: a one-record mapping, as before");
+  eq(one.column_mappings.Material, { source_path: "Material", cidoc: "E999 Nobody Built This",
+                                     is_linked_entity: true, separator: "," },
+     "PT55 · a linked entity: its class, the role, the separator; no edge chosen = none written");
+  eq(one.column_mappings.Place, { source_path: "Place", cidoc: "E53 Place",
+                                  is_linked_entity: true, link_edge_type: "is_in_location" },
+     "PT55 · a linked entity with the edge picked");
+  ok(!("property_name" in one.column_mappings.Material), "PT55 · a linked entity is not a property");
+  eq(M.linkedPair(doc, "Place"), ["DocumentNode", "LocationNodeGroup"],
+     "PT55 · a linked field asks the edges between the record's type and its class's");
+  eq(M.recordKeyOf("/STARC_collection/Object", []), "object", "PT55 · a record's key from its path");
+  eq(M.recordKeyOf("/a/Object", ["object"]), "object_2", "PT55 · …unique among the keys taken");
+
+  // the package: Object gathered and on screen, Collection waiting
+  const collection = { key: "collection", label: "Collection", recordPath: "/doc/Collection",
+    fields: [{ name: "Title", source_path: "Title", samples: ["Survey"], filled: 1, seen: 1 }],
+    choices: { Title: { role: "id", cidoc: "A2 Stratigraphic Volume Unit" } }, relations: [] };
+  const pkgState = { ...doc,
+    records: [collection, M.snapshotRecord({ ...doc, choices: {} }, "object", "Object")],
+    activeRecord: "object",
+    recordLinks: [
+      { source: "object", target: "collection", by: "tree", edge_type: "" },
+      { source: "object", target: "collection", by: "key", source_field: "../ID",
+        target_field: "ID", edge_type: "is_part_of" },
+      { source: "", target: "collection", by: "tree", edge_type: "" },
+    ] };
+  const pkg = M.buildMapping(pkgState);
+  eq(pkg.source_settings, { format_type: "xml" }, "PT55 · a package: the format only, each record its path");
+  eq(pkg.records.map((r) => [r.key, r.record_path]),
+     [["collection", "/doc/Collection"], ["object", "/doc/Object"]], "PT55 · the records, in order");
+  ok(pkg.records[1].column_mappings.Material?.is_linked_entity,
+     "PT55 · the record ON SCREEN is written as it is now, not as it was gathered");
+  eq(pkg.records[0].column_mappings.Title, { source_path: "Title", cidoc: "A2 Stratigraphic Volume Unit", is_id: true },
+     "PT55 · a record waiting keeps its choices");
+  eq(pkg.record_links, [
+    { source: "object", target: "collection", by: "tree" },
+    { source: "object", target: "collection", by: "key", source_field: "../ID", target_field: "ID",
+      edge_type: "is_part_of" }],
+     "PT55 · the links: by tree, by key with its two paths; a half-filled one left out");
+  eq(M.typeOfRecord(pkgState, "collection"), "US", "PT55 · a record's type is its id's");
+  eq(M.typeOfRecord(pkgState, "object"), "DocumentNode", "PT55 · …the record on screen too");
+  const text = await readFile(`${SRC}mapping-editor.ts`, "utf8");
+  for (const key of ["is_linked_entity", "link_edge_type", "separator", "record_links", "record_path"]) {
+    ok(Sorg.nomina(text, key), `PT55 · the schema key ${key} is written by this module`);
+  }
+}
+
 console.log(`mapping-editor: ${checks} checks passed`);

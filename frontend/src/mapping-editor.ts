@@ -96,17 +96,22 @@ export interface Verdict {
 
 // ── what the author decided ─────────────────────────────────────────────────
 
-/** The ROLE a field plays. Four, and they are the schema's own four — not a
+/** The ROLE a field plays. Five, and they are the schema's own five — not a
  *  taxonomy invented here:
  *
  *   · `id`          → `is_id`: this field identifies the record
  *   · `description` → `is_description` + `target_id_column`
  *   · `property`    → `property_name`: a PropertyNode hung off the record
  *   · `relation`    → `is_relation`: the value NAMES another record (an edge)
+ *   · `linked`      → `is_linked_entity` (MICRO-PT55): the value is an ENTITY
+ *                     of its own — a node of the class picked, made or found
+ *                     by name, linked to the record by the edge picked
+ *                     (`link_edge_type`); a list in one value is one node per
+ *                     item with the declared `separator`
  *
  *  …plus the empty role: not mapped. Which is the default, because a source has
  *  columns nobody wants and pretending otherwise is how mappings grow noise. */
-export type FieldRole = "" | "id" | "description" | "property" | "relation";
+export type FieldRole = "" | "id" | "description" | "property" | "relation" | "linked";
 
 export interface FieldChoice {
   role: FieldRole;
@@ -114,6 +119,35 @@ export interface FieldChoice {
   cidoc?: string;
   /** a property's name in the graph — defaults to the field's own name */
   property_name?: string;
+  /** MICRO-PT55 · a linked entity: the edge from the record to it ("" = the
+   *  library's generic link), and the separator of a list in one value */
+  link_edge_type?: string;
+  separator?: string;
+}
+
+/** MICRO-PT55 · ONE RECORD of a package: an element of the tree that is one
+ *  kind of entity (Collection, Object, the models, the devices…), with its own
+ *  fields, choices and relations. The record on screen is the `activeRecord`;
+ *  the others wait here, as they were left. */
+export interface PackageRecord {
+  key: string;
+  label?: string;
+  recordPath: string;
+  fields: MappingField[];
+  choices: Record<string, FieldChoice>;
+  relations: RelationDraft[];
+}
+
+/** MICRO-PT55 · a link between two kinds of record: by POSITION in the tree
+ *  (the closest record of the other kind), or by KEY (a field of one holds the
+ *  value of a field of the other; a path may climb with `../`). */
+export interface RecordLinkDraft {
+  source: string;
+  target: string;
+  by: "tree" | "key";
+  source_field?: string;
+  target_field?: string;
+  edge_type: string;
 }
 
 export interface RelationDraft {
@@ -158,6 +192,12 @@ export interface MappingEditorState {
   edgeGroups?: Record<string, EdgeGroup[]>;
   choices: Record<string, FieldChoice>;
   relations: RelationDraft[];
+  /** MICRO-PT55 · the PACKAGE: the records gathered so far (empty or absent =
+   *  a one-record mapping, written as before), which one is on screen, and the
+   *  links between them */
+  records?: PackageRecord[];
+  activeRecord?: string;
+  recordLinks?: RecordLinkDraft[];
   /** the edges legal for the relation being edited, keyed `src→tgt` */
   edgeOptions: Record<string, EdgeOption[]>;
   /** `{extension: format}` — which files are mappable, from the library. Drives
@@ -384,6 +424,14 @@ export interface MappingEditorHandlers {
   addRelation(): void;
   setRelation(index: number, relation: RelationDraft): void;
   removeRelation(index: number): void;
+  /** MICRO-PT55 · the package: the record on screen joins it, another record
+   *  comes on screen, a record leaves; a link between two kinds of record */
+  addRecord?(): void;
+  openRecord?(key: string): void;
+  removeRecord?(key: string): void;
+  addLink?(): void;
+  setLink?(index: number, link: RecordLinkDraft): void;
+  removeLink?(index: number): void;
   validate(): void;
   /** the three questions of the door (MICRO-UN-POSTO) */
   setMappingKind(kind: MappingKind): void;
@@ -422,6 +470,87 @@ export interface MappingEditorHandlers {
  * a UI, and the copy would be the one that goes stale.
  */
 export function buildMapping(state: MappingEditorState): Record<string, unknown> {
+  // MICRO-PT55 · a PACKAGE when records were gathered: every record, the one on
+  // screen as it is now, and the links; otherwise the one-record mapping of before
+  if (state.records?.length) return buildPackage(state);
+  const mapping: Record<string, unknown> = {
+    name: state.name.trim() || "untitled-mapping",
+    version: "1.0",
+    source_settings: sourceSettings(state),
+    column_mappings: columnsOf(state.format, state.fields, state.choices),
+  };
+  const relations = relationsOf(state.relations);
+  if (relations.length) mapping.relations = relations;
+  return mapping;
+}
+
+/** The record on screen as a record of the package. */
+export function snapshotRecord(state: MappingEditorState, key: string,
+                               label?: string): PackageRecord {
+  return { key, ...(label ? { label } : {}), recordPath: state.recordPath ?? "",
+           fields: state.fields, choices: { ...state.choices },
+           relations: state.relations.map((r) => ({ ...r })) };
+}
+
+/** The records of the package, the one on screen in its current state. */
+export function packageRecords(state: MappingEditorState): PackageRecord[] {
+  return (state.records ?? []).map((r) => r.key === state.activeRecord
+    ? snapshotRecord(state, r.key, r.label) : r);
+}
+
+/** A key for a new record, from its path: `/STARC_collection/Object` → `object`,
+ *  made unique among the keys already taken. */
+export function recordKeyOf(path: string, taken: string[]): string {
+  const base = (path.split("/").filter(Boolean).pop() ?? "record")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "record";
+  let key = base;
+  for (let i = 2; taken.includes(key); i++) key = `${base}_${i}`;
+  return key;
+}
+
+function buildPackage(state: MappingEditorState): Record<string, unknown> {
+  const records = packageRecords(state).map((r) => {
+    const out: Record<string, unknown> = {
+      key: r.key,
+      ...(r.label ? { label: r.label } : {}),
+      record_path: r.recordPath,
+      column_mappings: columnsOf(state.format, r.fields, r.choices),
+    };
+    const relations = relationsOf(r.relations);
+    if (relations.length) out.relations = relations;
+    return out;
+  });
+  const links = (state.recordLinks ?? [])
+    .filter((l) => l.source && l.target)
+    .map((l) => {
+      const out: Record<string, unknown> = { source: l.source, target: l.target, by: l.by };
+      if (l.by === "key") {
+        out.source_field = l.source_field ?? "";
+        out.target_field = l.target_field ?? "";
+      }
+      if (l.edge_type) out.edge_type = l.edge_type;
+      return out;
+    });
+  const mapping: Record<string, unknown> = {
+    name: state.name.trim() || "untitled-mapping",
+    version: "1.0",
+    // the format only: each record says its own path
+    source_settings: { format_type: state.format },
+    records,
+  };
+  if (links.length) mapping.record_links = links;
+  return mapping;
+}
+
+function relationsOf(relations: RelationDraft[]): RelationDraft[] {
+  return relations
+    .filter((r) => r.source_column && r.target_column && r.edge_type)
+    .map((r) => ({ ...r }));
+}
+
+function columnsOf(format: string, fields: MappingField[],
+                   choices: Record<string, FieldChoice>): Record<string, Record<string, unknown>> {
+  const state = { format, fields, choices };
   const columns: Record<string, Record<string, unknown>> = {};
   const idField = Object.entries(state.choices)
     .find(([, choice]) => choice.role === "id")?.[0];
@@ -454,20 +583,17 @@ export function buildMapping(state: MappingEditorState): Record<string, unknown>
       case "relation":
         column.is_relation = true;
         break;
+      case "linked":
+        // the class is `cidoc` (above); which node type it becomes, and whether
+        // the edge is allowed, is the library's answer at import
+        column.is_linked_entity = true;
+        if (choice.link_edge_type) column.link_edge_type = choice.link_edge_type;
+        if (choice.separator) column.separator = choice.separator;
+        break;
     }
     columns[field.name] = column;
   }
-  const mapping: Record<string, unknown> = {
-    name: state.name.trim() || "untitled-mapping",
-    version: "1.0",
-    source_settings: sourceSettings(state),
-    column_mappings: columns,
-  };
-  const relations = state.relations
-    .filter((r) => r.source_column && r.target_column && r.edge_type)
-    .map((r) => ({ ...r }));
-  if (relations.length) mapping.relations = relations;
-  return mapping;
+  return columns;
 }
 
 function sourceSettings(state: MappingEditorState): Record<string, unknown> {
@@ -505,13 +631,31 @@ export function edgeKey(sourceType: string, targetType: string): string {
 /** The EM type a field will produce, as far as this side can tell: the CIDOC
  *  class's first candidate, from the catalog the library sent. Used to ASK for
  *  the legal edges — never to decide anything. */
-export function typeOfField(state: MappingEditorState, field: string
+export function typeOfField(state: MappingEditorState, field: string,
+                            choices: Record<string, FieldChoice> = state.choices
                             ): string | null {
-  const choice = state.choices[field];
+  const choice = choices[field];
   if (!choice) return null;
   if (choice.role === "property") return state.propertyType ?? null;
   const entry = state.catalog.find((c) => c.cidoc === choice.cidoc);
   return entry ? entry.em_type : null;
+}
+
+/** MICRO-PT55 · the type of a RECORD: the type its id field will produce. */
+export function typeOfRecord(state: MappingEditorState, key: string): string | null {
+  const record = packageRecords(state).find((r) => r.key === key);
+  if (!record) return null;
+  const id = Object.entries(record.choices).find(([, c]) => c.role === "id")?.[0];
+  return id ? typeOfField(state, id, record.choices) : null;
+}
+
+/** MICRO-PT55 · the pair of types whose legal edges a linked field asks for:
+ *  the record's (its id) and the entity's (its class). */
+export function linkedPair(state: MappingEditorState, field: string): [string, string] | null {
+  const id = Object.entries(state.choices).find(([, c]) => c.role === "id")?.[0];
+  const source = id ? typeOfField(state, id) : null;
+  const target = typeOfField(state, field);
+  return source && target ? [source, target] : null;
 }
 
 // ── the panel ───────────────────────────────────────────────────────────────
@@ -538,8 +682,12 @@ export function renderMappingEditor(host: HTMLElement,
   panel.appendChild(sourceBox(state, handlers, busy));
   panel.appendChild(mappingBox(state, handlers, busy));
   if ((state.mappingKind ?? "authored") === "authored" && state.fields.length) {
+    // MICRO-PT55 · an XML is a tree of several kinds of entity: the package of
+    // records comes first, then the fields of the record on screen
+    if (state.format === "xml" && handlers.addRecord) panel.appendChild(packageBox(state, handlers, busy));
     panel.appendChild(fieldsBox(state, handlers, busy));
     panel.appendChild(relationsBox(state, handlers, busy));
+    if ((state.records?.length ?? 0) >= 2 && handlers.addLink) panel.appendChild(linksBox(state, handlers, busy));
     panel.appendChild(outputBox(state, handlers, busy));
   }
   if (state.mappingKind === "spot" && state.spotOn) panel.appendChild(spotBox(state, handlers, busy));
@@ -973,7 +1121,7 @@ function fieldsBox(state: MappingEditorState, h: MappingEditorHandlers,
   return section;
 }
 
-const ROLES: FieldRole[] = ["", "id", "description", "property", "relation"];
+const ROLES: FieldRole[] = ["", "id", "description", "property", "relation", "linked"];
 
 function fieldRow(state: MappingEditorState, h: MappingEditorHandlers,
                   field: MappingField, busy: boolean): HTMLElement {
@@ -1069,9 +1217,166 @@ function fieldRow(state: MappingEditorState, h: MappingEditorHandlers,
       { ...choice, property_name: propertyName.value }));
     role.appendChild(propertyName);
   }
+  if (choice.role === "linked") role.appendChild(linkedControls(state, h, field, choice, busy));
 
   row.append(name, samples, target, role);
   return row;
+}
+
+/** MICRO-PT55 · a linked entity's two questions: by which edge the record holds
+ *  it (the ones the datamodel allows between the record and the class picked;
+ *  none = the library's generic link, said by the verdict), and the separator
+ *  of a list in one value. */
+function linkedControls(state: MappingEditorState, h: MappingEditorHandlers,
+                        field: MappingField, choice: FieldChoice, busy: boolean): HTMLElement {
+  const wrap = document.createElement("span");
+  wrap.className = "me-linked";
+  const pair = linkedPair(state, field.name);
+  const options = pair ? state.edgeOptions[edgeKey(pair[0], pair[1])] ?? [] : [];
+  const edge = document.createElement("select");
+  edge.disabled = busy;
+  edge.title = t("me.linkEdgeWhy");
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = options.length ? t("me.linkEdgeNone") : t("me.linkEdgeGeneric");
+  edge.appendChild(none);
+  for (const option of options) {
+    const item = document.createElement("option");
+    item.value = option.edge_type;
+    item.textContent = option.cidoc ? `${option.edge_type} · ${option.cidoc}` : option.edge_type;
+    edge.appendChild(item);
+  }
+  edge.value = choice.link_edge_type ?? "";
+  edge.addEventListener("change", () => h.setChoice(field.name,
+    { ...choice, link_edge_type: edge.value || undefined }));
+  const sep = document.createElement("input");
+  sep.type = "text";
+  sep.className = "me-sep";
+  sep.size = 3;
+  sep.value = choice.separator ?? "";
+  sep.placeholder = t("me.separator");
+  sep.title = t("me.separatorWhy");
+  sep.disabled = busy;
+  sep.addEventListener("change", () => h.setChoice(field.name,
+    { ...choice, separator: sep.value || undefined }));
+  wrap.append(edge, sep);
+  return wrap;
+}
+
+/** MICRO-PT55 · THE PACKAGE: the records gathered, the one on screen marked;
+ *  add the one on screen, open another, take one out. */
+function packageBox(state: MappingEditorState, h: MappingEditorHandlers,
+                    busy: boolean): HTMLElement {
+  const section = box("me.package");
+  const records = state.records ?? [];
+  const hint = document.createElement("p");
+  hint.className = "me-muted";
+  hint.textContent = records.length ? t("me.packageCount", { n: String(records.length) })
+                                    : t("me.packageHint");
+  section.appendChild(hint);
+  for (const record of records) {
+    const row = document.createElement("div");
+    row.className = "me-row me-record" + (record.key === state.activeRecord ? " me-active" : "");
+    row.dataset.record = record.key;
+    const label = document.createElement("span");
+    label.textContent = `${record.key} · ${record.recordPath}`;
+    const mapped = record.key === state.activeRecord ? mappedCount(state)
+      : Object.values(record.choices).filter((c) => c && c.role).length;
+    const count = document.createElement("span");
+    count.className = "me-muted";
+    count.textContent = t("me.recordMapped", { n: String(mapped) });
+    const open = document.createElement("button");
+    open.textContent = record.key === state.activeRecord ? t("me.recordOnScreen") : t("me.recordOpen");
+    open.disabled = busy || record.key === state.activeRecord;
+    open.addEventListener("click", () => h.openRecord?.(record.key));
+    const drop = document.createElement("button");
+    drop.className = "me-x";
+    drop.textContent = "✕";
+    drop.title = t("me.recordRemove");
+    drop.disabled = busy;
+    drop.addEventListener("click", () => h.removeRecord?.(record.key));
+    row.append(label, count, open, drop);
+    section.appendChild(row);
+  }
+  const inPackage = records.some((r) => r.key === state.activeRecord);
+  const add = document.createElement("button");
+  add.textContent = inPackage ? t("me.recordAddAnother") : t("me.recordAdd");
+  add.title = t("me.recordAddWhy");
+  add.disabled = busy || !state.recordPath;
+  add.addEventListener("click", () => h.addRecord?.());
+  section.appendChild(add);
+  return section;
+}
+
+/** MICRO-PT55 · the links between two kinds of record — by position in the
+ *  tree or by key — and the edge, from what the datamodel allows between the
+ *  two records' types. */
+function linksBox(state: MappingEditorState, h: MappingEditorHandlers,
+                  busy: boolean): HTMLElement {
+  const section = box("me.links");
+  const keys = (state.records ?? []).map((r) => r.key);
+  (state.recordLinks ?? []).forEach((link, index) => {
+    const row = document.createElement("div");
+    row.className = "me-row me-link";
+    const source = fieldSelect(keys, link.source, busy, (value) =>
+      h.setLink?.(index, { ...link, source: value, edge_type: "" }));
+    const target = fieldSelect(keys, link.target, busy, (value) =>
+      h.setLink?.(index, { ...link, target: value, edge_type: "" }));
+    const by = document.createElement("select");
+    by.disabled = busy;
+    for (const value of ["tree", "key"] as const) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = t(`me.linkBy.${value}`);
+      by.appendChild(option);
+    }
+    by.value = link.by;
+    by.addEventListener("change", () => h.setLink?.(index,
+      { ...link, by: by.value as RecordLinkDraft["by"] }));
+    row.append(source, arrow(), target, by);
+    if (link.by === "key") {
+      for (const side of ["source_field", "target_field"] as const) {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "me-keypath";
+        input.value = link[side] ?? "";
+        input.placeholder = t(`me.link.${side}`);
+        input.disabled = busy;
+        input.addEventListener("change", () => h.setLink?.(index, { ...link, [side]: input.value }));
+        row.appendChild(input);
+      }
+    }
+    const s = typeOfRecord(state, link.source);
+    const tt = typeOfRecord(state, link.target);
+    const options = s && tt ? state.edgeOptions[edgeKey(s, tt)] ?? [] : [];
+    const edge = document.createElement("select");
+    edge.disabled = busy;
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = options.length ? t("me.linkEdgeNone") : t("me.linkEdgeGeneric");
+    edge.appendChild(none);
+    for (const option of options) {
+      const item = document.createElement("option");
+      item.value = option.edge_type;
+      item.textContent = option.cidoc ? `${option.edge_type} · ${option.cidoc}` : option.edge_type;
+      edge.appendChild(item);
+    }
+    edge.value = link.edge_type;
+    edge.addEventListener("change", () => h.setLink?.(index, { ...link, edge_type: edge.value }));
+    const drop = document.createElement("button");
+    drop.className = "me-x";
+    drop.textContent = "✕";
+    drop.disabled = busy;
+    drop.addEventListener("click", () => h.removeLink?.(index));
+    row.append(edge, drop);
+    section.appendChild(row);
+  });
+  const add = document.createElement("button");
+  add.textContent = t("me.addLink");
+  add.disabled = busy;
+  add.addEventListener("click", () => h.addLink?.());
+  section.appendChild(add);
+  return section;
 }
 
 /** The relations — the same gesture as the canvas: pick two ends, pick the edge
