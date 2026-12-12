@@ -781,7 +781,10 @@ function ptLand(win: Win): void {
     ptPaint(win);
     draw();
     const sel = selectedId;
-    if (sel) requestAnimationFrame(() => { if (activeWin().id === win.id) centerOn(sel); });
+    // MICRO-PT49 · a frame later the focus may have followed the pointer to
+    // another area: the centring acts on the window the gesture started from
+    // (check-focus-parity), never skipped and never in another window
+    if (sel) requestAnimationFrame(() => { if (winAreas.has(win.id)) focusThen(win, () => centerOn(sel)); });
   });
 }
 // ── MICRO-PT11 · EMBARGO (landscape-matrix) · the tab «Landscape Matrix» ──

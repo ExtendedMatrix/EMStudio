@@ -61,7 +61,10 @@ export const CONNECTOR_API_VERSION = "1.0.0";
  *  Declared here because the handshake has to say what we speak, and the one
  *  place that knew it was a header field on whatever document happened to be
  *  open. */
-export const EMJSON_SCHEMA_VERSION = "2";
+//  MICRO-PT49 · 3 since s3Dgraphy's MICRO-RS1 (4 Dec 2026: an RM carries no
+//  address of its own), which this build reads and writes (rm-family.ts,
+//  feef4546); it had stayed at 2, and EMtools — stamping 3 — was refused.
+export const EMJSON_SCHEMA_VERSION = "3";
 
 /**
  * CONSUMERS · the read-only half of the same contract.
