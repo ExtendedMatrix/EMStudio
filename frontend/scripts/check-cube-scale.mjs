@@ -46,8 +46,8 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 // ── 1 · the rules ────────────────────────────────────────────────────────────
 const main = read("frontend/src/main.ts");
 const i18n = read("frontend/src/i18n.ts");
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]);
-const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]);
+const openI18n = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
 const lcSrc = read("frontend/src/landscape-cube.ts");
 const keys = new Set([...lcSrc.matchAll(/"(lc\.(?:fs|sync|besides|legend\.volume)[\w.]*)"/g)].map((m) => m[1]));
 for (const k of ["lc.fs.label", "lc.fs.all", "lc.fs.count", "lc.fs.none", "lc.fs.noneIn", "lc.sync", "lc.syncTitle", "lc.besidesTitle", "lc.legend.volume"]) keys.add(k);

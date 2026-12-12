@@ -7564,15 +7564,28 @@ test("PU3.views", "PULIZIA p.3 · viste del grafo: niente «Grafo completo»; «
   const doc = fixture("TempluMare");
   doc.graph.nodes.push({ id: "pu3-study", node_type: "study", name: "PU3 study", data: { hdto_role: "study" } });
   const { p, ctx, errors } = await open({ doc, locale: "it" });
-  const seg = () => p.evaluate(() => [...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar button')].filter((b) => b.offsetParent && !b.closest(".dd-menu")).map((b) => b.textContent.trim()));
-  const mode = (label) => p.evaluate((label) => [...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar button')].find((b) => b.offsetParent && !b.closest(".dd-menu") && b.textContent.trim() === label)?.click(), label);
+  // MICRO-PT49 · the views are the segments of the head (community) or, since
+  // MICRO-PT11, the options of its view selector «← view ▾ →» (lab): read both,
+  // choose by the one that is there
+  const seg = () => p.evaluate(() => [...[...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar button')].filter((b) => b.offsetParent && !b.closest(".dd-menu")).map((b) => b.textContent.trim()),
+    ...[...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar [data-gview-pick] option')].map((o) => o.textContent.trim())]);
+  const mode = (label) => p.evaluate((label) => {
+    const b = [...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar button')].find((b) => b.offsetParent && !b.closest(".dd-menu") && b.textContent.trim() === label);
+    if (b) { b.click(); return true; }
+    const sel = document.querySelector('.tile-area[data-win="canvas:1"] .tile-bar [data-gview-pick]');
+    const o = sel && [...sel.options].find((o) => o.textContent.trim() === label);
+    if (!o) return false;
+    sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }, label);
   const panel = () => p.evaluate(() => [...document.querySelectorAll("#filter-panel .fp-row")].map((e) => e.textContent.trim()));
   const r = { segs: await seg(), chip: await p.evaluate(() => !!document.querySelector('[data-act="graph-paradata"]')) };
   await p.evaluate(() => document.getElementById("btn-view-props")?.click());
   await p.waitForTimeout(300);
   r.matrixPanel = await panel();
   await p.evaluate(() => document.querySelector("#filter-panel .fp-close")?.click());
-  await mode("Grafo");
+  // MICRO-PT49 · the Graph is «Liquid Graph» in Italian too since MICRO-PT4 (mode.graph)
+  r.toGraph = await mode("Liquid Graph");
   await p.waitForTimeout(1500);
   r.on = await p.evaluate(() => window.__EM_SCENE__().nodes.length);
   r.studyOn = await p.evaluate(() => window.__EM_SCENE__().nodes.includes("pu3-study"));
@@ -7589,7 +7602,7 @@ test("PU3.views", "PULIZIA p.3 · viste del grafo: niente «Grafo completo»; «
   await p.screenshot({ path: SHOT("pu3-filtro-grafo-hdto") }).catch(() => {});
   await p.evaluate(() => document.querySelector("#filter-panel .fp-close")?.click());
   // MICRO-PT32 · «Paradata graph» (it was «Paradati dei grafi»), first in the list
-  await mode("Paradata graph");
+  r.toParadata = await mode("Paradata graph");
   await p.waitForTimeout(1200);
   // the graph's node: what is selected and clicked is its square glyph
   r.rootBox = await p.evaluate(async () => {
@@ -7603,7 +7616,7 @@ test("PU3.views", "PULIZIA p.3 · viste del grafo: niente «Grafo completo»; «
     return { draws: sh.drawsAsGlyph("graph"), aspect: sh.glyphAspect("graph") };
   });
   await ctx.close();
-  const pass = !r.segs.includes("Grafo completo") && !r.segs.includes("Multigrafo") && r.segs.includes("Paradata graph") && !r.chip
+  const pass = r.toGraph && r.toParadata && !r.segs.includes("Grafo completo") && !r.segs.includes("Multigrafo") && r.segs.includes("Paradata graph") && !r.chip
     && r.matrixPanel.some((x) => /Monocromo/.test(x)) && !r.graphPanel.some((x) => /Monocromo/.test(x)) && r.graphPanel.some((x) => /^HDT-O/.test(x))
     && r.hdtoChecked === true && r.on > r.off && r.studyOn && !r.studyOff && r.square.draws === true && r.square.aspect === 1 && !errors.length;
   return { pass, detail: { ...r, errors } };

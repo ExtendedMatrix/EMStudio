@@ -67,8 +67,8 @@ ok(/const FO_ON = LAB && featureOn\("functional-overlay"\);/.test(main), "main.t
   eq(bad, [], "every use of the module in main.ts sits behind FM_ON (or LAB)");
 }
 const i18n = read("frontend/src/i18n.ts");
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]);
-const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]);
+const openI18n = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
 const fmSrc = read("frontend/src/functional-matrix.ts");
 const usedKeys = new Set([...fmSrc.matchAll(/\bt\("(fm\.[\w.]+)"/g), ...main.matchAll(/"(fm\.[\w.]+)"/g)].map((m) => m[1]));
 for (const dyn of ["fm.ev.stratigraphic", "fm.ev.documentary", "fm.ev.reconstructive", "fm.ev.symbol",

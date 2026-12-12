@@ -62,8 +62,8 @@ ok(/const FO_ON = LAB && featureOn\("functional-overlay"\);/.test(main), "main.t
   eq(bad, [], "every use of functional-overlay.ts in main.ts sits behind FO_ON");
 }
 const i18n = read("frontend/src/i18n.ts");
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]);
-const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]);
+const openI18n = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
 const foKeys = new Set([...main.matchAll(/"(fo\.[\w.]+)"/g)].map((m) => m[1]));
 for (const k of ["fo.btn", "fo.btnTitle", "fo.btnTitleOn", "fo.activitiesOff", "fo.activitiesOffTitle", "fo.activitiesOffShort", "fo.onToast", "fo.noBridge", "fo.border"]) foKeys.add(k);
 eq(labBlocks.length, 2, "two LAB_TEXTS blocks (EN, IT)");

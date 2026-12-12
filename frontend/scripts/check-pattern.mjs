@@ -49,8 +49,8 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const main = read("frontend/src/main.ts");
 ok(/const PT_ON = FM_ON;/.test(main), "main.ts: the tab Pattern behind PT_ON = FM_ON (functional-matrix, embargo)");
 const i18n = read("frontend/src/i18n.ts");
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]);
-const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]);
+const openI18n = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
 const keys = ["mode.pattern", "mode.patternTitle", "mode.braces", "mode.matrixBraces", "mode.matrixBracesTitle",
   "lm.zoom.closer", "lm.zoom.farther", "lm.zoom.toMatrix", "lm.zoom.first", "lm.zoom.last", "lm.zoom.stepOf",
   "fm.bubble.title.one", "fm.bubble.title.other", "fm.bubble.emptyTitle", "fm.bubble.close", "fm.legend.bubble", "fm.legend.empty", "fm.legend.type",

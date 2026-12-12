@@ -264,7 +264,7 @@ const PANEL_IDS = ["emtree", "nodelist", "inspector", "logpanel"];
 {
   const body = Sorg.dentro(TS, "selectWindow");
   ok(body.length > 0, "selectWindow was found");
-  ok(!Sorg.chiama(body, "renderTiles"),
+  ok(!Sorg.chiama(body, "renderTiles") && !Sorg.chiama(body, "renderTilesNow"),
     "selectWindow() must not call renderTiles(). The focus follows the mouse, " +
       "so that call made a movement of the pointer destroy and rebuild every " +
       "area — which is what `surface-scroll`, `wrapWin` and `releaseTilePanels` " +
@@ -529,7 +529,10 @@ const PANEL_IDS = ["emtree", "nodelist", "inspector", "logpanel"];
   ok(Sorg.chiama(panel, "area.style.setProperty"),
     "`--palette-w` is published on the element that reserves the width, by " +
       "`buildResourcePanel` — which every area goes through");
-  const tiles = Sorg.dentro(TS, "renderTiles");
+  // MICRO-PT49 · since MICRO-PF1 `renderTiles` is a wrapper that batches the
+  // tables (`batchEmData(renderTilesNow)`): the loop lives in `renderTilesNow`
+  ok(/batchEmData\(renderTilesNow\)/.test(Sorg.dentro(TS, "renderTiles")), "`renderTiles` lays out through `renderTilesNow` (PF1: the tables rebuilt once)");
+  const tiles = Sorg.dentro(TS, "renderTilesNow");
   ok(Sorg.chiama(tiles, "buildResourcePanel"),
     "…called by `renderTiles` for every area. It used to have to be called TWICE " +
       "— once in the loop over the areas and once for the wrap — because the wrap " +
@@ -641,7 +644,19 @@ const NINE = [
   // `renderAnnotator` (the guard that an image lands in the window that asked
   // for it), and went with it. None is declared now: a read of `activeWin()`
   // after an await must capture its window, or be declared again with a reason.
-  const DICHIARATE = [];
+  const DICHIARATE = [
+    // MICRO-PT49 · `scriptAppOp` (MICRO-SEG02) is ONE switch of the commands a
+    // script calls; the reader walks it top to bottom, so a read in a case is
+    // «after» the await of another case (`space.render`, `matrix.render`) that
+    // never runs on its way. And `windows.list` asks the question itself: which
+    // window is the focused one NOW — the environment is the answer.
+    { chi: "scriptAppOp", ramo: "", testo: "const act = activeWin().id",
+      perche: "another case's await is not on this path; «windows.list» reports the focused window, the environment is the answer" },
+    { chi: "scriptAppOp", ramo: "", testo: "activeWin().id",
+      perche: "«windows.active»: the script asks which window is focused now — the environment is the answer; no await on this path" },
+    { chi: "scriptAppOp", ramo: "", testo: 'const made = splitWindow(activeWin().id, args.split === "col" ? "col" : "row", activeWorkspace(), 0.5, "b")',
+      perche: "«windows.open» without an area opens beside the focused window, as the menu does; no await on this path" },
+  ];
   const nome = (d) => Sorg.identita({ funzione: d.chi, ramo: d.ramo, testo: d.testo });
 
   for (const e of esposte) {
@@ -693,6 +708,15 @@ const NINE = [
       testo: "activeWin().id !== win.id",
       perche: "`listen` is `addEventListener` with its unwire recorded: the " +
               "body runs on the detached window's `focus` event, never inline" },
+    // MICRO-PT49 · `registerScriptAction(id, fn)` (MICRO-SEG02,
+    // script-commands.ts) STORES the body; a script runs it later
+    // (`em.app.actions.magnify()`), and its first statement reads the focused
+    // window of THAT moment when the script names none — the window the
+    // command is about. Nothing is awaited before the read.
+    { chi: "(argomento di registerScriptAction)", ramo: "",
+      testo: "const id = (v.window as string | null) ?? activeWin().id",
+      perche: "stored by `registerScriptAction`, run when a script calls the " +
+              "action; the read is its first statement: the focused window of the command's moment" },
   ];
   for (const t of Sorg.tempoIgnoto(TS, "activeWin", "main.ts"))
     ok(IGNOTE.some((i) => nome(i) === Sorg.identita(t)),

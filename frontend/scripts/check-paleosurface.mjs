@@ -107,13 +107,13 @@ ok(/paleoSigDrawn/.test(scene.slice(scene.indexOf("const tick = () =>"), scene.i
 ok(/\.\.\.\(LAB \? \[\{ key: "s3_paleo"/.test(ov), "the overlay section only in the lab");
 ok(/paleo: FM_ON \? \(\) => pt9Scene\(win\.id\)/.test(main) && /FM_ON && v === "space" && g\.key === "s3_paleo"/.test(main), "main: the scene's option and the overlay's controls behind FM_ON");
 const keys = [...new Set([...main.matchAll(/"(pt9\.[A-Za-z.]+)"/g)].map((m) => m[1]))];
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\)/g)].map((m) => m[1]);
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\)/gm)].map((m) => m[1]);
 ok(labBlocks.length >= 2, "two LAB blocks (EN, IT)");
 for (const k of [...keys, "ov.group.s3_paleo", "ov.item.s3_paleo", "ov.item.s3_paleo_points", "ov.item.s3_paleo_cores", "pt9.mode.gradient", "pt9.rel.lower_bound", "pt9.family.documentary", "pt9.curve.smoothstep"]) {
   const n = labBlocks.filter((b2) => b2.includes(`"${k}":`)).length;
   ok(n >= 2, `${k}: in the LAB blocks EN and IT (${n})`);
 }
-const outside = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\)/g, "");
+const outside = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\)/gm, "");
 ok(!/"pt9\./.test(outside) && !/s3_paleo/.test(outside), "no PT9 text outside the LAB blocks");
 for (const r of ["/graph/paleosurface", "/graph/paleo-interpolate", "/graph/paleo-surface-import", "/graph/boreholes-table", "/graph/boreholes-import"])
   ok(bridge.includes(`"${r}"`), `bridge route ${r}`);

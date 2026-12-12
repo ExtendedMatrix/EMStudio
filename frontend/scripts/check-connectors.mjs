@@ -202,6 +202,18 @@ const blender = (over = {}) => ({
      "capabilities · …and grouping simply does not place it");
 }
 
+// ── 5b · MICRO-PT49 · the em.json schema this build declares is s3Dgraphy's ─
+// (it stayed at 2 after s3Dgraphy's RS1 bumped it to 3, and only a checkout
+// with EM-blender-tools beside it saw the refusal below)
+{
+  const exp = new URL("../../../s3Dgraphy/src/s3dgraphy/exporter/emjson_exporter.py", import.meta.url).pathname;
+  if (!existsSync(exp)) console.log("connectors: s3Dgraphy not beside this checkout — the schema case was SKIPPED (declared)");
+  else {
+    const theirs = /^SCHEMA_VERSION = (\d+)/m.exec(readFileSync(exp, "utf8"))?.[1] ?? null;
+    eq(C.EMJSON_SCHEMA_VERSION, theirs, "schema · EMJSON_SCHEMA_VERSION is s3Dgraphy's emjson_exporter.SCHEMA_VERSION");
+  }
+}
+
 // ── 6 · reference #1 still matches what this client reads ──────────────────
 {
   const emtools = new URL("../../../EM-blender-tools/sync_manager/connector.py",

@@ -35,8 +35,8 @@ const i18n = read("frontend/src/i18n.ts");
 const css = read("frontend/src/style.css");
 
 // ── 1 · the texts, under embargo ─────────────────────────────────────────────
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]);
-const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]);
+const openI18n = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
 const used = [...new Set([...`${main}\n${fm}`.matchAll(/["`]((?:pt6|fm\.rel|fm\.proposed|fm\.legend\.rel)\.[A-Za-z_.]+)["`]/g)].map((m) => m[1]))];
 // the keys built with a template: fm.rel.st.<status>, fm.rel.kind.<kind>, fm.legend.rel.<status>
 const built = ["derived", "declared", "consolidated", "conflict"].flatMap((s) => [`fm.rel.st.${s}`, `fm.legend.rel.${s}`])

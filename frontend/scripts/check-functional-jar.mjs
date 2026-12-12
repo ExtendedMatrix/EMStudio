@@ -84,8 +84,8 @@ const main = read("frontend/src/main.ts");
      "the jar's entry points refuse when FM_ON is false (folded in the community)");
 }
 const i18n = read("frontend/src/i18n.ts");
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]);
-const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]);
+const openI18n = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
 const jarSrc = read("frontend/src/functional-jar.ts");
 const wsSrc = read("frontend/src/workspace.ts");
 const keys = new Set([...jarSrc.matchAll(/\bt\("((?:jar|fw|ws)\.[\w.]+)"/g), ...main.matchAll(/"((?:jar|fw)\.[\w.]+)"/g),
@@ -115,14 +115,20 @@ for (const [profile, embargo] of [["community", true], ["none", true], ["lab", f
   if (want) {
     const f = W.WORKSPACES.find((w) => w.id === "functional");
     // MICRO-MF07 · the tab is the desk; A of MF05 stays a model of the «+»
-    eq(f.arrangement.wins.map((w) => w.type), ["functional-matrix", "graph", "functional-plan", "landscape-cube", "functional-proposals", "inspector", "table"],
-       "the tab (MF07, the desk): the Functional Matrix, the Matrix, the Space as a plan, the Cube, the Proposals, the Inspector, the table");
+    // MICRO-PT49 · read on the desk of today: since MICRO-PT11 (7 Dec) the
+    // Functional Matrix is a graph window on its view «pattern» (Works), the
+    // plan and the Cube are one Data cube, the Proposals a tab of the Review
+    // (the table on «Issues»); MICRO-PT28 L (9 Dec) put the Outliner over the
+    // Inspector on the right. check-functional-workspace holds the same desk.
+    const sig = (a) => a.wins.map((w) => `${w.type}${w.state?.view ? ":" + w.state.view : ""}`);
+    eq(sig(f.arrangement), ["graph:pattern", "graph", "data-cube", "outliner", "inspector", "table"],
+       "the tab (MF07 → PT11 → PT28, the desk): Works, the Matrix, the Data cube, the Outliner, the Inspector, the Review");
     const A = W.WORKSPACE_TEMPLATES.find((w) => w.id === "functional-a");
-    eq(A.arrangement.wins.map((w) => w.type), ["functional-matrix", "graph", "landscape-matrix", "inspector", "table"],
-       "A (a model of the «+»): the Functional Matrix, the Matrix, the Landscape Matrix, the Inspector, the table");
+    eq(sig(A.arrangement), ["graph:pattern", "graph", "graph:landscape", "inspector", "table"],
+       "A (a model of the «+»): Works, the Matrix, the Landscape Matrix (graph windows on their views, PT11), the Inspector, the table");
     eq(f.arrangement.wins.find((w) => w.name === "coherence").state, { "current.table.sheet": "Issues" }, "…the table on «Issues»: the coherence");
     const B = W.WORKSPACE_TEMPLATES.find((w) => w.id === "functional-b");
-    eq(B.arrangement.wins.map((w) => w.type), ["functional-matrix", "graph", "landscape-cube", "inspector", "table"], "B: the Cube in the place of the landscape");
+    eq(sig(B.arrangement), ["graph:pattern", "graph", "data-cube", "inspector", "table"], "B: the Cube (a Data cube, PT11) in the place of the landscape");
     ok(B.arrangement.layout.dir === "col" && B.arrangement.layout.a.b.win === "cube", "B: the Cube across, under the two Matrices");
   }
   const M = await load("menu-table.ts", profile, embargo);
@@ -280,37 +286,60 @@ const waitToast = (page, re, what) => page.waitForFunction((src) => new RegExp(s
     throw e;
   });
 const member = (page, m, u) => H(page, ([a, b]) => !!window.__EM_DRAG__.hasEdge?.(a, b, "is_in_functional_unit"), [m, u]);
+// MICRO-PT49 · the jump to a unit in the Matrix, and WAIT until the unit is in
+// sight in the Matrix's area (the jump frames it in an animation: the fixed
+// 900 ms of before sometimes read the point while it was still off the area —
+// 2179,229 on a desk 1700 wide — and the drag started nowhere)
+const showUnit = async (page, id) => {
+  const inSight = (u) => { const p = window.__EM_DRAG__.jarNodeScreen(u); if (!p) return false;
+    const r = document.querySelector(`.tile-area[data-win="${p.win}"]`)?.getBoundingClientRect();
+    return !!r && p.x > r.left + 4 && p.x < r.right - 4 && p.y > r.top + 30 && p.y < r.bottom - 4; };
+  for (let i = 0; i < 3; i++) {
+    await H(page, (u) => window.__EM_DRAG__.jarShow(u), id);
+    if (await page.waitForFunction(inSight, id, { timeout: 6000 }).then(() => true, () => false)) { await page.waitForTimeout(300); return; }
+  }
+  ok(false, `${id} brought into sight in the Matrix (${JSON.stringify(await H(page, (u) => window.__EM_DRAG__.jarNodeScreen(u), id))})`);
+};
 
 try {
   const { ctx, page, errors } = await open(DOC);
   // the workspace «Funzionale»: a tab, its areas
+  // MICRO-PT49 · read on the desk of today: the tab is called «Palinsesto»
+  // since MICRO-PT32 (its id stays «functional»); its areas are those of
+  // MICRO-PT11 + PT28 (Works = a graph window on its view «pattern», the plan
+  // and the Cube one Data cube, the Proposals a tab of the Review, the
+  // Outliner over the Inspector). The MF05 switch «⇄ Landscape Matrix / ⇄ Cubo»
+  // lived on the areas landscape-matrix / landscape-cube, which the desk no
+  // longer has (the Landscape is a view of the graph window, the Cube a mode
+  // of the Data cube — check-functional-workspace, check-landscape-matrix):
+  // its two assertions are gone with those areas.
   await page.waitForSelector('[data-ws="functional"]', { timeout: 30000 });
-  ok(true, "the tab «Funzionale» is on the bar (lab, switch on)");
-  ok(await H(page, () => /Funzionale/.test(document.querySelector('[data-ws="functional"]')?.textContent ?? "")), "…named «Funzionale»");
+  ok(true, "the tab «Palinsesto» is on the bar (lab, switch on)");
+  ok(await H(page, () => /Palinsesto/.test(document.querySelector('[data-ws="functional"]')?.textContent ?? "")), "…named «Palinsesto» (PT32)");
   await page.click('[data-ws="functional"]');
   await waitHits(page, { scope: ".tile-fmbody", kind: "unit" }, { timeout: 60000 });
   const wins = await H(page, () => window.__EM_DRAG__.wins().map((w) => w.type).sort());
-  eq(wins, ["functional-matrix", "functional-plan", "functional-proposals", "graph", "inspector", "landscape-cube", "table"].sort(),
-     "the tab (MF07, the desk): Matrix | Functional Matrix | Space and Cube, the Proposals, the Inspector and the coherence");
+  eq(wins, ["data-cube", "graph", "graph", "inspector", "outliner", "table"],
+     "the tab (MF07 → PT11 → PT28, the desk): the Matrix, Works, the Data cube, the Outliner over the Inspector, the Review");
   ok(await H(page, () => window.__EM_DRAG__.wins().find((w) => w.type === "table")?.state?.["current.table.sheet"] === "Issues"),
      "…the coherence is the table on «Issues»");
-  // Cube ⇄ Landscape
-  await page.waitForSelector('[data-switch-to="landscape-matrix"]', { timeout: 30000 });
-  await page.click('[data-switch-to="landscape-matrix"]');
-  await page.waitForFunction(() => window.__EM_DRAG__.wins().some((w) => w.type === "landscape-matrix") && !window.__EM_DRAG__.wins().some((w) => w.type === "landscape-cube"));
-  ok(true, "«⇄ Landscape Matrix»: the same area becomes the Landscape Matrix");
-  await page.waitForSelector('[data-switch-to="landscape-cube"]', { timeout: 30000 });
-  await page.click('[data-switch-to="landscape-cube"]');
-  await page.waitForFunction(() => window.__EM_DRAG__.wins().some((w) => w.type === "landscape-cube"));
-  ok(true, "«⇄ Cubo»: and back");
+  // MICRO-PT49 · since MICRO-PT4 Works opens on circles: «Open all» (its
+  // button in the window's head) gives the braces and their instances, which
+  // the gestures below read (the old area functional-matrix opened on braces)
+  {
+    const b = page.locator('.tile-fmbody [data-fm-fold-all="open"]').first();
+    ok(await b.count() > 0, "Works has «Open all» in its head");
+    await b.click();
+    await waitHits(page, { scope: ".tile-fmbody", kind: "inst" }, { timeout: 30000 });
+    ok(true, "…pressed: the works open in braces, their instances drawn");
+  }
   await shot(page, "jar-0-workspace");
   const fm = () => H(page, () => window.__EM_DRAG__.functionalMatrix());
   await page.waitForFunction(() => window.__EM_DRAG__.functionalMatrix().status === "ok", null, { timeout: 60000 });
   eq((await fm()).units, 6, "the Functional Matrix of the villa → castle: six units");
 
   // A · a unit FROM THE MATRIX into a brace: a real drag
-  await H(page, () => window.__EM_DRAG__.jarShow("US7"));
-  await page.waitForTimeout(900);
+  await showUnit(page, "US7");
   const placeBefore = await H(page, () => window.__EM_DRAG__.stored("US7"));
   const from = await H(page, () => window.__EM_DRAG__.jarNodeScreen("US7"));
   ok(!!from, `US7 drawn in the Matrix (${JSON.stringify(from)})`);
@@ -321,13 +350,17 @@ try {
   await page.mouse.down();
   await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 8 });
   await page.mouse.move(to.x, to.y, { steps: 8 });
-  ok((await geoms(page, ".tile-fmbody")).some((g) => g.live.drop?.unit === "CASTLE" && g.live.drop.ok),
-     "during the drag the castle's braces light up");
+  await page.waitForFunction(() => (window.__EM_DRAG__.fmGeomAll?.(".tile-fmbody") ?? []).some((g) => g.live?.drop), null, { timeout: 3000 }).catch(() => {});
+  { const lv = (await geoms(page, ".tile-fmbody")).map((g) => g.live);
+    const dbg = lv.some((l) => l.drop) ? "" : JSON.stringify(await H(page, (q) => ({ at: window.__EM_DRAG__.jarDropAt(q.x, q.y),
+      wraps: [...document.querySelectorAll(".tile-fmbody .fm-on-scene")].map((w) => ({ live: w.__fmLive?.drop ?? null, cls: w.className, vis: w.offsetWidth })),
+      under: document.elementFromPoint(q.x, q.y)?.className ?? null }), to));
+    ok(lv.some((l) => l.drop?.unit === "CASTLE" && l.drop.ok), `during the drag the castle's braces light up (${JSON.stringify(lv)} ${dbg})`); }
   await page.mouse.up();
   await page.waitForFunction(() => window.__EM_DRAG__.hasEdge("US7", "CASTLE", "is_in_functional_unit"), null, { timeout: 20000 });
   ok(true, "released in the braces: US7 is_in_functional_unit the castle");
   eq(await H(page, () => window.__EM_DRAG__.stored("US7")), placeBefore, "…the master stays where it was in the Matrix (nothing moved)");
-  await waitToast(page, /US7 → «castello» · ✓ viva nella vita dell'unità/, "the check of coherence at the release: «✓ viva nella vita dell'unità», with Annulla");
+  await waitToast(page, /US7 → «castello» · ✓ viva nella vita del work/, "the check of coherence at the release: «✓ viva nella vita del work» (the works, PT32–PT35), with Annulla");
   ok(await H(page, () => [...document.querySelectorAll("#toast .toast-action")].some((b) => /Annulla/.test(b.textContent))), "…the toast keeps «Annulla»");
   await waitHits(page, instQ("CASTLE:US7"), { timeout: 20000 });
   ok(true, "the Functional Matrix draws the instance CASTLE:US7");
@@ -386,13 +419,17 @@ try {
   eq([await member(page, "USM10", "CASTLE"), await member(page, "USM10", "HALL")], [true, true],
      "with Alt: COPIED — USM10 in the castle and in the hall (the wall of two rooms)");
   await waitToast(page, /USM10 anche in «sala» \(copia\)/, "…said «anche in «sala» (copia)»");
-  await waitHits(page, instQ("HALL:USM10"), { timeout: 20000 });
+  // MICRO-PT49 · the hall is a work nested in the castle: since MICRO-PT1/PT4 a
+  // nested work stays a BUBBLE after «Open all» (its members counted inside,
+  // the «?» of an empty one): the copy is drawn as its count, 1, no longer «?»
+  await page.waitForFunction(() => { const f = (window.__EM_DRAG__.fmFind?.({ scope: ".tile-fmbody", kind: "unit", id: "HALL" }) ?? [])[0]?.facts;
+    return !!f && f.count === "1" && f.empty === false; }, null, { timeout: 20000 });
+  ok(true, "…the Palimpsest draws it: the hall's bubble counts 1 member (it was empty, «?»)");
   await shot(page, "jar-1-copied", ".tile-fmbody");
   await H(page, () => window.__EM_DRAG__.undo());
 
   // C · «Leggi come…»: from the right click of the Matrix, a new unit
-  await H(page, () => window.__EM_DRAG__.jarShow("US7"));
-  await page.waitForTimeout(900);
+  await showUnit(page, "US7");
   await H(page, () => window.__EM_DRAG__.selectMany(["US7", "USM20"]));
   const pos = await H(page, () => window.__EM_DRAG__.jarNodeScreen("US7"));
   await page.mouse.click(pos.x, pos.y, { button: "right" });
@@ -432,7 +469,7 @@ try {
      "a new functional unit: name, scale, first epoch, inside the castle, its members, its function, the signed reading; selected");
   await waitHits(page, { scope: ".tile-fmbody", kind: "unit", id: await H(page, () => window.__EM_DRAG__.jar().last.unit), in: "CASTLE" }, { timeout: 20000 });
   ok(true, "…drawn as braces nested in the castle's");
-  await waitToast(page, /Nuovo pattern «cappella» con 2 membri · ✓/, "…the toast says it, checked");
+  await waitToast(page, /Nuovo work «cappella» con 2 membri · ✓/, "…the toast says it, checked");
   await shot(page, "jar-2-cappella", ".tile-fmbody");
   const nUnits = await H(page, () => window.__EM_DRAG__.allNodes().filter((n) => n.node_type === "FunctionalUnitNodeGroup").length);
   await H(page, () => window.__EM_DRAG__.undo());
@@ -460,15 +497,17 @@ try {
   await page.click(".ws-tab.ws-add");
   await page.waitForSelector("[data-ws-add-menu]", { timeout: 10000 });
   const models = await H(page, () => [...document.querySelectorAll("[data-ws-add-menu] [data-ws-add]")].map((b) => [b.dataset.wsAdd, b.textContent.trim()]));
-  ok(models.some(([k, l]) => k === "functional-desk" && /Funzionale · la scrivania/.test(l)) && models.some(([k, l]) => k === "functional-a" && /Funzionale A · tre viste/.test(l))
-     && models.some(([k, l]) => k === "functional-b" && /Funzionale B · zoom e cubo/.test(l)),
-     `the «+» offers the desk and the two layouts «Funzionale A · tre viste» and «Funzionale B · zoom e cubo» (${models.map((m) => m[0]).join(", ")})`);
+  // MICRO-PT49 · the names of PT32 («Palinsesto»), B's areas of PT11 (a Data cube)
+  ok(models.some(([k, l]) => k === "functional-desk" && /Palinsesto · la scrivania/.test(l)) && models.some(([k, l]) => k === "functional-a" && /Palinsesto A · tre viste/.test(l))
+     && models.some(([k, l]) => k === "functional-b" && /Palinsesto B · zoom e cubo/.test(l)),
+     `the «+» offers the desk and the two layouts «Palinsesto A · tre viste» and «Palinsesto B · zoom e cubo» (${models.map((m) => m[0]).join(", ")})`);
+  const before = await H(page, () => window.__EM_DRAG__.wins().map((w) => w.id));
   await page.click('[data-ws-add-menu] [data-ws-add="functional-b"]');
   await page.waitForSelector('[data-app-dialog="ws-add"] [data-dialog-ok]', { timeout: 10000 });
   await page.click('[data-app-dialog="ws-add"] [data-dialog-ok]');
-  await page.waitForFunction(() => window.__EM_DRAG__.wins().some((w) => w.type === "landscape-cube") && window.__EM_DRAG__.wins().some((w) => w.type === "functional-matrix"), null, { timeout: 30000 });
-  eq(await H(page, () => window.__EM_DRAG__.wins().map((w) => w.type).sort()), ["functional-matrix", "graph", "inspector", "landscape-cube", "table"].sort(),
-     "«Funzionale B» saved as a workspace of its own: the two Matrices, the Cube, the Inspector, the coherence");
+  await page.waitForFunction((b) => window.__EM_DRAG__.wins().some((w) => w.type === "data-cube" && !b.includes(w.id)), before, { timeout: 30000 });
+  eq(await H(page, () => window.__EM_DRAG__.wins().map((w) => w.type).sort()), ["data-cube", "graph", "graph", "inspector", "table"],
+     "«Palinsesto B» saved as a workspace of its own: Works and the Matrix, the Data cube, the Inspector, the coherence");
   await shot(page, "jar-5-variant-b");
   await H(page, () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
   eq(errors, [], "no page error");
@@ -479,7 +518,7 @@ try {
     const o = await open(DOC, { embargo: false });
     eq(await H(o.page, () => [typeof window.__EM_DRAG__.jar, !!document.querySelector('[data-ws="functional"]'),
                               [...document.querySelectorAll('[data-cmd="jarReadAs"]')].some((e) => e.offsetParent !== null)]),
-       ["undefined", false, false], "switch off: no jar hook, no tab «Funzionale», the command drawn nowhere");
+       ["undefined", false, false], "switch off: no jar hook, no tab «Palinsesto», the command drawn nowhere");
     await o.ctx.close();
   }
 
@@ -501,6 +540,11 @@ try {
     const nodes = Object.values(real.graphs)[0].nodes;
     const byName = (n) => nodes.find((x) => x.name === n)?.id;
     if (LAND) {
+      // MICRO-PT49 · the desk has no Landscape area of its own since MICRO-PT11:
+      // one is made beside Works, as the type menu does (check-landscape-matrix)
+      ok(await H(r.page, () => { const D = window.__EM_DRAG__; const cube = D.wins().find((w) => w.type === "data-cube")?.id;
+                                 const id = cube ? D.splitDoc(cube) : null; return !!id && D.retype(id, "landscape-matrix"); }),
+         "a Landscape Matrix area beside Works (the Data cube's area split, its type chosen)");
       await waitLm(r.page, undefined, "(g) => g.rows.length > 0", 90000).catch(() => {});
       ok(((await lm(r.page))?.rows ?? []).filter((x) => !x.appearance).length > 40, "the Landscape Matrix of Sarmizegetusa beside it (47 identities)");
     }
@@ -509,36 +553,48 @@ try {
     // here the Functional Matrix reads the landscape's horizons, not this Matrix's lanes
     if (LAND) {
       // (the Matrix's head is narrow here: the switch may sit in its overflow — pressed as the menu would)
-      // MICRO-UX3 · the switch is the segment «Matrix funzionale»; «Matrix» turns it off
-      const press = (mode = "functional") => H(r.page, (m) => { const b = document.querySelector(`.win-seg [data-mode="${m}"]`); b?.dispatchEvent(new MouseEvent("click", { bubbles: true })); return !!b; }, mode);
-      ok(await press(), "the Matrix of «Funzionale» has the segment «Matrix funzionale»");
+      // MICRO-PT49 · the segment «Matrix funzionale» of UX3 is gone since MICRO-PT1/PT11:
+      // the overlay is the Matrix head's toggle «Matrix · graffe» (`.win-act[data-mode="braces"]`,
+      // check-functional-overlay); pressed again it turns off
+      const press = () => H(r.page, () => { const b = [...document.querySelectorAll('.win-act[data-mode="braces"]')][0]; b?.dispatchEvent(new MouseEvent("click", { bubbles: true })); return !!b; });
+      ok(await press(), "the Matrix of «Palinsesto» has the toggle «Matrix · graffe»");
       await r.page.waitForSelector("[data-fo-note]", { timeout: 30000 });
       await r.page.waitForFunction(() => document.querySelector("[data-fo-note]")?.getAttribute("data-fo-note") === "lanes", null, { timeout: 60000 })
         .catch(() => {});
       const note = await H(r.page, () => { const n = document.querySelector("[data-fo-note]"); return [n?.getAttribute("data-fo-note"), n?.textContent]; });
       eq(note[0], "lanes", `the overlay on, a landscape open: the note says «altre corsie», not «vista per attività spenta» (${note[1]})`);
-      await press("matrix");
+      await press();
     }
     // a real drag: SU007 is in the courtyard; drag USV103 (not read) into the portico
     const cand = a.coherence.coverage ? Object.values(a.coherence.coverage).flatMap((c) => c.unread) : [];
     const free = cand.find((u) => nodes.find((n) => n.id === u && n.node_type === "US"));
     ok(!!free, `a unit no functional unit reads (${free ? nodes.find((n) => n.id === free).name : "?"})`);
     await H(r.page, (u) => window.__EM_DRAG__.jarShow(u), free);
-    await r.page.waitForTimeout(900);
+    await r.page.waitForTimeout(900);   // (here a unit out of sight is said and skipped below)
     const p0 = await H(r.page, (u) => window.__EM_DRAG__.jarNodeScreen(u), free);
     const portico = id["portico (colonnato e architrave)"];
     if (p0) {
+      // MICRO-PT49 · Works opens on the circles of its step (PT4, here «building»):
+      // «Open all» opens the temple's braces, the portico (a room) drawn in them
+      await r.page.locator('.tile-fmbody [data-fm-fold-all="open"]').first().click();
+      await waitHits(r.page, unitQ(portico), { timeout: 30000 });
+      ok(true, "«Open all»: the portico drawn inside the temple's braces");
       // the portico in sight: the panel scrolled (an SVG panel) or panned (on the engine) to it
       await H(r.page, (u) => { const h = (window.__EM_DRAG__.fmFind({ scope: ".tile-fmbody", kind: "unit", id: u }) ?? [])[0];
-        const w = document.querySelector(".tile-fmbody .fm-scroll"); if (!h || !w) return;
+        // MICRO-PT49 · the area that draws it (a Landscape Matrix area may come first)
+        const w = [...document.querySelectorAll(".tile-fmbody .fm-scroll")].find((x) => { const win = x.closest(".tile-area")?.dataset.win;
+          return !!win && (window.__EM_DRAG__.fmFind({ scope: `.tile-area[data-win="${win}"]`, kind: "unit", id: u }) ?? []).length > 0; }); if (!h || !w) return;
         const r = w.getBoundingClientRect(); const dx = h.sx - (r.left + r.width / 2), dy = h.sy - (r.top + r.height / 2);
         if (w.classList.contains("fm-canvas") && w.dataset.fmWin && window.__EM_DRAG__.pt10View) { const v = window.__EM_DRAG__.pt10View(w.dataset.fmWin); window.__EM_DRAG__.pt10SetView(w.dataset.fmWin, { x: v.x - dx, y: v.y - dy }); }
         else w.scrollBy(dx, dy); }, portico);
       await r.page.waitForTimeout(300);
       const box2 = await hitBox(r.page, unitQ(portico));
-      const tgt = { x: box2.x + box2.width - 25, y: box2.y + box2.height - 10 };
+      // MICRO-PT49 · a nested work may be a bubble (PT1): its drop point is its centre
+      const kind2 = (await find(r.page, unitQ(portico))).find((x) => !x.appearance)?.kind;
+      const tgt = kind2 === "bubble" ? { x: box2.x + box2.width / 2, y: box2.y + box2.height / 2 } : { x: box2.x + box2.width - 25, y: box2.y + box2.height - 10 };
       const at = await H(r.page, (q) => window.__EM_DRAG__.jarDropAt(q.x, q.y), tgt);
-      ok(at === portico, `the drop point is in the portico's braces (${at}; from ${JSON.stringify(p0)} to ${JSON.stringify(tgt)})`);
+      const under2 = at === portico ? "" : await H(r.page, (q) => { const e = document.elementFromPoint(q.x, q.y); return `${e?.tagName}.${e?.className?.baseVal ?? e?.className} in ${e?.closest(".tile-area")?.dataset.win}; wraps ${[...document.querySelectorAll(".tile-fmbody .fm-scroll")].map((w) => w.closest(".tile-area")?.dataset.win + ":" + JSON.stringify(w.getBoundingClientRect())).join(" ")}`; }, tgt);
+      ok(at === portico, `the drop point is in the portico (${under2} ${kind2}: ${at}; from ${JSON.stringify(p0)} to ${JSON.stringify(tgt)})`);
       await r.page.mouse.move(p0.x, p0.y); await r.page.mouse.down();
       await r.page.mouse.move(tgt.x, tgt.y, { steps: 14 });
       await shot(r.page, "jar-3b-dragging");

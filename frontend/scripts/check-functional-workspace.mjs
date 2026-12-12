@@ -66,8 +66,8 @@ ok(/const FW_ON = LAB && featureOn\("functional-workspace"\);/.test(main), "main
      "an accepted proposal is written only with the switches on");
 }
 const i18n = read("frontend/src/i18n.ts");
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]);
-const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]);
+const openI18n = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
 const fpSrc = read("frontend/src/functional-proposals.ts");
 const lcSrc = read("frontend/src/landscape-cube.ts");
 const used = new Set([...fpSrc.matchAll(/"((?:fwp|fw|lc|fm)\.[\w.]+)"/g), ...lcSrc.matchAll(/"((?:fw|lc)\.[\w.]+)"/g),

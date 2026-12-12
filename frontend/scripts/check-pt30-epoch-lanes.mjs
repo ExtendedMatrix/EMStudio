@@ -58,13 +58,17 @@ const B = new M.DocumentStore(fresh());
 const dead = (x) => M.isRemoved(x);
 let relayouts = 0;
 let tick = 0;
+const T0 = Date.now();
 const wire = (from, to) => from.onOp((op) => {
   for (const w of M.opsForLocalChange(op, null)) {
     const nesting = (w.op === "add_edge" || w.op === "remove_edge") && w.edge_type === "has_sub_epoch";
     const touches = M.opTouchesEpochs(w, (id) => to.node(id)?.node_type);
     // the relay stamps the author and the clock (ws.py); a clock that only
     // grows, as the room's does between two gestures
-    to.applyCrdtOp(JSON.parse(JSON.stringify({ ...w, author: "0000-0000-0000-000A", ts: new Date(Date.parse("2026-12-11T10:00:00Z") + (++tick) * 10).toISOString() })));
+    // MICRO-PT49 · from NOW, not from a fixed day: the local stamps are the
+    // real clock's, and a relay frozen at 2026-12-11T10:00Z lost every
+    // last-writer-wins to them from the next day on (B's delete never reached A)
+    to.applyCrdtOp(JSON.parse(JSON.stringify({ ...w, author: "0000-0000-0000-000A", ts: new Date(T0 + (++tick) * 10).toISOString() })));
     if (touches) { const r = M.followRoomEpochs(to.doc.graph, dead, to.doc.layout, null, nesting); if (r.relayout) relayouts++; }
   }
 });

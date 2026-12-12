@@ -60,8 +60,8 @@ ok(/const LC_ON = LAB && featureOn\("landscape-cube"\);/.test(main), "main.ts: L
   ok(/if \(LC_ON\) \{\n  setLandscapeCubeHost\(/.test(main), "the host is given only with LC_ON");
 }
 const i18n = read("frontend/src/i18n.ts");
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]);
-const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]);
+const openI18n = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
 const lcSrc = read("frontend/src/landscape-cube.ts");
 const usedKeys = new Set([...lcSrc.matchAll(/"((?:lc|fm)\.[\w.]+)"/g), ...main.matchAll(/"(lc\.[\w.]+)"/g)].map((m) => m[1]));
 for (const dyn of ["lc.scale.building", "lc.scale.landscape", "fm.ev.stratigraphic", "fm.ev.documentary", "fm.ev.reconstructive",

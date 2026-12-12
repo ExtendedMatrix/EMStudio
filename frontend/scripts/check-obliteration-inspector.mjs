@@ -61,7 +61,7 @@ const it = i18n.slice(i18n.indexOf("const IT: Dict = {"), i18n.indexOf("const EL
 eq([...used].filter((k) => !en.includes(`"${k}":`)), [], `every text of the section (${used.size}) in EN`);
 eq([...used].filter((k) => !it.includes(`"${k}":`)), [], "…and in IT");
 eq((i18n.match(/"visib\./g) ?? []).length, 0, "no visib.* key left (renamed oblit.*)");
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]).join("\n");
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]).join("\n");
 eq([...used].filter((k) => labBlocks.includes(`"${k}"`)), [], "…none in the LAB_TEXTS blocks (EM core, not embargoed)");
 ok(!/oblit|visib/.test(read("frontend/src/features.ts")), "the section is not in the embargo's register (features.ts)");
 ok(!fs.existsSync(path.join(FE, "src/visibility-ui.ts")), "visibility-ui.ts is gone");
@@ -125,7 +125,11 @@ const ask = (route, unit) => fetch(`${B}${route}`, { method: "POST", headers: { 
   body: JSON.stringify({ doc: { version: "1", graph, header: container.header }, unit }) });
 {
   const h = await (await fetch(`${B}/health`)).json();
-  eq(h.bridge_level, 97, "the bridge says level 97 (95 this MICRO; 96 MICRO-LG12, POST /proxy-status; 97 MICRO-FILE-DELLA-STANZA, POST /gis/store)");
+  // MICRO-PT49 · the level is the bridge's own declaration (100 today: 99
+  // MICRO-ME3, 100 MICRO-AI1), not a number frozen here: the bridge that
+  // answers is the one of this tree, and it is at least 95 (this route, LG6)
+  const declared = Number(/^BRIDGE_LEVEL = (\d+)/m.exec(read("tools/em_bridge.py"))?.[1]);
+  ok(declared >= 95 && h.bridge_level === declared, `the bridge says its declared level ${declared} (≥ 95: POST /obliteration, this MICRO) — got ${h.bridge_level}`);
   const res = await ask("/obliteration", "F1");
   eq(res.status, 200, `POST /obliteration answers (${berr.split("\n").slice(-3).join(" | ")})`);
   const a = await res.json();

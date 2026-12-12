@@ -63,8 +63,8 @@ ok(/const LM_ON = LAB && featureOn\("landscape-matrix"\);/.test(main), "main.ts:
      "the host and the zoom are given only with LM_ON (the zoom with the Functional Matrix on too)");
 }
 const i18n = read("frontend/src/i18n.ts");
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]);
-const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]);
+const openI18n = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
 const lmSrc = read("frontend/src/landscape-matrix.ts");
 const usedKeys = new Set([...lmSrc.matchAll(/"(lm\.[\w.]+)"/g), ...main.matchAll(/"(lm\.[\w.]+)"/g)].map((m) => m[1]));
 for (const dyn of ["lm.rule.dated", "lm.rule.dated_declared", "lm.rule.declared_horizon", "lm.zoom.1", "lm.zoom.2", "lm.zoom.3",

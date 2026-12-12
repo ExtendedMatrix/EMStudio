@@ -29,6 +29,7 @@ import os from "node:os";
 import path from "node:path";
 // MICRO-PT37 · the Palimpsest is read from its scene (lab hooks), no longer from an SVG
 import { count, find, geoms, waitHits } from "./scene-probe.mjs";
+import { gatedLines } from "./gate-blocks.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -48,16 +49,19 @@ ok(/EMBARGO \(MICRO-SEG30\): part of the function `functional-matrix`/.test(mod)
   const names = imp[1].split(",").map((s) => s.trim().split(/\s+as\s+/).pop()).filter(Boolean);
   const lines = main.replace(imp[0], "").split("\n");
   const bad = [];
+  // MICRO-PT49 · also inside a gated spread `...(FM_ON ? { … } : {})` however
+  // long it has grown (the test hooks: pt5New sits 49 lines below its FM_ON)
+  const inside = gatedLines(lines, "FM_ON");
   for (const n of [...names, "ptCreate", "ptNest", "ptUnnest", "renderPatternParents"])
     lines.forEach((l, i) => {
       if (!new RegExp(`\\b${n}\\b`).test(l)) return;
-      if (!/FM_ON/.test(lines.slice(Math.max(0, i - 40), i + 1).join("\n"))) bad.push(`${n} @${i + 1}`);
+      if (!inside.has(i) && !/FM_ON/.test(lines.slice(Math.max(0, i - 40), i + 1).join("\n"))) bad.push(`${n} @${i + 1}`);
     });
   eq(bad, [], "every use of PT5 in main.ts sits behind FM_ON");
 }
 const i18n = read("frontend/src/i18n.ts");
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]);
-const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]);
+const openI18n = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
 const keys = [...new Set([...`${main}\n${mod}\n${read("frontend/src/functional-matrix.ts")}`.matchAll(/["`](pt5\.[A-Za-z.]+)["`]/g)].map((m) => m[1]))];
 ok(keys.length >= 25, `the PT5 texts used (${keys.length})`);
 eq(keys.filter((k) => !(labBlocks.length === 2 && labBlocks.every((b) => b.includes(`"${k}":`)))), [], "PT5's texts in both LAB_TEXTS blocks (EN + IT)");

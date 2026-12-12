@@ -66,9 +66,13 @@ ok(/const EMBARGO: readonly Feature\[\] = LAB \? \[/.test(featSrc) && /export co
 
 // the texts: inside LAB_TEXTS only, EN and IT
 const i18n = read("frontend/src/i18n.ts");
-const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/g)].map((m) => m[1]);
+// MICRO-PT49 · anchored at the start of a line: the doc comment at the top of
+// i18n.ts quotes «...(LAB_TEXTS ? { … } : {})» and an unanchored match began
+// THERE, taking the whole EN dictionary for a lab block (the open-dictionary
+// rules below then never read the EN words).
+const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n  \} : \{\}\),/gm)].map((m) => m[1]);
 eq(labBlocks.length, 2, "i18n.ts: two LAB_TEXTS blocks (EN, IT)");
-const openI18n = i18n.replace(/\.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/g, "");
+const openI18n = i18n.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
 for (const e of entries) {
   const desc = e.title.replace(/\.title$/, ".desc");
   ok(labBlocks.every((b) => b.includes(`"${e.title}":`) && b.includes(`"${desc}":`)), `«${e.id}»: title and description in both LAB_TEXTS blocks (EN + IT)`);
@@ -76,8 +80,19 @@ for (const e of entries) {
 }
 ok(labBlocks.every((b) => /"settings\.embargo":/.test(b) && /"settings\.embargoOn":/.test(b)), "the embargo's section words: lab only");
 ok(!/"settings\.embargo/.test(openI18n), "…and nowhere in the open dictionaries");
-ok(!/under embargo until|sotto embargo fino/.test(openI18n) && !/under embargo until/.test(read("frontend/index.html")),
-  "the community's words of «Experimental functions» no longer name an embargo");
+// MICRO-PT49 · read on the words of «Experimental functions» themselves: since
+// MICRO-UI3 (1 Dec) the publish flow says «under embargo until…» of a
+// PUBLICATION's date (pubflow.embargoUntil) — another embargo, public, not the
+// build's. The rule is stricter than before: no embargo word at all in the
+// section's keys nor in its HTML.
+{
+  const expWords = [...openI18n.matchAll(/"settings\.experimental[A-Za-z]*":\s*"([^"]*)"/g)].map((m) => m[1]);
+  const html = read("frontend/index.html");
+  const sect = html.slice(html.indexOf('id="settings-sect-experimental"'), html.indexOf("</section>", html.indexOf('id="settings-sect-experimental"')));
+  ok(expWords.length >= 10 && sect.length > 0, "the words of «Experimental functions» are found (EN + IT keys, the HTML section)");
+  ok(expWords.every((w) => !/embargo/i.test(w)) && !/embargo/i.test(sect),
+    "the community's words of «Experimental functions» no longer name an embargo");
+}
 
 // ── 2 · the two profiles as modules ─────────────────────────────────────────
 const mem = new Map();
@@ -230,7 +245,16 @@ ok(/"build:lab": "tsc --noEmit && EM_PROFILE=lab vite build"/.test(read("fronten
     if (m) names.push(m[1]);
   }
   const words = [...new Set([...names, ...EMBARGO_IDS, ...EMBARGO_IDS.map((id) => id.replace("-", " "))])];
-  const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "i");
+  // MICRO-PT49 · since MICRO-PT44 the view of the works is called «Works», a
+  // word of every English page («it works»): a one-word name is matched whole
+  // and with its capital (the name, not the verb); the others as before.
+  const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const multi = words.filter((w) => /[\s-]/.test(w));
+  const single = words.filter((w) => !/[\s-]/.test(w));
+  const reMulti = new RegExp(multi.map(esc).join("|"), "i");
+  const reSingle = single.length ? new RegExp(single.map((w) => `\\b${esc(w)}\\b`).join("|")) : null;
+  const re = { test: (t) => reMulti.test(t) || (reSingle ? reSingle.test(t) : false) };
+  ok(single.every((w) => w === "Works") && multi.length === words.length - single.length, `the one-word names are known: ${JSON.stringify(single)}`);
   ok(names.length === entries.length * 2, `the names of the five, EN + IT, read from i18n.ts (${names.length})`);
   ok(!re.test(read("docs/DEVELOPMENT.md")), "the developer guide explains the mechanism without naming them");
   const DOC = path.resolve(ROOT, "../EMStudio-doc/docs");

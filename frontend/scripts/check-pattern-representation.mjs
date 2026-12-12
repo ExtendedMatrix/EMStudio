@@ -113,7 +113,10 @@ const node = (id, share, children = [], pointOnly = false) => [id, { id, share, 
   const scene = read("../src/scene3d.ts"), main = read("../src/main.ts"), ov = read("../src/overlays.ts"), i18n = read("../src/i18n.ts"),
     bridge = read("../../tools/em_bridge.py");
   ok(/patterns\?: \(\) => ScenePatterns \| null;/.test(scene) && /placePatterns\(\);\n\s+\/\/ the camera moved/.test(scene), "the Space reads the patterns at every drawn frame, before the render");
-  ok(/repSigDrawn\) \{/.test(scene), "a change of the patterns wakes a resting Space");
+  // MICRO-PT49 · the rest condition grew (PT9 paleo, PT16 extractors, PT35 footprints):
+  // the patterns' signature is one term of it, no longer the last before «) {»
+  ok(/if \(!busy[^{]*\(opts\.patterns\?\.\(\)\?\.sig \?\? ""\) === repSigDrawn[^{]*\) \{\s*restStats\.rested\+\+/.test(scene)
+     && /repSigDrawn = set\?\.sig \?\? "";/.test(scene), "a change of the patterns wakes a resting Space");
   ok(/__spacePatterns = \(\) =>/.test(scene), "the probe of the forms");
   ok(/m\.opacity = base \*/.test(scene) && /content\.traverse\(\(x: any\) => \{ const id = x\.userData\?\.unitId/.test(scene) && !/o\.visible = false[^\n]*rep/.test(scene), "the members fade by their material (all their parts, wherever they hang), never by their visibility");
   ok(/\.\.\.\(LAB \? \[\{ key: "s3_patterns"/.test(ov), "the section «Pattern» only in the lab build");
@@ -122,7 +125,7 @@ const node = (id, share, children = [], pointOnly = false) => [id, { id, share, 
   ok(/if \(!FM_ON \|\| !store\) return null;\n\s+if \(!space3dShown\("s3_patterns", winId\)\) return null;/.test(main), "the overlay off: nothing represented");
   ok(/"\/graph\/pattern-representation"/.test(bridge) && /PRp\.write_declared\(/.test(bridge) && /PRp\.remove_declared\(/.test(bridge), "the bridge writes through s3Dgraphy");
   // texts: only inside the LAB blocks, EN and IT
-  const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n {2}\} : \{\}\),/g)].map((m) => m[1]);
+  const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n {2}\} : \{\}\),/gm)].map((m) => m[1]);
   const keys = [...new Set([...i18n.matchAll(/"(pt7\.[\w.]+|ov\.(?:group|item)\.s3_patterns)":/g)].map((m) => m[1]))];
   ok(keys.length >= 30, `the PT7 keys (${keys.length})`);
   for (const k of keys) {
@@ -169,7 +172,7 @@ const node = (id, share, children = [], pointOnly = false) => [id, { id, share, 
   ok(/if \(!FM_ON \|\| !st \|\| refuseReadOnly\(\)\) return;\n\s+const others = /.test(main), "«Compare with…» only in the lab, refused read-only");
   ok(/st\.addEdge\(fuId, other, "is_comparable_to", attributes\)/.test(main), "the comparison is one edge with its role and source");
   ok(/onPatternMenu: FM_ON \?/.test(main) && /modelKind: \(id\) => renderModelKind\(id\) \?\? \(FM_ON \? pt8GisLayerSection\(id\) : null\)/.test(main), "the menus behind FM_ON");
-  const labBlocks = [...i18n.matchAll(/\.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n {2}\} : \{\}\),/g)].map((m) => m[1]);
+  const labBlocks = [...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{([\s\S]*?)\n {2}\} : \{\}\),/gm)].map((m) => m[1]);
   const keys = [...new Set([...i18n.matchAll(/"(pt8\.[\w.]+)":/g)].map((m) => m[1]))];
   ok(keys.length >= 40, `the PT8 keys (${keys.length})`);
   for (const k of keys) {
@@ -178,7 +181,9 @@ const node = (id, share, children = [], pointOnly = false) => [id, { id, share, 
     ok(inLab === 2 && all === 2, `${k}: in two LAB blocks (EN + IT), nowhere else (${inLab}/${all})`);
   }
   const used = [...new Set([...(main + read("../src/functional-matrix.ts")).matchAll(/"(pt8\.[\w.]+)"/g)].map((m) => m[1]))];
-  const missing = used.filter((k) => !keys.includes(k));
+  // MICRO-PT49 · a key said with a number (tn, commit 3323ee21 «the singular in the
+  // titles of the Pattern view») lives as its two forms, .one and .other
+  const missing = used.filter((k) => !keys.includes(k) && !(keys.includes(`${k}.one`) && keys.includes(`${k}.other`)));
   ok(!missing.length, `every pt8 key used has its text (${missing.join(", ")})`);
 }
 
