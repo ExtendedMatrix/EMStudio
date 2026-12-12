@@ -20,7 +20,7 @@ import { renderResourcePanel } from "./resource-panel";
 import { renderFamily } from "./rm-family-ui";
 import { packagingLabel } from "./resources";
 import { processLabel } from "./views/dtc";
-import type { TwinSearchResult } from "./twins";
+import type { TwinRecord, TwinSearchResult } from "./twins";
 import { renderSitePosition } from "./study-panel";
 import { linksOfGraph } from "./links";
 import { chainCard, isChainNode } from "./hdto-card";
@@ -120,6 +120,10 @@ export interface InspectorCallbacks {
    *  when absent the panel offers no search at all and a provisional twin can
    *  still be made — the register is a suggestion, never a precondition. */
   searchTwins?: (term: string) => Promise<TwinSearchResult>;
+  /** MICRO-PT52 (lab, hdt-panel) · a record of the register opened as an HDT
+   *  on its own. Absent (the community build, the function off) = no button;
+   *  its words come with it, so no lab text lives in this module. */
+  openTwinHdt?: { label: string; title: string; run: (rec: TwinRecord, where: string) => void };
   /** CMD1 · send a 3D command to the connected host (Blender). Absent = the
    *  build has no command channel at all, and the actions are not drawn. */
   onCommand?: (verb: string, target: string) => void;

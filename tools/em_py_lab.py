@@ -643,6 +643,63 @@ def _heritage_route(handler: Any, route: str, raw: bytes) -> None:
     handler._json(out, status)
 
 
+# ── MICRO-PT52 · an HDT on its own ──────────────────────────────────────────
+#
+# ``POST /hdt-view`` with ``{doc, target?, lang?}`` → the HDT-O view of one HC1
+# (s3Dgraphy ``heritage.hdt_view``): the valuations with who wrote them and
+# the source of their dates, the crown, the declarations, the twins, the
+# identifications, the studies, HP3 — and the RING of nodes and edges the page
+# keeps when it cuts a light document out of a study. ``only`` says whether the
+# document is already an HDT on its own (``heritage.hdt_only``). Computed,
+# never written.
+
+def hdt_view_answer(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """``{doc, target?, lang?}`` → ``(status, answer)``."""
+    try:
+        from s3dgraphy import api  # noqa: PLC0415
+        from s3dgraphy import heritage as HE  # noqa: PLC0415
+    except ImportError as exc:
+        return 501, {"ok": False, "error": f"this s3dgraphy has no heritage: {exc}"}
+    if not hasattr(HE, "hdt_view"):
+        return 501, {"ok": False, "error": "this s3dgraphy has no heritage.hdt_view (older than MICRO-PT52)"}
+    doc = body.get("doc")
+    if not isinstance(doc, dict):
+        return 400, {"ok": False, "error": "doc (an em.json) is required"}
+    graph, _warnings = api.load_emjson(doc)
+    only = HE.hdt_only(graph)
+    target = str(body.get("target") or "") or only["centre"]
+    if not target:
+        return 200, {"ok": True, "only": False, "centre": None, "view": None,
+                     "outside": len(only["outside"])}
+    try:
+        view = HE.hdt_view(graph, target)
+    except KeyError as exc:
+        return 422, {"ok": False, "error": str(exc)}
+    for r in view["valuations"]:
+        r["authors"] = _names_out(graph, r["id"], "has_author")
+        r["sources"] = _date_sources(graph, r["id"])
+        for act in r["initiated_by"] + r["terminated_by"]:
+            act["sources"] = _date_sources(graph, act["id"])
+    return 200, {"ok": True, "only": only["only"], "centre": target, "view": view,
+                 "outside": len(only["outside"])}
+
+
+def _hdt_view_route(handler: Any, route: str, raw: bytes) -> None:
+    import json  # noqa: PLC0415
+    try:
+        body = json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception as exc:  # noqa: BLE001
+        handler._fail(400, f"bad JSON: {exc}")
+        return
+    try:
+        status, out = hdt_view_answer(body if isinstance(body, dict) else {})
+    except Exception as exc:  # pragma: no cover — surface to the UI
+        import traceback  # noqa: PLC0415
+        traceback.print_exc()
+        status, out = 500, {"ok": False, "error": f"hdt view failed: {exc}"}
+    handler._json(out, status)
+
+
 # ── MICRO-PT47 · the literature of a work ───────────────────────────────────
 #
 # ``POST /work-bibliography`` with ``{doc, work}`` → what the Inspector of a
@@ -703,6 +760,7 @@ POST_ROUTES: Dict[str, Callable[[Any, str, bytes], None]] = {
     "/functional-proposals": _functional_proposals_route,
     "/read-as": _read_as_route,
     "/heritage": _heritage_route,
+    "/hdt-view": _hdt_view_route,
 }
 
 

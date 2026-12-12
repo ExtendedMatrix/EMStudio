@@ -111,8 +111,8 @@ import {
   type IdentityProvider,
   type SignatureAuth,
 } from "./identity";
-import { renderInspector, repaintTimeRows } from "./inspector";
-import { searchTwins } from "./twins";
+import { renderInspector, repaintTimeRows, type InspectorCallbacks } from "./inspector";
+import { searchTwins, type TwinRecord } from "./twins";
 import {
   mountSurface,
   refreshSurfaces,
@@ -613,6 +613,7 @@ import { CARD_KEYS, computeDashboard, PRODUCED, PUBLICATION_SUBTYPE, PUBLICATION
          type BibEntry, type BibSource, type CardField, type CardKey, type CardLanguage } from "./study-desk";
 import { renderWorkBibliography, setWbHost, wbAsk, wbState } from "./work-bibliography";
 import { studyKindLabel } from "./hdto-card";
+import { HDT_DOC_KIND, askHdtView, hdtvAsk, hdtvReset, hdtvState, isHdtHeader, renderHdtView, type HdtvActions } from "./hdt-view";
 const HDT_ON = LAB && featureOn("hdt-panel") && FM_ON;
 /** MICRO-PT43 · the windows showing only the HDT (per person, this machine) */
 const hdtOnlyWins: Set<string> = HDT_ON ? (() => {
@@ -3685,6 +3686,13 @@ window.__EM_SCENE__ = () => {
   // MICRO-PT43 · the HDT panel's answer and the crown, for the probes (lab, hdt-panel)
   hdt: () => HDT_ON ? { status: hdtState().status, crowned: [...fmCrowned()], answer: hdtState().answer, only: [...hdtOnlyWins],
                         kinds: Object.fromEntries(hdtKindWins) } : null,
+  // MICRO-PT52 · an HDT on its own: the view's answer and the document in front, for the probes
+  hdtv: () => HDT_ON ? { status: hdtvState().status, answer: hdtvState().answer, isDoc: hdtvIsDoc(store),
+                         header: (store?.doc as { header?: Record<string, unknown> } | undefined)?.header ?? null,
+                         nodes: (store?.doc.graph.nodes ?? []).map((n) => [n.id, n.node_type, String(n.name ?? "")]),
+                         edges: (store?.doc.graph.edges ?? []).map((e) => [e.source, e.edge_type, e.target, (e as Record<string, unknown>).attributes ?? null]),
+                         from: emtree.active() ? hdtvFrom.get(emtree.active()!.id) ?? null : null,
+                         text: projectDocumentText() } : null,
   // MICRO-PT47 · the study desk (card, dashboard, bibliography) and the literature of a work, for the probes
   desk: () => deskProbe(),
   ...(FM_ON ? { workBib: (id: string) => { wbAsk(id); return wbState(id); } } : {}),
@@ -5605,6 +5613,7 @@ function renderInspectorInto(host: HTMLElement): void {
       // failure resolves to NO_REGISTER), and the panel says «no register
       // answered», which is not the same sentence as «there is none».
       searchTwins: (term) => searchTwins(term),
+      openTwinHdt: hdtvTwinOpener(),
       onCommand: (verb, target) => sendHostCommand(verb, target),
       // DOCUMENTATION → SHELF · the study's explicit selection. The locator is
       // the asset's own url (a room asset endpoint, or a path for a reference),
@@ -10408,6 +10417,8 @@ function loadContainerDocument(
     if (roomAgain) toast(msg);   // MICRO-PG1 · a reconnection: as before
   }
   refreshEMTree();
+  // MICRO-PT52 · an HDT on its own reopens in its view (lab)
+  if (!opts.room) hdtvAfterOpen(file.id);
   // G5 · a graph that a «New graph» left empty and somebody saved beside the
   // real one (San Pietro's «untitled graph»): proposed for removal, asked —
   // never removed in silence, and never when it is the file's only graph
@@ -24223,6 +24234,8 @@ function jarLassoDone(units: string[]): void {
 // the command of the menus and of F3 (menu-table.ts, `feature: functional-matrix`):
 // its button is the menus' (menu-ui.ts makes one per row); the jar answers it
 if (FM_ON) document.getElementById("btn-jar-read-as")?.addEventListener("click", () => { void jarReadAs(); });
+// MICRO-PT52 · File ▸ «Open an HDT…» (lab, hdt-panel)
+if (HDT_ON) document.getElementById("btn-open-hdt")?.addEventListener("click", () => { void openHdtDialog(); });
 // ── MICRO-PT11 · EMBARGO (functional-workspace) · THE REVIEW ───────────────
 //
 // E.D. (7 Dec 2026: «Proposals non deve essere un tool o integrato in
@@ -52064,9 +52077,12 @@ function renderStudyInto(body: HTMLElement): void {
     body.appendChild(emptyState("empty.study"));
     return;
   }
+  // MICRO-PT52 · an HDT on its own: the Study window is its HDT-O view
+  if (hdtvIsDoc(store)) { hdtvInto(body); return; }
   renderStudyPanel(body, store, {
     resolveAuthority: resolveAuthority,
     searchTwins: (term) => searchTwins(term),
+    openTwinHdt: hdtvTwinOpener(),
     onSetSitePosition: () => openSitePickerOnGraph(),
     geoSections: (h) => renderGeoSections(h, store!),
     otherStudyCodes: () => otherStudyCodes(),
@@ -83811,7 +83827,7 @@ function hdtDate(st: DocumentStore, owner: string, quale: "absolute_time_start" 
 }
 const hdtYear = (v: string): string => { const m = v.trim().match(/^-?\d+(\.\d+)?$/); return m ? v.trim() : ""; };
 
-function hdtActions(): HdtActions {
+function hdtActions(entity = false): HdtActions {
   return {
     t: (k, v) => t(k, v as Record<string, string>),
     authors: () => (store?.doc.graph.nodes ?? []).filter((n) => (n.node_type === "author" || n.node_type === "author_ai") && !isRemoved(n as unknown as Record<string, unknown>))
@@ -83833,7 +83849,7 @@ function hdtActions(): HdtActions {
         st.addNode({ id, node_type: ht, name: `${String(w.name ?? work)} HDT`, description: "", data: { hdt_status: "provisional" } } as EmNode);
         st.addEdge(work, id, "has_digital_twin");
       });
-      const msg = t("hdt.log.twin", { name: String(w.name ?? work) });
+      const msg = t(entity ? "hdtv.log.twin" : "hdt.log.twin", { name: String(w.name ?? work) });
       logInfo(msg, [work, id]);
       toastUndo(msg, st);
     },
@@ -83857,7 +83873,7 @@ function hdtActions(): HdtActions {
         hdtDate(st, id, "absolute_time_start", start, v.source);
         if (end) hdtDate(st, id, "absolute_time_end", end, null);
       });
-      const msg = t("hdt.log.valuation", { kind: kindWord, name: String(w.name ?? work) });
+      const msg = t(entity ? "hdtv.log.valuation" : "hdt.log.valuation", { kind: kindWord, name: String(w.name ?? work) });
       logInfo(msg, [work, id]);
       toastUndo(msg, st);
     },
@@ -83944,6 +83960,345 @@ function hdtSetupInto(box: HTMLElement): void {
   renderStudyObjects(box, studyActions());
   if (work) renderHdtPanel(box, work, hdtActions(), studyActions());
   else box.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("setup.panelNone") }));
+}
+
+// ── MICRO-PT52 · EMBARGO (hdt-panel) · AN HDT ON ITS OWN ─────────────────────
+//
+// E.D., 12 Dec 2026: «Come posso aprire un singolo hdto e portarlo in
+// emstudio? Anche senza lavorare con la stratigrafia.» File ▸ «Open an HDT…»
+// opens a LIGHT document centred on one HC1 (an HC1 from outside or a work)
+// and the Study setup desk shows its HDT-O view (hdt-view.ts) in the Study
+// window. Three doors: a work or an HC1 of the study in front (the HDT-O ring
+// of its slice, s3Dgraphy `heritage.hdt_view`, with «Open the whole study»), an
+// em.json that holds only HDT-O (recognised at its open, `heritage.hdt_only`),
+// a record of the twin register (an HC1 and its registered twin). The document
+// remembers being an HDT in the em.json header's `kind` ("hdt", beside site
+// and landscape): no new field, nothing new in any `data`.
+
+/** where each HDT document came from, in this session: the study it was cut out of */
+const hdtvFrom = new Map<string, { slot: string; name: string }>();
+
+function hdtvIsDoc(st: DocumentStore | null | undefined): boolean {
+  return HDT_ON && !!st && isHdtHeader((st.doc as { header?: Record<string, unknown> }).header);
+}
+
+/** the Study window of an HDT document: its HDT-O view */
+function hdtvInto(body: HTMLElement): void {
+  const st = store;
+  if (!HDT_ON || !st) return;
+  body.textContent = "";
+  hdtvAsk(st, st.toJSON(), () => bridgeUrl(), () => refreshSurfaces("study"));
+  renderHdtView(body, hdtvActions());
+}
+
+/** an open study (not an HDT document) holding one of `ids`, the one the HDT was cut out of first */
+function hdtvStudySlot(ids: string[]): GraphSlot | null {
+  const act = emtree.active();
+  const from = act ? hdtvFrom.get(act.id) : undefined;
+  const cut = from ? emtree.get(from.slot) : null;
+  if (cut && ids.some((id) => cut.store.node(id))) return cut;
+  return emtree.slots.find((sl) => sl !== act && !hdtvIsDoc(sl.store) && ids.some((id) => sl.store.node(id))) ?? cut ?? null;
+}
+
+/** bring an open study in front, on the desk of the study, with `select` selected */
+function hdtvShowStudy(sl: GraphSlot, sel: string | null): void {
+  activateSlot(sl.id);
+  if (sel && sl.store.node(sel)) { select(sel); draw(); }
+  refreshSurfaces("study");
+  logInfo(t("hdtv.log.studyOpen", { name: slotLabel(sl) }), sel ? [sel] : undefined);
+}
+
+function hdtvActions(): HdtvActions {
+  const v = hdtvState().answer?.view ?? null;
+  return {
+    ...hdtActions(!!v && !v.centre.work),
+    provenance: () => {
+      const act = emtree.active();
+      const from = act ? hdtvFrom.get(act.id) : undefined;
+      if (from) return { kind: "study", name: from.name, open: !!emtree.get(from.slot) };
+      const main = v?.studies.find((s) => s.role === "main");
+      if (main) return { kind: "study", name: main.name, open: !!hdtvStudySlot([main.id]) };
+      return { kind: "outside", name: act ? slotLabel(act) : "" };
+    },
+    openStudy: () => {
+      const ids = v ? [v.centre.id, ...v.studies.map((s) => s.id)] : [];
+      const sl = hdtvStudySlot(ids);
+      if (sl) { hdtvShowStudy(sl, v?.centre.id ?? null); return; }
+      const name = v?.studies[0]?.name ?? (emtree.active() ? hdtvFrom.get(emtree.active()!.id)?.name : "") ?? "";
+      toast(t("hdtv.studyNotOpen", { name: name || "—" }));
+      void openDocument();
+    },
+    openStudyNamed: (id) => {
+      const sl = hdtvStudySlot([id]);
+      if (sl) { hdtvShowStudy(sl, id); return; }
+      if (store?.node(id)) { select(id); draw(); }
+      toast(t("hdtv.studyNotOpen", { name: String(store?.node(id)?.name ?? id) }));
+    },
+    identify: (hc1) => { void hdtvIdentify(hc1); },
+  };
+}
+
+/** File ▸ «Open an HDT…»: from the study in front, from an em.json, from the register */
+async function openHdtDialog(): Promise<void> {
+  if (!HDT_ON) return;
+  const st = store;
+  const body = document.createElement("div");
+  body.className = "hdtv-open";
+  let pick: HTMLSelectElement | null = null;
+  if (st && !hdtvIsDoc(st)) {
+    const hc1Type = nodeTypeForClass("HeritageEntityNode") ?? "heritage_entity";
+    const crowned = fmCrowned();
+    const live = (n: EmNode) => !isRemoved(n as unknown as Record<string, unknown>);
+    const hc1s = st.doc.graph.nodes.filter((n) => n.node_type === hc1Type && live(n));
+    const works = st.doc.graph.nodes.filter((n) => n.node_type === JAR_FU_TYPE && live(n))
+      .sort((a, b) => Number(crowned.has(b.id)) - Number(crowned.has(a.id)));
+    if (hc1s.length || works.length) {
+      const lab = document.createElement("label");
+      lab.className = "hdt-field";
+      lab.appendChild(Object.assign(document.createElement("span"), { className: "insp-field-label", textContent: t("hdtv.openPick") }));
+      pick = document.createElement("select");
+      pick.dataset.hdtvPick = "1";
+      for (const n of [...hc1s, ...works]) {
+        const work = n.node_type === JAR_FU_TYPE;
+        pick.appendChild(new Option(`${String(n.name ?? n.id)} · ${t(work ? "hdtv.isWork" : "hdtv.isEntity")}${crowned.has(n.id) ? ` · ${t("hdtv.crownedShort")}` : ""}`, n.id));
+      }
+      const first = selectedId && [...hc1s, ...works].some((n) => n.id === selectedId) ? selectedId
+        : ([...hc1s.map((n) => n.id), ...works.filter((n) => crowned.has(n.id)).map((n) => n.id)][0] ?? "");
+      if (first) pick.value = first;
+      lab.appendChild(pick);
+      body.appendChild(lab);
+    } else body.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("hdtv.openNoCandidate") }));
+  } else body.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("hdtv.openNoStudy") }));
+  const a = await openDialog({
+    kind: "hdt-open", title: t("hdtv.openTitle"), message: t("hdtv.openHint"), body,
+    ok: t("hdtv.openFromStudy"),
+    choices: [{ key: "file", label: t("hdtv.openFile"), title: t("hdtv.openFileTitle") },
+              { key: "register", label: t("hdtv.openRegister"), title: t("hdtv.openRegisterTitle") }],
+  });
+  if (!a.ok) return;
+  if (a.choice === "file") { await openDocument(); return; }
+  if (a.choice === "register") { await hdtvRegisterDialog(); return; }
+  if (!pick || !pick.value) { toast(t("hdtv.pickNone")); return; }
+  await hdtvOpenFromStudy(pick.value);
+}
+
+const hdtvClone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+/** a light document: the header says it is an HDT, the layout is made afresh */
+function hdtvDocument(name: string, nodes: EmNode[], edges: EmEdge[]): EmDocument {
+  return {
+    header: { format: "em.json", version: "1.1", kind: HDT_DOC_KIND },
+    graph: { graph_id: crypto.randomUUID(), name, nodes, edges },
+    layout: { canvas: { width: 1200, height: 800 }, swimlanes: [], positions: {} },
+  };
+}
+
+/** the HDT of `target` (a work or an HC1 of the study in front), cut out as a light document */
+async function hdtvOpenFromStudy(target: string): Promise<void> {
+  const src = emtree.active();
+  const st = store;
+  if (!HDT_ON || !src || !st) return;
+  const r = await askHdtView(await bridgeUrl(), st.toJSON(), target);
+  if (r.status !== "ok" || !r.answer.view) {
+    toast(r.status === "missing" ? t("hdtv.missing") : t("hdtv.openFailed", { why: r.status === "ok" ? t("hdtv.noCentre") : r.status === "error" ? r.error ?? "" : r.status }));
+    return;
+  }
+  const v = r.answer.view;
+  const keepN = new Set(v.nodes);
+  const keepE = new Set(v.edges);
+  const live = (x: unknown) => !isRemoved(x as Record<string, unknown>);
+  const nodes = st.doc.graph.nodes.filter((n) => keepN.has(n.id) && live(n)).map(hdtvClone);
+  const edges = st.doc.graph.edges.filter((e) => e.id != null && keepE.has(String(e.id)) && live(e)).map(hdtvClone);
+  const name = t("hdtv.docName", { name: v.centre.name });
+  loadDocument(hdtvDocument(name, nodes, edges), name);
+  const born = emtree.active();
+  if (born && born !== src) hdtvFrom.set(born.id, { slot: src.id, name: slotLabel(src) });
+  hdtvReset();
+  setWorkspace("setup");
+  refreshSurfaces("study");
+  logInfo(t("hdtv.log.opened", { name: v.centre.name, study: slotLabel(src), n: String(nodes.length) }), [v.centre.id]);
+}
+
+/** a record of the twin register, opened as an HDT on its own: its HC1 and its registered twin */
+function hdtvOpenRecord(rec: TwinRecord, where: string): void {
+  if (!HDT_ON) return;
+  const hc1Type = nodeTypeForClass("HeritageEntityNode") ?? "heritage_entity";
+  const hdtType = nodeTypeForClass("HDTNode") ?? "hdt";
+  const hid = String(rec.hc1?.id ?? "") || crypto.randomUUID();
+  const hname = String(rec.hc1?.name ?? "") || rec.label;
+  const tid = String(rec.hc2?.id ?? "") || `${hid}__hdt`;
+  const iri = String(rec.hc1?.iri ?? "");
+  const nodes = [
+    { id: hid, node_type: hc1Type, name: hname, description: "",
+      ...(iri ? { data: { authority_refs: [{ uri: iri, label: hname }] } } : {}) } as EmNode,
+    { id: tid, node_type: hdtType, name: String(rec.hc2?.name ?? "") || `${hname} HDT`, description: "",
+      data: { hdt_status: "registered", heritage_entity_iri: rec.key, hdt_registry: { source: rec.source, label: where } } } as EmNode,
+  ];
+  const edges: EmEdge[] = hdtAllowed(hc1Type, hdtType).includes("has_digital_twin")
+    ? [{ id: `${hid}__has_digital_twin__${tid}`, source: hid, target: tid, edge_type: "has_digital_twin" }] : [];
+  const name = t("hdtv.docName", { name: hname });
+  loadDocument(hdtvDocument(name, nodes, edges), name);
+  hdtvReset();
+  setWorkspace("setup");
+  refreshSurfaces("study");
+  logInfo(t("hdtv.log.register", { name: hname, source: where }), [hid]);
+}
+function hdtvTwinOpener(): InspectorCallbacks["openTwinHdt"] {
+  return HDT_ON ? { label: t("hdtv.openThisTwin"), title: t("hdtv.openThisTwinTitle"), run: (rec, where) => hdtvOpenRecord(rec, where) } : undefined;
+}
+
+/** «From the twin register…»: search, choose a record, open it */
+async function hdtvRegisterDialog(): Promise<void> {
+  const body = document.createElement("div");
+  body.className = "hdtv-register";
+  const q = document.createElement("input");
+  q.className = "insp-name-input";
+  q.dataset.hdtvRegQ = "1";
+  q.placeholder = t("insp.twinSearchPh");
+  q.value = String(store?.node(selectedId ?? "")?.name ?? "");
+  const go = document.createElement("button");
+  go.className = "insp-btn";
+  go.dataset.hdtvRegGo = "1";
+  go.textContent = t("insp.twinLook");
+  const out = document.createElement("div");
+  out.className = "insp-auth-menu";
+  out.dataset.hdtvRegOut = "";
+  let chosen: { rec: TwinRecord; where: string } | null = null;
+  const look = async (): Promise<void> => {
+    out.textContent = t("insp.twinSearching");
+    const r = await searchTwins(q.value.trim());
+    out.textContent = "";
+    out.dataset.hdtvRegOut = r.unreachable ? "unreachable" : String(r.twins.length);
+    if (r.unreachable) { out.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("insp.twinNoRegister") })); return; }
+    if (!r.twins.length) out.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("hdtv.registerNone") }));
+    for (const rec of r.twins) {
+      const where = r.sources.find((s) => s.id === rec.source)?.label ?? rec.source;
+      const row = document.createElement("button");
+      row.className = "insp-auth-item";
+      row.dataset.hdtvRegRec = rec.key;
+      row.textContent = `${rec.label} — ${where} · ${t("insp.twinStudies").replace("{n}", String(rec.studies))}`;
+      row.addEventListener("click", () => {
+        chosen = { rec, where };
+        for (const b of out.querySelectorAll("[data-hdtv-reg-rec]")) b.classList.toggle("active", b === row);
+      });
+      out.appendChild(row);
+    }
+  };
+  go.addEventListener("click", () => { void look(); });
+  body.append(q, go, out);
+  const a = await openDialog({ kind: "hdt-register", title: t("hdtv.registerTitle"), message: t("hdtv.registerHint"), body, ok: t("hdtv.registerOpen") });
+  if (!a.ok) return;
+  const c = chosen as { rec: TwinRecord; where: string } | null;
+  if (!c) { toast(t("hdtv.registerPickNone")); return; }
+  hdtvOpenRecord(c.rec, c.where);
+}
+
+/** «Identify with a work in a study…»: an `identified_with` from the HC1 of
+ *  this HDT to a work of an open study. Written in THIS document (the value
+ *  stays on the HDT): the work comes in by reference (its id and name, no
+ *  member, nothing of the research); then the study comes in front. */
+async function hdtvIdentify(hc1: string): Promise<void> {
+  const st = store;
+  if (!HDT_ON || !st || refuseReadOnly()) return;
+  const h = st.node(hc1);
+  if (!h) return;
+  const me = emtree.active();
+  const studies = emtree.slots.filter((sl) => sl !== me && !hdtvIsDoc(sl.store));
+  const body = document.createElement("div");
+  body.className = "hdtv-identify";
+  const pick = document.createElement("select");
+  pick.dataset.hdtvIdentWork = "1";
+  let n = 0;
+  for (const sl of studies) {
+    const works = sl.store.doc.graph.nodes.filter((x) => x.node_type === JAR_FU_TYPE && !isRemoved(x as unknown as Record<string, unknown>));
+    if (!works.length) continue;
+    const g = document.createElement("optgroup");
+    g.label = slotLabel(sl);
+    for (const w of works) { g.appendChild(new Option(String(w.name ?? w.id), `${sl.id}\u0000${w.id}`)); n++; }
+    pick.appendChild(g);
+  }
+  const lab = document.createElement("label");
+  lab.className = "hdt-field";
+  lab.appendChild(Object.assign(document.createElement("span"), { className: "insp-field-label", textContent: t("hdtv.identifyWork") }));
+  lab.appendChild(pick);
+  if (n) body.appendChild(lab);
+  else body.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("hdtv.identifyNoStudy") }));
+  // who states it (an author of this document, or a new one by name)
+  const whoLab = document.createElement("label");
+  whoLab.className = "hdt-field";
+  whoLab.appendChild(Object.assign(document.createElement("span"), { className: "insp-field-label", textContent: t("hdt.who") }));
+  const who = document.createElement("select");
+  who.dataset.hdtvIdentWho = "1";
+  who.appendChild(new Option(t("hdt.none"), ""));
+  for (const au of hdtActions().authors()) who.appendChild(new Option(au.name, au.id));
+  who.appendChild(new Option(t("hdt.newAuthor"), "\u0000new"));
+  const whoNew = document.createElement("input");
+  whoNew.dataset.hdtvIdentWhoNew = "1";
+  whoNew.placeholder = t("hdt.newAuthor");
+  whoNew.hidden = true;
+  who.addEventListener("change", () => { whoNew.hidden = who.value !== "\u0000new"; });
+  whoLab.append(who, whoNew);
+  body.appendChild(whoLab);
+  const a = await openDialog({
+    kind: "hdt-identify", title: t("hdtv.identifyDlg", { name: String(h.name ?? hc1) }), message: t("hdtv.identifyHint"), body,
+    ok: t("hdtv.identifyGo"), choices: [{ key: "open", label: t("hdtv.identifyOpenStudy") }],
+  });
+  if (!a.ok) return;
+  if (a.choice === "open") { await openDocument(); return; }
+  if (!n || !pick.value) { toast(t("hdtv.identifyPick")); return; }
+  const [slotId, workId] = pick.value.split("\u0000");
+  const whoVal: NewValuation["who"] = who.value === "\u0000new" ? (whoNew.value.trim() ? { name: whoNew.value.trim() } : null)
+    : who.value ? { id: who.value } : null;
+  hdtvWriteIdentification(st, hc1, slotId, workId, whoVal);
+}
+/** ONE step of the HDT document: the work by reference, the author, the `identified_with` with its attributes */
+function hdtvWriteIdentification(st: DocumentStore, hc1: string, slotId: string, workId: string, whoVal: NewValuation["who"]): void {
+  if (!HDT_ON) return;
+  const h = st.node(hc1);
+  const sl = emtree.get(slotId);
+  const w = sl?.store.node(workId);
+  if (!h || !sl || !w) return;
+  if (!hdtAllowed(h.node_type, JAR_FU_TYPE).includes("identified_with")) { toast(t("hdtv.identifyRefused")); return; }
+  st.batch(() => {
+    if (!st.node(workId)) st.addNode({ id: workId, node_type: JAR_FU_TYPE, name: String(w.name ?? workId), description: "" } as EmNode);
+    const author = hdtAuthor(st, whoVal);
+    const attrs: Record<string, unknown> = { date: String(new Date().getFullYear()) };
+    if (author) attrs.author = author;
+    if (!st.hasEdge(hc1, workId, "identified_with")) st.addEdge(hc1, workId, "identified_with", attrs);
+  });
+  const msg = t("hdtv.log.identified", { hc1: String(h.name ?? hc1), work: String(w.name ?? workId), study: slotLabel(sl) });
+  logInfo(msg, [hc1, workId]);
+  toastUndo(msg, st);
+  // the research stays in the works: the study comes in front, on the work
+  hdtvShowStudy(sl, workId);
+}
+
+/** At the open of a file: an HDT document (`header.kind`) goes to its view;
+ *  an em.json with no kind that holds only HDT-O is recognised (the bridge,
+ *  `heritage.hdt_only`) and says so from now on in its header. */
+function hdtvAfterOpen(fileId: string): void {
+  if (!HDT_ON) return;
+  const mine = emtree.slotsOf(fileId);
+  const front = emtree.active();
+  const sl = front && mine.includes(front) ? front : mine[0];
+  if (!sl) return;
+  const doc = sl.store.doc as { header?: Record<string, unknown> };
+  if (isHdtHeader(doc.header)) {
+    hdtvReset();
+    setWorkspace("setup");
+    logInfo(t("hdtv.log.reopened", { name: slotLabel(sl) }));
+    return;
+  }
+  const hc = new Set([nodeTypeForClass("HeritageEntityNode") ?? "heritage_entity", nodeTypeForClass("HeritageValuationNode") ?? "heritage_valuation"]);
+  if (!sl.store.doc.graph.nodes.some((x) => hc.has(String(x.node_type)))) return;
+  void (async () => {
+    const r = await askHdtView(await bridgeUrl(), sl.store.toJSON(), null);
+    if (r.status !== "ok" || !r.answer.only || !emtree.get(sl.id)) return;
+    // the header's kind, written at the next save (a container's members share their header)
+    if (doc.header) doc.header.kind = HDT_DOC_KIND;
+    else doc.header = { format: "em.json", version: "1.1", kind: HDT_DOC_KIND };
+    if (emtree.active() === sl) { hdtvReset(); setWorkspace("setup"); refreshSurfaces("study"); }
+    logInfo(t("hdtv.log.recognised", { name: slotLabel(sl) }));
+  })();
 }
 
 // ── MICRO-PT47 · THE STUDY DESK: the identity card, the dashboard, the

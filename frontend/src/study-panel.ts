@@ -55,6 +55,7 @@ import type { InspectorCallbacks } from "./inspector";
 export type StudyPanelCallbacks = Pick<
   InspectorCallbacks,
   "resolveAuthority" | "searchTwins" | "onSetSitePosition" | "otherStudyCodes" | "geoSections" | "onChangeCode"
+  | "openTwinHdt"
 >;
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
@@ -303,6 +304,15 @@ function buildTwinField(
         }),
       );
       into.appendChild(row);
+      // MICRO-PT52 · the same record, opened as an HDT on its own (lab)
+      if (cb.openTwinHdt) {
+        const open = cb.openTwinHdt;
+        const b = el("button", "insp-btn", open.label) as HTMLButtonElement;
+        b.title = open.title;
+        b.dataset.twinOpenHdt = rec.key;
+        b.addEventListener("click", () => open.run(rec, where));
+        into.appendChild(b);
+      }
     }
     // asked and absent is INFORMATION: one register answering must not look
     // like all of them answering

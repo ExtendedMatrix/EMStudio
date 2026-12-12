@@ -335,66 +335,7 @@ export function renderHdtPanel(root: HTMLElement, workId: string, a: HdtActions,
   }
   box.appendChild(tw);
 
-  // the valuations: all of them, in force or not (none is chosen)
-  box.appendChild(el("label", "insp-field-label", t("hdt.valuations")));
-  const list = el("div", "hdt-vals");
-  list.dataset.hdtVals = String(w.valuations.length);
-  if (!w.valuations.length) list.appendChild(el("div", "insp-hint", t("hdt.valuationsNone")));
-  for (const v of w.valuations) {
-    const row = el("div", "hdt-val");
-    row.dataset.hdtVal = v.id;
-    row.dataset.hdtInForce = v.in_force ? "1" : "0";
-    row.dataset.hdtKind = v.kind ?? "";
-    const kind = v.kind ? t(`hdt.kind.${v.kind}`) : t("hdt.kind.none");
-    const when = v.start != null || v.end != null ? `${year(v.start)}–${v.end != null ? year(v.end) : ""}` : "";
-    const line = el("div", "hdt-val-line");
-    const nm = el("a", "hdt-link", v.name || kind);
-    nm.addEventListener("click", () => a.select(v.id));
-    line.append(nm, document.createTextNode(` · ${kind}`));
-    if (v.authors.length) line.appendChild(document.createTextNode(` · ${t("hdt.who")}: ${refs(v.authors)}`));
-    if (when) line.appendChild(document.createTextNode(` · ${t("hdt.when")}: ${when}`));
-    if (v.sources.length) line.appendChild(document.createTextNode(` · ${t("hdt.source")}: ${refs(v.sources)}`));
-    row.appendChild(line);
-    const acts: string[] = [];
-    for (const o of v.initiated_by) acts.push(t("hdt.openedBy", { name: o.name, date: year(o.date) }));
-    for (const c of v.terminated_by) acts.push(t("hdt.closedBy", { name: c.name, date: year(c.date) }));
-    row.appendChild(el("div", "insp-hint", `${v.in_force ? t("hdt.inForce") : t("hdt.notInForce")}${acts.length ? ` · ${acts.join(" · ")}` : ""}`));
-    // a declaration that opens or closes it
-    const dl = el("div", "hdt-decl-btns");
-    dl.appendChild(btn(t("hdt.declOpen"), () => openDecl(row, v.id, "initiated", a), { hdtDecl: `${v.id}:initiated` }, t("hdt.declOpenTitle")));
-    dl.appendChild(btn(t("hdt.declClose"), () => openDecl(row, v.id, "terminated", a), { hdtDecl: `${v.id}:terminated` }, t("hdt.declCloseTitle")));
-    row.appendChild(dl);
-    list.appendChild(row);
-  }
-  box.appendChild(list);
-
-  // add a valuation
-  const add = el("details", "hdt-add");
-  add.dataset.hdtAdd = workId;
-  add.appendChild(el("summary", "", t("hdt.addValuation")));
-  const form = el("div", "hdt-form");
-  const kindBox = el("label", "hdt-field");
-  kindBox.appendChild(el("span", "insp-field-label", t("hdt.nature")));
-  const kindSel = document.createElement("select");
-  kindSel.dataset.hdtF = "kind";
-  for (const k of VALUATION_KINDS) kindSel.appendChild(new Option(t(`hdt.kind.${k}`), k));
-  kindSel.appendChild(new Option(t("hdt.kind.none"), ""));
-  kindBox.append(kindSel, helpGlyph(t("hdt.natureHelp"), "hdt-nature"));
-  const who = chooser(t("hdt.who"), a.authors(), "who", t("hdt.newAuthor"), t);
-  const start = field(t("hdt.start"), "start", t("hdt.yearPh"));
-  const end = field(t("hdt.end"), "end", t("hdt.yearPh"));
-  const src = chooser(t("hdt.source"), a.documents(), "src", t("hdt.newDocument"), t);
-  const name = field(t("hdt.name"), "name", t("hdt.namePh"));
-  const go = btn(t("hdt.addValuationGo"), () => {
-    a.addValuation(workId, {
-      kind: (kindSel.value || null) as ValuationKind | null, name: name.input.value.trim(),
-      who: who.value(), start: start.input.value.trim(), end: end.input.value.trim(), source: src.value(),
-    });
-  }, { hdtAddGo: workId }, t("hdt.addValuationTitle"));
-  form.append(kindBox, who.box, start.box, end.box, src.box, name.box, go);
-  form.appendChild(el("div", "insp-hint", t("hdt.sourceHint")));
-  add.appendChild(form);
-  box.appendChild(add);
+  renderValuations(box, workId, w.valuations, a);
 
   // how this HDT stands towards the others
   const nb = neighbours.get(workId) ?? null;
@@ -430,6 +371,74 @@ export function renderHdtPanel(root: HTMLElement, workId: string, a: HdtActions,
   box.appendChild(rel);
   root.appendChild(box);
   return box;
+}
+
+/** MICRO-PT52 · the valuations of `targetId` (a work or an HC1), all of them,
+ *  in force or not, with the buttons of the declarations, and the form that
+ *  adds one: the HDT panel of a work and the HDT view of an HC1 draw the same */
+export function renderValuations(box: HTMLElement, targetId: string, valuations: HValuation[], a: HdtActions): void {
+  const t = a.t;
+  // the valuations: all of them, in force or not (none is chosen)
+  box.appendChild(el("label", "insp-field-label", t("hdt.valuations")));
+  const list = el("div", "hdt-vals");
+  list.dataset.hdtVals = String(valuations.length);
+  if (!valuations.length) list.appendChild(el("div", "insp-hint", t("hdt.valuationsNone")));
+  for (const v of valuations) {
+    const row = el("div", "hdt-val");
+    row.dataset.hdtVal = v.id;
+    row.dataset.hdtInForce = v.in_force ? "1" : "0";
+    row.dataset.hdtKind = v.kind ?? "";
+    const kind = v.kind ? t(`hdt.kind.${v.kind}`) : t("hdt.kind.none");
+    const when = v.start != null || v.end != null ? `${year(v.start)}–${v.end != null ? year(v.end) : ""}` : "";
+    const line = el("div", "hdt-val-line");
+    const nm = el("a", "hdt-link", v.name || kind);
+    nm.addEventListener("click", () => a.select(v.id));
+    line.append(nm, document.createTextNode(` · ${kind}`));
+    if (v.authors.length) line.appendChild(document.createTextNode(` · ${t("hdt.who")}: ${refs(v.authors)}`));
+    if (when) line.appendChild(document.createTextNode(` · ${t("hdt.when")}: ${when}`));
+    if (v.sources.length) line.appendChild(document.createTextNode(` · ${t("hdt.source")}: ${refs(v.sources)}`));
+    row.appendChild(line);
+    const acts: string[] = [];
+    for (const o of v.initiated_by) acts.push(t("hdt.openedBy", { name: o.name, date: year(o.date) }));
+    for (const c of v.terminated_by) acts.push(t("hdt.closedBy", { name: c.name, date: year(c.date) }));
+    row.appendChild(el("div", "insp-hint", `${v.in_force ? t("hdt.inForce") : t("hdt.notInForce")}${acts.length ? ` · ${acts.join(" · ")}` : ""}`));
+    // a declaration that opens or closes it
+    const dl = el("div", "hdt-decl-btns");
+    dl.appendChild(btn(t("hdt.declOpen"), () => openDecl(row, v.id, "initiated", a), { hdtDecl: `${v.id}:initiated` }, t("hdt.declOpenTitle")));
+    dl.appendChild(btn(t("hdt.declClose"), () => openDecl(row, v.id, "terminated", a), { hdtDecl: `${v.id}:terminated` }, t("hdt.declCloseTitle")));
+    row.appendChild(dl);
+    list.appendChild(row);
+  }
+  box.appendChild(list);
+
+  // add a valuation
+  const add = el("details", "hdt-add");
+  add.dataset.hdtAdd = targetId;
+  add.appendChild(el("summary", "", t("hdt.addValuation")));
+  const form = el("div", "hdt-form");
+  const kindBox = el("label", "hdt-field");
+  kindBox.appendChild(el("span", "insp-field-label", t("hdt.nature")));
+  const kindSel = document.createElement("select");
+  kindSel.dataset.hdtF = "kind";
+  for (const k of VALUATION_KINDS) kindSel.appendChild(new Option(t(`hdt.kind.${k}`), k));
+  kindSel.appendChild(new Option(t("hdt.kind.none"), ""));
+  kindBox.append(kindSel, helpGlyph(t("hdt.natureHelp"), "hdt-nature"));
+  const who = chooser(t("hdt.who"), a.authors(), "who", t("hdt.newAuthor"), t);
+  const start = field(t("hdt.start"), "start", t("hdt.yearPh"));
+  const end = field(t("hdt.end"), "end", t("hdt.yearPh"));
+  const src = chooser(t("hdt.source"), a.documents(), "src", t("hdt.newDocument"), t);
+  const name = field(t("hdt.name"), "name", t("hdt.namePh"));
+  const go = btn(t("hdt.addValuationGo"), () => {
+    a.addValuation(targetId, {
+      kind: (kindSel.value || null) as ValuationKind | null, name: name.input.value.trim(),
+      who: who.value(), start: start.input.value.trim(), end: end.input.value.trim(), source: src.value(),
+    });
+  }, { hdtAddGo: targetId }, t("hdt.addValuationTitle"));
+  form.append(kindBox, who.box, start.box, end.box, src.box, name.box, go);
+  form.appendChild(el("div", "insp-hint", t("hdt.sourceHint")));
+  add.appendChild(form);
+  box.appendChild(add);
+
 }
 
 /** the small form of a declaration that opens or closes `valuation` */
