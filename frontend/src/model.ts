@@ -3232,7 +3232,10 @@ export class DocumentStore {
         out.attributedAt = String(data.attributed_at);
         out.attributedBy = String(data.attributed_by ?? "");
       }
-      if (key === "author" && data.orcid != null) out.orcid = String(data.orcid);
+      // «noorcid» is the placeholder of an author known only by name (an
+      // author without an ORCID is an author: s3Dgraphy, 14 Dec 2026), not an iD
+      if (key === "author" && data.orcid != null
+          && String(data.orcid).trim().toLowerCase() !== "noorcid") out.orcid = String(data.orcid);
       if (key === "embargo") {
         if (data.reason != null) out.reason = String(data.reason);
         if (data.embargo_end != null) out.embargo = String(data.embargo_end);
