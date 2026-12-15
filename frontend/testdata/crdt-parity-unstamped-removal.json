@@ -1,0 +1,62 @@
+{
+  "note": "MICRO-RIMOZIONE-SENZA-TIMBRO (15 dicembre 2026, s3Dgraphy#47) · fixture da condividere Py<->JS: una rimozione senza timbro (remove_edge, remove_node senza ts) non si dichiara mai applicata — applied false, nulla scritto: dopo le ops il digest della sezione è quello della sezione di partenza, in ogni ordine. Da copiare in s3Dgraphy/tests/fixtures/ con la PR di Enzo Cocca; finché non è unita, il lato Python risponde ancora 'removed'.",
+  "section": {
+    "graph_id": "scavo",
+    "name": "Scavo",
+    "nodes": [
+      {
+        "id": "US1",
+        "node_type": "US",
+        "name": "US1",
+        "data": {
+          "created_at": "2026-12-15T09:00:00Z",
+          "created_by": "0000-0002-1825-0097"
+        }
+      },
+      {
+        "id": "US2",
+        "node_type": "US",
+        "name": "US2",
+        "description": "muro",
+        "data": {
+          "created_at": "2026-12-15T09:00:00Z",
+          "created_by": "0000-0002-1825-0097",
+          "field_clocks": {
+            "description": {
+              "ts": "2026-12-15T09:30:00.000Z",
+              "by": "0000-0002-1825-0097"
+            }
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "US2__is_after__US1",
+        "edge_type": "is_after",
+        "source": "US2",
+        "target": "US1",
+        "attributes": {
+          "created_at": "2026-12-15T09:00:00Z",
+          "created_by": "0000-0002-1825-0097"
+        }
+      }
+    ]
+  },
+  "ops": [
+    {
+      "op": "remove_edge",
+      "id": "US2__is_after__US1",
+      "source": "US2",
+      "target": "US1",
+      "edge_type": "is_after"
+    },
+    {
+      "op": "remove_node",
+      "id": "US2",
+      "author": "0000-0002-1825-0097"
+    }
+  ],
+  "expected_applied": [false, false],
+  "expected_digest": "the section's own: nothing was written"
+}

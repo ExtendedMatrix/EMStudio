@@ -99,6 +99,25 @@ reports and grouped by stage, at the end of the file («Before 16 October
   0 or 0.5 brought 3.3 M splats seen from afar from 60 to 13 fps); its streamed
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
+### Fixed
+- **A removal without a stamp is never declared applied** (MICRO-RIMOZIONE-
+  SENZA-TIMBRO, 15 December 2026; s3Dgraphy#47, found by Enzo Cocca, decision of
+  E.D.). `crdt.applyOp` answered `removed` to a `remove_edge` without `ts` and
+  left an empty `removed` mark, which `liveEdges` (stamped marks only) ignores:
+  the relation stayed alive under an answer that said otherwise. Now an
+  unstamped `remove_edge` — and an unstamped `remove_node`, whose empty mark
+  hid a node with no stamped field and did not hide one with — is refused with
+  `UNSTAMPED_REMOVAL` («unstamped removal: stamp it first — nothing was
+  written»), before anything is touched; the refusal reaches the person on the
+  port (`refusalIsNews`). `update_field` is unchanged (an unstamped write on a
+  node with no clock at all IS written, as in `crdt.py`; against any stamp it
+  is `stale`). At the source: `DocumentStore.emitOp` now stamps every
+  `delete_edge` / `delete_node` it emits (`nowOpIso()`), so the Sidecar path,
+  which has no `hubSendLocal` to date them, sends stamped removals too. New
+  fixture `testdata/crdt-parity-unstamped-removal.json`, to be shared with
+  s3Dgraphy by Enzo's PR; until it is merged the Python side still answers
+  `removed`. Checks: `check-crdt.mjs` (86), `check-delete-wire.mjs` (63).
+
 ### Changed
 - **three.js r187** (MICRO-PX7 A, 27 November 2026): `three` 0.185.1 →
   0.187.0 and `@types/three` 0.185.4 → 0.187.0, exact versions;

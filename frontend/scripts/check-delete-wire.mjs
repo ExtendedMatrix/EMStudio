@@ -117,6 +117,22 @@ for (const [what, act] of Object.entries(PATHS)) {
      `${what} · the edges leave before the nodes`);
 }
 
+// MICRO-RIMOZIONE-SENZA-TIMBRO (15 Dec 2026, s3Dgraphy#47) · the STORE stamps
+// its removals, where the hand acts: the Sidecar path (`sync.sendOp`) has no
+// `hubSendLocal` to date them, and an unstamped removal is refused by the CRDT
+for (const [what, act] of Object.entries(PATHS)) {
+  const store = new M.DocumentStore(document());
+  const wire = [];
+  store.onOp((op) => wire.push(...H.opsForLocalChange(op)));   // no clock added
+  act(store);
+  const removals = wire.filter((o) => o.op === "remove_edge" || o.op === "remove_node");
+  ok(removals.length > 0 && removals.every((o) => C.isStamped({ ts: o.ts })),
+     `${what} · every removal leaves the store stamped`);
+  const copy = structuredClone(document().graph);
+  eq(C.applyOps(copy, removals).filter((r) => !r.applied).map((r) => r.reason), [],
+     `${what} · …so a copy that receives them unchanged applies them`);
+}
+
 // an edge between two deleted nodes is one edge: one remove_edge
 {
   const { wire } = run((st) => st.deleteNodes(["US1", "US2"]));

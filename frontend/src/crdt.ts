@@ -730,6 +730,9 @@ function stampPayload(payload: Payload, opClockIn: Clock, creation: boolean,
   }
 }
 
+/** The refusal of a removal without a clock (s3Dgraphy#47): said, not dropped. */
+export const UNSTAMPED_REMOVAL = "unstamped removal: stamp it first — nothing was written";
+
 /**
  * Apply ONE operation to an em.json graph section. Pure and testable.
  *
@@ -863,6 +866,11 @@ export function applyOp(section: Section, op: CrdtOp): OpResult {
 
   if (kind === "remove_node") {
     const nodeId = String(op.id ?? op.node_id ?? "");
+    // s3Dgraphy#47 · a removal without a clock leaves a mark that every stamped
+    // hand outranks: answering `removed` would declare applied a removal the
+    // views may not honour. Refused and said; whoever removes stamps first.
+    if (!isStamped(clock))
+      return { applied: false, reason: UNSTAMPED_REMOVAL, nodeId, fields: [] };
     const existing = byId.get(nodeId);
     if (!existing)
       return { applied: false, reason: `node '${nodeId}' is not here`, nodeId, fields: [] };
@@ -918,6 +926,12 @@ export function applyOp(section: Section, op: CrdtOp): OpResult {
   }
 
   // remove_edge
+  // s3Dgraphy#47 (E.D., 15 Dec 2026) · an unstamped modification is never
+  // declared applied. `liveEdges` counts only STAMPED marks, so an empty
+  // `removed` left the relation alive while the answer said `removed`: the
+  // library contradicted itself. Refused before anything is touched.
+  if (!isStamped(clock))
+    return { applied: false, reason: UNSTAMPED_REMOVAL, fields: [] };
   const edgeId = String(op.id ?? "");
   const triple = `${op.source}|${op.edge_type}|${op.target}`;
   for (const existing of edges) {

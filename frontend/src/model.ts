@@ -55,7 +55,7 @@ export type GraphOp =
   | { op: "add_node"; node: EmNode }
   | { op: "delete_node"; node_id: string; ts?: string }
   | { op: "add_edge"; edge: EmEdge }
-  | { op: "delete_edge"; edge: EmEdge };
+  | { op: "delete_edge"; edge: EmEdge; ts?: string };
 
 interface Snapshot {
   graph: string;
@@ -485,6 +485,10 @@ export class DocumentStore {
 
   private emitOp(op: GraphOp): void {
     if (this.suppressOp) return;
+    // s3Dgraphy#47 · a removal leaves this store STAMPED, here where the hand
+    // acts: the room stamped it at the door, the Sidecar never did — and an
+    // unstamped removal is refused by the CRDT on both sides (`crdt.ts`)
+    if ((op.op === "delete_edge" || op.op === "delete_node") && !op.ts) op.ts = nowOpIso();
     // the step being recorded is the one on top of the stack (TAVOLO 2)
     if (this.recording?.ops) this.recording.ops.push(op);
     for (const fn of this.opFns) fn(op);

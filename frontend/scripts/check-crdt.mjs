@@ -380,4 +380,59 @@ const digest = (s) => K.contentDigest({ graphs: { [s.graph_id]: s },
      "ms · an op's clock now has its milliseconds, a stamp has none");
 }
 
+// ── MICRO-RIMOZIONE-SENZA-TIMBRO (15 Dec 2026, s3Dgraphy#47) ──────────────────
+// An unstamped modification is never declared applied. Before: a remove_edge
+// without `ts` answered `removed` and left an EMPTY mark, which `liveEdges`
+// (stamped marks only) ignores — the relation stayed alive. The fixture is to be
+// shared with s3Dgraphy/tests/fixtures/ by Enzo's PR; until it is merged the
+// Python side still answers `removed`.
+{
+  const fixture = JSON.parse(readFileSync(
+    new URL("../testdata/crdt-parity-unstamped-removal.json", import.meta.url), "utf8"));
+  const before = digest(fixture.section);
+  for (const ops of [fixture.ops, [...fixture.ops].reverse()]) {
+    const s = structuredClone(fixture.section);
+    const results = C.applyOps(s, structuredClone(ops));
+    eq(results.map((r) => r.applied), fixture.expected_applied,
+       "senza timbro · an unstamped removal is refused");
+    ok(results.every((r) => r.reason === C.UNSTAMPED_REMOVAL),
+       "senza timbro · …and the refusal says why: stamp it first");
+    eq(digest(s), before, "senza timbro · …and nothing was written, in either order");
+    eq(C.liveEdges(s).length, 1, "senza timbro · the relation is alive, as the answer says");
+    eq(C.liveNodes(s).length, 2, "senza timbro · …and so is the node");
+  }
+
+  // the edge case of the issue, measured: on a node with no stamped field the
+  // empty node mark USED to hide it (applied, and honoured); on one with a stamped
+  // field it did not (applied, and not honoured). Refused in both now.
+  const bare = { graph_id: "g", nodes: [{ id: "N", node_type: "US", name: "N" }], edges: [] };
+  eq(C.applyOp(bare, { op: "remove_node", id: "N" }).applied, false,
+     "senza timbro · remove_node is refused also where the empty mark would hide it");
+  ok(!("removed" in (bare.nodes[0].data ?? {})), "senza timbro · …with no mark written");
+
+  // the same removals, stamped, land as before
+  const s = structuredClone(fixture.section);
+  const T = "2026-12-15T10:00:00.000Z";
+  const re = C.applyOp(s, { ...fixture.ops[0], ts: T, author: "0000-0002-1825-0097" });
+  eq([re.applied, re.reason], [true, "removed"], "timbrata · a stamped remove_edge applies");
+  eq(C.liveEdges(s).length, 0, "timbrata · …and the relation is gone from the view");
+  const rn = C.applyOp(s, { ...fixture.ops[1], ts: T });
+  eq([rn.applied, rn.reason], [true, "removed"], "timbrata · a stamped remove_node applies");
+  eq(C.liveNodes(s).map((n) => n.id), ["US1"], "timbrata · …and the node is gone from the view");
+
+  // a field edit without a clock stays what it was (crdt.py does the same):
+  // it is really WRITTEN where no clock exists, so `applied` is true to the
+  // state; against a stamped field it is `stale`
+  const old = { graph_id: "g", nodes: [{ id: "N", node_type: "US", name: "N" }], edges: [] };
+  const legacy = C.applyOp(old, { op: "update_field", node_id: "N", field: "description", value: "x" });
+  eq([legacy.applied, old.nodes[0].description], [true, "x"],
+     "campi · an unstamped write on a node with no clock at all is taken, and it IS there");
+  const f = structuredClone(fixture.section);
+  for (const id of ["US1", "US2"]) {   // a creation stamp, a field clock
+    const stale = C.applyOp(f, { op: "update_field", node_id: id, field: "description", value: "y" });
+    eq([stale.applied, stale.reason], [false, "stale"],
+       `campi · …against a stamped ${id} it is stale, and nothing moves`);
+  }
+}
+
 console.log(`crdt: ${checks} checks passed`);
