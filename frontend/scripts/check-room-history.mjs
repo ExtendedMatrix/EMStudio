@@ -28,8 +28,9 @@ const eq = (got, want, what) => {
   checks++;
 };
 
-const ME = "0000-0003-1111-1112";
-const OTHER = "0000-0003-2222-2221";
+// MICRO-PT63 · the test editors are nobody: Test editor A and B (not real people's iDs)
+const ME = "0000-0000-0000-001X";
+const OTHER = "0000-0000-0000-0028";
 const document = () => ({
   header: { format: "em.json", version: "1.0" },
   graph: { graph_id: "tavolo", name: "Tavolo", nodes: [

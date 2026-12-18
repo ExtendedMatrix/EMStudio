@@ -19,10 +19,13 @@ globalThis.localStorage = {
   setItem: (k, v) => memory.set(k, String(v)),
   removeItem: (k) => memory.delete(k),
 };
-const A = "0000-0002-1825-0097";   // Dev User — this computer's identity
-const B = "0000-0003-1111-1112";   // Editor Uno — the node's session
+// MICRO-PT63 · A is this computer's PERSON (E.D.'s own iD): since PT58 a test iD
+// left as the local identity signs nothing out of a room, and Dev User here
+// made the «outside» half red. B is the node's session, a test iD that is nobody.
+const A = "0000-0002-5065-7970";   // Emanuel Demetrescu — this computer's identity
+const B = "0000-0000-0000-001X";   // Test editor A — the node's session
 localStorage.setItem("emstudio.identities", JSON.stringify({
-  current: A, known: [{ orcid: A, name: "Dev", surname: "User", verified: true, authMode: "orcid" }],
+  current: A, known: [{ orcid: A, name: "Emanuel", surname: "Demetrescu", verified: true, authMode: "orcid" }],
 }));
 
 const SRC = new URL("../src/", import.meta.url).pathname;

@@ -177,9 +177,9 @@ console.log("· the register and the bucket's own route");
 console.log("· the bucket's door: the record first, refusals in words");
 {
   // who answers for publishing travels in `who`, and only when said
-  const withResp = B.bucketRequest(dtc({ who: { responsible: "0000-0003-1111-1112" } }),
+  const withResp = B.bucketRequest(dtc({ who: { responsible: "0000-0000-0000-001X" } }),
     { name: "a", mediaType: "x/y" });
-  eq(withResp.who, { responsible: "0000-0003-1111-1112" }, "who.responsible is in the record");
+  eq(withResp.who, { responsible: "0000-0000-0000-001X" }, "who.responsible is in the record");
   eq(B.bucketRequest(dtc(), { name: "a", mediaType: "x/y" }).who, {},
      "…and absent when nobody but the depositor answers (the server takes the token's)");
   // a lot is ONE act: the same declaration keeps its lot, another one does not
@@ -187,7 +187,7 @@ console.log("· the bucket's door: the record first, refusals in words");
   eq(sig({}), sig({ target: { room: ROOM, graphId: "graph:aiano", lotId: "lot-2", lotName: "Foto 2015" } }),
      "the lot's own id is not part of what it declares");
   ok(sig({}) !== sig({ source: { kind: "download", retrievedFrom: "https://x.org/a" } }), "another kind, another lot");
-  ok(sig({}) !== sig({ who: { responsible: "0000-0003-1111-1112" } }), "another responsible, another lot");
+  ok(sig({}) !== sig({ who: { responsible: "0000-0000-0000-001X" } }), "another responsible, another lot");
   ok(sig({}) !== sig({ rights: { license: "CC0-1.0" } }), "another licence, another lot");
   ok(!/"object"/.test(sig({})), "the file is not part of it");
   const main = await readFile(`${SRC}main.ts`, "utf8");

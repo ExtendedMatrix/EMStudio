@@ -12135,6 +12135,7 @@ const EN: Dict = {
   "desk.contribBarTitle": "{name}: {created} nodes born by their hand, {changed} changed · {edges} edges signed. Click to select them.",
   "desk.contribLegend": "Full: nodes born by that hand · light: nodes changed · edges signed in the graph: {edges}.",
   "who.testHand": "You are in this room as «{name}», a test identity of the development stack: the edits made here will carry that iD.",
+  "who.testSigned": "{file} carries {n} signatures of test identities of the development stack: {who}. They are not people: if you wrote those nodes, they are signed by an identity that is not yours.",
   // MICRO-PT61 · the training of EMStudio: the engine of the lessons
   "training.menu": "Open a training path…",
   "training.menuTitle": "A training path (.emtraining): its lessons open one by one in a trial study, apart from your projects",
@@ -24163,6 +24164,7 @@ const IT: Dict = {
   "desk.contribBarTitle": "{name}: {created} nodi nati per sua mano, {changed} modificati · {edges} archi firmati. Un clic li seleziona.",
   "desk.contribLegend": "Pieno: nodi nati per quella mano · chiaro: nodi modificati · archi firmati nel grafo: {edges}.",
   "who.testHand": "Sei in questa stanza come «{name}», un'identità di prova della pila di sviluppo: le modifiche fatte qui porteranno quell'iD.",
+  "who.testSigned": "{file} porta {n} firme di identità di prova della pila di sviluppo: {who}. Non sono persone: se quei nodi li hai scritti tu, sono firmati da un'identità che non è la tua.",
   // MICRO-PT61 · il training di EMStudio: il motore delle lezioni
   "training.menu": "Apri percorso di training…",
   "training.menuTitle": "Un percorso di training (.emtraining): le sue lezioni si aprono una alla volta in uno studio di prova, separato dai tuoi progetti",

@@ -37,7 +37,7 @@ const eq = (got, want, what) => {
 };
 
 const T0 = "2026-11-27T08:00:00Z";
-const born = { created_at: T0, created_by: "0000-0003-1111-1112" };
+const born = { created_at: T0, created_by: "0000-0000-0000-001X" };   // MICRO-PT63 · Test editor A
 const n = (id, node_type, extra = {}) => ({ id, node_type, name: id, data: { ...born }, ...extra });
 const e = (source, edge_type, target) => ({ id: `${source}__${edge_type}__${target}`, source, edge_type, target });
 

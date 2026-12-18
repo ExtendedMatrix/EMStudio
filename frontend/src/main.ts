@@ -1421,7 +1421,7 @@ import { buildMatrixScene, seatContinuity } from "./views/matrix";
 import { renderStudyPanel } from "./study-panel";
 import { renderShelfRepositories, renderStudySetup } from "./study-setup";
 import { filterStudy, loadClosed, saveClosed, sectionize } from "./study-sections";
-import { isTestOrcid, TEST_ORCIDS } from "./test-identities";
+import { isFixturePath, isTestOrcid, TEST_ORCIDS, testSignatures } from "./test-identities";
 import { WINDOW_ICON_PATHS } from "./window-icons";
 import { perfCount, perfRelease, perfSettled, perfTime, perfTimeAsync } from "./perf";
 import {
@@ -12107,10 +12107,32 @@ function markFileSaved(file: OpenFile, doc: ReturnType<typeof buildContainer>): 
   for (const slot of emtree.slotsOf(file.id)) { slot.store.dirty = false; slot.openNotes = undefined; }
   file.dirty = false;
   file.onDisk = {};
+  warnTestSignatures(file, doc);   // MICRO-PT63
   for (const [gid, section] of Object.entries(doc.graphs)) {
     if (!isShelfSection(section) && !isCorpusSection(section) && !periodizationsMember(section)) file.onDisk[gid] = section;
   }
 }
+
+/**
+ * MICRO-PT63 (E.D., 18 Dec 2026: TempluMare_v14 carried 137 nodes signed by the
+ * dev stack's test iDs, written by him in the room's proofs) · a file that is
+ * NOT a fixture and is saved carrying signatures of the test identities is said:
+ * a warning in the log and one toast, again only when their number grows. The
+ * stamps are not touched (a signature is a fact of the file): the person decides.
+ */
+function warnTestSignatures(file: OpenFile, doc: unknown): void {
+  if (isFixturePath(file.path ?? file.name)) return;
+  const found = testSignatures(doc);
+  const total = [...found.values()].reduce((a, b) => a + b, 0);
+  const before = testSignaturesSaid.get(file.id) ?? 0;
+  testSignaturesSaid.set(file.id, total);
+  if (!total || total <= before) return;
+  const who = [...found.entries()].map(([name, n]) => `${name} (${n})`).join(", ");
+  const say = t("who.testSigned", { file: file.name, n: String(total), who });
+  logWarn(say);
+  toast(say);
+}
+const testSignaturesSaid = new Map<string, number>();
 
 /** The active graph's file as Save would write it, WITHOUT settling a version:
  *  MICRO-CONTENTS-3 A9 · reading the document is not saving it. The probes read
