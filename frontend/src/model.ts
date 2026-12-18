@@ -2915,6 +2915,18 @@ export class DocumentStore {
   /** The rapporti this graph writes towards the other graphs of its file
    *  (`graph.links`, see links.ts), replaced as a whole — one undo step. An
    *  empty list takes the key away, as s3Dgraphy writes no empty `links`. */
+  /** MICRO-PT57 · the graph section's own `data` (what a member graph says of
+   *  itself: `em_kind`, `external_links` — s3Dgraphy `substudies`), replaced
+   *  whole as `setGraphLinks` does with the links: one undo step. Never the
+   *  `data` of a node. */
+  setGraphSectionData(data: Record<string, unknown> | null): void {
+    this.checkpoint();
+    const g = this.doc.graph as Record<string, unknown>;
+    if (data && Object.keys(data).length) g["data"] = JSON.parse(JSON.stringify(data));
+    else delete g["data"];
+    this.emit();
+  }
+
   setGraphLinks(links: Array<Record<string, unknown>>): void {
     this.checkpoint();
     const g = this.doc.graph as Record<string, unknown>;

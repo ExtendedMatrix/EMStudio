@@ -128,6 +128,19 @@ export function isAnnotatable(entry: ShelfEntry): boolean {
 // ── the list ────────────────────────────────────────────────────────────────
 
 let entries: ShelfEntry[] = [];
+/**
+ * MICRO-PT57 · WHAT THE SHELF HOLDS THAT IS NOT A RESOURCE. Since MICRO-PT56
+ * the shelf is also where the em.json keeps what every graph shares by the same
+ * id: the MAIN study (HC9, `hdto_role: study`), the epochs promoted to the main
+ * graph, the paradata a gesture between graphs found shared (a document, an
+ * extractor). Until today this list read only the ResourceNodes and dropped the
+ * rest — a file of PT56 opened and saved here lost its main study and its
+ * shared epochs. Now they are carried as they came, with the shelf's edges,
+ * and written back (`shelfToDocument`); the interface reads them through
+ * `shelfOtherNodes` and writes them through `setShelfOtherNodes`.
+ */
+let others: Array<Record<string, unknown>> = [];
+let shelfEdges: Array<Record<string, unknown>> = [];
 let shelfName = "Shelf";
 let shelfId = "shelf";
 let listeners: Array<() => void> = [];
@@ -150,6 +163,29 @@ function changed(): void {
 
 export function shelfEntries(): ShelfEntry[] {
   return entries;
+}
+
+/** MICRO-PT57 · the nodes of the shelf that are not resources (the main study,
+ *  shared epochs and paradata), as they came — read only */
+export function shelfOtherNodes(): Array<Record<string, unknown>> {
+  return others;
+}
+
+/** MICRO-PT57 · the shelf's edges, as they came */
+export function shelfOtherEdges(): Array<Record<string, unknown>> {
+  return shelfEdges;
+}
+
+/** MICRO-PT57 · replace the non-resource nodes and the edges of the shelf
+ *  (a gesture between graphs, a promoted epoch, the main study); the
+ *  resources are untouched. Returns what puts them back. */
+export function setShelfOtherNodes(nodes: Array<Record<string, unknown>>,
+                                   edges?: Array<Record<string, unknown>>): () => void {
+  const before = others, beforeEdges = shelfEdges;
+  others = JSON.parse(JSON.stringify(nodes));
+  if (edges) shelfEdges = JSON.parse(JSON.stringify(edges));
+  changed();
+  return () => { others = before; shelfEdges = beforeEdges; changed(); };
 }
 
 export function shelfMeta(): { id: string; name: string } {
@@ -304,14 +340,17 @@ export function shelfToDocument(): {
     }
     return { ...node, description: "" } as ShelfNode;
   });
+  // MICRO-PT57 · the main study, the shared epochs and paradata, before the
+  // resources (where s3Dgraphy writes them: they were there first)
+  const all = [...(JSON.parse(JSON.stringify(others)) as ShelfNode[]), ...nodes];
   return {
     header: { format: "em.json", version: EMJSON_FORMAT_VERSION },
     graph: {
       graph_id: shelfId,
       name: shelfName,
       data: { em_collection: SHELF_COLLECTION },
-      nodes,
-      edges: [],
+      nodes: all,
+      edges: JSON.parse(JSON.stringify(shelfEdges)),
     },
   };
 }
@@ -339,9 +378,13 @@ export function loadShelfDocument(doc: unknown): ShelfLoad {
   const graph = (doc as { graph: { nodes?: unknown[]; graph_id?: string; name?: string } }).graph;
   if (!Array.isArray(graph.nodes)) return { ok: false, reason: "unreadable" };
   const loaded: ShelfEntry[] = [];
+  const kept: Array<Record<string, unknown>> = [];
   for (const raw of graph.nodes) {
     const node = raw as ShelfNode;
-    if (node?.node_type !== "resource") continue;
+    if (node?.node_type !== "resource") {
+      if (node && typeof node === "object") kept.push(JSON.parse(JSON.stringify(node)));
+      continue;
+    }
     const data = (node.data ?? {}) as Record<string, unknown>;
     const locator = String(data.url ?? "");
     const entry: ShelfEntry = {
@@ -366,6 +409,9 @@ export function loadShelfDocument(doc: unknown): ShelfLoad {
     loaded.push(entry);
   }
   entries = loaded;
+  others = kept;
+  const rawEdges = (graph as { edges?: unknown }).edges;
+  shelfEdges = Array.isArray(rawEdges) ? JSON.parse(JSON.stringify(rawEdges)) : [];
   shelfId = String(graph.graph_id ?? "shelf");
   shelfName = String(graph.name ?? "Shelf");
   changed();
@@ -385,6 +431,8 @@ export function loadShelfDocument(doc: unknown): ShelfLoad {
  *  file has no shelf. */
 export function resetShelf(): void {
   entries = [];
+  others = [];
+  shelfEdges = [];
   shelfId = "shelf";
   shelfName = "Shelf";
   changed();

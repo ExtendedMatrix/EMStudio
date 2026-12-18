@@ -172,7 +172,15 @@ export const MENUS: MenuDef[] = [
     rows: [
       cmd("new", "toolbar.new", "btn-new", { title: "menu.newTitle", accel: "CmdOrCtrl+N" }),
       // MICRO-CONTENTS-1 D9 · the folders of a new EM project, beside New
-      cmd("newProject", "fs.newProject", "btn-new-project", { title: "fs.newProjectMenuTitle" }),
+      // MICRO-PT57 · «Nuovo progetto ▸ Oggetto / Collezione» (the MICRO's
+      // words): New project becomes a submenu — the folders of an EM project as
+      // before, a movable thing, a collection of them (s3Dgraphy PT56:
+      // header.kind collection, data.em_kind element). File keeps its 19 entries
+      { kind: "sub", id: "newKinds", label: "gm.newProjectSub", title: "gm.newProjectSubTitle", rows: [
+        cmd("newProject", "fs.newProject", "btn-new-project", { title: "fs.newProjectMenuTitle" }),
+        cmd("newElement", "gm.new.element.menu", "btn-new-element", { title: "gm.new.element.menuTitle" }),
+        cmd("newCollection", "gm.new.collection.menu", "btn-new-collection", { title: "gm.new.collection.menuTitle" }),
+      ] },
       cmd("open", "toolbar.open", "btn-open", { title: "menu.openTitle", accel: "CmdOrCtrl+O" }),
       // MICRO-TIL003 · «Open in place of the open files…» is a box of Open now
       // (Blender's options of File ▸ Open): ticked, Open closes the open files first

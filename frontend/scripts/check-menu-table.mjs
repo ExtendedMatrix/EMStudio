@@ -90,7 +90,8 @@ const MAIN = readFileSync(`${SRC}main.ts`, "utf8");
 // MICRO-TIL003 (E.D., 20 Nov 2026) · File on Blender's model: 28 items → 18 in
 // six groups. Create and open (Open's box under it) · save · bring in and out ·
 // the files outside · the room · close.
-const FILE_ORDER = ["new", "newProject", "open", "openReplaceBox", "openProject", "openRecent▸", "—",
+// MICRO-PT57 · «Nuovo progetto ▸» holds the EM folders, «Oggetto…», «Collezione…»
+const FILE_ORDER = ["new", "newKinds▸", "newKinds/newProject", "newKinds/newElement", "newKinds/newCollection", "open", "openReplaceBox", "openProject", "openRecent▸", "—",
   "save", "saveAs", "saveAll", "pin", "—",
   "bringIn", "integrate",
   "import▸", "import/importGraphml", "import/importMapping",
@@ -134,6 +135,7 @@ const MOVED = {
   "file/reorderProject": "file/externalData/reorderProject", "file/revealDoc": "file/externalData/revealDoc",
   "file/printSheets": "file/export/printSheets", "file/relocate": "file/externalData/relocate",
   "file/collect": "file/externalData/collect",
+  "file/newProject": "file/newKinds/newProject",   // MICRO-PT57 · under «Nuovo progetto ▸»
   "file/createRoom": "file/room/createRoom", "file/bringIntoRoom": "file/room/bringIntoRoom",
   "file/consolidate": "file/export/consolidate", "file/composeFromGraph": "file/export/composeFromGraph",
 };

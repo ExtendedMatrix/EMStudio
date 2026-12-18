@@ -7215,7 +7215,8 @@ test("DC1.menu", "DOVE-CHI-MENU p.1 · il File della pagina viene dalla tabella:
   // MICRO-CONTENTS-1 D9 · «New EM project…» beside New
   // MICRO-ARCHIVIO-2 · the project's four together under New: Nuovo progetto, Apri progetto, Riordina, Chiudi il progetto
   // MICRO-TIL003 · File on Blender's model: 18 entries in six groups (Open's box is not a command)
-  const want = ["new", "newProject", "open", "openReplaceBox", "openProject", "openRecent", "—", "save", "saveAs", "saveAll", "pin", "—",
+  // MICRO-PT57 · «Nuovo progetto ▸» (the EM folders, Oggetto…, Collezione…)
+  const want = ["new", "newKinds", "open", "openReplaceBox", "openProject", "openRecent", "—", "save", "saveAs", "saveAll", "pin", "—",
     "bringIn", "integrate", "import", "export", "—", "externalData", "cleanUp", "—", "room", "—", "close", "closeProject"];
   return { pass: JSON.stringify(file) === JSON.stringify(want) && JSON.stringify(edit) === JSON.stringify(["undo", "redo"])
       && help.includes("settingsHelp") && help.includes("aboutHelp") && !help.includes("updatesHelp")

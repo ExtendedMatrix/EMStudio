@@ -46,6 +46,9 @@ import {
   loadShelfDocument,
   onShelfChange,
   removeFromShelfUndoable,
+  removeFromShelf,
+  shelfOtherNodes,
+  setShelfOtherNodes,
   clearShelfUndoable,
   resetShelf,
   legacyShelf,
@@ -1049,6 +1052,9 @@ import * as paths from "./paths";
 import * as SR from "./save-rebase";
 import * as MG from "./memory-guard";
 import * as SC from "./source-copy";
+// MICRO-PT57 · sub-studies, parallel graphs, the gestures between graphs
+import * as GM from "./graph-moves";
+import * as SS from "./substudies";
 import * as SK from "./session-keep";
 import * as AL from "./asset-list";
 import { blendBlock, findMisplaced, type Misplaced } from "./version-misplaced";
@@ -4131,6 +4137,26 @@ window.__EM_SCENE__ = () => {
   // document to `loadDocument` and lose the corpus of a project on the way
   // F2 · …and a single graph too: a path is a FILE, and only that door makes one
   openAt: (d: EmDocument, path: string) => loadContainerDocument(d, baseName(path), path),
+  // MICRO-PT57 · sub-studies and the gestures between graphs, for the probes
+  pt57: {
+    /** the active file as it would be written (TEXT: JSON.parse it) */
+    container: () => JSON.stringify(pt57Container(emtree.activeFile())),
+    slots: () => emtree.slots.map((sl) => ({ id: sl.id, gid: pt57Gid(sl), label: slotLabel(sl), file: sl.fileId, active: sl.id === emtree.activeId })),
+    activate: (gid: string) => { const sl = emtree.slots.find((x) => pt57Gid(x) === gid); if (sl) activateSlot(sl.id); return !!sl; },
+    selectMany: (ids: string[]) => selectMany(ids),
+    menu: (ids: string[]) => pt57MenuItems(ids).map((x) => x.act),
+    move: (ids: string[], target?: string) => moveSelectionToGraph(ids, target),
+    extract: (ids: string[]) => extractSelectionToGraph(ids),
+    merge: (other?: string) => mergeGraphAsking(undefined, other),
+    promote: (ids: string[]) => promoteEpochsAsking(ids),
+    openElement: (id: string) => openElementOf(id),
+    relocate: (id: string) => relocateElementAsking(id),
+    newKind: (k: "element" | "collection") => newElementOrCollection(k),
+    addPiece: () => addPieceAsking(),
+    shelfOthers: () => shelfOtherNodes().map((n) => String(n.id)),
+    epochScope: (id: string) => { const r = store ? pt57EpochScope(store, id) : null; return r ? r.shared : null; },
+    multigraphLabels: () => emtree.slots.map((sl) => pt57MultigraphLabel(sl)),
+  },
   // MICRO-LAB orizzonti · the horizons: the store, the session's reading, the
   // marks a Matrix/Graph window paints now, and ⌘Z's own path
   horizonsStore: () => periodizations({ create: false }),
@@ -5552,6 +5578,8 @@ function renderInspectorInto(host: HTMLElement): void {
     selectedId,
     {
       onJump: (id) => jumpTo(id),     // FONTE · a jump: «Indietro» comes back
+      // MICRO-PT57 · an epoch shared with the other graphs, or local
+      epochScope: (id) => pt57EpochScope(owning, id),
       // MICRO-U · the term of a controlled value, or «non controllato»
       valueTerm: (root, id) => {
         const n = owning.node(id);
@@ -9294,7 +9322,7 @@ function buildScenesNow(): void {
   // MICRO-AUTORI-LAYOUT p.5 · the Multigraph: every graph open in the
   // workspace, a node with its own paradata, the rapporti between them
   const gd = buildGraphsDoc(emtree.slots.map((sl) => ({
-    slotId: sl.id, graphId: String(sl.store.doc.graph.graph_id ?? sl.id), label: slotLabel(sl), doc: sl.store.doc })));
+    slotId: sl.id, graphId: String(sl.store.doc.graph.graph_id ?? sl.id), label: pt57MultigraphLabel(sl), doc: sl.store.doc })));
   graphsSlotOf = gd.slotOf;
   graphsRealOf = gd.realOf;
   scenes.graphs = buildGraphScene(gd.doc, undefined, { algorithm: "layered", overrides: graphsOverrides });
@@ -10410,7 +10438,7 @@ function loadContainerDocument(
   // second file replaced the first one's corpus in memory, and saving the first
   // then wrote the second's documentation into it.
   if (parsed.shelf) {
-    if (shelfHomeFileId && emtree.file(shelfHomeFileId) && shelfEntries().length) {
+    if (shelfHomeFileId && emtree.file(shelfHomeFileId) && shelfHolds()) {
       file.retained[String(parsed.shelf.graph_id ?? "shelf")] = parsed.shelf;
     } else {
       adoptProjectShelf(parsed.shelf);
@@ -10422,7 +10450,7 @@ function loadContainerDocument(
     // shelf of before stays only when it has an owner still open — a graph with
     // no file yet (it asks at its first save, `askShelfHome`)
     const homeless = emtree.slots.some((sl) => !emtree.fileOf(sl));
-    if (!homeless || !shelfEntries().length) {
+    if (!homeless || !shelfHolds()) {
       shelfQuietly(() => resetShelf());
       shelfHomeFileId = file.id;
     }
@@ -10668,6 +10696,14 @@ async function startSessionKeeping(): Promise<void> {
   scheduleSessionCopy();
 }
 
+/** MICRO-PT57 · the shelf holds something: resources, or what the graphs of
+ *  the file share by the same id (the main study, promoted epochs, shared
+ *  paradata — `shelfOtherNodes`). A shelf with no resources and the main study
+ *  is not empty: it is written. */
+function shelfHolds(): boolean {
+  return shelfEntries().length > 0 || shelfOtherNodes().length > 0;
+}
+
 /** G5 · nothing in it but what New makes: at most one epoch, its paradata box
  *  and its still-empty dates — no unit, no document, no text */
 function isEmptyGraph(st: DocumentStore): boolean {
@@ -10686,7 +10722,7 @@ function isEmptyGraph(st: DocumentStore): boolean {
  * that survives a reload; the file is the save.
  */
 function projectShelfSection(): Record<string, unknown> | null {
-  if (!shelfEntries().length) return null;
+  if (!shelfHolds()) return null;
   return shelfToDocument().graph as Record<string, unknown>;
 }
 
@@ -17172,6 +17208,8 @@ function unifiedMenu(r: URow, anchor: HTMLElement): void {
     spaceMenu(box.left, box.bottom + 2, ids.length > 1 ? tn("sel.count", ids.length) : r.label, [
       { label: t("em.ctxMove"), act: "epoch-move", run: () => openEpochMoveMenu(false, { x: box.left, y: box.bottom + 2 }, ids) },
       { label: t("em.ctxExtend"), act: "epoch-extend", run: () => openEpochMoveMenu(true, { x: box.left, y: box.bottom + 2 }, ids) },
+      // MICRO-PT57 · the gestures between graphs, from the Outliner too
+      ...pt57MenuItems(ids),
       ...(store?.node(r.id)?.node_type === "RepresentationModelNodeGroup"
         ? ["sep" as const, { label: t("cc.open"), act: "container-card", run: () => { void openContainerCard(r.id!); } }] : []),
     ]);
@@ -21007,6 +21045,9 @@ document.getElementById("btn-consolidate")?.addEventListener("click", () => { op
 document.getElementById("btn-compose-graph")?.addEventListener("click", () => { void composeFromGraphDialog(); });
 // MICRO-CONTENTS-1 D9 · File ▸ New EM project…, beside New
 document.getElementById("btn-new-project")?.addEventListener("click", () => { void newProjectGesture(); });
+// MICRO-PT57 · «Nuovo oggetto» / «Nuova collezione»
+document.getElementById("btn-new-element")?.addEventListener("click", () => { void newElementOrCollection("element"); });
+document.getElementById("btn-new-collection")?.addEventListener("click", () => { void newElementOrCollection("collection"); });
 // MICRO-ARCHIVIO-2 · File ▸ Apri progetto / Riordina secondo lo standard / Chiudi il progetto
 document.getElementById("btn-open-project")?.addEventListener("click", () => { void openProjectGesture(); });
 document.getElementById("btn-reorder-project")?.addEventListener("click", () => { void reorderGesture(); });
@@ -30022,6 +30063,10 @@ function openGraphMenu(slotId: string, anchor: HTMLElement): void {
   item(t("emtree.moveNewFile"), "", "move-new", () => void moveGraphToNewFile(slotId), "et-move-sub");
   if (slot.fileId) item(t("emtree.moveNoFile"), "", "move-none", () => moveGraph(slotId, null), "et-move-sub");
   sep();
+  // MICRO-PT57 · «Riunisci con…» (another graph of the file comes into this one)
+  if (slot.fileId && emtree.slotsOf(slot.fileId).length + Object.keys(emtree.file(slot.fileId)?.retained ?? {}).length > 1)
+    item(t("gm.mergeMenu"), "", "merge-graph", () => { activateSlot(slotId); void mergeGraphAsking(slotId); });
+  sep();
   item(t(slot.fileId ? "emtree.menuClose" : "emtree.menuCloseNoFile"), "", "close", () => void closeGraphAsking(slotId));
   // MICRO contenuti-workspace-elimina-grafo · the graph LEAVES its file (closing
   // it keeps it there): asked with the report, one undo step
@@ -30249,6 +30294,668 @@ function applyGraphDeletion(slot: GraphSlot, gid: string, report: RemovalReport)
     refreshEMTree();
     logInfo(t("gdel.undone", { name: report.name, file: fileName }));
   });
+}
+
+// ── MICRO-PT57 · SUB-STUDIES, PARALLEL GRAPHS, THE GESTURES BETWEEN GRAPHS ───
+//
+// E.D., design table of 13 Dec 2026 (approved), on s3Dgraphy's grammar of
+// MICRO-PT56 (`graph-moves.ts`, `substudies.ts`, held equal to it by
+// `scripts/check-substudies.mjs`). Every gesture here is computed on the FILE
+// as it would be written (`fileContainer`), on a copy; the confirmation says
+// what it will do; applied, it becomes ordinary edits of the stores of its
+// graphs (`addSubgraph`/`deleteNodes`/`deleteEdge`, `setGraphLinks`,
+// `setGraphSectionData`), the closed graphs' sections, the shelf — and ONE
+// «Annulla» (the toast's) applies the difference back.
+//
+// DECLARED LIMIT · in a room the gestures between graphs are refused, said:
+// the links of a section travel as a whole list and no operation of the wire
+// addresses them (PT56's question 3), and a graph born or gone is not an
+// operation of the room either. That is a MICRO of stratigraph-server.
+
+const pt57Gid = (sl: GraphSlot): string => String((sl.store.doc.graph as Record<string, unknown>).graph_id ?? sl.id);
+
+/** the file of the graph in front, as it would be written (a deep copy) */
+function pt57Container(file: OpenFile | null): GM.ContainerJson {
+  return JSON.parse(JSON.stringify(fileContainer(file, { bump: false }))) as GM.ContainerJson;
+}
+
+/** why a gesture between graphs cannot be done here, or null */
+function pt57Refused(): string | null {
+  if (sync.inRoom || sync.connected) return t("gm.refusedRoom");
+  if (!store || !emtree.active()) return t("gm.refusedNoGraph");
+  return null;
+}
+
+/** the name of a member graph: its open slot's label, else its section's name */
+function pt57GraphName(c: GM.ContainerJson, gid: string, file?: OpenFile | null): string {
+  const sl = emtree.slotsOf(file?.id ?? null).find((x) => pt57Gid(x) === gid);
+  if (sl) return slotLabel(sl);
+  const n = c.graphs?.[gid]?.name;
+  return String((n && typeof n === "object" ? (n as Record<string, unknown>).default : n) ?? gid) || gid;
+}
+
+/**
+ * Apply the difference `before → after` to the open file: the open graphs'
+ * stores, the closed graphs' sections, graphs born (opened) and gone (closed,
+ * out of the file), the shelf. Returns the stores that gained nodes (they get
+ * their places).
+ */
+function applyContainerChange(file: OpenFile, before: GM.ContainerJson, after: GM.ContainerJson,
+                              opts: { front?: string | null } = {}): DocumentStore[] {
+  const prevActive = emtree.activeId;
+  const gained: DocumentStore[] = [];
+  const ids = [...new Set([...Object.keys(before.graphs ?? {}), ...Object.keys(after.graphs ?? {})])];
+  const isOtherCollection = (s: GM.Section | undefined): boolean => {
+    const col = (s?.data as Record<string, unknown> | undefined)?.em_collection;
+    return !!col && col !== GM.SHELF_COLLECTION;
+  };
+  const born: string[] = [];
+  for (const gid of ids) {
+    const b = before.graphs?.[gid], a = after.graphs?.[gid];
+    if (GM.isShelfSection(a ?? b)) { pt57ApplyShelf(file, b, a); continue; }
+    if (isOtherCollection(a ?? b)) continue;
+    const slot = emtree.slotsOf(file.id).find((x) => pt57Gid(x) === gid);
+    if (!a) {
+      if (slot) closeSlot(slot.id);
+      delete file.retained[gid];
+      continue;
+    }
+    if (!b) { born.push(gid); continue; }
+    if (JSON.stringify(b) === JSON.stringify(a)) continue;
+    if (!slot) {                                    // a closed graph of the file
+      const layout = (file.retained[gid] as Record<string, unknown> | undefined)?.layout;
+      file.retained[gid] = { ...(JSON.parse(JSON.stringify(a)) as Record<string, unknown>), ...(layout ? { layout } : {}) };
+      continue;
+    }
+    if (pt57ApplySection(slot.store, b, a)) gained.push(slot.store);
+  }
+  for (const gid of born) {
+    file.retained[gid] = JSON.parse(JSON.stringify(after.graphs[gid])) as Record<string, unknown>;
+    reopenClosedGraph(file.id, gid);
+  }
+  file.dirty = true;
+  const front = opts.front !== undefined ? opts.front : prevActive;
+  if (front) {
+    const want = emtree.get(front) ?? emtree.slotsOf(file.id).find((x) => pt57Gid(x) === front);
+    if (want && want.id !== emtree.activeId) activateSlot(want.id);
+  }
+  for (const st of gained) void runLayout(false, st, false, true);
+  refreshEMTree();
+  refreshSurfaces("outliner");
+  updateToolbar();
+  buildScenes();
+  draw();
+  return gained;
+}
+
+/** one graph's store brought from `b` to `a`, as ONE undo step of it */
+function pt57ApplySection(st: DocumentStore, b: GM.Section, a: GM.Section): boolean {
+  const byId = <T extends Record<string, unknown>>(xs: T[] | undefined): Map<string, T> =>
+    new Map((xs ?? []).map((x) => [String(x.id), x]));
+  const bn = byId(b.nodes), an = byId(a.nodes), be = byId(b.edges), ae = byId(a.edges);
+  let gainedNodes = false;
+  st.batch(() => {
+    for (const id of be.keys()) {
+      if (ae.has(id)) continue;
+      const live = st.doc.graph.edges.find((x) => x.id === id);
+      if (live) st.deleteEdge(live);
+    }
+    const gone = [...bn.keys()].filter((id) => !an.has(id) && st.node(id));
+    if (gone.length) st.deleteNodes(gone);
+    for (const [id, n] of an) {
+      const was = bn.get(id);
+      if (!was || JSON.stringify(was) === JSON.stringify(n) || !st.node(id)) continue;
+      st.updateNode(id, { name: n.name as EmNode["name"], data: JSON.parse(JSON.stringify(n.data ?? {})) });
+    }
+    const addN = [...an.values()].filter((n) => !bn.has(String(n.id)) && !st.node(String(n.id)));
+    const addE = [...ae.values()].filter((e) => !be.has(String(e.id)) && !st.doc.graph.edges.some((x) => x.id === e.id));
+    if (addN.length || addE.length) {
+      st.addSubgraph(JSON.parse(JSON.stringify(addN)) as EmNode[], JSON.parse(JSON.stringify(addE)) as EmEdge[], { share: true });
+      gainedNodes = addN.length > 0;
+    }
+    if (JSON.stringify(b.links ?? []) !== JSON.stringify(a.links ?? []))
+      st.setGraphLinks((a.links ?? []) as Array<Record<string, unknown>>);
+    if (JSON.stringify(b.data ?? {}) !== JSON.stringify(a.data ?? {}))
+      st.setGraphSectionData((a.data ?? null) as Record<string, unknown> | null);
+  });
+  return gainedNodes;
+}
+
+/** the shelf brought from `b` to `a`: what is not a resource (the main study,
+ *  shared epochs and paradata) and its edges as they are; resources added or
+ *  taken off as entries */
+function pt57ApplyShelf(file: OpenFile, b: GM.Section | undefined, a: GM.Section | undefined): void {
+  if (JSON.stringify(b ?? null) === JSON.stringify(a ?? null)) return;
+  const home = !shelfHomeFileId || !emtree.file(shelfHomeFileId) || shelfHomeFileId === file.id;
+  if (!home) {
+    const key = Object.keys(file.retained).find((k) => GM.isShelfSection(file.retained[k])) ?? "shelf";
+    if (a) file.retained[key] = JSON.parse(JSON.stringify(a)); else delete file.retained[key];
+    return;
+  }
+  shelfHomeFileId = file.id;
+  const isRes = (n: Record<string, unknown>): boolean => n.node_type === "resource";
+  const aNodes = (a?.nodes ?? []) as Array<Record<string, unknown>>;
+  const bNodes = (b?.nodes ?? []) as Array<Record<string, unknown>>;
+  setShelfOtherNodes(aNodes.filter((n) => !isRes(n)), (a?.edges ?? []) as Array<Record<string, unknown>>);
+  const aRes = new Set(aNodes.filter(isRes).map((n) => String(n.id)));
+  for (const n of bNodes.filter(isRes)) if (!aRes.has(String(n.id))) removeFromShelf(String(n.id));
+  const have = new Set(shelfEntries().map((e) => e.id));
+  for (const n of aNodes.filter(isRes)) {
+    if (have.has(String(n.id))) continue;
+    const d = (n.data ?? {}) as Record<string, unknown>;
+    addToShelf({ id: String(n.id), name: String(n.name ?? ""), locator: String(d.url ?? ""),
+                 ...(typeof d.checksum === "string" ? { checksum: d.checksum } : {}) });
+  }
+  renderShelf();
+}
+
+/** apply, with ONE «Annulla» that applies the difference back */
+function pt57Commit(file: OpenFile, before: GM.ContainerJson, after: GM.ContainerJson, said: string,
+                    opts: { front?: string | null } = {}): void {
+  const front = emtree.activeId;
+  applyContainerChange(file, before, after, opts);
+  logInfo(said);
+  toastUndoWith(said, () => {
+    if (!emtree.file(file.id)) return;
+    applyContainerChange(file, pt57Container(file), before, { front });
+    logInfo(t("gm.undone", { what: said }));
+  });
+}
+
+/** the sentences of a summary — what the confirmation says */
+function pt57SummaryInto(box: HTMLElement, c: GM.ContainerJson, r: GM.MoveSummary, file: OpenFile | null): void {
+  box.innerHTML = "";
+  const name = (id: string): string => {
+    for (const s of Object.values(c.graphs ?? {})) {
+      const n = (s.nodes ?? []).find((x) => String(x.id) === id);
+      if (n) return String(n.name ?? id);
+    }
+    return id;
+  };
+  const say = (txt: string, key: string, list?: string[]): void => {
+    const p = document.createElement("p");
+    p.textContent = txt;
+    p.dataset.gmSum = key;
+    box.appendChild(p);
+    if (list?.length) {
+      const ul = document.createElement("ul");
+      ul.dataset.gmSumList = key;
+      for (const x of list.slice(0, 10)) { const li = document.createElement("li"); li.textContent = x; ul.appendChild(li); }
+      if (list.length > 10) { const li = document.createElement("li"); li.textContent = t("gdel.more", { n: String(list.length - 10) }); ul.appendChild(li); }
+      box.appendChild(ul);
+    }
+  };
+  const units = r.moved.filter((id) => GM.isUnit(Object.values(c.graphs).flatMap((s) => s.nodes ?? []).find((n) => String(n.id) === id))).length;
+  say(t("gm.sumMoved", { n: String(r.moved.length), u: String(units), to: pt57GraphName(c, r.target, file) }), "moved",
+      r.moved.map(name));
+  if (r.shared.length) say(t("gm.sumShared", { n: String(r.shared.length) }), "shared", r.shared.map(name));
+  if (r.shelved.length) say(t("gm.sumShelved", { n: String(r.shelved.length), names: r.shelved.map(name).join(", ") }), "shelved");
+  else if (r.shared.length) say(t("gm.sumShelvedAlready"), "shelved");
+  say(t("gm.sumLinks", { n: String(r.links_made.length) }), "links");
+  if (r.links_retargeted.length) say(t("gm.sumRetargeted", { n: String(r.links_retargeted.length) }), "retargeted");
+  if (r.links_resolved.length) say(t("gm.sumResolved", { n: String(r.links_resolved.length) }), "resolved");
+  if (r.dropped_frame.length) say(t("gm.sumFrame", { n: String(r.dropped_frame.length) }), "frame", r.dropped_frame.map(name));
+  for (const w of r.warnings) say(w, "warning");
+  say(t("gm.sumUndo"), "undo");
+}
+
+const pt57Select = (options: Array<{ value: string; label: string }>, value: string, attr: string): HTMLSelectElement => {
+  const sel = document.createElement("select");
+  sel.dataset.gm = attr;
+  for (const o of options) {
+    const op = document.createElement("option");
+    op.value = o.value; op.textContent = o.label;
+    if (o.value === value) op.selected = true;
+    sel.appendChild(op);
+  }
+  return sel;
+};
+const pt57Label = (txt: string, field: HTMLElement): HTMLLabelElement => {
+  const l = document.createElement("label");
+  l.className = "gm-field";
+  l.append(`${txt} `, field);
+  return l;
+};
+
+/** the selection of the graph in front, refused with its reason when empty
+ *  or holding the graph's own frame */
+function pt57Selection(ids?: string[]): string[] {
+  return [...(ids ?? [...selectedIds])].filter((id) => !!store?.node(id));
+}
+
+/** «Sposta in un altro grafo…» */
+async function moveSelectionToGraph(ids?: string[], target?: string): Promise<void> {
+  const why = pt57Refused();
+  if (why) { toast(why); return; }
+  const slot = emtree.active()!;
+  const file = emtree.fileOf(slot);
+  if (!file) { toast(t("gm.refusedNoFile")); return; }
+  const sel = pt57Selection(ids);
+  if (!sel.length) { toast(t("gm.needSelection")); return; }
+  const c = pt57Container(file);
+  const src = pt57Gid(slot);
+  const others = GM.memberGraphIds(c).filter((g) => g !== src);
+  if (!others.length) { toast(t("gm.noOtherGraph")); return; }
+  let dest = target && others.includes(target) ? target : others[0];
+  const run = (x: GM.ContainerJson): GM.MoveSummary => GM.moveToGraph(x, src, sel, dest);
+  try { GM.preview(c, run); } catch (e) { toast(pt57ErrorText(e)); return; }
+  const body = document.createElement("div");
+  body.className = "gm-dialog";
+  body.dataset.gmDialog = "move";
+  const sum = document.createElement("div");
+  const pick = pt57Select(others.map((g) => ({ value: g, label: pt57GraphName(c, g, file) })), dest, "dest");
+  pick.addEventListener("change", () => { dest = pick.value; const pv = GM.preview(c, run); pt57SummaryInto(sum, pv.after, pv.summary, file); });
+  body.append(pt57Label(t("gm.dest"), pick), sum);
+  { const pv = GM.preview(c, run); pt57SummaryInto(sum, pv.after, pv.summary, file); }
+  const answer = await openDialog({ kind: "graph-move", title: t("gm.moveTitle", { n: String(sel.length), from: slotLabel(slot) }),
+                                    body, ok: t("gm.moveOk") });
+  if (!answer.ok) return;
+  const { summary, after } = GM.preview(c, run);
+  pt57Commit(file, c, after, t("gm.moveDone", { n: String(summary.moved.length), to: pt57GraphName(c, dest, file),
+                                                 l: String(summary.links_made.length) }));
+}
+
+/** «Estrai in un grafo parallelo» */
+async function extractSelectionToGraph(ids?: string[]): Promise<void> {
+  const why = pt57Refused();
+  if (why) { toast(why); return; }
+  const slot = emtree.active()!;
+  const file = emtree.fileOf(slot);
+  if (!file) { toast(t("gm.refusedNoFile")); return; }
+  const sel = pt57Selection(ids);
+  if (!sel.length) { toast(t("gm.needSelection")); return; }
+  const c = pt57Container(file);
+  const src = pt57Gid(slot);
+  const first = store!.node(sel[0]);
+  let name = String(first?.name ?? "") || t("gm.extractDefault");
+  let kind: string = GM.isUnit(first as unknown as GM.Json) && /^(SF|VSF|RSF)$/.test(String(first?.node_type)) ? "element" : "";
+  const gid = crypto.randomUUID();
+  const run = (x: GM.ContainerJson): GM.MoveSummary =>
+    GM.extractToParallelGraph(x, src, sel, { graphId: gid, name, kind: (kind || null) as SS.GraphKind | null });
+  try { GM.preview(c, run); } catch (e) { toast(pt57ErrorText(e)); return; }
+  const body = document.createElement("div");
+  body.className = "gm-dialog";
+  body.dataset.gmDialog = "extract";
+  const sum = document.createElement("div");
+  const nameIn = document.createElement("input");
+  nameIn.type = "text"; nameIn.value = name; nameIn.dataset.gm = "name";
+  const kindSel = pt57Select([{ value: "", label: t("gm.kindNone") },
+    ...SS.GRAPH_KINDS.map((k) => ({ value: k, label: t(`gm.kind.${k}`) }))], kind, "kind");
+  const repaint = (): void => { const pv = GM.preview(c, run); pt57SummaryInto(sum, pv.after, pv.summary, file); };
+  nameIn.addEventListener("input", () => { name = nameIn.value.trim() || t("gm.extractDefault"); repaint(); });
+  kindSel.addEventListener("change", () => { kind = kindSel.value; });
+  body.append(pt57Label(t("gm.newName"), nameIn), pt57Label(t("gm.kindLabel"), kindSel), sum);
+  { const pv = GM.preview(c, run); pt57SummaryInto(sum, pv.after, pv.summary, file); }
+  const answer = await openDialog({ kind: "graph-extract", title: t("gm.extractTitle", { n: String(sel.length), from: slotLabel(slot) }),
+                                    body, ok: t("gm.extractOk") });
+  if (!answer.ok) return;
+  const { summary, after } = GM.preview(c, run);
+  pt57Commit(file, c, after, t("gm.extractDone", { n: String(summary.moved.length), name,
+                                                    l: String(summary.links_made.length) }), { front: gid });
+}
+
+/** «Riunisci con…»: another graph of the file is gathered into the one in front */
+async function mergeGraphAsking(intoSlotId?: string, otherGid?: string): Promise<void> {
+  const why = pt57Refused();
+  if (why) { toast(why); return; }
+  const slot = (intoSlotId && emtree.get(intoSlotId)) || emtree.active()!;
+  const file = emtree.fileOf(slot);
+  if (!file) { toast(t("gm.refusedNoFile")); return; }
+  const c = pt57Container(file);
+  const into = pt57Gid(slot);
+  const others = GM.memberGraphIds(c).filter((g) => g !== into);
+  if (!others.length) { toast(t("gm.noOtherGraph")); return; }
+  let other = otherGid && others.includes(otherGid) ? otherGid : others[0];
+  const run = (x: GM.ContainerJson): GM.MoveSummary => GM.mergeGraphs(x, into, [other]);
+  const body = document.createElement("div");
+  body.className = "gm-dialog";
+  body.dataset.gmDialog = "merge";
+  const sum = document.createElement("div");
+  const pick = pt57Select(others.map((g) => ({ value: g, label: pt57GraphName(c, g, file) })), other, "other");
+  pick.addEventListener("change", () => { other = pick.value; const pv = GM.preview(c, run); pt57SummaryInto(sum, pv.after, pv.summary, file); });
+  body.append(pt57Label(t("gm.mergeWhich"), pick), sum);
+  { const pv = GM.preview(c, run); pt57SummaryInto(sum, pv.after, pv.summary, file); }
+  const answer = await openDialog({ kind: "graph-merge", title: t("gm.mergeTitle", { into: slotLabel(slot) }), body, ok: t("gm.mergeOk") });
+  if (!answer.ok) return;
+  const { summary, after } = GM.preview(c, run);
+  pt57Commit(file, c, after, t("gm.mergeDone", { other: pt57GraphName(c, other, file), into: slotLabel(slot),
+                                                  n: String(summary.moved.length) }), { front: slot.id });
+}
+
+function pt57ErrorText(e: unknown): string {
+  if (e instanceof GM.GraphMoveError) return t(`gm.refused.${e.code}`);
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** «Promuovi a grafo principale» / «condividi con gli altri grafi»: the
+ *  epochs chosen go to the shelf with the same id; the graphs ticked get them */
+async function promoteEpochsAsking(ids?: string[]): Promise<void> {
+  const why = pt57Refused();
+  if (why) { toast(why); return; }
+  const slot = emtree.active()!;
+  const file = emtree.fileOf(slot);
+  if (!file) { toast(t("gm.refusedNoFile")); return; }
+  const c = pt57Container(file);
+  const gid = pt57Gid(slot);
+  const scope = SS.epochScope(c, gid);
+  const all = [...scope.local, ...scope.shared];
+  if (!all.length) { toast(t("gm.noEpochs")); return; }
+  const chosen = new Set((ids ?? []).filter((x) => all.includes(x)));
+  if (!chosen.size) for (const x of scope.local) chosen.add(x);
+  const to = new Set<string>();
+  const body = document.createElement("div");
+  body.className = "gm-dialog";
+  body.dataset.gmDialog = "promote";
+  const head = (txt: string): void => { const h = document.createElement("h4"); h.textContent = txt; body.appendChild(h); };
+  const check = (label: string, on: boolean, attr: string, val: string, set: Set<string>, disabled = false): void => {
+    const l = document.createElement("label");
+    l.className = "gm-check";
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = on; cb.disabled = disabled;
+    cb.dataset[attr] = val;
+    cb.addEventListener("change", () => { if (cb.checked) set.add(val); else set.delete(val); });
+    l.append(cb, ` ${label}`);
+    body.appendChild(l);
+  };
+  head(t("gm.promoteEpochs"));
+  const nodeName = (id: string): string => String(store!.node(id)?.name ?? id);
+  for (const id of all)
+    check(`${nodeName(id)} — ${t(scope.shared.includes(id) ? "gm.epochShared" : "gm.epochLocal")}`, chosen.has(id), "gmEpoch", id, chosen);
+  const others = GM.memberGraphIds(c).filter((g) => g !== gid);
+  if (others.length) {
+    head(t("gm.promoteTo"));
+    for (const g of others) check(pt57GraphName(c, g, file), false, "gmTo", g, to);
+  }
+  const p = document.createElement("p");
+  p.className = "insp-hint";
+  p.textContent = t("gm.promoteHint");
+  body.appendChild(p);
+  const answer = await openDialog({ kind: "epoch-promote", title: t("gm.promoteTitle", { graph: slotLabel(slot) }), body, ok: t("gm.promoteOk") });
+  if (!answer.ok || !chosen.size) return;
+  const after = JSON.parse(JSON.stringify(c)) as GM.ContainerJson;
+  const r = SS.promoteEpochs(after, gid, [...chosen], [...to]);
+  pt57Commit(file, c, after, t("gm.promoteDone", { n: String(r.promoted.length), a: String(r.already.length),
+                                                    g: String(Object.keys(r.graphs).length) }));
+}
+
+/** MICRO-PT57 · the Multigraph names what a graph is: «Blocco 2 · elemento» */
+function pt57MultigraphLabel(sl: GraphSlot): string {
+  const kind = SS.graphKind(sl.store.doc.graph as unknown as GM.Section);
+  return kind ? `${slotLabel(sl)} · ${t(`gm.kind.${kind}`)}` : slotLabel(sl);
+}
+
+/** an epoch's scope for the Inspector: only in a file of several graphs */
+function pt57EpochScope(st: DocumentStore, id: string): { shared: boolean; share: () => void } | null {
+  const slot = emtree.slots.find((x) => x.store === st);
+  const file = slot ? emtree.fileOf(slot) : null;
+  if (!slot || !file) return null;
+  const graphs = emtree.slotsOf(file.id).length + Object.keys(file.retained).filter((k) => !isShelfSection(file.retained[k]) && !isCorpusSection(file.retained[k])).length;
+  if (graphs < 2) return null;
+  const shared = shelfOtherNodes().some((n) => n.node_type === "EpochNode" && String(n.id) === id);
+  return { shared, share: () => { if (emtree.activeId !== slot.id) activateSlot(slot.id); void promoteEpochsAsking([id]); } };
+}
+
+/** the items of the selection's menus (canvas and Outliner): the three
+ *  gestures, the promotion of epochs, «Apri l'elemento», «Riposiziona…» */
+function pt57MenuItems(ids: string[]): Array<{ label: string; act: string; run: () => void }> {
+  const out: Array<{ label: string; act: string; run: () => void }> = [];
+  if (!store || !ids.length) return out;
+  const slot = emtree.active();
+  const file = slot ? emtree.fileOf(slot) : null;
+  const nodes = ids.map((id) => store!.node(id)).filter((n): n is EmNode => !!n);
+  const frame = nodes.some((n) => GM.isFrame(n as unknown as GM.Json));
+  if (!frame) {
+    if (file && (emtree.slotsOf(file.id).length + Object.keys(file.retained).filter((k) => !isShelfSection(file.retained[k]) && !isCorpusSection(file.retained[k])).length) > 1)
+      out.push({ label: t("gm.moveMenu"), act: "graph-move", run: () => void moveSelectionToGraph(ids) });
+    out.push({ label: t("gm.extractMenu"), act: "graph-extract", run: () => void extractSelectionToGraph(ids) });
+  }
+  const epochs = nodes.filter((n) => n.node_type === "EpochNode").map((n) => n.id);
+  if (epochs.length) out.push({ label: t("gm.promoteMenu"), act: "epoch-promote", run: () => void promoteEpochsAsking(epochs) });
+  if (ids.length === 1) {
+    const el = pt57ElementOfSelection(ids[0]);
+    if (el) out.push({ label: t("gm.openElement"), act: "open-element", run: () => openElementOf(ids[0]) });
+    const n = nodes[0];
+    if (n && GM.isUnit(n as unknown as GM.Json) && (SS.graphKind(store.doc.graph as unknown as GM.Section) === "element"
+        || /^(SF|VSF|RSF)$/.test(String(n.node_type))))
+      out.push({ label: t("gm.relocateMenu"), act: "relocate", run: () => void relocateElementAsking(ids[0]) });
+  }
+  return out;
+}
+
+/** «Apri l'elemento»: from an SF / RSF tied by `equals`, the graph of its element */
+function openElementOf(nodeId: string): void {
+  const slot = emtree.active();
+  const file = slot ? emtree.fileOf(slot) : null;
+  if (!slot) return;
+  const c = pt57Container(file);
+  const el = SS.elementOf(c, pt57Gid(slot), nodeId);
+  if (!el) { toast(t("gm.noElement")); return; }
+  if (el.where !== "here") { toast(t(el.where === "copy" ? "gm.elementCopy" : "gm.elementMissing", { said: el.said ?? "" })); return; }
+  const there = emtree.slotsOf(file?.id ?? null).find((x) => pt57Gid(x) === el.graph_id);
+  if (there) activateSlot(there.id);
+  else if (file && file.retained[el.graph_id!]) reopenClosedGraph(file.id, el.graph_id!);
+  else { toast(t("gm.elementMissing", { said: el.graph_id ?? "" })); return; }
+  window.setTimeout(() => { if (store?.node(el.root)) { select(el.root); jumpTo(el.root); } }, 0);
+  logInfo(t("gm.elementOpened", { name: pt57GraphName(c, el.graph_id!, file), n: String(el.chain.length) }));
+}
+
+/** the element a unit of the graph in front stands for, when it is tied */
+function pt57ElementOfSelection(id: string): SS.ElementOf | null {
+  const slot = emtree.active();
+  if (!slot || !store?.node(id)) return null;
+  if (!/^(SF|VSF|RSF)$/.test(String(store.node(id)?.node_type))) return null;
+  try { return SS.elementOf(pt57Container(emtree.fileOf(slot)), pt57Gid(slot), id); } catch { return null; }
+}
+
+/** «Riposiziona in un sito…»: from an element, the host graph — of this file
+ *  or of another open em.json — gets an SF / RSF tied to it (a link here, a
+ *  reference there) and, when a model is chosen, its proxy placed in the
+ *  host's space (s3Dgraphy `place_instance`: the same resource, a placement) */
+async function relocateElementAsking(rootId?: string): Promise<void> {
+  const why = pt57Refused();
+  if (why) { toast(why); return; }
+  const slot = emtree.active()!;
+  const file = emtree.fileOf(slot);
+  if (!file) { toast(t("gm.refusedNoFile")); return; }
+  const c = pt57Container(file);
+  const gid = pt57Gid(slot);
+  const root = rootId ?? [...selectedIds][0];
+  const rootNode = root ? store!.node(root) : undefined;
+  if (!rootNode || !GM.isUnit(rootNode as unknown as GM.Json)) { toast(t("gm.relocateNeedUnit")); return; }
+  // the hosts: the other graphs of this file, then the graphs of the other open files
+  interface Host { key: string; file: OpenFile; gid: string; label: string }
+  const hosts: Host[] = [];
+  for (const g of GM.memberGraphIds(c)) if (g !== gid) hosts.push({ key: `${file.id}|${g}`, file, gid: g, label: `${file.name} › ${pt57GraphName(c, g, file)}` });
+  for (const f of emtree.files) {
+    if (f.id === file.id) continue;
+    const fc = pt57Container(f);
+    for (const g of GM.memberGraphIds(fc)) hosts.push({ key: `${f.id}|${g}`, file: f, gid: g, label: `${f.name} › ${pt57GraphName(fc, g, f)}` });
+  }
+  if (!hosts.length) { toast(t("gm.relocateNoHost")); return; }
+  const models = [...SS.elementModels(c, gid, root),
+    ...((c.graphs[GM.shelfKey(c) ?? ""]?.nodes ?? []).filter((n) => n.node_type === "resource" && /\.(glb|gltf|obj|ply|3tz|json)$/i.test(String((n.data as GM.Json | undefined)?.url ?? n.name ?? ""))))];
+  const seenModel = new Set<string>();
+  const modelOpts = [{ value: "", label: t("gm.relocateNoModel") },
+    ...models.filter((m) => !seenModel.has(String(m.id)) && seenModel.add(String(m.id))).map((m) => ({ value: String(m.id), label: String(m.name ?? m.id) }))];
+  let host = hosts[0].key;
+  let model = modelOpts[1]?.value ?? "";
+  let unitChoice = "__new";
+  const body = document.createElement("div");
+  body.className = "gm-dialog";
+  body.dataset.gmDialog = "relocate";
+  const hostSel = pt57Select(hosts.map((h) => ({ value: h.key, label: h.label })), host, "host");
+  const unitBox = document.createElement("span");
+  const paintUnits = (): void => {
+    unitBox.innerHTML = "";
+    const h = hosts.find((x) => x.key === host)!;
+    const hc = h.file.id === file.id ? c : pt57Container(h.file);
+    const sfs = (hc.graphs[h.gid]?.nodes ?? []).filter((n) => /^(SF|VSF|RSF)$/.test(String(n.node_type)));
+    const sel = pt57Select([{ value: "__new", label: t("gm.relocateNewSf", { name: String(rootNode.name ?? root) }) },
+      ...sfs.map((n) => ({ value: String(n.id), label: `${String(n.name ?? n.id)} (${String(n.node_type)})` }))], "__new", "unit");
+    unitChoice = "__new";
+    sel.addEventListener("change", () => { unitChoice = sel.value; });
+    unitBox.appendChild(sel);
+  };
+  hostSel.addEventListener("change", () => { host = hostSel.value; paintUnits(); });
+  paintUnits();
+  const modelSel = pt57Select(modelOpts, model, "model");
+  modelSel.addEventListener("change", () => { model = modelSel.value; });
+  const num = (attr: string, v = "0"): HTMLInputElement => {
+    const i = document.createElement("input");
+    i.type = "number"; i.step = "any"; i.value = v; i.dataset.gm = attr; i.className = "gm-num";
+    return i;
+  };
+  const px = num("px"), py = num("py"), pz = num("pz"), rz = num("rz");
+  const place = document.createElement("span");
+  place.append("x ", px, " y ", py, " z ", pz, ` ${t("gm.relocateRotZ")} `, rz);
+  body.append(pt57Label(t("gm.relocateHost"), hostSel), pt57Label(t("gm.relocateUnit"), unitBox),
+              pt57Label(t("gm.relocateModel"), modelSel), pt57Label(t("gm.relocatePlace"), place));
+  const hint = document.createElement("p");
+  hint.className = "insp-hint";
+  hint.textContent = t("gm.relocateHint");
+  body.appendChild(hint);
+  const answer = await openDialog({ kind: "relocate", title: t("gm.relocateTitle", { name: String(rootNode.name ?? root) }), body, ok: t("gm.relocateOk") });
+  if (!answer.ok) return;
+  const h = hosts.find((x) => x.key === host)!;
+  const same = h.file.id === file.id;
+  const hb = same ? c : pt57Container(h.file);
+  const ha = JSON.parse(JSON.stringify(hb)) as GM.ContainerJson;
+  let unit = unitChoice;
+  if (unit === "__new") {
+    unit = crypto.randomUUID();
+    const t0 = String(rootNode.node_type) === "RSF" ? "RSF" : "SF";
+    ha.graphs[h.gid].nodes.push({ id: unit, node_type: t0, name: String(rootNode.name ?? root), description: "", data: {} });
+  }
+  if (same) SS.tieInstance(ha, [h.gid, unit], [gid, root]);
+  else {
+    const main = SS.mainStudy(c);
+    const title = String((c.header as GM.Json | undefined)?.title ?? file.name);
+    SS.addExternalLink(ha, h.gid, unit, { id: main ? String(main.id) : null, title,
+      path: file.path && h.file.path ? paths.relativeTo(h.file.path, file.path) : file.path ?? null }, gid, root);
+  }
+  let placed = false;
+  if (model) {
+    const res = models.find((m) => String(m.id) === model);
+    if (res) {
+      // the model in the shelf of the host (the same id), so the host holds it by reference
+      SS.placeInstance(ha, h.gid, unit, res, {
+        position: [Number(px.value) || 0, Number(py.value) || 0, Number(pz.value) || 0],
+        rotation: [0, 0, Number(rz.value) || 0] });
+      placed = true;
+    }
+  }
+  pt57Commit(h.file, hb, ha, t(placed ? "gm.relocateDonePlaced" : "gm.relocateDone",
+    { name: String(rootNode.name ?? root), host: h.label }), { front: emtree.activeId });
+}
+
+/** «Nuovo ▸ Oggetto» / «Nuovo ▸ Collezione»: a file of kind `element` (one
+ *  graph, its principal unit) or `collection` (the main study in the shelf,
+ *  one graph per piece, «+ pezzo» in the Study setup) */
+async function newElementOrCollection(kind: "element" | "collection"): Promise<void> {
+  const answer = await openDialog({ kind: `new-${kind}`, title: t(`gm.new.${kind}.title`),
+    message: t(`gm.new.${kind}.message`), input: { value: t(`gm.new.${kind}.default`), label: t("gm.newName") },
+    ok: t("gm.new.ok") });
+  if (!answer.ok || !answer.value.trim()) return;
+  const name = answer.value.trim();
+  const c: GM.ContainerJson = { header: { format: "em.json", version: EMJSON_FORMAT_VERSION, title: name, kind }, graphs: {} };
+  let front = "";
+  if (kind === "element") {
+    const gid = crypto.randomUUID();
+    const { section } = SS.newElementSection(gid, name);
+    c.graphs[gid] = section;
+    // the element's own study, which is the main one of its file
+    c.graphs[gid].nodes.push({ id: crypto.randomUUID(), node_type: "study", name, description: "", data: { hdto_role: "study" } });
+    SS.setMainStudy(c, { graphId: gid });
+    front = gid;
+  } else {
+    const r = SS.addPiece(c, t("gm.pieceDefault", { n: "1" }), { mainName: name });
+    front = r.graphId;
+  }
+  c.active_graph_id = front;
+  loadContainerDocument(c, `${name.replace(/[^\w.-]+/g, "_")}.em.json`);
+  logInfo(t(`gm.new.${kind}.done`, { name }));
+}
+
+/** «+ pezzo»: a new piece of the collection in front */
+async function addPieceAsking(): Promise<void> {
+  const why = pt57Refused();
+  if (why) { toast(why); return; }
+  const slot = emtree.active()!;
+  const file = emtree.fileOf(slot);
+  if (!file) { toast(t("gm.refusedNoFile")); return; }
+  const c = pt57Container(file);
+  const n = GM.memberGraphIds(c).length + 1;
+  const answer = await openDialog({ kind: "add-piece", title: t("gm.pieceTitle"), input: { value: t("gm.pieceDefault", { n: String(n) }), label: t("gm.newName") }, ok: t("gm.pieceOk") });
+  if (!answer.ok || !answer.value.trim()) return;
+  const after = JSON.parse(JSON.stringify(c)) as GM.ContainerJson;
+  const r = SS.addPiece(after, answer.value.trim(), { mainName: String((c.header as GM.Json | undefined)?.title ?? file.name) });
+  pt57Commit(file, c, after, t("gm.pieceDone", { name: answer.value.trim() }), { front: r.graphId });
+}
+
+/** STUDY SETUP · the main study and the sub-studies per graph, with their
+ *  object; a graph opens from here, «+ pezzo» in a collection */
+function substudiesInto(box: HTMLElement): void {
+  const slot = emtree.active();
+  if (!slot) return;
+  const file = emtree.fileOf(slot);
+  let c: GM.ContainerJson;
+  try { c = pt57Container(file); } catch { return; }
+  const tree = SS.studyTree(c);
+  const sect = document.createElement("div");
+  sect.className = "setup-substudies";
+  sect.dataset.setupSubstudies = "1";
+  const h = document.createElement("h3");
+  h.className = "insp-sect";
+  h.textContent = t("gm.setupHead");
+  h.dataset.studySect = "setup-substudies";
+  h.append(" ", helpGlyph(t("gm.setupHelp"), "setup-substudies"));
+  sect.appendChild(h);
+  const main = document.createElement("div");
+  main.dataset.setupMain = tree.main ? tree.main.id : "";
+  main.textContent = tree.main ? t("gm.setupMain", { name: tree.main.name ?? "—" }) : t("gm.setupNoMain");
+  sect.appendChild(main);
+  const kindHead = String((c.header as GM.Json | undefined)?.kind ?? "");
+  const ul = document.createElement("ul");
+  ul.className = "setup-substudy-list";
+  for (const g of tree.graphs) {
+    const li = document.createElement("li");
+    li.dataset.setupGraph = g.graph_id;
+    li.dataset.role = g.role ?? "none";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "linklike";
+    open.dataset.setupOpen = g.graph_id;
+    open.textContent = pt57GraphName(c, g.graph_id, file);
+    open.addEventListener("click", () => {
+      const sl = emtree.slotsOf(file?.id ?? null).find((x) => pt57Gid(x) === g.graph_id);
+      if (sl) activateSlot(sl.id);
+      else if (file?.retained[g.graph_id]) reopenClosedGraph(file.id, g.graph_id);
+    });
+    const scope = SS.epochScope(c, g.graph_id);
+    const inst = SS.elementInstances(c, g.graph_id);
+    const bits = [
+      g.kind ? t(`gm.kind.${g.kind}`) : "",
+      g.role ? t(`gm.role.${g.role}`, { name: g.study?.name ?? "—" }) : t("gm.role.none"),
+      t("gm.setupEpochs", { s: String(scope.shared.length), l: String(scope.local.length) }),
+      inst.length ? t("gm.setupInstances", { n: String(inst.length), where: inst.map((i) => pt57GraphName(c, i.graph_id, file)).join(", ") }) : "",
+    ].filter(Boolean);
+    const rest = document.createElement("span");
+    rest.className = "insp-hint";
+    rest.textContent = ` · ${bits.join(" · ")}`;
+    li.append(open, rest);
+    ul.appendChild(li);
+  }
+  sect.appendChild(ul);
+  if (kindHead === "collection" || tree.graphs.some((g) => g.kind === "element")) {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "insp-btn";
+    add.dataset.setupAddPiece = "1";
+    add.textContent = t("gm.pieceAdd");
+    add.addEventListener("click", () => void addPieceAsking());
+    sect.appendChild(add);
+  }
+  box.appendChild(sect);
 }
 
 function moveGraph(slotId: string, toFileId: string | null): void {
@@ -31351,7 +32058,7 @@ function verifiedForTable(st: DocumentStore): NonNullable<ViewCtx["verified"]> {
 /** The last graph was closed: back to the empty canvas, without a stale view. */
 function closeWorkspace(): void {
   // MICRO-ARCHIVIO-1 · no document, no shelf: the shelf is a project's
-  if (shelfEntries().length) shelfQuietly(() => resetShelf());
+  if (shelfHolds()) shelfQuietly(() => resetShelf());
   shelfHomeFileId = null;
   storageToStart();
   forgetSpaceOf(null);
@@ -52381,6 +53088,8 @@ function renderStudyInto(body: HTMLElement): void {
     // MICRO-PT43 · the objects of the study and the HDT panel of a work (lab)
     objects: HDT_ON ? (box: HTMLElement) => hdtSetupInto(box) : null,
   });
+  // MICRO-PT57 · the main study and the sub-studies of the file, per graph
+  substudiesInto(setup);
   body.prepend(setup);
   // MICRO-PT47 · the identity card and the dashboard above, the bibliography of the study below
   deskInto(setup);
@@ -81744,6 +82453,8 @@ function showContextMenu(clientX: number, clientY: number, win?: Win): void {
   // MICRO-TESTATE-COERENTI p.12 · the one command, from the Matrix and the Graph too
   item(t("em.ctxMove"), () => openEpochMoveMenu(false, { x: clientX, y: clientY }, ids)).dataset.cmd = "epoch-move";
   item(t("em.ctxExtend"), () => openEpochMoveMenu(true, { x: clientX, y: clientY }, ids)).dataset.cmd = "epoch-extend";
+  // MICRO-PT57 · the gestures between the graphs of the file, on the selection
+  pt57MenuItems(ids).forEach((x) => { item(x.label, x.run).dataset.cmd = x.act; });
   // DEV30 U3 · «Lock position» lives where the layout is made. Measured on San
   // Pietro (dev.15): USM05 dragged 30 px and pinned stays at 30 through Layout,
   // unpinned it goes back to 0 — the lock works, for the nodes the Matrix lets

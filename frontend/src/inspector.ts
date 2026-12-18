@@ -35,6 +35,10 @@ import type { ChronEntry, ChronStatus } from "./chron-bridge";
 
 export interface InspectorCallbacks {
   onJump: (nodeId: string) => void;
+  /** MICRO-PT57 · an epoch's scope in the file: shared with the other graphs
+   *  (in the shelf, the same id) or local to this graph — and the door to
+   *  «condividi con gli altri grafi» (null: one graph, nothing to say) */
+  epochScope?: (nodeId: string) => { shared: boolean; share: () => void } | null;
   /** MICRO-U · under a property's value: its term (◆, the label in the
    *  interface language, the vocabulary) or the sign «not controlled» (◇) with
    *  «Collega a vocabolario…» (vocab-ui.ts) */
@@ -1000,6 +1004,19 @@ export function renderInspector(
   // Bounds are EpochNode attributes (CIDOC P82a/P82b); the labels borrow the
   // qualia vocabulary's rationale/example so the meaning is explicit.
   if (node.node_type === "EpochNode") {
+    // MICRO-PT57 · shared with the other graphs of the file, or local to this one
+    const sc = cb.epochScope?.(nodeId) ?? null;
+    if (sc) {
+      const row = el("div", "insp-hint", t(sc.shared ? "gm.epochSharedLong" : "gm.epochLocalLong"));
+      row.dataset.epochScope = sc.shared ? "shared" : "local";
+      if (!sc.shared) {
+        const b = el("button", "insp-link", t("gm.promoteMenu"));
+        b.dataset.epochShare = nodeId;
+        b.addEventListener("click", sc.share);
+        row.append(" ", b);
+      }
+      root.appendChild(row);
+    }
     const parentEpoch = store.parentEpoch(nodeId);
     const isPhase = parentEpoch != null;
     if (isPhase) {
