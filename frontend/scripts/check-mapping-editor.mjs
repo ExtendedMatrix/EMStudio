@@ -539,4 +539,57 @@ function xmlState(overrides = {}) {
   eq(back.choices.Material.value_terms, c.value_terms, "PT66 · openMapping reads value_terms back");
 }
 
+// ── MICRO-PT67 · a PACKAGE of records opened on the desk, record by record ──
+{
+  const { existsSync } = await import("node:fs");
+  const DERYNIA = new URL("../../../em-profiles/profiles/starc/data/mappings/derynia_object.json",
+                          import.meta.url).pathname;
+  const pkgs = [["minimal package", {
+    name: "pkg", version: "1.0", source_settings: { format_type: "xml" },
+    records: [
+      { key: "object", label: "Object", record_path: "/r/Object",
+        column_mappings: { Name: { is_id: true, cidoc: "hdto:HC1_Heritage_Entity", notes: [{ text: "ok", status: "certain" }] },
+                           Materials: { is_linked_entity: true, repeated: true, cidoc: "crm:E57_Material",
+                                        notes: [{ text: "vocabulary?", status: "to_validate" }] } } },
+      { key: "decoration", record_path: "/r/Object/Decoration",
+        column_mappings: { Position: { is_id: true, cidoc: "crm:E25_Human-Made_Feature",
+                                       notes: [{ text: "E25 or E26?", status: "to_validate" }] } } },
+    ],
+    record_links: [{ source: "decoration", target: "object", by: "tree", cidoc: "crm:P56i_is_found_on" }],
+    excluded_columns: { "/r/Object/Code": { notes: [{ text: "an internal code", status: "uncertain" }] } },
+    notes: [{ text: "round 1", status: "certain" }],
+  }]];
+  if (existsSync(DERYNIA)) pkgs.push(["derynia_object.json", JSON.parse(await readFile(DERYNIA, "utf8"))]);
+  else console.log("  (PT67: the sibling em-profiles checkout is absent — Derynia is not checked)");
+  for (const [label, file] of pkgs) {
+    const st = M.openMapping({ ...M.EMPTY_STATE }, file, `/x/${label}`, "PropertyNode");
+    eq(st.records.map((r) => r.key), [...file.records.map((r) => r.key), M.PACKAGE_EXCLUDED],
+       `PT67 · ${label}: every record is on the desk, the file's excluded columns one more`);
+    eq(st.activeRecord, file.records[0].key, `PT67 · ${label}: the first record is on screen`);
+    eq(st.fields.map((f) => f.name), Object.keys(file.records[0].column_mappings),
+       `PT67 · ${label}: its entries are the record's columns`);
+    ok(st.fields.every((f) => Array.isArray(st.choices[f.name].notes)), `PT67 · ${label}: every entry has its notes`);
+    eq(M.buildMapping(st), file, `PT67 · ${label}: opened and saved untouched, the file comes back the same`);
+    eq(JSON.stringify(M.buildMapping(st), null, 1), JSON.stringify(file, null, 1), `PT67 · ${label}: …key order included`);
+    const entries = M.deskEntries(st).reduce((n, e) => n + e.fields.length, 0);
+    eq(entries, file.records.reduce((n, r) => n + Object.keys(r.column_mappings).length, 0)
+                + Object.keys(file.excluded_columns ?? {}).length, `PT67 · ${label}: the desk counts every entry of every record`);
+    ok(M.loadedPackage(st), `PT67 · ${label}: a package from a file (roles read)`);
+  }
+  // a note written on an entry of the SECOND record comes back in the file, nothing else moves
+  const file = pkgs[0][1];
+  let st = M.openMapping({ ...M.EMPTY_STATE }, file, "/x/pkg.json", "PropertyNode");
+  const second = st.records[1];
+  const note = { text: "E25: the traces of the painter's work", status: "certain" };
+  st = { ...st, activeRecord: second.key, recordPath: second.recordPath, fields: second.fields,
+         choices: { ...second.choices, Position: { ...second.choices.Position, notes: [note], notesDirty: true } } };
+  const out = M.buildMapping(st);
+  eq(out.records[1].column_mappings.Position.notes, [note], "PT67 · a note on an entry of a record is written back");
+  eq(out.records[0], file.records[0], "PT67 · …the other record is untouched");
+  eq(out.record_links, file.record_links, "PT67 · …and the links");
+  st = { ...st, records: st.records.map((r) => r.key === M.PACKAGE_EXCLUDED
+    ? { ...r, choices: { "/r/Object/Code": { ...r.choices["/r/Object/Code"], notes: [], notesDirty: true } } } : r) };
+  ok(!("notes" in M.buildMapping(st).excluded_columns["/r/Object/Code"]), "PT67 · a file-level excluded column's note can be cleared");
+}
+
 console.log(`mapping-editor: ${checks} checks passed`);

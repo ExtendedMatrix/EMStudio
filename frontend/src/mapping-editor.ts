@@ -772,6 +772,10 @@ export function openMapping(base: MappingEditorState, mapping: Record<string, un
   const columns = (!pkg && isObj(mapping.column_mappings) ? mapping.column_mappings : {}) as Record<string, unknown>;
   const excluded = (isObj(mapping.excluded_columns) ? mapping.excluded_columns : {}) as Record<string, unknown>;
   const sampled = new Map(base.fields.map((f) => [f.name, f]));
+  // MICRO-PT67 · a PACKAGE opens record by record: each record's columns are
+  // its entries (role, notes, state, capabilities), the file's excluded
+  // columns one more entry list; roles are read, notes are written back
+  if (pkg) return openPackage(base, mapping, path, propertyType, settings);
   const fields: MappingField[] = [];
   const choices: Record<string, FieldChoice> = {};
   const seen = new Set<string>();
@@ -854,6 +858,86 @@ function withNotes(entry: Record<string, unknown>, choice: FieldChoice | undefin
   return out;
 }
 
+/** The key of a package's own excluded columns, shown as one more record. */
+export const PACKAGE_EXCLUDED = "_excluded";
+
+/** The entries (fields and choices) of a block of columns and of excluded ones. */
+function entriesOf(columns: Record<string, unknown>, excluded: Record<string, unknown>,
+                   propertyType?: string): { fields: MappingField[]; choices: Record<string, FieldChoice> } {
+  const fields: MappingField[] = [];
+  const choices: Record<string, FieldChoice> = {};
+  for (const [name, raw] of Object.entries(columns)) {
+    if (name.startsWith("_") || !isObj(raw)) continue;
+    fields.push({ name, samples: [], filled: 0, seen: 0,
+                  ...(typeof raw.source_path === "string" ? { source_path: raw.source_path } : {}) });
+    const role = roleOfColumn(raw, propertyType);
+    const choice: FieldChoice = { role, loadedRole: role, notes: notesIn(raw) };
+    if (typeof raw.cidoc === "string") choice.cidoc = raw.cidoc;
+    if (typeof raw.property_name === "string") choice.property_name = raw.property_name;
+    if (typeof raw.link_edge_type === "string") choice.link_edge_type = raw.link_edge_type;
+    if (typeof raw.separator === "string") choice.separator = raw.separator;
+    if (isObj(raw.value_terms) && isObj(raw.value_terms.terms))
+      choice.value_terms = clone(raw.value_terms) as unknown as ValueTermsDraft;
+    choices[name] = choice;
+  }
+  for (const [name, raw] of Object.entries(excluded)) {
+    if (name.startsWith("_") || !isObj(raw)) continue;
+    fields.push({ name, samples: [], filled: 0, seen: 0 });
+    choices[name] = { role: "excluded", loadedRole: "excluded", notes: notesIn(raw) };
+  }
+  return { fields, choices };
+}
+
+/** MICRO-PT67 · a package of records opened on the desk: every record is a
+ *  PackageRecord (the first on screen), the file's excluded columns one more. */
+function openPackage(base: MappingEditorState, mapping: Record<string, unknown>, path: string,
+                     propertyType: string | undefined, settings: Record<string, unknown>): MappingEditorState {
+  const records: PackageRecord[] = [];
+  for (const r of (mapping.records as unknown[])) {
+    if (!isObj(r) || typeof r.key !== "string") continue;
+    const cols = (isObj(r.column_mappings) ? r.column_mappings : {}) as Record<string, unknown>;
+    const excl = (isObj(r.excluded_columns) ? r.excluded_columns : {}) as Record<string, unknown>;
+    const { fields, choices } = entriesOf(cols, excl, propertyType);
+    records.push({ key: r.key, ...(typeof r.label === "string" ? { label: r.label } : {}),
+                   recordPath: String(r.record_path ?? ""), fields, choices, relations: [] });
+  }
+  const fileExcluded = (isObj(mapping.excluded_columns) ? mapping.excluded_columns : {}) as Record<string, unknown>;
+  if (Object.keys(fileExcluded).length) {
+    const { fields, choices } = entriesOf({}, fileExcluded, propertyType);
+    records.push({ key: PACKAGE_EXCLUDED, label: t("pt67.me.excludedRecord"), recordPath: "",
+                   fields, choices, relations: [] });
+  }
+  const first = records[0];
+  return {
+    ...base,
+    loaded: { path, mapping: clone(mapping), name: path.split(/[\/]/).pop() ?? path },
+    mappingKind: "authored",
+    name: typeof mapping.name === "string" ? mapping.name : base.name,
+    format: String(settings.format_type ?? base.format ?? ""),
+    table: base.table,
+    recordPath: first?.recordPath,
+    fields: first ? first.fields : [],
+    choices: first ? { ...first.choices } : {},
+    relations: [],
+    loadedRelations: undefined,
+    notes: Array.isArray(mapping.notes) ? clone(mapping.notes as MappingNote[]) : [],
+    notesDirty: false,
+    records, activeRecord: first?.key, recordLinks: undefined,
+    verdict: null, applied: null, onlyMissing: base.onlyMissing ?? false,
+  };
+}
+
+/** Whether the desk holds a package opened from a file (its roles are read). */
+export const loadedPackage = (state: MappingEditorState): boolean =>
+  !!state.loaded && isPackage(state.loaded.mapping);
+
+/** Every entry of the desk: the record on screen as it is now, the others as kept. */
+export function deskEntries(state: MappingEditorState): Array<{ record?: string; fields: MappingField[];
+                                                                choices: Record<string, FieldChoice> }> {
+  if (!state.records?.length) return [{ fields: state.fields, choices: state.choices }];
+  return packageRecords(state).map((r) => ({ record: r.key, fields: r.fields, choices: r.choices }));
+}
+
 /** THE FILE WRITTEN BACK (MICRO-PT68): the opened JSON with the editor's
  *  changes on it — and nothing else changed. Key order is the file's. */
 function mergeLoaded(state: MappingEditorState): Record<string, unknown> {
@@ -861,6 +945,27 @@ function mergeLoaded(state: MappingEditorState): Record<string, unknown> {
   if (isPackage(src)) {
     const out = clone(src);
     if (state.notesDirty) { if (state.notes?.length) out.notes = clone(state.notes); else delete out.notes; }
+    // MICRO-PT67 · the notes of every entry, record by record (roles stay the file's)
+    const byKey = new Map(packageRecords(state).map((r) => [r.key, r]));
+    for (const rec of (out.records as unknown[])) {
+      if (!isObj(rec)) continue;
+      const kept = byKey.get(String(rec.key));
+      if (!kept) continue;
+      for (const block of ["column_mappings", "excluded_columns"]) {
+        const cols = rec[block];
+        if (!isObj(cols)) continue;
+        for (const [name, raw] of Object.entries(cols)) {
+          if (isObj(raw)) cols[name] = withNotes(raw, kept.choices[name]);
+        }
+      }
+    }
+    const excl = byKey.get(PACKAGE_EXCLUDED);
+    if (excl && isObj(out.excluded_columns)) {
+      const cols = out.excluded_columns;
+      for (const [name, raw] of Object.entries(cols)) {
+        if (isObj(raw)) cols[name] = withNotes(raw, excl.choices[name]);
+      }
+    }
     return out;
   }
   const srcCols = (isObj(src.column_mappings) ? src.column_mappings : {}) as Record<string, unknown>;
@@ -1637,12 +1742,14 @@ function fieldRow(state: MappingEditorState, h: MappingEditorHandlers,
   }
 
   // MICRO-PT68 · what s3Dgraphy can do with this column's classes and properties
-  const caps = state.capabilities?.[field.name];
+  const caps = state.capabilities?.[field.name]
+    ?? (state.activeRecord ? state.capabilities?.[`${state.activeRecord}.${field.name}`] : undefined);
   if (caps?.length) target.appendChild(capabilityChips(state, h, field.name, caps, busy));
 
   const role = document.createElement("td");
   const roleSelect = document.createElement("select");
-  roleSelect.disabled = busy;
+  // MICRO-PT67 · a package opened from a file: its roles are read, not written
+  roleSelect.disabled = busy || loadedPackage(state);
   if (choice.role === "declared") {
     const option = document.createElement("option");
     option.value = "declared";
@@ -1743,9 +1850,12 @@ function deskBox(state: MappingEditorState, h: MappingEditorHandlers, busy: bool
   }
   if (state.loaded || state.fields.length) {
     const counts = { uncertain: 0, to_validate: 0, missing: 0, unmapped: 0 };
-    for (const f of state.fields) {
-      const m = missingOf(state, f.name);
-      if (m && m !== "certain") counts[m as keyof typeof counts]++;
+    // MICRO-PT67 · every entry of the desk: all the records of a package
+    for (const entry of deskEntries(state)) {
+      for (const f of entry.fields) {
+        const m = missingOf({ ...state, choices: entry.choices }, f.name);
+        if (m && m !== "certain") counts[m as keyof typeof counts]++;
+      }
     }
     const fileOpen = noteStatusOf(state.notes);
     if (fileOpen !== "certain") counts[fileOpen as keyof typeof counts]++;
@@ -2080,7 +2190,8 @@ function packageBox(state: MappingEditorState, h: MappingEditorHandlers,
     row.className = "me-row me-record" + (record.key === state.activeRecord ? " me-active" : "");
     row.dataset.record = record.key;
     const label = document.createElement("span");
-    label.textContent = `${record.key} · ${record.recordPath}`;
+    label.textContent = record.key === PACKAGE_EXCLUDED ? (record.label ?? record.key)
+      : `${record.key} · ${record.recordPath}`;
     const mapped = record.key === state.activeRecord ? mappedCount(state)
       : Object.values(record.choices).filter((c) => c && c.role).length;
     const count = document.createElement("span");
@@ -2094,7 +2205,7 @@ function packageBox(state: MappingEditorState, h: MappingEditorHandlers,
     drop.className = "me-x";
     drop.textContent = "✕";
     drop.title = t("me.recordRemove");
-    drop.disabled = busy;
+    drop.disabled = busy || loadedPackage(state);   // MICRO-PT67 · a file package keeps its records
     drop.addEventListener("click", () => h.removeRecord?.(record.key));
     row.append(label, count, open, drop);
     section.appendChild(row);
@@ -2103,7 +2214,7 @@ function packageBox(state: MappingEditorState, h: MappingEditorHandlers,
   const add = document.createElement("button");
   add.textContent = inPackage ? t("me.recordAddAnother") : t("me.recordAdd");
   add.title = t("me.recordAddWhy");
-  add.disabled = busy || !state.recordPath;
+  add.disabled = busy || !state.recordPath || loadedPackage(state);
   add.addEventListener("click", () => h.addRecord?.());
   section.appendChild(add);
   return section;
