@@ -34,6 +34,7 @@
  */
 import type { EmDocument, EmEdge, EmNode } from "./types";
 import { helpGlyph } from "./help-glyph";
+import { isTestOrcid, TEST_ORCIDS } from "./test-identities";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -78,6 +79,7 @@ export function renderStudyCard(root: HTMLElement, fields: CardField[], t: T, go
   const box = el("div", "insp-canvas study-card");
   box.dataset.studyCard = "1";
   const head = el("h3", "insp-sect", t("desk.card"));
+  head.dataset.studySect = "desk-card";   // MICRO-PT58 · its fold remembered by this key
   head.appendChild(document.createTextNode(" "));
   head.appendChild(helpGlyph(t("desk.cardHelp"), "desk-card"));
   box.appendChild(head);
@@ -128,8 +130,18 @@ export interface DeskInput {
   /** the other studies: the graphs open beside this one, the studies of the same project */
   linked: Array<{ id: string; name: string; kind: "graph" | "project" }>;
   /** the lab only (works, HDT: under embargo); null in the community build */
-  lab: null | { works: string[]; hdt: Array<{ work: string; name: string; kinds: string[]; valuations: number; inForce: number }> };
+  lab: null | { works: string[]; hdt: Array<{ work: string; name: string; kinds: string[]; valuations: number; inForce: number }>;
+                /** MICRO-PT58 · the units members of a work (the completeness chart) */
+                members?: string[] };
+  /** MICRO-PT58 · the experimental chart of completeness (the lab build) */
+  experimental?: boolean;
 }
+/** MICRO-PT58 · one author's contribution: nodes born by their hand, nodes
+ *  changed (not born) by it, edges signed, and the same by month */
+export interface Contribution { who: string; created: string[]; changed: string[]; edges: number;
+                                months: Record<string, { created: number; changed: number }> }
+/** MICRO-PT58 · one bar of completeness: what is done, what is missing */
+export interface CompleteBar { key: string; done: string[]; missing: string[] }
 export interface Dashboard {
   units: string[];
   epochs: string[];
@@ -140,6 +152,14 @@ export interface Dashboard {
   coverage: (NonNullable<DeskInput["coverage"]> & { without: string[]; epochsWithout: string[] }) | null;
   health: Array<{ rule: string; warn: number; info: number; nodes: string[] }>;
   writers: Array<{ who: string; nodes: string[] }>;
+  /** MICRO-PT58 · the test iDs of the dev stack: out of the list, counted apart */
+  testWriters: Array<{ who: string; name: string; nodes: string[] }>;
+  /** MICRO-PT58 · the contribution of each real author (the chart) */
+  contrib: Contribution[];
+  /** MICRO-PT58 · edges in the graph that carry a signature at all */
+  edgesSigned: number;
+  /** MICRO-PT58 · the experimental chart of completeness (null: not asked) */
+  completeness: CompleteBar[] | null;
   linked: DeskInput["linked"];
   hdt: NonNullable<DeskInput["lab"]>["hdt"] | null;
 }
@@ -198,15 +218,110 @@ export function computeDashboard(input: DeskInput): Dashboard {
     const fc = d.field_clocks;
     if (fc && typeof fc === "object") for (const c of Object.values(fc as Record<string, unknown>)) put((c as { by?: unknown } | null)?.by, n.id);
   }
-  const ws = [...writers.entries()].map(([who, s]) => ({ who, nodes: [...s].filter((id) => nodes.some((n) => n.id === id)) }))
+  const live = new Set(nodes.map((n) => n.id));
+  const all = [...writers.entries()].map(([who, s]) => ({ who, nodes: [...s].filter((id) => live.has(id)) }))
     .filter((w) => w.nodes.length).sort((a, b) => b.nodes.length - a.nodes.length || a.who.localeCompare(b.who));
+  // MICRO-PT58 · the dev stack's test iDs are nobody: out of the list, said apart
+  const ws = all.filter((w) => !isTestOrcid(w.who));
+  const testWriters = all.filter((w) => isTestOrcid(w.who))
+    .map((w) => ({ ...w, name: TEST_ORCIDS.get(w.who.replace(/^https?:\/\/orcid\.org\//, "")) ?? w.who }));
+
+  // MICRO-PT58 · the contribution: born by a hand (`created_by`), changed by it
+  // (`modified_by`, a field clock's `by`) when not born by it; by month, the
+  // month of the stamp (`created_at`, `modified_at`, the clock's `ts`)
+  const contrib = new Map<string, Contribution>();
+  const C = (who: string): Contribution => contrib.get(who) ?? contrib.set(who, { who, created: [], changed: [], edges: 0, months: {} }).get(who)!;
+  const month = (ts: unknown): string | null => (typeof ts === "string" && /^\d{4}-\d{2}/.test(ts) ? ts.slice(0, 7) : null);
+  const bump = (c: Contribution, m: string | null, k: "created" | "changed") => {
+    if (!m) return;
+    (c.months[m] ??= { created: 0, changed: 0 })[k]++;
+  };
+  for (const n of nodes) {
+    const d = (n.data ?? {}) as Record<string, unknown>;
+    const born = typeof d.created_by === "string" && d.created_by.trim() ? d.created_by.trim() : null;
+    if (born && !isTestOrcid(born)) { const c = C(born); c.created.push(n.id); bump(c, month(d.created_at), "created"); }
+    const changers = new Map<string, string | null>();
+    if (typeof d.modified_by === "string" && d.modified_by.trim()) changers.set(d.modified_by.trim(), month(d.modified_at));
+    const fc = d.field_clocks;
+    if (fc && typeof fc === "object") for (const c of Object.values(fc as Record<string, unknown>)) {
+      const by = (c as { by?: unknown } | null)?.by;
+      if (typeof by === "string" && by.trim() && !changers.has(by.trim())) changers.set(by.trim(), month((c as { ts?: unknown }).ts));
+    }
+    for (const [who, m] of changers) {
+      if (who === born || isTestOrcid(who)) continue;
+      const c = C(who);
+      c.changed.push(n.id);
+      bump(c, m, "changed");
+    }
+  }
+  let edgesSigned = 0;
+  for (const e of input.doc.graph.edges) {
+    if (isRemoved(e as never)) continue;
+    const a = { ...((e as { data?: Record<string, unknown> }).data ?? {}), ...((e.attributes ?? {}) as Record<string, unknown>), ...(e as Record<string, unknown>) };
+    const by = typeof a.created_by === "string" ? a.created_by.trim() : "";
+    if (!by) continue;
+    edgesSigned++;
+    if (!isTestOrcid(by)) C(by).edges++;
+  }
+  const contribList = [...contrib.values()].filter((c) => c.created.length || c.changed.length || c.edges)
+    .sort((a, b) => (b.created.length + b.changed.length) - (a.created.length + a.changed.length) || a.who.localeCompare(b.who));
 
   return {
     units, epochs: epochs.map((n) => n.id), documents,
     works: input.lab ? input.lab.works : null,
-    arc, coverage, health, writers: ws, linked: input.linked,
+    arc, coverage, health, writers: ws, testWriters, contrib: contribList, edgesSigned,
+    completeness: input.experimental ? completeness(input, nodes, units, epochs, coverage) : null,
+    linked: input.linked,
     hdt: input.lab ? input.lab.hdt : null,
   };
+}
+
+/**
+ * MICRO-PT58 (E.D., 14 Dec 2026: «qui vorrei sperimentare un grafico che
+ * esprime la salute in termini di completezza») · EXPERIMENTAL. Each bar is a
+ * share of the graph that is complete in one respect, read from the em.json
+ * (and the Space for the proxies, the status bar for the warnings):
+ *   · units with an epoch — a unit with `has_first_epoch` or
+ *     `survive_in_epoch` towards an epoch;
+ *   · units with a proxy — the Space's 3D coverage (omitted with no Space);
+ *   · units with a document — a unit from which the paradata chain reaches a
+ *     document (`has_property` → `has_data_provenance` → [`combines`] →
+ *     `extracted_from`);
+ *   · units in a work (lab) — the members the caller hands in;
+ *   · units with paradata checked — a unit no warning of the status bar names;
+ *   · epochs dated — an epoch (top level) with a start or an end.
+ */
+function completeness(input: DeskInput, nodes: EmNode[], units: string[], epochs: EmNode[],
+                      coverage: Dashboard["coverage"]): CompleteBar[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const isEpochNode = (id: string) => { const t = byId.get(id)?.node_type; return t === "EpochNode" || t === "epoch"; };
+  const out = new Map<string, string[]>();
+  const edges = input.doc.graph.edges.filter((e) => !isRemoved(e as never));
+  for (const e of edges) (out.get(e.source) ?? out.set(e.source, []).get(e.source)!).push(`${e.edge_type}\u0000${e.target}`);
+  const next = (id: string, types: string[]) => (out.get(id) ?? []).map((x) => x.split("\u0000"))
+    .filter(([t]) => types.includes(t)).map(([, to]) => to);
+  const split = (key: string, ok: (u: string) => boolean, pool = units): CompleteBar => {
+    const done: string[] = [], missing: string[] = [];
+    for (const u of pool) (ok(u) ? done : missing).push(u);
+    return { key, done, missing };
+  };
+  const bars: CompleteBar[] = [];
+  bars.push(split("epoch", (u) => next(u, ["has_first_epoch", "survive_in_epoch"]).some(isEpochNode)));
+  if (coverage) { const w = new Set(coverage.withProxy); bars.push(split("proxy", (u) => w.has(u), coverage.units)); }
+  bars.push(split("document", (u) => {
+    for (const p of next(u, ["has_property"]))
+      for (const x of next(p, ["has_data_provenance"])) {
+        const xs = [x, ...next(x, ["combines"])];
+        if (xs.some((y) => next(y, ["extracted_from"]).some((d) => byId.get(d)?.node_type === "document"))) return true;
+      }
+    return false;
+  }));
+  if (input.lab?.members) { const m = new Set(input.lab.members); bars.push(split("work", (u) => m.has(u))); }
+  const warned = new Set(input.issues.filter((i) => i.sev === "warn").map((i) => i.node));
+  bars.push(split("checked", (u) => !warned.has(u)));
+  const ep = epochs.map((n) => n.id);
+  bars.push(split("dated", (id) => { const d = (byId.get(id)?.data ?? {}) as Record<string, unknown>; return num(d.start_time) != null || num(d.end_time) != null; }, ep));
+  return bars.filter((b) => b.done.length + b.missing.length > 0);
 }
 
 export interface DeskActions {
@@ -229,6 +344,8 @@ export interface DeskActions {
   openHdt?(work: string): void;
   /** the lab: a kind of valuation in words */
   kindLabel?(kind: string): string;
+  /** MICRO-PT58 · the icons of the lab's own rules (the works'), drawn the same way */
+  ruleIcons?: Record<string, string>;
 }
 
 /** an ORCID iD, bare (the stamps of the editors) */
@@ -243,6 +360,7 @@ export function renderDashboard(root: HTMLElement, d: Dashboard, a: DeskActions)
   const box = el("div", "insp-canvas study-dashboard");
   box.dataset.studyDashboard = "1";
   const head = el("h3", "insp-sect", t("desk.dash"));
+  head.dataset.studySect = "desk-dash";   // MICRO-PT58 · its fold remembered by this key
   head.appendChild(document.createTextNode(" "));
   head.appendChild(helpGlyph(t("desk.dashHelp"), "desk-dash"));
   box.appendChild(head);
@@ -288,23 +406,31 @@ export function renderDashboard(root: HTMLElement, d: Dashboard, a: DeskActions)
       ` ${t("desk.epochsWithModel")}`);
   } else row("coverage", el("span", "insp-hint", t("desk.coverageNone")));
 
-  // the health of the paradata
+  // the health of the paradata — MICRO-PT58 (E.D., «tabulazione eccessiva,
+  // icone instead»): one compact chip per rule, its ICON with the rule's name
+  // in the tooltip, the counts beside it; the nodes behind a second number
   const hr = row("health");
+  hr.classList.add("desk-row-health");
   const hv = hr.querySelector(".desk-v")!;
   if (!d.health.length) hv.appendChild(el("span", "desk-ok", t("desk.healthOk")));
   for (const h of d.health) {
-    const chip = el("span", `desk-chip${h.warn ? " desk-warn" : ""}`);
+    const chip = el("span", `desk-chip desk-hchip${h.warn ? " desk-warn" : ""}`);
     chip.dataset.deskHealth = h.rule;
     chip.dataset.warn = String(h.warn);
     chip.dataset.info = String(h.info);
-    chip.appendChild(link(`${h.warn ? `▲ ${h.warn}` : ""}${h.warn && h.info ? " " : ""}${h.info ? `● ${h.info}` : ""}`, () => a.openIssues(),
-      { deskHealthOpen: h.rule }, t("desk.healthTitle")));
-    chip.appendChild(document.createTextNode(` ${a.ruleLabel(h.rule)}`));
-    if (h.nodes.length) chip.append(" · ", link(t("desk.healthNodes", { n: h.nodes.length }), () => a.select(h.nodes), { deskHealthNodes: h.rule, n: String(h.nodes.length) }));
+    const label = a.ruleLabel(h.rule);
+    chip.title = `${label} — ${t("desk.healthChipTitle", { warn: h.warn, info: h.info, n: h.nodes.length })}`;
+    chip.appendChild(ruleIcon(h.rule, label, a.ruleIcons));
+    chip.appendChild(link(`${h.warn ? `▲${h.warn}` : ""}${h.warn && h.info ? " " : ""}${h.info ? `●${h.info}` : ""}`, () => a.openIssues(),
+      { deskHealthOpen: h.rule }, `${label} · ${t("desk.healthTitle")}`));
+    if (h.nodes.length) chip.append(link(`·${h.nodes.length}`, () => a.select(h.nodes), { deskHealthNodes: h.rule, n: String(h.nodes.length) },
+      `${label} · ${t("desk.healthNodes", { n: h.nodes.length })}`));
     hv.appendChild(chip);
   }
 
-  // who wrote in the graph
+  // who wrote in the graph — MICRO-PT58: the dev stack's test iDs are out of
+  // the list (one muted line says what they signed), and a chart measures the
+  // contribution of each real author
   const wr = row("writers");
   const wv = wr.querySelector(".desk-v")!;
   if (!d.writers.length) wv.appendChild(el("span", "insp-hint", t("desk.writersNone")));
@@ -322,9 +448,34 @@ export function renderDashboard(root: HTMLElement, d: Dashboard, a: DeskActions)
         name.textContent = `${nm} `;
         s.dataset.deskWriterName = nm;
         s.title = t("desk.writerOrcid", { orcid: w.who });
+        for (const lab of box.querySelectorAll<SVGTextElement>("[data-desk-contrib-name]"))
+          if (lab.dataset.deskContribName === w.who) lab.textContent = nm.length > 18 ? `${nm.slice(0, 17)}…` : nm;
       }, () => { /* no answer: the iD stays */ });
   }
   if (d.writers.length > 8) wv.appendChild(el("span", "insp-hint", ` +${d.writers.length - 8}`));
+  if (d.testWriters.length) {
+    const n = new Set(d.testWriters.flatMap((w) => w.nodes)).size;
+    const tw = el("span", "insp-hint desk-test-writers");
+    tw.dataset.deskTestWriters = d.testWriters.map((w) => w.who).join(" ");
+    tw.append(`${t("desk.testWriters", { names: d.testWriters.map((w) => w.name).join(", ") })} `);
+    tw.appendChild(link(String(n), () => a.select([...new Set(d.testWriters.flatMap((w) => w.nodes))]), { deskTestNodes: "1", n: String(n) }, t("desk.testWritersTitle")));
+    wv.appendChild(tw);
+  }
+  if (d.contrib.length) {
+    const cr = row("contrib");
+    cr.classList.add("desk-row-wide");
+    const cv = cr.querySelector(".desk-v")!;
+    cv.appendChild(contributionChart(d, a, t));
+  }
+
+  // MICRO-PT58 · EXPERIMENTAL: the health as completeness, one bar per respect
+  if (d.completeness) {
+    const kr = row("complete");
+    kr.classList.add("desk-row-wide");
+    kr.querySelector(".desk-k")!.appendChild(el("span", "desk-exp", ` ${t("desk.experimental")}`));
+    kr.querySelector(".desk-k")!.append(" ", helpGlyph(t("desk.completeHelp"), "desk-complete"));
+    kr.querySelector(".desk-v")!.appendChild(completenessChart(d.completeness, a, t));
+  }
 
   // the linked studies
   const lr = row("linked");
@@ -354,6 +505,138 @@ export function renderDashboard(root: HTMLElement, d: Dashboard, a: DeskActions)
   }
   root.appendChild(box);
   return box;
+}
+
+// ── MICRO-PT58 · icons, the contribution, the completeness ───────────────────
+
+/** the icon of a warning's rule: a line glyph in the stroke of the text
+ *  (window-icons.ts' grammar: 16 px box, currentColor), its name the tooltip */
+const RULE_ICON_PATHS: Record<string, string> = {
+  chronology: '<circle cx="8" cy="8" r="5.5"/><path d="M8 4.8V8l2.2 1.6"/>',
+  dating: '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
+  epoch: '<path d="M2.5 13.5h11M3.5 4h6M5.5 7h7M7 10h3.5"/>',
+  inherit: '<path d="M8 2.5v8M5 7.5l3 3 3-3M3 13.5h10"/>',
+  naming: '<path d="M3 4.5h10M3 8h6M3 11.5h8"/><path d="M12 9.5l1.5 1.5-3 3H9v-1.5z"/>',
+  paradata: '<circle cx="4" cy="8" r="1.6"/><circle cx="12" cy="4" r="1.6"/><circle cx="12" cy="12" r="1.6"/><path d="M5.5 7.3 10.5 4.7M5.5 8.7l5 2.6"/>',
+  author: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/>',
+  ai: '<path d="M8 2.5 9.2 6.8 13.5 8 9.2 9.2 8 13.5 6.8 9.2 2.5 8 6.8 6.8z"/>',
+  dupname: '<rect x="2.5" y="2.5" width="7" height="7" rx="1"/><rect x="6.5" y="6.5" width="7" height="7" rx="1"/>',
+  verify: '<circle cx="7" cy="7" r="4"/><path d="M10 10l3.5 3.5"/>',
+  language: '<circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c1.6 1.6 2.4 3.4 2.4 5.5S9.6 11.9 8 13.5C6.4 11.9 5.6 10.1 5.6 8S6.4 4.1 8 2.5z"/>',
+  uncontrolled: '<path d="M3 3.5h10l-4 5v4l-2 1.5v-5.5z"/>',
+  vocabmissing: '<path d="M3 3h4.5c.8 0 .5.5.5 1v9c0-.6-.5-1-1-1H3zM13 3H8.5c-.8 0-.5.5-.5 1v9c0-.6.5-1 1-1H13z"/>',
+  datamodel: '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/><path d="M7 4.8h3.2v4.2"/>',
+  library: '<path d="M3 13.5V3.5M6 13.5V3.5M9 13.5 10.5 3.5M12.5 13.5 13.5 4"/>',
+  "pattern-scale": '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.5"/>',
+};
+export function ruleIcon(rule: string, label: string, extra?: Record<string, string>): HTMLElement {
+  const i = el("span", "desk-hicon");
+  i.dataset.deskRuleIcon = rule;
+  i.setAttribute("role", "img");
+  i.setAttribute("aria-label", label);
+  const path = RULE_ICON_PATHS[rule] ?? extra?.[rule] ?? '<circle cx="8" cy="8" r="2.5"/>';
+  i.innerHTML = `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  return i;
+}
+export const RULES_WITH_ICON: readonly string[] = Object.keys(RULE_ICON_PATHS);
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svgEl(tag: string, attrs: Record<string, string | number>, text?: string): SVGElement {
+  const e = document.createElementNS(SVG_NS, tag) as SVGElement;
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+/** EMStudio's colours for the authors, in their order (CSS variables of
+ *  style.css: both themes) */
+const AUTHOR_INKS = ["var(--brand-ink, #073763)", "var(--accent, #bf9000)", "var(--ok, #2ca05a)", "var(--warn, #8a5a00)", "var(--text-muted, #6b7280)"];
+
+/** MICRO-PT58 (E.D.: «sarebbe bello avere un grafico che misura il
+ *  contributo») · one bar per author — born by their hand (full), changed
+ *  (lighter) — and, when the stamps carry dates, the months as small columns
+ *  stacked by author. A click on a bar selects that author's nodes. */
+function contributionChart(d: Dashboard, a: DeskActions, t: T): HTMLElement {
+  const wrap = el("div", "desk-contrib");
+  wrap.dataset.deskContrib = String(d.contrib.length);
+  const rows = d.contrib.slice(0, 6);
+  const max = Math.max(1, ...rows.map((c) => c.created.length + c.changed.length));
+  const W = 300, LW = 112, BW = W - LW - 34, RH = 16;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${rows.length * RH + 4}`, width: "100%", role: "img", "aria-label": t("desk.contribAria") });
+  rows.forEach((c, i) => {
+    const y = i * RH + 2;
+    const ink = AUTHOR_INKS[i % AUTHOR_INKS.length];
+    const name = a.whoName(c.who);
+    const lab = svgEl("text", { x: LW - 6, y: y + 11, "text-anchor": "end", class: "desk-contrib-name" }, name.length > 18 ? `${name.slice(0, 17)}…` : name);
+    lab.dataset.deskContribName = c.who;
+    svg.appendChild(lab);
+    const wc = (c.created.length / max) * BW, wm = (c.changed.length / max) * BW;
+    const g = svgEl("g", { class: "desk-contrib-bar" });
+    g.dataset.deskContribBar = c.who;
+    g.dataset.created = String(c.created.length);
+    g.dataset.changed = String(c.changed.length);
+    g.appendChild(svgEl("title", {}, t("desk.contribBarTitle", { name, created: c.created.length, changed: c.changed.length, edges: c.edges })));
+    g.appendChild(svgEl("rect", { x: LW, y: y + 2, width: Math.max(wc, c.created.length ? 1.5 : 0), height: RH - 6, rx: 2, style: `fill:${ink}` }));
+    g.appendChild(svgEl("rect", { x: LW + wc, y: y + 2, width: Math.max(wm, c.changed.length ? 1.5 : 0), height: RH - 6, rx: 2, style: `fill:${ink};opacity:.4` }));
+    g.appendChild(svgEl("text", { x: LW + wc + wm + 4, y: y + 11, class: "desk-contrib-n" }, String(c.created.length + c.changed.length)));
+    g.addEventListener("click", () => a.select([...c.created, ...c.changed]));
+    svg.appendChild(g);
+  });
+  wrap.appendChild(svg);
+  // the months, when the stamps carry dates
+  const months = [...new Set(rows.flatMap((c) => Object.keys(c.months)))].sort();
+  if (months.length > 1) {
+    const tot = (m: string) => rows.reduce((s, c) => s + (c.months[m]?.created ?? 0) + (c.months[m]?.changed ?? 0), 0);
+    const mx = Math.max(1, ...months.map(tot));
+    const H = 46, cw = Math.max(6, Math.min(44, (W - 8) / months.length));
+    const ts = svgEl("svg", { viewBox: `0 0 ${W} ${H + 12}`, width: "100%", role: "img", "aria-label": t("desk.contribMonthsAria") });
+    ts.dataset.deskContribMonths = String(months.length);
+    months.forEach((m, i) => {
+      let y = H;
+      const x = 4 + i * cw;
+      rows.forEach((c, j) => {
+        const v = (c.months[m]?.created ?? 0) + (c.months[m]?.changed ?? 0);
+        if (!v) return;
+        const h = (v / mx) * (H - 4);
+        y -= h;
+        const r = svgEl("rect", { x, y, width: cw - 2, height: Math.max(h, 1), style: `fill:${AUTHOR_INKS[j % AUTHOR_INKS.length]}` });
+        r.appendChild(svgEl("title", {}, `${m} · ${a.whoName(c.who)} · ${v}`));
+        ts.appendChild(r);
+      });
+      // the first and the last month named, under their own column
+      if (i === 0 || i === months.length - 1)
+        ts.appendChild(svgEl("text", { x: i === 0 ? x : x + cw - 2, y: H + 10, "text-anchor": i === 0 ? "start" : "end", class: "desk-contrib-m" }, m));
+    });
+    wrap.appendChild(ts);
+  }
+  const legend = el("div", "insp-hint desk-contrib-legend", t("desk.contribLegend", { edges: d.edgesSigned }));
+  wrap.appendChild(legend);
+  return wrap;
+}
+
+/** MICRO-PT58 · EXPERIMENTAL: the bars of completeness; a click selects
+ *  what is missing (the thing to do) */
+function completenessChart(bars: CompleteBar[], a: DeskActions, t: T): HTMLElement {
+  const wrap = el("div", "desk-complete");
+  wrap.dataset.deskComplete = String(bars.length);
+  for (const b of bars) {
+    const n = b.done.length + b.missing.length;
+    const pct = n ? Math.round((b.done.length / n) * 100) : 0;
+    const r = el("div", "desk-cbar");
+    r.dataset.deskCbar = b.key;
+    r.dataset.done = String(b.done.length);
+    r.dataset.of = String(n);
+    r.appendChild(el("span", "desk-cbar-k", t(`desk.complete.${b.key}`)));
+    const track = el("span", "desk-cbar-track");
+    const fill = el("span", `desk-cbar-fill${pct >= 90 ? " desk-cbar-ok" : pct < 50 ? " desk-cbar-low" : ""}`);
+    fill.style.width = `${pct}%`;
+    track.appendChild(fill);
+    track.title = t("desk.completeBarTitle", { done: b.done.length, of: n, missing: b.missing.length });
+    r.appendChild(track);
+    r.appendChild(link(`${pct}%`, b.missing.length ? () => a.select(b.missing) : null, { deskCbarMissing: b.key, n: String(b.missing.length) },
+      t("desk.completeMissing", { n: b.missing.length })));
+    wrap.appendChild(r);
+  }
+  return wrap;
 }
 
 // ── 3 · THE BIBLIOGRAPHY OF THE STUDY ───────────────────────────────────────
@@ -573,6 +856,7 @@ export function renderStudyBibliography(root: HTMLElement, b: StudyBib, a: BibAc
   const box = el("div", "insp-canvas study-bib");
   box.dataset.studyBib = b.study ?? "";
   const head = el("h3", "insp-sect", t("bib.study"));
+  head.dataset.studySect = "bib-study";   // MICRO-PT58 · its fold remembered by this key
   head.appendChild(document.createTextNode(" "));
   head.appendChild(helpGlyph(t("bib.studyHelp"), "bib-study"));
   box.appendChild(head);

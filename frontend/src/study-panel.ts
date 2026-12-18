@@ -43,7 +43,8 @@ import type { AuthorityCandidate, AuthorityRef } from "./types";
 import { renderSitePositionLine } from "./site-picker";
 import type { TwinSearchResult } from "./twins";
 import { describeSources } from "./twins";
-import { emIdMigration, isSaggio, placesIn, studyKinds, studyPlaceChoices } from "./hdto";
+import { emIdMigration, graphCode, isSaggio, placesIn, studyKinds, studyPlaceChoices } from "./hdto";
+import { helpGlyph } from "./help-glyph";
 import { studyKindLabel } from "./hdto-card";
 import type { InspectorCallbacks } from "./inspector";
 
@@ -63,6 +64,17 @@ function el(tag: string, cls?: string, text?: string): HTMLElement {
   if (cls) n.className = cls;
   if (text !== undefined) n.textContent = text;
   return n;
+}
+
+/** MICRO-PT58 (E.D., 14 Dec 2026: «i testi lunghi vanno nei tooltip e nel
+ *  manuale») · an explanation is not a line of the panel: it stands behind a
+ *  «?» beside the label or the heading it explains (`helpGlyph`, the app's one
+ *  popover), and the same sentence is in the manual (EMStudio-doc, reference
+ *  ▸ The Study window). On the panel stay the label and the value. */
+function help(host: Element | null | undefined, text: string, probe: string): void {
+  if (!host || !text) return;
+  host.appendChild(document.createTextNode(" "));
+  host.appendChild(helpGlyph(text, probe));
 }
 
 // Authority facets (the P1-D resolver enum WHEN/WHAT/WHERE/WHO). Not EM node/
@@ -456,6 +468,8 @@ export function renderSitePosition(host: HTMLElement, store: DocumentStore,
                                    anchor = false): void {
   const heading = el("h3", "insp-sect", t("site.section"));
   if (anchor) heading.dataset.section = "site-position";
+  heading.dataset.studySect = "site";
+  help(heading, t("site.notTheShift"), "site-not-shift");
   host.appendChild(heading);
   if (onSet) renderSitePositionLine(host, store, onSet);
   else {
@@ -463,7 +477,6 @@ export function renderSitePosition(host: HTMLElement, store: DocumentStore,
     host.appendChild(el("div", "insp-hint",
       sp ? `${sp.lat.toFixed(5)}, ${sp.lon.toFixed(5)} (${sp.crs})` : t("site.notPlaced")));
   }
-  host.appendChild(el("div", "insp-hint", t("site.notTheShift")));
 }
 
 /** Asks before un-ticking «a recognised heritage asset» deletes the HC1, its
@@ -505,19 +518,21 @@ export function renderStudyPanel(
     graph_id: string;
   };
   let panel = el("div", "insp-canvas");
-  panel.appendChild(el("div", "insp-section-title", "Graph · dataset info"));
+  const gtitle = el("div", "insp-section-title", t("study.sect.graph"));
+  gtitle.dataset.studySect = "graph";
+  panel.appendChild(gtitle);
 
-  panel.appendChild(el("label", "insp-field-label", "Name"));
+  panel.appendChild(el("label", "insp-field-label", t("study.graphName")));
   const nameIn = document.createElement("input");
   nameIn.className = "insp-name-input";
   nameIn.value = String((g["name"] as string | undefined) ?? "");
-  nameIn.placeholder = "untitled graph";
+  nameIn.placeholder = t("study.graphNamePh");
   nameIn.addEventListener("change", () =>
     store.updateGraphMeta({ name: nameIn.value }),
   );
   panel.appendChild(nameIn);
 
-  panel.appendChild(el("label", "insp-field-label", "ID"));
+  panel.appendChild(el("label", "insp-field-label", t("study.graphId")));
   const idIn = document.createElement("input");
   idIn.className = "insp-name-input insp-id-input";
   idIn.value = g.graph_id ?? "";
@@ -532,15 +547,36 @@ export function renderStudyPanel(
   // the proxies' folder (proxies/<code>/) and prefixes Blender's objects
   // (<code>.US1). Not typed in place: «Change…» opens the panel that says
   // the two effects first and does them if confirmed.
+  // MICRO-PT58 · the code shown is THE code of the graph (`graphCode`, the
+  // one reading the window's title uses too): a code read from the file's
+  // former EM-ID, or from its header, is shown as such, and «Confirm» writes
+  // it in the study (one step)
   {
-    const cur = store.readHdto();
-    panel.appendChild(el("label", "insp-field-label", t("code.label")));
+    const gc = graphCode(store.doc);
+    const lab = el("label", "insp-field-label", t("code.label"));
+    help(lab, t("code.hint"), "code");
+    panel.appendChild(lab);
     const row = el("div", "insp-code-row");
     row.dataset.hdto = "code-row";
-    const shown = el("code", "insp-code", cur.studyCode || t("code.none"));
+    const shown = el("code", "insp-code", gc.code || t("code.none"));
     shown.dataset.hdto = "code-shown";
+    if (gc.from) shown.dataset.codeFrom = gc.from;
     row.appendChild(shown);
-    if (cur.studyCodeProposed) row.appendChild(el("span", "tag quiet", t("insp.hdtStudyCodeProposed")));
+    if (gc.proposed) row.appendChild(el("span", "tag quiet", t("insp.hdtStudyCodeProposed")));
+    if (gc.code && !gc.own) {
+      const tag = el("span", "tag quiet", t(`code.from.${gc.from}`));
+      tag.dataset.hdto = "code-legacy";
+      tag.title = t("code.legacyTitle", { code: gc.code });
+      row.appendChild(tag);
+      const ok = el("button", "insp-btn primary", t("code.confirmLegacy", { code: gc.code })) as HTMLButtonElement;
+      ok.dataset.hdto = "code-confirm-legacy";
+      ok.title = t("code.confirmLegacyTitle", { code: gc.code });
+      ok.addEventListener("click", () => {
+        store.applyHdto({ ...store.readHdto(), studyCode: gc.code ?? "", confirmStudyCode: true,
+                          takenCodes: cb.otherStudyCodes?.() ?? [] });
+      });
+      row.appendChild(ok);
+    }
     if (cb.onChangeCode) {
       const btn = el("button", "insp-btn", t("code.change"));
       btn.dataset.hdto = "code-change";
@@ -549,7 +585,6 @@ export function renderStudyPanel(
       row.appendChild(btn);
     }
     panel.appendChild(row);
-    panel.appendChild(el("div", "insp-hint", t("code.hint")));
   }
 
   // ── CANVAS1 · graph-scope metadata (Data Funnel · DP-65) ───────────────
@@ -562,9 +597,9 @@ export function renderStudyPanel(
   // authorship) — this is the propagative default. The EM-ID is the graph's
   // retired EM-ID now lives as the study's code (11 Oct 2026). Editing writes
   // REAL nodes via store.setGraphScope.
-  panel.appendChild(
-    el("h3", "insp-sect", "Graph metadata (global default)"),
-  );
+  const mtitle = el("h3", "insp-sect", t("study.sect.meta"));
+  mtitle.dataset.studySect = "meta";
+  panel.appendChild(mtitle);
   const gscope = store.readGraphScope();
   const gfield = (
     key: "author" | "license" | "embargo",
@@ -572,7 +607,9 @@ export function renderStudyPanel(
     placeholder: string,
     hint: string,
   ): void => {
-    panel.appendChild(el("label", "insp-field-label", label));
+    const lab = el("label", "insp-field-label", label);
+    help(lab, hint, `graph-${key}`);
+    panel.appendChild(lab);
     const inp = document.createElement("input");
     inp.className = "insp-name-input";
     inp.value = gscope[key];
@@ -582,30 +619,14 @@ export function renderStudyPanel(
       store.setGraphScope({ [key]: inp.value }),
     );
     panel.appendChild(inp);
-    panel.appendChild(el("div", "insp-hint", hint));
   };
   // The «EM-ID (site id)» field is GONE (E.D., 11 Oct 2026): the code of the
   // graph is the code of its STUDY, written below. A file that has an em_id
   // keeps it; the study's code field shows it migrated (hdto.ts
   // `emIdMigration`) and writes it with the study.
-  gfield(
-    "author",
-    "Author (default)",
-    "e.g. M. Rossi",
-    "Propagative default (graph-scope AuthorNode): nodes with no author of their own / their epoch / their activity inherit this. Distinct from the Study Author(s) below.",
-  );
-  gfield(
-    "license",
-    "Licence (default)",
-    "e.g. CC-BY-NC",
-    "Graph-scope LicenseNode. Inherited by nodes with no more-specific licence.",
-  );
-  gfield(
-    "embargo",
-    "Embargo (default)",
-    "e.g. 24 (months)",
-    "Graph-scope EmbargoNode. Inherited by nodes with no more-specific embargo.",
-  );
+  gfield("author", t("study.author"), t("study.authorPh"), t("study.authorHint"));
+  gfield("license", t("study.license"), t("study.licensePh"), t("study.licenseHint"));
+  gfield("embargo", t("study.embargo"), t("study.embargoPh"), t("study.embargoHint"));
 
   // ── GEO1 · site position (symbolic lon/lat) — DISTINCT from the shift ────
   // "Where the site is on the map": a graph-scope point (GraphNode.data.
@@ -664,14 +685,17 @@ export function renderStudyPanel(
     if (hdto.placeId && n === hdto.placeName) return hdto.placeId;
     return places.find((p) => String(p.name ?? "").trim() === n)?.id ?? "";
   };
-  function commit(confirmStudyCode = false): void {
+  function commit(confirmStudyCode = false, confirmedCode?: string): void {
     store.applyHdto({
       confirmStudyCode,
       takenCodes: cb.otherStudyCodes?.() ?? [],
       studyTitle: inputs.studyTitle.value,
       studyAuthors: inputs.studyAuthors.value,
       studyDate: inputs.studyDate.value,
-      studyCode: codeIn.value,
+      // MICRO-PT58 · a code shown from the file (EM-ID, header) is written
+      // only by «Confirm» (`confirmedCode`); the birth of a study writes it
+      // anyway (`applyHdto`: «a retired em_id is written as it is»)
+      studyCode: confirmedCode ?? (codeIn.dataset.codeFrom && codeIn.readOnly && !hdto.studyCode ? "" : codeIn.value),
       studyKind: kindSel.value,
       placeName: placeIn.value,
       placeId: placeIdFor(placeIn.value),
@@ -692,7 +716,9 @@ export function renderStudyPanel(
     placeholder: string,
     hint?: string,
   ): void => {
-    panel.appendChild(el("label", "insp-field-label", label));
+    const lab = el("label", "insp-field-label", label);
+    if (hint) help(lab, hint, `hdto-${key}`);
+    panel.appendChild(lab);
     const inp = document.createElement("input");
     inp.className = "insp-name-input";
     inp.value = hdto[key];
@@ -700,30 +726,43 @@ export function renderStudyPanel(
     inp.dataset.hdtoField = key;   // MICRO-PT47 · the identity card leads here
     inp.addEventListener("change", () => commit());
     panel.appendChild(inp);
-    if (hint) panel.appendChild(el("div", "insp-hint", hint));
     inputs[key] = inp;
   };
   // §6 · the CODE goes in the tooltip, the WORD on the label. «Study (HC9)»
   // says nothing to a director of excavations; the code still has to be
   // reachable, because it is what the ontology and the papers use.
-  const groupTitle = (label: string, glossary: string): void => {
+  const groupTitle = (label: string, glossary: string, key?: string): void => {
     const row = el("div", "insp-group-title", label);
+    if (key) row.dataset.studySect = key;
     row.title = glossary;
     panel.appendChild(row);
   };
 
-  panel.appendChild(el("h3", "insp-sect", t("insp.hdt")));
-  panel.appendChild(el("div", "insp-hint", t("insp.hdtHint")));
+  const htitle = el("h3", "insp-sect", t("insp.hdt"));
+  htitle.dataset.studySect = "hdto";
+  help(htitle, t("insp.hdtHint"), "hdto");
+  panel.appendChild(htitle);
 
-  groupTitle(t("insp.hdtStudy"), t("insp.hdtStudyGloss"));
+  groupTitle(t("insp.hdtStudy"), t("insp.hdtStudyGloss"), "study");
   hfield("studyTitle", t("insp.hdtStudyTitle"), t("insp.hdtStudyTitlePh"));
   // the code: the user's, the source's, or the system's PROPOSAL (E.D.,
   // 11 Oct 2026) — written once when the study is born without one, shown
   // AS a proposal until the user confirms it or writes another
-  panel.appendChild(el("label", "insp-field-label", t("insp.hdtStudyCode")));
+  const codeLab = el("label", "insp-field-label", t("insp.hdtStudyCode"));
+  panel.appendChild(codeLab);
   codeIn.className = "insp-name-input";
   codeIn.dataset.hdto = "code";
   codeIn.value = hdto.studyCode ?? "";
+  // MICRO-PT58 · the code of the graph read where it is (the file's former
+  // EM-ID, the header): shown here too, marked, not written until confirmed
+  const gcode = graphCode(store.doc);
+  const legacyCode = !hdto.studyCode && gcode.code && !gcode.own ? gcode.code : "";
+  if (legacyCode) {
+    codeIn.value = legacyCode;
+    codeIn.readOnly = true;
+    codeIn.classList.add("insp-proposed");
+    codeIn.dataset.codeFrom = gcode.from ?? "";
+  }
   // MICRO-PX10 · a written code is changed only by «Change…» at the top
   // (the folder and Blender's objects follow); an empty one is typed here
   if (hdto.studyCode && cb.onChangeCode) {
@@ -744,18 +783,25 @@ export function renderStudyPanel(
     row.appendChild(ok);
     panel.appendChild(row);
   }
-  panel.appendChild(el("div", "insp-hint", t("insp.hdtStudyCodeHint")));
-  // a file with the retired EM-ID: the code it migrates to is in the field
-  // (readHdto), and the panel says where it came from
-  const mig = emIdMigration(store.doc);
-  if (mig.migrated || mig.reason === "study has another code" || mig.reason === "no study") {
-    const note = el("div", "insp-hint", t(
-      mig.migrated ? "insp.hdtStudyCodeFromEmId"
-        : mig.reason === "no study" ? "insp.hdtEmIdNoStudy" : "insp.hdtEmIdOther",
-      { emid: mig.emId ?? "" }));
-    note.dataset.hdto = "emid-note";
-    panel.appendChild(note);
+  if (legacyCode) {
+    const row = el("div", "insp-proposal");
+    row.dataset.hdto = "code-legacy-row";
+    row.appendChild(el("span", "tag quiet", t(`code.from.${gcode.from}`)));
+    const ok = el("button", "insp-btn", t("code.confirmLegacy", { code: legacyCode }));
+    ok.dataset.hdto = "code-confirm-legacy";
+    ok.title = t("code.confirmLegacyTitle", { code: legacyCode });
+    ok.addEventListener("click", () => { codeIn.value = legacyCode; commit(true, legacyCode); });
+    row.appendChild(ok);
+    panel.appendChild(row);
   }
+  // a file with the retired EM-ID: where the code came from, behind the «?»
+  // of the label with the field's own explanation
+  const mig = emIdMigration(store.doc);
+  const migWords = mig.migrated || mig.reason === "study has another code" || mig.reason === "no study"
+    ? t(mig.migrated ? "insp.hdtStudyCodeFromEmId"
+        : mig.reason === "no study" ? "insp.hdtEmIdNoStudy" : "insp.hdtEmIdOther", { emid: mig.emId ?? "" }) : "";
+  help(codeLab, [t("insp.hdtStudyCodeHint"), migWords].filter(Boolean).join("\n\n"), "hdto-code");
+  if (migWords) codeLab.dataset.hdto = "emid-note";
   // the kind: the datamodel's values, «not said» first
   panel.appendChild(el("label", "insp-field-label", t("insp.hdtStudyKind")));
   kindSel.className = "insp-name-input";
@@ -775,7 +821,7 @@ export function renderStudyPanel(
   // the PLACE — topography, always: the site the study took place at, chosen
   // among the places the graph already has (a datalist: free text stays
   // possible), made with s3dgraphy's id when it is not there
-  groupTitle(t("insp.hdtPlace"), t("insp.hdtPlaceGloss"));
+  groupTitle(t("insp.hdtPlace"), t("insp.hdtPlaceGloss"), "place");
   panel.appendChild(el("label", "insp-field-label", t("insp.hdtPlaceName")));
   placeIn.className = "insp-name-input";
   placeIn.dataset.hdto = "place";
@@ -799,15 +845,15 @@ export function renderStudyPanel(
     choices.length ? t("insp.hdtPlaceHint", { n: String(choices.length) })
                    : t("insp.hdtPlaceHintNone")));
 
-  groupTitle(t("insp.hdtEntity"), t("insp.hdtEntityGloss"));
+  groupTitle(t("insp.hdtEntity"), t("insp.hdtEntityGloss"), "heritage");
   // THE GESTURE: an HC1 exists because somebody said «this is a recognised
   // heritage asset», not because a name field was not empty
   const declRow = el("label", "insp-check-row");
   declaredCb.dataset.hdto = "declared";
   declRow.appendChild(declaredCb);
   declRow.appendChild(document.createTextNode(` ${t("insp.hdtDeclared")}`));
+  help(declRow, t("insp.hdtDeclaredHint"), "hdto-declared");
   panel.appendChild(declRow);
-  panel.appendChild(el("div", "insp-hint", t("insp.hdtDeclaredHint")));
   // what only a declared heritage has: its name, its authority, its whole,
   // its twin — drawn in one box the checkbox shows and hides
   const heritageBox = el("div", "insp-hdto-heritage");
@@ -856,7 +902,7 @@ export function renderStudyPanel(
     { field: "parentUri", facet: "WHERE" },
   );
 
-  groupTitle(t("insp.hdtTwin"), t("insp.hdtTwinGloss"));
+  groupTitle(t("insp.hdtTwin"), t("insp.hdtTwinGloss"), "twin");
   buildTwinField(panel, cb, {
     get: () => twin,
     set: (a) => {
@@ -870,7 +916,7 @@ export function renderStudyPanel(
   outer.appendChild(heritageBox);
   panel = outer;
 
-  groupTitle(t("insp.hdtProject"), t("insp.hdtProjectGloss"));
+  groupTitle(t("insp.hdtProject"), t("insp.hdtProjectGloss"), "project");
   hfield(
     "projectName",
     t("insp.hdtProjectName"),

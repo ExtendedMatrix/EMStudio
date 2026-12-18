@@ -476,3 +476,27 @@ export function emIdMigration(doc: EmDocument | null | undefined): {
 export function shownCode(doc: EmDocument | null | undefined): string | null {
   return studyCode(doc);
 }
+
+/**
+ * MICRO-PT58 (E.D., 14 Dec 2026, «perché dice none? è GT16») · THE ONE CODE
+ * of a graph, and where it is written. The window's title read `studyCode`
+ * (the study's, else the GraphML header's, else the retired em_id, else the
+ * header `code`) and said «Temple (GT16)»; the Study panel's Code read the
+ * study's own field only and said «(none)» — TempluMare has an em_id GT16
+ * and no study. Every view now reads THIS: the code is `studyCode`, `own` says
+ * whether the study carries it, `from` where it was read when it does not
+ * (then a click can confirm it: it is written in the study).
+ */
+export function graphCode(doc: EmDocument | null | undefined): {
+  code: string | null; own: boolean; proposed: boolean;
+  from: "study" | "graph_code" | "em_id" | "header" | null;
+} {
+  const code = studyCode(doc);
+  if (!code) return { code: null, own: false, proposed: false, from: null };
+  const own = text(dataOf(roleNode(doc, "study")).code);
+  if (own) return { code, own: true, proposed: isCodeProposed(doc), from: "study" };
+  const g = doc?.graph as Record<string, unknown> | undefined;
+  const legacy = text(g?.graph_code);
+  const from = legacy && legacy !== "MISSINGCODE" ? "graph_code" : legacyEmId(doc) ? "em_id" : "header";
+  return { code, own: false, proposed: false, from };
+}

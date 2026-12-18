@@ -3,7 +3,7 @@ import "./style.css";
 import { cloudSourcesOf } from "./cloud-source";
 import { floating, floatingOpen, guardFloating } from "./floating";
 import { composeName } from "./person-name";
-import { hdtoChain, hdtoDropped, shownCode, studyCode, withCode } from "./hdto";
+import { graphCode, hdtoChain, hdtoDropped, shownCode, studyCode, withCode } from "./hdto";
 import { linksOf, resolveAddress, type GraphDocs } from "./links";
 import { applyFolding, buildMembership, MEMBERSHIP_EDGES } from "./folding";
 import { geoOf, georeferenceScene, reprojectPoint, setBridgeResolver } from "./geo";
@@ -1419,7 +1419,10 @@ import { buildLiquidScene, isLiquid, LiquidSim, localNeighbourhood, type LiquidF
 import ForceWorker from "./force-worker.ts?worker&inline";
 import { buildMatrixScene, seatContinuity } from "./views/matrix";
 import { renderStudyPanel } from "./study-panel";
-import { renderStudySetup } from "./study-setup";
+import { renderShelfRepositories, renderStudySetup } from "./study-setup";
+import { filterStudy, loadClosed, saveClosed, sectionize } from "./study-sections";
+import { isTestOrcid, TEST_ORCIDS } from "./test-identities";
+import { WINDOW_ICON_PATHS } from "./window-icons";
 import { perfCount, perfRelease, perfSettled, perfTime, perfTimeAsync } from "./perf";
 import {
   DRAG_START_PX,
@@ -12186,7 +12189,14 @@ function roomHandAuth(author: string): SignatureAuth | null {
 function syncRoomHand(): void {
   const author = sync.inRoom ? hubMyAuthor() : null;
   setRoomAuthor(author, author ? roomHandAuth(author) : null);
+  // MICRO-PT58 · a room entered as a test iD of the dev stack («Dev User»):
+  // its edits carry that iD (the relay stamps them so) — said once per iD
+  if (author && isTestOrcid(author) && !testHandSaid.has(author)) {
+    testHandSaid.add(author);
+    toast(t("who.testHand", { name: TEST_ORCIDS.get(author.replace(/^https?:\/\/orcid\.org\//, "")) ?? author }));
+  }
 }
+const testHandSaid = new Set<string>();
 
 /**
  * G1 · the store an operation from the room is for: the graph the envelope
@@ -52187,29 +52197,34 @@ function renderStudyInto(body: HTMLElement): void {
   // MICRO-PT32 · STUDY SETUP · the head of the Study: the HDT indicated, the
   // HDT computed from the graph (the crowned works: lab, under embargo) and the
   // doors to the Shelf and the DTC — existing places, no new function
+  // MICRO-PT58 · the ECCCH catalogue and the doors to the Shelf and the DTC
+  // left this head: they are in the Shelf's window (`shelfHead`)
   const st = store;
   const setup = renderStudySetup(body, {
     chain: hdtoChain(st.doc),
     // MICRO-PT43 · the objects of the study and the HDT panel of a work (lab)
     objects: HDT_ON ? (box: HTMLElement) => hdtSetupInto(box) : null,
-    openShelf: () => {
-      const sh = windowsOf().find((w) => w.type === "shelf");
-      if (sh) selectWindow(sh.id);
-      else {
-        setWorkspace("assets");
-        const there = windowsOf().find((w) => w.type === "shelf");
-        if (there) selectWindow(there.id);
-      }
-    },
-    openDtc: () => {
-      const g = windowsOf().find((w) => w.type === "graph" && !isChainWin(w));
-      if (g) graphViewGo(g, "dtc");
-      else setWorkspace("assets");
-    },
   });
   body.prepend(setup);
   // MICRO-PT47 · the identity card and the dashboard above, the bibliography of the study below
   deskInto(setup);
+  // MICRO-PT58 · every section folds (its state remembered), and the head's
+  // search filters the sections and the fields
+  sectionize(body, studyClosed, (key, shut) => { if (shut) studyClosed.add(key); else studyClosed.delete(key); saveClosed(studyClosed); });
+  if (studyQuery) filterStudy(body, studyQuery);
+}
+/** MICRO-PT58 · the Study window's folded sections and its query */
+const studyClosed = loadClosed();
+let studyQuery = "";
+function studyBodies(): HTMLElement[] {
+  return windowsOf().filter((w) => w.type === "study").map((w) => winAreas.get(w.id)).filter((x): x is HTMLElement => !!x);
+}
+/** MICRO-PT58 · the DTC door (it was the Study setup's): the chain of the
+ *  files in a graph window of this desk, else the Archive workspace */
+function shelfOpenDtc(): void {
+  const g = windowsOf().find((w) => w.type === "graph" && !isChainWin(w));
+  if (g) graphViewGo(g, "dtc");
+  else setWorkspace("assets");
 }
 
 /** MICRO-PX10 · a file moved beside the em.json, never over one that is
@@ -52434,6 +52449,8 @@ function shelfHead(): HTMLElement {
   const n = shelfEntries().length;
   count.textContent = tn("shelf.count", n);
   head.append(name, count);
+  // MICRO-PT58 · the ECCCH catalogue (a placeholder) and the DTC door, moved here from the Study setup
+  renderShelfRepositories(head, shelfOpenDtc);
   return head;
 }
 
@@ -75909,6 +75926,9 @@ function headerSearchOf(win: Win): HeaderSearch | null {
     case "storage": return { placeholder: t("hdr.searchFiles"), focus: "input.files-q" };
     case "shelf": return { placeholder: t("hdr.searchShelf"), focus: "input.shelf-find-q" };
     case "narrative-index": return { placeholder: t("nidx.find"), focus: "input.nidx-search" };
+    // MICRO-PT58 · the Study window's search: its sections and its fields
+    case "study": return { placeholder: t("study.searchPh"), get: () => studyQuery,
+      set: (q) => { studyQuery = q; for (const b of studyBodies()) filterStudy(b, q); } };
     case "graph": return { placeholder: t("hdr.searchGraph"), focus: "#search", global: true };
     default: return null;
   }
@@ -84455,7 +84475,9 @@ function deskCardFields(st: DocumentStore): CardField[] {
   const v = (k: CardKey): CardField => {
     switch (k) {
       case "title": return { key: k, value: ch.study?.name || h.studyTitle || null };
-      case "code": return { key: k, value: h.studyCode || ch.study?.code || null, note: h.studyCodeProposed ? t("insp.hdtStudyCodeProposed") : null };
+      // MICRO-PT58 · THE code of the graph (`graphCode`: the title's too), marked when it is read from the file
+      case "code": { const gc = graphCode(st.doc);
+        return { key: k, value: gc.code, note: gc.proposed ? t("insp.hdtStudyCodeProposed") : gc.code && !gc.own ? t(`code.from.${gc.from}`) : null }; }
       case "authors": return { key: k, value: h.studyAuthors || ch.study?.authors || null };
       case "date": return { key: k, value: h.studyDate || ch.study?.date || null };
       case "kind": return { key: k, value: h.studyKind ? studyKindLabel(h.studyKind) : null };
@@ -84523,9 +84545,12 @@ function deskDashboard(st: DocumentStore): ReturnType<typeof computeDashboard> {
   return computeDashboard({
     doc: st.doc, isUnit: isStratigraphicType, coverage,
     issues: allIssues().map((i) => ({ rule: i.rule, sev: i.sev, node: i.node })),
+    experimental: LAB,   // MICRO-PT58 · the chart of completeness, a trial of the lab
     linked: deskLinked(st),
     lab: FM_ON ? {
       works: st.liveNodes().filter((n) => n.node_type === JAR_FU_TYPE).map((n) => n.id),
+      // MICRO-PT58 · the units in a work (is_in_functional_unit), for the chart of completeness
+      members: [...new Set(st.doc.graph.edges.filter((e) => e.edge_type === "is_in_functional_unit").map((e) => e.source))],
       hdt: HDT_ON ? (ans?.works ?? []).filter((w) => w.crowned).map((w) => ({
         work: w.id, name: w.name, kinds: [...new Set(w.valuations.filter((x) => x.in_force && x.kind).map((x) => x.kind as string))],
         valuations: w.valuations.length, inForce: w.valuations.filter((x) => x.in_force).length })) : [],
@@ -84675,6 +84700,8 @@ function deskInto(setup: HTMLElement): void {
     openGraph: (id) => activateSlot(id),
     ...(HDT_ON ? { openHdt: (work: string) => { hdtSetupWork = work; refreshSurfaces("study"); },
                    kindLabel: (k: string) => t(`hdt.kind.${k}`) } : {}),
+    // MICRO-PT58 · the works' rule drawn with the works' glyph (two braces)
+    ...(FM_ON ? { ruleIcons: { functional: WINDOW_ICON_PATHS["functional-matrix"] ?? "" } } : {}),
   });
   setup.before(top);
   const sid = hdtStudy(st);

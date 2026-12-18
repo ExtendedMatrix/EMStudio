@@ -465,7 +465,9 @@ export function renderStudyObjects(root: HTMLElement, a: StudyActions): HTMLElem
   const t = a.t;
   const box = el("div", "setup-hdt setup-objects");
   box.dataset.setupHdt = "objects";
-  const head = el("label", "insp-field-label", t("setup.objects"));
+  // MICRO-PT58 · a heading of the Study window: it folds (study-sections.ts)
+  const head = el("h3", "insp-sect", t("setup.objects"));
+  head.dataset.studySect = "objects";
   head.appendChild(document.createTextNode(" "));
   head.appendChild(helpGlyph(t("setup.objectsHelp"), "setup-objects"));
   box.appendChild(head);

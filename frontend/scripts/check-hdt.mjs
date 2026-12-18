@@ -495,9 +495,11 @@ console.log("\n9 · no facet is forced on a project");
   eq(root.querySelectorAll(".insp-facet-select").length, 2,
      "exactly two authority fields — the entity and its whole. A project hung "
      + "on WHERE/WHEN/WHAT/WHO would LOOK resolved, which is worse than text");
-  const hints = textOf(root, ".insp-hint");
+  // MICRO-PT58 (E.D., 14 Dec 2026: «i testi lunghi vanno nei tooltip») · the
+  // explanation stands behind the «?» of the label: read there
+  const hints = [...textOf(root, ".insp-hint"), ...[...root.querySelectorAll(".help-glyph")].map((e) => e.getAttribute("title") || "")];
   ok(hints.some((h) => /a research project is none of those/i.test(h)),
-     "…and the panel says why, where somebody reads it");
+     "…and the panel says why, where somebody reads it (behind the «?» of the field)");
 }
 
 // ── 10 · §6 · the codes are in the glossary, not on the labels ───────────────
@@ -514,7 +516,8 @@ console.log("\n10 · the words a director of excavations reads");
   ok(glossaries.filter((g) => /HC\d+/.test(g)).length === 4,
      "…and all four codes are still one hover away: they are what the ontology "
      + "and the papers use");
-  ok(/not knowing yet is normal/i.test(root.textContent),
+  const helpText = [...root.querySelectorAll(".help-glyph")].map((e) => e.getAttribute("title") || "").join(" ");
+  ok(/not knowing yet is normal/i.test(root.textContent + " " + helpText),   // MICRO-PT58 · behind the section's «?»
      "…and the section's own sentence says the thing the old one did not: the "
      + "twin is what makes eight campaigns one place, and not knowing yet is "
      + "normal");

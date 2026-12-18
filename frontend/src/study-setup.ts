@@ -21,18 +21,25 @@
  *     researcher confirms — and the HDT panel of a work. EMBARGO: drawn by
  *     `objects` (hdt-panel.ts), null in the community build.
  *
- * Pure DOM from data: the caller passes the chain, the objects and the doors.
+ * MICRO-PT58 (E.D., 14 Dec 2026, sheet p. 2: «questa parte ha senso stia o si
+ * connetta con un workspace con lo shelf») · the ECCCH catalogue and the
+ * doors to the Shelf and the DTC LEFT the Study setup: they are in the Shelf's
+ * window now (`renderShelfRepositories`, below), in the Archive workspace,
+ * where the search engine of data and metadata from other repositories will
+ * stand. Moved only: no new function. The explanation of the HDT stands behind
+ * the «?» of the heading (the rule of the texts), the empty state is one line.
+ *
+ * Pure DOM from data: the caller passes the chain and the objects.
  */
 import { t } from "./i18n";
 import type { HdtoChain } from "./hdto";
+import { helpGlyph } from "./help-glyph";
 
 export interface SetupInput {
   chain: HdtoChain;
   /** MICRO-PT43 · the objects of the study and the HDT panel (lab, under
    *  embargo): drawn into the box; null in the community build */
   objects: ((box: HTMLElement) => void) | null;
-  openShelf: () => void;
-  openDtc: () => void;
 }
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
@@ -45,9 +52,12 @@ function el(tag: string, cls?: string, text?: string): HTMLElement {
 export function renderStudySetup(root: HTMLElement, input: SetupInput): HTMLElement {
   const box = el("div", "insp-canvas study-setup");
   box.dataset.setup = "1";
-  box.appendChild(el("h3", "insp-sect", t("setup.hdt")));
+  const head = el("h3", "insp-sect", t("setup.hdt"));
+  head.dataset.studySect = "setup-hdt";
   // the lab says what an HDT is in the words of the works (`setup.hdtHintWorks`)
-  box.appendChild(el("div", "insp-hint", (input.objects ? t("setup.hdtHintWorks", undefined, "") : "") || t("setup.hdtHint")));
+  const words = (input.objects ? t("setup.hdtHintWorks", undefined, "") : "") || t("setup.hdtHint");
+  head.append(" ", helpGlyph(`${words}\n\n${t("setup.indicatedNone")}`, "setup-hdt"));
+  box.appendChild(head);
 
   // the HDT indicated: the study's HC1 and its twin
   const ind = el("div", "setup-hdt");
@@ -59,35 +69,37 @@ export function renderStudySetup(root: HTMLElement, input: SetupInput): HTMLElem
       : twin.state === "registered" ? t("insp.twinStateRegistered") : t("insp.twinStateProvisional");
     ind.appendChild(el("div", "", t("setup.indicated", { name, twin: twinWord })));
   } else {
-    ind.appendChild(el("div", "insp-hint", t("setup.indicatedNone")));
+    ind.appendChild(el("div", "insp-hint", t("setup.indicatedNoneShort")));
   }
   box.appendChild(ind);
 
-  // the ECCCH catalogue: a placeholder, said as such
-  const ec = el("button", "insp-btn", t("setup.eccch")) as HTMLButtonElement;
-  ec.dataset.setupEccch = "placeholder";
-  ec.disabled = true;
-  ec.setAttribute("aria-disabled", "true");
-  ec.title = t("setup.eccchTitle");
-  box.appendChild(ec);
-  box.appendChild(el("div", "insp-hint", t("setup.eccchHint")));
-
   // MICRO-PT43 · the objects of the study, the candidates, the HDT panel (lab)
   if (input.objects) input.objects(box);
+  root.appendChild(box);
+  return box;
+}
 
-  // the doors: the Shelf and the DTC (existing places, no new function)
-  box.appendChild(el("h3", "insp-sect", t("setup.doors")));
-  const row = el("div", "setup-doors");
-  const door = (key: "shelf" | "dtc", run: () => void): void => {
-    const b = el("button", "insp-btn", t(`setup.door.${key}`)) as HTMLButtonElement;
-    b.dataset.setupDoor = key;
-    b.title = t(`setup.door.${key}Title`);
-    b.addEventListener("click", run);
-    row.appendChild(b);
-  };
-  door("shelf", input.openShelf);
-  door("dtc", input.openDtc);
-  box.appendChild(row);
+/** MICRO-PT58 · what left the Study setup, in the Shelf's window: the ECCCH
+ *  catalogue (a placeholder, said as such: no connection exists) and the door
+ *  to the DTC; the Shelf is the window itself. The place where the search of
+ *  other repositories will be (OpenShelf as an EMStudio extension: the
+ *  report of MICRO-PT58). */
+export function renderShelfRepositories(root: HTMLElement, openDtc: () => void): HTMLElement {
+  const box = el("div", "shelf-repos");
+  box.dataset.shelfRepos = "1";
+  const ec = el("button", "insp-btn", t("setup.eccch")) as HTMLButtonElement;
+  ec.type = "button";
+  ec.dataset.shelfEccch = "placeholder";
+  ec.disabled = true;
+  ec.setAttribute("aria-disabled", "true");
+  ec.title = `${t("setup.eccchTitle")}\n${t("setup.eccchHint")}`;
+  box.appendChild(ec);
+  const dtc = el("button", "insp-btn", t("setup.door.dtc")) as HTMLButtonElement;
+  dtc.type = "button";
+  dtc.dataset.shelfDoor = "dtc";
+  dtc.title = t("setup.door.dtcTitle");
+  dtc.addEventListener("click", openDtc);
+  box.appendChild(dtc);
   root.appendChild(box);
   return box;
 }

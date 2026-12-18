@@ -16,6 +16,7 @@
  * the fields still work and the section says what it could not read.
  */
 import { t } from "./i18n";
+import { helpGlyph } from "./help-glyph";
 import type { DocumentStore } from "./model";
 import {
   boxCentreData, conversionPatch, crsWarning, distanceFromShift, epsgOf, fmtCoord, formatShiftTxt, localToCrs, verticalOf,
@@ -175,7 +176,12 @@ export async function convertGeoreference(store: DocumentStore, to: number, same
 export function renderGeorefSection(host: HTMLElement, store: DocumentStore, deps: GeorefDeps): void {
   const sec = el("div", "georef-sec");
   sec.dataset.section = "georef";
-  sec.appendChild(el("h3", "insp-sect", t("georef.section")));
+  // MICRO-PT58 · the explanations stand behind a «?» (the rule of the texts):
+  // «the shift is not the pin» on the heading, PROJ's operation on the CRS line
+  const head = el("h3", "insp-sect", t("georef.section"));
+  head.dataset.studySect = "georef";
+  head.append(" ", helpGlyph(t("georef.shiftNotPin"), "georef-shift"));
+  sec.appendChild(head);
   host.appendChild(sec);
   const g = store.geoPositionNode();
   if (!g) {
@@ -193,7 +199,6 @@ export function renderGeorefSection(host: HTMLElement, store: DocumentStore, dep
     imp.addEventListener("click", () => deps.importShift());
     row.append(make, imp);
     sec.appendChild(row);
-    sec.appendChild(el("div", "insp-hint", t("georef.shiftNotPin")));
     return;
   }
   const d = (g.data ?? {}) as Record<string, unknown>;
@@ -287,16 +292,18 @@ export function renderGeorefSection(host: HTMLElement, store: DocumentStore, dep
       const ci = info as CrsInfo;
       nameRow.textContent = ci.ok ? `${ci.name ?? ""}${ci.kind === "projected" || ci.kind === "geographic" ? ` · ${t(`georef.kind.${ci.kind}`)}` : ""}` : t("georef.unread", { why: ci.error ?? "?" });
       if (ci.ok && ci.to_wgs84) {
-        const a = el("div", "insp-hint georef-acc", t("georef.op", { op: ci.to_wgs84.name, acc: accWords(ci.to_wgs84.accuracy) }));
+        // MICRO-PT58 · PROJ's operation and its accuracy, and the declared one
+        // that replaces it, behind the «?» of the CRS line (E.D.: «Tooltip!!»)
+        const op = t("georef.op", { op: ci.to_wgs84.name, acc: accWords(ci.to_wgs84.accuracy) });
+        const dec = declared ? t("georef.datumDeclared", { op: declared }) : "";
+        const a = helpGlyph([op, dec].filter(Boolean).join("\n\n"), "georef-proj");
         a.dataset.georef = "accuracy";
         a.dataset.accuracy = ci.to_wgs84.accuracy == null ? "unknown" : String(ci.to_wgs84.accuracy);
-        sec.appendChild(a);
-        // MICRO-DATUM-DICHIARATO · the line above is PROJ's choice; a declared operation replaces it
-        if (declared) {
-          const dl = el("div", "insp-hint georef-acc", t("georef.datumDeclared", { op: declared }));
-          dl.dataset.georef = "datum-declared";
-          sec.appendChild(dl);
-        }
+        if (declared) a.dataset.datumDeclared = declared;
+        // the short state stays on the line: the accuracy, the declared code
+        const acc = el("span", "georef-acc-short", ` · ${accWords(ci.to_wgs84.accuracy)}${declared ? ` · ${declared}` : ""}`);
+        acc.title = op;
+        nameRow.append(acc, " ", a);
       }
       const w = crsWarning(ci);
       if (w) {
@@ -340,8 +347,6 @@ export function renderGeorefSection(host: HTMLElement, store: DocumentStore, dep
   exp.addEventListener("click", () => { if (line) deps.download("SHIFT.txt", line); });
   acts.append(imp, exp);
   sec.appendChild(acts);
-  // the shift is not the pin
-  sec.appendChild(el("div", "insp-hint", t("georef.shiftNotPin")));
 }
 
 // ── MICRO-GEOREF-GRAFO p.3 · the map's pin proposed on the models' centre ────

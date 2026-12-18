@@ -3,6 +3,7 @@
 // live in the optional layout section, exactly as persisted in .em.json.
 // NOTE: this is the phase-4 in-frontend editing model; it migrates behind
 // em-core (WASM / Tauri IPC) when the core editing API lands.
+import { isTestOrcid } from "./test-identities";
 import { migrateRmAddresses } from "./rm-family";
 import type {
   AuthorityRef,
@@ -124,6 +125,9 @@ export function setRoomAuthor(orcid: string | null, auth: SignatureAuth | null =
 export function editorHand(): { orcid: string | null; auth: SignatureAuth | null } {
   if (roomAuthor) return { orcid: roomAuthor, auth: roomAuth };
   const me = currentIdentity();
+  // MICRO-PT58 · a test iD of the dev stack («Dev User») left as this
+  // computer's identity is nobody: out of a room it does not sign
+  if (me && isTestOrcid(me.orcid)) return { orcid: null, auth: null };
   return { orcid: me?.orcid ?? null, auth: signatureAuth(me) };
 }
 
