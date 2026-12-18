@@ -73,9 +73,29 @@ console.log("\n1 · the engine: pointers, words, steps, progress, the panel");
   const held = [{ kind: "arco", ok: true, facts: {} }, { kind: "arco_assente", ok: true, facts: {} }];
   eq(TR.feedback(step, notYet, "it", t, "gesture"), { ok: false, lines: [] }, "a gesture not done yet: waited for in silence");
   eq(TR.feedback(step, reversed, "it", t, "gesture").lines.map((l) => [l.kind, l.text]),
-     [["arco", "training.fix.arcoReversed{\"da\":\"SU020\",\"a\":\"SU019\",\"tipo\":\"is_after\"}"], ["arco_assente", "La freccia parte da SU020."]],
-     "a WRONG act (the arrow reversed) is said at once: the lesson's own words where written, the default otherwise");
-  eq(TR.feedback(step, reversed, "en", t, "gesture").lines[1].text, "The arrow starts at SU020.", "…in the page's language");
+     [["arco_assente", "La freccia parte da SU020."]],
+     "a WRONG act (the arrow reversed) is said at once, ONE sentence (MICRO-PT70): the lesson's own words, the default of the other condition on the same units is not said");
+  eq(TR.feedback({ ...step, correggi: {} }, reversed, "it", t, "gesture").lines.map((l) => [l.kind, l.text]),
+     [["arco", "training.fix.arcoReversed{\"da\":\"SU020\",\"a\":\"SU019\",\"tipo\":\"is_after\"}"], ["arco_assente", "training.fix.arcoAssente{\"da\":\"SU019\",\"a\":\"SU020\",\"tipo\":\"is_after\"}"]],
+     "…a lesson that wrote nothing: the defaults of every wrong act");
+  eq(TR.feedback(step, reversed, "en", t, "gesture").lines[0].text, "The arrow starts at SU020.", "…in the page's language");
+  {
+    // L03 step 2 (MICRO-PT70, «L03, una sola frase»): SU102 «Has same time» SU100
+    const l03 = { tipo: "rappresenta", testo: "x",
+      verifica: [{ arco: { tipo: "is_after", da: "SU102", a: "SU100" } }, { arco_assente: { tipo: "has_same_time", da: "SU102", a: "SU100" } }],
+      correggi: { arco_assente: { it: "Chi si appoggia viene dopo: SU100 c'era già." } } };
+    eq(TR.feedback(l03, [{ kind: "arco", ok: false, facts: { between: ["has_same_time"] } }, { kind: "arco_assente", ok: false, facts: {} }], "it", t, "handin").lines.map((l) => l.text),
+       ["Chi si appoggia viene dopo: SU100 c'era già."], "L03 step 2, «Has same time» instead of the sequence: one error, one sentence (the lesson's arco_assente)");
+    eq(TR.feedback(l03, [{ kind: "arco", ok: false, facts: { missing: [] } }, { kind: "arco_assente", ok: true, facts: {} }], "it", t, "handin").lines.map((l) => l.kind), ["arco"],
+       "…nothing drawn: the default of arco is still said (the lesson spoke of no error)");
+    const empty = { tipo: "rappresenta", testo: "x",
+      verifica: [{ nodo: { tipo: "US", nome: "SU050" } }, { arco: { tipo: "is_after", da: "SU001", a: "SU050" } }],
+      correggi: { arco: { it: "Chi poggia viene dopo." } } };
+    eq(TR.feedback(empty, [{ kind: "nodo", ok: false, facts: {} }, { kind: "arco", ok: false, facts: {} }], "it", t, "handin").lines.map((l) => l.kind), ["nodo", "arco"],
+       "…conditions on OTHER units keep their own sentences (L02's empty hand-in)");
+    eq(TR.unitsOf({ arco: { tipo: "is_after", da: "B", a: "A" } }) === TR.unitsOf({ arco_assente: { tipo: "has_same_time", da: "A", a: "B" } }), true,
+       "the units of a condition are read in either direction");
+  }
   eq(TR.feedback(step, held, "it", t, "gesture"), { ok: true, lines: [{ kind: null, ok: true, text: "training.bravoDefault" }] },
      "every condition holds: the «bravo» (the default when the lesson has none)");
   eq(TR.feedback({ ...step, bravo: { it: "Si legge SU020 è dopo SU019." } }, held, "it", t, "gesture").lines[0].text, "Si legge SU020 è dopo SU019.", "…the lesson's «bravo» when it has one");
@@ -142,6 +162,20 @@ console.log("\n1 · the engine: pointers, words, steps, progress, the panel");
   run.said = [{ kind: "arco", ok: false, text: "La freccia parte da SU020." }];
   TR.renderPanel(host, run, hooks);
   eq(host.querySelector('[data-tr-fix="arco"]')?.textContent, "La freccia parte da SU020.", "what was said is drawn under the step");
+  ok(!host.querySelector("[data-tr-save]"), "no «Save my attempt…» without the hook (no trial study)");
+  {
+    // MICRO-PT70 · «Save my attempt…»
+    let saved = 0;
+    TR.renderPanel(host, run, { ...hooks, saveAttempt: () => { saved++; }, unsaved: false });
+    host.querySelector("[data-tr-save]")?.click();
+    eq([host.querySelector("[data-tr-save]")?.textContent, saved, !!host.querySelector("[data-tr-unsaved]")], ["training.saveAttempt", 1, false],
+       "«Save my attempt…» in the panel, during a step: it calls the save; nothing said while the attempt is kept");
+    TR.renderPanel(host, run, { ...hooks, saveAttempt: () => {}, unsaved: true });
+    eq(host.querySelector("[data-tr-unsaved]")?.textContent, "training.attemptUnsaved", "…an attempt with changes not saved says so");
+    const fin = { ...run, finished: true };
+    TR.renderPanel(host, fin, { ...hooks, saveAttempt: () => {}, unsaved: true });
+    ok(host.querySelector("[data-tr-finished]") && host.querySelector("[data-tr-save]"), "…and after the lesson is completed, before «Next lesson» takes it");
+  }
   TR.renderPanel(host, run, hooks, true);
   ok(host.classList.contains("tr-shut") && !host.querySelector("[data-tr-lesson]"), "folded to the edge: only the head");
   const layer = document.createElement("div");
@@ -161,11 +195,17 @@ console.log("\n3a · the wiring");
   const bridge = fs.readFileSync(path.join(ROOT, "tools/em_bridge.py"), "utf8");
   ok(/cmd\("openTraining", "training\.menu", "btn-open-training", \{ title: "training\.menuTitle" \}\)/.test(menu), "Help ▸ «Open a training path…» is a row of the commands' table");
   ok(!/"training"/.test(feats), "public, no entry of the register (neither Palimpsest nor Landscape: no embargo)");
-  for (const k of ["training.menu", "training.handIn", "training.fix.arcoReversed", "training.bridgeDown", "training.origin"]) {
+  for (const k of ["training.menu", "training.handIn", "training.fix.arcoReversed", "training.bridgeDown", "training.origin",
+                   "training.saveAttempt", "training.attemptUnsavedAsk", "training.attemptDiscard", "training.attemptSaved", "training.attemptFileWord"]) {
     ok((i18n.match(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g")) ?? []).length === 2, `${k}: EN + IT`);
   }
   ok(/if \(!fromRoom && !trainingOpening\) addRecent/.test(main), "a lesson's starting graph is not a recent");
   ok(/slotsOf\(null\)\.filter\(\(sl\) => !isUntouchedSeed\(sl\) && !trainingSlots\.has\(sl\.id\)\)/.test(main), "the trial study is not in the kept session");
+  // MICRO-PT70 · the three commands that clear the trial study ask first when the attempt is not kept
+  ok(/openLesson: \(i\) => \{ void trainingLeaveAsking\(\)/.test(main) && /restart: \(\) => \{ void trainingLeaveAsking\(\)/.test(main)
+     && /close: \(\) => \{ void trainingLeaveAsking\(\)/.test(main), "«close», «start again», another lesson: an attempt not saved is said and its save offered");
+  ok(/if \(!\(await trainingLeaveAsking\(\)\)\) return;\s+\/\/ MICRO-PT70[^\n]*\n\s+startTrainingRun/.test(main), "…another path too");
+  ok(/function trainingUnsaved\(\): boolean \{\s+return !!trainingStore\(\)\?\.dirty;/.test(main), "an attempt not kept = the trial study's own dirty (the starting graph is not an attempt to save)");
   ok(/b\.dataset\.edge = et;/.test(main), "the edge menu's buttons carry their edge (palette:connettore:<edge>)");
   ok(/POST_ROUTES\["\/training\/open"\] = _training_route/.test(bridge) && /POST_ROUTES\["\/training\/check"\] = _training_route/.test(bridge), "the bridge's routes");
   const lv = Number(/^BRIDGE_LEVEL = (\d+)/m.exec(bridge)?.[1]), want = Number(/const BRIDGE_LEVEL_WANTED = (\d+)/.exec(main)?.[1]);

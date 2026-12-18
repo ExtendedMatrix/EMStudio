@@ -3806,6 +3806,10 @@ window.__EM_SCENE__ = () => {
   trainingHandIn: () => askTraining("handin"),
   trainingLesson: (i: number) => openTrainingLesson(i),
   trainingClose: () => closeTraining(),
+  /** MICRO-PT70 · the panel's «close» as the student's click (asks when the attempt is not kept) */
+  trainingCloseAsking: () => trainingLeaveAsking().then((go) => { if (go) closeTraining(); return go; }),
+  trainingUnsaved: () => trainingUnsaved(),
+  trainingAttemptText: () => { const st = trainingStore(); return st ? st.toJSON() : null; },
   /** MICRO-PT38 · where a node's maniglia is drawn in a window (page px): the
    *  anchor the renderer and `hitHandle` share (shape-geom.ts) */
   handleOf: (winId: string, id: string) => {
@@ -82906,6 +82910,8 @@ let trainingShut = false;
 let trainingSlotId: string | null = null;
 let trainingSig = "";
 let trainingAsk = 0;
+/** MICRO-PT70 · what the panel last said about the attempt (kept or not) */
+let trainingUnsavedShown = false;
 const trainingHost = document.createElement("aside");
 trainingHost.id = "training-panel";
 trainingHost.hidden = true;
@@ -82946,12 +82952,80 @@ function drawTraining(): void {
   trainingHost.hidden = false;
   TR.renderPanel(trainingHost, run, {
     t, lang: trainingLang(),
-    openLesson: (i) => openTrainingLesson(i),
+    openLesson: (i) => { void trainingLeaveAsking().then((go) => { if (go) openTrainingLesson(i); }); },
     handIn: () => { void askTraining("handin"); },
-    restart: () => { if (trainingRun) openTrainingLesson(trainingRun.lesson); },
-    close: () => closeTraining(),
+    restart: () => { void trainingLeaveAsking().then((go) => { if (go && trainingRun) openTrainingLesson(trainingRun.lesson); }); },
+    close: () => { void trainingLeaveAsking().then((go) => { if (go) closeTraining(); }); },
     collapse: (shut) => { trainingShut = shut; drawTraining(); },
+    saveAttempt: trainingStore() ? () => { void saveTrainingAttempt(); } : undefined,
+    unsaved: trainingUnsaved(),
   }, trainingShut);
+  trainingUnsavedShown = trainingUnsaved();
+}
+
+// ── MICRO-PT70 (E.D., 18 Dec 2026) · «Save my attempt…» ─────────────────────
+// The trial study is the student's attempt: it is kept, as an em.json where the
+// student chooses, before «close», «start again» or another lesson take it
+// away. The trial study stays a trial study (no file of the EMTree, never a
+// recent, never in the kept session): what is written is a COPY.
+
+/** the trial study has changes not kept since the lesson opened or the last
+ *  save: the store's own `dirty` (false after the starting graph is loaded,
+ *  whatever the load settles; its `rev` moves then too, measured) */
+function trainingUnsaved(): boolean {
+  return !!trainingStore()?.dirty;
+}
+
+/** the name proposed for the attempt: `<lesson>-tentativo.em.json` / `-attempt` */
+function trainingAttemptName(): string {
+  const id = trainingRun?.pack.lezioni[trainingRun.lesson]?.id ?? "lesson";
+  return `${id.replace(/[^\w.-]+/g, "_")}-${t("training.attemptFileWord")}.em.json`;
+}
+
+/** Write the trial study as an em.json where the student chooses (the desktop's
+ *  «Save as»; in a browser a download). True when it was written. */
+async function saveTrainingAttempt(): Promise<boolean> {
+  const st = trainingStore();
+  if (!st) return false;
+  const doc = JSON.parse(st.toJSON()) as EmDocument;
+  const h = ((doc as { header?: Record<string, unknown> }).header ?? {}) as Record<string, unknown>;
+  if (h.format !== "em.json") (doc as { header?: unknown }).header = { ...h, format: "em.json", version: EMJSON_FORMAT_VERSION };
+  const gid = String((doc.graph as unknown as Record<string, unknown>).graph_id ?? trainingSlotId ?? "attempt");
+  const text = JSON.stringify(buildContainer({ graphs: [{ id: gid, doc }], activeGraphId: gid }), null, 1);
+  const name = trainingAttemptName();
+  let where = name;
+  try {
+    if (isTauri()) {
+      const path = await pickSaveEmJson(name);
+      if (!path) return false;   // cancelled: nothing written, nothing said
+      await writeEmJson(paths.toPosix(path), text);
+      where = baseName(path);
+    } else browserDownload(text, name);
+  } catch (e) {
+    toast(t("l.saveFailed", { why: String(e instanceof Error ? e.message : e) }));
+    return false;
+  }
+  // the attempt is kept: the trial study is clean (it has no file: only the dot goes)
+  if (trainingStore() === st) { st.dirty = false; updateToolbar(); refreshEMTree(); }
+  logInfo(t("training.attemptSaved", { file: where }));
+  toast(t("training.attemptSaved", { file: where }));
+  drawTraining();
+  return true;
+}
+
+/** Before «close», «start again» or another lesson: an attempt with changes not
+ *  kept says so and offers to save it. True: go on (saved, or let go). */
+async function trainingLeaveAsking(): Promise<boolean> {
+  if (!trainingUnsaved()) return true;
+  const a = await openDialog({
+    kind: "training-unsaved", title: t("training.attemptUnsavedTitle"),
+    message: t("training.attemptUnsavedAsk"),
+    ok: t("training.saveAttempt"),
+    choices: [{ key: "discard", label: t("training.attemptDiscard") }],
+  });
+  if (!a.ok) return false;
+  if (a.choice === "discard") return true;
+  return saveTrainingAttempt();
 }
 
 async function openTrainingDialog(): Promise<void> {
@@ -82976,6 +83050,7 @@ async function loadTrainingPackage(body: ArrayBuffer | { url: string }, source: 
     });
     const j = await r.json() as { ok: boolean; error?: string } & TR.Pack;
     if (!j.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+    if (!(await trainingLeaveAsking())) return;   // MICRO-PT70 · another path takes the attempt too
     startTrainingRun(j, source);
   } catch (e) {
     const why = e instanceof TypeError ? t("training.bridgeDown") : (e instanceof Error ? e.message : String(e));
@@ -83198,6 +83273,7 @@ function trainingLoop(): void {
   const frame = (now: number) => {
     if (!trainingRun) { trainingLoopOn = false; TR.placeGlow(trainingGlow, []); return; }
     TR.placeGlow(trainingGlow, trainingPointerRects());
+    if (trainingUnsaved() !== trainingUnsavedShown) drawTraining();   // MICRO-PT70 · the panel says an attempt not kept
     const run = trainingRun;
     const step = TR.currentStep(run);
     const st = trainingStore();

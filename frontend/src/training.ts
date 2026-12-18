@@ -176,21 +176,40 @@ export function defaultFix(r: CondResult, c: Condition | undefined, t: T): strin
   }
 }
 
+/** The units a condition speaks of (`da`/`a`, `nodo`, `nome`), sorted: two
+ *  conditions on the same units speak of the same error. */
+export function unitsOf(c: Condition | undefined): string {
+  const a = argOf(c);
+  const names = [a.da, a.a, a.nodo, a.nome].filter((x) => typeof x === "string" && x) as string[];
+  return [...new Set(names)].sort().join("\u0000");
+}
+
 /**
  * What the engine says after asking. `at`: `"gesture"` (a change while a
  * gesto waits: only the wrong acts are said) or `"handin"` (a «Hand in», or a
  * gesto that holds: every false condition is said). Two false conditions of
  * the same kind with the lesson's one text say it once.
+ *
+ * MICRO-PT70 (E.D., 18 Dec 2026, «L03, una sola frase»): ONE error, ONE
+ * sentence. When the lesson wrote its own «correggi» for a false condition,
+ * the default words of another false condition on the SAME units are not
+ * said: the lesson has already spoken of that error (L03 step 2, SU102
+ * «Has same time» SU100: `arco` and `arco_assente` fail together, only the
+ * lesson's `arco_assente` is said).
  */
 export function feedback(step: Step, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin"): Feedback {
   const ok = results.length > 0 && results.every((r) => r.ok);
   if (ok) return { ok, lines: [{ kind: null, ok: true, text: txt(step.bravo, lang) || t("training.bravoDefault") }] };
   const lines: Said[] = [];
   const seen = new Set<string>();
+  const said = (r: CondResult) => !r.ok && !(at === "gesture" && !wrongAct(r));
+  const ownOf = (r: CondResult) => (r.kind ? step.correggi?.[r.kind] : undefined);
+  const spokenUnits = new Set<string>();
+  results.forEach((r, i) => { if (said(r) && ownOf(r) && txt(ownOf(r), lang)) spokenUnits.add(unitsOf(step.verifica[i])); });   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
   results.forEach((r, i) => {
-    if (r.ok) return;
-    if (at === "gesture" && !wrongAct(r)) return;
-    const own = r.kind ? step.correggi?.[r.kind] : undefined;
+    if (!said(r)) return;
+    const own = ownOf(r);
+    if (!own && spokenUnits.has(unitsOf(step.verifica[i]))) return;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
     const text = own ? txt(own, lang) : defaultFix(r, step.verifica[i], t);   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
     if (!text || seen.has(text)) return;
     seen.add(text);
@@ -306,6 +325,11 @@ export interface PanelHooks {
   restart: () => void;
   close: () => void;
   collapse: (shut: boolean) => void;
+  /** MICRO-PT70 · «Save my attempt…»: the trial study as an em.json where the
+   *  student chooses (absent: no button) */
+  saveAttempt?: () => void;
+  /** the trial study has changes not saved since the lesson opened (or the last save) */
+  unsaved?: boolean;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -436,6 +460,23 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
     acts.appendChild(again);
     box.appendChild(acts);
     body.appendChild(box);
+  }
+  // MICRO-PT70 (E.D., 18 Dec 2026) · the attempt is the student's: it can be
+  // kept as an em.json before «close», «start again» or another lesson take it
+  if (h.saveAttempt) {
+    const keep = el("div", "tr-keep");
+    const save = el("button", "tr-btn", t("training.saveAttempt"));
+    save.type = "button";
+    save.dataset.trSave = "";
+    save.title = t("training.saveAttemptTitle");
+    save.addEventListener("click", () => h.saveAttempt!());
+    keep.appendChild(save);
+    if (h.unsaved) {
+      const note = el("span", "tr-hint", t("training.attemptUnsaved"));
+      note.dataset.trUnsaved = "";
+      keep.appendChild(note);
+    }
+    body.appendChild(keep);
   }
   host.appendChild(body);
 }

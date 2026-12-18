@@ -14322,6 +14322,7 @@ body.training-shut > main { margin-right: 40px; }
 #training-panel .tr-fix { margin: 4px 0; padding: 4px 6px; border-left: 3px solid var(--warn); background: var(--bg-sunken); }
 #training-panel .tr-bridge { margin: 0; padding: 4px 6px; border-left: 3px solid var(--danger); background: var(--bg-sunken); }
 #training-panel .tr-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+#training-panel .tr-keep { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }   /* MICRO-PT70 · «Save my attempt…» */
 #training-panel .tr-btn { padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-subtle); color: var(--text); cursor: pointer; font: inherit; }
 #training-panel .tr-btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 #training-panel .tr-finished { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
