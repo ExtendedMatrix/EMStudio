@@ -1,16 +1,38 @@
 # Il Caddyfile DI QUESTA IMMAGINE — non quello del nodo.
 #
-# Due porte d'ingresso, che sono le due che il nodo già serve
-# (`heriverse-ansible/role/templates/Caddyfile.j2:44,53`):
+# Quattro porte d'ingresso, due pagine (MICRO-PT60, 18 dic 2026):
 #
-#   /            → index.html    l'editor   (nel nodo: /em/studio/)
-#   /read/       → reader.html   il lettore (nel nodo: /em/read/)
+#   /em/studio/  → index.html    l'editor   (l'indirizzo del nodo)
+#   /em/read/    → reader.html   il lettore (l'indirizzo del nodo)
+#   /            → index.html    l'editor   (compatibilità)
+#   /read/       → reader.html   il lettore (compatibilità)
 #
-# Il prefisso pubblico NON è scritto qui, ed è la cosa importante: il Caddy del
-# nodo usa `handle_path`, che il prefisso lo toglie prima di inoltrare, e la
-# `base` di Vite in un build è `./` (`frontend/vite.config.ts:88`). Un prefisso
-# scritto dentro l'immagine sarebbe la terza copia di un fatto che sta già in
-# due posti, e quella che nessuno ricorda di aggiornare.
+# ── PERCHÉ GLI INDIRIZZI DEL NODO SONO QUI DENTRO ───────────────────────────
+#
+# Fino al 18 dicembre qui c'erano solo `/` e `/read/`, e questo commento diceva
+# che «il Caddy del nodo usa `handle_path`, che il prefisso lo toglie» come se
+# bastasse. NON basta, misurato sul nodo CNR (Nicolò Paraciani; nota brain
+# `em-nota-emstudio-dietro-caddy-20261218`): con `handle_path /em/read/*` arriva
+# `/`, che qui è l'EDITOR, e `/em/studio`, `/em/read` senza barra non
+# appartengono a nessun `handle_path` e finiscono allo StratiGraph Server. È il
+# «conflitto con i reverse proxy». Il `handle_path` di heriverse-ansible
+# funziona perché lì Caddy serve una CARTELLA con un `try_files` per porta, non
+# questa immagine.
+#
+# Ora l'host fa un `reverse_proxy` di `/em/studio*` e `/em/read*` SENZA
+# riscrivere niente, e l'immagine sa da sé quale pagina dare. `/` e `/read/`
+# restano: lo snippet con le riscritture dato al nodo CNR il 18 dicembre e
+# OpenShift/PSNC (Michał Warszczyński) usano quelli. Le tre strade per montarla,
+# ciascuna col suo blocco Caddy provato: `docs/deploy-node.md`.
+#
+# I redir senza barra sono RELATIVI (`studio/`, `read/`): il browser li risolve
+# contro l'indirizzo che vede lui, quindi un prefisso messo davanti dall'host
+# non si perde.
+#
+# La `base` di Vite in un build è `./` (`frontend/vite.config.ts`): gli assets
+# si risolvono contro la directory da cui arriva la shell, qualunque sia il
+# prefisso. Per questo i `handle_path` qui sotto tolgono la porta e servono
+# tutti la stessa radice.
 #
 # ── NIENTE FALLBACK, E L'HO IMPARATO QUI DENTRO ──────────────────────────────
 #
@@ -44,14 +66,31 @@
 		respond "ok" 200
 	}
 
-	# `/read` senza la barra è la stessa porta scritta a mano, e senza questo
-	# risponde 404: `handle_path` toglie il prefisso e quello che resta non è una
-	# directory. Un 308 invece di una spiegazione.
-	redir /read /read/ 308
+	# Senza la barra, la stessa porta scritta a mano: senza questi risponderebbe
+	# 404 (quello che resta tolto il prefisso non è una directory). Un 308 invece
+	# di una spiegazione, RELATIVO: `/em/studio` → `studio/` → `/em/studio/`.
+	redir /em/studio studio/ 308
+	redir /em/read read/ 308
+	redir /read read/ 308
 
-	# Il LETTORE alla sua porta. `handle_path` toglie /read, così i suoi
+	# Gli indirizzi del NODO. `handle_path` toglie la porta intera, così i
 	# `./assets/…` — che il browser risolve contro la DIRECTORY da cui è
 	# arrivata la shell — cadono sulla radice, dove stanno davvero.
+	handle_path /em/studio/* {
+		root * /srv/emstudio
+		file_server {
+			index index.html
+		}
+	}
+
+	handle_path /em/read/* {
+		root * /srv/emstudio
+		file_server {
+			index reader.html
+		}
+	}
+
+	# Il LETTORE alla porta di compatibilità.
 	handle_path /read/* {
 		root * /srv/emstudio
 		file_server {
@@ -59,7 +98,7 @@
 		}
 	}
 
-	# L'EDITOR, che è un file solo.
+	# L'EDITOR alla radice, che è un file solo.
 	handle {
 		root * /srv/emstudio
 		file_server {

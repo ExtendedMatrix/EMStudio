@@ -15,6 +15,10 @@
 #   3. / è l'EDITOR, e /read/ è il LETTORE — due pagine, non due volte la stessa
 #   4. ogni assets/… che il lettore nomina risponde 200
 #   5. il testo della licenza è dentro l'immagine
+#   6. (MICRO-PT60) gli indirizzi del nodo: /em/studio/ è l'EDITOR, /em/read/ è
+#      il LETTORE con i suoi assets, e /em/studio, /em/read senza barra danno un
+#      308 RELATIVO — così l'host fa un reverse_proxy senza riscrivere niente
+#      (docs/deploy-node.md)
 #
 # LA MUTAZIONE: costruisci con `base: "/em/studio/"` invece che `./` e il
 # punto 4 deve diventare rosso mentre 2 e 3 restano verdi — cioè la prova deve
@@ -105,6 +109,35 @@ else
   [ "$persi" -eq 0 ] && ok "tutti i $n riferimenti del lettore rispondono 200" \
                      || male "$persi riferimenti su $n NON rispondono (pagina bianca)"
 fi
+
+# 6 · gli indirizzi del NODO (MICRO-PT60). Prima di questo l'immagine serviva
+# solo / e /read/, e un `handle_path /em/read/*` sull'host consegnava `/`, cioè
+# l'EDITOR al posto del lettore. Qui le pagine si riconoscono dal CORPO,
+# confrontato con quelle delle porte di compatibilità.
+nstudio="$(curl -fsS -m 5 "http://127.0.0.1:$PORTA/em/studio/" || true)"
+nread="$(curl -fsS -m 5 "http://127.0.0.1:$PORTA/em/read/?study=x" || true)"
+[ -n "$nstudio" ] && [ "$nstudio" = "$editor" ] && ok "/em/studio/ è l'EDITOR" || male "/em/studio/ non è l'editor"
+[ -n "$nread" ] && [ "$nread" = "$lettore" ] && ok "/em/read/?study=x è il LETTORE" || male "/em/read/?study=x non è il lettore"
+for porta in studio read; do
+  r="$(curl -s -m 5 -o /dev/null -D - "http://127.0.0.1:$PORTA/em/$porta" | tr -d '\r' | grep -i -E '^(HTTP|location)' | tr '\n' ' ')"
+  case "$r" in
+    *" 308 "*"ocation: $porta/ "*) ok "/em/$porta → 308 relativo ($porta/), il prefisso dell'host non si perde" ;;
+    *) male "/em/$porta non dà il 308 relativo: $r" ;;
+  esac
+done
+nrif="$(printf '%s' "$nread" | grep -oE '(src|href)="[^"]+"' | sed -E 's/^(src|href)="//; s/"$//' \
+        | grep -vE '^(https?:|data:|#|mailto:)' | sort -u)"
+np=0; nn=0
+for r in $nrif; do
+  nn=$((nn+1))
+  ct="$(curl -s -m 5 -o /dev/null -w '%{http_code} %{content_type}' "http://127.0.0.1:$PORTA/em/read/${r#./}")"
+  case "$ct" in 200*text/html*|[!2]*) np=$((np+1)); printf "      %s → /em/read/%s\n" "$ct" "${r#./}" ;; esac
+done
+[ "$nn" -gt 0 ] && [ "$np" -eq 0 ] && ok "tutti i $nn riferimenti del lettore rispondono 200 sotto /em/read/" \
+                                   || male "$np riferimenti su $nn non rispondono sotto /em/read/"
+c404="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORTA/em/read/assets/non-esiste.js")"
+[ "$c404" = "404" ] && ok "un file che non c'è sotto /em/read/ risponde 404, non una pagina" \
+                   || male "/em/read/assets/non-esiste.js risponde $c404"
 
 printf "\n── %d verdi · %d rosse ──\n" "$verdi" "$rosse"
 [ "$rosse" -eq 0 ]

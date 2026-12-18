@@ -31,22 +31,37 @@
 #   npm run build         → dist/index.html    l'editor, un file solo
 #   npm run build:reader  → dist/reader.html   il lettore, con i suoi assets/
 #
-# ── IL PREFISSO: MISURATO, NON SERVE ─────────────────────────────────────────
+# ── IL PREFISSO: NEL BUILD NON SERVE, NEL CADDYFILE SÌ ───────────────────────
 #
 # La domanda giusta da farsi davanti a una SPA sotto un prefisso è se il build
 # debba sapere di stare sotto `/em/studio/` — con una `base` sbagliata si ottiene
 # una pagina bianca e nessun errore, che è il montaggio che riesce a vuoto.
-# Misurato in `frontend/vite.config.ts:88`: in un BUILD la base è `./`,
-# RELATIVA, e la ragione è scritta lì (il lettore dev'essere servibile da
-# qualunque prefisso, l'editor dev'essere apribile da `file://`). E dall'altro
-# capo, Caddy usa `handle_path`, che il prefisso lo TOGLIE
-# (`heriverse-ansible/role/templates/Caddyfile.j2:44,53`): alla radice di questa
-# immagine arriva `/index.html`, non `/em/studio/index.html`.
+# Misurato in `frontend/vite.config.ts`: in un BUILD la base è `./`, RELATIVA, e
+# la ragione è scritta lì (il lettore dev'essere servibile da qualunque
+# prefisso, l'editor dev'essere apribile da `file://`). Quindi niente `--base` e
+# niente build-arg del prefisso. `frontend/scripts/check-narrative.mjs`
+# asserisce la base relativa contro la shell costruita, e questa immagine la
+# esegue: la promessa è verificata qui dentro.
 #
-# Quindi niente `--base`, niente build-arg del prefisso, e niente da sbagliare.
-# `frontend/scripts/check-narrative.mjs` asserisce la base relativa contro la shell
-# costruita, e questa immagine la esegue: la promessa è verificata qui dentro.
+# Ma il prefisso conta per QUALE pagina si serve, e fino al 18 dicembre 2026
+# questo commento diceva che bastava il `handle_path` del Caddy del nodo. Non
+# basta (MICRO-PT60, misurato sul nodo CNR): `handle_path /em/read/*` consegna
+# `/`, che è l'editor, e le porte senza barra finiscono allo StratiGraph Server.
+# Per questo `docker/Caddyfile` serve ANCHE gli indirizzi del nodo,
+# `/em/studio/` e `/em/read/`, e l'host fa un `reverse_proxy` che non riscrive
+# niente. Le tre strade per montarla — immagine dietro l'host, lo snippet con le
+# riscritture per le immagini vecchie, i file statici in un volume — con i
+# blocchi Caddy provati: `docs/deploy-node.md`.
 #
+# I FILE STATICI FUORI DALL'IMMAGINE, per il nodo che li serve dal suo Caddy
+# (come heriverse-ansible): stanno in `/srv/emstudio`, leggibili da chiunque.
+#
+#   docker create --name emstudio-x <immagine> && \
+#     docker cp emstudio-x:/srv/emstudio/. ./emstudio && docker rm emstudio-x
+#
+# e su un orchestratore, in un initContainer con un volume su `/out`:
+# `cp -R /srv/emstudio/. /out/` (funziona con l'UID casuale di OpenShift).
+
 # ── PERCHÉ CADDY ─────────────────────────────────────────────────────────────
 #
 # Non un server statico scelto a caso: è quello che lo stack già usa, misurato —

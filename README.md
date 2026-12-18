@@ -269,7 +269,8 @@ un `caddy:2-alpine` che serve i file statici, senza `npm` nell'immagine finale.
 ```
 docker buildx build -t emstudio --load .     # buildx, non `docker build`: vedi il Dockerfile
 docker run --rm -p 8080:8080 emstudio
-#   /        l'editor          /read/   il lettore          /health   la sonda
+#   /em/studio/  l'editor      /em/read/  il lettore      /health   la sonda
+#   (e / , /read/ per compatibilità)
 ./dev-stack/prova-immagine-web.sh emstudio
 ```
 
@@ -277,6 +278,10 @@ La prova non guarda i codici di stato: legge la shell del lettore, ne estrae
 ogni riferimento e chiede quelli — perché il guasto da prendere è la **pagina
 bianca**, cioè una shell che risponde 200 e poi chiede moduli a un indirizzo che
 non esiste.
+
+Come montarla in un nodo — dietro il Caddy dell'host senza riscritture, con
+le riscritture per le immagini vecchie, o come file statici in un volume — sta
+in `docs/deploy-node.md`, con i blocchi Caddy provati (MICRO-PT60).
 
 L'immagine parte con un **UID arbitrario** (`--user 12345:0`), che è quello che
 OpenShift assegna: le cose scrivibili appartengono al gruppo 0 con i permessi di
