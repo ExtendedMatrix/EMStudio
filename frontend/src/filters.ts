@@ -28,6 +28,7 @@ import {
   typesOfClass,
 } from "./rules";
 import type { ViewKind } from "./types";
+import { isCidocClass } from "./cidoc-entities";
 
 export type { EdgeFamilyKey, NodeFamilyKey } from "./detail-families";
 export type FamilyKey = NodeFamilyKey | EdgeFamilyKey;
@@ -66,10 +67,19 @@ function nodeFamilyOfKnown(nodeType: string): NodeFamilyKey {
   return "other";
 }
 
+/** MICRO-PT66 · a CIDOC entity's node_type IS its class (crm:E57_Material,
+ *  s3Dgraphy nodes 1.6.78): the datamodel knows it as `cidoc_entity`
+ *  (CidocEntityNode), so it filters with that type, never with the unknown ones. */
+const CIDOC_ENTITY_TYPE = "cidoc_entity";
+function filterType(nodeType: string | undefined): string {
+  const t = nodeType ?? "";
+  return !KNOWN_NODE_TYPES.has(t) && KNOWN_NODE_TYPES.has(CIDOC_ENTITY_TYPE) && isCidocClass(t) ? CIDOC_ENTITY_TYPE : t;
+}
+
 /** The family of a node type — always one («Other» for what the table does
  *  not name, or a type the datamodel does not know). */
 export function nodeFamilyOf(nodeType: string | undefined): NodeFamilyKey {
-  const t = nodeType ?? "";
+  const t = filterType(nodeType);
   return KNOWN_NODE_TYPES.has(t) ? nodeFamilyOfKnown(t) : "other";
 }
 
@@ -90,7 +100,7 @@ export const MATRIX_LANES: ReadonlySet<string> = new Set(["n:EpochNode"]);
 /** The leaf the panel switches for a node type, or null when it is structure
  *  (in `view`: an epoch is structure in the Matrix, a node in the Graph). */
 export function nodeLeaf(nodeType: string | undefined, view?: ViewKind): string | null {
-  const t = nodeType ?? "";
+  const t = filterType(nodeType);
   if (!KNOWN_NODE_TYPES.has(t)) return UNKNOWN_NODE_LEAF;
   if (isStructuralNodeType(t)) return null;
   const l = `n:${t}`;

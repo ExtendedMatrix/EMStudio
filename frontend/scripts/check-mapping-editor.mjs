@@ -498,4 +498,45 @@ function xmlState(overrides = {}) {
   for (const key of ["excluded_columns", "notes", "to_validate"]) ok(Sorg.nomina(text, key), `PT68 · the schema key ${key} is written by this module`);
 }
 
+
+// ── MICRO-PT66 · a source value onto a term of an installed vocabulary ──────
+{
+  const STONE = { uri: "http://vocab.getty.edu/aat/300011176", label: "stone (rock)", lang: "en",
+                  match: "exact", vocabulary: "getty-aat-materials", version: "2026-11-18" };
+  const WOOD = { uri: "http://vocab.getty.edu/aat/300011914", label: "wood (plant material)", lang: "en",
+                 match: "close", vocabulary: "getty-aat-materials", version: "2026-11-18" };
+  const OTHER = { uri: "urn:x:plaster", label: "plaster", lang: "it", match: "close", vocabulary: "altro" };
+  let c = { role: "linked", cidoc: "crm:E57_Material", separator: ";" };
+  c = M.withTerm(c, "stone", STONE, "material_type");
+  eq(c.value_terms, { vocabulary: "getty-aat-materials", version: "2026-11-18", quale: "material_type",
+                      terms: { stone: { concept: STONE.uri, label: STONE.label, lang: "en" } } },
+     "PT66 · the first term names the column's vocabulary; a linked entity takes the quale");
+  c = M.withTerm(c, "Wood", WOOD, "other_quale");
+  eq(c.value_terms.quale, "material_type", "PT66 · a second term does not move the quale");
+  eq(c.value_terms.terms.Wood.vocabulary, undefined, "PT66 · a term of the column's vocabulary does not repeat it");
+  c = M.withTerm(c, "intonaco", OTHER);
+  eq(c.value_terms.terms.intonaco.vocabulary, "altro", "PT66 · a term from another vocabulary says its own");
+  c = M.withoutTerm(c, "intonaco");
+  eq(Object.keys(c.value_terms.terms).sort(), ["Wood", "stone"], "PT66 · clearing a value keeps the others");
+  const p = M.withoutTerm(M.withTerm({ role: "property", property_name: "Material" }, "x", STONE), "x");
+  eq(p.value_terms, undefined, "PT66 · a property with no term left carries no value_terms");
+  eq(M.termValuesOf({ name: "Material", samples: ["stone; wood", "stone", ""], filled: 2, seen: 3 },
+                    { ...c, value_terms: { terms: { marble: {} } } }),
+     ["stone", "wood", "marble"], "PT66 · the values offered: samples split by the separator, then the mapped ones");
+
+  const st = xmlState();
+  st.fields.push({ name: "Material", source_path: "Material", samples: ["stone"], filled: 1, seen: 1 });
+  st.choices.Material = c;
+  const mapping = M.buildMapping(st);
+  eq(mapping.column_mappings.Material.value_terms, c.value_terms,
+     "PT66 · the mapping writes value_terms on the column");
+  const st2 = xmlState();
+  st2.fields.push({ name: "Material", source_path: "Material", samples: ["stone"], filled: 1, seen: 1 });
+  st2.choices.Material = { role: "linked", cidoc: "crm:E57_Material", value_terms: { terms: {} } };
+  ok(!("value_terms" in M.buildMapping(st2).column_mappings.Material),
+     "PT66 · an empty value_terms is not written");
+  const back = M.openMapping({ ...xmlState(), choices: {} }, mapping, "/dati/m.json");
+  eq(back.choices.Material.value_terms, c.value_terms, "PT66 · openMapping reads value_terms back");
+}
+
 console.log(`mapping-editor: ${checks} checks passed`);

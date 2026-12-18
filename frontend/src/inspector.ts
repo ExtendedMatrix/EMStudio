@@ -6,6 +6,7 @@ import { helpGlyph } from "./help-glyph";
 import type { DocumentStore } from "./model";
 import { edgeStyle, nodeStyle } from "./palette";
 import { dataGlyphLabel, glyphFor, glyphSvg } from "./glyphs";
+import { cidocClassInfo, cidocClassLabel, cidocFamilyLabel } from "./cidoc-entities";
 import { activeTheme, canvasTheme } from "./theme";
 import { classOf, conceptParts, edgeLabel, isGroupType, isStratigraphicType, isUnnumbered, nodeElementText, nodeElements, propertyLabel, stratigraphicKindLabel, stratigraphicKindOf, typeDescription, typeLabel } from "./rules";
 import { provenanceRows } from "./provenance-ui";
@@ -52,6 +53,9 @@ export interface InspectorCallbacks {
   onChangeCode?: () => void;
   /** MICRO-PX10 · a unit's name was typed with a space at an end: trimmed */
   onNameTrimmed?: (nodeId: string, name: string) => void;
+  /** MICRO-PT66 · a CIDOC entity promoted to an EM type (an act of
+   *  interpretation that keeps its identity); `data` = what the type asks for */
+  onPromoteCidoc?: (nodeId: string, nodeType: string, data?: Record<string, unknown>) => void;
   /** MICRO-PX11 · a unit's name was typed with a separator a file name cannot
    *  hold: each became «_» */
   onNameCleaned?: (nodeId: string, from: string, to: string) => void;
@@ -638,6 +642,12 @@ export function renderInspector(
   close.addEventListener("click", cb.onClose);
   head.appendChild(close);
   root.appendChild(head);
+  // MICRO-PT66 · a CIDOC entity says its class in clear, its family, what the
+  // class is (the scope note's first sentence) — and offers its promotion
+  {
+    const sec = cidocEntitySection(node, nodeId, cb);
+    if (sec) root.appendChild(sec);
+  }
 
   // editable name
   const nameRow = el("div", "insp-name-row");
@@ -2275,3 +2285,87 @@ function renderQualeObject(root: HTMLElement, store: DocumentStore, node: EmNode
   { const h = multiHint(scope, sameQuale); if (h) box.appendChild(h); }
   root.appendChild(box);
 }
+
+
+/**
+ * MICRO-PT66 · the CIDOC entity in the Inspector: «Entità CIDOC · E57 Material
+ * (crm:E57_Material) · famiglia Tipo», the class's definition, and «Promuovi
+ * a…» with the EM types the registry says implement the class (or one of its
+ * direct subclasses). An epoch asks its start and its end (E.D., 13 Dec 2026: a
+ * period read from a catalogue enters the lanes only when a person dates it).
+ */
+function cidocEntitySection(node: EmNode, nodeId: string, cb: InspectorCallbacks): HTMLElement | null {
+  const info = cidocClassInfo(node.node_type);
+  if (!info) return null;
+  const sec = el("div", "insp-cidoc");
+  sec.dataset.cidocClass = info.curie;
+  sec.dataset.cidocFamily = info.family;
+  const lang = getLocale();
+  const line = el("div", "insp-cidoc-class");
+  line.appendChild(el("strong", "", t("cidoc.head")));
+  line.appendChild(document.createTextNode(" · "));
+  const cls = el("span", "insp-cidoc-name", cidocClassLabel(info.curie));
+  cls.title = info.curie;
+  line.appendChild(cls);
+  line.appendChild(el("code", "insp-cidoc-curie", ` ${info.curie}`));
+  sec.appendChild(line);
+  const fam = el("div", "insp-cidoc-family", t("cidoc.family", { family: cidocFamilyLabel(info.family, lang) }));
+  fam.dataset.cidocFamilyLabel = cidocFamilyLabel(info.family, lang);
+  sec.appendChild(fam);
+  if (info.note) {
+    const note = el("div", "insp-cidoc-note", info.note);
+    note.title = t("cidoc.noteTip");
+    sec.appendChild(note);
+  }
+  const targets = info.promote;
+  if (!targets.length) {
+    const none = el("div", "insp-cidoc-none", t("cidoc.noPromote"));
+    none.dataset.cidocPromote = "none";
+    sec.appendChild(none);
+    return sec;
+  }
+  const row = el("div", "insp-cidoc-promote");
+  row.appendChild(el("span", "", t("cidoc.promote")));
+  const sel = document.createElement("select");
+  sel.dataset.cidocPromote = "select";
+  for (const nt of targets) {
+    const o = document.createElement("option");
+    o.value = nt;
+    o.textContent = typeLabel(nt) || nt;
+    sel.appendChild(o);
+  }
+  row.appendChild(sel);
+  const dates = el("span", "insp-cidoc-dates");
+  const start = document.createElement("input");
+  start.type = "number"; start.placeholder = t("cidoc.start"); start.dataset.cidocStart = "1";
+  const end = document.createElement("input");
+  end.type = "number"; end.placeholder = t("cidoc.end"); end.dataset.cidocEnd = "1";
+  dates.append(start, end);
+  row.appendChild(dates);
+  const showDates = () => { dates.hidden = sel.value !== "EpochNode"; };
+  sel.addEventListener("change", showDates);
+  showDates();
+  const btn = el("button", "insp-cidoc-btn", t("cidoc.promoteBtn"));
+  btn.dataset.action = "cidoc-promote";
+  btn.title = t("cidoc.promoteTip");
+  const msg = el("div", "insp-cidoc-msg");
+  btn.addEventListener("click", () => {
+    const nt = sel.value;
+    let data: Record<string, unknown> | undefined;
+    if (nt === "EpochNode") {
+      const a = Number(start.value), b = Number(end.value);
+      if (start.value.trim() === "" || end.value.trim() === "" || !Number.isFinite(a) || !Number.isFinite(b) || a > b) {
+        msg.textContent = t("cidoc.needDates");
+        msg.dataset.cidocMsg = "dates";
+        return;
+      }
+      data = { start_time: a, end_time: b };
+    }
+    cb.onPromoteCidoc?.(nodeId, nt, data);
+  });
+  row.appendChild(btn);
+  sec.appendChild(row);
+  sec.appendChild(msg);
+  return sec;
+}
+

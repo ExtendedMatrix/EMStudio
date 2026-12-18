@@ -132,12 +132,65 @@ export interface FieldChoice {
   separator?: string;
   /** MICRO-PT68 · the NOTES of this entry (mapping schema 1.1) */
   notes?: MappingNote[];
+  /** MICRO-PT66 · source values mapped onto TERMS of an installed vocabulary
+   *  (mapping schema 1.2, s3Dgraphy `mappings.value_terms`) */
+  value_terms?: ValueTermsDraft;
   /** MICRO-PT68 · a column opened from a file: the role it had there, and
    *  whether its mapping (`dirty`) or its notes (`notesDirty`) were touched —
    *  an untouched column is written back exactly as it was read */
   loadedRole?: FieldRole;
   dirty?: boolean;
   notesDirty?: boolean;
+}
+
+// ── MICRO-PT66 · a value onto a term of a vocabulary (schema 1.2) ───────────
+
+/** A term as the mapping writes it: the concept's URI, the label and language
+ *  the author saw; vocabulary/version only when they differ from the column's. */
+export interface TermDraft { concept: string; label: string; lang: string; vocabulary?: string; version?: string }
+/** `value_terms` of a column: keyed by the SOURCE value, as the source writes it. */
+export interface ValueTermsDraft {
+  vocabulary?: string;
+  version?: string;
+  /** a linked entity: the quale whose PropertyNode carries the term */
+  quale?: string;
+  terms: Record<string, TermDraft>;
+}
+/** A candidate term (the bridge's /vocab/search, s3Dgraphy authorities). */
+export interface TermCandidate { uri: string; label: string; lang: string; match: string; vocabulary: string; version?: string }
+
+/** The choice with `value` mapped onto `candidate` — pure, for the checks. The
+ *  column's vocabulary is the first one chosen; a term from another vocabulary
+ *  says its own. A linked entity takes `quale` when it has none yet. */
+export function withTerm(choice: FieldChoice, value: string, c: TermCandidate, quale?: string): FieldChoice {
+  const vt: ValueTermsDraft = clone(choice.value_terms ?? { terms: {} });
+  if (!vt.vocabulary) { vt.vocabulary = c.vocabulary; if (c.version) vt.version = c.version; }
+  const term: TermDraft = { concept: c.uri, label: c.label, lang: c.lang };
+  if (c.vocabulary !== vt.vocabulary) { term.vocabulary = c.vocabulary; if (c.version) term.version = c.version; }
+  vt.terms = { ...vt.terms, [value]: term };
+  if (choice.role === "linked" && !vt.quale && quale) vt.quale = quale;
+  return { ...choice, value_terms: vt };
+}
+
+/** The choice with `value` no longer mapped (the column keeps the others). */
+export function withoutTerm(choice: FieldChoice, value: string): FieldChoice {
+  if (!choice.value_terms) return choice;
+  const vt = clone(choice.value_terms);
+  delete vt.terms[value];
+  return { ...choice, value_terms: Object.keys(vt.terms).length || vt.quale ? vt : undefined };
+}
+
+/** The source values a column shows for mapping: its samples (split by the
+ *  linked entity's separator) and the values already mapped. */
+export function termValuesOf(field: MappingField, choice: FieldChoice): string[] {
+  const out: string[] = [];
+  const add = (v: string) => { const x = v.trim(); if (x && !out.includes(x)) out.push(x); };
+  for (const s of field.samples) {
+    if (!s) continue;
+    if (choice.role === "linked" && choice.separator) s.split(choice.separator).forEach(add); else add(s);
+  }
+  for (const k of Object.keys(choice.value_terms?.terms ?? {})) add(k);
+  return out;
 }
 
 // ── MICRO-PT68 · the notes of a mapping (schema 1.1) ────────────────────────
@@ -490,6 +543,12 @@ export interface FsPlace {
 }
 
 export interface MappingEditorHandlers {
+  /** MICRO-PT66 · candidate TERMS for a source value, from the vocabularies
+   *  installed on this machine (the bridge's /vocab/search) */
+  searchTerms?(value: string, serves?: string): Promise<TermCandidate[]>;
+  /** MICRO-PT66 · the quale a vocabulary serves first (its manifest's
+   *  `serves`): what a linked entity's term travels on by default */
+  termQuale?(vocabulary: string): string | undefined;
   /** OPEN THE PICKER: the OS dialog on the desktop, the bridge browse in a
    *  browser. Both end at a real path, which is the only thing the bridge can
    *  read a source from. */
@@ -667,7 +726,7 @@ function relationsOf(relations: RelationDraft[]): RelationDraft[] {
  *  name, a comment) is the file's, and stays. */
 const EDITOR_KEYS = ["source_path", "cidoc", "is_id", "is_description", "target_id_column",
                      "property_name", "is_relation", "is_linked_entity", "link_edge_type",
-                     "separator"] as const;
+                     "separator", "value_terms"] as const;
 /** The flags that make a column something other than a property. */
 const ROLE_FLAGS = ["is_id", "is_description", "is_relation", "is_linked_entity",
                     "is_filter", "is_passthrough"] as const;
@@ -732,6 +791,8 @@ export function openMapping(base: MappingEditorState, mapping: Record<string, un
     if (typeof raw.property_name === "string") choice.property_name = raw.property_name;
     if (typeof raw.link_edge_type === "string") choice.link_edge_type = raw.link_edge_type;
     if (typeof raw.separator === "string") choice.separator = raw.separator;
+    if (isObj(raw.value_terms) && isObj(raw.value_terms.terms))
+      choice.value_terms = clone(raw.value_terms) as unknown as ValueTermsDraft;   // MICRO-PT66
     choices[name] = choice;
   }
   for (const [name, raw] of Object.entries(excluded)) {
@@ -950,6 +1011,11 @@ function columnsOf(format: string, fields: MappingField[],
         if (choice.link_edge_type) column.link_edge_type = choice.link_edge_type;
         if (choice.separator) column.separator = choice.separator;
         break;
+    }
+    // MICRO-PT66 · the values mapped onto terms of a vocabulary (schema 1.2)
+    if ((choice.role === "property" || choice.role === "linked") && choice.value_terms
+        && (Object.keys(choice.value_terms.terms ?? {}).length || choice.value_terms.quale)) {
+      column.value_terms = clone(choice.value_terms);
     }
     if (choice.notes?.length) column.notes = clone(choice.notes);   // MICRO-PT68
     columns[field.name] = column;
@@ -1604,6 +1670,9 @@ function fieldRow(state: MappingEditorState, h: MappingEditorHandlers,
     role.appendChild(propertyName);
   }
   if (choice.role === "linked") role.appendChild(linkedControls(state, h, field, choice, busy));
+  // MICRO-PT66 · its values onto terms of a vocabulary
+  if ((choice.role === "property" || choice.role === "linked") && h.searchTerms)
+    role.appendChild(termsBlock(h, field, choice, busy));
   if (choice.role === "declared") {
     const col = (state.loaded?.mapping.column_mappings as Record<string, Record<string, unknown>> | undefined)?.[field.name] ?? {};
     const keys = Object.entries(col).filter(([k]) => !k.startsWith("_") && k !== "notes" && k !== "display_name" && k !== "description")
@@ -1850,6 +1919,148 @@ function linkedControls(state: MappingEditorState, h: MappingEditorHandlers,
   sep.addEventListener("change", () => h.setChoice(field.name,
     { ...choice, separator: sep.value || undefined }));
   wrap.append(edge, sep);
+  return wrap;
+}
+
+/** MICRO-PT66 · which columns show their terms panel (survives a re-render). */
+const TERMS_OPEN = new Set<string>();
+
+/**
+ * MICRO-PT66 · THE VALUES ONTO TERMS: the column's source values (its samples,
+ * the ones already mapped, one typed), each with its term or «Cerca», the
+ * candidates of the installed vocabularies to pick from; for a linked entity
+ * the quale that carries the term. What is picked is written in the mapping
+ * (`value_terms`), and the mapping package carries it.
+ */
+function termsBlock(h: MappingEditorHandlers, field: MappingField, choice: FieldChoice,
+                    busy: boolean): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "me-terms-wrap";
+  const terms = choice.value_terms?.terms ?? {};
+  const n = Object.keys(terms).length;
+  const toggle = document.createElement("button");
+  toggle.dataset.action = "value-terms";
+  toggle.className = "me-terms-toggle";
+  toggle.textContent = n ? t("pt66.me.termsN", { n: String(n) }) : t("pt66.me.terms");
+  toggle.title = t("pt66.me.termsWhy");
+  toggle.disabled = busy;
+  const open = TERMS_OPEN.has(field.name);
+  toggle.setAttribute("aria-expanded", String(open));
+  wrap.appendChild(toggle);
+  const panel = document.createElement("div");
+  panel.className = "me-terms";
+  panel.dataset.terms = field.name;
+  panel.hidden = !open;
+  toggle.addEventListener("click", () => {
+    if (TERMS_OPEN.has(field.name)) TERMS_OPEN.delete(field.name); else TERMS_OPEN.add(field.name);
+    panel.hidden = !TERMS_OPEN.has(field.name);
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+  });
+  wrap.appendChild(panel);
+  const vt = choice.value_terms;
+  if (vt?.vocabulary) {
+    const v = document.createElement("p");
+    v.className = "me-muted";
+    v.dataset.termsVocabulary = vt.vocabulary;
+    v.textContent = t("pt66.me.vocabulary", { v: vt.vocabulary, version: vt.version ?? "" });
+    panel.appendChild(v);
+  }
+  if (choice.role === "linked") {
+    const q = document.createElement("label");
+    q.className = "me-terms-quale";
+    q.title = t("pt66.me.qualeWhy");
+    const input = document.createElement("input");
+    input.type = "text";
+    input.dataset.termsQuale = field.name;
+    input.value = vt?.quale ?? "";
+    input.placeholder = "material_type";
+    input.disabled = busy;
+    input.addEventListener("change", () => {
+      const next: ValueTermsDraft = clone(vt ?? { terms: {} });
+      next.quale = input.value.trim() || undefined;
+      h.setChoice(field.name, { ...choice, value_terms: next });
+    });
+    q.append(document.createTextNode(t("pt66.me.quale") + " "), input);
+    panel.appendChild(q);
+  }
+  const list = document.createElement("div");
+  list.className = "me-terms-list";
+  const values = termValuesOf(field, choice);
+  const valueRow = (value: string) => {
+    const row = document.createElement("div");
+    row.className = "me-term-row";
+    row.dataset.termValue = value;
+    const v = document.createElement("span");
+    v.className = "me-term-value";
+    v.textContent = value;
+    row.appendChild(v);
+    const term = terms[value];
+    if (term) {
+      const tt = document.createElement("span");
+      tt.className = "me-term";
+      tt.dataset.termConcept = term.concept;
+      tt.textContent = `→ ${term.label}${term.lang ? ` (${term.lang})` : ""}`;
+      tt.title = `${term.concept}\n${term.vocabulary ?? vt?.vocabulary ?? ""} ${term.version ?? vt?.version ?? ""}`.trim();
+      const clear = document.createElement("button");
+      clear.dataset.termClear = value;
+      clear.textContent = "✕";
+      clear.title = t("pt66.me.clear");
+      clear.disabled = busy;
+      clear.addEventListener("click", () => h.setChoice(field.name, withoutTerm(choice, value)));
+      row.append(tt, clear);
+    }
+    const search = document.createElement("button");
+    search.dataset.termSearch = value;
+    search.textContent = term ? t("pt66.me.change") : t("pt66.me.search");
+    search.disabled = busy;
+    const found = document.createElement("div");
+    found.className = "me-term-candidates";
+    search.addEventListener("click", () => {
+      found.textContent = t("pt66.me.searching");
+      void h.searchTerms!(value).then((cands) => {
+        found.textContent = "";
+        if (!cands.length) { found.textContent = t("pt66.me.none"); found.dataset.termNone = "1"; return; }
+        for (const c of cands) {
+          const b = document.createElement("button");
+          b.className = "me-term-pick";
+          b.dataset.termPick = c.uri;
+          b.dataset.termMatch = c.match;
+          b.textContent = `${c.label} (${c.lang}) · ${c.vocabulary}${c.version ? ` ${c.version}` : ""} · ${t(`pt66.me.match.${c.match}`, undefined, c.match)}`;
+          b.title = c.uri;
+          b.addEventListener("click", () => h.setChoice(field.name,
+            withTerm(choice, value, c, h.termQuale?.(c.vocabulary))));
+          found.appendChild(b);
+        }
+      });
+    });
+    row.append(search, found);
+    return row;
+  };
+  for (const value of values) list.appendChild(valueRow(value));
+  panel.appendChild(list);
+  const add = document.createElement("div");
+  add.className = "me-term-add";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.dataset.termNew = field.name;
+  input.placeholder = t("pt66.me.newValue");
+  input.disabled = busy;
+  const go = document.createElement("button");
+  go.textContent = t("pt66.me.addValue");
+  go.disabled = busy;
+  go.addEventListener("click", () => {
+    const v = input.value.trim();
+    if (!v || values.includes(v)) return;
+    values.push(v);
+    list.appendChild(valueRow(v));
+    input.value = "";
+  });
+  add.append(input, go);
+  panel.appendChild(add);
+  const hint = document.createElement("p");
+  hint.className = "me-muted";
+  hint.textContent = t("pt66.me.hint");
+  panel.appendChild(hint);
   return wrap;
 }
 

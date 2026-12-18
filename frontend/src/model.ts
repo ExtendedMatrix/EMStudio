@@ -18,7 +18,8 @@ import { edgeRemoved } from "./epoch-lanes";
 import { emIdMigration, isCodeProposed, isSaggio, proposalFor, settleHeaderCode, studyCode, isSite, makeSitePlace, placeEdgeType, placesIn, siteOf, sitePlaceId, studyPlace, studyKinds, withinType } from "./hdto";
 import type { HdtoRole } from "./hdto";
 import { paradataGroupName, rememberDocumentNumber } from "./naming";
-import { edgeTypeFor, nodeTypeForClass, planUniformSpellings } from "./rules";
+import { allowedEdgeTypes, edgeTypeFor, GENERIC_EDGE, nodeTypeForClass, planUniformSpellings } from "./rules";
+import { isCidocClass } from "./cidoc-entities";
 import type { SpellingPlan } from "./rules";
 import { VOLATILE_KEY } from "./volatile";
 import { alignPropertyAtBirth, alignPropertyPatch, alignPropertyValues, isInterpreted } from "./property-value";
@@ -1148,6 +1149,48 @@ export class DocumentStore {
    * so it shows as a lane in Matrix view (it renders as a node in Graph view,
    * invariant 4). The lane is appended below the existing ones; the optional
    * `pos` places the node for the graph view. */
+  /**
+   * MICRO-PT66 · a CIDOC entity (node_type = a registry class) PROMOTED to an EM
+   * type — an act of interpretation that keeps the IDENTITY: same id, name,
+   * description and edges (s3Dgraphy `cidoc_entities.promote`). `data` are the
+   * fields the new type asks for (an epoch's start_time / end_time). Each EM
+   * edge of the node is judged again with the new type: one the datamodel no
+   * longer allows becomes `generic_connection` (the count is returned, so the
+   * caller can say it); a CIDOC relation (`crm:P…`) is kept as written. An
+   * epoch gets its lane, at the bottom, and its temporal paradata. One undo step.
+   */
+  promoteCidocEntity(id: string, nodeType: string, data?: Record<string, unknown>): { generic: number } | null {
+    const n = this.node(id);
+    if (!n || !isCidocClass(n.node_type) || isCidocClass(nodeType)) return null;
+    return this.batch(() => {
+      const patch: Partial<EmNode> = { node_type: nodeType };
+      if (data && Object.keys(data).length) patch.data = { ...((n.data ?? {}) as Record<string, unknown>), ...data };
+      this.updateNode(id, patch);
+      let generic = 0;
+      for (const e of [...this.doc.graph.edges]) {
+        if (e.source !== id && e.target !== id) continue;
+        const et = String(e.edge_type ?? "");
+        if (!et || et === GENERIC_EDGE || et.includes(":")) continue;
+        const st = this.node(e.source)?.node_type, tt = this.node(e.target)?.node_type;
+        if (allowedEdgeTypes(st, tt).includes(et)) continue;
+        this.deleteEdge(e);
+        this.addEdge(e.source, e.target, GENERIC_EDGE, e.attributes as Record<string, unknown> | undefined, e.id);
+        generic++;
+      }
+      if (nodeType === "EpochNode") {
+        const layout = (this.doc.layout ??= {});
+        const lanes = (layout.swimlanes ??= []);
+        if (!lanes.some((l) => l.epoch_id === id)) {
+          const y = lanes.length ? Math.max(...lanes.map((l) => l.y + l.height)) : 0;
+          lanes.push({ epoch_id: id, y, height: 200, order: lanes.length });
+          (layout.positions ??= {})[id] = { x: 0, y, w: 140, h: 30 };
+        }
+        this.ensureEpochTemporalParadata(id);
+      }
+      return { generic };
+    });
+  }
+
   addEpoch(name?: string, pos?: LayoutRect): EmNode {
     this.checkpoint();
     const id = this.newId();

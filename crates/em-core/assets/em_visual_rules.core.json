@@ -1,6 +1,6 @@
 {
   "formal_language": "EM",
-  "version": "1.6.69",
+  "version": "1.6.70",
   "_note_material_vs_qualia_color": [
     "DUE COSE DIVERSE CHE SI CHIAMANO ENTRAMBE color. Non confonderle: e gia successo.",
     "1) QUI, in node_styles.<tipo>.style.material.rgba_color — il COLORE DEL MATERIALE BLENDER del proxy 3D, in float LINEARI. UNA sola chiave: `rgba_color`. Fino a S8 il file ne usava due (`color` sui 13 tipi stratigrafici, `rgba_color` sugli altri) e get_material_color() ne leggeva una sola, restituendo None per 21 tipi su 38; ora sono unificate e la vecchia `color` e letta solo come tolleranza verso file scritti prima. Un tipo che non diventa mai una mesh NON ha material affatto (i contenitori di gruppo, e da S7 i dieci nodi che rendono per icona): per loro get_material_color() torna None, ed e corretto.",
@@ -80,7 +80,8 @@
     "1.6.66": "THE GLYPHS OF PT45 APPROVED, THE CROWN «IN ATTESA» REDRAWN (MICRO-PT48, E.D. 12 Dec 2026, on the comparison sheet of MICRO-PT45). (1) APPROVED and moved out of src/2D/bozze/, the word BOZZA removed, glyphs_from_svg --write rerun (no `draft: true` any more): HC10 Heritage Valuation with the solid plate (src/2D/hdto/heritage_valuation.svg) and with the dashed plate, the researcher's proposal (src/2D/hdto/heritage_valuation_proposal.svg, variant `heritage_valuation:researcher`); HC12 Heritage Declaration Event (src/2D/hdto/heritage_declaration.svg); the group / community, crm:E74 (src/2D/community.svg: the author's family, no plate, so beside author.svg and not in hdto/); the FULL crown (src/2D/hdto/crown.svg). The plated HDT-O glyphs and the crown join src/2D/hdto/, the HDT-O layer's folder. (2) THE CROWN «IN ATTESA» (pending; ex dashed): the dashed pediment crumbled into dashes at 12-16 px. It is now the SAME pediment as the full crown, same outer edge, drawn as an OUTLINE — a continuous ring 10 units thick on the 128 grid (even-odd fill), paper inside (src/2D/bozze/crown_pending.svg, still a DRAFT until E.D. sees it). Chosen over a lighter full pediment (opacity 0.35 / 0.5), which vanished on the work's bubble at 12 px. The key stays `crown:researcher` and the rule `render_modes.work_crown.glyph_dashed` keeps its name (consumers read both): what changes is the drawing and the words. A valuation without `valuation_kind` still gives this crown (E.D.: confirmed). (3) hdto_glyphs gains `community` (crm:E74 Group, the range of HP12 / HP13): every glyph of the HDT-O layer now says its class and what it shows, en/it, in one table. ADDITIVE: no key renamed, no aspect changed.",
     "1.6.67": "THE CROWN «IN ATTESA» APPROVED AND RENAMED; A VALUATION WITHOUT A KIND IS DASHED (MICRO-PT50, E.D. 12 Dec 2026, on the report of MICRO-PT48). (1) The crown «in attesa» (the full pediment as an OUTLINE, 1.6.66) is APPROVED: moved from src/2D/bozze/ to src/2D/hdto/crown_pending.svg, the word BOZZA removed, glyphs_from_svg --write rerun (no `draft: true`); render_modes.work_crown loses `draft_glyphs`. The HDT-O layer has no draft any more. (2) NAMES THAT SAY THE TRUTH: the glyph key `crown:researcher` becomes `crown:pending` (2d_glyphs, variant_glyphs, aspect) and the rule `render_modes.work_crown.glyph_dashed` becomes `glyph_pending` — the crown is neither dashed nor only the researcher's. PASSAGE (declared): `2d_render_glyph_types.glyph_key_aliases` maps the old key to the new one (a consumer resolving `crown:researcher` takes `crown:pending`), and `work_crown.glyph_dashed` is kept as an alias of `glyph_pending` with the same value. Both old names are read until visual rules 1.7.0, then removed. (3) A VALUATION WITHOUT A KIND = THE DASHED PLATE: the variant `heritage_valuation:researcher` (the dashed frame, dashed = hypothesis) is now taken also when `data.valuation_kind` is absent or empty — coherent with the crown, which a valuation of no kind already gives «in attesa». `when` gains the alternative {\"data.valuation_kind\": [\"\"]}: in a `when` of variant_glyphs, the EMPTY STRING matches a field that is absent, null or empty (declared in the table's comment). The variant keeps its key (consumers read it). Changed: crown:researcher → crown:pending (renamed, alias kept), heritage_valuation without kind (solid → dashed).",
     "1.6.68": "THE DASHED VALUATION RENAMED «PENDING» (MICRO-PT51, E.D. 12 Dec 2026: «Procedi pure» on the report of MICRO-PT50). As for the crown in 1.6.67: the variant key `heritage_valuation:researcher` (the dashed HC10 plate, src/2D/hdto/heritage_valuation_proposal.svg, unchanged) becomes `heritage_valuation:pending` in variant_glyphs, aspect and 2d_glyphs — it is taken by a researcher's proposal AND by a valuation of no stated kind, so «researcher» no longer said all the truth. PASSAGE (declared): `2d_render_glyph_types.glyph_key_aliases` maps `heritage_valuation:researcher` → `heritage_valuation:pending`; read until visual rules 1.7.0, then removed. The drawing, the `when` and the value `researcher` of data.valuation_kind are unchanged (that is a datum, not a glyph key). The HDT-O sheet does not show the key: not redrawn (it stays the 1.6.67 drawing, identical).",
-    "1.6.69": "THE GLYPH OF THE SAMPLE (MICRO-DM4, E.D. 15 Dec 2026, 17:14: decision 1 left open by MICRO-DM1). The SampleNode (node_type `sample`, crmsci:S13 Sample, nodes 1.6.75) is drawn in the GRAMMAR OF THE HDT-O LAYER: the square plate of heritage_entity.svg and study.svg (white paper, #333333 ink, stroke 7, rx 14) with a #6E6E6E pictogram — a TEST TUBE WITH THE SEDIMENT IN TWO LAYERS (src/2D/hdto/sample.svg). `sample` joins 2d_render_glyph_types.types (aspect 1.0) and hdto_glyphs (its class and what it shows, en/it; `hdto` names the CRMsci class, HDT-O having none of its own, as for `community`); glyphs_from_svg --write gives its 2d_glyphs entry. THE CONTROL SAMPLE (the quale control_sample true) is the same plate with a DASHED outline: the variant `sample:control` (src/2D/hdto/sample_control.svg) in variant_glyphs. It is `computed`, not `when`: the mark is a PropertyNode of the sample (has_property → control_sample), not a field of its data, so the rule that decides is s3dgraphy.sampling.is_control — the same way the crown is computed. The dashes are drawn as segments (the glyph format has no stroke-dasharray): the dashed frame of heritage_valuation_proposal.svg, the same plate. node_styles.SMP (the datamodel's abbreviation): 2d_file_vect = the plate glyph, border #333333, fill #FFFFFF, label under it; NO file_3d and NO material yet — the 3D of the sample (a small cylinder at the point of the taking) is open work: the repo has no generator of the proxies' .glb. ADDITIVE: no key renamed, no aspect changed."
+    "1.6.69": "THE GLYPH OF THE SAMPLE (MICRO-DM4, E.D. 15 Dec 2026, 17:14: decision 1 left open by MICRO-DM1). The SampleNode (node_type `sample`, crmsci:S13 Sample, nodes 1.6.75) is drawn in the GRAMMAR OF THE HDT-O LAYER: the square plate of heritage_entity.svg and study.svg (white paper, #333333 ink, stroke 7, rx 14) with a #6E6E6E pictogram — a TEST TUBE WITH THE SEDIMENT IN TWO LAYERS (src/2D/hdto/sample.svg). `sample` joins 2d_render_glyph_types.types (aspect 1.0) and hdto_glyphs (its class and what it shows, en/it; `hdto` names the CRMsci class, HDT-O having none of its own, as for `community`); glyphs_from_svg --write gives its 2d_glyphs entry. THE CONTROL SAMPLE (the quale control_sample true) is the same plate with a DASHED outline: the variant `sample:control` (src/2D/hdto/sample_control.svg) in variant_glyphs. It is `computed`, not `when`: the mark is a PropertyNode of the sample (has_property → control_sample), not a field of its data, so the rule that decides is s3dgraphy.sampling.is_control — the same way the crown is computed. The dashes are drawn as segments (the glyph format has no stroke-dasharray): the dashed frame of heritage_valuation_proposal.svg, the same plate. node_styles.SMP (the datamodel's abbreviation): 2d_file_vect = the plate glyph, border #333333, fill #FFFFFF, label under it; NO file_3d and NO material yet — the 3D of the sample (a small cylinder at the point of the taking) is open work: the repo has no generator of the proxies' .glb. ADDITIVE: no key renamed, no aspect changed.",
+    "1.6.70": "THE GLYPHS OF THE CIDOC ENTITIES, AS DRAFTS (MICRO-PT66, E.D. 13 and 18 Dec 2026: «EMStudio with glyphs for every CIDOC class — a moral duty towards the community»; generic family glyphs now, own glyphs after). New table 2d_render_glyph_types.cidoc_glyphs: a node of a CIDOC class with no EM type (CidocEntityNode, node_type = the compact class, nodes 1.6.78) is drawn with the glyph of its class (`classes`) or of its FAMILY (`families`, the 19 families of cidoc_registry/families.json, PT65), in a HEXAGONAL plate — white paper, #333333 ink stroke 7, a #6E6E6E pictogram — distinct from the ring of the ornaments, the square of the HDT-O layer and the thin circle of the DTC. 19 family glyphs (actor … entity) and 3 OWN glyphs for classes a record uses and whose family says too little: crm:E57_Material (family type), crm:E30_Right (family conceptual), crm:E74_Group (family actor; three figures, the community's grammar). 2d_glyphs gains the keys cidoc:<family> and cidoc:<class> (glyphs_from_svg reads the table like data_glyphs and variant_glyphs). Every one is a DRAFT (src/2D/bozze/cidoc_*.svg, the word BOZZA, `draft: true`): approving is E.D.'s — move the file to src/2D/cidoc/, drop the word, rerun glyphs_from_svg --write. The community glyph (CommunityNode, src/2D/community.svg, approved 12 Dec 2026) is unchanged. ADDITIVE: no key renamed, no style changed."
   },
   "2d_render_glyph_types": {
     "_comment": "Node types the 2D renderer draws as a CENTRED GLYPH (their official icon) instead of a shape. Their box is HEIGHT-DRIVEN: the height is the engine node height and the width is that height times the `aspect` below (EM2 made them square; EM3 generalised the square to a per-glyph aspect). Keyed by RUNTIME node_type, deliberately: this block is read both by EMStudio's icons.ts and by its Rust layout engine, and a list keyed by node_type needs no alias table on either side (`node_styles` is keyed by the short abbreviation, EXT/COMB/..., which the engine does not know). Added in 1.6.11 (EM2) because the fact had been living as a hand-written set inside icons.ts, and the layout engine needs the same fact to give those nodes a height-driven box: a glyph drawn 32 wide inside a 90x32 box leaves empty margins, and the connect handle — anchored to the right edge of the box — ends up floating away from the glyph. NB two things this does NOT include. (1) `document` and `property`: their LABEL sits on the drawing (a sheet with a folded corner, a bracketed text annotation), so they are not centred icons. Since 1.6.21 the document has paths all the same and is listed in `sheet_types` below; the property has none (its width is its text). (2) DTC nodes: their glyph is chosen per NODE from `data.dtc_kind` and not from the type, so a consumer decides that node by node — a plain `link` is not a glyph, a `link` with a dtc_kind is.",
@@ -524,6 +525,182 @@
         }
       },
       "_comment_dm4": "1.6.69 (MICRO-DM4) · `sample:control` is COMPUTED from the graph, not read from data: the mark «control sample» is a PropertyNode of the sample (control_sample), so `computed` names the function that decides, s3dgraphy.sampling.is_control(graph, sample_id). A consumer without the library reads the same thing: a has_property edge to a PropertyNode control_sample whose value is true."
+    },
+    "cidoc_glyphs": {
+      "_comment": "1.6.70 (MICRO-PT66, E.D. 13 and 18 Dec 2026) · the glyphs of the CIDOC ENTITIES: a node whose node_type is a compact class of the CIDOC-family registry (crm:E55_Type, crmarchaeo:A1_…; s3dgraphy.nodes.CidocEntityNode, nodes 1.6.78) has no EM type and no node_styles entry. It is drawn in a HEXAGONAL plate (white paper, #333333 ink stroke 7, #6E6E6E ground pictogram on the 128 grid: the ornaments' and HDT-O's grammar, with a frame of its own — the ring is an ornament, the square a node of the cultural context, the thin circle a DTC step, the HEXAGON «a CIDOC entity the EM language has no type for»). A consumer resolves such a node in this order: its class in `classes` (an OWN glyph) → the class's FAMILY in `families` (cidoc_registry/families.json; the generated registry writes `family` on every class, s3dgraphy.cidoc_registry.family_of) → `families.entity`. The 2d_glyphs key is `cidoc:<family>` or `cidoc:<class>`; `glyph` is the file once approved (src/2D/cidoc/…), the draft lives in src/2D/bozze/ under the same basename until E.D. approves it (move it up, drop the word BOZZA, rerun glyphs_from_svg --write). The label is written UNDER the glyph, as for every centred glyph; the box is height × aspect 1.0. Every entry is a DRAFT in 1.6.70.",
+      "families": {
+        "actor": {
+          "glyph": "src/2D/cidoc/cidoc_actor.svg",
+          "description": {
+            "en": "one figure, head and bust",
+            "it": "una figura, testa e busto"
+          }
+        },
+        "feature": {
+          "glyph": "src/2D/cidoc/cidoc_feature.svg",
+          "description": {
+            "en": "a mound on the ground line",
+            "it": "un rilievo sulla linea del suolo"
+          }
+        },
+        "place": {
+          "glyph": "src/2D/cidoc/cidoc_place.svg",
+          "description": {
+            "en": "a map pin",
+            "it": "uno spillo da mappa"
+          }
+        },
+        "event": {
+          "glyph": "src/2D/cidoc/cidoc_event.svg",
+          "description": {
+            "en": "a spark: something happens",
+            "it": "una scintilla: qualcosa accade"
+          }
+        },
+        "period": {
+          "glyph": "src/2D/cidoc/cidoc_period.svg",
+          "description": {
+            "en": "a band between two bounds",
+            "it": "una fascia fra due limiti"
+          }
+        },
+        "time": {
+          "glyph": "src/2D/cidoc/cidoc_time.svg",
+          "description": {
+            "en": "an hourglass",
+            "it": "una clessidra"
+          }
+        },
+        "spacetime": {
+          "glyph": "src/2D/cidoc/cidoc_spacetime.svg",
+          "description": {
+            "en": "a volume: a cylinder",
+            "it": "un volume: un cilindro"
+          }
+        },
+        "condition": {
+          "glyph": "src/2D/cidoc/cidoc_condition.svg",
+          "description": {
+            "en": "a gauge with its needle",
+            "it": "un quadrante con la lancetta"
+          }
+        },
+        "belief": {
+          "glyph": "src/2D/cidoc/cidoc_belief.svg",
+          "description": {
+            "en": "a thought bubble",
+            "it": "una nuvoletta di pensiero"
+          }
+        },
+        "appellation": {
+          "glyph": "src/2D/cidoc/cidoc_appellation.svg",
+          "description": {
+            "en": "a label tag",
+            "it": "un cartellino"
+          }
+        },
+        "type": {
+          "glyph": "src/2D/cidoc/cidoc_type.svg",
+          "description": {
+            "en": "a small taxonomy: one kind over two",
+            "it": "una piccola tassonomia: un tipo sopra due"
+          }
+        },
+        "information": {
+          "glyph": "src/2D/cidoc/cidoc_information.svg",
+          "description": {
+            "en": "a page with lines",
+            "it": "una pagina con le righe"
+          }
+        },
+        "conceptual": {
+          "glyph": "src/2D/cidoc/cidoc_conceptual.svg",
+          "description": {
+            "en": "a light bulb: an idea",
+            "it": "una lampadina: un'idea"
+          }
+        },
+        "dimension": {
+          "glyph": "src/2D/cidoc/cidoc_dimension.svg",
+          "description": {
+            "en": "a dimension line between two ticks",
+            "it": "una quota fra due tacche"
+          }
+        },
+        "matter": {
+          "glyph": "src/2D/cidoc/cidoc_matter.svg",
+          "description": {
+            "en": "a heap of grains",
+            "it": "un mucchio di grani"
+          }
+        },
+        "object": {
+          "glyph": "src/2D/cidoc/cidoc_object.svg",
+          "description": {
+            "en": "a jar",
+            "it": "una giara"
+          }
+        },
+        "physical": {
+          "glyph": "src/2D/cidoc/cidoc_physical.svg",
+          "description": {
+            "en": "a solid block",
+            "it": "un blocco solido"
+          }
+        },
+        "value": {
+          "glyph": "src/2D/cidoc/cidoc_value.svg",
+          "description": {
+            "en": "an equals sign: a value",
+            "it": "un segno di uguale: un valore"
+          }
+        },
+        "entity": {
+          "glyph": "src/2D/cidoc/cidoc_entity.svg",
+          "description": {
+            "en": "a plain disc: some entity",
+            "it": "un disco pieno: un'entità qualunque"
+          }
+        }
+      },
+      "classes": {
+        "crm:E57_Material": {
+          "glyph": "src/2D/cidoc/cidoc_crm_E57_Material.svg",
+          "family": "type",
+          "description": {
+            "en": "a block cut in three layers of matter, with grains",
+            "it": "un blocco tagliato in tre strati di materia, con i grani"
+          },
+          "why": {
+            "en": "STARC Material; the family «type» would draw it as a taxonomy",
+            "it": "Material di STARC; la famiglia «tipo» lo disegnerebbe come una tassonomia"
+          }
+        },
+        "crm:E30_Right": {
+          "glyph": "src/2D/cidoc/cidoc_crm_E30_Right.svg",
+          "family": "conceptual",
+          "description": {
+            "en": "a key",
+            "it": "una chiave"
+          },
+          "why": {
+            "en": "STARC Rights when the right is not a licence (a licence is a LicenseNode); the family «conceptual object» would draw a light bulb",
+            "it": "i Rights di STARC quando il diritto non è una licenza (una licenza è una LicenseNode); la famiglia «oggetto concettuale» disegnerebbe una lampadina"
+          }
+        },
+        "crm:E74_Group": {
+          "glyph": "src/2D/cidoc/cidoc_crm_E74_Group.svg",
+          "family": "actor",
+          "description": {
+            "en": "three figures — the community's grammar inside the CIDOC plate",
+            "it": "tre figure — la grammatica della comunità dentro la piastra CIDOC"
+          },
+          "why": {
+            "en": "a group read from a record: since nodes 1.6.78 (PT65) E74 is no longer a CommunityNode by default, and three figures tell it from a single actor",
+            "it": "un gruppo letto da una scheda: dai nodi 1.6.78 (PT65) E74 non è più per default una CommunityNode, e tre figure lo distinguono da un attore singolo"
+          }
+        }
+      }
     },
     "glyph_key_aliases": {
       "_comment": "1.6.67 (MICRO-PT50) · THE PASSAGE of a renamed glyph key: old key → new key. A consumer asked for an old key resolves the new one (2d_glyphs, aspect). Kept until visual rules 1.7.0, then removed; nothing new is written with an old key. 1.6.68 (MICRO-PT51) · heritage_valuation:researcher → heritage_valuation:pending, the same passage (until 1.7.0).",

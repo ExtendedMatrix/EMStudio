@@ -5646,6 +5646,16 @@ function renderInspectorInto(host: HTMLElement): void {
       crossGraphLinks: (nodeId) => crossGraphLinks(nodeId),
       otherStudyCodes: () => otherStudyCodes(),
       onNameTrimmed: (_id, name) => logInfo(t("names.trimmedOne", { name })),
+      // MICRO-PT66 · a CIDOC entity promoted to an EM type (one undo step)
+      onPromoteCidoc: (id, nodeType, data) => {
+        const name = String(store!.node(id)?.name ?? id);
+        const r = store!.promoteCidocEntity(id, nodeType, data);
+        if (!r) return;
+        const type = datamodelTypeLabel(nodeType);
+        toast(r.generic ? t("cidoc.promotedGeneric", { name, type, n: r.generic }) : t("cidoc.promoted", { name, type }));
+        if (nodeType === "EpochNode") void runLayout(false).then(() => select(id));
+        else { buildScenes(); refreshInspector(); draw(); }
+      },
       onNameCleaned: (_id, from, to) => logInfo(t("names.cleanedOne", { from, to })),
       // «does a twin already exist for this?» — asked of the Catalog's twin
       // register. Passed through unchanged: `searchTwins` is already total (any
@@ -32056,6 +32066,13 @@ const meHandlers: MappingEditorHandlers = {
     meState.name = name;
     refreshMappingEditor();
   },
+  // MICRO-PT66 · a source value onto a term: the candidates of the vocabularies
+  // installed here (bridge /vocab/search), labels in the source's language
+  searchTerms: async (value) => {
+    if (!vocabState.installed) await vocabState.refresh();
+    return vocabState.search(value, meState.sourceLang || "en", null);
+  },
+  termQuale: (vocabulary) => vocabState.installed?.find((v) => v.id === vocabulary)?.serves?.[0],
   setChoice: (field, choice: FieldChoice) => {
     // MICRO-PT68 · on a file opened for editing, a column touched is written again
     if (meState.loaded) choice = { ...choice, dirty: true };

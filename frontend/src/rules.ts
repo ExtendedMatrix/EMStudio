@@ -11,6 +11,7 @@ import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 import visualRules from "./assets/em_visual_rules.json";
 import datamodelTranslations from "./assets/datamodel_translations.json";
 import { getLocale, t } from "./i18n";
+import { cidocClassInfo, cidocClassLabel, isCidocClass } from "./cidoc-entities";
 
 interface EdgeTypeDef {
   name?: string;
@@ -91,10 +92,19 @@ const CLASS_ENTRIES = (
 ).node_types;
 
 // runtime node_type string → class name (e.g. "US" → "StratigraphicUnit")
-const TYPE_TO_CLASS = new Map<string, string>();
+const TYPE_TO_CLASS_MAP = new Map<string, string>();
 for (const [className, entry] of Object.entries(CLASS_ENTRIES)) {
-  if (entry.node_type) TYPE_TO_CLASS.set(entry.node_type, className);
+  if (entry.node_type) TYPE_TO_CLASS_MAP.set(entry.node_type, className);
 }
+// MICRO-PT66 · a CIDOC entity's node_type IS its class (`crm:E57_Material`):
+// its datamodel class is CidocEntityNode (nodes 1.6.78), so what the datamodel
+// says of that class — the edges it may have, its description — holds for it
+const TYPE_TO_CLASS = {
+  get(nodeType: string): string | undefined {
+    return TYPE_TO_CLASS_MAP.get(nodeType)
+      ?? (isCidocClass(nodeType) && CLASS_ENTRIES["CidocEntityNode"] ? "CidocEntityNode" : undefined);
+  },
+};
 
 // class name → ancestry, walking `parent` chains (the hierarchy is complete
 // in the datamodel since the VirtualStratigraphicUnit curation of 2026-07-12)
@@ -202,6 +212,8 @@ const CLASS_TO_LABEL = new Map<string, string>();
 /** Human-readable datamodel label for a runtime node_type (e.g. "heritage_entity"
  *  → "Heritage Entity"); falls back to the node_type string when none is defined. */
 export function nodeLabel(nodeType: string): string {
+  // MICRO-PT66 · a CIDOC entity is named by its class, «E57 Material»
+  if (isCidocClass(nodeType)) return cidocClassLabel(nodeType);
   const cls = TYPE_TO_CLASS.get(nodeType);
   return (cls && CLASS_TO_LABEL.get(cls)) || nodeType;
 }
@@ -446,6 +458,8 @@ const _TRANSLATIONS = (
  *  fallback (TRAD1). Chain: sidecar[class].description[locale] → sidecar en →
  *  the datamodel's own English string (which the sidecar's en mirrors). */
 export function typeDescription(nodeType: string | undefined): string {
+  // MICRO-PT66 · a CIDOC entity: the first sentence of its class's scope note
+  if (isCidocClass(nodeType)) return cidocClassInfo(nodeType)?.note ?? "";
   const className = TYPE_TO_CLASS.get(nodeType ?? "");
   if (!className) return "";
   // MICRO-PT32 · EMBARGO · as `typeLabel`: the lab's words for the type (the
@@ -467,6 +481,9 @@ export function typeDescription(nodeType: string | undefined): string {
  *  (`nodeLabel`). The «Aggiungi» menu says «Estrattore» in Italian because the
  *  datamodel says so, not because a UI string does. */
 export function typeLabel(nodeType: string): string {
+  // MICRO-PT66 · a CIDOC entity reads as its class («E57 Material»), not as
+  // «CIDOC entity»: the class is what the node is
+  if (isCidocClass(nodeType)) return cidocClassLabel(nodeType);
   const className = TYPE_TO_CLASS.get(nodeType);
   // MICRO-PT32 (E.D., 9 Dec 2026, 14:47) · EMBARGO · the interface's word for a
   // type whose datamodel label is not the one shown — the FunctionalUnitNodeGroup
@@ -884,7 +901,7 @@ export function classIsA(className: string, ancestor: string): boolean {
 
 /** node_types whose class ancestry includes the given class name. */
 export function typesOfClass(className: string): string[] {
-  return [...TYPE_TO_CLASS.keys()].filter((t) =>
+  return [...TYPE_TO_CLASS_MAP.keys()].filter((t) =>
     ancestorsOf(t).includes(className),
   );
 }

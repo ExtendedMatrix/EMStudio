@@ -95,6 +95,68 @@ cp "$CFG/em_qualia_types.json" "$DST/"
 # MICRO-E (16 Nov 2026) · the colour scales of the visual manager, EM Tools' own
 # (s3dgraphy.color_schemes): the Space's «Colori ▾» reads them (space-colours.ts)
 [ -f "$CFG/em_color_ramps.json" ] && cp "$CFG/em_color_ramps.json" "$DST/"
+# MICRO-PT66 (E.D., 13 and 18 Dec 2026) · the CIDOC classes a node may BE when
+# it has no EM type (s3Dgraphy CidocEntityNode: node_type = the compact class,
+# nodes 1.6.78): a SLIM index of the registry (cidoc_registry/*.generated.json,
+# ~580 KB) — per class its family (the glyph, em_visual_rules
+# 2d_render_glyph_types.cidoc_glyphs), code, label, ontology, scope note's first
+# sentence, and the EM types it may be PROMOTED to (the registry's retro-map:
+# the types implementing the class, and those implementing a DIRECT subclass).
+# Written from the same checkout in the same run; nothing hand-edited.
+if [ -d "$CFG/cidoc_registry" ]; then
+  PYC=python3
+  [ -x "$SIBLING/.venv/bin/python" ] && PYC="$SIBLING/.venv/bin/python"
+  "$PYC" - "$CFG" "$DST/cidoc_classes.json" <<'PYEOF'
+import json, pathlib, re, sys
+cfg, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+reg = cfg / "cidoc_registry"
+fams = json.loads((reg / "families.json").read_text(encoding="utf-8"))
+node_reg = json.loads((cfg / "node_registry.generated.json").read_text(encoding="utf-8"))
+entries = node_reg.get("node_types", node_reg)
+def node_type_of(cls):
+    e = entries.get(cls) if isinstance(entries, dict) else None
+    return (e or {}).get("node_type") or None
+promote_of = {}
+try:
+    sys.path.insert(0, str(cfg.parent.parent))       # <checkout>/src
+    from s3dgraphy import cidoc_registry as cr
+    for curie in cr.classes():
+        info = cr.em_types_for(curie)
+        direct = set(cr.lookup(curie) and [s for s in cr.subclasses(curie)
+                                           if curie in (cr.lookup(s) or {}).get("superclasses", [])])
+        names = list(info["em_types"]) + [v["em_type"] for v in info["em_types_via_subclass"]
+                                          if v["cidoc"] in direct]
+        nts = []
+        for n in names:
+            nt = node_type_of(n) or n
+            if nt not in nts:
+                nts.append(nt)
+        promote_of[curie] = nts
+except Exception as exc:                                # noqa: BLE001
+    print(f"cidoc_classes: no promotion targets ({exc})", file=sys.stderr)
+classes, versions = {}, {}
+for f in sorted(reg.glob("*.generated.json")):
+    doc = json.loads(f.read_text(encoding="utf-8"))
+    prefix = doc["prefix"]
+    versions[prefix] = doc.get("version")
+    for local, c in doc["classes"].items():
+        curie = f"{prefix}:{local}"
+        note = re.sub(r"^Scope note:\s*", "", str(c.get("scope_note") or "")).strip()
+        first = note.split("\n")[0]
+        m = re.match(r"(.+?\.)(\s|$)", first)
+        classes[curie] = {"code": c.get("code"), "label": c.get("label"),
+                          "family": c.get("family") or "entity", "ontology": prefix,
+                          "note": (m.group(1) if m else first)[:400],
+                          "promote": promote_of.get(curie, [])}
+doc = {"_generated": "frontend/scripts/sync-datamodels.sh from s3Dgraphy cidoc_registry (MICRO-PT66)",
+       "families_version": fams.get("version"), "ontologies": versions,
+       "families": [{"id": f["id"], "label": f["label"], "anchors": f.get("anchors", [])}
+                    for f in fams["families"]],
+       "classes": dict(sorted(classes.items()))}
+out.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+print(f"cidoc_classes.json: {len(classes)} classes, {sum(1 for c in classes.values() if c['promote'])} promotable")
+PYEOF
+fi
 mkdir -p "$DST/icons2d"
 # BOTH raster and vector. Only `*.png` was copied here, which is why EMStudio drew
 # no SVG icons even after 28 of them shipped in s3Dgraphy: the renderer prefers

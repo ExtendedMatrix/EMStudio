@@ -188,10 +188,17 @@ const GLYPH_TYPES = rules["2d_render_glyph_types"].types;
   // of PT45's still waiting
   // MICRO-PT50 (visual rules 1.6.67, 12 Dec 2026): the crown «in attesa» approved
   // too, and renamed crown:pending (crown:researcher an alias until 1.7.0)
+  // MICRO-PT66 (visual rules 1.6.70, 18 Dec 2026): the CIDOC entities with no EM
+  // type — one glyph per family of the registry and three of a class (E57, E30,
+  // E74) — drafts on a hexagonal plate, awaiting E.D.'s approval
   const DRAFTS_AWAITING = new Set(["site"]);
+  const isCidocDraft = (k) => k.startsWith("cidoc:");
   eq(Object.entries(rules["2d_glyphs"]).filter(([, e]) => e && typeof e === "object" && e.draft)
-       .map(([k]) => k).filter((k) => !DRAFTS_AWAITING.has(k)), [],
-     "no glyph is a draft but the site's (1.6.41): the crown «in attesa» approved in 1.6.67");
+       .map(([k]) => k).filter((k) => !DRAFTS_AWAITING.has(k) && !isCidocDraft(k)), [],
+     "no glyph is a draft but the site's (1.6.41) and PT66's CIDOC ones (1.6.70)");
+  const cidocKeys = Object.keys(rules["2d_glyphs"]).filter(isCidocDraft);
+  ok(cidocKeys.length === 22 && cidocKeys.every((k) => rules["2d_glyphs"][k].draft),
+     `PT66 · the 22 CIDOC glyphs are there and all drafts (${cidocKeys.length})`);
   for (const k of ["heritage_valuation", "heritage_valuation:pending", "heritage_declaration", "community", "crown", "crown:pending"])
     ok(rules["2d_glyphs"][k] && !rules["2d_glyphs"][k].draft && !/\/bozze\//.test(rules["2d_glyphs"][k].source),
        `${k}: approved by E.D. (MICRO-PT48), drawn from ${rules["2d_glyphs"][k]?.source}`);

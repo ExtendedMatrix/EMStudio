@@ -25,6 +25,7 @@
  */
 import rules from "./assets/em_visual_rules.json";
 import { HDTO_GLYPHS, HDTO_GLYPH_TYPES } from "./hdto-glyphs";
+import { cidocGlyphKey } from "./cidoc-entities";
 import { basename } from "./paths";
 
 interface RawLayer {
@@ -166,6 +167,10 @@ export function glyphFor(nodeType: string, data?: Record<string, unknown> | null
   if (vk) { const vg = glyphByKey(vk); if (vg) return vg; }
   if (GLYPH_TYPES.has(nodeType)) return glyphByKey(nodeType);
   if (HDTO_GLYPH_TYPES.has(nodeType)) return glyphByKey(nodeType);
+  // MICRO-PT66 · a CIDOC entity (node_type = a registry class): the hexagonal
+  // plate of its class or its family (visual rules 1.6.70, cidoc_glyphs)
+  const ck = cidocGlyphKey(nodeType);
+  if (ck) return glyphByKey(ck);
   const kind = data?.["dtc_kind"];
   if (typeof kind === "string") return glyphByKey(`dtc:${kind}`);
   const dk = dataGlyphKey(nodeType, data);

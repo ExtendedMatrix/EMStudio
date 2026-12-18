@@ -1,0 +1,1719 @@
+{
+ "_generated": "frontend/scripts/sync-datamodels.sh from s3Dgraphy cidoc_registry (MICRO-PT66)",
+ "families_version": "1.0",
+ "ontologies": {
+  "crm": "7.1.3",
+  "crmarchaeo": "2.1.1",
+  "crmdig": "5.0",
+  "crmgeo": "2.0.1",
+  "crminf": "1.2.1",
+  "crmsci": "3.2"
+ },
+ "families": [
+  {
+   "id": "actor",
+   "label": {
+    "en": "Actor",
+    "it": "Attore"
+   },
+   "anchors": [
+    "crm:E39_Actor"
+   ]
+  },
+  {
+   "id": "feature",
+   "label": {
+    "en": "Physical feature",
+    "it": "Caratteristica fisica"
+   },
+   "anchors": [
+    "crm:E26_Physical_Feature"
+   ]
+  },
+  {
+   "id": "place",
+   "label": {
+    "en": "Place",
+    "it": "Luogo"
+   },
+   "anchors": [
+    "crm:E53_Place"
+   ]
+  },
+  {
+   "id": "event",
+   "label": {
+    "en": "Event",
+    "it": "Evento"
+   },
+   "anchors": [
+    "crm:E5_Event"
+   ]
+  },
+  {
+   "id": "period",
+   "label": {
+    "en": "Period",
+    "it": "Periodo"
+   },
+   "anchors": [
+    "crm:E4_Period"
+   ]
+  },
+  {
+   "id": "time",
+   "label": {
+    "en": "Time-span",
+    "it": "Arco di tempo"
+   },
+   "anchors": [
+    "crm:E52_Time-Span"
+   ]
+  },
+  {
+   "id": "spacetime",
+   "label": {
+    "en": "Spacetime volume",
+    "it": "Volume spazio-temporale"
+   },
+   "anchors": [
+    "crm:E92_Spacetime_Volume"
+   ]
+  },
+  {
+   "id": "condition",
+   "label": {
+    "en": "Condition",
+    "it": "Stato"
+   },
+   "anchors": [
+    "crm:E3_Condition_State"
+   ]
+  },
+  {
+   "id": "belief",
+   "label": {
+    "en": "Belief",
+    "it": "Credenza"
+   },
+   "anchors": [
+    "crminf:I2_Belief"
+   ]
+  },
+  {
+   "id": "appellation",
+   "label": {
+    "en": "Appellation",
+    "it": "Denominazione"
+   },
+   "anchors": [
+    "crm:E41_Appellation"
+   ]
+  },
+  {
+   "id": "type",
+   "label": {
+    "en": "Type",
+    "it": "Tipo"
+   },
+   "anchors": [
+    "crm:E55_Type"
+   ]
+  },
+  {
+   "id": "information",
+   "label": {
+    "en": "Information",
+    "it": "Informazione"
+   },
+   "anchors": [
+    "crm:E73_Information_Object"
+   ]
+  },
+  {
+   "id": "conceptual",
+   "label": {
+    "en": "Conceptual object",
+    "it": "Oggetto concettuale"
+   },
+   "anchors": [
+    "crm:E28_Conceptual_Object"
+   ]
+  },
+  {
+   "id": "dimension",
+   "label": {
+    "en": "Dimension",
+    "it": "Dimensione"
+   },
+   "anchors": [
+    "crm:E54_Dimension"
+   ]
+  },
+  {
+   "id": "matter",
+   "label": {
+    "en": "Matter",
+    "it": "Materia"
+   },
+   "anchors": [
+    "crmsci:S10_Material_Substantial"
+   ]
+  },
+  {
+   "id": "object",
+   "label": {
+    "en": "Physical object",
+    "it": "Oggetto fisico"
+   },
+   "anchors": [
+    "crm:E19_Physical_Object"
+   ]
+  },
+  {
+   "id": "physical",
+   "label": {
+    "en": "Physical thing",
+    "it": "Cosa fisica"
+   },
+   "anchors": [
+    "crm:E18_Physical_Thing"
+   ]
+  },
+  {
+   "id": "value",
+   "label": {
+    "en": "Value",
+    "it": "Valore"
+   },
+   "anchors": [
+    "crm:E59_Primitive_Value"
+   ]
+  },
+  {
+   "id": "entity",
+   "label": {
+    "en": "Entity",
+    "it": "Entità"
+   },
+   "anchors": [
+    "crm:E1_CRM_Entity"
+   ]
+  }
+ ],
+ "classes": {
+  "crm:E10_Transfer_of_Custody": {
+   "code": "E10",
+   "label": "Transfer of Custody",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises transfers of the physical custody or the legal responsibility for the physical custody of objects.",
+   "promote": []
+  },
+  "crm:E11_Modification": {
+   "code": "E11",
+   "label": "Modification",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises instances of E7 Activity that are undertaken to create, alter or change instances of E24 Physical Human-Made Thing.",
+   "promote": [
+    "dtc_process"
+   ]
+  },
+  "crm:E12_Production": {
+   "code": "E12",
+   "label": "Production",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises activities that are designed to, and succeed in, creating one or more new items.",
+   "promote": []
+  },
+  "crm:E13_Attribute_Assignment": {
+   "code": "E13",
+   "label": "Attribute Assignment",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises the actions of making assertions about one property of an object or any single relation between two items or concepts.",
+   "promote": []
+  },
+  "crm:E14_Condition_Assessment": {
+   "code": "E14",
+   "label": "Condition Assessment",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class describes the act of assessing the state of preservation of an object during a particular period.",
+   "promote": []
+  },
+  "crm:E15_Identifier_Assignment": {
+   "code": "E15",
+   "label": "Identifier Assignment",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises activities that result in the allocation of an identifier to an instance of E1 CRM Entity.",
+   "promote": []
+  },
+  "crm:E16_Measurement": {
+   "code": "E16",
+   "label": "Measurement",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises actions measuring physical properties and other values that can be determined by a systematic, objective procedure of direct observation of particular states of physical reality.",
+   "promote": []
+  },
+  "crm:E17_Type_Assignment": {
+   "code": "E17",
+   "label": "Type Assignment",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises the actions of classifying items of whatever kind.",
+   "promote": []
+  },
+  "crm:E18_Physical_Thing": {
+   "code": "E18",
+   "label": "Physical Thing",
+   "family": "physical",
+   "ontology": "crm",
+   "note": "This class comprises all persistent physical items with a relatively stable form, human-made or natural.",
+   "promote": [
+    "SF",
+    "RSF",
+    "FunctionalUnitNodeGroup"
+   ]
+  },
+  "crm:E19_Physical_Object": {
+   "code": "E19",
+   "label": "Physical Object",
+   "family": "object",
+   "ontology": "crm",
+   "note": "This class comprises items of a material nature that are units for documentation and have physical boundaries that separate them completely in an objective way from other objects.",
+   "promote": [
+    "SF",
+    "RSF",
+    "FunctionalUnitNodeGroup"
+   ]
+  },
+  "crm:E1_CRM_Entity": {
+   "code": "E1",
+   "label": "CRM Entity",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class comprises all things in the universe of discourse of the CIDOC Conceptual Reference Model.",
+   "promote": [
+    "Node",
+    "cidoc_entity",
+    "property",
+    "unknown",
+    "LocationNodeGroup",
+    "geo_position"
+   ]
+  },
+  "crm:E20_Biological_Object": {
+   "code": "E20",
+   "label": "Biological Object",
+   "family": "object",
+   "ontology": "crm",
+   "note": "This class comprises individual items of a material nature, which live, have lived, or are natural products of or from living organisms.",
+   "promote": [
+    "author"
+   ]
+  },
+  "crm:E21_Person": {
+   "code": "E21",
+   "label": "Person",
+   "family": "actor",
+   "ontology": "crm",
+   "note": "This class comprises real persons who live or are assumed to have lived.",
+   "promote": [
+    "author"
+   ]
+  },
+  "crm:E22_Human-Made_Object": {
+   "code": "E22",
+   "label": "Human-Made Object",
+   "family": "object",
+   "ontology": "crm",
+   "note": "This class comprises all persistent physical objects of any size that are purposely created by human activity and have physical boundaries that separate them completely in an objective way from other objects.",
+   "promote": [
+    "FunctionalUnitNodeGroup",
+    "dtc_device"
+   ]
+  },
+  "crm:E24_Physical_Human-Made_Thing": {
+   "code": "E24",
+   "label": "Physical Human-Made Thing",
+   "family": "physical",
+   "ontology": "crm",
+   "note": "This class comprises all persistent physical items of any size that are purposely created by human activity.",
+   "promote": [
+    "FunctionalUnitNodeGroup",
+    "UL"
+   ]
+  },
+  "crm:E25_Human-Made_Feature": {
+   "code": "E25",
+   "label": "Human-Made Feature",
+   "family": "feature",
+   "ontology": "crm",
+   "note": "This class comprises physical features that are purposely created by human activity, such as scratches, artificial caves, artificial water channels, etc.",
+   "promote": [
+    "UL"
+   ]
+  },
+  "crm:E26_Physical_Feature": {
+   "code": "E26",
+   "label": "Physical Feature",
+   "family": "feature",
+   "ontology": "crm",
+   "note": "This class comprises identifiable features that are physically attached in an integral way to particular physical objects.",
+   "promote": [
+    "FunctionalUnitNodeGroup",
+    "UL"
+   ]
+  },
+  "crm:E27_Site": {
+   "code": "E27",
+   "label": "Site",
+   "family": "feature",
+   "ontology": "crm",
+   "note": "This class comprises pieces of land or sea floor.",
+   "promote": [
+    "FunctionalUnitNodeGroup"
+   ]
+  },
+  "crm:E28_Conceptual_Object": {
+   "code": "E28",
+   "label": "Conceptual Object",
+   "family": "conceptual",
+   "ontology": "crm",
+   "note": "This class comprises non-material products of our minds and other human produced data that have become objects of a discourse about their identity, circumstances of creation, or historical implication.",
+   "promote": [
+    "VSF",
+    "serVSF",
+    "ParadataNodeGroup"
+   ]
+  },
+  "crm:E29_Design_or_Procedure": {
+   "code": "E29",
+   "label": "Design or Procedure",
+   "family": "information",
+   "ontology": "crm",
+   "note": "This class comprises documented plans for the execution of actions in order to achieve a result of a specific quality, form, or contents.",
+   "promote": []
+  },
+  "crm:E2_Temporal_Entity": {
+   "code": "E2",
+   "label": "Temporal Entity",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class comprises all phenomena, such as the instances of E4 Periods and E5 Events, which happen over a limited extent in time.",
+   "promote": [
+    "EpochNode",
+    "TimeBranchNodeGroup"
+   ]
+  },
+  "crm:E30_Right": {
+   "code": "E30",
+   "label": "Right",
+   "family": "conceptual",
+   "ontology": "crm",
+   "note": "This class comprises legal privileges concerning material and immaterial things or their derivatives.",
+   "promote": [
+    "license",
+    "embargo"
+   ]
+  },
+  "crm:E31_Document": {
+   "code": "E31",
+   "label": "Document",
+   "family": "information",
+   "ontology": "crm",
+   "note": "This class comprises identifiable immaterial items that make propositions about reality.",
+   "promote": [
+    "document"
+   ]
+  },
+  "crm:E32_Authority_Document": {
+   "code": "E32",
+   "label": "Authority Document",
+   "family": "information",
+   "ontology": "crm",
+   "note": "This class comprises encyclopaedia, thesauri, authority lists and other documents that define terminology or conceptual systems for consistent use.",
+   "promote": []
+  },
+  "crm:E33_E41_Linguistic_Appellation": {
+   "code": "E33",
+   "label": "Linguistic Appellation",
+   "family": "appellation",
+   "ontology": "crm",
+   "note": "",
+   "promote": []
+  },
+  "crm:E33_Linguistic_Object": {
+   "code": "E33",
+   "label": "Linguistic Object",
+   "family": "information",
+   "ontology": "crm",
+   "note": "This class comprises identifiable expressions in natural language or languages.",
+   "promote": [
+    "narrative",
+    "translation"
+   ]
+  },
+  "crm:E34_Inscription": {
+   "code": "E34",
+   "label": "Inscription",
+   "family": "information",
+   "ontology": "crm",
+   "note": "This class comprises recognisable texts that can be attached to instances of E24 Physical Human-Made Thing.",
+   "promote": []
+  },
+  "crm:E35_Title": {
+   "code": "E35",
+   "label": "Title",
+   "family": "appellation",
+   "ontology": "crm",
+   "note": "This class comprises the textual strings that within a cultural context can be clearly identified as titles due to their form.",
+   "promote": []
+  },
+  "crm:E36_Visual_Item": {
+   "code": "E36",
+   "label": "Visual Item",
+   "family": "information",
+   "ontology": "crm",
+   "note": "This class comprises the intellectual or conceptual aspects of recognisable marks and images.",
+   "promote": [
+    "annotation_region"
+   ]
+  },
+  "crm:E37_Mark": {
+   "code": "E37",
+   "label": "Mark",
+   "family": "information",
+   "ontology": "crm",
+   "note": "This class comprises symbols, signs, signatures, or short texts applied to instances of E24 Physical Human-Made Thing by arbitrary techniques, often in order to indicate such things as creator, owner, dedications, purpose, or to communicate information generally.",
+   "promote": []
+  },
+  "crm:E39_Actor": {
+   "code": "E39",
+   "label": "Actor",
+   "family": "actor",
+   "ontology": "crm",
+   "note": "This class comprises people, either individually or in groups, who have the potential to perform intentional actions of kinds for which they can be held responsible.",
+   "promote": [
+    "author_ai",
+    "author",
+    "community"
+   ]
+  },
+  "crm:E3_Condition_State": {
+   "code": "E3",
+   "label": "Condition State",
+   "family": "condition",
+   "ontology": "crm",
+   "note": "This class comprises the states of objects characterised by a certain condition over a time-span.",
+   "promote": []
+  },
+  "crm:E41_Appellation": {
+   "code": "E41",
+   "label": "Appellation",
+   "family": "appellation",
+   "ontology": "crm",
+   "note": "This class comprises all signs, either meaningful or not, or arrangements of signs following a specific syntax, that are used or can be used to refer to and identify a specific instance of some class within a certain context.",
+   "promote": []
+  },
+  "crm:E42_Identifier": {
+   "code": "E42",
+   "label": "Identifier",
+   "family": "appellation",
+   "ontology": "crm",
+   "note": "This class comprises strings or codes assigned to instances of E1 CRM Entity in order to identify them uniquely and permanently within the context of one or more organisations.",
+   "promote": []
+  },
+  "crm:E4_Period": {
+   "code": "E4",
+   "label": "Period",
+   "family": "period",
+   "ontology": "crm",
+   "note": "This class comprises sets of coherent phenomena or cultural manifestations occurring in time and space.",
+   "promote": [
+    "EpochNode",
+    "TimeBranchNodeGroup"
+   ]
+  },
+  "crm:E52_Time-Span": {
+   "code": "E52",
+   "label": "Time-Span",
+   "family": "time",
+   "ontology": "crm",
+   "note": "This class comprises abstract temporal extents, in the sense of Galilean physics, having a beginning, an end, and a duration.",
+   "promote": []
+  },
+  "crm:E53_Place": {
+   "code": "E53",
+   "label": "Place",
+   "family": "place",
+   "ontology": "crm",
+   "note": "This class comprises extents in the natural space where people live, in particular on the surface of the Earth, in the pure sense of physics: independent from temporal phenomena and matter.",
+   "promote": [
+    "LocationNodeGroup",
+    "geo_position"
+   ]
+  },
+  "crm:E54_Dimension": {
+   "code": "E54",
+   "label": "Dimension",
+   "family": "dimension",
+   "ontology": "crm",
+   "note": "This class comprises quantifiable properties that can be measured by some calibrated means and can be approximated by values, i.e.",
+   "promote": []
+  },
+  "crm:E55_Type": {
+   "code": "E55",
+   "label": "Type",
+   "family": "type",
+   "ontology": "crm",
+   "note": "This class comprises concepts denoted by terms from thesauri and controlled vocabularies used to characterize and classify instances of CIDOC CRM classes.",
+   "promote": []
+  },
+  "crm:E56_Language": {
+   "code": "E56",
+   "label": "Language",
+   "family": "type",
+   "ontology": "crm",
+   "note": "This class is a specialization of E55 Type and comprises the natural languages in the sense of concepts.",
+   "promote": []
+  },
+  "crm:E57_Material": {
+   "code": "E57",
+   "label": "Material",
+   "family": "type",
+   "ontology": "crm",
+   "note": "This class is a specialization of E55 Type and comprises the concepts of materials.",
+   "promote": []
+  },
+  "crm:E58_Measurement_Unit": {
+   "code": "E58",
+   "label": "Measurement Unit",
+   "family": "type",
+   "ontology": "crm",
+   "note": "This class is a specialization of E55 Type and comprises the types of measurement units: feet, inches, centimetres, litres, lumens, etc.",
+   "promote": []
+  },
+  "crm:E5_Event": {
+   "code": "E5",
+   "label": "Event",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises distinct, delimited and coherent processes and interactions of a material nature, in cultural, social or physical systems, involving and affecting instances of E77 Persistent Item in a way characteristic of the kind of process.",
+   "promote": [
+    "BR",
+    "ActivityNodeGroup"
+   ]
+  },
+  "crm:E63_Beginning_of_Existence": {
+   "code": "E63",
+   "label": "Beginning of Existence",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises events that bring into existence any instance of E77 Persistent Item.",
+   "promote": []
+  },
+  "crm:E64_End_of_Existence": {
+   "code": "E64",
+   "label": "End of Existence",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises events that end the existence of any instance of E77 Persistent Item.",
+   "promote": [
+    "BR"
+   ]
+  },
+  "crm:E65_Creation": {
+   "code": "E65",
+   "label": "Creation",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises events that result in the creation of conceptual items or immaterial products, such as legends, poems, texts, music, images, movies, laws, types, etc.",
+   "promote": [
+    "dtc_process"
+   ]
+  },
+  "crm:E66_Formation": {
+   "code": "E66",
+   "label": "Formation",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises events that result in the formation of a formal or informal E74 Group of people, such as a club, society, association, corporation, or nation.",
+   "promote": []
+  },
+  "crm:E67_Birth": {
+   "code": "E67",
+   "label": "Birth",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises the births of human beings.",
+   "promote": []
+  },
+  "crm:E68_Dissolution": {
+   "code": "E68",
+   "label": "Dissolution",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises the events that result in the formal or informal termination of an instance of E74 Group.",
+   "promote": []
+  },
+  "crm:E69_Death": {
+   "code": "E69",
+   "label": "Death",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises the deaths of human beings.",
+   "promote": []
+  },
+  "crm:E6_Destruction": {
+   "code": "E6",
+   "label": "Destruction",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises events that destroy one or more instances of E18 Physical Thing, such that they lose their identity as the subjects of documentation.",
+   "promote": []
+  },
+  "crm:E70_Thing": {
+   "code": "E70",
+   "label": "Thing",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This general class comprises discrete, identifiable, instances of E77 Persistent Item that are documented as single units, that either consist of matter or depend on being carried by matter and are characterized by relative stability.",
+   "promote": []
+  },
+  "crm:E71_Human-Made_Thing": {
+   "code": "E71",
+   "label": "Human-Made Thing",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class comprises discrete, identifiable human-made items that are documented as single units.",
+   "promote": [
+    "FunctionalUnitNodeGroup"
+   ]
+  },
+  "crm:E72_Legal_Object": {
+   "code": "E72",
+   "label": "Legal Object",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class comprises those material or immaterial items to which instances of E30 Right, such as the right of ownership or use, can be applied.",
+   "promote": []
+  },
+  "crm:E73_Information_Object": {
+   "code": "E73",
+   "label": "Information Object",
+   "family": "information",
+   "ontology": "crm",
+   "note": "This class comprises identifiable immaterial items, such as poems, jokes, data sets, images, texts, multimedia objects, procedural prescriptions, computer program code, algorithm or mathematical formulae, that have an objectively recognizable structure and are documented as single units.",
+   "promote": [
+    "Group",
+    "RepresentationModelNodeGroup",
+    "resource",
+    "semantic_shape",
+    "graph",
+    "document",
+    "narrative",
+    "translation",
+    "annotation_region",
+    "resource_file",
+    "representation_model",
+    "representation_model_doc",
+    "representation_model_sf",
+    "landscape_surface"
+   ]
+  },
+  "crm:E74_Group": {
+   "code": "E74",
+   "label": "Group",
+   "family": "actor",
+   "ontology": "crm",
+   "note": "This class comprises any gatherings or organizations of human individuals or groups that act collectively or in a similar way due to any form of unifying relationship.",
+   "promote": [
+    "community"
+   ]
+  },
+  "crm:E77_Persistent_Item": {
+   "code": "E77",
+   "label": "Persistent Item",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class comprises items that have persistent characteristics of structural nature substantially related to their identity and their integrity, sometimes known as “endurants” in philosophy.",
+   "promote": [
+    "author_ai"
+   ]
+  },
+  "crm:E78_Curated_Holding": {
+   "code": "E78",
+   "label": "Curated Holding",
+   "family": "physical",
+   "ontology": "crm",
+   "note": "This class comprises aggregations of instances of E18 Physical Thing that are assembled and maintained (“curated” and “preserved,” in museological terminology) by one or more instances of E39 Actor over time for a specific purpose and audience, and according to a particular collection development plan.",
+   "promote": []
+  },
+  "crm:E79_Part_Addition": {
+   "code": "E79",
+   "label": "Part Addition",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises activities that result in an instance of E18 Physical Thing being increased, enlarged, or augmented by the addition of a part.",
+   "promote": []
+  },
+  "crm:E7_Activity": {
+   "code": "E7",
+   "label": "Activity",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises actions intentionally carried out by instances of E39 Actor that result in changes of state in the cultural, social, or physical systems documented.",
+   "promote": [
+    "ActivityNodeGroup",
+    "ParadataNode"
+   ]
+  },
+  "crm:E80_Part_Removal": {
+   "code": "E80",
+   "label": "Part Removal",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises the activities that result in an instance of E18 Physical Thing being decreased by the removal of a part.",
+   "promote": []
+  },
+  "crm:E81_Transformation": {
+   "code": "E81",
+   "label": "Transformation",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises the events that result in the simultaneous destruction of one or more than one E18 Physical Thing and the creation of one or more than one E18 Physical Thing that preserves recognizable substance and structure from the first one(s) but has fundamentally different nature or identity.",
+   "promote": []
+  },
+  "crm:E83_Type_Creation": {
+   "code": "E83",
+   "label": "Type Creation",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises activities formally defining new types of items.",
+   "promote": []
+  },
+  "crm:E85_Joining": {
+   "code": "E85",
+   "label": "Joining",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises the activities that result in an instance of E39 Actor becoming a member of an instance of E74 Group.",
+   "promote": []
+  },
+  "crm:E86_Leaving": {
+   "code": "E86",
+   "label": "Leaving",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises the activities that result in an instance of E39 Actor to be disassociated from an instance of E74 Group.",
+   "promote": []
+  },
+  "crm:E87_Curation_Activity": {
+   "code": "E87",
+   "label": "Curation Activity",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises the activities that contribute to the management and the preservation and evolution of instances of E78 Curated Holding, following an implicit or explicit curation plan.",
+   "promote": []
+  },
+  "crm:E89_Propositional_Object": {
+   "code": "E89",
+   "label": "Propositional Object",
+   "family": "conceptual",
+   "ontology": "crm",
+   "note": "This class comprises immaterial items, including but not limited to stories, plots, procedural prescriptions, algorithms, laws of physics or images that are, or represent in some sense, sets of propositions about real or imaginary things and that are documented as single units or serve as topic of discourse.",
+   "promote": [
+    "VSF",
+    "serVSF",
+    "ParadataNodeGroup",
+    "license",
+    "embargo",
+    "Group",
+    "RepresentationModelNodeGroup",
+    "resource",
+    "semantic_shape",
+    "graph"
+   ]
+  },
+  "crm:E8_Acquisition": {
+   "code": "E8",
+   "label": "Acquisition",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises transfers of legal ownership from one or more instances of E39 Actor to one or more other instances of E39 Actor.",
+   "promote": []
+  },
+  "crm:E90_Symbolic_Object": {
+   "code": "E90",
+   "label": "Symbolic Object",
+   "family": "conceptual",
+   "ontology": "crm",
+   "note": "This class comprises identifiable symbols and any aggregation of symbols, such as characters, identifiers, traffic signs, emblems, texts, data sets, images, musical scores, multimedia objects, computer program code, or mathematical formulae that have an objectively recognizable structure and that are documented as single units.",
+   "promote": [
+    "Group",
+    "RepresentationModelNodeGroup",
+    "resource",
+    "semantic_shape",
+    "graph"
+   ]
+  },
+  "crm:E92_Spacetime_Volume": {
+   "code": "E92",
+   "label": "Spacetime Volume",
+   "family": "spacetime",
+   "ontology": "crm",
+   "note": "This class comprises 4-dimensional point sets (volumes) in physical spacetime (in contrast to mathematical models of it) regardless of their true geometric forms.",
+   "promote": [
+    "EpochNode",
+    "TimeBranchNodeGroup"
+   ]
+  },
+  "crm:E93_Presence": {
+   "code": "E93",
+   "label": "Presence",
+   "family": "spacetime",
+   "ontology": "crm",
+   "note": "This class comprises instances of E92 Spacetime Volume, whose temporal extent has been chosen in order to determine the spatial extent of a phenomenon over the chosen time-span.",
+   "promote": []
+  },
+  "crm:E96_Purchase": {
+   "code": "E96",
+   "label": "Purchase",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises transfers of legal ownership from one or more instances of E39 Actor to one or more different instances of E39 Actor, where the transferring party is completely compensated by the payment of a monetary amount.",
+   "promote": []
+  },
+  "crm:E97_Monetary_Amount": {
+   "code": "E97",
+   "label": "Monetary Amount",
+   "family": "dimension",
+   "ontology": "crm",
+   "note": "This class comprises quantities of monetary possessions or obligations in terms of their nominal value with respect to a particular currency.",
+   "promote": []
+  },
+  "crm:E98_Currency": {
+   "code": "E98",
+   "label": "Currency",
+   "family": "type",
+   "ontology": "crm",
+   "note": "This class comprises the units in which a monetary system, supported by an administrative authority or other community, quantifies and arithmetically compares all monetary amounts declared in the unit.",
+   "promote": []
+  },
+  "crm:E99_Product_Type": {
+   "code": "E99",
+   "label": "Product Type",
+   "family": "type",
+   "ontology": "crm",
+   "note": "This class comprises types that stand as the models for instances of E22 Human-Made Object that are produced as the result of production activities using plans exact enough to result in one or more series of uniform, functionally and aesthetically identical and interchangeable items.",
+   "promote": []
+  },
+  "crm:E9_Move": {
+   "code": "E9",
+   "label": "Move",
+   "family": "event",
+   "ontology": "crm",
+   "note": "This class comprises changes of the physical location of the instances of E19 Physical Object.",
+   "promote": []
+  },
+  "crm:PC0_Typed_CRM_Property": {
+   "code": "PC0",
+   "label": "Typed CRM Property",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class comprises all classes representing properties that have properties, thereby allowing representing n-ary relationships in RDF.",
+   "promote": []
+  },
+  "crm:PC102_has_title": {
+   "code": "PC102",
+   "label": "has title",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P102 has title'.",
+   "promote": []
+  },
+  "crm:PC107_has_current_or_former_member": {
+   "code": "PC107",
+   "label": "has current or former member",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P107 has current or former member'.",
+   "promote": []
+  },
+  "crm:PC130_shows_features_of": {
+   "code": "PC130",
+   "label": "shows features of",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P130 shows features of'.",
+   "promote": []
+  },
+  "crm:PC136_was_based_on": {
+   "code": "PC136",
+   "label": "was based on",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P136 was based on'.",
+   "promote": []
+  },
+  "crm:PC137_exemplifies": {
+   "code": "PC137",
+   "label": "exemplifies",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P137 exemplifies'.",
+   "promote": []
+  },
+  "crm:PC138_represents": {
+   "code": "PC138",
+   "label": "represents",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P138 represents'.",
+   "promote": []
+  },
+  "crm:PC139_has_alternative_form": {
+   "code": "PC139",
+   "label": "has alternative form",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P139 has alternative form'.",
+   "promote": []
+  },
+  "crm:PC144_joined_with": {
+   "code": "PC144",
+   "label": "joined with",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P144 joined with'.",
+   "promote": []
+  },
+  "crm:PC14_carried_out_by": {
+   "code": "PC14",
+   "label": "carried out by",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P14 carried out by'.",
+   "promote": []
+  },
+  "crm:PC16_used_specific_object": {
+   "code": "PC16",
+   "label": "used specific object",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P16 used specific object'.",
+   "promote": []
+  },
+  "crm:PC189_approximates": {
+   "code": "PC189",
+   "label": "approximates",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P189 approximates'.",
+   "promote": []
+  },
+  "crm:PC19_was_intended_use_of": {
+   "code": "PC19",
+   "label": "was intended use of",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P19 was intended use of'.",
+   "promote": []
+  },
+  "crm:PC3_has_note": {
+   "code": "PC3",
+   "label": "has note",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P3 has note'.",
+   "promote": []
+  },
+  "crm:PC62_depicts": {
+   "code": "PC62",
+   "label": "depicts",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P62 depicts'.",
+   "promote": []
+  },
+  "crm:PC67_refers_to": {
+   "code": "PC67",
+   "label": "refers to",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P67 refers to'.",
+   "promote": []
+  },
+  "crm:PC69_has_association_with": {
+   "code": "PC69",
+   "label": "has association with",
+   "family": "entity",
+   "ontology": "crm",
+   "note": "This class is the representation of the n-ary relationship form of the property 'P69 has association with'.",
+   "promote": []
+  },
+  "crmarchaeo:A10_Excavation_Interface": {
+   "code": "A10",
+   "label": "Excavation Interface",
+   "family": "feature",
+   "ontology": "crmarchaeo",
+   "note": "This class comprises instances of S20 Rigid Physical Feature that constitutes a surface produced through one or several instances of A1 Excavation Processing Unit.",
+   "promote": []
+  },
+  "crmarchaeo:A1_Excavation_Processing_Unit": {
+   "code": "A1",
+   "label": "Excavation Processing Unit",
+   "family": "event",
+   "ontology": "crmarchaeo",
+   "note": "This class comprises activities of excavating in the sense of archaeology, which are documented as a coherent set of actions of progressively recording and removing matter from a pre-specified location under specific rules.",
+   "promote": []
+  },
+  "crmarchaeo:A2_Stratigraphic_Volume_Unit": {
+   "code": "A2",
+   "label": "Stratigraphic Volume Unit",
+   "family": "feature",
+   "ontology": "crmarchaeo",
+   "note": "This class comprises instances of A8 Stratigraphic Unit which are connected portions of terrain or other solid structures on, in, or under the surface of earth or seafloor exhibiting some homogeneity of structure or substance and which are completely bounded by surfaces or discontinuities in substance or structure with respect to other portions of the terrain or surfaces of objects or finds.",
+   "promote": [
+    "US"
+   ]
+  },
+  "crmarchaeo:A3_Stratigraphic_Interface": {
+   "code": "A3",
+   "label": "Stratigraphic Interface",
+   "family": "feature",
+   "ontology": "crmarchaeo",
+   "note": "This class comprises instances of A8 Stratigraphic Unit, which are coherent parts of a boundary surface that appear as the result of a stratigraphic genesis event or process.",
+   "promote": [
+    "USN",
+    "USNt"
+   ]
+  },
+  "crmarchaeo:A4_Stratigraphic_Genesis": {
+   "code": "A4",
+   "label": "Stratigraphic Genesis",
+   "family": "event",
+   "ontology": "crmarchaeo",
+   "note": "This class comprises activities or processes that have produced homogeneous, distinguishable units of stratification that are in a relatively stable form from the time of their genesis until they are observed.",
+   "promote": []
+  },
+  "crmarchaeo:A5_Stratigraphic_Modification": {
+   "code": "A5",
+   "label": "Stratigraphic Modification",
+   "family": "event",
+   "ontology": "crmarchaeo",
+   "note": "This class comprises activities or processes resulting in the modification of Stratigraphic Units after their genesis through instances of A4 Stratigraphic Genesis Event.",
+   "promote": [
+    "TSU",
+    "SE"
+   ]
+  },
+  "crmarchaeo:A6_Group_Declaration_Event": {
+   "code": "A6",
+   "label": "Group Declaration Event",
+   "family": "event",
+   "ontology": "crmarchaeo",
+   "note": "This class comprises interpretive activities that lead to the recognition two or more instances of Stratigraphic Units (A8) or other Physical Thing (E18) that simultaneously exist at the time of this activity or at the time of an archaeological observation this activity refers to as source and that are attributed to be the remains of one complete instance of Physical Thing (E18) that had existed a",
+   "promote": []
+  },
+  "crmarchaeo:A7_Embedding": {
+   "code": "A7",
+   "label": "Embedding",
+   "family": "feature",
+   "ontology": "crmarchaeo",
+   "note": "This class comprises instances of A8 Stratigraphic Unit partially or completely embedding one or more instances of E20 Physical Thing and at a particular position with relative stability in one or more instances of A2 Stratigraphic Volume Units.",
+   "promote": []
+  },
+  "crmarchaeo:A8_Stratigraphic_Unit": {
+   "code": "A8",
+   "label": "Stratigraphic Unit",
+   "family": "feature",
+   "ontology": "crmarchaeo",
+   "note": "This class comprises instances of S20 Rigid Physical Features which appear as the result of a stratigraphic genesis event or process.",
+   "promote": [
+    "StratigraphicNode",
+    "USVs",
+    "USVn",
+    "serSU",
+    "serUSD",
+    "serUSVn",
+    "serUSVs",
+    "USD",
+    "US",
+    "USN",
+    "USNt"
+   ]
+  },
+  "crmarchaeo:A9_Archaeological_Excavation": {
+   "code": "A9",
+   "label": "Archaeological Excavation",
+   "family": "event",
+   "ontology": "crmarchaeo",
+   "note": "This class describes the general concept of archaeological excavation intended as a coordinated set of activities performed on an area considered as part of a broader topographical, rural, urban, or monumental context.",
+   "promote": []
+  },
+  "crmdig:D10_Software_Execution": {
+   "code": "D10",
+   "label": "Software Execution",
+   "family": "event",
+   "ontology": "crmdig",
+   "note": "This class comprises events by which a digital device runs a software program or a series of computing operations on a digital object as a single task, which is completely determined by its digital input, the software and the generic properties of the device.",
+   "promote": []
+  },
+  "crmdig:D11_Digital_Measurement_Event": {
+   "code": "D11",
+   "label": "Digital Measurement Event",
+   "family": "event",
+   "ontology": "crmdig",
+   "note": "This class comprises actions measuring physical properties using a digital device, that are determined by a systematic procedure and creates an instance of D9 Data Object, which is stored on an instance of D13 Digital Information Carrier.",
+   "promote": []
+  },
+  "crmdig:D12_Data_Transfer_Event": {
+   "code": "D12",
+   "label": "Data Transfer Event",
+   "family": "event",
+   "ontology": "crmdig",
+   "note": "This class comprises events that transfer a digital object from one digital carrier to another.",
+   "promote": [
+    "dtc_acquisition"
+   ]
+  },
+  "crmdig:D13_Digital_Information_Carrier": {
+   "code": "D13",
+   "label": "Digital Information Carrier",
+   "family": "object",
+   "ontology": "crmdig",
+   "note": "This class comprises all instances of E22 Human-Made Object that are explicitly designed to be used as persistent digital physical carriers of instances of D1 Digital Object.",
+   "promote": []
+  },
+  "crmdig:D14_Software": {
+   "code": "D14",
+   "label": "Software",
+   "family": "information",
+   "ontology": "crmdig",
+   "note": "This class comprises software codes, computer programs, procedures and functions that are used to operate a system of digital objects.",
+   "promote": []
+  },
+  "crmdig:D1_Digital_Object": {
+   "code": "D1",
+   "label": "Digital Object",
+   "family": "information",
+   "ontology": "crmdig",
+   "note": "This class comprises identifiable immaterial items that can be represented as sets of bit sequences, such as data sets, e-texts, images, audio or video items, software, etc., and are documented as single units.",
+   "promote": [
+    "resource_file",
+    "representation_model",
+    "representation_model_doc",
+    "representation_model_sf",
+    "landscape_surface"
+   ]
+  },
+  "crmdig:D29_Annotation_Object": {
+   "code": "D29",
+   "label": "Annotation Object",
+   "family": "conceptual",
+   "ontology": "crmdig",
+   "note": "This class comprises objects that make propositions about other artefacts.",
+   "promote": []
+  },
+  "crmdig:D2_Digitization_Process": {
+   "code": "D2",
+   "label": "Digitization Process",
+   "family": "event",
+   "ontology": "crmdig",
+   "note": "This class comprises events that result in the creation of instances of D9 Data Object that represent the appearance (for instance, light reflection properties), form or recorded inner structure of an instance of E18 Physical Thing such as paper documents, statues, buildings, paintings, biological objects etc.",
+   "promote": []
+  },
+  "crmdig:D30_Annotation_Event": {
+   "code": "D30",
+   "label": "Annotation Event",
+   "family": "event",
+   "ontology": "crmdig",
+   "note": "This class comprises activities of creating an annotation in the form of an instance of D29 Annotation Object.",
+   "promote": []
+  },
+  "crmdig:D35_Area": {
+   "code": "D35",
+   "label": "Area",
+   "family": "information",
+   "ontology": "crmdig",
+   "note": "This class describes a part (of any shape or size) of interest in basically any media object stored in the Object Repository, i.e., a text, an image, a video or a 3D model.",
+   "promote": []
+  },
+  "crmdig:D3_Formal_Derivation": {
+   "code": "D3",
+   "label": "Formal Derivation",
+   "family": "event",
+   "ontology": "crmdig",
+   "note": "This class comprises events that result in the creation of a D1 Digital Object from another one following a deterministic algorithm, such that the resulting instance of digital object shares representative properties with the original object.",
+   "promote": []
+  },
+  "crmdig:D7_Digital_Machine_Event": {
+   "code": "D7",
+   "label": "Digital Machine Event",
+   "family": "event",
+   "ontology": "crmdig",
+   "note": "This class comprises events that happen on physical digital devices following a human activity that intentionally caused its immediate or delayed initiation and results in the creation of a new instance of D1 Digital Object on behalf of the human actor.",
+   "promote": [
+    "dtc_process",
+    "dtc_acquisition"
+   ]
+  },
+  "crmdig:D8_Digital_Device": {
+   "code": "D8",
+   "label": "Digital Device",
+   "family": "object",
+   "ontology": "crmdig",
+   "note": "This class comprises identifiable material items such as computers, scanners, cameras, etc.",
+   "promote": [
+    "dtc_device"
+   ]
+  },
+  "crmdig:D9_Data_Object": {
+   "code": "D9",
+   "label": "Data Object",
+   "family": "information",
+   "ontology": "crmdig",
+   "note": "This class comprises instances of D1 Digital Object that are the result of measurements or other observations and / or their algorithmic evaluation in the form of structured data, such as encoded formal propositions, CSV files (“comma separated values”) or equivalent representations.",
+   "promote": []
+  },
+  "crmgeo:SP10_DeclarativeTime-Span": {
+   "code": "SP10",
+   "label": "DeclarativeTime-Span",
+   "family": "time",
+   "ontology": "crmgeo",
+   "note": "This class comprises instances of E52 Time-Spans that represent the Time Span defined by a SP 14 Time Expression.",
+   "promote": []
+  },
+  "crmgeo:SP11_Temporal_Reference_System": {
+   "code": "SP11",
+   "label": "Temporal Reference System",
+   "family": "information",
+   "ontology": "crmgeo",
+   "note": "This class comprises systems (S) that are used to describe positions and extents in a Reference Time.",
+   "promote": []
+  },
+  "crmgeo:SP13_Phenomenal_Time-Span": {
+   "code": "SP13",
+   "label": "Phenomenal Time-Span",
+   "family": "time",
+   "ontology": "crmgeo",
+   "note": "This class comprises instances of E52 Time-Spans whose extent (U) and position is defined by the temporal projection of the spatiotemporal extent that can be observed or measured.",
+   "promote": []
+  },
+  "crmgeo:SP1_Phenomenal_Spacetime_Volume": {
+   "code": "SP1",
+   "label": "Phenomenal Spacetime Volume",
+   "family": "spacetime",
+   "ontology": "crmgeo",
+   "note": "This class comprises the 4 dimensional point sets (volumes) (S) which material phenomena (I) occupy in Space-Time (S).",
+   "promote": []
+  },
+  "crmgeo:SP2_Phenomenal_Place": {
+   "code": "SP2",
+   "label": "Phenomenal Place",
+   "family": "place",
+   "ontology": "crmgeo",
+   "note": "This class comprises instances of E53 Place (S) whose extent (U) and position is defined by the spatial projection of the spatiotemporal extent of a real world phenomenon that can be observed or measured.",
+   "promote": []
+  },
+  "crmgeo:SP3_Reference_Space": {
+   "code": "SP3",
+   "label": "Reference Space",
+   "family": "entity",
+   "ontology": "crmgeo",
+   "note": "This class comprises the (typically Eucledian) Space (S) that is at rest (I) in relation to an instance of E18 Physical Thing and extends (U) infinitely beyond it.",
+   "promote": []
+  },
+  "crmgeo:SP4_Spatial_Coordinate_Reference_System": {
+   "code": "SP4",
+   "label": "Spatial Coordinate Reference System",
+   "family": "information",
+   "ontology": "crmgeo",
+   "note": "This class comprises systems that are used to describe locations in a SP3 Reference Space (S).",
+   "promote": []
+  },
+  "crmgeo:SP6_Declarative_Place": {
+   "code": "SP6",
+   "label": "Declarative Place",
+   "family": "place",
+   "ontology": "crmgeo",
+   "note": "This class comprises instances of E53 Place (S) whose extent (U) and position is defined by an E94 Space Primitive (S).",
+   "promote": []
+  },
+  "crmgeo:SP7_Declarative_Spacetime_Volume": {
+   "code": "SP7",
+   "label": "Declarative Spacetime Volume",
+   "family": "spacetime",
+   "ontology": "crmgeo",
+   "note": "This class comprises instances of E92 Spacetime Volumes (S) whose temporal and spatial extent (U) and position is defined by a E95 Spacetime Primitive.",
+   "promote": []
+  },
+  "crminf:I10_Provenance_Statement": {
+   "code": "I10",
+   "label": "Provenance Statement",
+   "family": "conceptual",
+   "ontology": "crminf",
+   "note": "This class comprises statements about the provenance of instances of E70 Thing existing at the time of making the provenance statements.",
+   "promote": []
+  },
+  "crminf:I11_Situation": {
+   "code": "I11",
+   "label": "Situation",
+   "family": "conceptual",
+   "ontology": "crminf",
+   "note": "This class comprises sets of formal propositions characterizing a particular state of affairs as having certain relations between particular items or within certain ranges or kinds of related entities, over or within a timespan.",
+   "promote": []
+  },
+  "crminf:I12_Adopted_Belief": {
+   "code": "I12",
+   "label": "Adopted Belief",
+   "family": "belief",
+   "ontology": "crminf",
+   "note": "This class comprises the notion that an instance of E39 Actor adopted the meaning of an associated instance of I4 Proposition Set by arguments of trust from a source created by another instance of E39 Actor, and holds it as being true or in some way likely to be true.",
+   "promote": []
+  },
+  "crminf:I13_Intended_Meaning_Belief": {
+   "code": "I13",
+   "label": "Intended Meaning Belief",
+   "family": "belief",
+   "ontology": "crminf",
+   "note": "This class comprises beliefs on the part of an instance of E39 Actor that a particular I4 Proposition Set formally represents (in part or in its entirety) the intended meaning that was created by another instance of E39 Actor, without considering an opinion yet about its truth or trustworthiness.",
+   "promote": []
+  },
+  "crminf:I14_Provenance_Belief": {
+   "code": "I14",
+   "label": "Provenance Belief",
+   "family": "belief",
+   "ontology": "crminf",
+   "note": "This class comprises beliefs of an Actor that a particular instance of E70 Thing, in general available to this Actor, is identical to one present in a relevant event or context of reference in the past, such as a text in a book being sufficiently identical to the one in the claimed author’s original manuscript or edition, to be used by the Actor for citation.",
+   "promote": []
+  },
+  "crminf:I15_Provenance_Assessment": {
+   "code": "I15",
+   "label": "Provenance Assessment",
+   "family": "event",
+   "ontology": "crminf",
+   "note": "This class comprises activities of making arguments and concluding about the likely provenance of instances of E70 Thing existing at the time of this assessment.",
+   "promote": []
+  },
+  "crminf:I16_Meaning_Comprehension": {
+   "code": "I16",
+   "label": "Meaning Comprehension",
+   "family": "event",
+   "ontology": "crminf",
+   "note": "This class comprises processes of interpreting the intended meaning of parts or the whole of the content of an instance of E73 Information Object as propositions.",
+   "promote": []
+  },
+  "crminf:I17_One-Proposition_Set": {
+   "code": "I17",
+   "label": "One-Proposition Set",
+   "family": "conceptual",
+   "ontology": "crminf",
+   "note": "This class comprises proposition sets containing exactly one proposition representing a binary relationship, which is, or could, in principle, be, encoded in a knowledge representation language.",
+   "promote": []
+  },
+  "crminf:I1_Argumentation": {
+   "code": "I1",
+   "label": "Argumentation",
+   "family": "event",
+   "ontology": "crminf",
+   "note": "This class comprises the activity of making honest inferences or observations.",
+   "promote": [
+    "ParadataNode",
+    "combiner",
+    "extractor"
+   ]
+  },
+  "crminf:I2_Belief": {
+   "code": "I2",
+   "label": "Belief",
+   "family": "belief",
+   "ontology": "crminf",
+   "note": "This class comprises the notion that the associated I4 Proposition Set is to have a particular I6 Belief Value by a particular E39 Actor.",
+   "promote": []
+  },
+  "crminf:I3_Inference_Logic": {
+   "code": "I3",
+   "label": "Inference Logic",
+   "family": "conceptual",
+   "ontology": "crminf",
+   "note": "This class comprises the rules used as inputs to I5 Inference Making.",
+   "promote": []
+  },
+  "crminf:I4_Proposition_Set": {
+   "code": "I4",
+   "label": "Proposition Set",
+   "family": "conceptual",
+   "ontology": "crminf",
+   "note": "This class comprises sets of unambiguous propositions that are, or could, in principle, be, encoded in a knowledge representation language.",
+   "promote": []
+  },
+  "crminf:I5_Inference_Making": {
+   "code": "I5",
+   "label": "Inference Making",
+   "family": "event",
+   "ontology": "crminf",
+   "note": "This class comprises the action of making honest propositions and statements about particular states of affairs in reality or possible realities, or categorical descriptions of reality by using inferences from other statements based on hypotheses and any form of formal or informal logic.",
+   "promote": [
+    "combiner"
+   ]
+  },
+  "crminf:I7_Belief_Adoption": {
+   "code": "I7",
+   "label": "Belief Adoption",
+   "family": "event",
+   "ontology": "crminf",
+   "note": "This class comprises the action of an E39 Actor adopting propositions taken from an interpretation of the intended meaning of an instance of E73 Information Object as being true, or in some way likely to be true.",
+   "promote": [
+    "extractor"
+   ]
+  },
+  "crmsci:S10_Material_Substantial": {
+   "code": "S10",
+   "label": "Material Substantial",
+   "family": "matter",
+   "ontology": "crmsci",
+   "note": "This class comprises constellations of matter with a relative stability of any form sufficient to associate them with a persistent identity, such as being confined to certain extent, having a relative stability of form or structure, or containing a fixed amount of matter.",
+   "promote": []
+  },
+  "crmsci:S11_Amount_of_Matter": {
+   "code": "S11",
+   "label": "Amount of Matter",
+   "family": "matter",
+   "ontology": "crmsci",
+   "note": "This class comprises fixed amounts of matter specified as some air, some water, some soil, etc., defined by the total and integrity of their material content.",
+   "promote": [
+    "sample"
+   ]
+  },
+  "crmsci:S12_Amount_of_Fluid": {
+   "code": "S12",
+   "label": "Amount of Fluid",
+   "family": "matter",
+   "ontology": "crmsci",
+   "note": "This class comprises fixed amounts of fluid (be they gas or liquid) defined by the total of its material content, typically molecules.",
+   "promote": []
+  },
+  "crmsci:S13_Sample": {
+   "code": "S13",
+   "label": "Sample",
+   "family": "matter",
+   "ontology": "crmsci",
+   "note": "This class comprises instances of S11 Amount of Matter taken from some instance of S10 Material Substantial with the intention to be representative for some material qualities of the instance of S10 Material Substantial or part of it was taken for further analysis.",
+   "promote": [
+    "sample"
+   ]
+  },
+  "crmsci:S14_Fluid_Body": {
+   "code": "S14",
+   "label": "Fluid Body",
+   "family": "matter",
+   "ontology": "crmsci",
+   "note": "This class comprises a mass of matter in fluid form environmentally constraint in some persistent form allowing for identifying it for the management or research of material phenomena, such as a part of the sea, a river, the atmosphere or the milk in a bottle.",
+   "promote": []
+  },
+  "crmsci:S15_Observable_Entity": {
+   "code": "S15",
+   "label": "Observable Entity",
+   "family": "entity",
+   "ontology": "crmsci",
+   "note": "This class comprises instances of E5 Event or S10 Material Substantial (i.e.",
+   "promote": []
+  },
+  "crmsci:S17_Physical_Genesis": {
+   "code": "S17",
+   "label": "Physical Genesis",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises events or processes that result in (generate) physical things, man-made or natural, coming into being in the form by which they are later identified.",
+   "promote": []
+  },
+  "crmsci:S18_Alteration": {
+   "code": "S18",
+   "label": "Alteration",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises natural events or man-made processes that create, alter or change physical things, by affecting permanently their form or consistency without changing their identity.",
+   "promote": [
+    "TSU",
+    "SE"
+   ]
+  },
+  "crmsci:S19_Encounter_Event": {
+   "code": "S19",
+   "label": "Encounter Event",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises activities of Observation (S27) (substance) where an Actor (E39) encounters an instance of E18 Physical Thing, of a kind relevant for the mission of the observation or regarded as potentially relevant for some community (identity).",
+   "promote": []
+  },
+  "crmsci:S1_Matter_Removal": {
+   "code": "S1",
+   "label": "Matter Removal",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises the activities that result in an instance of S10 Material Substantial being decreased by the removal of an amount of matter.",
+   "promote": []
+  },
+  "crmsci:S20_Rigid_Physical_Feature": {
+   "code": "S20",
+   "label": "Rigid Physical Feature",
+   "family": "feature",
+   "ontology": "crmsci",
+   "note": "Any instance of this class is a physical feature with sufficient stability of form, in itself and with respect to the physical object bearing it, in order to associate a permanent reference space within which its form is invariant and at rest.",
+   "promote": [
+    "StratigraphicNode",
+    "USVs",
+    "USVn",
+    "serSU",
+    "serUSD",
+    "serUSVn",
+    "serUSVs",
+    "USD"
+   ]
+  },
+  "crmsci:S21_Measurement": {
+   "code": "S21",
+   "label": "Measurement",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises actions measuring instances of S15 Observable Entity, properties of physical things, or phenomena, states and interactions or events, that can be determined by a systematic procedure.",
+   "promote": []
+  },
+  "crmsci:S22_Segment_of_Matter": {
+   "code": "S22",
+   "label": "Segment of Matter",
+   "family": "feature",
+   "ontology": "crmsci",
+   "note": "This class comprises physical features with relative stability of form and structure within a declared spatial volume of interest.",
+   "promote": []
+  },
+  "crmsci:S23_Position_Determination": {
+   "code": "S23",
+   "label": "Position Determination",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises activities of determining the actual position of some instance of S15 Observable Entity in space and time by measuring the necessary parameters sufficient for calculating this position.",
+   "promote": []
+  },
+  "crmsci:S24_Sample_Splitting": {
+   "code": "S24",
+   "label": "Sample Splitting",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises the activity of dividing an instance of S13 Sample into new instances of S13 Sample.",
+   "promote": []
+  },
+  "crmsci:S25_Relative_Dimension": {
+   "code": "S25",
+   "label": "Relative Dimension",
+   "family": "dimension",
+   "ontology": "crmsci",
+   "note": "This class comprises quantifiable properties that can be measured by some calibrated means and were holding between two or more distinct instances of S15 Observable Entity for some time.",
+   "promote": []
+  },
+  "crmsci:S26_Angle": {
+   "code": "S26",
+   "label": "Angle",
+   "family": "dimension",
+   "ontology": "crmsci",
+   "note": "This class comprises quantifiable angles that can be measured by some calibrated means and held between a spot on some instance of S15 Observable Entity forming the geometric vertex and two directions to the position of some other instances of S15 Observable Entity.",
+   "promote": []
+  },
+  "crmsci:S27_Observation": {
+   "code": "S27",
+   "label": "Observation",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises activity of gaining scientific knowledge about particular states of physical reality through empirical evidence, experiments and measurements.",
+   "promote": []
+  },
+  "crmsci:S28_Observable_Situation": {
+   "code": "S28",
+   "label": "Observable Situation",
+   "family": "conceptual",
+   "ontology": "crmsci",
+   "note": "An instance of S28 Observable Situation can be perceived as a set of formal propositions deriving from an observation event on a constellation, an interaction or a dynamic behaviour of instances of S15 Observable Entity, or sections of these instances within a particular time-span and spatial extent that lie in the past.",
+   "promote": []
+  },
+  "crmsci:S29_Observable_Proposition": {
+   "code": "S29",
+   "label": "Observable Proposition",
+   "family": "conceptual",
+   "ontology": "crmsci",
+   "note": "This class comprises proposition sets containing exactly one binary proposition which is, or could, in principle, be, encoded in a knowledge representation language, and which characterizes an observable phenomenon, regardless of whether it has happened or not.",
+   "promote": []
+  },
+  "crmsci:S2_Sample_Taking": {
+   "code": "S2",
+   "label": "Sample Taking",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises the activity that results in taking an amount of matter as sample for further analysis from a material substantial such as a body of water, a geological formation, or an archaeological object.",
+   "promote": []
+  },
+  "crmsci:S3_Measurement_by_Sampling": {
+   "code": "S3",
+   "label": "Measurement by Sampling",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises activities of taking a sample and measuring or analysing it as one unit of activity, in which the sample is typically not identified and preserved beyond the context of this activity.",
+   "promote": []
+  },
+  "crmsci:S4_Single_Observation": {
+   "code": "S4",
+   "label": "Single Observation",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises the activity of gaining scientific knowledge about particular states of physical reality through empirical evidence, experiments, or measurements, for cases in which the observed knowledge can be described by a single binary proposition relating one instance of S15 Observable Entity to some instance of E1 CRM Entity.",
+   "promote": []
+  },
+  "crmsci:S5_Inference_Making": {
+   "code": "S5",
+   "label": "Inference Making",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises the action of making propositions and statements about particular states of affairs, in reality or in possible realities, or categorical descriptions of reality by using inferences from other statements based on hypotheses and any form of formal or informal logic.",
+   "promote": []
+  },
+  "crmsci:S6_Data_Evaluation": {
+   "code": "S6",
+   "label": "Data Evaluation",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises the action of concluding propositions on a respective reality from observational data by making evaluations based on mathematical inference rules and calculations using established hypotheses, such as the calculation of an earthquake epicentre.",
+   "promote": []
+  },
+  "crmsci:S7_Simulation_or_Prediction": {
+   "code": "S7",
+   "label": "Simulation or Prediction",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises activities of executing algorithms or software for simulating the behaviour and the properties of a system of interacting components that form part of reality or not by using a mathematical model of the respective interactions.",
+   "promote": []
+  },
+  "crmsci:S8_Categorical_Hypothesis_Building": {
+   "code": "S8",
+   "label": "Categorical Hypothesis Building",
+   "family": "event",
+   "ontology": "crmsci",
+   "note": "This class comprises the action of making categorical hypotheses based on inference rules and theories; By categorical hypotheses we mean assumptions about the kinds of interactions and related kinds of structures of a domain that have the character of “laws” of nature or human behaviour, be it necessary or probabilistic.",
+   "promote": []
+  },
+  "crmsci:S9_Property_Type": {
+   "code": "S9",
+   "label": "Property Type",
+   "family": "type",
+   "ontology": "crmsci",
+   "note": "This class comprises properties.",
+   "promote": []
+  }
+ }
+}

@@ -14325,3 +14325,35 @@ body.training-shut > main { margin-right: 40px; }
   animation: tr-pulse 1.2s ease-in-out infinite;
 }
 @keyframes tr-pulse { 50% { box-shadow: 0 0 0 7px rgba(191, 144, 0, .12), 0 0 22px rgba(191, 144, 0, .7); } }
+
+/* MICRO-PT66 · a CIDOC entity in the Inspector: its class in clear, its family,
+   the class's definition, «Promuovi a…» */
+.insp-cidoc {
+  margin: 6px 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border, #d0d0d0);
+  border-radius: var(--radius-lg, 6px);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.insp-cidoc-curie { opacity: 0.7; font-size: 11px; }
+.insp-cidoc-family, .insp-cidoc-none { opacity: 0.85; }
+.insp-cidoc-note { font-style: italic; opacity: 0.8; }
+.insp-cidoc-promote { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.insp-cidoc-dates input { width: 7em; margin-right: 4px; }
+.insp-cidoc-dates[hidden] { display: none !important; }
+.insp-cidoc-msg:empty { display: none; }
+.insp-cidoc-msg { color: var(--warn-ink, #a05a00); }
+
+/* MICRO-PT66 · the values of a column onto terms of a vocabulary */
+.me-terms-wrap { margin-top: 4px; }
+.me-terms { margin-top: 4px; padding: 4px 6px; border-left: 2px solid var(--border, #d0d0d0); }
+.me-terms[hidden] { display: none !important; }
+.me-term-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0; }
+.me-term-value { font-weight: 600; }
+.me-term { opacity: 0.85; }
+.me-term-candidates { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; }
+.me-term-pick { font-size: 11px; }
+.me-terms-quale input { width: 10em; }
