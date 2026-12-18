@@ -410,4 +410,92 @@ function xmlState(overrides = {}) {
   }
 }
 
+// ── MICRO-PT68 · the desk: a mapping FILE opened, edited, written back ──
+{
+  const { existsSync } = await import("node:fs");
+  // the file of s3Dgraphy itself, from the sibling checkout (the workspace's
+  // layout); the minimal one below runs anywhere
+  const PYA = new URL("../../../s3Dgraphy/src/s3dgraphy/mappings/pyarchinit/pyarchinit_us_mapping.json",
+                      import.meta.url).pathname;
+  const PROP = "PropertyNode";      // the library's answer (api.mapping_property_node_type)
+  const files = [];
+  if (existsSync(PYA)) files.push(["pyarchinit_us_mapping.json", JSON.parse(await readFile(PYA, "utf8"))]);
+  else console.log("  (PT68: the sibling s3Dgraphy checkout is absent — the pyArchInit file is not checked)");
+  files.push(["minimal", {
+    name: "mini", version: "1.0", table_settings: { format_type: "sqlite", table_name: "t", node_name_template: "{a}" },
+    column_mappings: {
+      id: { node_type: "US", is_id: true },
+      colour: { node_type: PROP, property_name: "color", display_name: "Colour", _comment: "kept" },
+      area: { node_type: "LocationNodeGroup", place_level: "area", notes: [{ text: "level?", status: "uncertain" }] },
+      flag: { is_filter: true },
+    },
+    excluded_columns: { junk: { hypothesis: "none", notes: [{ text: "a lock", status: "certain" }] } },
+    epoch_mappings: [{ edge_type: "has_first_epoch", period_column: "p" }],
+    notes: [{ text: "file note", status: "to_validate" }],
+    _validated_against: { schema_version: "1.1" },
+  }]);
+  for (const [label, file] of files) {
+    const st = M.openMapping({ ...M.EMPTY_STATE }, file, `/x/${label}`, PROP);
+    eq(M.buildMapping(st), file, `PT68 · ${label}: opened and saved untouched, the file comes back the same`);
+    eq(JSON.stringify(M.buildMapping(st), null, 1), JSON.stringify(file, null, 1),
+       `PT68 · ${label}: …key order included`);
+  }
+  const [, pya] = files[0][0] === "pyarchinit_us_mapping.json" ? files[0] : [null, null];
+  if (pya) {
+    const st = M.openMapping({ ...M.EMPTY_STATE }, pya, "/x/pya.json", PROP);
+    eq(st.choices.colore.role, "property", "PT68 · a PropertyNode column is a property");
+    eq(st.choices.area.role, "declared", "PT68 · a place with its level is declared: written as the file says");
+    eq(st.choices.inclusi.role, "excluded", "PT68 · an excluded column is excluded");
+    ok(st.fields.length === Object.keys(pya.column_mappings).length + Object.keys(pya.excluded_columns).length,
+       "PT68 · the fields are the file's columns and its excluded ones");
+    eq(M.missingOf(st, "quad_par"), "to_validate", "PT68 · quad_par carries its open note");
+    eq(M.missingOf(st, "colore"), null, "PT68 · colore is certain");
+    eq(M.missingOf(st, "id_us"), null, "PT68 · a key of the database, excluded for certain, is not missing");
+    ok(M.visibleFields({ ...st, onlyMissing: true }).length < st.fields.length, "PT68 · «Che cosa manca» filters");
+    // an edit: colore renamed, a note closed on quad_par, attivita mapped again, a file note added
+    const edited = { ...st, choices: { ...st.choices } };
+    edited.choices.colore = { ...st.choices.colore, property_name: "color", dirty: true };
+    edited.choices.quad_par = { ...st.choices.quad_par, notes: M.notesClosed(st.choices.quad_par.notes, 0, new Date("2026-12-19")), notesDirty: true };
+    edited.choices.attivita = { role: "property", property_name: "activity", loadedRole: "excluded", dirty: true };
+    edited.notes = M.notesWith(st.notes, M.makeNote({ ...st, noteAuthor: { name: "E.D.", orcid: "0000-0002-1825-0097" } },
+                                                    "checked with Enzo", "certain", {}, new Date("2026-12-19")));
+    edited.notesDirty = true;
+    const out = M.buildMapping(edited);
+    eq(Object.keys(out), Object.keys(pya), "PT68 · the top-level keys stay where they were");
+    eq(out.column_mappings.colore, { ...pya.column_mappings.colore, property_name: "color" },
+       "PT68 · a column edited keeps its node type, display name and order; only property_name changes");
+    eq(out.column_mappings.quad_par.notes[0].closed, "2026-12-19", "PT68 · a note closed carries its date");
+    eq(out.column_mappings.attivita, { property_name: "activity" }, "PT68 · an excluded column mapped again joins the columns");
+    ok(!("attivita" in out.excluded_columns), "PT68 · …and leaves the excluded ones");
+    eq(out.notes.at(-1), { text: "checked with Enzo", status: "certain", author: "E.D.", orcid: "0000-0002-1825-0097",
+                           date: "2026-12-19", transient: true }, "PT68 · a file note with its author, ORCID and date");
+    eq(out.epoch_mappings, pya.epoch_mappings, "PT68 · what the editor does not show goes back as it came (epoch_mappings)");
+    eq(out.footprint_layers, pya.footprint_layers, "PT68 · …footprint_layers");
+    eq(out.column_mappings.schedatore, pya.column_mappings.schedatore, "PT68 · …a person with its act");
+    // a column taken out
+    const dropped = M.buildMapping({ ...st, choices: Object.fromEntries(Object.entries(st.choices).filter(([k]) => k !== "orientamento")) });
+    ok(!("orientamento" in dropped.column_mappings), "PT68 · a column set to «not mapped» leaves the file");
+  }
+  // (c) a mapping written FROM SCRATCH: the same format the importer reads
+  const scratch = M.buildMapping({
+    ...M.EMPTY_STATE, path: "/x/t.sqlite", format: "sqlite", table: "trial", name: "trial",
+    fields: [{ name: "code", samples: ["1"], filled: 1, seen: 1 }, { name: "colour", samples: ["red"], filled: 1, seen: 1 },
+             { name: "lock", samples: ["x"], filled: 1, seen: 1 }],
+    choices: { code: { role: "id", cidoc: "A2 Stratigraphic Volume Unit" },
+               colour: { role: "property", property_name: "color", notes: [{ text: "vocabulary?", status: "to_validate" }] },
+               lock: { role: "excluded", notes: [{ text: "a lock of the database", status: "certain" }] } },
+    notes: [{ text: "first draft", status: "uncertain" }],
+  });
+  eq(scratch, { name: "trial", version: "1.0", source_settings: { format_type: "sqlite", table_name: "trial" },
+                column_mappings: { code: { cidoc: "A2 Stratigraphic Volume Unit", is_id: true },
+                                   colour: { property_name: "color", notes: [{ text: "vocabulary?", status: "to_validate" }] } },
+                excluded_columns: { lock: { notes: [{ text: "a lock of the database", status: "certain" }] } },
+                notes: [{ text: "first draft", status: "uncertain" }] },
+     "PT68 · a mapping from scratch: the contract's format, notes and excluded columns included");
+  const { writeFile } = await import("node:fs/promises");
+  await writeFile("/tmp/pt68-scratch-mapping.json", JSON.stringify(scratch, null, 1));
+  const text = await readFile(`${SRC}mapping-editor.ts`, "utf8");
+  for (const key of ["excluded_columns", "notes", "to_validate"]) ok(Sorg.nomina(text, key), `PT68 · the schema key ${key} is written by this module`);
+}
+
 console.log(`mapping-editor: ${checks} checks passed`);

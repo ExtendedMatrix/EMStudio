@@ -111,7 +111,14 @@ export interface Verdict {
  *
  *  …plus the empty role: not mapped. Which is the default, because a source has
  *  columns nobody wants and pretending otherwise is how mappings grow noise. */
-export type FieldRole = "" | "id" | "description" | "property" | "relation" | "linked";
+export type FieldRole = "" | "id" | "description" | "property" | "relation" | "linked"
+  /** MICRO-PT68 · a column OPENED from a file whose shape this editor does not
+   *  author (a place with its level, a person with an act, a document, a
+   *  filter, an identity passthrough…): written back exactly as the file says */
+  | "declared"
+  /** MICRO-PT68 · a column said NOT to travel: `excluded_columns`, with the
+   *  note that says why (mapping schema 1.1) */
+  | "excluded";
 
 export interface FieldChoice {
   role: FieldRole;
@@ -123,6 +130,76 @@ export interface FieldChoice {
    *  library's generic link), and the separator of a list in one value */
   link_edge_type?: string;
   separator?: string;
+  /** MICRO-PT68 · the NOTES of this entry (mapping schema 1.1) */
+  notes?: MappingNote[];
+  /** MICRO-PT68 · a column opened from a file: the role it had there, and
+   *  whether its mapping (`dirty`) or its notes (`notesDirty`) were touched —
+   *  an untouched column is written back exactly as it was read */
+  loadedRole?: FieldRole;
+  dirty?: boolean;
+  notesDirty?: boolean;
+}
+
+// ── MICRO-PT68 · the notes of a mapping (schema 1.1) ────────────────────────
+//
+// The state of an entry and what a note may ask are the mapping FORMAT's words
+// (s3Dgraphy `mappings.annotations`: NOTE_STATUSES, NOTE_REQUESTS), not the EM
+// language's: this module writes them as it writes `is_id`.
+
+export type NoteStatus = "certain" | "uncertain" | "to_validate" | "missing";
+export const NOTE_STATUSES: readonly NoteStatus[] = ["certain", "uncertain", "to_validate", "missing"];
+export type NoteRequest = "glyph" | "class" | "property";
+
+export interface MappingNote {
+  text: string;
+  status: NoteStatus;
+  author?: string;
+  orcid?: string;
+  /** ISO YYYY-MM-DD */
+  date?: string;
+  /** closes when the entry is decided */
+  transient?: boolean;
+  /** the ISO date it was closed: history, no longer an open item */
+  closed?: string;
+  /** the key of the entry the note speaks of (`property_name`, `cidoc`…) */
+  about?: string;
+  request?: NoteRequest;
+}
+
+/** What s3Dgraphy can do with a class or a property the mapping uses — the
+ *  library's answer (`api.mapping_capabilities`), drawn as it comes. */
+export interface Capability {
+  term: string;
+  via: string;
+  kind: "class" | "property" | "edge" | "quale";
+  in_registry: boolean;
+  compact?: string | null;
+  family?: string | null;
+  em_types?: string[];
+  glyph?: "own" | "family" | "none";
+  quale?: string | null;
+  edges?: string[];
+}
+
+/** One thing still open in a mapping (`api.mapping_open_items`). */
+export interface OpenItem {
+  kind: "note" | "excluded" | "unmapped";
+  where?: string;
+  column?: string | null;
+  status?: string;
+  text?: string;
+  about?: string;
+  request?: string;
+}
+
+/** A note still asks something: not closed and not certain. */
+export const isOpenNote = (n: MappingNote): boolean => !n.closed && n.status !== "certain";
+
+/** The state of an entry: the status of its latest open note, else certain —
+ *  the same rule as the library's `annotations.status_of`. */
+export function noteStatusOf(notes: MappingNote[] | undefined): NoteStatus {
+  const open = (notes ?? []).filter(isOpenNote);
+  return open.length ? (open[open.length - 1].status ?? "uncertain") : "certain";
 }
 
 /** MICRO-PT55 · ONE RECORD of a package: an element of the tree that is one
@@ -263,6 +340,27 @@ export interface MappingEditorState {
   /** MICRO-PT16 · EMBARGO (lab) · «Punti quota» offered among the ways of reading */
   spotOn?: boolean;
   spot?: SpotState;
+  /** MICRO-PT68 · THE DESK: a mapping FILE opened for editing — its path and
+   *  the JSON as it was read. `buildMapping` writes back onto it: what this
+   *  editor does not touch (epoch_mappings, footprint_layers, an act's kind, a
+   *  comment…) goes back as it came. Absent: a mapping written from scratch. */
+  loaded?: { path: string; mapping: Record<string, unknown>; name?: string } | null;
+  /** the file's own notes, and whether they were touched */
+  notes?: MappingNote[];
+  notesDirty?: boolean;
+  /** the relations as the file had them (a changed list is written; the same
+   *  list leaves the file's own, comments included) */
+  loadedRelations?: RelationDraft[];
+  /** what s3Dgraphy can do with each column's classes and properties, and what
+   *  is still open — the library's answers for the mapping on screen */
+  capabilities?: Record<string, Capability[]>;
+  openItems?: OpenItem[];
+  /** the targets of the contract that fail (a quale em.json lacks…) */
+  targets?: string[];
+  /** «Che cosa manca»: only the fields still open */
+  onlyMissing?: boolean;
+  /** who writes a note here (the identity of the session) */
+  noteAuthor?: { name?: string; orcid?: string };
 }
 
 /** MICRO-PT16 · a table of SPOT HEIGHTS (cores, map readings, testimonies): the
@@ -447,6 +545,14 @@ export interface MappingEditorHandlers {
   dropTrial(): void;
   exportJson(): void;
   saveToRegistry(): void;
+  /** MICRO-PT68 · THE DESK: open a mapping file (picked, or the one chosen
+   *  under «A mapping file» / «A registered mapping»), its notes, «what is
+   *  missing», write it back onto the file it came from */
+  openMappingFile?(): void;
+  editMapping?(): void;
+  setNotes?(field: string | null, notes: MappingNote[]): void;
+  setOnlyMissing?(on: boolean): void;
+  writeBack?(): void;
   /** MICRO-PT16 · the spot heights: read the table (and propose), edit the
    *  mapping, choose an epoch per category, the CRS, preview */
   spotRead?(): void;
@@ -472,6 +578,8 @@ export interface MappingEditorHandlers {
 export function buildMapping(state: MappingEditorState): Record<string, unknown> {
   // MICRO-PT55 · a PACKAGE when records were gathered: every record, the one on
   // screen as it is now, and the links; otherwise the one-record mapping of before
+  // MICRO-PT68 · a file opened for editing is written BACK onto itself
+  if (state.loaded) return mergeLoaded(state);
   if (state.records?.length) return buildPackage(state);
   const mapping: Record<string, unknown> = {
     name: state.name.trim() || "untitled-mapping",
@@ -481,6 +589,10 @@ export function buildMapping(state: MappingEditorState): Record<string, unknown>
   };
   const relations = relationsOf(state.relations);
   if (relations.length) mapping.relations = relations;
+  // MICRO-PT68 · the columns said not to travel, and the file's own notes
+  const excluded = excludedOf(state.fields, state.choices);
+  if (Object.keys(excluded).length) mapping.excluded_columns = excluded;
+  if (state.notes?.length) mapping.notes = clone(state.notes);
   return mapping;
 }
 
@@ -548,6 +660,253 @@ function relationsOf(relations: RelationDraft[]): RelationDraft[] {
     .map((r) => ({ ...r }));
 }
 
+// ── MICRO-PT68 · open a mapping file, write it back without losses ──────────
+
+/** The keys of a column THIS editor writes. Everything else on a column (its
+ *  node type when the file says it, a place's level, a person's act, a display
+ *  name, a comment) is the file's, and stays. */
+const EDITOR_KEYS = ["source_path", "cidoc", "is_id", "is_description", "target_id_column",
+                     "property_name", "is_relation", "is_linked_entity", "link_edge_type",
+                     "separator"] as const;
+/** The flags that make a column something other than a property. */
+const ROLE_FLAGS = ["is_id", "is_description", "is_relation", "is_linked_entity",
+                    "is_filter", "is_passthrough"] as const;
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const notesIn = (v: unknown): MappingNote[] =>
+  isObj(v) && Array.isArray(v.notes) ? clone(v.notes as MappingNote[]) : [];
+
+/** The role a column of a FILE plays for this editor. A property is a
+ *  `property_name` with no node type, or with the one the library says a
+ *  property is (`propertyType`); anything this editor does not author is
+ *  `declared` and goes back as it came. */
+export function roleOfColumn(column: Record<string, unknown>, propertyType?: string): FieldRole {
+  if (column.is_id) return "id";
+  if (column.is_description) return "description";
+  if (column.is_relation) return "relation";
+  if (column.is_linked_entity) return "linked";
+  const nodeType = column.node_type as string | undefined;
+  if (column.property_name && !ROLE_FLAGS.some((f) => column[f])
+      && (!nodeType || (propertyType && nodeType === propertyType))) return "property";
+  return "declared";
+}
+
+/** Whether a mapping is a package of records (MICRO-PT55). */
+export const isPackage = (m: Record<string, unknown>): boolean =>
+  Array.isArray(m.records) && (m.records as unknown[]).length > 0;
+
+/**
+ * OPEN A MAPPING FILE (MICRO-PT68). The fields are the file's columns — and its
+ * excluded ones — with the samples of a source when one was read; every column
+ * gets its role, its choices and its notes. The JSON itself is kept in
+ * `loaded`: `buildMapping` writes back onto it, so a file opened and saved
+ * untouched comes back the same. A PACKAGE opens read-only for now (its notes
+ * at file level editable): its records are written back as they are.
+ */
+export function openMapping(base: MappingEditorState, mapping: Record<string, unknown>,
+                            path: string, propertyType?: string): MappingEditorState {
+  const settings = (isObj(mapping.source_settings) ? mapping.source_settings
+                    : isObj(mapping.table_settings) ? mapping.table_settings : {}) as Record<string, unknown>;
+  const pkg = isPackage(mapping);
+  const columns = (!pkg && isObj(mapping.column_mappings) ? mapping.column_mappings : {}) as Record<string, unknown>;
+  const excluded = (isObj(mapping.excluded_columns) ? mapping.excluded_columns : {}) as Record<string, unknown>;
+  const sampled = new Map(base.fields.map((f) => [f.name, f]));
+  const fields: MappingField[] = [];
+  const choices: Record<string, FieldChoice> = {};
+  const seen = new Set<string>();
+  const addField = (name: string, sourcePath?: unknown) => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    const read = sampled.get(name);
+    fields.push(read ?? { name, samples: [], filled: 0, seen: 0,
+                          ...(typeof sourcePath === "string" ? { source_path: sourcePath } : {}) });
+  };
+  for (const [name, raw] of Object.entries(columns)) {
+    if (name.startsWith("_") || !isObj(raw)) continue;
+    addField(name, raw.source_path);
+    const role = roleOfColumn(raw, propertyType);
+    const choice: FieldChoice = { role, loadedRole: role, notes: notesIn(raw) };
+    if (typeof raw.cidoc === "string") choice.cidoc = raw.cidoc;
+    if (typeof raw.property_name === "string") choice.property_name = raw.property_name;
+    if (typeof raw.link_edge_type === "string") choice.link_edge_type = raw.link_edge_type;
+    if (typeof raw.separator === "string") choice.separator = raw.separator;
+    choices[name] = choice;
+  }
+  for (const [name, raw] of Object.entries(excluded)) {
+    if (name.startsWith("_") || !isObj(raw)) continue;
+    addField(name);
+    choices[name] = { role: "excluded", loadedRole: "excluded", notes: notesIn(raw) };
+  }
+  // the columns of a source read before the file: still there, not mapped
+  for (const f of base.fields) if (!seen.has(f.name)) { seen.add(f.name); fields.push(f); }
+  const relations: RelationDraft[] = [];
+  let plain = true;
+  for (const r of (Array.isArray(mapping.relations) ? mapping.relations : []) as unknown[]) {
+    if (isObj(r) && Object.keys(r).every((k) => ["source_column", "target_column", "edge_type"].includes(k))) {
+      relations.push({ source_column: String(r.source_column ?? ""), target_column: String(r.target_column ?? ""),
+                       edge_type: String(r.edge_type ?? "") });
+    } else plain = false;
+  }
+  return {
+    ...base,
+    loaded: { path, mapping: clone(mapping), name: path.split(/[\/]/).pop() ?? path },
+    mappingKind: "authored",
+    name: typeof mapping.name === "string" ? mapping.name : base.name,
+    format: String(settings.format_type ?? base.format ?? ""),
+    table: (settings.table_name ?? settings.sheet_name ?? base.table) as string | undefined,
+    recordPath: (settings.record_path ?? base.recordPath) as string | undefined,
+    fields: pkg ? [] : fields,
+    choices: pkg ? {} : choices,
+    relations: plain ? relations : [],
+    loadedRelations: plain ? clone(relations) : undefined,
+    notes: Array.isArray(mapping.notes) ? clone(mapping.notes as MappingNote[]) : [],
+    notesDirty: false,
+    records: undefined, activeRecord: undefined, recordLinks: undefined,
+    verdict: null, applied: null, onlyMissing: base.onlyMissing ?? false,
+  };
+}
+
+/** A column written again by this editor, onto the file's own: the file's keys
+ *  in the file's order, the editor's keys replaced (or removed), new ones last.
+ *  A column whose ROLE changed keeps only what names it (display name,
+ *  description, comments) from the file. */
+function mergeColumn(src: Record<string, unknown>, built: Record<string, unknown>,
+                     roleChanged: boolean): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const keepOnRoleChange = (k: string) => k === "display_name" || k === "description" || k.startsWith("_");
+  for (const [k, v] of Object.entries(src)) {
+    if (k === "notes") { out.notes = v; continue; }
+    if ((EDITOR_KEYS as readonly string[]).includes(k)) {
+      if (k in built) out[k] = built[k];
+    } else if (!roleChanged || keepOnRoleChange(k)) out[k] = v;
+  }
+  for (const [k, v] of Object.entries(built)) if (!(k in out)) out[k] = v;
+  return out;
+}
+
+function withNotes(entry: Record<string, unknown>, choice: FieldChoice | undefined): Record<string, unknown> {
+  if (!choice?.notesDirty) return entry;
+  const out = { ...entry };
+  if (choice.notes?.length) out.notes = clone(choice.notes); else delete out.notes;
+  return out;
+}
+
+/** THE FILE WRITTEN BACK (MICRO-PT68): the opened JSON with the editor's
+ *  changes on it — and nothing else changed. Key order is the file's. */
+function mergeLoaded(state: MappingEditorState): Record<string, unknown> {
+  const src = state.loaded!.mapping;
+  if (isPackage(src)) {
+    const out = clone(src);
+    if (state.notesDirty) { if (state.notes?.length) out.notes = clone(state.notes); else delete out.notes; }
+    return out;
+  }
+  const srcCols = (isObj(src.column_mappings) ? src.column_mappings : {}) as Record<string, unknown>;
+  const srcExcl = (isObj(src.excluded_columns) ? src.excluded_columns : {}) as Record<string, unknown>;
+  const editable: Record<string, FieldChoice> = {};
+  for (const [name, c] of Object.entries(state.choices)) {
+    if (c.role && c.role !== "declared" && c.role !== "excluded") editable[name] = c;
+  }
+  const built = columnsOf(state.format, state.fields, editable);
+  const columns: Record<string, unknown> = {};
+  for (const [name, raw] of Object.entries(srcCols)) {
+    if (name.startsWith("_") || !isObj(raw)) { columns[name] = raw; continue; }
+    const choice = state.choices[name];
+    if (!choice || !choice.role || choice.role === "excluded") continue;   // unmapped, or now excluded
+    if (choice.role === "declared" || !choice.dirty) { columns[name] = withNotes(clone(raw), choice); continue; }
+    columns[name] = withNotes(mergeColumn(raw, built[name] ?? {}, choice.role !== choice.loadedRole), choice);
+  }
+  for (const field of state.fields) {
+    const choice = state.choices[field.name];
+    if (field.name in columns || !choice || !built[field.name]) continue;
+    const col = { ...built[field.name] };
+    if (choice.notes?.length) col.notes = clone(choice.notes);
+    columns[field.name] = col;
+  }
+  const excluded: Record<string, unknown> = {};
+  for (const [name, raw] of Object.entries(srcExcl)) {
+    if (name.startsWith("_") || !isObj(raw)) { excluded[name] = raw; continue; }
+    const choice = state.choices[name];
+    if (choice?.role !== "excluded") continue;                               // now mapped, or dropped
+    excluded[name] = withNotes(clone(raw), choice);
+  }
+  for (const field of state.fields) {
+    const choice = state.choices[field.name];
+    if (choice?.role !== "excluded" || field.name in excluded) continue;
+    const was = isObj(srcCols[field.name]) ? srcCols[field.name] as Record<string, unknown> : {};
+    excluded[field.name] = {
+      ...(was.display_name ? { display_name: was.display_name } : {}),
+      notes: clone(choice.notes ?? []),
+    };
+  }
+  const relations = relationsOf(state.relations);
+  const relationsSame = state.loadedRelations !== undefined
+    && JSON.stringify(relations) === JSON.stringify(relationsOf(state.loadedRelations));
+  const out: Record<string, unknown> = {};
+  const settingsKey = isObj(src.source_settings) ? "source_settings" : "table_settings";
+  for (const [key, value] of Object.entries(src)) {
+    if (key === "name") out.name = state.name.trim() || value;
+    else if (key === settingsKey && isObj(value)) out[key] = mergeSettings(value, state);
+    else if (key === "column_mappings") out.column_mappings = columns;
+    else if (key === "excluded_columns") { if (Object.keys(excluded).length) out.excluded_columns = excluded; }
+    else if (key === "relations") out.relations = relationsSame || state.loadedRelations === undefined ? value : relations;
+    else if (key === "notes") { if (!state.notesDirty) out.notes = value; else if (state.notes?.length) out.notes = clone(state.notes); }
+    else out[key] = value;
+  }
+  if (!("column_mappings" in out)) out.column_mappings = columns;
+  if (!("excluded_columns" in out) && Object.keys(excluded).length) out.excluded_columns = excluded;
+  if (!("relations" in src) && relations.length) out.relations = relations;
+  if (!("notes" in src) && state.notesDirty && state.notes?.length) out.notes = clone(state.notes);
+  return out;
+}
+
+function mergeSettings(src: Record<string, unknown>, state: MappingEditorState): Record<string, unknown> {
+  const out = { ...src };
+  const now = sourceSettings(state);
+  for (const [k, v] of Object.entries(now)) {
+    if (v === undefined || v === "") continue;
+    if (k === "format_type" && !state.format) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+/** The state of a field for «Che cosa manca»: the status of its notes, `unmapped`
+ *  for a column of the source or of the file that nobody mapped, null when
+ *  nothing is open (certain, or an exclusion that is certain). */
+export function missingOf(state: MappingEditorState, field: string): NoteStatus | "unmapped" | null {
+  const choice = state.choices[field];
+  if (!choice || !choice.role) return "unmapped";
+  const status = noteStatusOf(choice.notes);
+  return status === "certain" ? null : status;
+}
+
+/** The fields drawn: all, or only the ones still open. */
+export function visibleFields(state: MappingEditorState): MappingField[] {
+  return state.onlyMissing ? state.fields.filter((f) => missingOf(state, f.name) !== null) : state.fields;
+}
+
+/** A new note, dated today, by the session's author. */
+export function makeNote(state: MappingEditorState, text: string, status: NoteStatus,
+                         extra: Partial<MappingNote> = {}, today = new Date()): MappingNote {
+  const note: MappingNote = { text: text.trim(), status };
+  if (state.noteAuthor?.name) note.author = state.noteAuthor.name;
+  if (state.noteAuthor?.orcid) note.orcid = state.noteAuthor.orcid;
+  note.date = today.toISOString().slice(0, 10);
+  note.transient = true;
+  return { ...note, ...extra };
+}
+
+/** The notes of a field (or of the file, `field` null) with one added / one
+ *  closed. Pure: the caller stores the result. */
+export function notesWith(notes: MappingNote[] | undefined, add: MappingNote): MappingNote[] {
+  return [...(notes ?? []), add];
+}
+export function notesClosed(notes: MappingNote[] | undefined, index: number, today = new Date()): MappingNote[] {
+  return (notes ?? []).map((n, i) => i === index ? { ...n, closed: today.toISOString().slice(0, 10) } : n);
+}
+
 function columnsOf(format: string, fields: MappingField[],
                    choices: Record<string, FieldChoice>): Record<string, Record<string, unknown>> {
   const state = { format, fields, choices };
@@ -557,6 +916,7 @@ function columnsOf(format: string, fields: MappingField[],
   for (const field of state.fields) {
     const choice = state.choices[field.name];
     if (!choice || !choice.role) continue;         // not mapped: not in the file
+    if (choice.role === "declared" || choice.role === "excluded") continue;   // MICRO-PT68: the file's
     const column: Record<string, unknown> = {};
     if (field.source_path && field.source_path !== field.name) {
       column.source_path = field.source_path;
@@ -591,9 +951,21 @@ function columnsOf(format: string, fields: MappingField[],
         if (choice.separator) column.separator = choice.separator;
         break;
     }
+    if (choice.notes?.length) column.notes = clone(choice.notes);   // MICRO-PT68
     columns[field.name] = column;
   }
   return columns;
+}
+
+/** MICRO-PT68 · the excluded columns of a mapping written here, each with its
+ *  notes (the contract asks a note that says why). */
+function excludedOf(fields: MappingField[], choices: Record<string, FieldChoice>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const field of fields) {
+    const choice = choices[field.name];
+    if (choice?.role === "excluded") out[field.name] = { notes: clone(choice.notes ?? []) };
+  }
+  return out;
 }
 
 function sourceSettings(state: MappingEditorState): Record<string, unknown> {
@@ -681,7 +1053,11 @@ export function renderMappingEditor(host: HTMLElement,
   if (from) panel.appendChild(from);
   panel.appendChild(sourceBox(state, handlers, busy));
   panel.appendChild(mappingBox(state, handlers, busy));
-  if ((state.mappingKind ?? "authored") === "authored" && state.fields.length) {
+  // MICRO-PT68 · the desk: the file opened, its notes, what is still open
+  if ((state.mappingKind ?? "authored") === "authored" && handlers.openMappingFile) {
+    panel.appendChild(deskBox(state, handlers, busy));
+  }
+  if ((state.mappingKind ?? "authored") === "authored" && (state.fields.length || state.loaded)) {
     // MICRO-PT55 · an XML is a tree of several kinds of entity: the package of
     // records comes first, then the fields of the record on screen
     if (state.format === "xml" && handlers.addRecord) panel.appendChild(packageBox(state, handlers, busy));
@@ -1113,7 +1489,7 @@ function fieldsBox(state: MappingEditorState, h: MappingEditorHandlers,
   head.innerHTML = `<tr><th>${t("me.field")}</th><th>${t("me.samples")}</th>` +
     `<th>${t("me.mapTo")}</th><th>${t("me.role")}</th></tr>`;
   const body = document.createElement("tbody");
-  for (const field of state.fields) {
+  for (const field of visibleFields(state)) {
     body.appendChild(fieldRow(state, h, field, busy));
   }
   table.append(head, body);
@@ -1121,7 +1497,7 @@ function fieldsBox(state: MappingEditorState, h: MappingEditorHandlers,
   return section;
 }
 
-const ROLES: FieldRole[] = ["", "id", "description", "property", "relation", "linked"];
+const ROLES: FieldRole[] = ["", "id", "description", "property", "relation", "linked", "excluded"];
 
 function fieldRow(state: MappingEditorState, h: MappingEditorHandlers,
                   field: MappingField, busy: boolean): HTMLElement {
@@ -1194,9 +1570,19 @@ function fieldRow(state: MappingEditorState, h: MappingEditorHandlers,
     target.appendChild(badge);
   }
 
+  // MICRO-PT68 · what s3Dgraphy can do with this column's classes and properties
+  const caps = state.capabilities?.[field.name];
+  if (caps?.length) target.appendChild(capabilityChips(state, h, field.name, caps, busy));
+
   const role = document.createElement("td");
   const roleSelect = document.createElement("select");
   roleSelect.disabled = busy;
+  if (choice.role === "declared") {
+    const option = document.createElement("option");
+    option.value = "declared";
+    option.textContent = t("me.role.declared");
+    roleSelect.appendChild(option);
+  }
   for (const value of ROLES) {
     const option = document.createElement("option");
     option.value = value;
@@ -1218,9 +1604,213 @@ function fieldRow(state: MappingEditorState, h: MappingEditorHandlers,
     role.appendChild(propertyName);
   }
   if (choice.role === "linked") role.appendChild(linkedControls(state, h, field, choice, busy));
+  if (choice.role === "declared") {
+    const col = (state.loaded?.mapping.column_mappings as Record<string, Record<string, unknown>> | undefined)?.[field.name] ?? {};
+    const keys = Object.entries(col).filter(([k]) => !k.startsWith("_") && k !== "notes" && k !== "display_name" && k !== "description")
+      .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(" · ");
+    const said = document.createElement("p");
+    said.className = "me-muted me-declared";
+    said.textContent = t("pt68.me.declared", { keys });
+    said.title = t("pt68.me.declaredWhy");
+    role.appendChild(said);
+  }
+  // MICRO-PT68 · the state of the entry and its notes
+  if (h.setNotes && (state.loaded || choice.notes?.length || choice.role)) {
+    const status = missingOf(state, field.name);
+    if (status) {
+      const badge = document.createElement("span");
+      badge.className = `me-badge me-status me-status-${status}`;
+      badge.dataset.status = status;
+      badge.textContent = t(`pt68.me.status.${status}`);
+      name.appendChild(badge);
+    }
+    role.appendChild(notesBlock(state, h, field.name, choice.notes ?? [], busy));
+  }
+  row.dataset.field = field.name;
 
   row.append(name, samples, target, role);
   return row;
+}
+
+// ── MICRO-PT68 · the desk ───────────────────────────────────────────────────
+
+function deskBox(state: MappingEditorState, h: MappingEditorHandlers, busy: boolean): HTMLElement {
+  const section = box("pt68.me.desk");
+  section.dataset.box = "desk";
+  const row = document.createElement("div");
+  row.className = "me-row";
+  const open = document.createElement("button");
+  open.dataset.action = "open-mapping-file";
+  open.textContent = t("pt68.me.openFile");
+  open.title = t("pt68.me.openFileWhy");
+  open.disabled = busy;
+  open.addEventListener("click", () => h.openMappingFile?.());
+  row.appendChild(open);
+  if (state.loaded || state.fields.length) {
+    const label = document.createElement("label");
+    label.className = "me-check";
+    label.title = t("pt68.me.onlyMissingWhy");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.dataset.action = "only-missing";
+    input.checked = !!state.onlyMissing;
+    input.addEventListener("change", () => h.setOnlyMissing?.(input.checked));
+    label.append(input, document.createTextNode(" " + t("pt68.me.onlyMissing")));
+    row.appendChild(label);
+  }
+  section.appendChild(row);
+  if (state.loaded) {
+    const p = document.createElement("p");
+    p.className = "me-muted me-opened";
+    p.dataset.opened = state.loaded.path;
+    p.textContent = t("pt68.me.opened", { path: state.loaded.path });
+    section.appendChild(p);
+    if (isPackage(state.loaded.mapping)) {
+      const pk = document.createElement("p");
+      pk.className = "me-muted";
+      pk.textContent = t("pt68.me.package");
+      section.appendChild(pk);
+    }
+  }
+  if (state.loaded || state.fields.length) {
+    const counts = { uncertain: 0, to_validate: 0, missing: 0, unmapped: 0 };
+    for (const f of state.fields) {
+      const m = missingOf(state, f.name);
+      if (m && m !== "certain") counts[m as keyof typeof counts]++;
+    }
+    const fileOpen = noteStatusOf(state.notes);
+    if (fileOpen !== "certain") counts[fileOpen as keyof typeof counts]++;
+    const n = counts.uncertain + counts.to_validate + counts.missing + counts.unmapped;
+    const p = document.createElement("p");
+    p.className = "me-open-count";
+    p.dataset.open = String(n);
+    p.textContent = t("pt68.me.open", { n: String(n), uncertain: String(counts.uncertain),
+      validate: String(counts.to_validate), missing: String(counts.missing), unmapped: String(counts.unmapped) });
+    section.appendChild(p);
+    const head = document.createElement("p");
+    head.className = "me-subhead";
+    head.textContent = t("pt68.me.fileNotes");
+    section.appendChild(head);
+    section.appendChild(notesBlock(state, h, null, state.notes ?? [], busy, true));
+  }
+  return section;
+}
+
+/** The notes of an entry (a field, or the file with `field` null): each with its
+ *  status, author and date, closable; a new one added below. */
+function notesBlock(state: MappingEditorState, h: MappingEditorHandlers, field: string | null,
+                    notes: MappingNote[], busy: boolean, open = false): HTMLElement {
+  const wrap = document.createElement("details");
+  wrap.className = "me-notes";
+  wrap.dataset.notes = field ?? "(file)";
+  if (open || notes.some(isOpenNote)) wrap.open = notes.length > 0 && open;
+  const summary = document.createElement("summary");
+  summary.textContent = t("pt68.me.notes", { n: String(notes.length) });
+  wrap.appendChild(summary);
+  notes.forEach((note, index) => {
+    const item = document.createElement("div");
+    item.className = "me-note-item" + (isOpenNote(note) ? " open" : " shut");
+    item.dataset.status = note.status;
+    const status = document.createElement("span");
+    status.className = `me-badge me-status me-status-${note.status}`;
+    status.textContent = t(`pt68.me.status.${note.status}`);
+    const text = document.createElement("span");
+    text.className = "me-note-text";
+    text.textContent = note.text;
+    const meta = document.createElement("span");
+    meta.className = "me-muted me-note-meta";
+    meta.textContent = [note.author, note.orcid, note.date,
+                        note.about ? `· ${note.about}` : "",
+                        note.request ? `· ${t(`pt68.me.request.${note.request}`)}` : "",
+                        note.closed ? `· ${t("pt68.me.closed", { date: note.closed })}` : ""]
+      .filter(Boolean).join(" ");
+    item.append(status, text, meta);
+    if (!note.closed) {
+      const close = document.createElement("button");
+      close.className = "ghost";
+      close.dataset.action = "close-note";
+      close.textContent = t("pt68.me.closeNote");
+      close.title = t("pt68.me.closeNoteWhy");
+      close.disabled = busy;
+      close.addEventListener("click", () => h.setNotes?.(field, notesClosed(notes, index)));
+      item.appendChild(close);
+    }
+    wrap.appendChild(item);
+  });
+  const add = document.createElement("div");
+  add.className = "me-row me-note-add";
+  const text = document.createElement("input");
+  text.type = "text";
+  text.dataset.field = "note-text";
+  text.placeholder = t("pt68.me.noteText");
+  const status = document.createElement("select");
+  status.dataset.field = "note-status";
+  for (const value of NOTE_STATUSES) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = t(`pt68.me.status.${value}`);
+    status.appendChild(option);
+  }
+  status.value = "uncertain";
+  const button = document.createElement("button");
+  button.dataset.action = "add-note";
+  button.textContent = t("pt68.me.addNote");
+  button.disabled = busy;
+  button.addEventListener("click", () => {
+    if (!text.value.trim()) return;
+    h.setNotes?.(field, notesWith(notes, makeNote(state, text.value, status.value as NoteStatus)));
+  });
+  add.append(text, status, button);
+  wrap.appendChild(add);
+  return wrap;
+}
+
+/** What s3Dgraphy can do with a column's classes and properties: in its
+ *  registry or not, a glyph of its own or the family's; where something is
+ *  missing, the note that asks for it is one click away. */
+function capabilityChips(state: MappingEditorState, h: MappingEditorHandlers, field: string,
+                         caps: Capability[], busy: boolean): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "me-caps";
+  for (const cap of caps) {
+    const chip = document.createElement("span");
+    chip.className = "me-cap " + (cap.in_registry ? "ok" : "bad");
+    chip.dataset.term = cap.compact || cap.term;
+    const glyph = cap.kind === "class" && cap.glyph
+      ? t(`pt68.me.glyph.${cap.glyph}`, { family: cap.family ?? "" }) : "";
+    chip.textContent = [cap.compact || cap.term, glyph].filter(Boolean).join(" · ");
+    chip.title = [cap.via, cap.in_registry ? t("pt68.me.inRegistry") : t("pt68.me.notInRegistry"),
+                  (cap.em_types ?? []).join(", ")].filter(Boolean).join(" — ");
+    wrap.appendChild(chip);
+    const choice = state.choices[field];
+    const asked = (req: NoteRequest) => (choice?.notes ?? []).some((n) => n.request === req && !n.closed);
+    if (cap.kind === "class" && cap.glyph === "family" && !asked("glyph")) {
+      const b = document.createElement("button");
+      b.className = "ghost me-cap-act";
+      b.dataset.action = "ask-glyph";
+      b.textContent = t("pt68.me.askGlyph");
+      b.title = t("pt68.me.askGlyphWhy");
+      b.disabled = busy;
+      b.addEventListener("click", () => h.setNotes?.(field, notesWith(choice?.notes,
+        makeNote(state, t("pt68.me.askGlyphNote", { term: cap.compact || cap.term, family: cap.family ?? "" }),
+                 "missing", { request: "glyph", about: cap.via }))));
+      wrap.appendChild(b);
+    }
+    const req: NoteRequest = cap.kind === "class" ? "class" : "property";
+    if (!cap.in_registry && !asked(req)) {
+      const b = document.createElement("button");
+      b.className = "ghost me-cap-act";
+      b.dataset.action = "mark-missing";
+      b.textContent = t("pt68.me.markMissing");
+      b.title = t("pt68.me.markMissingWhy");
+      b.disabled = busy;
+      b.addEventListener("click", () => h.setNotes?.(field, notesWith(choice?.notes,
+        makeNote(state, t("pt68.me.markMissingNote", { term: cap.term }), "missing",
+                 { request: req, about: cap.via }))));
+      wrap.appendChild(b);
+    }
+  }
+  return wrap;
 }
 
 /** MICRO-PT55 · a linked entity's two questions: by which edge the record holds
@@ -1507,6 +2097,15 @@ function outputBox(state: MappingEditorState, h: MappingEditorHandlers,
   save.disabled = busy;
   save.addEventListener("click", () => h.saveToRegistry());
   acts.append(download, save);
+  if (state.loaded && h.writeBack) {
+    const write = document.createElement("button");
+    write.dataset.action = "write-back";
+    write.textContent = t("pt68.me.writeBack");
+    write.title = t("pt68.me.writeBackWhy");
+    write.disabled = busy;
+    write.addEventListener("click", () => h.writeBack?.());
+    acts.prepend(write);
+  }
   section.appendChild(acts);
 
   const preview = document.createElement("details");
@@ -1642,6 +2241,16 @@ function mappingBox(state: MappingEditorState, h: MappingEditorHandlers,
       ref.appendChild(choose);
     }
     if (!ref.isConnected) section.insertBefore(ref, section.querySelector(".me-registered, .me-recognised"));
+    // MICRO-PT68 · the mapping chosen here, opened on the desk to be edited
+    if (h.editMapping) {
+      const edit = document.createElement("button");
+      edit.dataset.action = "edit-mapping";
+      edit.textContent = t("pt68.me.edit");
+      edit.title = t("pt68.me.editWhy");
+      edit.disabled = busy || !((kind === "file" ? state.mappingPath : state.mappingName) ?? "").trim();
+      edit.addEventListener("click", () => h.editMapping?.());
+      ref.appendChild(edit);
+    }
   } else if (kind === "authored" && !state.fields.length) {
     hint.textContent = t("me.mapping.authoredEmpty");
   }

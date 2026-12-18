@@ -6292,6 +6292,28 @@ object.viewer-media {
 .me-badge { font-size: 10px; padding: 0 5px; border: 1px solid var(--border);
             border-radius: var(--radius-lg); margin-left: 4px; }
 .me-badge.me-direct { border-color: #b8893a; color: #d8bd30; }
+/* MICRO-PT68 · the desk: the state of an entry, its notes, what s3Dgraphy can do */
+.me-status-uncertain { border-color: #b8893a; color: #c99a2e; }
+.me-status-to_validate { border-color: #4a7fb5; color: #5b8fc7; }
+.me-status-missing, .me-status-unmapped { border-color: #9b3333; color: #c76060; }
+.me-status-certain { border-color: #3a8f4f; color: #3a8f4f; }
+.me-notes { margin-top: 3px; font-size: 12px; }
+.me-notes > summary { cursor: pointer; color: var(--text-muted); }
+.me-note-item { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 6px;
+                align-items: start; padding: 3px 0; border-bottom: 1px dotted var(--border); }
+.me-note-item .me-note-text { grid-column: 2; }
+.me-note-item .me-note-meta { grid-column: 2; font-size: 11px; }
+.me-note-item > button { grid-column: 3; grid-row: 1 / span 2; }
+.me-note-item.shut { opacity: .6; }
+.me-note-add input[type=text] { flex: 1; }
+.me-caps { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.me-cap { font-size: 10px; padding: 0 5px; border-radius: var(--radius-lg);
+          border: 1px solid #3a8f4f; color: var(--text-muted); }
+.me-cap.bad { border-color: #9b3333; color: #c76060; }
+.me-cap-act { font-size: 10px; padding: 0 4px; }
+.me-declared { font-size: 11px; margin: 2px 0; max-width: 26rem; }
+.me-open-count { font-weight: 600; }
+.me-subhead { margin: 6px 0 0; font-weight: 600; font-size: 12px; }
 .me-verdict { border-left: 3px solid var(--border); padding: 4px 8px;
               margin: 6px 0; }
 .me-verdict.ok { border-color: #3a8f4f; }
