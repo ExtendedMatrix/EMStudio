@@ -336,6 +336,10 @@ export const MENUS: MenuDef[] = [
       cmd("legend", "legend.full", "btn-help-legend"),
       // MICRO-TIL00 · the `import em` reference, in the browser (PYTHON_API_URL)
       cmd("pythonApi", "help.pythonApi", "btn-help-python-api"),
+      // MICRO-PT61 · a training path (.emtraining): its lessons in a trial study.
+      // Public (neither Palimpsest nor Landscape: no embargo), so no entry of the
+      // register — a course's students reach it as it is
+      cmd("openTraining", "training.menu", "btn-open-training", { title: "training.menuTitle" }),
       { ...sep, only: NOT_MAC_DESKTOP } as SepRow,
       cmd("aboutHelp", "toolbar.about", "btn-help-about", { only: NOT_MAC_DESKTOP }),
       cmd("settingsHelp", "toolbar.settingsItem", "btn-settings", { accel: "CmdOrCtrl+,", only: NOT_MAC_DESKTOP }),
