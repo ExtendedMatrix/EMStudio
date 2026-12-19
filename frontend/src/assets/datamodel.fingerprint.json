@@ -1,20 +1,20 @@
 {
-  "digest": "sha256:fc539cbfa274b99b607b18c2f818208e5cf735644ad24a7c2380e6b398a4321e",
+  "digest": "sha256:a0bde7bd744a420b8f8dbb425bc9c9bebb854795ff76e7b02920d604095c9ffa",
   "versions": {
-    "nodes": "1.6.78",
-    "node_registry": "1.6.78",
-    "connections": "1.6.74",
+    "nodes": "1.6.79",
+    "node_registry": "1.6.79",
+    "connections": "1.6.75",
     "visual_rules": "1.6.70",
-    "qualia": "1.6.28",
+    "qualia": "1.6.29",
     "translations": "1.35"
   },
   "digests": {
-    "nodes": "sha256:4120093875b0f714bddfef3b591439c15f5ede703993d46e18d4f3dce5b9bc68",
-    "node_registry": "sha256:d7a29d63da79d4dde8e7085d74ca77cb399e18a82b4c5b54b1afa40d68a9ed93",
-    "connections": "sha256:9b22144d2614ba86832227c52a3a2215c05f0b182698d3f929b2832cb9ed8432",
+    "nodes": "sha256:a71ddee1dda6b35ddaf072785e24e1c13e37ecd0db9d799549774783a93a1214",
+    "node_registry": "sha256:0135224ef3b5759600b464e6b3b9c91ff209e281d1abfcbe154455dd71b94723",
+    "connections": "sha256:1e5ae537c328c987a32606c9a02b943d512566b17577c3a94fb8a12a76dbbd72",
     "visual_rules": "sha256:72274dcebd6b08fc5ae9266d2c2a4587b35d362f104f796028efd8376c5d411d",
-    "qualia": "sha256:2d5094b2716417d7cf52077658fe49e15599f6017c8ebaae36a524e2a4b8b8b6",
-    "translations": "sha256:e4ec84d6248d6bdb07b071585b1ad10335885bdc254390481bf434882c02cc3c"
+    "qualia": "sha256:1ed1d47170fb70c684e2b9815ce2c4d70a1826e7c70896cd07ac0e8241a0d077",
+    "translations": "sha256:5f35d3e69cd036b9940dc42877f0028a46078595f4c1da7ab34b9ccd15285f6c"
   },
   "files": {
     "nodes": "s3Dgraphy_node_datamodel.json",

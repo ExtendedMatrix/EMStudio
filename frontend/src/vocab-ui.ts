@@ -27,6 +27,9 @@ export interface Candidate {
   attribution?: string;
   tier?: string;
   broader?: string[];
+  /** MICRO-PT72 · a package's vocabulary (`package`, its id) or an authority */
+  origin?: "package" | "authority";
+  package?: string | null;
 }
 
 export interface VocabHost {

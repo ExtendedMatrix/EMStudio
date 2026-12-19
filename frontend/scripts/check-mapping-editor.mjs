@@ -592,4 +592,20 @@ function xmlState(overrides = {}) {
   ok(!("notes" in M.buildMapping(st).excluded_columns["/r/Object/Code"]), "PT67 · a file-level excluded column's note can be cleared");
 }
 
+// ── MICRO-PT72 · a term says where it comes from: a package, or an authority ──
+{
+  const pkg = { uri: "https://w3id.org/extendedmatrix/profile/starc/vocab/types/decorationtechnique/tempera",
+                label: "Tempera", lang: "en", match: "exact", vocabulary: "starc.types", version: "0.1.0",
+                origin: "package", package: "starc" };
+  const aat = { uri: "http://vocab.getty.edu/aat/300015062", label: "tempera", lang: "en", match: "exact",
+                vocabulary: "getty-aat-materials", origin: "authority", package: null };
+  eq(M.termOrigin(pkg), "package starc", "PT72 · a package's term names its package");
+  eq(M.termOrigin(aat), "authority", "PT72 · an authority's term says so");
+  eq(M.termOrigin({ ...aat, origin: undefined }), "", "PT72 · a bridge before PT72 (no origin): nothing said");
+  // the term chosen from a package is written with the package's vocabulary id
+  const c = M.withTerm({ role: "property", property_name: "construction_technique" }, "Tempera", pkg);
+  eq(c.value_terms.vocabulary, "starc.types", "PT72 · the term of a package keeps its vocabulary id");
+  ok(!("origin" in c.value_terms.terms.Tempera), "PT72 · …and the origin is not written in the mapping");
+}
+
 console.log(`mapping-editor: ${checks} checks passed`);

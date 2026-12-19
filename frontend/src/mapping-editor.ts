@@ -157,7 +157,18 @@ export interface ValueTermsDraft {
   terms: Record<string, TermDraft>;
 }
 /** A candidate term (the bridge's /vocab/search, s3Dgraphy authorities). */
-export interface TermCandidate { uri: string; label: string; lang: string; match: string; vocabulary: string; version?: string }
+export interface TermCandidate { uri: string; label: string; lang: string; match: string; vocabulary: string; version?: string;
+  /** MICRO-PT72 · where the term comes from: a vocabulary an installed package
+   *  carries (`package`, its id) or one installed by itself (an authority) */
+  origin?: "package" | "authority"; package?: string | null }
+
+/** MICRO-PT72 · «pacchetto starc» / «autorità» — where a candidate term comes
+ *  from, said beside it (pure, for the checks). */
+export function termOrigin(c: TermCandidate): string {
+  if (c.origin === "package" && c.package) return t("pt72.me.origin.package", { package: c.package });
+  if (c.origin === "authority") return t("pt72.me.origin.authority");
+  return "";
+}
 
 /** The choice with `value` mapped onto `candidate` — pure, for the checks. The
  *  column's vocabulary is the first one chosen; a term from another vocabulary
@@ -2135,7 +2146,9 @@ function termsBlock(h: MappingEditorHandlers, field: MappingField, choice: Field
           b.className = "me-term-pick";
           b.dataset.termPick = c.uri;
           b.dataset.termMatch = c.match;
-          b.textContent = `${c.label} (${c.lang}) · ${c.vocabulary}${c.version ? ` ${c.version}` : ""} · ${t(`pt66.me.match.${c.match}`, undefined, c.match)}`;
+          if (c.origin) b.dataset.termOrigin = c.origin === "package" && c.package ? `package:${c.package}` : c.origin;
+          const from = termOrigin(c);
+          b.textContent = `${c.label} (${c.lang}) · ${c.vocabulary}${c.version ? ` ${c.version}` : ""}${from ? ` · ${from}` : ""} · ${t(`pt66.me.match.${c.match}`, undefined, c.match)}`;
           b.title = c.uri;
           b.addEventListener("click", () => h.setChoice(field.name,
             withTerm(choice, value, c, h.termQuale?.(c.vocabulary))));
