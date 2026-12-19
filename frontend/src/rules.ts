@@ -1244,3 +1244,27 @@ export function propertyLabel(p: { name?: string | null; data?: unknown } | null
   }
   return { label: technical, technical, term: null };
 }
+
+// MICRO-PT82 (E.D., 19 Dec 2026, decision 5) · the VALUES of a quale's closed
+// EM list in the interface language — `qualia.<id>.value_<key>` of
+// `datamodel_translations.json` (1.36+, s3Dgraphy `qualia_value_label`):
+// layer_nature «coating» → «Rivestimento». The key stays what is written.
+type _ValueTr = Record<string, Record<string, string | boolean>>;
+
+/** The label of `key` in the closed list of `quale`, in `locale` (else
+ *  English); null when the translations do not know the value. */
+export function qualiaValueLabel(quale: string, key: string, locale: string = getLocale()): string | null {
+  const row = ((_PROP_TR.qualia?.[quale] ?? {}) as unknown as _ValueTr)[`value_${key}`];
+  if (!row) return null;
+  const loc = row[locale];
+  const en = row.en;
+  return typeof loc === "string" && loc.trim() ? loc : typeof en === "string" && en.trim() ? en : null;
+}
+
+/** The keys of a closed list every one of which the translations label —
+ *  the lists s3Dgraphy declares with `terms` (layer_nature); null for a quale
+ *  with free or only indicative values (feature_shape's seeds stay free). */
+export function translatedValueKeys(quale: string, values: readonly string[] | undefined): string[] | null {
+  if (!values?.length) return null;
+  return values.every((k) => qualiaValueLabel(quale, k, "en") !== null) ? [...values] : null;
+}

@@ -8,7 +8,7 @@ import { edgeStyle, nodeStyle } from "./palette";
 import { dataGlyphLabel, glyphFor, glyphSvg } from "./glyphs";
 import { cidocClassInfo, cidocClassLabel, cidocFamilyLabel } from "./cidoc-entities";
 import { activeTheme, canvasTheme } from "./theme";
-import { classOf, conceptParts, edgeLabel, isGroupType, isStratigraphicType, isUnnumbered, nodeElementText, nodeElements, propertyLabel, stratigraphicKindLabel, stratigraphicKindOf, typeDescription, typeLabel } from "./rules";
+import { classOf, conceptParts, edgeLabel, isGroupType, isStratigraphicType, isUnnumbered, nodeElementText, nodeElements, propertyLabel, qualiaValueLabel, stratigraphicKindLabel, stratigraphicKindOf, translatedValueKeys, typeDescription, typeLabel } from "./rules";
 import { provenanceRows } from "./provenance-ui";
 import { renderObliteration } from "./obliteration-ui";
 import { renderProxyStatus } from "./proxy-status-ui";
@@ -241,6 +241,18 @@ const OPEN_WITH_ICONS: Record<string, string> = {
   blender: `<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10" r="4.6"/><circle cx="10.5" cy="10" r="1.6"/><path d="M6.6 7.2 1.8 3.6M7.2 6.4H3.4M6.3 9.4 2 9.2"/></svg>`,
   heriverse: `<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="6.5"/><path d="M2.5 9h13M9 2.5c2 2 2.8 4.2 2.8 6.5S11 13.5 9 15.5M9 2.5C7 4.5 6.2 6.7 6.2 9S7 13.5 9 15.5"/></svg>`,
 };
+
+/** MICRO-PT82 · the quale of a PropertyNode when it has a closed EM list the
+ *  datamodel translates (`rules.translatedValueKeys`), with its keys; null
+ *  otherwise (a free value keeps its text field). */
+function closedListOf(node: EmNode | null | undefined): { quale: string; keys: string[] } | null {
+  if (!node || node.node_type !== "property") return null;
+  const term = propertyLabel(node).term;
+  if (!term) return null;
+  const q = qualiaList().find((x) => x.id === term);
+  const keys = q ? translatedValueKeys(q.id, q.values) : null;
+  return q && keys ? { quale: q.id, keys } : null;
+}
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
   const e = document.createElement(tag);
@@ -964,6 +976,39 @@ export function renderInspector(
   if (node.node_type === "property" && isGeometryProperty(node)) {
     root.appendChild(el("label", "insp-field-label", t("insp.value")));
     root.appendChild(geometryValueEl(store, nodeId, cb.onJump));
+    renderQualeObject(root, store, node, cb, scope);
+  } else if (node.node_type === "property" && closedListOf(node)) {
+    // MICRO-PT82 (E.D., 19 Dec 2026, decision 5) · a quale with a CLOSED EM
+    // list whose values the datamodel translates (layer_nature): its values in
+    // the interface language, never the raw key («Rivestimento», not
+    // «coating»); the key is what is written. A source's own word (Derynia's
+    // «Preparation - lower layer», its term on data.concept) stays, as written.
+    const { quale, keys } = closedListOf(node)!;
+    root.appendChild(el("label", "insp-field-label", t("insp.value")));
+    const sel = document.createElement("select");
+    sel.className = "insp-name-input";
+    sel.dataset.propValue = nodeId;
+    sel.dataset.closedList = quale;
+    const cur = propertyValue(node);
+    if (cur && !keys.includes(cur)) {
+      const o = new Option(t("insp.valueAsWritten", { value: cur }), cur);
+      o.dataset.asWritten = "1";
+      sel.appendChild(o);
+    } else if (!cur) {
+      sel.appendChild(new Option(t("insp.valueNone"), ""));
+    }
+    for (const k of keys) {
+      const o = new Option(qualiaValueLabel(quale, k) ?? k, k);
+      o.title = k;
+      sel.appendChild(o);
+    }
+    sel.value = cur;
+    sel.title = cur && keys.includes(cur) ? t("insp.valueKeyTitle", { key: cur }) : "";
+    root.appendChild(sel);
+    cb.valueTerm?.(root, nodeId);
+    bindMulti(scope, nodeId, sel, t("multi.f.value"),
+      (n) => n.node_type === "property" && closedListOf(n)?.quale === quale,
+      (id, v) => { if (v && v !== propertyValue(store.node(id))) store.setPropertyValue(id, v); });
     renderQualeObject(root, store, node, cb, scope);
   } else if (node.node_type === "property") {
     const pdata = (node.data ?? {}) as Record<string, unknown>;
