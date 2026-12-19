@@ -18,7 +18,7 @@ import { edgeRemoved } from "./epoch-lanes";
 import { emIdMigration, isCodeProposed, isSaggio, proposalFor, settleHeaderCode, studyCode, isSite, makeSitePlace, placeEdgeType, placesIn, siteOf, sitePlaceId, studyPlace, studyKinds, withinType } from "./hdto";
 import type { HdtoRole } from "./hdto";
 import { paradataGroupName, rememberDocumentNumber } from "./naming";
-import { allowedEdgeTypes, edgeTypeFor, GENERIC_EDGE, nodeTypeForClass, planUniformSpellings } from "./rules";
+import { allowedEdgeTypes, edgeTypeFor, GENERIC_EDGE, nodeTypeForClass, planUniformSpellings, REQUESTED_EDGE_TYPE } from "./rules";
 import { isCidocClass } from "./cidoc-entities";
 import type { SpellingPlan } from "./rules";
 import { VOLATILE_KEY } from "./volatile";
@@ -1169,9 +1169,29 @@ export class DocumentStore {
       let generic = 0;
       for (const e of [...this.doc.graph.edges]) {
         if (e.source !== id && e.target !== id) continue;
+        const st = this.node(e.source)?.node_type, tt = this.node(e.target)?.node_type;
+        // MICRO-PT73 · an EM edge attached BEFORE the promotion was kept by
+        // s3Dgraphy as generic_connection with the type ASKED in its attributes
+        // (`requested_edge_type`): judge that one again, so the order of
+        // «attach has_author» and «promote» does not matter.
+        const attrs = (e.attributes ?? {}) as Record<string, unknown>;
+        const asked = attrs[REQUESTED_EDGE_TYPE];
+        if (String(e.edge_type ?? "") === GENERIC_EDGE && typeof asked === "string" && asked) {
+          const { [REQUESTED_EDGE_TYPE]: _asked, ...rest } = attrs;
+          this.deleteEdge(e);
+          if (allowedEdgeTypes(st, tt).includes(asked)) {
+            this.addEdge(e.source, e.target, asked, rest, e.id);
+          } else {
+            // still refused: the request stays while an end is a CIDOC entity
+            // (as add_edge sets it again in s3Dgraphy), else it goes
+            const keep = isCidocClass(st) || isCidocClass(tt) ? attrs : rest;
+            this.addEdge(e.source, e.target, GENERIC_EDGE, keep, e.id);
+            generic++;
+          }
+          continue;
+        }
         const et = String(e.edge_type ?? "");
         if (!et || et === GENERIC_EDGE || et.includes(":")) continue;
-        const st = this.node(e.source)?.node_type, tt = this.node(e.target)?.node_type;
         if (allowedEdgeTypes(st, tt).includes(et)) continue;
         this.deleteEdge(e);
         this.addEdge(e.source, e.target, GENERIC_EDGE, e.attributes as Record<string, unknown> | undefined, e.id);

@@ -124,6 +124,10 @@ function classAncestors(className: string): string[] {
 }
 
 export const GENERIC_EDGE = "generic_connection";
+/** MICRO-PT73 · the edge attribute s3Dgraphy's `Graph.add_edge` writes when an
+ *  EM edge towards (or from) a CIDOC entity is kept as generic_connection: the
+ *  type ASKED, judged again when the entity is promoted. */
+export const REQUESTED_EDGE_TYPE = "requested_edge_type";
 
 /** EM language version the palette/rules are aligned to (from the datamodel). */
 export const DATAMODEL_VERSION = String(

@@ -439,8 +439,9 @@ export function mergePayloads(mine: Payload, theirs: Payload): MergeOutcome {
   const nodeId = String(mine.id ?? theirs.id ?? "");
   const merged: Payload = {
     id: nodeId,
-    // identity is not a register: the newer node stamp decides, and under the
-    // same stamp the greater type name — never which side is mine
+    // identity is not a register: an EM type beats a CIDOC class (promotion is
+    // one-way, MICRO-PT73); otherwise the newer node stamp decides, and under
+    // the same stamp the greater type name — never which side is mine
     node_type: mergeType(mine, theirs),
   };
   const outcome: MergeOutcome = { payload: merged, fields: [], removed: false,
@@ -589,10 +590,21 @@ export function mergePayloads(mine: Payload, theirs: Payload): MergeOutcome {
   return outcome;
 }
 
+/** A type spelt `<prefix>:<local>` (`crm:E21_Person`) is the class of a CIDOC
+ *  entity; an EM type never carries a colon. Pure, as s3Dgraphy's twin
+ *  `crdt._is_ontology_class`: the room decides without the registry. */
+function isOntologyClass(t: unknown): boolean {
+  return typeof t === "string" && t.includes(":");
+}
+
 function mergeType(mine: Payload, theirs: Payload): unknown {
   const a = mine.node_type;
   const b = theirs.node_type;
   if (!a || !b) return a || b;
+  // MICRO-PT73 · promotion goes ONE way (CIDOC entity → EM type, never back):
+  // an EM type wins over a CIDOC class whatever the clocks say — commutative by
+  // construction, no new field. A «demotion» is a removal and a re-creation.
+  if (isOntologyClass(a) !== isOntologyClass(b)) return isOntologyClass(a) ? b : a;
   const order = clockOrder(nodeStamp(theirs), nodeStamp(mine));
   if (order === 0) return String(a) >= String(b) ? a : b;
   return order > 0 ? b : a;

@@ -435,4 +435,25 @@ const digest = (s) => K.contentDigest({ graphs: { [s.graph_id]: s },
   }
 }
 
+// ── MICRO-PT73 · la promozione va in un solo verso ─────────────────────────
+{
+  // an EM type wins over a CIDOC class whatever the clocks — in both orders,
+  // under the same stamp, and against a newer stamp on the CIDOC side
+  const cidoc = { id: "P1", node_type: "crm:E21_Person", name: "Mario Rossi",
+                  data: { created_at: T1, created_by: ANNA, modified_at: T3, modified_by: BRUNO } };
+  const em = { id: "P1", node_type: "author", name: "Mario Rossi",
+               data: { created_at: T1, created_by: ANNA, modified_at: T2, modified_by: ANNA } };
+  eq(C.mergePayloads(cidoc, em).payload.node_type, "author",
+     "PT73 · an EM type beats a CIDOC class with a newer node stamp");
+  eq(C.mergePayloads(em, cidoc).payload.node_type, "author", "PT73 · …in the other order too");
+  const same = { ...structuredClone(em), data: { ...cidoc.data } };
+  eq(C.mergePayloads(cidoc, same).payload.node_type, "author", "PT73 · …and under the same stamp");
+  // between two EM types, or two classes, the rule of before: the newer stamp
+  const usv = { ...structuredClone(em), node_type: "USV", data: { ...cidoc.data } };
+  eq(C.mergePayloads(em, usv).payload.node_type, "USV", "PT73 · two EM types: the newer stamp, as before");
+  const e74 = { ...structuredClone(cidoc), node_type: "crm:E74_Group", data: { ...em.data } };
+  eq(C.mergePayloads(cidoc, e74).payload.node_type, "crm:E21_Person",
+     "PT73 · two CIDOC classes: the newer stamp, as before");
+}
+
 console.log(`crdt: ${checks} checks passed`);

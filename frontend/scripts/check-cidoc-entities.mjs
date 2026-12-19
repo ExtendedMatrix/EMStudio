@@ -112,6 +112,25 @@ eq(M.promotionTargets("crm:E57_Material"), [], "a material has no EM type: it st
   eq(st.node("grp").node_type, "crm:E74_Group", "one undo step brings the entity back");
 }
 
+// ── MICRO-PT73 · the edge remembers the type asked ──────────────────────────
+{
+  // s3Dgraphy kept `has_author` towards an E21 as generic_connection with the
+  // type asked in the edge's attributes: promoting the entity judges it again
+  const doc = { version: "1", layout: {}, graph: { graph_id: "g", name: "g", data: {}, nodes: [
+    { id: "u1", node_type: "US", name: "US1", description: "" },
+    { id: "p1", node_type: "crm:E21_Person", name: "Mario Rossi", description: "" },
+  ], edges: [
+    { id: "u1__has_author__p1", source: "u1", target: "p1", edge_type: "generic_connection",
+      attributes: { requested_edge_type: "has_author" } },
+  ] } };
+  const st = new M.DocumentStore(doc);
+  const r = st.promoteCidocEntity("p1", "author");
+  eq(r, { generic: 0 }, "PT73 · the asked edge is not counted as generic");
+  const e = st.doc.graph.edges.find((x) => x.id === "u1__has_author__p1");
+  eq([e?.edge_type, e?.attributes?.requested_edge_type], ["has_author", undefined],
+     "PT73 · promoted: the edge is has_author, same id, and the request is gone");
+}
+
 
 // ── the filter knows them: the leaf of cidoc_entity, never «unknown» ────────
 for (const c of ["crm:E57_Material", "crm:E4_Period", "crm:E39_Actor", "crmarchaeo:A1_Excavation_Processing_Unit"]) {
