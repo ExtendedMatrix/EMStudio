@@ -500,7 +500,6 @@
    "ontology": "crm",
    "note": "This class comprises people, either individually or in groups, who have the potential to perform intentional actions of kinds for which they can be held responsible.",
    "promote": [
-    "author_ai",
     "author",
     "community"
    ]
@@ -743,9 +742,7 @@
    "family": "entity",
    "ontology": "crm",
    "note": "This class comprises items that have persistent characteristics of structural nature substantially related to their identity and their integrity, sometimes known as “endurants” in philosophy.",
-   "promote": [
-    "author_ai"
-   ]
+   "promote": []
   },
   "crm:E78_Curated_Holding": {
    "code": "E78",

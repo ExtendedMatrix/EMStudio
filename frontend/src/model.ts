@@ -20,6 +20,7 @@ import type { HdtoRole } from "./hdto";
 import { paradataGroupName, rememberDocumentNumber } from "./naming";
 import { allowedEdgeTypes, edgeTypeFor, GENERIC_EDGE, nodeTypeForClass, planUniformSpellings, REQUESTED_EDGE_TYPE } from "./rules";
 import { isCidocClass } from "./cidoc-entities";
+import { isPersonEntity } from "./person-identity";
 import type { SpellingPlan } from "./rules";
 import { VOLATILE_KEY } from "./volatile";
 import { alignPropertyAtBirth, alignPropertyPatch, alignPropertyValues, isInterpreted } from "./property-value";
@@ -1207,6 +1208,46 @@ export class DocumentStore {
         }
         this.ensureEpochTemporalParadata(id);
       }
+      return { generic };
+    });
+  }
+
+  /**
+   * MICRO-PT73 · one person, one node (s3Dgraphy `person_identity.merge_into_author`):
+   * a person entity (E21/E39) IS this human author — the entity leaves, every
+   * edge that touched it is reattached to the author with the same id (judged
+   * again with the type it asked, `requested_edge_type`; an edge between the
+   * two goes; one the author already has is not doubled). The act is recorded
+   * with who and when as the author's editorial stamp (the session's hand).
+   * The author's description is taken from the entity only when it has none.
+   * One undo step. Returns the edges kept generic, or null when refused.
+   */
+  mergePersonIntoAuthor(entityId: string, authorId: string): { generic: number } | null {
+    const ent = this.node(entityId), author = this.node(authorId);
+    if (!ent || !author || !isPersonEntity(ent) || author.node_type !== "author") return null;
+    return this.batch(() => {
+      const touching = this.doc.graph.edges.filter((e) => e.source === entityId || e.target === entityId)
+        .sort((a, b) => String(a.id ?? "").localeCompare(String(b.id ?? "")));
+      const desc = !String(author.description ?? "").trim() && String(ent.description ?? "").trim()
+        ? String(ent.description) : null;
+      this.deleteNode(entityId);
+      let generic = 0;
+      for (const e of touching) {
+        const src = e.source === entityId ? authorId : e.source;
+        const tgt = e.target === entityId ? authorId : e.target;
+        if (src === tgt) continue;
+        const attrs = { ...((e.attributes ?? {}) as Record<string, unknown>) };
+        const asked = typeof attrs[REQUESTED_EDGE_TYPE] === "string" && attrs[REQUESTED_EDGE_TYPE]
+          ? String(attrs[REQUESTED_EDGE_TYPE]) : String(e.edge_type ?? GENERIC_EDGE);
+        delete attrs[REQUESTED_EDGE_TYPE];
+        if (this.doc.graph.edges.some((x) => x.source === src && x.target === tgt && x.edge_type === asked)) continue;
+        const st = this.node(src)?.node_type, tt = this.node(tgt)?.node_type;
+        const ok = asked === GENERIC_EDGE || asked.includes(":") || allowedEdgeTypes(st, tt).includes(asked);
+        if (!ok) generic++;
+        this.addEdge(src, tgt, ok ? asked : GENERIC_EDGE, attrs, e.id);
+      }
+      // the act: who and when, on the author (an edit, stamped by updateNode)
+      this.updateNode(authorId, desc ? { description: desc } : {});
       return { generic };
     });
   }

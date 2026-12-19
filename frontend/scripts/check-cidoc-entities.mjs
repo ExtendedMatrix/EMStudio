@@ -39,7 +39,8 @@ const bundle = await esbuild.build({
       export { glyphAspect, drawsAsGlyph } from "./shape-geom";
       export { typeLabel, typeDescription, ancestorsOf, classOf, allowedEdgeTypes, connectValidity } from "./rules";
       export { DocumentStore } from "./model";
-      export { nodeLeaf, nodeFamilyOf, UNKNOWN_NODE_LEAF } from "./filters";`,
+      export { nodeLeaf, nodeFamilyOf, UNKNOWN_NODE_LEAF } from "./filters";
+      export { normalizeIdentifier, personCandidates, persistentIds } from "./person-identity";`,
     resolveDir: SRC, loader: "ts",
   },
   bundle: true, format: "esm", write: false, plugins: [globPlugin],
@@ -85,7 +86,8 @@ ok(M.allowedEdgeTypes("crm:E57_Material", "property").includes("has_property"),
 eq(M.cidocFamilyLabel("type", "it"), "Tipo", "the family's label in Italian");
 
 // ── promotion ───────────────────────────────────────────────────────────────
-eq(M.promotionTargets("crm:E39_Actor"), ["author_ai", "author", "community"], "an actor may become an author or a community");
+eq(M.promotionTargets("crm:E39_Actor"), ["author", "community"], "an actor may become an author or a community — never an AI (MICRO-PT73, nodes 1.6.80)");
+eq(M.promotionTargets("crm:E77_Persistent_Item"), [], "an E77 is no longer promoted to an AI author (MICRO-PT73)");
 eq(M.promotionTargets("crm:E4_Period"), ["EpochNode", "TimeBranchNodeGroup"], "a period an epoch");
 eq(M.promotionTargets("crm:E57_Material"), [], "a material has no EM type: it stays");
 {
@@ -129,6 +131,51 @@ eq(M.promotionTargets("crm:E57_Material"), [], "a material has no EM type: it st
   const e = st.doc.graph.edges.find((x) => x.id === "u1__has_author__p1");
   eq([e?.edge_type, e?.attributes?.requested_edge_type], ["has_author", undefined],
      "PT73 · promoted: the edge is has_author, same id, and the request is gone");
+}
+
+// ── MICRO-PT73 · one person, one node ───────────────────────────────────────
+{
+  const ANNA = "0000-0002-1825-0097", BRUNO = "0000-0001-5109-3700";
+  eq(M.normalizeIdentifier(`https://orcid.org/${ANNA}`), `orcid:${ANNA}`, "PT73 · an ORCID in its URL form");
+  eq(M.normalizeIdentifier(ANNA), `orcid:${ANNA}`, "PT73 · a bare ORCID");
+  eq(M.normalizeIdentifier(`isni:${ANNA}`), "isni:0000000218250097", "PT73 · an ISNI is not an ORCID");
+  eq(M.normalizeIdentifier("https://www.wikidata.org/wiki/q42"), "wikidata:Q42", "PT73 · a Wikidata item");
+  eq(M.normalizeIdentifier("https://viaf.org/viaf/12345"), "viaf:12345", "PT73 · a VIAF");
+  const mk = (extra = []) => ({ version: "1", layout: {}, graph: { graph_id: "g", name: "g", data: {}, nodes: [
+    { id: "u1", node_type: "US", name: "US1", description: "" },
+    { id: "ed", node_type: "author", name: "Mario", description: "", data: { orcid: ANNA, surname: "Rossi" } },
+    { id: "p1", node_type: "crm:E21_Person", name: "Mario Rossi", description: "costruttore" },
+    ...extra.filter((x) => !x.source),
+  ], edges: [
+    { id: "k1", source: "u1", target: "p1", edge_type: "crm:P49_has_former_or_current_keeper" },
+    { id: "h1", source: "u1", target: "p1", edge_type: "generic_connection", attributes: { requested_edge_type: "has_author" } },
+    ...extra.filter((x) => x.source),
+  ] } });
+  // (b) the name only: a proposal
+  eq(M.personCandidates(mk(), "p1"), [{ author: "ed", authorName: "Mario", reason: "same-name" }],
+     "PT73 · the same name only is a proposal");
+  // two different ORCIDs: two people
+  const two = mk([{ id: "i1", node_type: "crm:E42_Identifier", name: BRUNO },
+                  { id: "x1", source: "p1", target: "i1", edge_type: "crm:P48_has_preferred_identifier" }]);
+  eq(M.personCandidates(two, "p1"), [], "PT73 · two different ORCIDs are two people, even with one name");
+  // (a) the same iD
+  const same = mk([{ id: "i1", node_type: "crm:E42_Identifier", name: `https://orcid.org/${ANNA}` },
+                   { id: "x1", source: "p1", target: "i1", edge_type: "crm:P48_has_preferred_identifier" }]);
+  eq(M.personCandidates(same, "p1"), [{ author: "ed", authorName: "Mario", reason: "same-id", id: `orcid:${ANNA}` }],
+     "PT73 · the same ORCID is the same person");
+  // the confirmation: one node, the edges on the author, the request judged
+  const st = new M.DocumentStore(mk());
+  eq(st.mergePersonIntoAuthor("ed", "p1"), null, "PT73 · refused the wrong way round");
+  const r = st.mergePersonIntoAuthor("p1", "ed");
+  eq(r, { generic: 0 }, "PT73 · merged, nothing kept generic");
+  ok(!st.node("p1"), "PT73 · the entity is gone");
+  const es = st.doc.graph.edges.map((e) => [e.id, e.source, e.edge_type, e.target]).sort();
+  eq(es, [["h1", "u1", "has_author", "ed"], ["k1", "u1", "crm:P49_has_former_or_current_keeper", "ed"]],
+     "PT73 · the edges are on the author, same ids, has_author judged again");
+  eq(st.node("ed").description, "costruttore", "PT73 · the author had no description: the entity's");
+  ok(typeof st.node("ed").data.modified_at === "string", "PT73 · the act is stamped on the author (when)");
+  st.undo();
+  ok(st.node("p1") && st.doc.graph.edges.some((e) => e.id === "h1" && e.target === "p1"), "PT73 · one undo step");
 }
 
 

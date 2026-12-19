@@ -60,6 +60,10 @@ export interface InspectorCallbacks {
   /** MICRO-PT66 · a CIDOC entity promoted to an EM type (an act of
    *  interpretation that keeps its identity); `data` = what the type asks for */
   onPromoteCidoc?: (nodeId: string, nodeType: string, data?: Record<string, unknown>) => void;
+  /** MICRO-PT73 · the human authors a person entity (E21/E39) may be: the same
+   *  iD, or the same name only (a proposal) — and the confirmation, an act */
+  personCandidates?: (nodeId: string) => Array<{ author: string; authorName: string; reason: "same-id" | "same-name"; id?: string }>;
+  onConfirmPerson?: (entityId: string, authorId: string) => void;
   /** MICRO-PX11 · a unit's name was typed with a separator a file name cannot
    *  hold: each became «_» */
   onNameCleaned?: (nodeId: string, from: string, to: string) => void;
@@ -2333,6 +2337,21 @@ function cidocEntitySection(node: EmNode, nodeId: string, cb: InspectorCallbacks
     const note = el("div", "insp-cidoc-note", info.note);
     note.title = t("cidoc.noteTip");
     sec.appendChild(note);
+  }
+  // MICRO-PT73 · one person, one node: «could be the author X — confirm»
+  for (const c of cb.personCandidates?.(nodeId) ?? []) {
+    const row = el("div", "insp-cidoc-person");
+    row.dataset.personCandidate = c.author;
+    row.dataset.personReason = c.reason;
+    row.appendChild(el("span", "", c.reason === "same-id"
+      ? t("person.sameId", { name: c.authorName, id: c.id ?? "" })
+      : t("person.sameName", { name: c.authorName })));
+    const ok = el("button", "insp-cidoc-btn", c.reason === "same-id" ? t("person.unite") : t("person.confirm"));
+    ok.dataset.action = "person-confirm";
+    ok.title = t("person.confirmTip");
+    ok.addEventListener("click", () => cb.onConfirmPerson?.(nodeId, c.author));
+    row.appendChild(ok);
+    sec.appendChild(row);
   }
   const targets = info.promote;
   if (!targets.length) {

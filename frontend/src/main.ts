@@ -439,6 +439,7 @@ import {
   checkReceipt, coversMoreThanTheFile, receiptOf, receiptsOfEmission, refreshedCopies, verdictChanged,
   type ReceiptCheck, type StampVerdict,
 } from "./receipt";
+import { personCandidates } from "./person-identity";
 import { addSelectionExtractors, licenseTermOf, parseTropy, promoteToDocument, tropyOf, tropyShelfInputs, type PromoteBytes } from "./tropy";
 import {
   closeAddMenu,
@@ -5687,6 +5688,17 @@ function renderInspectorInto(host: HTMLElement): void {
         toast(r.generic ? t("cidoc.promotedGeneric", { name, type, n: r.generic }) : t("cidoc.promoted", { name, type }));
         if (nodeType === "EpochNode") void runLayout(false).then(() => select(id));
         else { buildScenes(); refreshInspector(); draw(); }
+      },
+      // MICRO-PT73 · one person, one node (s3Dgraphy person_identity)
+      personCandidates: (id) => (store ? personCandidates(store.doc, id) : []),
+      onConfirmPerson: (entityId, authorId) => {
+        const name = String(store!.node(entityId)?.name ?? entityId);
+        const author = String(store!.node(authorId)?.name ?? authorId);
+        const r = store!.mergePersonIntoAuthor(entityId, authorId);
+        if (!r) return;
+        toast(r.generic ? t("person.unitedGeneric", { name, author, n: r.generic }) : t("person.united", { name, author }));
+        select(authorId);
+        buildScenes(); refreshInspector(); draw();
       },
       onNameCleaned: (_id, from, to) => logInfo(t("names.cleanedOne", { from, to })),
       // «does a twin already exist for this?» — asked of the Catalog's twin
