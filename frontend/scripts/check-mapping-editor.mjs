@@ -576,6 +576,21 @@ function xmlState(overrides = {}) {
                 + Object.keys(file.excluded_columns ?? {}).length, `PT67 · ${label}: the desk counts every entry of every record`);
     ok(M.loadedPackage(st), `PT67 · ${label}: a package from a file (roles read)`);
   }
+  // MICRO-PT75 · grammar 1.5: a constant (stated by the mapping, no source path)
+  // and a linked entity hanging from another (link_from) are entries of the desk,
+  // read as linked entities, and come back as they were
+  if (existsSync(DERYNIA)) {
+    const der = pkgs.find(([l]) => l === "derynia_object.json")[1];
+    const st75 = M.openMapping({ ...M.EMPTY_STATE }, der, "/x/derynia_object.json", "PropertyNode");
+    eq(st75.choices["#production"]?.role, "linked", "PT75 · a constant column is a linked entity on the desk");
+    const back = M.buildMapping(st75).records[0].column_mappings;
+    eq(back["#production"].constant, "Painting of the Icon of Nativity", "PT75 · …its constant comes back");
+    ok(!("source_path" in back["#production"]), "PT75 · …with no source path invented");
+    eq(back["ObjectDetailedDocumentation/ObjectHistory/ObjectCreation/CreationPhase/CreationDate"].link_from,
+       "#production", "PT75 · link_from comes back");
+    eq(back["ObjectIdentification/MainObjectName"].cidoc, "hdto:HC3_Tangible_Heritage_Entity",
+       "PT75 · the icon is an HC3");
+  }
   // a note written on an entry of the SECOND record comes back in the file, nothing else moves
   const file = pkgs[0][1];
   let st = M.openMapping({ ...M.EMPTY_STATE }, file, "/x/pkg.json", "PropertyNode");

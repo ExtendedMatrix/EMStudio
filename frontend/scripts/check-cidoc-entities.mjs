@@ -57,11 +57,35 @@ const classes = M.cidocClasses();
 ok(classes.length >= 160, `the index carries the registry (${classes.length} classes)`);
 for (const c of classes) {
   const g = M.glyphFor(c, null);
-  ok(g && g.key.startsWith("cidoc:"), `${c} is drawn with a CIDOC glyph`);
-  ok(g.layers[0].d.startsWith("M5 64L34 13L94 13L123 64"), `${c}: the hexagonal plate first`);
   ok(M.drawsAsGlyph(c, null), `${c} is hit as its glyph`);
   eq(M.glyphAspect(c, null), 1, `${c}: aspect 1`);
+  if (c.startsWith("hdto:")) continue;   // MICRO-PT75: the square plates, below
+  ok(g && g.key.startsWith("cidoc:"), `${c} is drawn with a CIDOC glyph`);
+  ok(g.layers[0].d.startsWith("M5 64L34 13L94 13L123 64"), `${c}: the hexagonal plate first`);
 }
+
+// ── MICRO-PT75 · all of HDT-O 1.1 in the registry, drawn in its square plate ─
+const hdto = classes.filter((c) => c.startsWith("hdto:"));
+eq(hdto.length, 20, "the twenty HDT-O 1.1 classes are in the index");
+for (const c of hdto) {
+  const g = M.glyphFor(c, null);
+  ok(g && !g.key.startsWith("cidoc:"), `${c}: not the CIDOC hexagon`);
+  ok(g.layers[0].d.startsWith("M18 4L110 4"), `${c}: the HDT-O square plate first (${g.key})`);
+}
+eq(M.cidocGlyphKey("hdto:HC1_Heritage_Entity"), "heritage_entity", "HC1 keeps its glyph");
+eq(M.cidocGlyphKey("hdto:HC2_Heritage_Digital_Twin"), "hdt", "HC2 keeps its glyph");
+eq(M.cidocGlyphKey("hdto:HC9_Study"), "study", "HC9 keeps its glyph");
+eq(M.cidocGlyphKey("hdto:HC3_Tangible_Heritage_Entity"), "hdto:physical", "HC3: the physical plate");
+eq(M.cidocGlyphKey("hdto:HC4_Intangible_Heritage_Entity"), "hdto:conceptual", "HC4: the conceptual plate");
+eq(M.cidocGlyphKey("hdto:HC8_3D_Model"), "hdto:information", "HC8: the information plate");
+eq(M.cidocGlyphKey("hdto:HC20_Illicit_Removal"), "hdto:event", "HC20: the event plate");
+eq(M.classOf("hdto:HC3_Tangible_Heritage_Entity"), "TangibleHeritageEntityNode", "HC3 is an EM node type");
+eq(M.classOf("hdto:HC4_Intangible_Heritage_Entity"), "IntangibleHeritageEntityNode", "HC4 is an EM node type");
+eq(M.promotionTargets("hdto:HC3_Tangible_Heritage_Entity"), [], "HC3 is not promoted to itself");
+ok(M.allowedEdgeTypes("hdto:HC3_Tangible_Heritage_Entity", "property").includes("has_property"),
+   "has_property from an HC3 (connections 1.6.76)");
+ok(!M.allowedEdgeTypes("heritage_entity", "property").includes("has_property"),
+   "a generic HC1 keeps its rule: no has_property");
 
 // ── the STARC classes: own glyph or family ──────────────────────────────────
 eq(M.cidocGlyphKey("crm:E57_Material"), "cidoc:crm:E57_Material", "Material: its own glyph");

@@ -10,7 +10,11 @@
  *   note and the EM types it may be PROMOTED to;
  * - `em_visual_rules.2d_render_glyph_types.cidoc_glyphs` — the glyph of a class
  *   (`classes`) or of its family (`families`), in the order the rules declare:
- *   the class's own → its family's → `entity`.
+ *   the class's own → its family's → `entity`. An HDT-O class (MICRO-PT75,
+ *   visual rules 1.6.71: HDT-O 1.1 is a family of the registry) is drawn in the
+ *   square plate of the HDT-O layer: the glyph it already has (`hdto_classes`:
+ *   HC1 heritage_entity, HC2 hdt, HC9 study …) → its family's plate
+ *   (`hdto_families`: `hdto:physical` for HC3 …) → `hdto:entity`.
  *
  * Pure (no DOM): the checks run it in node (scripts/check-cidoc-entities.mjs).
  */
@@ -35,10 +39,16 @@ const CLASSES = ((index as unknown as { classes?: Record<string, RawClass> }).cl
 const FAMILIES = ((index as unknown as { families?: Array<{ id: string; label?: Record<string, string> }> }).families ?? []);
 
 const TABLE = ((rules as unknown as {
-  "2d_render_glyph_types"?: { cidoc_glyphs?: { families?: Record<string, unknown>; classes?: Record<string, unknown> } };
+  "2d_render_glyph_types"?: { cidoc_glyphs?: {
+    families?: Record<string, unknown>; classes?: Record<string, unknown>;
+    hdto_families?: Record<string, unknown>; hdto_classes?: Record<string, { glyph_key?: string }>;
+  } };
 })["2d_render_glyph_types"]?.cidoc_glyphs) ?? {};
 const OWN = new Set(Object.keys(TABLE.classes ?? {}).filter((k) => !k.startsWith("_")));
 const FAMILY_GLYPHS = new Set(Object.keys(TABLE.families ?? {}).filter((k) => !k.startsWith("_")));
+// MICRO-PT75 · the HDT-O square plates
+const HDTO_OWN = TABLE.hdto_classes ?? {};
+const HDTO_FAMILY_GLYPHS = new Set(Object.keys(TABLE.hdto_families ?? {}).filter((k) => !k.startsWith("_")));
 
 /** Is this node_type a class of the CIDOC registry (a CIDOC entity)? */
 export function isCidocClass(nodeType: string | undefined | null): boolean {
@@ -50,7 +60,10 @@ export function cidocClassInfo(nodeType: string | undefined | null): CidocClassI
   const c = CLASSES[nodeType!];
   return {
     curie: nodeType!, code: c.code ?? "", label: c.label ?? nodeType!, family: c.family ?? "entity",
-    ontology: c.ontology ?? nodeType!.split(":")[0], note: c.note ?? "", promote: [...(c.promote ?? [])],
+    ontology: c.ontology ?? nodeType!.split(":")[0], note: c.note ?? "",
+    // MICRO-PT75 · an HDT-O class that IS an EM node_type (HC3, HC4) is not
+    // promoted to itself
+    promote: (c.promote ?? []).filter((t) => t !== nodeType),
   };
 }
 
@@ -72,6 +85,11 @@ export function cidocFamilyLabel(family: string, lang = "en"): string {
 export function cidocGlyphKey(nodeType: string | undefined | null): string | null {
   const c = cidocClassInfo(nodeType);
   if (!c) return null;
+  if (c.ontology === "hdto" || c.curie.startsWith("hdto:")) {
+    const own = HDTO_OWN[c.curie]?.glyph_key;
+    if (own) return own;
+    return HDTO_FAMILY_GLYPHS.has(c.family) ? `hdto:${c.family}` : "hdto:entity";
+  }
   if (OWN.has(c.curie)) return `cidoc:${c.curie}`;
   return FAMILY_GLYPHS.has(c.family) ? `cidoc:${c.family}` : "cidoc:entity";
 }

@@ -7,7 +7,8 @@
   "crmdig": "5.0",
   "crmgeo": "2.0.1",
   "crminf": "1.2.1",
-  "crmsci": "3.2"
+  "crmsci": "3.2",
+  "hdto": "1.1"
  },
  "families": [
   {
@@ -234,7 +235,9 @@
    "family": "event",
    "ontology": "crm",
    "note": "This class comprises the actions of making assertions about one property of an object or any single relation between two items or concepts.",
-   "promote": []
+   "promote": [
+    "heritage_declaration"
+   ]
   },
   "crm:E14_Condition_Assessment": {
    "code": "E14",
@@ -277,7 +280,8 @@
    "promote": [
     "SF",
     "RSF",
-    "FunctionalUnitNodeGroup"
+    "FunctionalUnitNodeGroup",
+    "hdto:HC3_Tangible_Heritage_Entity"
    ]
   },
   "crm:E19_Physical_Object": {
@@ -408,7 +412,8 @@
    "note": "This class comprises all phenomena, such as the instances of E4 Periods and E5 Events, which happen over a limited extent in time.",
    "promote": [
     "EpochNode",
-    "TimeBranchNodeGroup"
+    "TimeBranchNodeGroup",
+    "heritage_valuation"
    ]
   },
   "crm:E30_Right": {
@@ -482,7 +487,8 @@
    "ontology": "crm",
    "note": "This class comprises the intellectual or conceptual aspects of recognisable marks and images.",
    "promote": [
-    "annotation_region"
+    "annotation_region",
+    "resource_file"
    ]
   },
   "crm:E37_Mark": {
@@ -634,7 +640,8 @@
    "ontology": "crm",
    "note": "This class comprises events that result in the creation of conceptual items or immaterial products, such as legends, poems, texts, music, images, movies, laws, types, etc.",
    "promote": [
-    "dtc_process"
+    "dtc_process",
+    "study"
    ]
   },
   "crm:E66_Formation": {
@@ -683,7 +690,9 @@
    "family": "entity",
    "ontology": "crm",
    "note": "This general class comprises discrete, identifiable, instances of E77 Persistent Item that are documented as single units, that either consist of matter or depend on being carried by matter and are characterized by relative stability.",
-   "promote": []
+   "promote": [
+    "heritage_entity"
+   ]
   },
   "crm:E71_Human-Made_Thing": {
    "code": "E71",
@@ -768,7 +777,8 @@
    "note": "This class comprises actions intentionally carried out by instances of E39 Actor that result in changes of state in the cultural, social, or physical systems documented.",
    "promote": [
     "ActivityNodeGroup",
-    "ParadataNode"
+    "ParadataNode",
+    "project"
    ]
   },
   "crm:E80_Part_Removal": {
@@ -835,7 +845,8 @@
     "RepresentationModelNodeGroup",
     "resource",
     "semantic_shape",
-    "graph"
+    "graph",
+    "hdto:HC4_Intangible_Heritage_Entity"
    ]
   },
   "crm:E8_Acquisition": {
@@ -1711,6 +1722,186 @@
    "ontology": "crmsci",
    "note": "This class comprises properties.",
    "promote": []
+  },
+  "hdto:HC10_Heritage_Valuation": {
+   "code": "HC10",
+   "label": "Heritage Valuation",
+   "family": "entity",
+   "ontology": "hdto",
+   "note": "The class comprises the characterizations of instances of E70 Thing as instances of HC1 Heritage Entity.",
+   "promote": [
+    "heritage_valuation"
+   ]
+  },
+  "hdto:HC11_Digital_Twin_Maintenance": {
+   "code": "HC11",
+   "label": "Digital Twin Maintenance",
+   "family": "event",
+   "ontology": "hdto",
+   "note": "The class comprises the documentation of information about a heritage entity in the form of knowledge representation statements, to create or to maintain an instance of HC2 Heritage Digital Twin, that aims to represent or to link to the knowledge on this entity from related studies and their provenance.",
+   "promote": []
+  },
+  "hdto:HC12_Heritage_Declaration_Event": {
+   "code": "HC12",
+   "label": "Heritage Declaration Event",
+   "family": "event",
+   "ontology": "hdto",
+   "note": "The class comprises statement activities that lead to the identification and declaration of instances of E70 Thing as instances of HC1 Heritage Entity heritage entity because of their accepted value and contribution to society, knowledge and/or culture.",
+   "promote": [
+    "heritage_declaration"
+   ]
+  },
+  "hdto:HC13_Project": {
+   "code": "HC13",
+   "label": "Project",
+   "family": "event",
+   "ontology": "hdto",
+   "note": "The class comprises instances of collaborative enterprise activities over a time period intended to produce outcomes by to a plan defined by a consortium or a responsible organization/group.",
+   "promote": [
+    "project"
+   ]
+  },
+  "hdto:HC14_Volatile_Digital_Object": {
+   "code": "HC14",
+   "label": "Volatile Digital Object",
+   "family": "information",
+   "ontology": "hdto",
+   "note": "This class comprises instances of a digital object whose content is subject to continuous change, not requiring specific notification or archiving of intermediate state, but which can be considered as one and the same with regards to its provenance, curating authority and the curation plan that determines its information, goal and subject coverage.",
+   "promote": [
+    "hdt"
+   ]
+  },
+  "hdto:HC15_Persistent_Digital_Object": {
+   "code": "HC15",
+   "label": "Persistent Digital Object",
+   "family": "information",
+   "ontology": "hdto",
+   "note": "This class comprises instances of digital objects that are the result of a distinct creation moment in which the entirety of the digital object’s content was established and encoded at bit level, whether the creation moment is known or not.",
+   "promote": []
+  },
+  "hdto:HC16_Heritage_Proposition_Set": {
+   "code": "HC16",
+   "label": "Heritage Proposition Set",
+   "family": "information",
+   "ontology": "hdto",
+   "note": "The class comprises content units defined as sets of propositions that are formally encoded in a knowledge representation language.",
+   "promote": []
+  },
+  "hdto:HC17_Observation_with_Inference": {
+   "code": "HC17",
+   "label": "Observation with Inference",
+   "family": "event",
+   "ontology": "hdto",
+   "note": "This class comprises propositions making activities and statements on material states of affairs of reality through directly related inference from the primary result of an observation.",
+   "promote": []
+  },
+  "hdto:HC18_Provenance_Statement": {
+   "code": "HC18",
+   "label": "Provenance Statement",
+   "family": "information",
+   "ontology": "hdto",
+   "note": "This class comprises statements about the provenance of instances of E70 Thing existing at the time of making the provenance statements.",
+   "promote": []
+  },
+  "hdto:HC19_Provenance_Assessment": {
+   "code": "HC19",
+   "label": "Provenance Assessment",
+   "family": "event",
+   "ontology": "hdto",
+   "note": "This class comprises activities of making arguments and concluding on the likely provenance of instances of E70 Thing existing at the time of the assessment, or about provenance of things referred to or represented by existing information objects, and subsequent references.",
+   "promote": []
+  },
+  "hdto:HC1_Heritage_Entity": {
+   "code": "HC1",
+   "label": "Heritage Entity",
+   "family": "entity",
+   "ontology": "hdto",
+   "note": "The class comprises tangible and intangible CH entities of the real world declared as valuable because of their contribution to society, knowledge and/or culture.",
+   "promote": [
+    "heritage_entity",
+    "hdto:HC3_Tangible_Heritage_Entity",
+    "hdto:HC4_Intangible_Heritage_Entity"
+   ]
+  },
+  "hdto:HC20_Illicit_Removal": {
+   "code": "HC20",
+   "label": "Illicit Removal",
+   "family": "event",
+   "ontology": "hdto",
+   "note": "The class comprises activities that involve illegal actions related to CH objects, such as theft, damaging removal, illicit excavation and looting.",
+   "promote": []
+  },
+  "hdto:HC2_Heritage_Digital_Twin": {
+   "code": "HC2",
+   "label": "Heritage Digital Twin",
+   "family": "information",
+   "ontology": "hdto",
+   "note": "The class comprises aggregates of sets of formal propositions related to an instance of HC1 Heritage Entity documented as single units and serve a specific purpose (formally declared) about the latter.",
+   "promote": [
+    "hdt"
+   ]
+  },
+  "hdto:HC3_Tangible_Heritage_Entity": {
+   "code": "HC3",
+   "label": "Tangible Heritage Entity",
+   "family": "physical",
+   "ontology": "hdto",
+   "note": "This class comprises tangible, material entities of the real world, movable objects ( e.g .",
+   "promote": [
+    "hdto:HC3_Tangible_Heritage_Entity"
+   ]
+  },
+  "hdto:HC4_Intangible_Heritage_Entity": {
+   "code": "HC4",
+   "label": "Intangible Heritage Entity",
+   "family": "conceptual",
+   "ontology": "hdto",
+   "note": "This class comprises expressions and declarations of cultural events, specific communication means, traditions and practices having particular social, historical and cultural significance, including practices and expressions, memories and oral traditions about events, things, people.",
+   "promote": [
+    "hdto:HC4_Intangible_Heritage_Entity"
+   ]
+  },
+  "hdto:HC5_Digital_Representation": {
+   "code": "HC5",
+   "label": "Digital Representation",
+   "family": "information",
+   "ontology": "hdto",
+   "note": "This class comprises the digital representations of an crmsci:S15 Observable Entity, representing the HC3 Tangible Aspect of an HC1 Heritage Entity or tangible parts of the latter, such as images, 3D models audio or video items of objects, sites, scenes or paper documents.",
+   "promote": []
+  },
+  "hdto:HC6_Sensor_Data": {
+   "code": "HC6",
+   "label": "Sensor Data",
+   "family": "information",
+   "ontology": "hdto",
+   "note": "This class comprises sensor-based digital representations of a crmsci:S15 Observable Entity.",
+   "promote": []
+  },
+  "hdto:HC7_Digital_Audiovisual_Object": {
+   "code": "HC7",
+   "label": "Digital Audiovisual Object",
+   "family": "information",
+   "ontology": "hdto",
+   "note": "This class comprises digital visual objects, such as photos, videos, special imagery ( e.g.",
+   "promote": []
+  },
+  "hdto:HC8_3D_Model": {
+   "code": "HC8",
+   "label": "3D Model",
+   "family": "information",
+   "ontology": "hdto",
+   "note": "This class is used to describe in detail the 3D model of HC1 Heritage Entity and is intended as a particular crmdig:D1 Digital Object having its definite identity and resulting from operations such as digitization, acquisition, processing and other actions typical of the three dimensional modelling world (e.g., 3D scanning, wireframe modelling, etc.).",
+   "promote": []
+  },
+  "hdto:HC9_Study": {
+   "code": "HC9",
+   "label": "Study",
+   "family": "event",
+   "ontology": "hdto",
+   "note": "This class comprises activities of analysing heritage entities or other material and immaterial items or events related to heritage entities and studying their relevant contexts throughout the past, with the purpose of revealing and documenting their nature and significance for past, current and future societies, as well as preserving themselves and the knowledge about them.",
+   "promote": [
+    "study"
+   ]
   }
  }
 }
