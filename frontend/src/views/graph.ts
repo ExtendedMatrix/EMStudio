@@ -5,6 +5,7 @@
 // for knowledge-graph exploration, and a force-directed "explode" that spaces a
 // dense graph out with no overlaps. Manual drags are applied as overrides on
 // top (see main.ts graphOverrides / liquid drag).
+import { cornerMarksOf } from "../corner-marks";
 import type { FoldedView } from "../folding";
 import type { Scene, SceneNode } from "../scene";
 import type { EmDocument, EmEdge, EmNode } from "../types";
@@ -465,5 +466,11 @@ export function buildGraphScene(
   if (view?.adornments)
     for (const sn of scene.nodes)
       sn.adornments = view.adornments.get(sn.id);
+  // MICRO-PT79 · the signs in the corner of a frame (UL hammer, pictorial brush)
+  const cornerMarks = cornerMarksOf(doc);
+  for (const sn of scene.nodes) {
+    const m = cornerMarks.get(sn.id);
+    if (m) sn.cornerMark = m;
+  }
   return scene;
 }

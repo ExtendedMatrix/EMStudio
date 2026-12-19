@@ -22,6 +22,7 @@ import { epochRmCounts } from "../rm-chips";
 import { t } from "../i18n";
 import { labelBand, patternFactsOf, patternMinWidth, patternRadius } from "../pattern-canvas";
 import { ancestorsOf, endReasonLabel, isContinuityType, isVirtualType } from "../rules";
+import { cornerMarksOf } from "../corner-marks";
 import { continuityKind, continuityLinks, continuityPlace, endReasonOf, endReasonWritten } from "../continuity";
 
 /**
@@ -298,6 +299,8 @@ export function buildMatrixScene(
   // first epoch (after everything the lane draws: it covers nothing), sized as
   // em-core would size it; «Disponi» gives it its real place. Nothing is written.
   const patFacts = patternFactsOf(doc);
+  // MICRO-PT79 · the signs in the corner of a frame (UL hammer, pictorial brush)
+  const cornerMarks = cornerMarksOf(doc);
   const patPlace = new Map<string, { x: number; y: number; w: number; h: number }>();
   if (patFacts.size) {
     const firstEpoch = new Map<string, string>();
@@ -358,6 +361,7 @@ export function buildMatrixScene(
       badge: view?.badges.get(node.id),
       pinned: pinnedSet.has(node.id),
       adornments: view?.adornments?.get(node.id),
+      ...(cornerMarks.has(node.id) ? { cornerMark: cornerMarks.get(node.id)! } : {}),
       // PD1/BUGFIX-PDG · a folded PDG shown as a bottom-left tablet is never a
       // node: mark it so drawing, the connect handle and hit-testing skip it.
       collapsed: isCollapsedTablet(node.id),

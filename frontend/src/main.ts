@@ -20849,6 +20849,7 @@ async function applyImportDoor(): Promise<boolean> {
   if (target === "new") {
     const kind = s.mappingKind ?? "authored";
     let doc: EmDocument | undefined;
+    let asContainer = false;
     let report: AuxMapReport = { rows: 0, nodesAdded: 0, edgesAdded: 0, unmatched: [], unmatchedCount: 0 };
     toast(t("impmap.mappingVerb", { name }));
     try {
@@ -20882,6 +20883,9 @@ async function applyImportDoor(): Promise<boolean> {
           ...((s.sourceLang || s.studyLang) ? { source_lang: s.sourceLang || s.studyLang } : {}),
           mode: landing === "volatile" ? "volatile" : "bake" });
         doc = answer?.graph;
+        // MICRO-PT79 · a pyArchInit database with several sites: one graph
+        // per site, in one container (the bridge says `container`)
+        asContainer = !!answer?.container;
         report = auxReportOf(answer?.report);
         if (kind === "spot") pt16SpotReport(answer?.report);
       }
@@ -20894,7 +20898,9 @@ async function applyImportDoor(): Promise<boolean> {
       s.note = msg;
       return false;
     }
-    loadDocument(doc, s.from?.kind === "stratiminer" ? name : `${s.name || name}`, null);
+    // …opened as a file of its own with its N graphs (a project), beside what is open
+    if (asContainer) loadContainerDocument(doc, `${s.name || name}`, null);
+    else loadDocument(doc, s.from?.kind === "stratiminer" ? name : `${s.name || name}`, null);
     s.applied = { landing, rows: report.rows, nodes_added: report.nodesAdded, edges_added: report.edgesAdded };
     refreshEMTree();
     draw();
@@ -21004,7 +21010,7 @@ function auxReportOf(report: unknown): AuxMapReport {
  *  are the same request with a different target. */
 async function applyMapping(
   body: Record<string, unknown>,
-): Promise<{ report?: unknown; graph?: EmDocument; delta?: boolean } | null> {
+): Promise<{ report?: unknown; graph?: EmDocument; delta?: boolean; container?: boolean } | null> {
   const res = await fetch(`${await bridgeUrl()}/mapping-apply`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -21012,7 +21018,7 @@ async function applyMapping(
   });
   const answer = (await res.json().catch(() => null)) as
     { ok?: boolean; error?: string; report?: { errors?: string[] };
-      graph?: EmDocument; delta?: boolean } | null;
+      graph?: EmDocument; delta?: boolean; container?: boolean } | null;
   if (!res.ok || !answer?.ok) {
     // the bridge's own sentence when it has one: "no such file: …" says more
     // than "bridge 404", and the mapping's own errors say more than either

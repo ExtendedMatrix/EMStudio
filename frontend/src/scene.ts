@@ -63,6 +63,10 @@ export interface SceneNode {
     reason?: string };
   /** how many times this document is used in the scene (corner decorator) */
   useCount?: number;
+  /** MICRO-PT79 · the SIGN the unit's frame carries in its corner (visual rules
+   *  1.6.73 `corner_marks`, drafts): `mark:hammer` of a UL, `mark:brush` of a
+   *  pictorial US (computed, corner-marks.ts). Drawing only. */
+  cornerMark?: string;
   /** MICRO-SPAZIO-3D · a representation model drawn in N epochs: «×N» on each
    *  of its instances (`threed_instances.representation_model.count_word`) */
   countLabel?: string;

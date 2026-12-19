@@ -191,11 +191,13 @@ const GLYPH_TYPES = rules["2d_render_glyph_types"].types;
   // MICRO-PT66 (visual rules 1.6.70, 18 Dec 2026): the CIDOC entities with no EM
   // type — one glyph per family of the registry and three of a class (E57, E30,
   // E74) — drafts on a hexagonal plate, awaiting E.D.'s approval
-  const DRAFTS_AWAITING = new Set(["site"]);
+  // MICRO-PT79 (visual rules 1.6.73, 19 Dec 2026): the sign in the corner of the
+  // unit — mark:hammer (the UL), mark:brush and the variant US:pictorial — drafts
+  const DRAFTS_AWAITING = new Set(["site", "US:pictorial", "mark:hammer", "mark:brush"]);
   const isCidocDraft = (k) => k.startsWith("cidoc:");
   eq(Object.entries(rules["2d_glyphs"]).filter(([, e]) => e && typeof e === "object" && e.draft)
        .map(([k]) => k).filter((k) => !DRAFTS_AWAITING.has(k) && !isCidocDraft(k)), [],
-     "no glyph is a draft but the site's (1.6.41) and PT66's CIDOC ones (1.6.70)");
+     "no glyph is a draft but the site's (1.6.41), PT66's CIDOC ones (1.6.70) and PT79's signs (1.6.73)");
   const cidocKeys = Object.keys(rules["2d_glyphs"]).filter(isCidocDraft);
   ok(cidocKeys.length === 22 && cidocKeys.every((k) => rules["2d_glyphs"][k].draft),
      `PT66 · the 22 CIDOC glyphs are there and all drafts (${cidocKeys.length})`);

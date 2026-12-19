@@ -7628,7 +7628,16 @@ def make_handler(api):
                                        mapping_name=mapping_name,
                                        **extra)
             graph = report.pop("graph", None)
+            # MICRO-PT79 · a pyArchInit database with several sites, as a NEW
+            # graph: one graph per site in one container (s3Dgraphy answers
+            # `container`). The whole container goes out, flagged, and the
+            # caller opens it as a project of N graphs.
+            container = report.pop("container", None)
             out = {"ok": bool(report.get("ok")), "report": report}
+            if container is not None and host is None and report.get("ok"):
+                out["graph"] = api.container_to_emjson(container)
+                out["container"] = True
+                return out
             if graph is not None and report.get("ok"):
                 document = api.graph_to_emjson(graph)
                 if host is not None:
