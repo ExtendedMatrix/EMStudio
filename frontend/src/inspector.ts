@@ -26,7 +26,7 @@ import { renderSitePosition } from "./study-panel";
 import { linksOfGraph } from "./links";
 import { chainCard, isChainNode } from "./hdto-card";
 import { naturalFields, qualeOf, TRANSLATION_TYPE } from "./translation";
-import { extractorsOfProperty, isGeometryProperty, propertiesOf, propertyValue, sourceOf } from "./paradata-chain";
+import { extractorsOfProperty, isGeometryProperty, propertiesOf, propertyValue, proposalOf, sourceOf } from "./paradata-chain";
 import { isInterpreted } from "./property-value";
 import { ACQUIRED_TYPES, acquiredText, parseAcquired } from "./door";
 import { geometryValueEl } from "./paradata-inspector";
@@ -1005,10 +1005,46 @@ export function renderInspector(
     sel.value = cur;
     sel.title = cur && keys.includes(cur) ? t("insp.valueKeyTitle", { key: cur }) : "";
     root.appendChild(sel);
+    // MICRO-PT84 (E.D., 19 Dec 2026, decision 2) · a nature PROPOSED by the
+    // genre of the sheet at import carries a sign (s3Dgraphy layer_nature:
+    // an extractor from the unit itself, no author): said here quietly, as
+    // the study's proposed code. Changing it or confirming it takes the sign
+    // away — the property keeps the person's editorial stamp: their choice.
+    const settle = (id: string): void => {
+      const sign = proposalOf(store.doc, id);
+      if (sign) store.deleteNode(sign.extractor);
+    };
+    const sign = proposalOf(store.doc, nodeId);
+    if (sign) {
+      sel.classList.add("insp-proposed");
+      const row = el("div", "insp-proposal");
+      row.dataset.natureProposed = nodeId;
+      const kind = stratigraphicKindOf(store.node(sign.unit));
+      const tag = el("span", "tag quiet", t("insp.natureProposed", {
+        kind: kind ? stratigraphicKindLabel(kind) : t("insp.natureProposedKindNone") }));
+      tag.title = t("insp.natureProposedHint");
+      row.appendChild(tag);
+      const ok = el("button", "insp-btn", t("insp.natureConfirm"));
+      ok.dataset.natureConfirm = nodeId;
+      ok.title = t("insp.natureConfirmHint");
+      ok.addEventListener("click", () => {
+        store.batch(() => {
+          settle(nodeId);
+          const p = store.node(nodeId);
+          // the same value, written by this person: the stamp says who chose it
+          if (p) store.updateNode(nodeId, { data: { ...((p.data ?? {}) as Record<string, unknown>) } });
+        });
+      });
+      row.appendChild(ok);
+      root.appendChild(row);
+    }
     cb.valueTerm?.(root, nodeId);
     bindMulti(scope, nodeId, sel, t("multi.f.value"),
       (n) => n.node_type === "property" && closedListOf(n)?.quale === quale,
-      (id, v) => { if (v && v !== propertyValue(store.node(id))) store.setPropertyValue(id, v); });
+      (id, v) => {
+        if (v && v !== propertyValue(store.node(id)))
+          store.batch(() => { store.setPropertyValue(id, v); settle(id); });
+      });
     renderQualeObject(root, store, node, cb, scope);
   } else if (node.node_type === "property") {
     const pdata = (node.data ?? {}) as Record<string, unknown>;

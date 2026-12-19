@@ -227,6 +227,29 @@ export function sourceOf(doc: EmDocument, extractorId: string): ExtractorSource 
   return sourceOfExtractor(doc, extractorId);
 }
 
+/**
+ * MICRO-PT84 (E.D., 19 Dec 2026; s3Dgraphy qualia 1.6.33,
+ * `layer_nature.proposal_of`) · the SIGN of a nature of the layer PROPOSED by
+ * the genre of the sheet at import: a `layer_nature` property whose
+ * `has_data_provenance` reaches an extractor `extracted_from` the very unit
+ * that `has_property` it, with no author and no other source. Read from that
+ * shape alone (no field in data). `{extractor, unit}` or null.
+ */
+export function proposalOf(doc: EmDocument, propertyId: string): { extractor: string; unit: string } | null {
+  const p = nodeOf(doc, propertyId);
+  if (!p || p.node_type !== "property") return null;
+  const pt = String(((p.data ?? {}) as Record<string, unknown>).property_type ?? "");
+  if (pt !== "layer_nature" && p.name !== "layer_nature") return null;
+  const owners = new Set(inn(doc, propertyId, HAS_PROPERTY));
+  for (const x of out(doc, propertyId, HAS_DATA_PROVENANCE)) {
+    if (nodeOf(doc, x)?.node_type !== "extractor") continue;
+    const sources = uniq(out(doc, x, EXTRACTED_FROM));
+    if (sources.length === 1 && owners.has(sources[0]) && !out(doc, x, "has_author").length)
+      return { extractor: x, unit: sources[0] };
+  }
+  return null;
+}
+
 // ── the place of a reading ───────────────────────────────────────────────────
 
 /**
