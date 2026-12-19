@@ -22,7 +22,7 @@ import {
   shapePath } from "./shape-geom";
 import { activeTheme, CANVAS_TYPE, canvasFont, canvasTheme, labelOn } from "./theme";
 import { drawGlyph, glyphByKey, glyphFor, type GlyphInk } from "./glyphs";
-import { cornerBox } from "./corner-marks";
+import { cornerBox, cornerMarkVisible } from "./corner-marks";
 import { adornmentShown, beginOverlayFrame, farGlyphsHidden, markOverlay, overlayShown, type OverlayKey, type OverlayState } from "./overlays";
 import { cappedGlyphPx, glyphFactor, glyphsHidden, unitScreenPx } from "./glyph-scale";
 import { drawnPdChips, drawPdChips } from "./pd-chip";
@@ -1493,8 +1493,9 @@ export function render(
     ctx.setLineDash([]);
     // MICRO-PT79 · the SIGN in the corner of the frame (visual rules 1.6.73
     // `corner_marks`): the hammer of a UL, the brush of a pictorial US — after
-    // the frame, before the label, a square of the frame's height × size
-    if (n.cornerMark) {
+    // the frame, before the label, a square of the frame's height × size;
+    // MICRO-PT81 · not below a frame 16 px high on screen (min_height_px)
+    if (n.cornerMark && cornerMarkVisible(sh * vp.scale)) {
       const mark = glyphByKey(n.cornerMark);
       if (mark) {
         const c = cornerBox(sx, sy, sw, sh);
