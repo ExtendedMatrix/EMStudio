@@ -94,6 +94,30 @@ export function cidocGlyphKey(nodeType: string | undefined | null): string | nul
   return FAMILY_GLYPHS.has(c.family) ? `cidoc:${c.family}` : "cidoc:entity";
 }
 
+/** the ontologies the index knows (crm, crmsci, crmdig, crminf, crmarchaeo,
+ *  crmgeo, dln, hdto …), read from it */
+const ONTOLOGIES = new Set(Object.entries(CLASSES).map(([k, c]) => c.ontology ?? k.split(":")[0]));
+
+/**
+ * MICRO-PT80 · the FAMILY glyph of an entity the index does not know: the
+ * generic CIDOC entity (`cidoc_entity`, no class) or a class of a known
+ * ontology missing from the index (`dln:Something` of a newer registry) is
+ * drawn in its ontology's plate — `hdto:entity` (square) for HDT-O,
+ * `cidoc:entity` (hexagon) for the rest — never with no glyph at all. Null for
+ * a node_type that is not of the CIDOC family.
+ */
+export function cidocFallbackGlyphKey(nodeType: string | undefined | null): string | null {
+  if (!nodeType) return null;
+  const k = cidocGlyphKey(nodeType);
+  if (k) return k;
+  if (nodeType === "cidoc_entity") return "cidoc:entity";
+  const i = nodeType.indexOf(":");
+  if (i <= 0) return null;
+  const ont = nodeType.slice(0, i);
+  if (!ONTOLOGIES.has(ont)) return null;
+  return ont === "hdto" ? "hdto:entity" : "cidoc:entity";
+}
+
 /** The EM node_types this entity may be promoted to (none: it stays a CIDOC entity). */
 export function promotionTargets(nodeType: string | undefined | null): string[] {
   return cidocClassInfo(nodeType)?.promote ?? [];

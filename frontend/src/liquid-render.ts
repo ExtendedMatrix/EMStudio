@@ -154,11 +154,19 @@ export function renderLiquid(
     const col = FAMILY_COLOR[disc.family];
     const px = c.r * 2 * k; // the disc's size on screen
     ctx.globalAlpha = a;
+    // MICRO-PT80 · a PLATE (CIDOC / DLN hexagon, HDT-O square) is the node
+    // itself once it can be read (≥ 9 px): drawn in place of the disc, its
+    // height the disc's diameter; smaller, the family's disc as before
+    if (disc.plate && disc.glyph && px >= 9) {
+      const h = c.r * 2, w = h * (disc.glyph.aspect || 1);
+      drawGlyph(ctx, disc.glyph, c.x - w / 2, c.y - h / 2, w, h, ink, h * k);
+    } else {
     ctx.beginPath();
     ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
     ctx.fillStyle = dark ? col.dark : col.fill;
     ctx.fill();
-    if (px >= 9) {
+    }
+    if (px >= 9 && !disc.plate) {
       ring(ctx, c.x, c.y, c.r, disc.ring, dark ? "#E8ECF2" : "#20252C", k);
       if (disc.family === "paradata" || disc.family === "object" || disc.family === "other" || disc.family === "ornament") {
         ctx.lineWidth = 0.8 / k;
@@ -180,7 +188,7 @@ export function renderLiquid(
         ctx.fillText(letter, c.x + c.r * 0.42, c.y + c.r * 0.38);
       }
     }
-    if (px >= 26 && disc.glyph) {
+    if (px >= 26 && disc.glyph && !disc.plate) {
       const gs = c.r * 1.25;
       drawGlyph(ctx, disc.glyph, c.x - gs / 2, c.y - gs / 2, gs, gs, ink, gs * k);
     }

@@ -12004,6 +12004,10 @@ const EN: Dict = {
   "cmds.syn.plugins": "tools plugins extensions",
   "hdr.addMenu": "Add",
   "hdr.chronology": "Chronology",
+  // MICRO-PT80 · the Matrix header's colour button (B/W by default)
+  "hdr.certaintyColours": "Certainty colours",
+  "hdr.certaintyColoursShow": "Show the certainty colours — the units are drawn in black and white: their shape already says how certain their existence is",
+  "hdr.certaintyColoursHide": "Back to black and white — the colours say the certainty of the units' existence, which their shape already says",
   "chr.pillCount": "▲ {n} chronology",
   "chr.pillTip": "The chronology's warnings: a click opens «Check the chronology…»",
   "settings.tab.colours": "Colours",
@@ -24243,6 +24247,10 @@ const IT: Dict = {
   "cmds.syn.plugins": "strumenti plugin estensioni",
   "hdr.addMenu": "Aggiungi",
   "hdr.chronology": "Cronologia",
+  // MICRO-PT80 · il pulsante del colore nell'intestazione della Matrix (B/N per difetto)
+  "hdr.certaintyColours": "Colori della certezza",
+  "hdr.certaintyColoursShow": "Mostra i colori della certezza — le unità sono in bianco e nero: la loro forma dice già quanto è certa la loro esistenza",
+  "hdr.certaintyColoursHide": "Torna al bianco e nero — i colori dicono la certezza di esistenza delle unità, che la loro forma dice già",
   "chr.pillCount": "▲ {n} cronologia",
   "chr.pillTip": "Gli avvisi della cronologia: un clic apre «Verifica la cronologia…»",
   "settings.tab.colours": "Colori",

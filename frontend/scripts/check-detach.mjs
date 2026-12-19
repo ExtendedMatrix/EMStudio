@@ -503,14 +503,15 @@ test("D11.lens", "due Matrix staccate con overlay, filtro e monocromo diversi; E
   }, [A.id, g]);
   ok(a1 + gone.length === m1 && gone.every((t) => /^BR|continuity/i.test(String(t))), `A senza overlay: senza i ${gone.length} BR della «Continuità» (${gone.join(", ")})`);
   ok(await p.evaluate(([i, d]) => !window.__EM_DRAG__.winScene(i).boxes.some((b) => window.__EM_DRAG__.nodeInfo(b.id)?.type === d), [B.id, drop]), `nessun «${drop}» in B`);
-  // monochrome: A's
-  await p.evaluate((i) => window.__EM_DRAG__.setMono(i, true), A.id);
-  eq(await p.evaluate((ids) => ids.map((i) => window.__EM_DRAG__.lens(i).mono), [A.id, B.id, g]), [true, false, false], "monocromo: solo A");
+  // monochrome: A's. MICRO-PT80 · a Matrix is B/W by default: A takes the
+  // colours (its own `false`), B and the main one stay B/W
+  await p.evaluate((i) => window.__EM_DRAG__.setMono(i, false), A.id);
+  eq(await p.evaluate((ids) => ids.map((i) => window.__EM_DRAG__.lens(i).mono), [A.id, B.id, g]), [false, true, true], "colori: solo A (le altre Matrix in B/N per difetto)");
   // …in the Matrix's display options of A's filter panel
   await into(A, B);
   await A.pop.click("#btn-view-props");
   await p.waitForTimeout(300);
-  ok(await A.pop.locator('#filter-panel input[data-lens="mono"]').isChecked(), "il pannello dei filtri di A: monocromo acceso (modalità Matrix)");
+  ok(!(await A.pop.locator('#filter-panel input[data-lens="mono"]').isChecked()), "il pannello dei filtri di A: monocromo spento (modalità Matrix, colori scelti)");
   await A.pop.locator('#filter-panel input[data-lens="mono"]').focus();
   await A.pop.keyboard.press("Escape");
   // the rename, painted in both
@@ -538,7 +539,7 @@ test("D11.lens", "due Matrix staccate con overlay, filtro e monocromo diversi; E
   await p.waitForTimeout(1300);
   const saved = await p.evaluate(() => JSON.parse(localStorage.getItem("emstudio.detached.v1") ?? "{}"));
   const recs = Object.values(saved)[0] ?? [];
-  ok(recs.some((r) => r.state["current.lens.ov.matrix"]?.master === false && r.state["current.lens.mono"] === true), "A ricordata con i suoi overlay e il monocromo");
+  ok(recs.some((r) => r.state["current.lens.ov.matrix"]?.master === false && r.state["current.lens.mono"] === false), "A ricordata con i suoi overlay e i colori scelti");
   ok(recs.some((r) => Array.isArray(r.state["current.lens.leaves.matrix"]) && !r.state["current.lens.leaves.matrix"].includes(dLeaf)), "B ricordata con il suo filtro");
   ok(!JSON.stringify(saved).includes(name), "niente del documento nella preferenza");
   // «⇤ Back» brings A's lens into the main window
@@ -546,7 +547,7 @@ test("D11.lens", "due Matrix staccate con overlay, filtro e monocromo diversi; E
   await p.waitForTimeout(600);
   const back = await p.evaluate(() => window.__EM_DRAG__.wins().filter((w) => !w.id.startsWith("pop:") && w.state["current.lens.ov.matrix"]?.master === false).map((w) => w.id));
   ok(back.length === 1 && (await ov(back[0])).master === false, `riportata con i suoi overlay (${back[0]})`);
-  eq(await p.evaluate((i) => window.__EM_DRAG__.lens(i).mono, back[0]), true, "…e il suo monocromo");
+  eq(await p.evaluate((i) => window.__EM_DRAG__.lens(i).mono, back[0]), false, "…e i suoi colori");
   eq(errors, [], "nessun errore");
   await ctx.close();
 });

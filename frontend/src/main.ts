@@ -3938,7 +3938,7 @@ window.__EM_SCENE__ = () => {
     if (!w) return null;
     const own: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(w.state)) if (k.startsWith("current.lens.")) own[k.slice(13)] = v;
-    return { own, mono: ownMono(w.state), leaves: [...leavesOfWin(winId, "matrix")].sort() };
+    return { own, mono: ownMono(w.state, graphModeOf(winId)), leaves: [...leavesOfWin(winId, "matrix")].sort() };
   },
   /** …a window's detail filter (the Matrix's), its monochrome */
   setLeavesOf: (winId: string, leaves: string[]) => writeLeaves(winId, graphModeOf(winId), new Set(leaves)),
@@ -4772,7 +4772,7 @@ function paintGraphWindow(p: GraphPaint): void {
       // every graph window is an editor now; `editable` says so to the renderer
       editable: true,
       insertBoundary: live?.insertBoundary ?? null,
-      monochrome: ownMono(winById(p.winId)?.state),   // MICRO-OVERLAY-PER-FINESTRA · the window's
+      monochrome: ownMono(winById(p.winId)?.state, p.mode),   // MICRO-OVERLAY-PER-FINESTRA · the window's; MICRO-PT80 · B/W by default in the Matrix
       nameStatus, // NAME1: orange/red labels, one answer shared with the menu
       warnIds: warnedNodes, // STRUTTURA · the «!» on a node with a warning
       // COLLEGARE · the Matrix follows the chapter the story is on
@@ -29030,8 +29030,13 @@ function refreshFunnel(): void {
 function setMonoOf(winId: string | null, on: boolean): void {
   const w = winById(winId);
   if (!w) return;
-  setWinCurrent(w, LENS_MONO_KEY, on ? true : null);
+  // MICRO-PT80 · the choice is kept as it is (true / false): «colours on» in a
+  // Matrix, B/W by default, must be remembered against that default
+  setWinCurrent(w, LENS_MONO_KEY, on);
   draw();
+  // one truth, two doors: the filter's checkbox and the header's colour button
+  renderAreaHeaders();
+  if (filterPanelOpen()) renderCirclesPanel();
 }
 /**
  * MICRO-OVERLAY-PER-FINESTRA · the detail filter a window draws its view with:
@@ -29498,7 +29503,7 @@ function renderCirclesPanel(): void {
   const monoCb = document.createElement("input");
   monoCb.type = "checkbox";
   monoCb.dataset.lens = "mono";
-  monoCb.checked = ownMono(winById(filterWinId())?.state);
+  monoCb.checked = ownMono(winById(filterWinId())?.state, fv);
   monoCb.addEventListener("change", () => setMonoOf(filterWinId(), monoCb.checked));
   monoRow.appendChild(monoCb);
   monoRow.appendChild(document.createTextNode(` ${t("l.monochrome")}`));
@@ -77673,6 +77678,7 @@ function buildAreaHeader(win: Win): DocumentFragment {
       chr.setAttribute("aria-label", t("chr.checkEllipsis"));
       chr.addEventListener("click", (e) => { e.stopPropagation(); focusThen(win, () => openChronology()); });
       frag.appendChild(chr);
+      frag.appendChild(certaintyColourBtn(win));
       // MICRO-MF02 · EMBARGO · «Functional overlay»: the braces on this Matrix,
       // a spatial layout; while it is on the view by activity is off, and the
       // header says so beside the switch
@@ -78707,6 +78713,32 @@ const TABLE_APPEND_SHEETS: TableView[] = ["Units", "Epochs", "Documents", "Autho
 /** MICRO-PULIZIA p.4 · the graph bar's two icons: recompute the layout (four
  *  boxes re-arranged by arrows), compact the properties (loose chips gathered
  *  into a group). currentColor, like the window-type icons. */
+/**
+ * MICRO-PT80 (E.D., 19 Dec 2026) · the Matrix header's colour button: it turns
+ * the certainty colours of the units on and off. The same value as the filter
+ * panel's «Monochrome» checkbox (`ownMono`, the window's lens): one truth, two
+ * doors. Pressed = colours shown; by default the Matrix is black and white.
+ */
+function certaintyColourBtn(win: Win): HTMLButtonElement {
+  const mono = ownMono(win.state, "matrix");
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "win-act win-colour" + (mono ? "" : " win-act-on");
+  b.dataset.act = "certainty-colours";
+  b.dataset.mono = mono ? "1" : "0";
+  b.innerHTML = WIN_ICON_COLOURS;
+  const tip = t(mono ? "hdr.certaintyColoursShow" : "hdr.certaintyColoursHide");
+  b.title = tip;
+  b.setAttribute("aria-label", `${t("hdr.certaintyColours")} — ${tip}`);
+  b.setAttribute("aria-pressed", mono ? "false" : "true");
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    focusThen(win, () => setMonoOf(win.id, !ownMono(win.state, "matrix")));
+  });
+  return b;
+}
+/** a disc half drawn, half filled: the colour switch, sober as the others */
+const WIN_ICON_COLOURS = `<svg class="wico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.8"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="currentColor"/></svg>`;
 const WIN_ICON_RELAYOUT = `<svg class="wico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="4.5" height="3.5" rx="0.8"/><rect x="9.5" y="10.5" width="4.5" height="3.5" rx="0.8"/><path d="M8.5 3.8h3.2a1.6 1.6 0 0 1 1.6 1.6v2.4M12 6.6l1.3 1.3 1.3-1.3M7.5 12.2H4.3a1.6 1.6 0 0 1-1.6-1.6V8.2M4 9.4 2.7 8.1 1.4 9.4"/></svg>`;
 const WIN_ICON_COMPACT = `<svg class="wico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8.5" width="9.5" height="6" rx="1.2" stroke-dasharray="2 1.4"/><path d="M1.5 2h4M1.5 4.6h4M1.5 7.2h4"/><path d="M6.6 4.6c2.4 0 3.6.9 3.6 3"/><path d="m8.9 6.6 1.3 1.3 1.3-1.3"/><path d="M7.4 11.5h4.6"/></svg>`;
 const WINDOW_MENUS: Record<WindowType, WinMenu[]> = {

@@ -24,7 +24,9 @@
  */
 import type { FoldedView } from "../folding";
 import { MEMBERSHIP_EDGES } from "../folding";
-import { glyphFor, type Glyph } from "../glyphs";
+import { glyphByKey, glyphFor, type Glyph } from "../glyphs";
+import rules from "../assets/em_visual_rules.json";
+import { cidocFallbackGlyphKey } from "../cidoc-entities";
 import { placeEdgeType } from "../hdto";
 import { classOf, isGroupType, isParadataType, isStratigraphicType, isVirtualType, isContinuityType, ancestorsOf } from "../rules";
 import type { Scene, SceneNode } from "../scene";
@@ -40,6 +42,9 @@ export interface DiscStyle {
   glyph: Glyph | null;
   /** the radius before the degree: paradata are smaller */
   scale: number;
+  /** MICRO-PT80 · the glyph IS the node: a plate with a frame of its own (the
+   *  CIDOC / DLN hexagon, the HDT-O square) — drawn in place of the disc */
+  plate?: boolean;
 }
 
 /** The disc a node is drawn as (G3). */
@@ -62,6 +67,40 @@ export const FAMILY_COLOR: Record<DiscFamily, { fill: string; dark: string; ink:
 /** The colour of a halo: the epoch's own colour, a group's family hue. */
 export const HALO_FALLBACK = "#9AA7B8";
 
+/**
+ * MICRO-PT80 (E.D., 19 Dec 2026: «nella vista Grafo si vede tutto», each family
+ * in its grammar, no node without its glyph) · the glyph inside a disc: the
+ * node's own (`glyphFor`: a glyph type, an HDT-O square plate, a CIDOC / DLN
+ * hexagonal plate, a DTC kind, a data glyph), else the entry the visual rules
+ * draw for its TYPE even when the Matrix draws that type otherwise (the
+ * document: a sheet with its own border in the Matrix, its `2d_glyphs.document`
+ * here); an entity of the CIDOC family the index does not know, its
+ * ontology's plate (`cidocFallbackGlyphKey`). Null: the rules draw none — the
+ * disc of the family (G3) is its sign.
+ */
+function discGlyph(nodeType: string, data?: Record<string, unknown> | null): Glyph | null {
+  const g = glyphFor(nodeType, data) ?? glyphByKey(nodeType);
+  if (g) return g;
+  // a CIDOC / DLN / HDT-O entity the index does not know: its ontology's plate
+  const fk = cidocFallbackGlyphKey(nodeType);
+  return fk ? glyphByKey(fk) : null;
+}
+
+/** the HDT-O types drawn as their square plate (`2d_render_glyph_types.hdto_glyphs`) */
+const HDTO_PLATES: ReadonlySet<string> = new Set(Object.keys(
+  ((rules as unknown as { "2d_render_glyph_types"?: { hdto_glyphs?: Record<string, unknown> } })[
+    "2d_render_glyph_types"]?.hdto_glyphs ?? {})).filter((k) => !k.startsWith("_")));
+/**
+ * MICRO-PT80 · a glyph that is a PLATE: the visual rules give it a frame of its
+ * own («the square a node of the cultural context, the HEXAGON a CIDOC entity
+ * the EM language has no type for», cidoc_glyphs 1.6.70) — the CIDOC family
+ * (crm…, dln) and HDT-O. In the Graph it stands where the disc would be, so
+ * each family reads in its grammar among the EM discs.
+ */
+export function isPlateGlyph(key: string | null | undefined): boolean {
+  return !!key && (key.startsWith("cidoc:") || key.startsWith("hdto:") || HDTO_PLATES.has(key));
+}
+
 /** A node's disc style, from the datamodel's classes (G3). */
 export function discStyle(nodeType: string, data?: Record<string, unknown> | null): DiscStyle {
   const cls = classOf(nodeType);
@@ -80,13 +119,14 @@ export function discStyle(nodeType: string, data?: Record<string, unknown> | nul
     }
     return { family: "real", ring: special ? "octagon" : "none", glyph: null, scale: 1 };
   }
-  if (isParadataType(nodeType)) return { family: "paradata", ring: "none", glyph: glyphFor(nodeType, data), scale: 0.72 };
+  if (isParadataType(nodeType)) return { family: "paradata", ring: "none", glyph: discGlyph(nodeType, data), scale: 0.72 };
   if (anc.includes("AuthorNode") || anc.includes("LicenseNode") || anc.includes("EmbargoNode"))
-    return { family: "ornament", ring: "none", glyph: glyphFor(nodeType, data), scale: 0.65 };
-  const g = glyphFor(nodeType, data);
+    return { family: "ornament", ring: "none", glyph: discGlyph(nodeType, data), scale: 0.65 };
+  const g = discGlyph(nodeType, data);
+  const plate = isPlateGlyph(g?.key);
   if (anc.includes("RepresentationNode") || (g && !g.key.startsWith("dtc:")))
-    return { family: "object", ring: "none", glyph: g, scale: 0.9 };
-  return { family: "other", ring: "none", glyph: g, scale: 0.75 };
+    return { family: "object", ring: "none", glyph: g, scale: 0.9, ...(plate ? { plate } : {}) };
+  return { family: "other", ring: "none", glyph: g, scale: 0.75, ...(plate ? { plate } : {}) };
 }
 
 /** The radius from the degree: √ growth between R_MIN and R_MAX. */

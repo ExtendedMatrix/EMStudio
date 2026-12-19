@@ -41,6 +41,14 @@ eq(L.ownLeaves(lv, "graph"), null, "the Graph has none of its own");
 eq(L.leavesKey(new Set(["b", "a"])), L.leavesKey(["a", "b"]), "equal sets, one key (one scene)");
 eq(L.storedLeaves(new Set(["b", "a"])), ["a", "b"], "stored sorted");
 eq(L.ownMono({ [`current.${L.LENS_MONO_KEY}`]: true }), true, "monochrome: the window's");
+// MICRO-PT80 · black and white by default in the Matrix, the DTC in colour; the
+// window's choice (true OR false) wins over the default and is kept
+eq(L.ownMono({}, "matrix"), true, "PT80: a Matrix with no choice of its own is B/W");
+eq(L.ownMono({}, "dtc"), false, "PT80: …the DTC keeps its colours");
+eq(L.ownMono({}, "graph"), false, "PT80: …the Graph (discs) is not touched");
+eq(L.ownMono({ [`current.${L.LENS_MONO_KEY}`]: false }, "matrix"), false, "PT80: «colours on» in a Matrix is remembered");
+eq(L.ownMono({ [`current.${L.LENS_MONO_KEY}`]: true }, "dtc"), true, "PT80: B/W chosen in a DTC");
+eq(JSON.parse(JSON.stringify({ [`current.${L.LENS_MONO_KEY}`]: false }))[`current.${L.LENS_MONO_KEY}`], false, "PT80: a stored false survives the arrangement's JSON");
 
 // copied with the window (Shift + corner, the menu), never shared by reference
 const twin = D.cloneState(st);

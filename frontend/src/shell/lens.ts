@@ -17,7 +17,8 @@
  *   overlays   per overlay view (matrix, graph, dtc, multigraph, soloing, space)
  *   leaves     the Matrix's detail filter (the leaves shown) — the Matrix only:
  *              the Graph has ONE force simulation, its filter stays the view's
- *   mono       monochrome — the Matrix's and the DTC's option, as before
+ *   mono       monochrome — the Matrix's and the DTC's option; on by default in
+ *              the Matrix (MICRO-PT80), off in the DTC
  *
  * A window that never changed one of them has none of its own and shows the
  * person's choice for the view (`overlays.ts`, `emstudio.detailLeaves`), as
@@ -76,8 +77,23 @@ export function ownLeaves(st: State, v: string): Set<string> | null {
 }
 export const storedLeaves = (s: Iterable<string>): string[] => [...s].sort();
 
-/** monochrome: the window's, else off */
-export const ownMono = (st: State): boolean => cur(st, LENS_MONO_KEY) === true;
+/**
+ * MICRO-PT80 (E.D., 19 Dec 2026: «i nodi rossi possono essere fastidiosi, è
+ * meglio una cosa neutra») · the views drawn in black and white when the
+ * window made no choice of its own: the Matrix. The colour of a unit says the
+ * certainty of its existence, which its SHAPE already says; the DTC keeps its
+ * colours by default, as before.
+ */
+export const MONO_BY_DEFAULT: ReadonlySet<string> = new Set(["matrix"]);
+
+/** monochrome: the window's choice (true / false, both kept), else the view's
+ *  default (`MONO_BY_DEFAULT`) — one value read by the filter's checkbox and
+ *  by the header's colour button (one truth) */
+export const ownMono = (st: State, view?: string): boolean => {
+  const c = cur(st, LENS_MONO_KEY);
+  if (c === true || c === false) return c;
+  return !!view && MONO_BY_DEFAULT.has(view);
+};
 
 /** one key per set of leaves (equal sets share a scene) */
 export const leavesKey = (s: Iterable<string>): string => [...s].sort().join(",");
