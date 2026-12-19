@@ -69,11 +69,17 @@ export type JsonPath = Array<string | number>;
 export interface Connector {
   id: string; column: string; record: string | null; source_path: string;
   arrival: string; status: NoteStatus; transforms: Transform[]; path: JsonPath; edge?: string;
+  /** MICRO-PT85 · the index of this arrival in the column's `also` (grammar 1.8) */
+  also?: number;
 }
+/** MICRO-PT85 · the arc of the Matrix an edge gives (the library's `matrix_arc`) */
+export interface MatrixArc { edge: string; reading: "after" | "before" | "same" }
 export interface BandRow {
   kind: "voice" | "relation" | "value_relation" | "record_link";
   source: string; target: string; target_kind: string; status: NoteStatus;
   notes: StudioNote[]; path: JsonPath; column?: string; record?: string | null; by?: string;
+  /** MICRO-PT85 · the arc of the Matrix born of the relation; null: none */
+  matrix?: MatrixArc | null;
 }
 export interface Desk {
   counts: Record<NoteStatus, number>;
@@ -373,8 +379,9 @@ function columnFor(arrival: Arrival): Record<string, unknown> | null {
 /** A connector drawn from a field onto an arrival. A field with no entry gets
  *  one (out of `excluded_columns` if it was there, its notes kept); a field of
  *  an XML already connected gets a SECOND entry on the same path (an XML column
- *  is keyed freely, its `source_path` says where); a table column arrives in one
- *  place only (the grammar keys a column by its name): refused, with why. */
+ *  is keyed freely, its `source_path` says where); a table column already
+ *  connected gets one more arrival in its `also` (grammar 1.8, MICRO-PT85: the
+ *  importer applies every arrival). */
 export function connect(s: StudioState, key: string, arrivalKey: string): { mapping?: Record<string, unknown>; error?: string; id?: string } {
   const f = s.file;
   if (!f) return { error: "ms.noFile" };
@@ -417,7 +424,11 @@ export function connect(s: StudioState, key: string, arrivalKey: string): { mapp
     target = `${name}#${n}`;
     block[target] = { source_path: name, ...col };
   } else {
-    return { error: "ms.oneArrival" };
+    // MICRO-PT85 · grammar 1.8: one more arrival of the same column
+    const entry = block[connected[0][0]] as Record<string, unknown>;
+    const also = Array.isArray(entry.also) ? entry.also as unknown[] : (entry.also = []) as unknown[];
+    also.push(col);
+    return { mapping: m, id: `${record ? record + "." : ""}${connected[0][0]}+${also.length}→${arrival.key}` };
   }
   return { mapping: m, id: `${record ? record + "." : ""}${target}→${arrival.key}` };
 }
@@ -427,11 +438,38 @@ export function connect(s: StudioState, key: string, arrivalKey: string): { mapp
 export function disconnect(s: StudioState, c: Connector): Record<string, unknown> | null {
   if (!s.file || c.path.length < 2) return null;
   const m = clone(s.file.mapping);
+  if (c.path[0] === "epoch_mappings") return null;   // an epoch's period: edited in the file
+  if (c.path[c.path.length - 2] === "also") {
+    // MICRO-PT85 · one arrival of `also` taken away: its notes stay on the column
+    const column = entryAt(m, c.path.slice(0, -2));
+    const list = column && Array.isArray(column.also) ? column.also as unknown[] : null;
+    const i = Number(c.path[c.path.length - 1]);
+    if (!column || !list || !isObj(list[i])) return null;
+    const entry = list[i] as Record<string, unknown>;
+    list.splice(i, 1);
+    {
+      if (!list.length) delete column.also;
+      const kept = notesOf(entry);
+      if (kept.length) column.notes = [...notesOf(column), ...kept];
+    }
+    return m;
+  }
   const parent = entryAt(m, c.path.slice(0, -1));
   const key = String(c.path[c.path.length - 1]);
   if (!parent || !(key in parent)) return null;
-  if (c.path[0] === "epoch_mappings") return null;   // an epoch's period: edited in the file
   const entry = parent[key] as Record<string, unknown>;
+  const also = Array.isArray(entry.also) ? (entry.also as Record<string, unknown>[]).filter(isObj) : [];
+  if (also.length) {
+    // the column's first arrival taken away: the next one of `also` takes its
+    // place (the column stays mapped), the notes of both kept
+    const [next, ...rest] = also;
+    const keep: Record<string, unknown> = {};
+    for (const k of ["source_path", "is_id", "is_key", "is_filter", "filter_required", "is_passthrough"]) if (k in entry) keep[k] = entry[k];
+    const notes = [...notesOf(entry), ...notesOf(next)];
+    const { notes: _n, ...nextRest } = next;
+    parent[key] = { ...keep, ...nextRest, ...(rest.length ? { also: rest } : {}), ...(notes.length ? { notes } : {}) };
+    return m;
+  }
   delete parent[key];
   const notes = notesOf(entry);
   if (notes.length && !isPackage(m)) {
@@ -439,6 +477,81 @@ export function disconnect(s: StudioState, c: Connector): Record<string, unknown
     excl[c.column] = { notes };
   }
   return m;
+}
+
+/** MICRO-PT85 (E.D., decision 8) · «Salva nel pacchetto» from a copy never
+ *  takes away what the package has. The copy wins on every entry both have;
+ *  what only the package has comes back: an entry of `column_mappings` (of the
+ *  file or of a record matched by its key), a record, an excluded column, a
+ *  note (by its text, author and date), an item of a list (relations, links…)
+ *  the copy does not carry. `kept` names what came back — empty: the copy
+ *  already had all of it, write it as it is. Pure. */
+export function mergeKeepingPackage(pkg: Record<string, unknown>, copy: Record<string, unknown>): { mapping: Record<string, unknown>; kept: string[] } {
+  const m = clone(copy);
+  const kept: string[] = [];
+  const noteKey = (n: unknown) => JSON.stringify(isObj(n) ? { t: n.text, a: n.author, d: n.date } : n);
+  const strip = (v: unknown) => JSON.stringify(isObj(v) ? { ...v, notes: undefined } : v);
+  const mergeNotes = (from: Record<string, unknown>, to: Record<string, unknown>, where: string) => {
+    const have = new Set(notesOf(to).map(noteKey));
+    const extra = notesOf(from).filter((n) => !have.has(noteKey(n)));
+    if (extra.length) { to.notes = [...notesOf(to), ...extra]; kept.push(`${where} · ${extra.length} note`); }
+    for (const sub of ["also"] as const) {
+      const a = Array.isArray(from[sub]) ? from[sub] as unknown[] : [];
+      const b = Array.isArray(to[sub]) ? to[sub] as unknown[] : [];
+      const bk = new Set(b.map(strip));
+      const miss = a.filter((x) => !bk.has(strip(x)));
+      if (miss.length) { to[sub] = [...b, ...miss.map((x) => clone(x))]; kept.push(`${where}.${sub} · ${miss.length}`); }
+    }
+    if (isObj(from.voices)) {
+      const tv = (isObj(to.voices) ? to.voices : (to.voices = {})) as Record<string, unknown>;
+      for (const [v, e] of Object.entries(from.voices as Record<string, unknown>)) {
+        if (!isObj(e)) continue;
+        if (!isObj(tv[v])) { tv[v] = clone(e); kept.push(`${where}.voices.${v}`); }
+        else mergeNotes(e as Record<string, unknown>, tv[v] as Record<string, unknown>, `${where}.voices.${v}`);
+      }
+    }
+  };
+  const mergeBlock = (from: unknown, to: Record<string, unknown>, key: string, where: string) => {
+    if (!isObj(from)) return;
+    const tb = (isObj(to[key]) ? to[key] : (to[key] = {})) as Record<string, unknown>;
+    for (const [name, e] of Object.entries(from as Record<string, unknown>)) {
+      if (!isObj(e)) { if (!(name in tb)) tb[name] = clone(e); continue; }
+      if (!isObj(tb[name])) { tb[name] = clone(e); kept.push(`${where}${key}.${name}`); }
+      else mergeNotes(e as Record<string, unknown>, tb[name] as Record<string, unknown>, `${where}${key}.${name}`);
+    }
+  };
+  const mergeLists = (from: Record<string, unknown>, to: Record<string, unknown>, where: string) => {
+    for (const key of ["relations", "value_relations", "record_links", "epoch_mappings"]) {
+      const a = Array.isArray(from[key]) ? from[key] as unknown[] : [];
+      if (!a.length) continue;
+      const b = Array.isArray(to[key]) ? to[key] as unknown[] : (to[key] = []) as unknown[];
+      for (const item of a) {
+        const twin = b.find((x) => strip(x) === strip(item));
+        if (!twin) { b.push(clone(item)); kept.push(`${where}${key}[+]`); }
+        else if (isObj(twin) && isObj(item)) mergeNotes(item, twin, `${where}${key}[${b.indexOf(twin)}]`);
+      }
+    }
+  };
+  mergeNotes(pkg, m, "file");
+  mergeBlock(pkg.column_mappings, m, "column_mappings", "");
+  mergeBlock(pkg.excluded_columns, m, "excluded_columns", "");
+  mergeLists(pkg, m, "");
+  if (Array.isArray(pkg.records)) {
+    const recs = (Array.isArray(m.records) ? m.records : (m.records = [])) as Record<string, unknown>[];
+    for (const r of pkg.records as unknown[]) {
+      if (!isObj(r)) continue;
+      const twin = recs.find((x) => isObj(x) && x.key === r.key);
+      if (!twin) { recs.push(clone(r)); kept.push(`records['${String(r.key)}']`); continue; }
+      const where = `records['${String(r.key)}'].`;
+      mergeNotes(r, twin, where.slice(0, -1));
+      mergeBlock(r.column_mappings, twin, "column_mappings", where);
+      mergeLists(r, twin, where);
+    }
+  }
+  if (!Object.keys((m.excluded_columns as object) ?? {}).length && !("excluded_columns" in copy)) delete m.excluded_columns;
+  for (const key of ["relations", "value_relations", "record_links", "epoch_mappings"])
+    if (Array.isArray(m[key]) && !(m[key] as unknown[]).length && !(key in copy)) delete m[key];
+  return { mapping: m, kept };
 }
 
 /** A field said not to travel: an entry in `excluded_columns`. */
@@ -933,12 +1046,30 @@ function bandBox(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
     if (s.selection?.kind === "band" && s.selection.index === i) r.classList.add("selected");
     const src = el(d, "span", "ms-band-src");
     src.append(el(d, "span", "ms-band-kind", t(`ms.bk.${b.kind}`)), d.createTextNode(` ${b.source}`));
-    r.append(src, el(d, "span", "ms-arrow", "→"), el(d, "b", "", b.target),
+    r.append(src, el(d, "span", "ms-arrow", "→"), matrixCell(d, b),
              el(d, "span", `ms-chip st-${b.status}`, statusLabel(b.status)));
     r.addEventListener("click", () => h.select({ kind: "band", index: i }));
     box.appendChild(r);
   }
   return box;
+}
+
+/** MICRO-PT85 (E.D., decision 5) · the right side of a row of the band: the arc
+ *  of the Matrix born of the relation, with its reading («è dopo»), or that
+ *  none is born; the edge of the graph beside it, quiet. */
+export function matrixText(b: BandRow): string {
+  const m = b.matrix;
+  if (!m) return t("ms.mx.none");
+  return t(m.reading === "after" ? "ms.mx.after" : m.reading === "before" ? "ms.mx.before" : "ms.mx.same");
+}
+function matrixCell(d: Doc, b: BandRow): HTMLElement {
+  const cell = el(d, "span", "ms-band-mx");
+  cell.dataset.msMatrix = b.matrix ? `${b.matrix.edge}:${b.matrix.reading}` : "none";
+  if (b.matrix) cell.append(el(d, "b", "", b.matrix.edge), d.createTextNode(" "));
+  cell.append(el(d, "span", b.matrix ? "ms-band-read" : "ms-band-none", matrixText(b)));
+  cell.appendChild(el(d, "span", "ms-band-edge", ` · ${b.target}`));
+  cell.title = `${b.source} → ${b.target}${b.matrix ? ` → ${b.matrix.edge}` : ""}`;
+  return cell;
 }
 
 // ── A7 · A9 · the entry selected ─────────────────────────────────────────────
@@ -973,6 +1104,7 @@ function selectedPanel(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
       path = b.path;
       kv(t("ms.kSource"), `${t(`ms.bk.${b.kind}`)} ${b.source}`);
       kv(t("ms.kArrival"), b.target);
+      kv(t("ms.kMatrix"), `${b.matrix ? b.matrix.edge + " · " : ""}${matrixText(b)}`);
     }
   } else if (sel?.kind === "field") {
     const r = fieldRows(s).find((x) => x.key === sel.key);

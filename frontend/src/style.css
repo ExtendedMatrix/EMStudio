@@ -14435,10 +14435,16 @@ body.training-shut > main { margin-right: 40px; }
 .ms-classbox .ms-btn { display: flex; gap: 5px; align-items: center; text-align: left; white-space: normal; }
 .ms-band { margin: 6px 8px 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-subtle); }
 .ms-band-h { font-size: 0.74rem; color: var(--text-muted); margin-bottom: 4px; }
-.ms-bandrow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 0.7fr) auto; align-items: center; gap: 8px; padding: 2px 4px; border-radius: var(--radius-sm); cursor: pointer; }
+.ms-bandrow { display: grid; grid-template-columns: minmax(0, 0.55fr) auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 2px 4px; border-radius: var(--radius-sm); cursor: pointer; }
 .ms-bandrow:hover, .ms-bandrow.selected { background: var(--bg-hover); }
 .ms-band-src { font-family: var(--font-mono); font-size: 0.72rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-band-kind { color: var(--text-faint); }
+/* MICRO-PT85 · the arc of the Matrix born of the relation, on the same line */
+.ms-band-mx { font-size: 0.76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-band-mx b { font-family: var(--font-mono); font-weight: 600; }
+.ms-band-read { color: var(--text); }
+.ms-band-none { color: var(--text-faint); font-style: italic; }
+.ms-band-edge { color: var(--text-faint); font-family: var(--font-mono); font-size: 0.7rem; }
 .ms-chip { font-size: 0.68rem; padding: 0 7px; border-radius: 9px; border: 1px solid var(--st); color: var(--st); white-space: nowrap; }
 .ms-side { overflow: auto; padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
 .ms-kv { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 6px; }

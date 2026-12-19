@@ -90,7 +90,7 @@ import {
 } from "./mapping-editor";
 import {
   renderStudio, emptyStudio, forTablePage, withNote, withNoteClosed, withStatus, withTransform,
-  connect as studioConnect, disconnect as studioDisconnect, exclude as studioExclude,
+  connect as studioConnect, disconnect as studioDisconnect, exclude as studioExclude, mergeKeepingPackage,
   type StudioState, type StudioHandlers, type StudioFile, type Desk, type Example, type ExampleField, type PreviewGraph,
 } from "./mapping-studio";
 import { renderImport, EMPTY_IMPORT, type ImportState, type ImportHandlers, type ImportPlan, type Ranked } from "./mapping-import";
@@ -33232,12 +33232,26 @@ function pt83Handlers(st: Pt83Studio): StudioHandlers {
       if (!f || !home) return;
       const ok = await askConfirm(t("ms.saveToPackageAsk", { from: f.path, home }));
       if (!ok) return;
+      // MICRO-PT85 (E.D., decision 8) · a copy never takes away what the
+      // package has: what only the package carries comes back, said first
+      let mapping = f.mapping;
+      const inPkg = await askPt83("/mapping-open", { path: home });
+      if (inPkg.ok && inPkg.a.mapping && typeof inPkg.a.mapping === "object") {
+        const merged = mergeKeepingPackage(inPkg.a.mapping as Record<string, unknown>, f.mapping);
+        if (merged.kept.length) {
+          const list = merged.kept.slice(0, 12).join("\n") + (merged.kept.length > 12 ? `\n… +${merged.kept.length - 12}` : "");
+          const join = await askConfirm(t("ms.saveToPackageMerge", { n: String(merged.kept.length), list }));
+          if (!join) return;
+          mapping = merged.mapping;
+        }
+      }
       s.busy = "save"; pt83Paint(st);
-      const r = await askPt83("/mapping-write", { path: home, mapping: f.mapping });
+      const r = await askPt83("/mapping-write", { path: home, mapping });
       s.busy = "";
       if (!r.ok) { s.note = r.error; pt83Paint(st); return; }
       // the desk now works on the package's file
-      s.file = { ...f, path: home, saved: JSON.stringify(f.mapping), home: { inside: true, package: f.home?.package ?? null, home } };
+      s.file = { ...f, mapping, path: home, saved: JSON.stringify(mapping), home: { inside: true, package: f.home?.package ?? null, home } };
+      if (mapping !== f.mapping) void pt83Desk(st);
       say("ms.savedTo", { path: home });
     })(),
     sideBySide: () => {

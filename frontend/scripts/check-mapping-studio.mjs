@@ -74,7 +74,29 @@ if (existsSync(S3D)) {
   ok(c1.mapping && M.entryAt(c1.mapping, ["column_mappings", "inclusi"])?.property_name === "color", "an excluded column dragged onto an arrival travels, with the library's keys");
   ok(!("inclusi" in c1.mapping.excluded_columns), "…and leaves excluded_columns");
   eq(M.notesOf(M.entryAt(c1.mapping, ["column_mappings", "inclusi"])).length, M.notesOf(pya.excluded_columns.inclusi).length, "…its notes kept");
-  eq(M.connect(st, "::colore", "quale:color").error, "ms.oneArrival", "a table column arrives in one place only");
+  // MICRO-PT85 · grammar 1.8: a table column already connected gets one more arrival in `also`
+  const c2 = M.connect(st, "::colore", "quale:color");
+  ok(!c2.error && Array.isArray(M.entryAt(c2.mapping, ["column_mappings", "colore"]).also), "a table column reaches a second arrival: its also (PT85)");
+  eq(M.entryAt(c2.mapping, ["column_mappings", "colore"]).also.at(-1).property_name, "color", "…written with the library's keys");
+  ok(c2.id.startsWith("colore+"), "…and its connector id is the library's (column+n)");
+  const n0 = M.entryAt(c2.mapping, ["column_mappings", "colore"]).also.length;
+  const c2b = M.disconnect({ ...st, file: { ...f, mapping: c2.mapping } }, { ...desk.connectors[0], path: ["column_mappings", "colore", "also", n0 - 1] });
+  ok(c2b && (M.entryAt(c2b, ["column_mappings", "colore"]).also ?? []).length === n0 - 1 && M.entryAt(c2b, ["column_mappings", "colore"]).property_name, "an arrival of also taken away: the column stays");
+  const prom = M.disconnect({ ...st, file: { ...f, mapping: c2.mapping } }, { ...desk.connectors[0], path: ["column_mappings", "colore"] });
+  ok(prom && M.entryAt(prom, ["column_mappings", "colore"]), "the first arrival taken away: the next one of also takes its place");
+  // MICRO-PT85 · «Salva nel pacchetto» never takes away what the package has
+  const older = JSON.parse(JSON.stringify(pya)); delete older.column_mappings.colore; older.excluded_columns = {};
+  const mg = M.mergeKeepingPackage(pya, older);
+  ok(mg.mapping.column_mappings.colore && mg.kept.some((k) => k.includes("colore")), "an entry only the package has comes back, and is named");
+  ok(Object.keys(mg.mapping.excluded_columns).length === Object.keys(pya.excluded_columns).length, "…the excluded columns too");
+  eq(M.mergeKeepingPackage(pya, pya).kept.length, 0, "a copy equal to the package: nothing to join");
+  // MICRO-PT85 · the band: the relation read and the arc of the Matrix on one line
+  ok(M.matrixText({ matrix: { edge: "is_after", reading: "after" } }) !== M.matrixText({ matrix: { edge: "is_after", reading: "before" } }), "overlies and is_overlain_by read the arc the other way");
+  const i18nSrc = await readFile(new URL("../src/i18n.ts", import.meta.url), "utf8");
+  for (const k of ["ms.mx.after", "ms.mx.before", "ms.mx.same", "ms.mx.none", "ms.kMatrix", "ms.saveToPackageMerge"])
+    eq((i18nSrc.match(new RegExp('"' + k.replace(/\./g, "\\.") + '"', "g")) ?? []).length, 2, `${k} in EN and IT`);
+  ok(!i18nSrc.includes('"ms.oneArrival"'), "the old refusal is gone");
+  ok(M.matrixText({ matrix: null }) !== M.matrixText({ matrix: { edge: "has_same_time", reading: "same" } }), "a relation that gives no arc says so");
   eq(M.connect(st, "::sito", "graph:filter").error, "ms.notByHand", "a role of the graph is not drawn by hand");
   const back = M.disconnect({ ...st, file: { ...f, mapping: c1.mapping } }, { ...desk.connectors[0], column: "inclusi", path: ["column_mappings", "inclusi"] });
   ok(back && !back.column_mappings.inclusi && back.excluded_columns.inclusi.notes.length, "a connector taken away goes back to excluded_columns with its notes");
