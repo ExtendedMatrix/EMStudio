@@ -157,6 +157,26 @@ eq(M.promotionTargets("crm:E57_Material"), [], "a material has no EM type: it st
      "PT73 · promoted: the edge is has_author, same id, and the request is gone");
 }
 
+// ── MICRO-PT78 · the promotion leaves as an add_node that says it is one ─────
+{
+  const doc = { version: "1", layout: {}, graph: { graph_id: "g", name: "g", data: {}, nodes: [
+    { id: "p1", node_type: "crm:E21_Person", name: "Mario Rossi", description: "" },
+  ], edges: [] } };
+  const st = new M.DocumentStore(doc);
+  const ops = [];
+  st.onOp((op) => ops.push(op));
+  st.promoteCidocEntity("p1", "author");
+  const add = ops.filter((o) => o.op === "add_node");
+  eq([ops.some((o) => o.op === "update_node"), add.length, add[0]?.node?.node_type, add[0]?.promoted_from],
+     [false, 1, "author", "crm:E21_Person"],
+     "PT78 · no update_node of node_type (refused at the door): one add_node, marked promoted_from");
+  // a second hand promoted the same entity to community: the store says the conflict
+  st.applyCrdtOp({ op: "add_node", id: "p1", node: { id: "p1", node_type: "community", name: "Mario Rossi" },
+                   ts: "2999-01-01T00:00:00Z", author: "0000-0001-5109-3700", promoted_from: "crm:E21_Person" });
+  eq(st.typeConflicts().p1?.types, ["author", "community"], "PT78 · two promotions, two types: the signal");
+  ok(st.resolveTypeConflict("p1", "nope") === false, "PT78 · only one of the two types resolves it");
+}
+
 // ── MICRO-PT73 · one person, one node ───────────────────────────────────────
 {
   const ANNA = "0000-0002-1825-0097", BRUNO = "0000-0001-5109-3700";

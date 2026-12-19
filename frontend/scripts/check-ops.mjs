@@ -57,4 +57,14 @@ const sidecarIn = main.slice(main.indexOf("onOp: (op) => {"), main.indexOf("onOp
 assert.match(sidecarIn, /applyWireOp\(/, "the Sidecar's arrivals go through it");
 checks += 2;
 
+// MICRO-PT78 · a promotion says it is one on the op (twin of s3Dgraphy ops_for_local_change)
+{
+  const [op] = H.opsForLocalChange({ op: "add_node", node: { id: "p1", node_type: "author", name: "M" },
+                                     promoted_from: "crm:E21_Person", ts: "2026-12-19T11:00:00Z" });
+  assert.equal(op.promoted_from, "crm:E21_Person", "PT78 · promoted_from travels on the add_node");
+  const [plain] = H.opsForLocalChange({ op: "add_node", node: { id: "p2", node_type: "US", name: "US1" } });
+  assert.equal("promoted_from" in plain, false, "PT78 · …and only on a promotion");
+  checks += 2;
+}
+
 console.log(`ops: ${checks} checks passed`);

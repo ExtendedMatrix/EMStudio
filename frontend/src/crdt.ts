@@ -597,6 +597,56 @@ function isOntologyClass(t: unknown): boolean {
   return typeof t === "string" && t.includes(":");
 }
 
+/** MICRO-PT78 · the OP-LEVEL marker of a promotion (s3Dgraphy `crdt.PROMOTED_FROM`):
+ *  an `add_node` that turns a CIDOC entity into an EM type says the class it came
+ *  from here, never in the node's data. The relay copies an op as it is. */
+export const PROMOTED_FROM = "promoted_from";
+
+export interface TypeConflict { types: string[]; by: string[]; from: string }
+
+/**
+ * MICRO-PT78 · the nodes two hands promoted to two DIFFERENT EM types — a
+ * conflict to resolve BY HAND (twin of s3Dgraphy `crdt.type_conflicts`). The
+ * merge between two EM types keeps the rule of before, so two copies may keep
+ * two types: this does not choose, it says. Read from the ops a copy has seen;
+ * resolved when a later `add_node` WITHOUT the marker is newer than every
+ * promotion of the node. Idempotent, independent of the order.
+ */
+export function typeConflicts(ops: Iterable<CrdtOp>): Record<string, TypeConflict> {
+  const proms = new Map<string, Array<{ c: Clock; t: string; by: string | null; from: string }>>();
+  const retypes = new Map<string, Clock[]>();
+  for (const op of ops) {
+    if (!op || typeof op !== "object" || op.op !== "add_node") continue;
+    const node = ((op.node ?? op.data ?? {}) as Payload);
+    const nid = String(op.id ?? node.id ?? "");
+    const ntype = node.node_type;
+    if (!nid || !ntype || isOntologyClass(ntype)) continue;
+    const c = opClock(op);
+    const marker = (op as Record<string, unknown>)[PROMOTED_FROM];
+    if (typeof marker === "string" && marker) {
+      const list = proms.get(nid) ?? [];
+      list.push({ c, t: String(ntype), by: c.by ?? null, from: marker });
+      proms.set(nid, list);
+    } else {
+      const list = retypes.get(nid) ?? [];
+      list.push(c);
+      retypes.set(nid, list);
+    }
+  }
+  const out: Record<string, TypeConflict> = {};
+  for (const nid of [...proms.keys()].sort()) {
+    const items = proms.get(nid)!;
+    const types = [...new Set(items.map((x) => x.t))].sort();
+    if (types.length < 2) continue;
+    let latest = items[0].c;
+    for (const x of items.slice(1)) if (clockOrder(x.c, latest) > 0) latest = x.c;
+    if ((retypes.get(nid) ?? []).some((c) => clockOrder(c, latest) > 0)) continue;
+    out[nid] = { types, by: [...new Set(items.map((x) => x.by).filter((b): b is string => !!b))].sort(),
+                 from: [...new Set(items.map((x) => x.from))].sort()[0] };
+  }
+  return out;
+}
+
 function mergeType(mine: Payload, theirs: Payload): unknown {
   const a = mine.node_type;
   const b = theirs.node_type;

@@ -456,4 +456,27 @@ const digest = (s) => K.contentDigest({ graphs: { [s.graph_id]: s },
      "PT73 · two CIDOC classes: the newer stamp, as before");
 }
 
+// ── MICRO-PT78 · two promotions, two EM types: the signal (twin of s3Dgraphy
+//    crdt.type_conflicts and test_pt73 test_3e_*) ───────────────────────────
+{
+  const ANNA = "0000-0002-1825-0097", BRUNO = "0000-0001-5109-3700", CARLA = "0000-0003-1415-9269";
+  const prom = (ts, by, type) => ({ op: "add_node", id: "p1", node: { id: "p1", node_type: type },
+                                    ts, author: by, [C.PROMOTED_FROM]: "crm:E21_Person" });
+  const a = prom("2026-12-19T11:00:00Z", ANNA, "author");
+  const b = prom("2026-12-19T11:00:00.200Z", BRUNO, "community");
+  const edit = { op: "update_field", node_id: "p1", field: "description", value: "x",
+                 ts: "2026-12-19T11:30:00Z", author: CARLA };
+  const want = { p1: { types: ["author", "community"], by: [BRUNO, ANNA].sort(), from: "crm:E21_Person" } };
+  for (const order of [[a, b, edit], [b, a, edit], [edit, b, a], [a, edit, b, a, b]])
+    eq(C.typeConflicts(order), want, "PT78 · two EM types from two promotions: one signal, any order");
+  eq(C.typeConflicts([a, prom("2026-12-19T11:00:01Z", BRUNO, "author")]), {},
+     "PT78 · two promotions to ONE type: no conflict");
+  const { [C.PROMOTED_FROM]: _m, ...choice } = { ...a, ts: "2026-12-19T12:00:00Z", author: CARLA };
+  eq(C.typeConflicts([a, b, choice]), {}, "PT78 · a later deliberate choice resolves it");
+  eq(Object.keys(C.typeConflicts([a, b, { ...choice, ts: "2026-12-19T10:00:00Z" }])), ["p1"],
+     "PT78 · an older choice does not");
+  const plain = [a, b].map(({ [C.PROMOTED_FROM]: _x, ...rest }) => rest);
+  eq(C.typeConflicts(plain), {}, "PT78 · unmarked add_node (a retype, a replay): no conflict");
+}
+
 console.log(`crdt: ${checks} checks passed`);

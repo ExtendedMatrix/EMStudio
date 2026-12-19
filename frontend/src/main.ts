@@ -623,7 +623,7 @@ import { CARD_KEYS, computeDashboard, PRODUCED, PUBLICATION_SUBTYPE, PUBLICATION
          type BibEntry, type BibSource, type CardField, type CardKey, type CardLanguage } from "./study-desk";
 import { renderWorkBibliography, setWbHost, wbAsk, wbState } from "./work-bibliography";
 import { studyKindLabel } from "./hdto-card";
-import { HDT_DOC_KIND, askHdtView, hdtvAsk, hdtvReset, hdtvState, isHdtHeader, renderHdtView, type HdtvActions } from "./hdt-view";
+import { HDT_DOC_KIND, askHdtView, centreKindKey, hdtvAsk, hdtvReset, hdtvState, isHdtHeader, renderHdtView, type HdtvActions } from "./hdt-view";
 const HDT_ON = LAB && featureOn("hdt-panel") && FM_ON;
 /** MICRO-PT43 · the windows showing only the HDT (per person, this machine) */
 const hdtOnlyWins: Set<string> = HDT_ON ? (() => {
@@ -5698,6 +5698,14 @@ function renderInspectorInto(host: HTMLElement): void {
         if (!r) return;
         toast(r.generic ? t("person.unitedGeneric", { name, author, n: r.generic }) : t("person.united", { name, author }));
         select(authorId);
+        buildScenes(); refreshInspector(); draw();
+      },
+      // MICRO-PT78 · two promotions, two EM types: said, resolved by hand
+      typeConflict: (id) => (store ? store.typeConflicts()[id] ?? null : null),
+      onResolveTypeConflict: (id, nodeType) => {
+        if (!store!.resolveTypeConflict(id, nodeType)) return;
+        toast(t("typeConflict.kept", { name: String(store!.node(id)?.name ?? id),
+                                       type: datamodelTypeLabel(nodeType) }));
         buildScenes(); refreshInspector(); draw();
       },
       onNameCleaned: (_id, from, to) => logInfo(t("names.cleanedOne", { from, to })),
@@ -21012,7 +21020,21 @@ async function applyMapping(
     throw new Error(errors.length ? errors.join("; ")
                                   : (answer?.error ?? `bridge ${res.status}`));
   }
+  sayPersonsMerged(answer.report);
   return answer;
+}
+
+/** MICRO-PT78 · one line of the import's report per person s3Dgraphy merged
+ *  into an author by ORCID (`report.persons_merged`): «merged with the author
+ *  X by ORCID», in the Log and, when there is any, in a toast. */
+function sayPersonsMerged(report: unknown): void {
+  const rows = ((report ?? {}) as { persons_merged?: Array<Record<string, unknown>> }).persons_merged ?? [];
+  for (const m of rows) {
+    logInfo(t("impmap.personMerged", { name: String(m.entity_name ?? m.entity ?? ""),
+                                       author: String(m.author_name ?? m.author ?? ""),
+                                       orcid: String(m.orcid ?? "") }));
+  }
+  if (rows.length) toast(t("impmap.personsMerged", { n: String(rows.length) }));
 }
 document
   .getElementById("btn-new")!
@@ -85496,7 +85518,8 @@ async function openHdtDialog(): Promise<void> {
       pick.dataset.hdtvPick = "1";
       for (const n of [...hc1s, ...works]) {
         const work = n.node_type === JAR_FU_TYPE;
-        pick.appendChild(new Option(`${String(n.name ?? n.id)} · ${t(work ? "hdtv.isWork" : "hdtv.isEntity")}${crowned.has(n.id) ? ` · ${t("hdtv.crownedShort")}` : ""}`, n.id));
+        // MICRO-PT78 · «bene materiale (HC3)» / «bene immateriale (HC4)»: the class in clear
+        pick.appendChild(new Option(`${String(n.name ?? n.id)} · ${t(centreKindKey(n.node_type, work))}${crowned.has(n.id) ? ` · ${t("hdtv.crownedShort")}` : ""}`, n.id));
       }
       const first = selectedId && [...hc1s, ...works].some((n) => n.id === selectedId) ? selectedId
         : ([...hc1s.map((n) => n.id), ...works.filter((n) => crowned.has(n.id)).map((n) => n.id)][0] ?? "");

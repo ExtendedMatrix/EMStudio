@@ -34,8 +34,9 @@ import {
   isRemoved,
   liveEdges as crdtLiveEdges, liveNodes as crdtLiveNodes, nowIso, nowOpIso,
   setFieldClock, unstampedFields, writeField,
+  PROMOTED_FROM, typeConflicts as crdtTypeConflicts,
 } from "./crdt";
-import type { CrdtOp, OpResult, Payload } from "./crdt";
+import type { CrdtOp, OpResult, Payload, TypeConflict } from "./crdt";
 
 /** A structured graph mutation for the live op-log bridge (ADR-002 phase 2).
  * Kept small and additive; more variants (add/delete node/edge) land next. */
@@ -55,7 +56,7 @@ export interface ChangedField {
 export type GraphOp =
   | { op: "update_node"; node_id: string; patch: Partial<EmNode>;
       fields?: ChangedField[] }
-  | { op: "add_node"; node: EmNode }
+  | { op: "add_node"; node: EmNode; promoted_from?: string }
   | { op: "delete_node"; node_id: string; ts?: string }
   | { op: "add_edge"; edge: EmEdge }
   | { op: "delete_edge"; edge: EmEdge; ts?: string };
@@ -404,6 +405,10 @@ export class DocumentStore {
   /** MICRO-PL17 (G18) · a LIST: the room's forwarding and a plugin's ear can both listen */
   private opFns: Array<(op: GraphOp) => void> = [];
   private suppressOp = false;
+  /** MICRO-PT78 · the add_node ops this copy has seen carrying an EM type
+   *  (slim: id, type, clock, promotion marker) — the session's memory of
+   *  promotions, read by `typeConflicts()`. Never saved in the document. */
+  private typeOps: CrdtOp[] = [];
 
   /**
    * TAVOLO 2 · is this store a ROOM's document right now? Set by the app.
@@ -491,6 +496,13 @@ export class DocumentStore {
 
   private emitOp(op: GraphOp): void {
     if (this.suppressOp) return;
+    if (op.op === "add_node") {
+      const d = ((op.node as Record<string, unknown>).data ?? {}) as Record<string, unknown>;
+      this.rememberTypeOp({ op: "add_node", id: op.node.id, node: op.node as unknown as Payload,
+                            ts: (d.modified_at ?? d.created_at) as string | undefined,
+                            author: (d.modified_by ?? d.created_by) as string | undefined,
+                            ...(op.promoted_from ? { [PROMOTED_FROM]: op.promoted_from } : {}) } as CrdtOp);
+    }
     // s3Dgraphy#47 · a removal leaves this store STAMPED, here where the hand
     // acts: the room stamped it at the door, the Sidecar never did — and an
     // unstamped removal is refused by the CRDT on both sides (`crdt.ts`)
@@ -556,11 +568,51 @@ export class DocumentStore {
     try {
       const section = this.doc.graph as unknown as Payload;
       const result = crdtApplyOp(section, op as unknown as CrdtOp);
+      this.rememberTypeOp(op as unknown as CrdtOp);
       if (result.applied) this.emit();
       return result;
     } finally {
       this.suppressOp = false;
     }
+  }
+
+  private rememberTypeOp(op: CrdtOp): void {
+    if (!op || op.op !== "add_node") return;
+    const node = ((op.node ?? op.data ?? {}) as Payload);
+    const t = node.node_type;
+    if (typeof t !== "string" || !t || t.includes(":")) return;
+    const marker = (op as Record<string, unknown>)[PROMOTED_FROM];
+    this.typeOps.push({ op: "add_node", id: String(op.id ?? node.id ?? ""), node: { id: node.id, node_type: t },
+                        ...(op.ts ? { ts: op.ts } : {}), ...(op.author ? { author: op.author } : {}),
+                        ...(typeof marker === "string" && marker ? { [PROMOTED_FROM]: marker } : {}) } as CrdtOp);
+    if (this.typeOps.length > 5000) this.typeOps.splice(0, this.typeOps.length - 5000);
+  }
+
+  /** MICRO-PT78 · the nodes two hands promoted to two different EM types in
+   *  this session (crdt.typeConflicts): to resolve by hand. */
+  typeConflicts(): Record<string, TypeConflict> {
+    return crdtTypeConflicts(this.typeOps);
+  }
+
+  /** MICRO-PT78 · the conflict of a node resolved by hand: the type chosen is
+   *  written as a deliberate change (an add_node WITHOUT the promotion marker,
+   *  newer than both promotions), so every copy takes it and the signal goes.
+   *  One undo step. Returns false when the node is not there or the type is
+   *  not one of the two. */
+  resolveTypeConflict(id: string, nodeType: string): boolean {
+    const n = this.node(id);
+    const c = this.typeConflicts()[id];
+    if (!n || !c || !c.types.includes(nodeType)) return false;
+    this.batch(() => {
+      this.checkpoint();
+      const before = JSON.parse(JSON.stringify(n)) as Record<string, unknown>;
+      n.node_type = nodeType;
+      this.stampFields(n, before);
+      this.stampEdit(n);
+      this.emit();
+      this.emitOp({ op: "add_node", node: JSON.parse(JSON.stringify(n)) as EmNode });
+    });
+    return true;
   }
 
   /**
@@ -1164,9 +1216,20 @@ export class DocumentStore {
     const n = this.node(id);
     if (!n || !isCidocClass(n.node_type) || isCidocClass(nodeType)) return null;
     return this.batch(() => {
-      const patch: Partial<EmNode> = { node_type: nodeType };
-      if (data && Object.keys(data).length) patch.data = { ...((n.data ?? {}) as Record<string, unknown>), ...data };
-      this.updateNode(id, patch);
+      // MICRO-PT78 · the type of a node is not a field an update can carry
+      // (update_field refuses `node_type`, s3Dgraphy's and this twin's): the
+      // promotion leaves as the whole node, an add_node, and says it is one on
+      // the op (`promoted_from`, crdt.typeConflicts) — until now in a room it
+      // was refused at the door («not sent»)
+      const fromClass = String(n.node_type);
+      this.checkpoint();
+      const before = JSON.parse(JSON.stringify(n)) as Record<string, unknown>;
+      n.node_type = nodeType;
+      if (data && Object.keys(data).length) n.data = { ...((n.data ?? {}) as Record<string, unknown>), ...data };
+      this.stampFields(n, before);
+      this.stampEdit(n);
+      this.emit();
+      this.emitOp({ op: "add_node", node: JSON.parse(JSON.stringify(n)) as EmNode, promoted_from: fromClass });
       let generic = 0;
       for (const e of [...this.doc.graph.edges]) {
         if (e.source !== id && e.target !== id) continue;

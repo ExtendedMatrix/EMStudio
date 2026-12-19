@@ -27,6 +27,7 @@
  */
 import { crownMark, renderValuations, type HdtActions, type HRef, type HValuation } from "./hdt-panel";
 import { helpGlyph } from "./help-glyph";
+import { classOf } from "./rules";
 
 /** the em.json header's kind of an HDT on its own */
 export const HDT_DOC_KIND = "hdt";
@@ -179,7 +180,7 @@ export function renderHdtView(root: HTMLElement, a: HdtvActions): HTMLElement {
   // what it is
   const what = el("div", "hdtv-what");
   what.appendChild(link(v.centre.name, () => a.select(v.centre.id)));
-  what.appendChild(document.createTextNode(` · ${t(v.centre.work ? "hdtv.isWork" : "hdtv.isEntity")}`));
+  what.appendChild(document.createTextNode(` · ${t(centreKindKey(v.centre.node_type, v.centre.work))}`));
   box.appendChild(what);
 
   // the crown: computed, said
@@ -273,6 +274,17 @@ export function renderHdtView(root: HTMLElement, a: HdtvActions): HTMLElement {
 }
 
 // ── «Open an HDT…»: the choice ──────────────────────────────────────────────
+
+/** MICRO-PT78 · the i18n key that says what a centre IS: a work, a material
+ *  heritage entity (HC3), an intangible one (HC4), or the generic HC1 — read
+ *  from the class of its node_type (PT75: Tangible/IntangibleHeritageEntityNode). */
+export function centreKindKey(nodeType: string | null | undefined, work: boolean): string {
+  if (work) return "hdtv.isWork";
+  const cls = classOf(nodeType ?? undefined);
+  if (cls === "TangibleHeritageEntityNode") return "hdtv.isTangible";
+  if (cls === "IntangibleHeritageEntityNode") return "hdtv.isIntangible";
+  return "hdtv.isEntity";
+}
 
 export interface HdtCandidate { id: string; name: string; work: boolean; crowned: boolean; kinds: string[] }
 

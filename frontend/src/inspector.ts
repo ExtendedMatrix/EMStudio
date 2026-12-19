@@ -64,6 +64,9 @@ export interface InspectorCallbacks {
    *  iD, or the same name only (a proposal) — and the confirmation, an act */
   personCandidates?: (nodeId: string) => Array<{ author: string; authorName: string; reason: "same-id" | "same-name"; id?: string }>;
   onConfirmPerson?: (entityId: string, authorId: string) => void;
+  /** MICRO-PT78 · two hands promoted this node to two different EM types */
+  typeConflict?: (nodeId: string) => { types: string[]; by: string[]; from: string } | null;
+  onResolveTypeConflict?: (nodeId: string, nodeType: string) => void;
   /** MICRO-PX11 · a unit's name was typed with a separator a file name cannot
    *  hold: each became «_» */
   onNameCleaned?: (nodeId: string, from: string, to: string) => void;
@@ -654,6 +657,11 @@ export function renderInspector(
   // class is (the scope note's first sentence) — and offers its promotion
   {
     const sec = cidocEntitySection(node, nodeId, cb);
+    if (sec) root.appendChild(sec);
+  }
+  // MICRO-PT78 · two hands promoted it to two EM types: a conflict to resolve
+  {
+    const sec = typeConflictSection(nodeId, cb);
     if (sec) root.appendChild(sec);
   }
 
@@ -2307,6 +2315,34 @@ function renderQualeObject(root: HTMLElement, store: DocumentStore, node: EmNode
   root.appendChild(box);
 }
 
+
+/**
+ * MICRO-PT78 · the conflict of two promotions (s3Dgraphy `crdt.type_conflicts`):
+ * two people turned the same entity into two different EM types; the copies of
+ * the room may disagree on its type. A warning, and one button per type: the
+ * choice is written as a deliberate change that every copy takes.
+ */
+function typeConflictSection(nodeId: string, cb: InspectorCallbacks): HTMLElement | null {
+  const c = cb.typeConflict?.(nodeId);
+  if (!c || c.types.length < 2) return null;
+  const sec = el("div", "insp-warn insp-type-conflict");
+  sec.dataset.typeConflict = c.types.join(",");
+  const labels = c.types.map((tp) => typeLabel(tp) || tp);
+  sec.appendChild(el("div", "", t("typeConflict.head", { types: labels.join(" / ") })));
+  const why = el("div", "insp-type-conflict-why", t("typeConflict.why", { n: String(c.by.length || 2) }));
+  sec.appendChild(why);
+  const row = el("div", "insp-type-conflict-row");
+  c.types.forEach((tp, i) => {
+    const b = el("button", "insp-cidoc-btn", t("typeConflict.keep", { type: labels[i] }));
+    b.dataset.action = "type-conflict-keep";
+    b.dataset.nodeType = tp;
+    b.title = t("typeConflict.keepTip");
+    b.addEventListener("click", () => cb.onResolveTypeConflict?.(nodeId, tp));
+    row.appendChild(b);
+  });
+  sec.appendChild(row);
+  return sec;
+}
 
 /**
  * MICRO-PT66 · the CIDOC entity in the Inspector: «Entità CIDOC · E57 Material

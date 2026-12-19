@@ -27,7 +27,7 @@
  */
 
 import type { EmNode } from "./types";
-import { isTextNode, sectionLanguage } from "./crdt";
+import { isTextNode, PROMOTED_FROM, sectionLanguage } from "./crdt";
 
 /** A CRDT operation as the relay understands it (`s3dgraphy.crdt`). */
 export interface HubOp {
@@ -353,6 +353,9 @@ export function opsForLocalChange(
     const op: HubOp = { op: "add_node", id: String(node.id ?? local.id ?? ""), node } as HubOp;
     const stamp = ts || nodeStampOf(node as unknown as EmNode);
     if (stamp) op.ts = stamp;
+    // MICRO-PT78 · a promotion says it is one, on the op (crdt.typeConflicts)
+    if (typeof local[PROMOTED_FROM] === "string" && local[PROMOTED_FROM])
+      (op as Record<string, unknown>)[PROMOTED_FROM] = local[PROMOTED_FROM];
     out = [op];
   } else if (kind === "delete_node") {
     const op: HubOp = { op: "remove_node", id: String(local.node_id ?? local.id ?? "") } as HubOp;
