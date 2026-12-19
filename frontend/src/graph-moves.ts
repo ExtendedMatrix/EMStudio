@@ -22,7 +22,9 @@
  *     link whose two ends meet in one graph is an edge again, with its id;
  *   · links towards a moved node follow it;
  *   · the frame never moves (a selection holding it is refused); merging drops
- *     the gathered graph's frame and names it (`dropped_frame`).
+ *     the gathered graph's frame and names it (`dropped_frame`) — but the
+ *     StudyNode of a gathered sub-study SURVIVES in the receiving graph as a
+ *     specific study (MICRO-PT74, `keepSubstudy`, `kept_studies`).
  *
  * Undo in EMStudio is the container as it was (the caller keeps it and
  * applies the difference back, `main.ts` `applyContainerChange`): no journal
@@ -55,6 +57,9 @@ export interface MoveSummary {
   links_resolved: string[];
   links_retargeted: string[];
   dropped_frame: string[];
+  /** «Riunisci» (MICRO-PT74): the StudyNode of each gathered sub-study, kept
+   *  in the receiving graph as a specific study */
+  kept_studies: string[];
   warnings: string[];
 }
 
@@ -233,7 +238,7 @@ function ensureShelf(c: ContainerJson): Section {
 
 function summary(gesture: MoveSummary["gesture"], source: string, target: string): MoveSummary {
   return { gesture, source, target, moved: [], shared: [], shelved: [], links_made: [], links_resolved: [],
-           links_retargeted: [], dropped_frame: [], warnings: [] };
+           links_retargeted: [], dropped_frame: [], kept_studies: [], warnings: [] };
 }
 
 function move(c: ContainerJson, source: string, nodeIds: Iterable<string>, target: string,
@@ -358,14 +363,92 @@ export function extractToParallelGraph(c: ContainerJson, source: string, nodeIds
   return r;
 }
 
+const roleNode = (s: Section, role: string): Json | undefined =>
+  s.nodes.find((n) => (n.data as Json | undefined)?.hdto_role === role);
+
+/** the main StudyNode of the em.json, in the shelf (substudies `mainStudy`) */
+function mainStudyId(c: ContainerJson): string | null {
+  const k = shelfKey(c);
+  if (!k) return null;
+  const found = (c.graphs[k].nodes ?? []).filter((n) => str(n.node_type) === "study");
+  const marked = found.filter((n) => (n.data as Json | undefined)?.hdto_role === "study");
+  if (marked.length) return str(marked[0].id);
+  return found.length === 1 ? str(found[0].id) : null;
+}
+
+/** a node held by reference: the same id, a copy, without these data keys */
+function refCopy(node: Json, drop: string[]): Json {
+  const out = clone(node);
+  const d = out.data as Json | undefined;
+  if (d && typeof d === "object") for (const k of drop) delete d[k];
+  return out;
+}
+
+/** HP23 · HP26: the edges of a study towards what it studied */
+const STUDIED_EDGES = new Set(["study_about_heritage", "studied_specifically"]);
+
+/** MICRO-PT74 (E.D., 19 Dec 2026, decision 1) — s3Dgraphy `_keep_substudy`:
+ *  the StudyNode of a gathered graph survives in `into` as a SPECIFIC study,
+ *  with what the datamodel already has for a study inside another: the same
+ *  id without `hdto_role`; its tie `main ─includes_study→ sub` (the main held
+ *  by reference when missing; a study tied to no main one is tied to `into`'s
+ *  own study); its HDT-O edges towards what it studied (HP23 with its HC1,
+ *  HP26), and HP26 towards every unit of the gathered graph. */
+function keepSubstudy(c: ContainerJson, gid: string, into: string, units: string[], r: MoveSummary): void {
+  const src = sec(c, gid), tgt = sec(c, into);
+  const own = roleNode(src, "study");
+  if (!own) return;
+  const sid = str(own.id);
+  if (sid === mainStudyId(c)) return;
+  if (!findNode(tgt, sid)) addNode(tgt, refCopy(own, ["hdto_role"]));
+  let tied = false;
+  for (const edge of [...src.edges]) {
+    const s = str(edge.source), t = str(edge.target), et = str(edge.edge_type);
+    if (et === "includes_study" && t === sid) {
+      const holder = findNode(src, s);
+      if (!findNode(tgt, s) && holder) addNode(tgt, refCopy(holder, ["hdto_role"]));
+      addEdge(tgt, clone(edge));
+      tied = true;
+    } else if (s === sid && STUDIED_EDGES.has(et)) {
+      if (!findNode(tgt, t)) {
+        const target = findNode(src, t);
+        if (!target) continue;
+        addNode(tgt, refCopy(target, ["hdto_role"]));
+      }
+      addEdge(tgt, clone(edge));
+    }
+  }
+  if (!tied) {
+    const host = roleNode(tgt, "study");
+    if (host && str(host.id) !== sid) {
+      const h = str(host.id);
+      addEdge(tgt, { id: `${h}__includes_study__${sid}`, edge_type: "includes_study", source: h, target: sid });
+    }
+  }
+  for (const uid of units) {
+    if (findNode(tgt, uid)) {
+      addEdge(tgt, { id: `${sid}__studied_specifically__${uid}`, edge_type: "studied_specifically",
+                     source: sid, target: uid });
+    }
+  }
+  r.kept_studies.push(sid);
+}
+
 /** «Riunisci con…»: every node of the `others` passes to `into`, their links
- *  become edges again, and the gathered graphs leave the container. */
+ *  become edges again, and the gathered graphs leave the container; the study
+ *  of each gathered sub-study stays in `into` as a specific study. */
 export function mergeGraphs(c: ContainerJson, into: string, others: Iterable<string>): MoveSummary {
   const list = [...others].filter((g) => g !== into);
   const r = summary("merge_graphs", list.join(","), into);
   sec(c, into);
   for (const gid of list) {
+    const frameFrom = r.dropped_frame.length;
+    const units = sec(c, gid).nodes.filter((n) => isUnit(n)).map((n) => str(n.id));
     move(c, gid, [], into, r, true);
+    keepSubstudy(c, gid, into, units, r);
+    const held = sec(c, into);
+    const kept = r.dropped_frame.splice(frameFrom).filter((nid) => !findNode(held, nid));
+    r.dropped_frame.push(...kept);
     const left = sec(c, gid).nodes.filter((n) => !isFrame(n));
     if (left.length) r.warnings.push(`${gid}: ${left.length} node(s) not moved`);
     const g = sec(c, gid);

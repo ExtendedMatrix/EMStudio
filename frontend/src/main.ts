@@ -30511,6 +30511,7 @@ function pt57SummaryInto(box: HTMLElement, c: GM.ContainerJson, r: GM.MoveSummar
   if (r.links_retargeted.length) say(t("gm.sumRetargeted", { n: String(r.links_retargeted.length) }), "retargeted");
   if (r.links_resolved.length) say(t("gm.sumResolved", { n: String(r.links_resolved.length) }), "resolved");
   if (r.dropped_frame.length) say(t("gm.sumFrame", { n: String(r.dropped_frame.length) }), "frame", r.dropped_frame.map(name));
+  if (r.kept_studies?.length) say(t("gm.sumKept", { into: pt57GraphName(c, r.target, file), names: r.kept_studies.map(name).join(", ") }), "kept");
   for (const w of r.warnings) say(w, "warning");
   say(t("gm.sumUndo"), "undo");
 }

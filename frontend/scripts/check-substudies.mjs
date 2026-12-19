@@ -81,7 +81,7 @@ for (const [g, v] of Object.entries(P.epoch_scope)) eq(SS.epochScope(clone(C), g
 eq(SS.elementInstances(clone(C), "blocco_B2"), [{ graph_id: "monumento", node_id: "SF_B2", root: "B2" }], "the instances of block 2");
 
 // ── the gestures, one by one, against s3Dgraphy ─────────────────────────────
-const SUMMARY_KEYS = ["moved", "shared", "shelved", "links_made", "links_resolved", "links_retargeted", "dropped_frame", "warnings"];
+const SUMMARY_KEYS = ["moved", "shared", "shelved", "links_made", "links_resolved", "links_retargeted", "dropped_frame", "kept_studies", "warnings"];
 for (const cs of P.cases) {
   const c = clone(C);
   const a = cs.args;
@@ -146,6 +146,43 @@ for (const cs of P.cases) {
   eq(after[1], before[1], "extract + merge: its edges, with their ids");
   eq(after[2], before[2], "extract + merge: its links");
   ok(c.graphs.shelf.nodes.some((n) => n.id === "D01"), "D.01 stays in the shelf");
+}
+
+// ── MICRO-PT74 · «Riunisci» keeps the study of the graph that goes ─────────
+{
+  const c = clone(C);
+  const main = c.graphs.shelf.nodes.find((n) => n.node_type === "study").id;
+  const sub = c.graphs.blocco_B3.nodes.find((n) => n.data?.hdto_role === "study").id;
+  const frame = c.graphs.blocco_B3.nodes.filter((n) => ["graph", "geo_position"].includes(n.node_type)).map((n) => n.id).sort();
+  const r = M.mergeGraphs(c, "monumento", ["blocco_B3"]);
+  const mon = c.graphs.monumento;
+  const kept = mon.nodes.find((n) => n.id === sub);
+  ok(!c.graphs.blocco_B3, "merge: the gathered graph leaves the file");
+  ok(kept && kept.name === "Blocco 3 — studio", "merge: its study survives in the monument, the same id");
+  ok(!kept.data?.hdto_role, "…without a role: the monument's study is still the monument's");
+  eq(mon.nodes.filter((n) => n.data?.hdto_role === "study").map((n) => n.id), [main], "…the monument has one study with the role");
+  eq(r.kept_studies, [sub], "merge: kept_studies names it");
+  ok(mon.edges.some((e) => e.edge_type === "includes_study" && e.source === main && e.target === sub), "…a part of the main study (includes_study)");
+  eq(mon.edges.filter((e) => e.edge_type === "studied_specifically" && e.source === sub).map((e) => e.target).sort(), ["B3", "B3_inc"],
+     "…studied_specifically towards the units it studied");
+  eq([...r.dropped_frame].sort(), frame, "merge: the graph node and the geo position stay in dropped_frame");
+  // «Annulla» is the container as it was (main.ts applyContainerChange applies the difference back)
+  const pv = M.preview(clone(C), (x) => M.mergeGraphs(x, "monumento", ["blocco_B3"]));
+  eq(snap(pv.after), snap(c), "the preview is the gesture");
+  eq(snap(clone(C)), snap(C), "undo: the container as it was");
+}
+{
+  // a file before PT56: one study per graph, no main one → tied to the receiving study
+  const g = (gid, us, study) => ({ graph_id: gid, name: gid, nodes: [
+    { id: us, node_type: "US", name: us },
+    { id: `S_${gid}`, node_type: "study", name: study, data: { hdto_role: "study" } }], edges: [] });
+  const c = { graphs: { s1: g("s1", "US1", "Saggio 1"), s2: g("s2", "US9", "Saggio 2") } };
+  const r = M.mergeGraphs(c, "s1", ["s2"]);
+  eq(r.kept_studies, ["S_s2"], "no main study: the gathered study is kept");
+  ok(c.graphs.s1.edges.some((e) => e.edge_type === "includes_study" && e.source === "S_s1" && e.target === "S_s2"),
+     "…a part of the receiving graph's study");
+  ok(c.graphs.s1.edges.some((e) => e.edge_type === "studied_specifically" && e.source === "S_s2" && e.target === "US9"),
+     "…with studied_specifically towards its unit");
 }
 
 // ── «+ pezzo» and «Oggetto» ─────────────────────────────────────────────────
