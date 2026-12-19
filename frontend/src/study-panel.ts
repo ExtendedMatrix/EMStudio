@@ -43,7 +43,7 @@ import type { AuthorityCandidate, AuthorityRef } from "./types";
 import { renderSitePositionLine } from "./site-picker";
 import type { TwinSearchResult } from "./twins";
 import { describeSources } from "./twins";
-import { emIdMigration, graphCode, isSaggio, placesIn, studyKinds, studyPlaceChoices } from "./hdto";
+import { emIdMigration, graphCode, isSaggio, proposedStudyTitle, placesIn, studyKinds, studyPlaceChoices } from "./hdto";
 import { helpGlyph } from "./help-glyph";
 import { studyKindLabel } from "./hdto-card";
 import type { InspectorCallbacks } from "./inspector";
@@ -572,7 +572,11 @@ export function renderStudyPanel(
       ok.dataset.hdto = "code-confirm-legacy";
       ok.title = t("code.confirmLegacyTitle", { code: gc.code });
       ok.addEventListener("click", () => {
-        store.applyHdto({ ...store.readHdto(), studyCode: gc.code ?? "", confirmStudyCode: true,
+        // MICRO-PT76 · the title typed in the HDT-O field before the
+        // confirmation wins; else `applyHdto` proposes the graph's name
+        const typed = (panel.querySelector('input[data-hdto-field="studyTitle"]') as HTMLInputElement | null)?.value.trim() ?? "";
+        const cur = store.readHdto();
+        store.applyHdto({ ...cur, studyTitle: cur.studyTitle || typed, studyCode: gc.code ?? "", confirmStudyCode: true,
                           takenCodes: cb.otherStudyCodes?.() ?? [] });
       });
       row.appendChild(ok);
@@ -689,7 +693,10 @@ export function renderStudyPanel(
     store.applyHdto({
       confirmStudyCode,
       takenCodes: cb.otherStudyCodes?.() ?? [],
-      studyTitle: inputs.studyTitle.value,
+      // MICRO-PT76 · an untouched PROPOSAL of the title is not a write: the
+      // study is born with it anyway (`applyHdto`), a commit of another empty
+      // field makes no study for it
+      studyTitle: inputs.studyTitle.dataset.titleProposed ? "" : inputs.studyTitle.value,
       studyAuthors: inputs.studyAuthors.value,
       studyDate: inputs.studyDate.value,
       // MICRO-PT58 · a code shown from the file (EM-ID, header) is written
@@ -745,6 +752,24 @@ export function renderStudyPanel(
 
   groupTitle(t("insp.hdtStudy"), t("insp.hdtStudyGloss"), "study");
   hfield("studyTitle", t("insp.hdtStudyTitle"), t("insp.hdtStudyTitlePh"));
+  // MICRO-PT76 · no study yet: the title it will be born with is shown in
+  // the field as a PROPOSAL (the graph's readable name, else the header's
+  // title), editable before «Confirm»; with nothing to propose the field
+  // asks for one
+  if (!store.doc.graph.nodes.some((n) => ((n.data ?? {}) as Record<string, unknown>).hdto_role === "study") && !hdto.studyTitle) {
+    const proposal = proposedStudyTitle(store.doc);
+    const ti = inputs.studyTitle;
+    if (proposal) {
+      ti.value = proposal;
+      ti.classList.add("insp-proposed");
+      ti.dataset.titleProposed = "1";
+      ti.title = t("insp.hdtStudyTitleProposed");
+      ti.addEventListener("input", () => { ti.classList.remove("insp-proposed"); delete ti.dataset.titleProposed; }, { once: true });
+    } else {
+      ti.placeholder = t("insp.hdtStudyTitleAsk");
+      ti.dataset.titleAsks = "1";
+    }
+  }
   // the code: the user's, the source's, or the system's PROPOSAL (E.D.,
   // 11 Oct 2026) — written once when the study is born without one, shown
   // AS a proposal until the user confirms it or writes another

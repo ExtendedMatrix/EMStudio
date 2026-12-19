@@ -15,7 +15,7 @@ import type {
 } from "./types";
 import { MEMBERSHIP_EDGES } from "./folding";
 import { edgeRemoved } from "./epoch-lanes";
-import { emIdMigration, isCodeProposed, isSaggio, proposalFor, settleHeaderCode, studyCode, isSite, makeSitePlace, placeEdgeType, placesIn, siteOf, sitePlaceId, studyPlace, studyKinds, withinType } from "./hdto";
+import { emIdMigration, isCodeProposed, isSaggio, proposalFor, proposedStudyTitle, settleHeaderCode, studyCode, isSite, makeSitePlace, placeEdgeType, placesIn, siteOf, sitePlaceId, studyPlace, studyKinds, withinType } from "./hdto";
 import type { HdtoRole } from "./hdto";
 import { paradataGroupName, rememberDocumentNumber } from "./naming";
 import { allowedEdgeTypes, edgeTypeFor, GENERIC_EDGE, nodeTypeForClass, planUniformSpellings, REQUESTED_EDGE_TYPE } from "./rules";
@@ -3812,7 +3812,10 @@ export class DocumentStore {
     // the user stays cleared (proposed once, then fixed).
     const born = hasStudy && !this.hdtoNode("study");
     if (hasStudy) {
-      study = ensure("study", trim(fields.studyTitle));
+      // MICRO-PT76 · a study born with no title (e.g. «Confirm GT16») takes
+      // the graph's readable name (never its id nor a file name), else the
+      // header's title, else stays empty and the field asks for one
+      study = ensure("study", trim(fields.studyTitle) || (born ? proposedStudyTitle(this.doc) : ""));
       if (study) {
         const d = (study.data ??= {}) as Record<string, unknown>;
         d.hdto_role = "study";

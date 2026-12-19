@@ -129,9 +129,34 @@ export function mainStudy(c: ContainerJson): Json | null {
 }
 
 export type StudyRole = "main" | "sub" | "own" | null;
+export interface SpecificStudy { id: string; name: string | null; part_of: string | null; objects: string[] }
 export interface StudyTree {
   main: { id: string; name: string | null } | null;
-  graphs: Array<{ graph_id: string; kind: GraphKind | null; study: { id: string; name: string | null } | null; role: StudyRole }>;
+  graphs: Array<{ graph_id: string; kind: GraphKind | null; study: { id: string; name: string | null } | null; role: StudyRole;
+                  specific: SpecificStudy[] }>;
+}
+
+/** the edges by which a study says what it studied (HDT-O HP23, HP26) */
+const STUDY_OBJECT_EDGES = ["studied_specifically", "study_about_heritage"];
+
+/** The SPECIFIC studies a graph holds (MICRO-PT76, after PT74's «Riunisci») —
+ *  s3Dgraphy `specific_studies`: StudyNodes that are neither the graph's own
+ *  study nor the main one held by reference, and that are a part of another
+ *  study (`includes_study`) or say what they studied (HP26, HP23). Read from
+ *  the edges, never from a role. */
+export function specificStudies(g: Section, ownId: string | null, mainId: string | null): SpecificStudy[] {
+  const out: SpecificStudy[] = [];
+  for (const n of studies(g)) {
+    const sid = str(n.id);
+    if (sid === ownId || sid === mainId || (n.data as Json | undefined)?.hdto_role === "study") continue;
+    const edges = g.edges ?? [];
+    const parents = edges.filter((e) => str(e.target) === sid && str(e.edge_type) === SUBSTUDY_EDGE).map((e) => str(e.source)).sort();
+    const objects = edges.filter((e) => str(e.source) === sid && str(e.edge_type) === "studied_specifically").map((e) => str(e.target)).sort();
+    const about = edges.some((e) => str(e.source) === sid && STUDY_OBJECT_EDGES.includes(str(e.edge_type)));
+    if (!parents.length && !about) continue;
+    out.push({ id: sid, name: text(n.name), part_of: parents[0] ?? null, objects });
+  }
+  return out;
 }
 
 /** The main study and, per member graph, its study and role — s3Dgraphy `study_tree`. */
@@ -148,7 +173,8 @@ export function studyTree(c: ContainerJson): StudyTree {
       else role = "own";
     }
     out.graphs.push({ graph_id: gid, kind: graphKind(g),
-                      study: own ? { id: str(own.id), name: text(own.name) } : null, role });
+                      study: own ? { id: str(own.id), name: text(own.name) } : null, role,
+                      specific: specificStudies(g, own ? str(own.id) : null, main ? str(main.id) : null) });
   }
   return out;
 }

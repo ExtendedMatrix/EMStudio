@@ -14271,7 +14271,6 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .desk-contrib-bar { cursor: pointer; }
 .desk-contrib-bar:hover rect { filter: brightness(1.15); }
 .desk-contrib-legend { font-size: 0.85em; }
-.desk-exp { font-style: italic; color: var(--accent-ink, #8a6800); font-size: 0.9em; }
 .desk-complete { display: flex; flex-direction: column; gap: 2px; max-width: 420px; }
 .desk-cbar { display: grid; grid-template-columns: minmax(8em, 11em) minmax(60px, 1fr) 3.2em; gap: 6px; align-items: center; font-size: 0.92em; }
 .desk-cbar-track { display: block; min-width: 60px; height: 7px; border-radius: 4px; background: rgba(127,127,127,0.18); overflow: hidden; }

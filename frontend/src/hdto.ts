@@ -487,6 +487,34 @@ export function shownCode(doc: EmDocument | null | undefined): string | null {
  * whether the study carries it, `from` where it was read when it does not
  * (then a click can confirm it: it is written in the study).
  */
+/**
+ * MICRO-PT76 (E.D., 19 Dec 2026) · the TITLE proposed for a study born by
+ * «Confirm GT16» (or by any first write of a graph without a study): the
+ * READABLE name of the graph — its name/label, what the user sees as the
+ * graph's name, wordier than the code — never its id/UUID nor a file name.
+ * Order: the graph's name → the title in the file's header → "" (the field
+ * then asks the user). `fileName` (optional) is refused too.
+ */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FILE_RE = /\.(em\.json|json|graphml|xml|sqlite|blend)$/i;
+function readableName(v: unknown, refused: string[]): string {
+  let s = v;
+  if (s && typeof s === "object") {
+    const o = s as Record<string, unknown>;
+    s = o.default ?? o.en ?? Object.values(o)[0];
+  }
+  const out = typeof s === "string" ? s.trim() : "";
+  if (!out || UUID_RE.test(out) || FILE_RE.test(out)) return "";
+  if (refused.some((r) => r && (r === out || r.replace(FILE_RE, "") === out))) return "";
+  return out;
+}
+export function proposedStudyTitle(doc: EmDocument | null | undefined, fileName?: string): string {
+  const g = doc?.graph as Record<string, unknown> | undefined;
+  const refused = [text(g?.graph_id), text(g?.id), fileName ?? "", text(g?.graph_code), text(g?.code), legacyEmId(doc) ?? ""];
+  return readableName(g?.name, refused) || readableName(g?.label, refused)
+    || readableName((doc?.header as Record<string, unknown> | undefined)?.title, refused);
+}
+
 export function graphCode(doc: EmDocument | null | undefined): {
   code: string | null; own: boolean; proposed: boolean;
   from: "study" | "graph_code" | "em_id" | "header" | null;

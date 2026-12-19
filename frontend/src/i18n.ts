@@ -2794,6 +2794,8 @@ const EN: Dict = {
   "insp.hdtStudyGloss": "HC9 · Study — the campaign, the season, the piece of work this graph records.",
   "insp.hdtStudyTitle": "Title",
   "insp.hdtStudyTitlePh": "e.g. Aiano, 2026 campaign",
+  "insp.hdtStudyTitleProposed": "Proposed: the graph's name. The study is born with this title when you confirm its code or write any of its fields; change it here before or after.",
+  "insp.hdtStudyTitleAsk": "Give the study a title",
   "insp.hdtStudyAuthors": "Author(s)",
   "insp.hdtStudyAuthorsPh": "e.g. Rossi, Bianchi",
   "insp.hdtStudyDate": "Date",
@@ -6706,18 +6708,9 @@ const EN: Dict = {
     "ov.group.s3_landscape": "Landscape",
     "ov.item.s3_land_footprints": "The footprints of the landscape units (UT, −UT, district) with the glyph and colours of their type",
     "ov.item.s3_land_sketches_read": "The sketches already read as a landscape unit (its footprint stands for them)",
-    // MICRO-PT58 · EMBARGO (lab) · the experimental chart of completeness on the study desk
-    "desk.row.complete": "Completeness",
-    "desk.experimental": "(experimental)",
-    "desk.completeHelp": "A trial: how much of the graph is complete, one bar per respect, read from the graph. Units with an epoch (has_first_epoch or survive_in_epoch); units with a proxy (the Space); units with a document (the paradata chain reaches a document: property → extractor or combiner → document); units in a work (is_in_functional_unit); units with paradata checked (no warning of the status bar names them); epochs dated (a start or an end). A click on the percentage selects what is missing.",
-    "desk.complete.epoch": "Units with an epoch",
-    "desk.complete.proxy": "Units with a proxy",
-    "desk.complete.document": "Units with a document",
+    // MICRO-PT58/PT76 · EMBARGO (lab) · the one bar of completeness that speaks of the works
     "desk.complete.work": "Units in a work",
-    "desk.complete.checked": "Units without warnings",
-    "desk.complete.dated": "Epochs dated",
-    "desk.completeBarTitle": "{done} of {of} · {missing} missing",
-    "desk.completeMissing": "Select the {n} missing",
+    "desk.completeHelpWork": "In the lab, also: units in a work (is_in_functional_unit).",
     // MICRO-PT47 · EMBARGO · the works and the HDT on the study desk, the literature of a work
     // (work-bibliography.ts), the proposals by area, the HDT filter's three voices
     "desk.works": "works",
@@ -12210,6 +12203,16 @@ const EN: Dict = {
   "setup.indicatedNoneShort": "None indicated yet.",
   "desk.healthChipTitle": "▲ {warn} warnings · ● {info} notes · {n} nodes",
   "desk.row.contrib": "Contribution",
+  // MICRO-PT76 · the chart of completeness, out of the lab (the bar of the works stays there)
+  "desk.row.complete": "Completeness",
+  "desk.completeHelp": "How much of the graph is complete, one bar per respect, read from the graph. Units with an epoch (has_first_epoch or survive_in_epoch); units with a proxy (the Space); units with a document (the paradata chain reaches a document: property → extractor or combiner → document); units with paradata checked (no warning of the status bar names them); epochs dated (a start or an end). A click on the percentage selects what is missing.",
+  "desk.complete.epoch": "Units with an epoch",
+  "desk.complete.proxy": "Units with a proxy",
+  "desk.complete.document": "Units with a document",
+  "desk.complete.checked": "Units without warnings",
+  "desk.complete.dated": "Epochs dated",
+  "desk.completeBarTitle": "{done} of {of} · {missing} missing",
+  "desk.completeMissing": "Select the {n} missing",
   "desk.testWriters": "Test identities of the development stack ({names}), out of the list: nodes they signed",
   "desk.testWritersTitle": "Select the nodes signed by a test identity (the stamps are not rewritten: a signature is a fact of the file)",
   "desk.contribAria": "Nodes written by each author: born by their hand, then changed",
@@ -12376,6 +12379,8 @@ const EN: Dict = {
   "gm.role.none": "no study",
   "gm.setupEpochs": "epochs {s} shared · {l} local",
   "gm.setupInstances": "instance in {where}",
+  "gm.setupSpecific": "specific study «{name}» · {n} units studied",
+  "gm.setupSpecificTip": "A specific study held in this graph: part of the main study, tied to what it studied (e.g. the study of a block gathered here with «Gather»).",
 };
 
 // ── Italiano: complete, because E.D. works in it ───────────────────────────────
@@ -15121,6 +15126,8 @@ const IT: Dict = {
   "insp.hdtStudyGloss": "HC9 · Study — la campagna, la stagione, il lavoro che questo grafo registra.",
   "insp.hdtStudyTitle": "Titolo",
   "insp.hdtStudyTitlePh": "es. Aiano, campagna 2026",
+  "insp.hdtStudyTitleProposed": "Proposto: il nome del grafo. Lo studio nasce con questo titolo quando ne confermi il codice o ne scrivi un campo; puoi cambiarlo qui prima o dopo.",
+  "insp.hdtStudyTitleAsk": "Dai un titolo allo studio",
   "insp.hdtStudyAuthors": "Autore/i",
   "insp.hdtStudyAuthorsPh": "es. Rossi, Bianchi",
   "insp.hdtStudyDate": "Data",
@@ -18964,18 +18971,9 @@ const IT: Dict = {
     "ov.item.s3_land_sketches_read": "Gli schizzi già letti come unità di paesaggio (la loro impronta li sostituisce)",
     // MICRO-PT47 · EMBARGO · i works e gli HDT nella scrivania dello studio, la letteratura di un work
     // (work-bibliography.ts), le proposte per area, le tre voci del filtro HDT
-    // MICRO-PT58 · EMBARGO (lab) · il grafico sperimentale della completezza nel cruscotto
-    "desk.row.complete": "Completezza",
-    "desk.experimental": "(sperimentale)",
-    "desk.completeHelp": "Una prova: quanto del grafo è completo, una barra per aspetto, letta dal grafo. Unità con un'epoca (has_first_epoch o survive_in_epoch); unità con un proxy (lo Spazio); unità con un documento (la catena dei paradati arriva a un documento: proprietà → estrattore o combinatore → documento); unità in un work (is_in_functional_unit); unità con i paradati controllati (nessun avviso della barra di stato le nomina); epoche datate (un inizio o una fine). Un clic sulla percentuale seleziona ciò che manca.",
-    "desk.complete.epoch": "Unità con un'epoca",
-    "desk.complete.proxy": "Unità con un proxy",
-    "desk.complete.document": "Unità con un documento",
+    // MICRO-PT58/PT76 · EMBARGO (lab) · l'unica barra della completezza che parla dei works
     "desk.complete.work": "Unità in un work",
-    "desk.complete.checked": "Unità senza avvisi",
-    "desk.complete.dated": "Epoche datate",
-    "desk.completeBarTitle": "{done} su {of} · {missing} mancanti",
-    "desk.completeMissing": "Seleziona i {n} mancanti",
+    "desk.completeHelpWork": "Nel lab, anche: unità in un work (is_in_functional_unit).",
     "desk.works": "works",
     "desk.row.hdt": "HDT del grafo",
     "desk.hdtNone": "Nessun work coronato.",
@@ -24435,6 +24433,16 @@ const IT: Dict = {
   "setup.indicatedNoneShort": "Nessuno indicato ancora.",
   "desk.healthChipTitle": "▲ {warn} avvisi · ● {info} note · {n} nodi",
   "desk.row.contrib": "Contributo",
+  // MICRO-PT76 · the chart of completeness, out of the lab (the bar of the works stays there)
+  "desk.row.complete": "Completezza",
+  "desk.completeHelp": "Quanto del grafo è completo, una barra per aspetto, letta dal grafo. Unità con un'epoca (has_first_epoch o survive_in_epoch); unità con un proxy (lo Spazio); unità con un documento (la catena dei paradati arriva a un documento: proprietà → estrattore o combinatore → documento); unità con i paradati controllati (nessun avviso della barra di stato le nomina); epoche datate (un inizio o una fine). Un clic sulla percentuale seleziona ciò che manca.",
+  "desk.complete.epoch": "Unità con un'epoca",
+  "desk.complete.proxy": "Unità con un proxy",
+  "desk.complete.document": "Unità con un documento",
+  "desk.complete.checked": "Unità senza avvisi",
+  "desk.complete.dated": "Epoche datate",
+  "desk.completeBarTitle": "{done} su {of} · {missing} mancanti",
+  "desk.completeMissing": "Seleziona i {n} mancanti",
   "desk.testWriters": "Identità di prova della pila di sviluppo ({names}), fuori dall'elenco: nodi firmati",
   "desk.testWritersTitle": "Seleziona i nodi firmati da un'identità di prova (le firme non si riscrivono: una firma è un fatto del file)",
   "desk.contribAria": "Nodi scritti da ciascun autore: nati per sua mano, poi modificati",
@@ -24601,6 +24609,8 @@ const IT: Dict = {
   "gm.role.none": "nessuno studio",
   "gm.setupEpochs": "epoche {s} condivise · {l} locali",
   "gm.setupInstances": "istanza in {where}",
+  "gm.setupSpecific": "studio specifico «{name}» · {n} unità studiate",
+  "gm.setupSpecificTip": "Uno studio specifico tenuto in questo grafo: parte dello studio principale, legato a ciò che ha studiato (per esempio lo studio di un blocco riunito qui con «Riunisci»).",
 };
 
 // ── The six other project languages: AI DRAFTS, awaiting validation ───────────

@@ -17,7 +17,8 @@
 //     («Dev User») out of «Who wrote» and of the contribution chart, counted
 //     apart; out of a room a test iD left as this computer's identity signs
 //     nothing; the CONTRIBUTION per author (born, changed, by month).
-//  5. THE COMPLETENESS chart: experimental, computed only when asked (the lab).
+//  5. THE COMPLETENESS chart (MICRO-PT76: in the community too, no longer
+//     experimental; the bar of the works and its words stay in the lab).
 //  6. THE ECCCH catalogue and the DTC door LEFT the Study setup for the Shelf.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -151,6 +152,73 @@ console.log("\n2 · the code: one function, three places, «Confirm» writes it"
   ok(/return withCode\(name \|\| t\("strip\.untitled"\), shownCode\(st\.doc\)\);/.test(main), "the title reads shownCode = studyCode, the same reading");
 }
 
+// ── 2b · MICRO-PT76: the study born by «Confirm GT16» has a TITLE ─────────────
+console.log("\n2b · «Confirm GT16»: the study is born with the graph's readable name (PT76)");
+{
+  // TempluMare's shape: the graph's id a UUID, its name «Temple», GT16 the former EM-ID
+  const templu = () => ({ graph: { graph_id: "6af9866e-96a9-5c99-a6b1-78524ae2e2c2", name: "Temple",
+    nodes: [{ id: "g_graphroot", node_type: "graph", name: "Graph", data: { em_id: "GT16" } }], edges: [] } });
+  eq(H.proposedStudyTitle(templu()), "Temple", "the proposal is the graph's name, not its id");
+  eq(H.proposedStudyTitle({ graph: { graph_id: "g", name: "6af9866e-96a9-5c99-a6b1-78524ae2e2c2", nodes: [], edges: [] }, header: { title: "Templu Mare, Gela" } }),
+     "Templu Mare, Gela", "a UUID as name is refused: the header's title follows");
+  eq(H.proposedStudyTitle({ graph: { graph_id: "g", name: "TempluMare_v14.em.json", nodes: [], edges: [] } }), "", "a file name is refused, nothing else: empty");
+  eq(H.proposedStudyTitle({ graph: { graph_id: "g", name: "g", nodes: [], edges: [] } }), "", "the graph's id as name is refused");
+  eq(H.proposedStudyTitle({ graph: { graph_id: "g", name: { en: "Temple", it: "Tempio" }, nodes: [], edges: [] } }), "Temple", "a name in several languages: its first");
+  eq(H.proposedStudyTitle(templu(), "Temple"), "", "…and the file name, when given, is refused too");
+
+  const s = new M.DocumentStore(templu());
+  const root = document.createElement("div");
+  S.renderStudyPanel(root, s, { onChangeCode: () => {}, otherStudyCodes: () => [] });
+  const ti = root.querySelector('[data-hdto-field="studyTitle"]');
+  eq([ti.value, ti.dataset.titleProposed, ti.classList.contains("insp-proposed")], ["Temple", "1", true], "before «Confirm», the title field shows the proposal, marked");
+  root.querySelector('[data-hdto-field="projectName"]').dispatchEvent(new window.Event("change"));
+  ok(!H.roleNode(s.doc, "study"), "an untouched proposal is no write: a commit of another empty field makes no study");
+  root.querySelector('[data-hdto="code-confirm-legacy"]').click();
+  let st = H.roleNode(s.doc, "study");
+  eq([st?.name, st?.data?.code], ["Temple", "GT16"], "«Confirm GT16» (graph's row): the study is born «Temple», code GT16 — never the UUID");
+  s.undo();
+
+  // the title changed BEFORE the confirmation wins
+  const s2 = new M.DocumentStore(templu());
+  const r2 = document.createElement("div");
+  S.renderStudyPanel(r2, s2, { onChangeCode: () => {}, otherStudyCodes: () => [] });
+  const t2 = r2.querySelector('[data-hdto-field="studyTitle"]');
+  t2.value = "Templu Mare, the temple";
+  t2.dispatchEvent(new window.Event("input"));
+  ok(!t2.dataset.titleProposed, "typing in the field takes the proposal mark away");
+  r2.querySelector('[data-hdto="code-confirm-legacy"]').click();
+  st = H.roleNode(s2.doc, "study");
+  eq(st?.name, "Templu Mare, the temple", "the title typed before «Confirm» is the study's");
+  // …and AFTER: the field writes it as for any study
+  const r3 = document.createElement("div");
+  S.renderStudyPanel(r3, s2, { onChangeCode: () => {}, otherStudyCodes: () => [] });
+  const t3 = r3.querySelector('[data-hdto-field="studyTitle"]');
+  eq([t3.value, t3.dataset.titleProposed ?? null], ["Templu Mare, the temple", null], "after, the field shows the study's own title, no proposal");
+  t3.value = "Templu Mare";
+  t3.dispatchEvent(new window.Event("change"));
+  eq(H.roleNode(s2.doc, "study")?.name, "Templu Mare", "…and stays editable after the confirmation");
+
+  // the lower «Confirm» (HDT-O section) does the same
+  const s4 = new M.DocumentStore(templu());
+  const r4 = document.createElement("div");
+  S.renderStudyPanel(r4, s4, { onChangeCode: () => {}, otherStudyCodes: () => [] });
+  const both = r4.querySelectorAll('[data-hdto="code-confirm-legacy"]');
+  both[both.length - 1].click();
+  eq([H.roleNode(s4.doc, "study")?.name, H.roleNode(s4.doc, "study")?.data?.code], ["Temple", "GT16"], "the HDT-O section's «Confirm» too");
+
+  // nothing to propose: empty title, the field asks
+  const s5 = new M.DocumentStore({ graph: { graph_id: "6af9866e-96a9-5c99-a6b1-78524ae2e2c2", nodes: [{ id: "g_graphroot", node_type: "graph", name: "Graph", data: { em_id: "GT16" } }], edges: [] } });
+  const r5 = document.createElement("div");
+  S.renderStudyPanel(r5, s5, { onChangeCode: () => {}, otherStudyCodes: () => [] });
+  const t5 = r5.querySelector('[data-hdto-field="studyTitle"]');
+  eq([t5.value, t5.dataset.titleAsks, t5.placeholder], ["", "1", "Give the study a title"], "no name, no header title: the field is empty and asks");
+  r5.querySelector('[data-hdto="code-confirm-legacy"]').click();
+  eq(H.roleNode(s5.doc, "study")?.name, "", "…and the study is born untitled, as before");
+  const i18n = fs.readFileSync(`${SRC}i18n.ts`, "utf8");
+  for (const k of ["insp.hdtStudyTitleProposed", "insp.hdtStudyTitleAsk", "gm.setupSpecific", "gm.setupSpecificTip"])
+    eq([...i18n.matchAll(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g"))].length, 2, `«${k}» in EN and IT`);
+}
+
 // ── 3 · the long texts behind a «?» ──────────────────────────────────────────
 console.log("\n3 · the explanations stand behind a «?»");
 {
@@ -212,12 +280,13 @@ console.log("\n4 · the health as icons; the test identities; the contribution")
   eq(d.contrib.map((c) => [c.who, c.created, c.changed, c.edges]), [[ED, ["u1"], ["u2", "u3"], 1]], "the contribution: born by E.D.'s hand, changed by it (a test iD's birth is not E.D.'s), edges signed");
   eq(Object.keys(d.contrib[0].months).sort(), ["2026-10", "2026-11", "2026-12"], "…by month, from the stamps' dates");
   eq(d.edgesSigned, 1, "the edges that carry a signature are counted");
-  eq(d.completeness, null, "no completeness chart unless asked (the community)");
-  const x = D.computeDashboard({ ...input, experimental: true });
+  // MICRO-PT76 · the chart in both builds: computed unless refused
+  eq(D.computeDashboard({ ...input, experimental: false }).completeness, null, "no completeness chart when refused");
+  const x = d;
   eq(x.completeness.map((b) => [b.key, b.done, b.missing]),
      [["epoch", ["u1", "u2"], ["u3"]], ["document", ["u1"], ["u2", "u3"]], ["checked", ["u1", "u2"], ["u3"]], ["dated", ["e1"], ["e2"]]],
-     "the experimental completeness: epoch, document (the paradata chain), checked (no warning), dated — no proxy bar without a Space, no works bar outside the lab");
-  const xl = D.computeDashboard({ ...input, experimental: true, coverage: { units: ["u1", "u2", "u3"], withProxy: ["u1"], epochs: [], epochsWithModel: [] },
+     "the completeness (community): epoch, document (the paradata chain), checked (no warning), dated — no proxy bar without a Space, no works bar outside the lab");
+  const xl = D.computeDashboard({ ...input, coverage: { units: ["u1", "u2", "u3"], withProxy: ["u1"], epochs: [], epochsWithModel: [] },
                                   lab: { works: [], hdt: [], members: ["u2"] } });
   eq(xl.completeness.map((b) => [b.key, b.done.length]), [["epoch", 2], ["proxy", 1], ["document", 1], ["work", 1], ["checked", 2], ["dated", 1]], "…with the Space and the lab: the proxies and the works bars too");
   const host = document.createElement("div");
@@ -233,20 +302,32 @@ console.log("\n4 · the health as icons; the test identities; the contribution")
   ok(host.querySelector("[data-desk-contrib-months]"), "…and the months are drawn when the stamps carry dates");
   host.querySelector('[data-desk-cbar-missing="document"]').click();
   eq(sel, ["u2", "u3"], "a bar of completeness selects what is missing");
-  ok(/desk\.experimental/.test(host.querySelector('[data-desk-row="complete"]').textContent), "…marked experimental");
-  // the experimental chart is the lab's; its words in the LAB_TEXTS blocks
+  ok(!/desk\.experimental/.test(host.querySelector('[data-desk-row="complete"]').textContent), "…no longer marked experimental (PT76)");
+  ok(/desk\.completeHelpWork/.test(host.querySelector('[data-desk-row="complete"] [data-help], [data-desk-row="complete"] .help-glyph, [data-desk-row="complete"]')?.outerHTML ?? ""), "…with the lab's members, the «?» names the works bar too");
+  {
+    const hc = document.createElement("div");
+    D.renderDashboard(hc, x, { t, select: () => {}, openIssues: () => {}, whoName: (w) => w, ruleLabel: (r) => r, openGraph: () => {} });
+    ok(hc.querySelector('[data-desk-row="complete"]') && !/desk\.completeHelpWork|desk\.complete\.work/.test(hc.innerHTML), "community: the chart is there, nothing of the works in it");
+  }
+  // the chart is everybody's; only the bar of the works keeps its words in the LAB_TEXTS blocks
   const main = fs.readFileSync(`${SRC}main.ts`, "utf8");
-  ok(/experimental: LAB,/.test(main), "the chart of completeness is asked only by the lab build");
+  ok(!/experimental: LAB,/.test(main), "the chart of completeness is no longer asked by the lab build only");
   const i18n = fs.readFileSync(`${SRC}i18n.ts`, "utf8");
   const labBlocks = ["const EN: Dict = {", "const IT: Dict = {"].map((start) => {
     const s0 = i18n.indexOf(start), a = i18n.indexOf("...(LAB_TEXTS ? {", s0);
     return [a, i18n.indexOf("\n  } : {}),", a)];
   });
   eq([...i18n.matchAll(/^  \.\.\.\(LAB_TEXTS \? \{/gm)].length, 2, "exactly two LAB_TEXTS blocks (EN, IT)");
-  for (const k of ["desk.row.complete", "desk.complete.work", "desk.completeHelp"]) {
-    const hits = [...i18n.matchAll(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g"))].map((m) => m.index);
+  const inLabBlocks = (k) => [...i18n.matchAll(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g"))].map((m) => m.index);
+  for (const k of ["desk.complete.work", "desk.completeHelpWork"]) {
+    const hits = inLabBlocks(k);
     ok(hits.length === 2 && hits.every((i) => labBlocks.some(([a, b]) => i > a && i < b)), `«${k}» lives in the LAB_TEXTS blocks (EN and IT)`);
   }
+  for (const k of ["desk.row.complete", "desk.completeHelp", "desk.complete.epoch", "desk.complete.proxy", "desk.complete.document", "desk.complete.checked", "desk.complete.dated", "desk.completeBarTitle", "desk.completeMissing"]) {
+    const hits = inLabBlocks(k);
+    ok(hits.length === 2 && hits.every((i) => !labBlocks.some(([a, b]) => i > a && i < b)), `«${k}» is the community's (EN and IT)`);
+  }
+  ok(!/"desk\.experimental":/.test(i18n), "the «experimental» mark is gone");
   for (const k of ["study.searchPh", "code.confirmLegacy", "desk.testWriters", "desk.row.contrib", "study.authorHint"]) {
     const n = [...i18n.matchAll(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g"))].length;
     ok(n >= 2, `«${k}» in EN and IT`);

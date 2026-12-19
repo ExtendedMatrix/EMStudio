@@ -30960,6 +30960,22 @@ function substudiesInto(box: HTMLElement): void {
     rest.className = "insp-hint";
     rest.textContent = ` · ${bits.join(" · ")}`;
     li.append(open, rest);
+    // MICRO-PT76: the specific studies the graph holds (e.g. a block's
+    // study kept by «Riunisci»), with their title
+    if (g.specific.length) {
+      const sub = document.createElement("ul");
+      sub.className = "setup-specific-list";
+      sub.dataset.setupSpecificOf = g.graph_id;
+      for (const s of g.specific) {
+        const row = document.createElement("li");
+        row.dataset.setupSpecific = s.id;
+        row.className = "insp-hint";
+        row.textContent = t("gm.setupSpecific", { name: s.name ?? "—", n: String(s.objects.length) });
+        row.title = t("gm.setupSpecificTip");
+        sub.appendChild(row);
+      }
+      li.appendChild(sub);
+    }
     ul.appendChild(li);
   }
   sect.appendChild(ul);
@@ -85464,10 +85480,12 @@ async function openHdtDialog(): Promise<void> {
   body.className = "hdtv-open";
   let pick: HTMLSelectElement | null = null;
   if (st && !hdtvIsDoc(st)) {
-    const hc1Type = nodeTypeForClass("HeritageEntityNode") ?? "heritage_entity";
+    // MICRO-PT76 · an HC3 / HC4 (PT75: TangibleHeritageEntityNode,
+    // IntangibleHeritageEntityNode) IS an HC1 — s3Dgraphy's `hdt_view` takes
+    // any HeritageEntityNode: the candidates are read by class ancestry
     const crowned = fmCrowned();
     const live = (n: EmNode) => !isRemoved(n as unknown as Record<string, unknown>);
-    const hc1s = st.doc.graph.nodes.filter((n) => n.node_type === hc1Type && live(n));
+    const hc1s = st.doc.graph.nodes.filter((n) => ancestorsOf(n.node_type).includes("HeritageEntityNode") && live(n));
     const works = st.doc.graph.nodes.filter((n) => n.node_type === JAR_FU_TYPE && live(n))
       .sort((a, b) => Number(crowned.has(b.id)) - Number(crowned.has(a.id)));
     if (hc1s.length || works.length) {
@@ -85739,7 +85757,7 @@ function hdtvAfterOpen(fileId: string): void {
     return;
   }
   const hc = new Set([nodeTypeForClass("HeritageEntityNode") ?? "heritage_entity", nodeTypeForClass("HeritageValuationNode") ?? "heritage_valuation"]);
-  if (!sl.store.doc.graph.nodes.some((x) => hc.has(String(x.node_type)))) return;
+  if (!sl.store.doc.graph.nodes.some((x) => hc.has(String(x.node_type)) || ancestorsOf(x.node_type).includes("HeritageEntityNode"))) return;
   void (async () => {
     const r = await askHdtView(await bridgeUrl(), sl.store.toJSON(), null);
     if (r.status !== "ok" || !r.answer.only || !emtree.get(sl.id)) return;
@@ -85847,7 +85865,6 @@ function deskDashboard(st: DocumentStore): ReturnType<typeof computeDashboard> {
   return computeDashboard({
     doc: st.doc, isUnit: isStratigraphicType, coverage,
     issues: allIssues().map((i) => ({ rule: i.rule, sev: i.sev, node: i.node })),
-    experimental: LAB,   // MICRO-PT58 · the chart of completeness, a trial of the lab
     linked: deskLinked(st),
     lab: FM_ON ? {
       works: st.liveNodes().filter((n) => n.node_type === JAR_FU_TYPE).map((n) => n.id),

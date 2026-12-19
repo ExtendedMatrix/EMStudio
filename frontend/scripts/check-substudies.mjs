@@ -107,6 +107,8 @@ for (const cs of P.cases) {
   if (a.gesture === "promote") eq(r, cs.result, `${cs.name}: the answer`);
   else for (const k of SUMMARY_KEYS) eq([...r[k]].sort(), [...cs.result[k]].sort(), `${cs.name}: ${k}`);
   eq(snap(c), snap(cs.after), `${cs.name}: the container as s3Dgraphy leaves it`);
+  // MICRO-PT76: the study tree after the gesture, specific studies included
+  if (cs.study_tree) eq(SS.studyTree(c), cs.study_tree, `${cs.name}: study_tree (with specific studies) = s3Dgraphy's`);
   // the node payloads travel untouched (a node moved is the same node)
   for (const [gid, g] of Object.entries(cs.after.graphs)) {
     if (!c.graphs[gid]) continue;
@@ -227,6 +229,19 @@ for (const cs of P.cases) {
   eq(back.edges, shelf.edges, "…and the shelf's edges too");
   M.resetShelf();
   eq(M.shelfOtherNodes(), [], "an emptied shelf forgets them");
+}
+
+// ── MICRO-PT76 · the Study setup lists the specific studies under each graph ─
+{
+  const merged = P.cases.find((x) => x.name === "merge_B3");
+  const mon = merged.study_tree.graphs.find((g) => g.graph_id === "monumento");
+  eq([mon.specific.length, mon.specific[0].name, mon.specific[0].objects], [1, "Blocco 3 — studio", ["B3", "B3_inc"]],
+     "after «Riunisci», s3Dgraphy's tree lists the kept study under the monument, with its title");
+  ok(P.study_tree.graphs.every((g) => Array.isArray(g.specific) && g.specific.length === 0), "before, no graph holds a specific study");
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  const body = main.slice(main.indexOf("function substudiesInto("), main.indexOf("function moveGraph("));
+  ok(/g\.specific/.test(body) && /dataset\.setupSpecific = s\.id/.test(body) && /t\("gm\.setupSpecific"/.test(body),
+     "substudiesInto draws a row per specific study ([data-setup-specific]) with its title");
 }
 
 console.log(`check-substudies: ${checks} checks green`);

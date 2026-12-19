@@ -133,7 +133,8 @@ export interface DeskInput {
   lab: null | { works: string[]; hdt: Array<{ work: string; name: string; kinds: string[]; valuations: number; inForce: number }>;
                 /** MICRO-PT58 · the units members of a work (the completeness chart) */
                 members?: string[] };
-  /** MICRO-PT58 · the experimental chart of completeness (the lab build) */
+  /** MICRO-PT58 · the chart of completeness. MICRO-PT76: in both builds, no
+   *  longer «experimental»; `false` leaves it out (a caller that does not want it) */
   experimental?: boolean;
 }
 /** MICRO-PT58 · one author's contribution: nodes born by their hand, nodes
@@ -158,7 +159,7 @@ export interface Dashboard {
   contrib: Contribution[];
   /** MICRO-PT58 · edges in the graph that carry a signature at all */
   edgesSigned: number;
-  /** MICRO-PT58 · the experimental chart of completeness (null: not asked) */
+  /** MICRO-PT58/PT76 · the chart of completeness (null: not asked) */
   completeness: CompleteBar[] | null;
   linked: DeskInput["linked"];
   hdt: NonNullable<DeskInput["lab"]>["hdt"] | null;
@@ -270,7 +271,7 @@ export function computeDashboard(input: DeskInput): Dashboard {
     units, epochs: epochs.map((n) => n.id), documents,
     works: input.lab ? input.lab.works : null,
     arc, coverage, health, writers: ws, testWriters, contrib: contribList, edgesSigned,
-    completeness: input.experimental ? completeness(input, nodes, units, epochs, coverage) : null,
+    completeness: input.experimental === false ? null : completeness(input, nodes, units, epochs, coverage),
     linked: input.linked,
     hdt: input.lab ? input.lab.hdt : null,
   };
@@ -468,12 +469,15 @@ export function renderDashboard(root: HTMLElement, d: Dashboard, a: DeskActions)
     cv.appendChild(contributionChart(d, a, t));
   }
 
-  // MICRO-PT58 · EXPERIMENTAL: the health as completeness, one bar per respect
+  // MICRO-PT58 · the health as completeness, one bar per respect. MICRO-PT76:
+  // out of the lab, no longer marked experimental; the bar of the works (and
+  // its words) only when the lab hands the members in
   if (d.completeness) {
     const kr = row("complete");
     kr.classList.add("desk-row-wide");
-    kr.querySelector(".desk-k")!.appendChild(el("span", "desk-exp", ` ${t("desk.experimental")}`));
-    kr.querySelector(".desk-k")!.append(" ", helpGlyph(t("desk.completeHelp"), "desk-complete"));
+    const words = d.completeness.some((b) => b.key === "work")
+      ? `${t("desk.completeHelp")}\n\n${t("desk.completeHelpWork")}` : t("desk.completeHelp");
+    kr.querySelector(".desk-k")!.append(" ", helpGlyph(words, "desk-complete"));
     kr.querySelector(".desk-v")!.appendChild(completenessChart(d.completeness, a, t));
   }
 
