@@ -1,6 +1,6 @@
 {
  "_generated": "frontend/scripts/sync-datamodels.sh from s3Dgraphy cidoc_registry (MICRO-PT66)",
- "families_version": "1.0",
+ "families_version": "1.1",
  "ontologies": {
   "crm": "7.1.3",
   "crmarchaeo": "2.1.1",
@@ -8,6 +8,7 @@
   "crmgeo": "2.0.1",
   "crminf": "1.2.1",
   "crmsci": "3.2",
+  "dln": "2.0",
   "hdto": "1.1"
  },
  "families": [
@@ -1721,6 +1722,70 @@
    "family": "type",
    "ontology": "crmsci",
    "note": "This class comprises properties.",
+   "promote": []
+  },
+  "dln:ActorWithRole": {
+   "code": "ActorWithRole",
+   "label": "ActorWithRole",
+   "family": "entity",
+   "ontology": "dln",
+   "note": "In order to assign a role to an actor, this reification class was introduced.Through the property hadParticipant an event is related with this class.ActorWithRole is related with the class Actor through the property hasSubjectand to a literal that represents the role through the property hasRole.",
+   "promote": []
+  },
+  "dln:Biography": {
+   "code": "Biography",
+   "label": "Biography",
+   "family": "information",
+   "ontology": "dln",
+   "note": "This class represents a biographical narrative.",
+   "promote": []
+  },
+  "dln:Event": {
+   "code": "Event",
+   "label": "Event",
+   "family": "entity",
+   "ontology": "dln",
+   "note": "This class represents an event.",
+   "promote": []
+  },
+  "dln:Fabula": {
+   "code": "Fabula",
+   "label": "Fabula",
+   "family": "period",
+   "ontology": "dln",
+   "note": "This class represents the fabula of a narrative, i.e.",
+   "promote": []
+  },
+  "dln:Narration": {
+   "code": "Narration",
+   "label": "Narration",
+   "family": "conceptual",
+   "ontology": "dln",
+   "note": "This class represents the narration of a narrative, i.e.",
+   "promote": []
+  },
+  "dln:Narrative": {
+   "code": "Narrative",
+   "label": "Narrative",
+   "family": "information",
+   "ontology": "dln",
+   "note": "This class represents a narrative.",
+   "promote": []
+  },
+  "dln:Proposition": {
+   "code": "Proposition",
+   "label": "Proposition",
+   "family": "entity",
+   "ontology": "dln",
+   "note": "This class represents a proposition endowed with a subject, predicate, and object.",
+   "promote": []
+  },
+  "dln:Role": {
+   "code": "Role",
+   "label": "Role",
+   "family": "entity",
+   "ontology": "dln",
+   "note": "This class represents a role in the event.",
    "promote": []
   },
   "hdto:HC10_Heritage_Valuation": {
