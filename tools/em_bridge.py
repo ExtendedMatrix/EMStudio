@@ -2677,7 +2677,15 @@ def _keep_unchanged_blocks(old_text, old, new_text, new):
     return out
 
 
-BRIDGE_LEVEL = 103   # 103 = POST /mapping-open ({path} or {name} of the registry: the mapping FILE as it is, the shape verdict, the contract's targets and notes, the stamp, what s3Dgraphy can do with its classes and properties, what is still open — api.mapping_open), POST /mapping-write ({path, mapping}: written back onto a file that already holds a mapping, nothing else), /mapping-validate answers capabilities, open_items, targets (MICRO-PT68); 102 = POST /training/open (a .emtraining package — its bytes or {url} — read into the percorso, its lessons, their starting graphs and images; YAML by PyYAML or tools/em_training.py's reader) and POST /training/check ({doc, conditions, selected}: the seven conditions of a training step asked of s3Dgraphy — nodo, arco and arco_assente read canonically, in_epoca and vive_in by unit_life, catena, selezione) (MICRO-PT61); 101 = GET /orcid-name?orcid=: the name of an ORCID iD, the local cache of the authorities then the public ORCID registry once (s3Dgraphy authorities.people, MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint {base_url}: the OpenAI-compatible model's address in memory, llm_provider `openai-compatible` (MICRO-AI1); 99 = /fs/pack-3tz textures (MICRO-ME3); 95 = POST /obliteration, the diary of obliteration of a unit and its hints (MICRO-LG6); 94 = POST /visibility (MICRO-LG5); 92 = POST /graph/door takes acquisition {name, dtc_kind} (the survey that produced the GIS sheets stamps them: a DTC acquisition in the same delta) and, for the site of «Funzioni sperimentali», attach_to / site_name (the sheets hang from the site, made when the graph has none) — what the lab's door did, now at «Porta dentro…» (MICRO-COR11); 91 = POST /graph/door-dosco: a DosCo folder through «Porta dentro…» — {plan} its files with an EM id not yet documents, one row each (s3Dgraphy door.dosco_plan) and what the scan leaves out; {rows} each file into its document D.nn adopting the file's stable id, its date always, licence, role (door.bring_in_dosco), a delta (MICRO-COR06: the «Resources» window absorbed into the door); 90 = the pictures of a plugin's layer of the Space (MICRO-GEO11, row G10 of the geophysics plan): GET /py/layer-image?plugin=&path= (the secret as every /py route) serves a PNG, JPEG, WebP or the .stamp.json beside one ONLY from the plugin's own data folder (plugins-data/<id>/, real path checked, a link out refused) — the image and stamp of the planes of space.layer@1 (s3dgraphy em.plugins.shape); /py/plugins carries a layer's kind; 89 = the signature of a repository (MICRO-PL28, X8): POST /extensions/repos/add and /extensions/repos/update take keys (the repository's minisign public keys; with them its index.json must come with index.json.minisig and every archive with <archive>.minisig naming its id, version and archive_hash, or nothing is taken — s3dgraphy.extensions.signing); /extensions/repos and /extensions/available answer signed, keys (key_id, key), signed_by; a preview answers signature (signed | unknown_key | bad: refused) and repository.signed; an installed row carries signed {key_id, repos}; 88 = the slots of phase 2 (MICRO-PL25, X5): POST /py/compute (many read-only commands of the plugins at once — an Inspector section, a column of the Tabular, the status bar, a panel's value — each in the shape its slot draws, s3dgraphy em.plugins.compute); /py/plugins carries the declarative panels and each command's primitive, icon, buttons, view; 87 = the list of the reviewed (MICRO-PL24, X4): POST /extensions/repos/add and /extensions/repos/update take trust_reviews (a repository's reviews count here: the official index's by default), /extensions/repos/sync and /extensions/repos/update answer reviews (installed codes whose review arrived or was withdrawn); a code reviewed in such a repository installs without the trust question, verified, with reviewed {by, on, as, repo} in every answer that carries the code (s3dgraphy.extensions.review); 86 = the updates of this machine's extensions (MICRO-PL23, X3): GET /extensions/versions (data and code versions side by side, the active one), /extensions/leftovers; POST /extensions/updates («Controlla aggiornamenti», each with whether it asks the trust again), /extensions/update-all («Aggiorna tutto»: one that asks the trust again waits unless named in trust), /extensions/use (an older code active again, no download), /extensions/prune, /extensions/clean, /extensions/remove part code + version, purge_user_data; POST /profiles/redeclare and /profiles/overlay's newer («questo file usa stat 1.0.0, c'è la 1.1.0», a major with its CHANGELOG); only this machine's wheels installed, a repository's archive per platform picked (s3dgraphy.extensions.lifecycle); 85 = the repositories of this machine (MICRO-PL22, X2): GET /extensions/repos, /extensions/available; POST /extensions/online («Consenti l'accesso in rete», off by default), /extensions/repos/add|update|remove|sync|preview|install — an index.json by https, file:// or a folder (a NAS), its token as Authorization: Bearer to its own host only and never given back, every archive checked against archive_hash before it is opened, the blocklist respected, [requires] resolved through the repositories, tier C fetched with the switch on (s3dgraphy.extensions.remote); 84 = the trust from disk (MICRO-PL18, W15a): POST /py/plugins takes dev (the page's «Funzioni sperimentali»): the plugins of the development folder (plugins_dev_dir, ~/.s3dgraphy/plugins/dev.json) loaded where they are, source dev, not verified, with the folder said (dev); POST /py/plugins/dev sets the folder, POST /py/plugins/reload reads a development plugin again; 83 = the plugins loaded from disk (MICRO-PL17, W14): POST /py/plugins (the plugins active for EMStudio, loaded in the bridge — state, problems EN + IT, commands with their slots), POST /py/invoke (a plugin's command through the contract, its writes as the plugin, each one undo step with the act's DTC naming the plugin, unverified), POST /py/checks (the check@1 commands: warnings), the plugins' listeners counted with the session's; 82 = the console's history of this machine (POST /py/history: ~/.s3dgraphy/console_history, each /py/run appended) and a run's `proofs` (every em.write that ended as a proof — dry_run or the console's «try» — with what it would have written) (MICRO-PL16); 81 = the Python session behind /py/* (em_py: /py/session, /py/run, /py/resume, /py/complete, /py/events, /py/close — the EMStudio host of s3Dgraphy's em, each em.write a delta for ONE undo step with its DTC process and the code that ran), only with the secret the desktop shell gives the bridge (EM_BRIDGE_TOKEN → Authorization: Bearer; no secret, the routes stay closed); the routes of before untouched; a table of routes consulted before the chains of `if` (MICRO-PL15); 80 = POST /profiles/overlay verifies a package's compiled sheets (stratigraph-templates packages.verify_compiled: the file's digest against forms[].digest, header.digest against the content, id, version) and gives `compiled_doc` only to a verified one, with `verified`, `compiled_problems` and `vocabularies` (the package's own schemes the sheet names, their concepts from this machine's vocabulary manager); /extensions/preview and /extensions/install run the same check on the archive (a sheet edited after compiling: data not installable, install refused) (MICRO-PL11); 79 = POST /pose/points, /pose/extractor, /pose/landmark, /pose/compute: an extractor of a community package placed on a model and a landmark set placed point by point (s3dgraphy.annotation.extractors, W3), the declared combiners computed (annotation.combiners, W4), each a delta of the em.json sent (MICRO-PL10); 78 = the extensions of this machine behind /extensions/* (s3dgraphy.extensions, W21: installed with the code's activation, preview, install by parts with the trust answer, install-code, enable, disable, removal-plan, remove code|data|all) and /profiles/* (installed; POST /profiles/overlay: the overlay of a document's header.profiles + the packages installed here, missing, problems) (MICRO-PL09); 77 = the vocabulary MANAGER behind /vocab/* (s3dgraphy.vocabularies, MICRO-PL02): /vocab/installed with versions side by side, carriers and owner; POST /vocab/install takes {path} and a package with em-extension.toml (its [[data.vocabularies]]), answers warnings (duplicates); /vocab/remove {id, version?}; /vocab/fetch-local {file_b64|path} (tier C, the file downloaded by hand, digest checked); POST /vocab/release; GET /vocab/log, /vocab/carried-only-by, /vocab/alignments, POST /vocab/alignments/install|remove; /vocab/concepts answers `aligned` (the concepts a person VERIFIED as matching); 76 = POST /sheet/render takes `records` (a batch: `htmls`, one A4 page per record, and `pdfs` with WeasyPrint) and answers `sides` (MICRO-PL002); 75 = GET /vocab/installed, /vocab/search, /vocab/concepts, /vocab/catalog, /vocab/updates, POST /vocab/install, /vocab/remove, /vocab/fetch-local — the vocabularies installed on this machine, s3dgraphy.authorities.packages (MICRO-U-VOCABOLARI-COME-FONT); 74 = GET /geo/crs-search (a CRS by its code or the words of its name: «Stereo 70» → 3844), GET /geo/datum (the datum of a CRS, the same as another's or not, PROJ's operations to WGS 84 with their accuracy and area, the best at a point), GET /geo/datum-check (s3Dgraphy's normalise_datum_operation and PROJ), POST /geo/frame-fit (a model in its own CRS into its graph's: the affine transform and its residual) (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render (the A4 of a recording sheet: stratigraph-templates' render.sheet_html(mode="print") on the compiled definition the page vendors, the PDF when WeasyPrint is here) (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive ▸ Files ▸ Bucket: the folders and objects of the configured bucket, a page at a time, a search by name; not configured / not reachable said) and /graph/door takes a tileset dropped (its packaging, digest, size; name_only for a drop with no path) (MICRO-F-BUCKET-E-TILESET); 71 = POST /graph/door («Porta dentro…»: files into one document, its date always, the epoch it represents to the models — s3Dgraphy door.bring_in, a delta) and POST /graph/master (a model's master replaced — the DTC records it with a transformation, the old master stays with its documents, its versions «da rigenerare» — or a version promoted to master: s3Dgraphy resources.master_swap, a delta) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = POST /gis/raster-grid (a georeferenced picture — GeoTIFF, JPEG/PNG with a world file — laid in the scene's CRS: its grid of nodes converted by PROJ, «convertito da EPSG:a a EPSG:b»), /gis/features takes shift and group_key (a DXF: its frame's shift, its layers as groups), POST /graph/gis-document (files brought in as the SHEETS of one document: a new D.nn or an existing one, its RMDoc, the licence on the document — s3Dgraphy gis.add_gis_document, a delta), /gis/inspect reads a DXF and a picture with a world file, /graph/publishable (the nodes «uso di studio, non pubblicabile», own or inherited) (MICRO-D-GIS-DOCUMENTI); 69 = POST /graph/epoch-move (a selection moved or extended to an epoch: s3Dgraphy epoch_scope.plan_epoch_move, the plan for the page to write), POST /graph/model-kind (RM · RMDoc · RMSF: plan_model_kind), POST /graph/container-links (the four bonds and their suggestions), /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb?path=&sha256=: a picture's (or a PDF's first page) thumbnail from the cache shared with EM Tools (~/.em_cache/thumbs, EM_THUMBS_DIR; sha256 key, PNG fitted 256 px), made there when missing; X-EM-Thumb cached|made (MICRO-FOTO-DOCUMENTI-BBOX); 67 = POST /graph/containers takes new_document (a Document born with the container: name, what it documents, date, author, epoch), op document (a Document publishing a container already there) and op align {group, dry_run} (the members' epochs aligned to the container's); /assets/list says each container's check (its document, its epochs, the members out of step) (MICRO-SPAZIO-CONTAINER); 66 = POST /graph/containers (the containers by hand: member, alternative, create, rename, empty, remove, the active alternative — s3Dgraphy's, as a delta) and POST /assets/versions/remove (versions removed where the graph cites them, their textures shared by sha256 kept) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a tileset through one ZipFile, a deflated 3tz member inflated only up to its head; the phase «tiles» n/N with its name; over 50.000 tiles a sample by level (the largest too), «estimated», {tiles_full} reads all; one measure per tileset at a time, kept on disk, stopped when no page waits (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take datum_operation: the GeoPositionNode's declared WGS 84 operation (Metashape: EPSG:1645), said in the answer's datum {operation, declared}, refused when PROJ does not know it; no EGM2008 grid (or ±Infinity) is a refusal (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978: a TRUE ECEF root into the study's CRS, datum shift and EGM2008 geoid, orthometric heights (MICRO-RIFINITURE); 62 = GET /machine/memory: the machine's memory, in all and free — the guard of memory before a model is loaded (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours — the four base GIS formats as resources, drawn in the Space, the ground of the landscape and its contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}: a version made for a use, named by it (s3Dgraphy ≥ MICRO-VERSIONI-PER-USO), apply_use names its file <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path and name (409), POST /jobs {kind: variants, replace}, a variant named after its master — never the chain of its sources' names (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by} and a job's cancel_by: who cancelled it (MICRO-CODA-VISTA); 30 also = /validate
+# 104 = POST /mapping-desk (what the editor of a mapping file draws: the counters, the arrivals by
+# family, the connectors with status and transformations, the band «Relazioni» —
+# api.mapping_desk), /mapping-propose (a mapping drafted from an example, its connectors by equal
+# name to validate), /mapping-rank (the mappings that cover most of a source, best first),
+# /mapping-plan (rows, graphs and their names, coverage before an import), /mapping-preview (a
+# small graph and its triples from the first rows), /mapping-home (a mapping file in its package
+# or a copy outside, and the package's file), /mapping-write takes create (a new mapping file)
+# (MICRO-PT83)
+BRIDGE_LEVEL = 104   # 103 = POST /mapping-open ({path} or {name} of the registry: the mapping FILE as it is, the shape verdict, the contract's targets and notes, the stamp, what s3Dgraphy can do with its classes and properties, what is still open — api.mapping_open), POST /mapping-write ({path, mapping}: written back onto a file that already holds a mapping, nothing else), /mapping-validate answers capabilities, open_items, targets (MICRO-PT68); 102 = POST /training/open (a .emtraining package — its bytes or {url} — read into the percorso, its lessons, their starting graphs and images; YAML by PyYAML or tools/em_training.py's reader) and POST /training/check ({doc, conditions, selected}: the seven conditions of a training step asked of s3Dgraphy — nodo, arco and arco_assente read canonically, in_epoca and vive_in by unit_life, catena, selezione) (MICRO-PT61); 101 = GET /orcid-name?orcid=: the name of an ORCID iD, the local cache of the authorities then the public ORCID registry once (s3Dgraphy authorities.people, MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint {base_url}: the OpenAI-compatible model's address in memory, llm_provider `openai-compatible` (MICRO-AI1); 99 = /fs/pack-3tz textures (MICRO-ME3); 95 = POST /obliteration, the diary of obliteration of a unit and its hints (MICRO-LG6); 94 = POST /visibility (MICRO-LG5); 92 = POST /graph/door takes acquisition {name, dtc_kind} (the survey that produced the GIS sheets stamps them: a DTC acquisition in the same delta) and, for the site of «Funzioni sperimentali», attach_to / site_name (the sheets hang from the site, made when the graph has none) — what the lab's door did, now at «Porta dentro…» (MICRO-COR11); 91 = POST /graph/door-dosco: a DosCo folder through «Porta dentro…» — {plan} its files with an EM id not yet documents, one row each (s3Dgraphy door.dosco_plan) and what the scan leaves out; {rows} each file into its document D.nn adopting the file's stable id, its date always, licence, role (door.bring_in_dosco), a delta (MICRO-COR06: the «Resources» window absorbed into the door); 90 = the pictures of a plugin's layer of the Space (MICRO-GEO11, row G10 of the geophysics plan): GET /py/layer-image?plugin=&path= (the secret as every /py route) serves a PNG, JPEG, WebP or the .stamp.json beside one ONLY from the plugin's own data folder (plugins-data/<id>/, real path checked, a link out refused) — the image and stamp of the planes of space.layer@1 (s3dgraphy em.plugins.shape); /py/plugins carries a layer's kind; 89 = the signature of a repository (MICRO-PL28, X8): POST /extensions/repos/add and /extensions/repos/update take keys (the repository's minisign public keys; with them its index.json must come with index.json.minisig and every archive with <archive>.minisig naming its id, version and archive_hash, or nothing is taken — s3dgraphy.extensions.signing); /extensions/repos and /extensions/available answer signed, keys (key_id, key), signed_by; a preview answers signature (signed | unknown_key | bad: refused) and repository.signed; an installed row carries signed {key_id, repos}; 88 = the slots of phase 2 (MICRO-PL25, X5): POST /py/compute (many read-only commands of the plugins at once — an Inspector section, a column of the Tabular, the status bar, a panel's value — each in the shape its slot draws, s3dgraphy em.plugins.compute); /py/plugins carries the declarative panels and each command's primitive, icon, buttons, view; 87 = the list of the reviewed (MICRO-PL24, X4): POST /extensions/repos/add and /extensions/repos/update take trust_reviews (a repository's reviews count here: the official index's by default), /extensions/repos/sync and /extensions/repos/update answer reviews (installed codes whose review arrived or was withdrawn); a code reviewed in such a repository installs without the trust question, verified, with reviewed {by, on, as, repo} in every answer that carries the code (s3dgraphy.extensions.review); 86 = the updates of this machine's extensions (MICRO-PL23, X3): GET /extensions/versions (data and code versions side by side, the active one), /extensions/leftovers; POST /extensions/updates («Controlla aggiornamenti», each with whether it asks the trust again), /extensions/update-all («Aggiorna tutto»: one that asks the trust again waits unless named in trust), /extensions/use (an older code active again, no download), /extensions/prune, /extensions/clean, /extensions/remove part code + version, purge_user_data; POST /profiles/redeclare and /profiles/overlay's newer («questo file usa stat 1.0.0, c'è la 1.1.0», a major with its CHANGELOG); only this machine's wheels installed, a repository's archive per platform picked (s3dgraphy.extensions.lifecycle); 85 = the repositories of this machine (MICRO-PL22, X2): GET /extensions/repos, /extensions/available; POST /extensions/online («Consenti l'accesso in rete», off by default), /extensions/repos/add|update|remove|sync|preview|install — an index.json by https, file:// or a folder (a NAS), its token as Authorization: Bearer to its own host only and never given back, every archive checked against archive_hash before it is opened, the blocklist respected, [requires] resolved through the repositories, tier C fetched with the switch on (s3dgraphy.extensions.remote); 84 = the trust from disk (MICRO-PL18, W15a): POST /py/plugins takes dev (the page's «Funzioni sperimentali»): the plugins of the development folder (plugins_dev_dir, ~/.s3dgraphy/plugins/dev.json) loaded where they are, source dev, not verified, with the folder said (dev); POST /py/plugins/dev sets the folder, POST /py/plugins/reload reads a development plugin again; 83 = the plugins loaded from disk (MICRO-PL17, W14): POST /py/plugins (the plugins active for EMStudio, loaded in the bridge — state, problems EN + IT, commands with their slots), POST /py/invoke (a plugin's command through the contract, its writes as the plugin, each one undo step with the act's DTC naming the plugin, unverified), POST /py/checks (the check@1 commands: warnings), the plugins' listeners counted with the session's; 82 = the console's history of this machine (POST /py/history: ~/.s3dgraphy/console_history, each /py/run appended) and a run's `proofs` (every em.write that ended as a proof — dry_run or the console's «try» — with what it would have written) (MICRO-PL16); 81 = the Python session behind /py/* (em_py: /py/session, /py/run, /py/resume, /py/complete, /py/events, /py/close — the EMStudio host of s3Dgraphy's em, each em.write a delta for ONE undo step with its DTC process and the code that ran), only with the secret the desktop shell gives the bridge (EM_BRIDGE_TOKEN → Authorization: Bearer; no secret, the routes stay closed); the routes of before untouched; a table of routes consulted before the chains of `if` (MICRO-PL15); 80 = POST /profiles/overlay verifies a package's compiled sheets (stratigraph-templates packages.verify_compiled: the file's digest against forms[].digest, header.digest against the content, id, version) and gives `compiled_doc` only to a verified one, with `verified`, `compiled_problems` and `vocabularies` (the package's own schemes the sheet names, their concepts from this machine's vocabulary manager); /extensions/preview and /extensions/install run the same check on the archive (a sheet edited after compiling: data not installable, install refused) (MICRO-PL11); 79 = POST /pose/points, /pose/extractor, /pose/landmark, /pose/compute: an extractor of a community package placed on a model and a landmark set placed point by point (s3dgraphy.annotation.extractors, W3), the declared combiners computed (annotation.combiners, W4), each a delta of the em.json sent (MICRO-PL10); 78 = the extensions of this machine behind /extensions/* (s3dgraphy.extensions, W21: installed with the code's activation, preview, install by parts with the trust answer, install-code, enable, disable, removal-plan, remove code|data|all) and /profiles/* (installed; POST /profiles/overlay: the overlay of a document's header.profiles + the packages installed here, missing, problems) (MICRO-PL09); 77 = the vocabulary MANAGER behind /vocab/* (s3dgraphy.vocabularies, MICRO-PL02): /vocab/installed with versions side by side, carriers and owner; POST /vocab/install takes {path} and a package with em-extension.toml (its [[data.vocabularies]]), answers warnings (duplicates); /vocab/remove {id, version?}; /vocab/fetch-local {file_b64|path} (tier C, the file downloaded by hand, digest checked); POST /vocab/release; GET /vocab/log, /vocab/carried-only-by, /vocab/alignments, POST /vocab/alignments/install|remove; /vocab/concepts answers `aligned` (the concepts a person VERIFIED as matching); 76 = POST /sheet/render takes `records` (a batch: `htmls`, one A4 page per record, and `pdfs` with WeasyPrint) and answers `sides` (MICRO-PL002); 75 = GET /vocab/installed, /vocab/search, /vocab/concepts, /vocab/catalog, /vocab/updates, POST /vocab/install, /vocab/remove, /vocab/fetch-local — the vocabularies installed on this machine, s3dgraphy.authorities.packages (MICRO-U-VOCABOLARI-COME-FONT); 74 = GET /geo/crs-search (a CRS by its code or the words of its name: «Stereo 70» → 3844), GET /geo/datum (the datum of a CRS, the same as another's or not, PROJ's operations to WGS 84 with their accuracy and area, the best at a point), GET /geo/datum-check (s3Dgraphy's normalise_datum_operation and PROJ), POST /geo/frame-fit (a model in its own CRS into its graph's: the affine transform and its residual) (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render (the A4 of a recording sheet: stratigraph-templates' render.sheet_html(mode="print") on the compiled definition the page vendors, the PDF when WeasyPrint is here) (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive ▸ Files ▸ Bucket: the folders and objects of the configured bucket, a page at a time, a search by name; not configured / not reachable said) and /graph/door takes a tileset dropped (its packaging, digest, size; name_only for a drop with no path) (MICRO-F-BUCKET-E-TILESET); 71 = POST /graph/door («Porta dentro…»: files into one document, its date always, the epoch it represents to the models — s3Dgraphy door.bring_in, a delta) and POST /graph/master (a model's master replaced — the DTC records it with a transformation, the old master stays with its documents, its versions «da rigenerare» — or a version promoted to master: s3Dgraphy resources.master_swap, a delta) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = POST /gis/raster-grid (a georeferenced picture — GeoTIFF, JPEG/PNG with a world file — laid in the scene's CRS: its grid of nodes converted by PROJ, «convertito da EPSG:a a EPSG:b»), /gis/features takes shift and group_key (a DXF: its frame's shift, its layers as groups), POST /graph/gis-document (files brought in as the SHEETS of one document: a new D.nn or an existing one, its RMDoc, the licence on the document — s3Dgraphy gis.add_gis_document, a delta), /gis/inspect reads a DXF and a picture with a world file, /graph/publishable (the nodes «uso di studio, non pubblicabile», own or inherited) (MICRO-D-GIS-DOCUMENTI); 69 = POST /graph/epoch-move (a selection moved or extended to an epoch: s3Dgraphy epoch_scope.plan_epoch_move, the plan for the page to write), POST /graph/model-kind (RM · RMDoc · RMSF: plan_model_kind), POST /graph/container-links (the four bonds and their suggestions), /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb?path=&sha256=: a picture's (or a PDF's first page) thumbnail from the cache shared with EM Tools (~/.em_cache/thumbs, EM_THUMBS_DIR; sha256 key, PNG fitted 256 px), made there when missing; X-EM-Thumb cached|made (MICRO-FOTO-DOCUMENTI-BBOX); 67 = POST /graph/containers takes new_document (a Document born with the container: name, what it documents, date, author, epoch), op document (a Document publishing a container already there) and op align {group, dry_run} (the members' epochs aligned to the container's); /assets/list says each container's check (its document, its epochs, the members out of step) (MICRO-SPAZIO-CONTAINER); 66 = POST /graph/containers (the containers by hand: member, alternative, create, rename, empty, remove, the active alternative — s3Dgraphy's, as a delta) and POST /assets/versions/remove (versions removed where the graph cites them, their textures shared by sha256 kept) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a tileset through one ZipFile, a deflated 3tz member inflated only up to its head; the phase «tiles» n/N with its name; over 50.000 tiles a sample by level (the largest too), «estimated», {tiles_full} reads all; one measure per tileset at a time, kept on disk, stopped when no page waits (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take datum_operation: the GeoPositionNode's declared WGS 84 operation (Metashape: EPSG:1645), said in the answer's datum {operation, declared}, refused when PROJ does not know it; no EGM2008 grid (or ±Infinity) is a refusal (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978: a TRUE ECEF root into the study's CRS, datum shift and EGM2008 geoid, orthometric heights (MICRO-RIFINITURE); 62 = GET /machine/memory: the machine's memory, in all and free — the guard of memory before a model is loaded (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours — the four base GIS formats as resources, drawn in the Space, the ground of the landscape and its contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}: a version made for a use, named by it (s3Dgraphy ≥ MICRO-VERSIONI-PER-USO), apply_use names its file <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path and name (409), POST /jobs {kind: variants, replace}, a variant named after its master — never the chain of its sources' names (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by} and a job's cancel_by: who cancelled it (MICRO-CODA-VISTA); 30 also = /validate
 
 
 
@@ -4528,6 +4536,9 @@ def make_handler(api):
                            "/mapping-edges", "/mapping-validate",
                            "/mapping-apply", "/mapping-save",
                            "/mapping-open", "/mapping-write",
+                           # MICRO-PT83 · the mapper in two windows
+                           "/mapping-desk", "/mapping-propose", "/mapping-rank",
+                           "/mapping-plan", "/mapping-preview", "/mapping-home",
                            "/spot-heights-source", "/spot-heights-preview"):
                 try:
                     body = json.loads(raw.decode("utf-8")) if raw else {}
@@ -7266,7 +7277,9 @@ def make_handler(api):
                     return
             if route in ("/mapping-fields", "/mapping-apply",
                          "/spot-heights-source", "/spot-heights-preview",
-                         "/mapping-open", "/mapping-write") \
+                         "/mapping-open", "/mapping-write",
+                         "/mapping-propose", "/mapping-rank", "/mapping-plan",
+                         "/mapping-preview", "/mapping-home") \
                     and not self._fs_gate():
                 return                             # _fail already answered
             if route.startswith("/spot-heights-") and not hasattr(api, "spot_heights_preview"):
@@ -7376,6 +7389,11 @@ def make_handler(api):
                         return
                 elif route == "/mapping-write":
                     payload = self._mapping_write(body)
+                    if payload is None:
+                        return
+                elif route in ("/mapping-desk", "/mapping-propose", "/mapping-rank",
+                               "/mapping-plan", "/mapping-preview", "/mapping-home"):
+                    payload = self._mapping_pt83(route, body)
                     if payload is None:
                         return
                 elif route == "/mapping-apply":
@@ -7699,6 +7717,19 @@ def make_handler(api):
             if not path or not isinstance(mapping, dict):
                 self._fail(400, "mapping-write needs a 'path' and a 'mapping'")
                 return None
+            # MICRO-PT83 · «Nuovo da file d'esempio»: a NEW mapping file, asked
+            # with create: a .json that does not exist yet, in a folder that does
+            # (the fs gate already passed), and a mapping as content
+            if (body.get("create") and path.endswith(".json") and not os.path.exists(path)
+                    and os.path.isdir(os.path.dirname(path) or ".")):
+                if not (isinstance(mapping.get("column_mappings"), dict)
+                        or isinstance(mapping.get("records"), list)):
+                    self._fail(409, "only a mapping is written as a mapping file")
+                    return None
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(json.dumps(mapping, ensure_ascii=False, indent=2) + "\n")
+                return {"ok": True, "path": path, "created": True,
+                        "verdict": api.mapping_validate(mapping)}
             if not path.endswith(".json") or not os.path.isfile(path):
                 self._fail(404, f"no mapping file to write back to: {path}")
                 return None
@@ -7719,6 +7750,15 @@ def make_handler(api):
             try:
                 with open(path, encoding="utf-8") as handle:
                     old_text = handle.read()
+                # MICRO-PT83 · the file's own indentation kept (em-profiles'
+                # mappings are written with one space): a file opened and saved
+                # without a change comes back byte for byte
+                lead = re.match(r"\{\r?\n([ \t]+)\"", old_text)
+                if lead and lead.group(1) != "  ":
+                    unit = lead.group(1)
+                    text = json.dumps(mapping, ensure_ascii=False,
+                                      indent=unit if "\t" in unit else len(unit))
+                    text += "\n" if old_text.endswith("\n") else ""
                 text = _keep_unchanged_blocks(old_text, current, text, mapping)
             except Exception:                            # noqa: BLE001 — the plain dump is right too
                 pass
@@ -7726,6 +7766,154 @@ def make_handler(api):
                 handle.write(text)
             return {"ok": True, "path": path,
                     "verdict": api.mapping_validate(mapping)}
+
+        # ── MICRO-PT83 · the mapper in two windows ─────────────────────────
+        #
+        # The editor of a mapping FILE and the small «import with a mapping»
+        # window ask s3Dgraphy (api.mapping_desk, mapping_propose, mapping_rank,
+        # mapping_import_plan, mapping_preview); the bridge reads the disk behind
+        # the fs gate, resolves a mapping given by path or by registered name,
+        # and says whether a file is the copy IN its package or one outside.
+        def _pt83_mapping_of(self, body):
+            """The mapping a request names: inline, by path, or by registered
+            name. ``(mapping, path)``; ``(None, why)`` when it cannot be read."""
+            m = body.get("mapping")
+            if isinstance(m, dict):
+                return m, str(body.get("mapping_path") or "")
+            path = str(body.get("mapping_path") or "").strip()
+            name = str(body.get("mapping_name") or "").strip()
+            if not path and name:
+                from s3dgraphy.mappings import mapping_registry
+                for kind in ("pyarchinit", "emdb", "generic", "source_list"):
+                    found = mapping_registry.find_mapping_file(name, kind)
+                    if found:
+                        path = found
+                        break
+            if not path or not os.path.isfile(path):
+                return None, f"no mapping file: {path or name}"
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    return json.load(handle), path
+            except Exception as exc:                     # noqa: BLE001
+                return None, f"{path} is not a JSON mapping: {exc}"
+
+        def _pt83_package_dirs(self):
+            """``[(package, folder)]`` where the mappings of a PACKAGE live: the
+            library's own registry folders, the development checkout of
+            em-profiles (EM_PROFILES_DIR, else the sibling of the s3Dgraphy
+            checkout the bridge imports), then the profiles installed here."""
+            out = []
+            try:
+                import s3dgraphy
+                lib = os.path.dirname(os.path.abspath(s3dgraphy.__file__))
+                out.append(("s3dgraphy", os.path.join(lib, "mappings")))
+            except Exception:                            # noqa: BLE001
+                lib = ""
+            roots = [os.environ.get("EM_PROFILES_DIR") or ""]
+            if lib:
+                # <checkout>/src/s3dgraphy → <checkout>/../em-profiles
+                roots.append(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(lib))),
+                                          "em-profiles"))
+            for root in roots:
+                prof = os.path.join(root, "profiles") if root else ""
+                if prof and os.path.isdir(prof):
+                    for name in sorted(os.listdir(prof)):
+                        d = os.path.join(prof, name, "data", "mappings")
+                        if os.path.isdir(d):
+                            out.append((f"em-profiles/{name}", d))
+            try:
+                from s3dgraphy.mappings.registry import profile_mapping_dirs
+                for d in profile_mapping_dirs(None):
+                    out.append(("installed", d))
+            except Exception:                            # noqa: BLE001
+                pass
+            return out
+
+        def _pt83_home(self, path):
+            """Is *path* the file IN its package, or a copy outside? And where
+            the package's file is (by file name; the s3Dgraphy registry's,
+            em-profiles' development checkout before an installed copy)."""
+            real = os.path.realpath(path)
+            base = os.path.basename(path)
+            dirs = self._pt83_package_dirs()
+            inside = None
+            home = None
+            package = None
+            for pkg, d in dirs:
+                rd = os.path.realpath(d)
+                if real.startswith(rd + os.sep):
+                    inside = pkg
+                    break
+            if inside:
+                return {"inside": True, "package": inside, "home": path}
+            for pkg, d in dirs:
+                for dirpath, _dirs, filenames in os.walk(d):
+                    if base in filenames:
+                        home = os.path.join(dirpath, base)
+                        package = pkg
+                        break
+                if home:
+                    break
+            return {"inside": False, "package": package, "home": home}
+
+        def _mapping_pt83(self, route, body):
+            if not hasattr(api, "mapping_desk"):
+                self._fail(501, "the mapper in two windows needs s3dgraphy with "
+                                "api.mapping_desk (MICRO-PT83, 1.6.0.dev211)")
+                return None
+            if route == "/mapping-desk":
+                mapping, why = self._pt83_mapping_of(body)
+                if mapping is None:
+                    self._fail(400, why)
+                    return None
+                from s3dgraphy.mappings.contract import check_targets
+                return {"ok": True, **api.mapping_desk(mapping, str(body.get("lang") or "en")),
+                        "targets": check_targets(mapping),
+                        "verdict": api.mapping_validate(mapping)}
+            if route == "/mapping-home":
+                path = str(body.get("path") or "").strip()
+                if not path:
+                    self._fail(400, "mapping-home needs a 'path'")
+                    return None
+                return {"ok": True, **self._pt83_home(path)}
+            path = str(body.get("path") or "").strip()
+            if not path or not os.path.isfile(path):
+                self._fail(404, f"no such file: {path}")
+                return None
+            if route == "/mapping-propose":
+                got = api.mapping_source_fields(path, table=body.get("table") or None,
+                                                record_path=body.get("record_path") or None)
+                mapping = api.mapping_propose(got.get("fields") or [], fmt=got.get("format") or "",
+                                              source=path, table=got.get("table"),
+                                              record_path=got.get("record_path"),
+                                              author=str(body.get("author") or ""))
+                return {"ok": True, "mapping": mapping, **got}
+            if route == "/mapping-rank":
+                cands = []
+                for row in api.registered_mappings():
+                    m, p = self._pt83_mapping_of({"mapping_name": row.get("name")})
+                    if m is not None:
+                        cands.append((p, m))
+                for extra in body.get("extra_paths") or []:
+                    m, p = self._pt83_mapping_of({"mapping_path": extra})
+                    if m is not None and all(p != c[0] for c in cands):
+                        cands.append((p, m))
+                ranked = api.mapping_rank(path, cands)
+                names = {p: r.get("name") for r in api.registered_mappings()
+                         for p in [self._pt83_mapping_of({"mapping_name": r.get("name")})[1]]}
+                for r in ranked:
+                    r["path"] = r.pop("label")
+                    r["registered"] = names.get(r["path"])
+                return {"ok": True, "ranked": ranked}
+            mapping, why = self._pt83_mapping_of(body)
+            if mapping is None:
+                self._fail(400, why)
+                return None
+            if route == "/mapping-plan":
+                return {"ok": True, **api.mapping_import_plan(mapping, path)}
+            return {"ok": True, **api.mapping_preview(
+                mapping, path, rows=int(body.get("rows") or 3),
+                triples=bool(body.get("triples")))}
 
         def _mapping_save(self, body):
             """File the mapping where the registry can find it.

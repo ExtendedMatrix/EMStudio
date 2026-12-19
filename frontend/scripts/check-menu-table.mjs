@@ -94,7 +94,7 @@ const MAIN = readFileSync(`${SRC}main.ts`, "utf8");
 const FILE_ORDER = ["new", "newKinds▸", "newKinds/newProject", "newKinds/newElement", "newKinds/newCollection", "open", "openReplaceBox", "openProject", "openRecent▸", "—",
   "save", "saveAs", "saveAll", "pin", "—",
   "bringIn", "integrate",
-  "import▸", "import/importGraphml", "import/importMapping",
+  "import▸", "import/importGraphml", "import/importMapping", "import/mappingStudio" /* MICRO-PT83 */,
   "export▸", "export/exportSvg", "export/exportTtl", "export/composeFromGraph", "export/consolidate", "export/printSheets", "—",
   // MICRO-UX3 (E.D., 2 Dec 2026) · «Reorder by the standard…» beside Collect (it
   // looked like it); «Open the project folder» is the status bar's click (F3

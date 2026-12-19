@@ -89,6 +89,12 @@ import {
   type SpotState,
 } from "./mapping-editor";
 import {
+  renderStudio, emptyStudio, forTablePage, withNote, withNoteClosed, withStatus, withTransform,
+  connect as studioConnect, disconnect as studioDisconnect, exclude as studioExclude,
+  type StudioState, type StudioHandlers, type StudioFile, type Desk, type Example, type ExampleField, type PreviewGraph,
+} from "./mapping-studio";
+import { renderImport, EMPTY_IMPORT, type ImportState, type ImportHandlers, type ImportPlan, type Ranked } from "./mapping-import";
+import {
   badgeClass,
   cellText,
   EMPTY_TABLE,
@@ -1198,7 +1204,8 @@ import {
 } from "./scene";
 import { HIT_TOL_PX, handleAnchor } from "./shape-geom";
 import { drawnGlyphRect, plateOf } from "./plate";
-import { glyphFor } from "./glyphs";
+import { glyphFor, glyphByKey, glyphSvg } from "./glyphs";
+import { cidocFallbackGlyphKey } from "./cidoc-entities";
 import { GROUP_HEADER, GROUP_PAD, LANE_PAD, newRestackMemo } from "./views/matrix";
 import { setupSearch } from "./search";
 import {
@@ -21192,7 +21199,7 @@ async function bridgeUrl(): Promise<string> {
 }
 /** The bridge level this editor expects (`BRIDGE_LEVEL` in tools/em_bridge.py). */
 // 93 = /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02)
-const BRIDGE_LEVEL_WANTED = 103;   // 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
+const BRIDGE_LEVEL_WANTED = 104;   // 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
 /** MICRO-INSTALLER-PULSANTE p.3 · the bridge that answers says its level; one
  *  that differs from BRIDGE_LEVEL_WANTED is said in the Log (its url, pid, since
  *  when) and in a notice — once per bridge. Asked at start, while the sidecar
@@ -25335,7 +25342,11 @@ async function keepGraphmlAsEmJson(slot: GraphSlot, srcName: string, srcPath: st
 // MICRO-UN-POSTO · the one door: File ▸ Importa ▸ Tabella con mappatura…
 document
   .getElementById("btn-import-mapping")!
-  .addEventListener("click", () => openImportDoor({ from: { kind: "file" } }));
+  // MICRO-PT83 · it opens window 2, «Importa con un mapping» (small); the big
+  // editor of before stays the door the EMtree and StratiMiner fill
+  .addEventListener("click", () => openMappingImport());
+// MICRO-PT83 · window 1, the editor of a mapping file
+document.getElementById("btn-mapping-studio")?.addEventListener("click", () => void openMappingStudio());
 
 document
   .getElementById("btn-import-graphml")!
@@ -33031,6 +33042,438 @@ const meHandlers: MappingEditorHandlers = {
       meState.note = t("me.saved", { path: String(answer.path ?? "") });
     }
     refreshMappingEditor();
+  })(),
+};
+
+// ── MICRO-PT83 (E.D., 19 Dec 2026) · THE MAPPER IN TWO WINDOWS ───────────────
+//
+// Window 1, the EDITOR OF A MAPPING FILE (`mapping-studio.ts`): its own window
+// (a `ColoursWindow` with a spec: dragged, resized, «⛶», ⇱), two of them side by
+// side. Window 2, IMPORT WITH A MAPPING (`mapping-import.ts`): File ▸ Importa ▸
+// Tabella con mappatura…, small, in the tool float. What the two draw is the
+// library's (`/mapping-desk`, `/mapping-propose`, `/mapping-rank`, `/mapping-plan`,
+// `/mapping-preview`, `/mapping-home`, bridge 104); the import itself is the one
+// of before (`applyImportDoor`). The big editor of before stays the door the
+// EMtree's auxiliary rows and StratiMiner fill.
+
+/** a bridge answer, or the bridge's own sentence of why not */
+async function askPt83(route: string, body: Record<string, unknown>): Promise<{ ok: boolean; a: Record<string, unknown>; error: string }> {
+  try {
+    const res = await fetch(`${await bridgeUrl()}${route}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const a = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || a.ok === false) return { ok: false, a, error: String(a.error ?? `bridge ${res.status}`) };
+    return { ok: true, a, error: "" };
+  } catch {
+    return { ok: false, a: {}, error: BRIDGE_UNREACHABLE };
+  }
+}
+
+/** the EM glyph of a node type or of a class, as inline SVG (the page's glyphs) */
+function pt83Glyph(type: string | null, px = 16): string {
+  if (!type) return "";
+  const g = glyphFor(type) ?? (() => { const k = cidocFallbackGlyphKey(type); return k ? glyphByKey(k) : null; })();
+  return g ? glyphSvg(g, null, px) : "";
+}
+
+interface Pt83Studio { s: StudioState; win: ColoursWindow }
+const pt83Studios: Record<string, Pt83Studio> = {};
+
+function pt83Studio(id: "a" | "b"): Pt83Studio {
+  const have = pt83Studios[id];
+  if (have) return have;
+  const st: Pt83Studio = { s: emptyStudio(id), win: null as unknown as ColoursWindow };
+  st.win = new ColoursWindow(coloursWindowHostForVocab(), document, {
+    prefKey: `emstudio.mapping-studio.${id}.v1`,
+    titleKey: id === "a" ? "ms.title" : "ms.titleB",
+    helpKey: "ms.help",
+    popupName: `emstudio-mapping-studio-${id}`,
+    data: "mappingStudio",
+    maximise: true,
+    defaultPref: { x: 40, y: 50, w: Math.min(1360, window.innerWidth - 80), h: Math.min(860, window.innerHeight - 90) },
+    content: (d) => renderStudio(d, st.s, pt83Handlers(st)),
+    sig: () => JSON.stringify([st.s, getLocale()]),
+  });
+  pt83Studios[id] = st;
+  return st;
+}
+const pt83Paint = (st: Pt83Studio): void => st.win.repaint(true);
+
+/** Window 1 opened (Importa ▸ Editor di mapping…, or «Apri nell'editor di
+ *  mapping» of the import, with its mapping and its source as the example) */
+async function openMappingStudio(fill?: { path?: string; example?: string; table?: string; win?: "a" | "b" }): Promise<void> {
+  const st = pt83Studio(fill?.win ?? "a");
+  st.win.open();
+  const me = currentIdentity();
+  st.s.author = me ? { name: [me.name, me.surname].filter(Boolean).join(" ") || undefined, orcid: me.orcid } : undefined;
+  if (fill?.path) await pt83OpenFile(st, fill.path);
+  if (fill?.example) await pt83AddExample(st, fill.example, fill.table);
+  pt83Paint(st);
+}
+
+async function pt83OpenFile(st: Pt83Studio, path: string): Promise<void> {
+  st.s.busy = "open"; st.s.note = "";
+  pt83Paint(st);
+  const r = await askPt83("/mapping-open", { path });
+  st.s.busy = "";
+  if (!r.ok) { st.s.note = r.error; pt83Paint(st); return; }
+  const mapping = r.a.mapping as Record<string, unknown>;
+  st.s.file = { path: String(r.a.path ?? path), mapping, saved: JSON.stringify(mapping), home: null };
+  st.s.selection = null; st.s.preview = null; st.s.extraArrivals = [];
+  const home = await askPt83("/mapping-home", { path: st.s.file.path });
+  if (home.ok) st.s.file.home = home.a as unknown as StudioFile["home"];
+  await pt83Desk(st);
+}
+
+/** the library's reading of the mapping on screen (after every change) */
+async function pt83Desk(st: Pt83Studio): Promise<void> {
+  if (!st.s.file) return;
+  const r = await askPt83("/mapping-desk", { mapping: st.s.file.mapping, lang: getLocale() === "it" ? "it" : "en" });
+  if (r.ok) st.s.desk = r.a as unknown as Desk;
+  else st.s.note = r.error;
+  pt83Paint(st);
+}
+
+async function pt83AddExample(st: Pt83Studio, path: string, table?: string): Promise<void> {
+  const m = st.s.file?.mapping;
+  const settings = (m?.source_settings ?? m?.table_settings ?? {}) as Record<string, unknown>;
+  const recs = Array.isArray(m?.records) ? (m!.records as Array<Record<string, unknown>>) : [];
+  // an XML read from its root record (the package's first, or the root's child)
+  const rootRec = recs.length ? String(recs[0].record_path ?? "") : String(settings.record_path ?? "");
+  const r = await askPt83("/mapping-fields", { path, table: table ?? settings.table_name ?? undefined,
+                                               ...(rootRec ? { record_path: rootRec } : {}) });
+  if (!r.ok) { st.s.note = r.error; pt83Paint(st); return; }
+  const ex: Example = { path, format: String(r.a.format ?? ""), table: r.a.table ? String(r.a.table) : undefined,
+    recordPath: r.a.record_path ? String(r.a.record_path) : undefined,
+    fields: ((r.a.fields as ExampleField[]) ?? []) };
+  st.s.examples = [...st.s.examples.filter((x) => x.path !== path), ex];
+  st.s.activeExample = st.s.examples.length - 1;
+  st.s.preview = null;
+}
+
+async function pt83Pick(what: "mapping" | "source"): Promise<string | null> {
+  await ensureMappingCatalog();
+  const extensions = what === "mapping" ? ["json"] : Object.keys(meState.extensions ?? {});
+  if (isTauri()) return (await pickSourceFile(extensions)) || null;
+  return await new Promise<string | null>((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    if (extensions.length) input.accept = extensions.map((e) => `.${e}`).join(",");
+    input.addEventListener("change", () => void (async () => {
+      const file = input.files?.[0];
+      if (!file) return resolve(null);
+      resolve(await stageThroughBridge(file));
+    })());
+    input.click();
+  });
+}
+
+/** «Nuovo da file d'esempio»: a mapping drafted from a source file (its table for a database) */
+async function pt83NewFrom(st: Pt83Studio, p: string, table?: string, recordPath?: string): Promise<void> {
+  const s = st.s;
+  s.busy = "new"; pt83Paint(st);
+  const r = await askPt83("/mapping-propose", { path: p, author: s.author?.name ?? "", ...(table ? { table } : {}),
+                                                ...(recordPath ? { record_path: recordPath } : {}) });
+  s.busy = "";
+  if (!r.ok) { s.note = r.error; pt83Paint(st); return; }
+  const mapping = r.a.mapping as Record<string, unknown>;
+  s.file = { path: "", mapping, saved: "", home: null };
+  s.examples = [{ path: p, format: String(r.a.format ?? ""), table: r.a.table ? String(r.a.table) : undefined,
+                  recordPath: r.a.record_path ? String(r.a.record_path) : undefined,
+                  recordPaths: (r.a.record_paths as Example["recordPaths"]) ?? undefined,
+                  fields: (r.a.fields as ExampleField[]) ?? [] }];
+  s.activeExample = 0; s.selection = null; s.preview = null;
+  s.note = t("ms.proposed", { n: String(Object.keys((mapping.column_mappings as object) ?? {}).length) });
+  await pt83Desk(st);
+}
+
+function pt83Set(st: Pt83Studio, mapping: Record<string, unknown>): void {
+  if (!st.s.file) return;
+  st.s.file = { ...st.s.file, mapping };
+  st.s.preview = null;
+  void pt83Desk(st);
+}
+
+function pt83Handlers(st: Pt83Studio): StudioHandlers {
+  const s = st.s;
+  const say = (key: string, vars?: Record<string, string>) => { s.note = t(key, vars); pt83Paint(st); };
+  return {
+    glyph: pt83Glyph,
+    open: () => void (async () => {
+      const p = await pt83Pick("mapping");
+      if (p) await pt83OpenFile(st, p);
+    })(),
+    newFromExample: () => void (async () => {
+      const p = await pt83Pick("source");
+      if (p) await pt83NewFrom(st, p);
+    })(),    save: () => void (async () => {
+      const f = s.file;
+      if (!f) return;
+      let path = f.path;
+      if (!path) {
+        const ex = s.examples[0]?.path ?? "";
+        const dir = ex.replace(/[\\/][^\\/]*$/, "");
+        const proposed = `${dir}/${String(f.mapping.name ?? "new_mapping")}.json`;
+        path = (await askText(t("ms.savePathPrompt"), proposed))?.trim() ?? "";
+        if (!path) return;
+      }
+      s.busy = "save"; pt83Paint(st);
+      const r = await askPt83("/mapping-write", { path, mapping: f.mapping, ...(f.path ? {} : { create: true }) });
+      s.busy = "";
+      if (!r.ok) { s.note = r.error; pt83Paint(st); return; }
+      s.file = { ...f, path, saved: JSON.stringify(f.mapping) };
+      const home = await askPt83("/mapping-home", { path });
+      if (home.ok) s.file.home = home.a as unknown as StudioFile["home"];
+      say("ms.savedTo", { path });
+    })(),
+    saveToPackage: () => void (async () => {
+      const f = s.file;
+      const home = f?.home?.home;
+      if (!f || !home) return;
+      const ok = await askConfirm(t("ms.saveToPackageAsk", { from: f.path, home }));
+      if (!ok) return;
+      s.busy = "save"; pt83Paint(st);
+      const r = await askPt83("/mapping-write", { path: home, mapping: f.mapping });
+      s.busy = "";
+      if (!r.ok) { s.note = r.error; pt83Paint(st); return; }
+      // the desk now works on the package's file
+      s.file = { ...f, path: home, saved: JSON.stringify(f.mapping), home: { inside: true, package: f.home?.package ?? null, home } };
+      say("ms.savedTo", { path: home });
+    })(),
+    sideBySide: () => {
+      const a = pt83Studio("a"), b = pt83Studio("b");
+      const W = window.innerWidth, H = window.innerHeight;
+      const w = Math.floor((W - 24) / 2), h = H - 60;
+      a.win.open(); b.win.open();
+      a.win.place({ x: 8, y: 44, w, h });
+      b.win.place({ x: 16 + w, y: 44, w, h });
+      if (!b.s.author) b.s.author = a.s.author;
+      pt83Paint(a); pt83Paint(b);
+    },
+    setOnlyOpen: (on) => { s.onlyOpen = on; pt83Paint(st); },
+    setSearch: (text) => { s.search = text; pt83Paint(st); },
+    exportForTable: () => void (async () => {
+      if (!s.file) return;
+      const html = forTablePage(s);
+      const name = `${String(s.file.mapping.name ?? "mapping").replace(/[^A-Za-z0-9_-]+/g, "_")}_for_the_table.html`;
+      if (isTauri()) {
+        const saved = await saveExportFile(html, name);
+        if (saved) say("ms.exported", { path: saved });
+        return;
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      say("ms.exported", { path: name });
+    })(),
+    addExample: () => void (async () => {
+      const p = await pt83Pick("source");
+      if (!p) return;
+      await pt83AddExample(st, p);
+      pt83Paint(st);
+    })(),
+    setExample: (i) => { s.activeExample = i; s.preview = null; pt83Paint(st); },
+    chooseRecordPath: (path) => {
+      const ex = s.examples[s.activeExample];
+      if (ex) void pt83NewFrom(st, ex.path, ex.table, path);
+    },
+    select: (sel) => { s.selection = sel; s.draft = { text: "", status: s.draft.status, doubt: false }; pt83Paint(st); },
+    toggleFold: (key) => {
+      const now = s.folded[key];
+      // a branch's default (folded when nothing of the file is in it) is the
+      // renderer's: the first click flips what is shown
+      const shown = st.win.root?.querySelector(`[data-ms-branch="${CSS.escape(key)}"] [data-ms=fold]`)?.textContent === "▾";
+      s.folded[key] = now === undefined ? shown : !now;
+      pt83Paint(st);
+    },
+    connect: (key, arrival) => {
+      const r = studioConnect(s, key, arrival);
+      if (r.error || !r.mapping) { say(r.error ?? "ms.notByHand"); return; }
+      s.note = "";
+      if (r.id) s.selection = { kind: "connector", id: r.id };
+      s.extraArrivals = s.extraArrivals.filter((a) => a.key !== arrival);
+      pt83Set(st, r.mapping);
+    },
+    disconnect: (id) => {
+      const c = s.desk?.connectors.find((x) => x.id === id);
+      const m = c ? studioDisconnect(s, c) : null;
+      if (!m) { say("ms.cannotDisconnect"); return; }
+      s.selection = null;
+      pt83Set(st, m);
+    },
+    setStatus: (path, status) => {
+      if (!s.file) return;
+      pt83Set(st, withStatus(s.file.mapping, path, status, s.draft.text, s.author));
+      s.draft = { ...s.draft, text: "" };
+    },
+    addNote: (path) => {
+      if (!s.file || !s.draft.text.trim()) { say("ms.noteEmpty"); return; }
+      const n = { text: s.draft.text.trim(), status: s.draft.status,
+                  ...(s.author?.name ? { author: s.author.name } : {}), ...(s.author?.orcid ? { orcid: s.author.orcid } : {}),
+                  date: new Date().toISOString().slice(0, 10), ...(s.draft.doubt ? { transient: true } : {}) };
+      s.draft = { text: "", status: s.draft.status, doubt: false };
+      pt83Set(st, withNote(s.file.mapping, path, n));
+    },
+    closeNote: (path, i) => { if (s.file) pt83Set(st, withNoteClosed(s.file.mapping, path, i)); },
+    setDraft: (d) => { s.draft = { ...s.draft, ...d }; },
+    setTransform: (path, kind, value) => { if (s.file) pt83Set(st, withTransform(s.file.mapping, path, kind, value)); },
+    exclude: (key) => { const m = studioExclude(s, key); if (m) pt83Set(st, m); },
+    toggleClass: () => void (async () => {
+      s.classOpen = !s.classOpen;
+      if (s.classOpen) await ensureMappingCatalog();
+      pt83Paint(st);
+    })(),
+    searchClass: (q) => {
+      s.classQuery = q;
+      const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      s.classHits = words.length ? (meState.catalog ?? []).filter((c) => {
+        const hay = `${c.cidoc} ${c.label} ${c.em_type ?? ""} ${c.extension}`.toLowerCase();
+        return words.every((w) => hay.includes(w));
+      }).slice(0, 20).map((c) => ({ cidoc: c.cidoc, label: c.label, em_type: c.em_type, extension: c.extension })) : [];
+      pt83Paint(st);
+      // the search field keeps the caret through the repaint
+      const q2 = st.win.root?.querySelector<HTMLInputElement>("[data-ms=class-query]");
+      if (q2) { q2.focus(); q2.setSelectionRange(q2.value.length, q2.value.length); }
+    },
+    addClass: (hit) => {
+      const ext = hit.extension.toLowerCase();
+      const fam = hit.em_type ? "em" : ext.includes("hdt") ? "hdto" : ext.includes("dln") ? "dln" : "cidoc";
+      const key = hit.em_type ? `node:${hit.em_type}` : `class:${hit.cidoc}`;
+      if (!s.extraArrivals.some((a) => a.key === key))
+        s.extraArrivals = [...s.extraArrivals, { key, label: hit.em_type ?? hit.cidoc, family: fam,
+          glyph: hit.em_type ?? hit.cidoc, detail: hit.label, used: 0, pending: true,
+          // the catalogue's answer, written as the mapping format says it
+          column: hit.em_type ? { node_type: hit.em_type } : { cidoc: hit.cidoc, is_linked_entity: true } }];
+      s.classOpen = false; s.classQuery = ""; s.classHits = [];
+      say("ms.classAdded", { cls: hit.label });
+    },
+    preview: () => void pt83Preview(st, false),
+    toggleTriples: () => void (async () => {
+      s.showTriples = !s.showTriples;
+      if (s.showTriples && !s.preview?.ttl) await pt83Preview(st, true);
+      else pt83Paint(st);
+    })(),
+  };
+}
+
+async function pt83Preview(st: Pt83Studio, triples: boolean): Promise<void> {
+  const s = st.s;
+  const ex = s.examples[s.activeExample];
+  if (!s.file || !ex) { s.note = t("ms.previewNeedsExample"); pt83Paint(st); return; }
+  s.busy = "preview"; pt83Paint(st);
+  const r = await askPt83("/mapping-preview", { path: ex.path, mapping: s.file.mapping, rows: 3, triples: triples || s.showTriples });
+  s.busy = "";
+  s.preview = r.ok && r.a.ok !== false
+    ? (r.a as unknown as PreviewGraph)
+    : { nodes: [], edges: [], records: [], error: r.error || ((r.a.errors as string[]) ?? []).join("; ") };
+  pt83Paint(st);
+}
+
+// the probes' hook (as `__EM_DRAG__`): open a file, read the two windows' state
+(window as unknown as { __EM_PT83__?: unknown }).__EM_PT83__ = {
+  openStudio: (path?: string, example?: string, table?: string, win?: "a" | "b") => openMappingStudio({ path, example, table, win }),
+  studio: (id: "a" | "b" = "a") => pt83Studios[id]?.s ?? null,
+  importState: () => miState,
+  importFile: async (path: string) => { openMappingImport(); miState.path = path; await miRank(); },
+  newFrom: async (path: string, table?: string, win: "a" | "b" = "a", recordPath?: string) => { const st = pt83Studio(win); st.win.open(); await pt83NewFrom(st, path, table, recordPath); },
+};
+
+// ── window 2 · import with a mapping ──
+const mappingImportEl = document.getElementById("mapping-import")!;
+let miState: ImportState = { ...EMPTY_IMPORT };
+function refreshMappingImport(): void {
+  renderImport(mappingImportEl, miState, miHandlers);
+}
+function openMappingImport(): void {
+  const slot = emtree.active();
+  miState = { ...EMPTY_IMPORT, hostLabel: slot ? slotLabel(slot) : undefined };
+  openFloatingTool("mapping-import", t("mi.title"));
+}
+async function miPlan(): Promise<void> {
+  if (!miState.path || !miState.mapping) { refreshMappingImport(); return; }
+  miState.busy = "plan"; refreshMappingImport();
+  const r = await askPt83("/mapping-plan", { path: miState.path, mapping_path: miState.mapping.path });
+  miState.busy = "";
+  miState.plan = r.ok ? (r.a as unknown as ImportPlan) : null;
+  miState.note = r.ok ? "" : r.error;
+  refreshMappingImport();
+}
+async function miRank(extra?: string): Promise<void> {
+  miState.busy = "rank"; miState.plan = null; miState.preview = null; miState.done = null;
+  refreshMappingImport();
+  const r = await askPt83("/mapping-rank", { path: miState.path, ...(extra ? { extra_paths: [extra] } : {}) });
+  miState.busy = "";
+  if (!r.ok) { miState.note = r.error; refreshMappingImport(); return; }
+  miState.ranked = (r.a.ranked as Ranked[]) ?? [];
+  miState.mapping = (extra ? miState.ranked.find((x) => x.path === extra) : null) ?? miState.ranked[0] ?? null;
+  miState.note = miState.mapping ? "" : t("mi.noneCovers");
+  await miPlan();
+}
+const miHandlers: ImportHandlers = {
+  pickFile: () => void (async () => {
+    const p = await pt83Pick("source");
+    if (!p) return;
+    miState.path = p;
+    await miRank();
+  })(),
+  pickMapping: () => void (async () => {
+    const p = await pt83Pick("mapping");
+    if (!p) return;
+    if (!miState.path) { miState.note = t("mi.chooseFile"); refreshMappingImport(); return; }
+    await miRank(p);
+  })(),
+  chooseRanked: (path) => { miState.mapping = miState.ranked?.find((x) => x.path === path) ?? null; void miPlan(); },
+  setTarget: (target) => { miState.target = target; if (target === "new" && miState.landing === "attached") miState.landing = "baked"; refreshMappingImport(); },
+  setLanding: (l) => { miState.landing = l; refreshMappingImport(); },
+  toggleChange: () => { miState.changing = !miState.changing; refreshMappingImport(); },
+  openInEditor: () => {
+    const m = miState.mapping;
+    void openMappingStudio({ path: m?.path, example: miState.path || undefined, table: miState.plan?.table ?? undefined });
+  },
+  preview: () => void (async () => {
+    if (!miState.mapping) return;
+    miState.busy = "preview"; refreshMappingImport();
+    const r = await askPt83("/mapping-preview", { path: miState.path, mapping_path: miState.mapping.path, rows: 3 });
+    miState.busy = "";
+    miState.preview = r.ok ? { nodes: ((r.a.nodes as unknown[]) ?? []).length, edges: ((r.a.edges as unknown[]) ?? []).length,
+                               site: (r.a.site as string | null) ?? null } : null;
+    miState.note = r.ok ? "" : r.error;
+    refreshMappingImport();
+  })(),
+  cancel: () => closeFloatingTool(),
+  importNow: () => void (async () => {
+    const m = miState.mapping;
+    if (!m || !miState.path) return;
+    const landingRef = landingRefusal(miState.target, miState.landing, !!emtree.active());
+    if (landingRef) { miState.note = t(landingRef); refreshMappingImport(); return; }
+    miState.busy = "import"; miState.note = ""; refreshMappingImport();
+    // the import of before, with this window's answers: the mapping FILE (the
+    // registry's own, by name, when it is the registered one), where, how
+    const slot = emtree.active();
+    meState = {
+      ...EMPTY_MAPPING_STATE,
+      catalog: meState.catalog, groups: meState.groups, propertyType: meState.propertyType, extensions: meState.extensions,
+      choices: {}, relations: [], edgeOptions: {},
+      path: miState.path, from: { kind: "file" },
+      mappingKind: m.registered ? "registry" : "file",
+      mappingName: m.registered ?? "", mappingPath: m.path,
+      target: miState.target, landing: miState.landing,
+      hostLabel: slot ? slotLabel(slot) : undefined,
+      studyLang: store ? trx.workingLanguage(store.doc) : null, sourceLang: "",
+    };
+    const ok = await applyImportDoor();
+    miState.busy = "";
+    if (ok) {
+      const a = meState.applied ?? {};
+      miState.done = { nodes: Number(a.nodes_added ?? 0), edges: Number(a.edges_added ?? 0),
+                       graphs: miState.target === "new" ? (miState.plan?.graphs.length ?? 1) : 1 };
+      // B3 · what stayed out is said in the Log too
+      const out = miState.plan?.coverage.out ?? [];
+      if (out.length) logInfo(t("mi.outLog", { n: String(out.length), list: out.join(", ") }));
+    } else miState.note = meState.note || t("impmap.seeToast");
+    refreshMappingImport();
   })(),
 };
 
@@ -76654,6 +77097,7 @@ function refreshFloatingTool(id: string): void {
   preservingScroll(scrollerOf(el), () => {
     if (id === "stratiminer") refreshStratiMiner();
     else if (id === "mapping-editor") refreshMappingEditor();
+    else if (id === "mapping-import") refreshMappingImport();
   });
 }
 

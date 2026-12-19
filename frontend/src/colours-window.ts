@@ -105,19 +105,22 @@ export interface FileScheme { name: string; property: string; values: number; ac
 export interface ColoursWindowPref {
   x: number; y: number; w: number; h: number;
   detached?: boolean;
+  /** MICRO-PT83 · filling the page («⛶») */
+  max?: boolean;
   sx?: number; sy?: number; sw?: number; sh?: number;
 }
 export const COLOURS_WIN_KEY = "emstudio.colours.window.v1";
 const DEFAULT_PREF: ColoursWindowPref = { x: -1, y: 90, w: 360, h: 520 };
-export function loadWindowPref(kv: Pick<Storage, "getItem"> | null = safeStorage(), key = COLOURS_WIN_KEY): ColoursWindowPref {
+export function loadWindowPref(kv: Pick<Storage, "getItem"> | null = safeStorage(), key = COLOURS_WIN_KEY,
+                               dflt: Partial<ColoursWindowPref> = {}): ColoursWindowPref {
   try {
     const raw = kv?.getItem(key);
     if (raw) {
       const v = JSON.parse(raw) as Partial<ColoursWindowPref>;
-      if ([v.x, v.y, v.w, v.h].every((n) => typeof n === "number" && Number.isFinite(n))) return { ...DEFAULT_PREF, ...v } as ColoursWindowPref;
+      if ([v.x, v.y, v.w, v.h].every((n) => typeof n === "number" && Number.isFinite(n))) return { ...DEFAULT_PREF, ...dflt, ...v } as ColoursWindowPref;
     }
   } catch { /* none, or unreadable */ }
-  return { ...DEFAULT_PREF };
+  return { ...DEFAULT_PREF, ...dflt };
 }
 export function saveWindowPref(p: ColoursWindowPref, kv: Pick<Storage, "setItem"> | null = safeStorage(), key = COLOURS_WIN_KEY): void {
   try { kv?.setItem(key, JSON.stringify(p)); } catch { /* storage refused */ }
@@ -437,6 +440,10 @@ export interface FloatingSpec {
   data: string;
   content(doc: Document): HTMLElement;
   sig(): string;
+  /** MICRO-PT83 · a window to work in: «⛶» fills the page and back (the
+   *  editor of a mapping file), and its size the first time it opens */
+  maximise?: boolean;
+  defaultPref?: Partial<ColoursWindowPref>;
 }
 
 /** MICRO-PL09 p.0 (4a/4b) · a system window's place, kept on a screen: a
@@ -491,7 +498,25 @@ export class ColoursWindow {
       rampPick: { get: (p) => this.picks.get(p) ?? null, set: (p, v) => { if (v) this.picks.set(p, v); else this.picks.delete(p); } },
     };
   }
-  private pref(): ColoursWindowPref { return loadWindowPref(undefined, this.spec?.prefKey); }
+  private pref(): ColoursWindowPref { return loadWindowPref(undefined, this.spec?.prefKey, this.spec?.defaultPref); }
+  /** MICRO-PT83 · put the panel at a place of the page (two mappings side by side) */
+  place(r: { x: number; y: number; w: number; h: number }): void {
+    this.keepPref({ ...this.pref(), ...r, max: false });
+    const f = this.panel;
+    if (!f) return;
+    f.classList.remove("cw-max");
+    Object.assign(f.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+  }
+  /** MICRO-PT83 · «⛶»: the panel fills the page, or comes back to its size */
+  toggleMax(): void {
+    const f = this.panel;
+    if (!f) return;
+    const on = !f.classList.contains("cw-max");
+    f.classList.toggle("cw-max", on);
+    this.keepPref({ ...this.pref(), max: on });
+    this.repaint(true);
+  }
+  get maximised(): boolean { return !!this.panel?.classList.contains("cw-max"); }
   private keepPref(p: ColoursWindowPref): void { saveWindowPref(p, undefined, this.spec?.prefKey); }
 
   get isOpen(): boolean { return !!this.panel || !!this.pop; }
@@ -597,6 +622,7 @@ export class ColoursWindow {
     const can = detachSupport(this.page.defaultView ?? window);
     bar.append(title,
       btn("?", t("cw.helpTip"), "help", () => help.classList.toggle("hidden")),
+      ...(inPage && this.spec?.maximise ? [btn("⛶", t("ms.maxTip"), "max", () => this.toggleMax())] : []),
       ...(inPage ? can.ok ? [btn("⇱", t("cw.detach"), "detach", () => this.detach(true))] : []
         : [btn("⇲", t("cw.attach"), "attach", () => this.attach())]),
       btn("×", t("cw.close"), "close", () => void this.requestClose()));
@@ -641,16 +667,18 @@ export class ColoursWindow {
     const p = clampPanel(this.pref(), vw, vh);
     const frame = this.chrome(d, true);
     Object.assign(frame.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px` });
+    if (this.spec?.maximise && p.max) frame.classList.add("cw-max");
     d.body.appendChild(frame);
     this.panel = frame;
     const save = () => {
+      if (frame.classList.contains("cw-max")) return;   // MICRO-PT83 · the page's size is not the window's
       const r = frame.getBoundingClientRect();
       if (r.width && r.height) this.keepPref({ ...this.pref(), x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), detached: false });
     };
     // drag by the bar
     const bar = frame.querySelector<HTMLElement>(".cw-bar")!;
     bar.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || frame.classList.contains("cw-max")) return;
       e.preventDefault();
       const r0 = frame.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
       const move = (ev: PointerEvent) => {
