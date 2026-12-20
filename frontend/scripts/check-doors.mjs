@@ -1,0 +1,234 @@
+// MICRO-PT86 (E.D., 20 Dec 2026) · THE DOORS, «WHAT DO YOU HAVE ALREADY?»,
+// THE ROW OF THE FACETS, INSPECT, THE STUDY AS THE FRAME.
+//
+//   node scripts/check-doors.mjs
+//
+//  1. the shared vocabulary (src/em-path.ts): the seven doors and the
+//     materials with the site's ids, in the site's order; the first gesture
+//     from door + materials; the path file (the fixture
+//     testdata/reconstruct.empath.json opens «I reconstruct» with 3d-survey and
+//     drawings); the study's inventory in header.em_path and its evidence;
+//  2. the facets (src/facet-row.ts): the fullness of Matrix, Graph, HDT on a
+//     Derynia-like graph (HDT full, Matrix empty, the line «part of the HC3»);
+//     the community has NO lab facet, the lab with its switch has Work and
+//     Landscape;
+//  3. the screens' DOM (doors-screen.ts, inspect.ts, study-frame.ts) and the
+//     HP23 confirmation read back by the HDT-O chain (hdto.ts aboutByEdge);
+//  4. the wiring: the menus, the hooks, the words EN + IT, the lab's words only
+//     in the LAB_TEXTS blocks, the header key declared by the em.json schema.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import * as esbuild from "esbuild";
+import { parseHTML } from "linkedom";
+
+const { window, document } = parseHTML("<html><body></body></html>");
+globalThis.window = window;
+globalThis.document = document;
+globalThis.HTMLElement = window.HTMLElement;
+globalThis.Option = class { constructor(text = "", value = text) { const o = document.createElement("option"); o.textContent = text; o.value = value; return o; } };
+const LS = new Map();
+globalThis.localStorage = { getItem: (k) => (LS.has(k) ? LS.get(k) : null), setItem: (k, v) => LS.set(k, String(v)), removeItem: (k) => LS.delete(k) };
+
+const ROOT = path.resolve(new URL("../..", import.meta.url).pathname);
+const FE = path.join(ROOT, "frontend");
+const SRC = path.join(FE, "src/");
+const load = async (entry, lab = false) => {
+  const b = await esbuild.build({ entryPoints: [`${SRC}${entry}`], bundle: true, format: "esm", write: false,
+    define: { __EM_LAB__: lab ? "true" : "false" }, loader: { ".svg": "text", ".png": "dataurl", ".woff2": "dataurl" } });
+  return import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
+};
+let checks = 0;
+const ok = (c, what) => { assert.ok(c, what); checks++; console.log(`  ✓ ${what}`); };
+const eq = (got, want, what) => { assert.deepEqual(got, want, `${what} — got ${JSON.stringify(got)}`); checks++; console.log(`  ✓ ${what}`); };
+const t = (k, v) => (v && Object.keys(v).length ? `${k}${JSON.stringify(v)}` : k);
+
+const P = await load("em-path.ts");
+
+// ── 1 · the vocabulary ───────────────────────────────────────────────────────
+console.log("\n1 · the doors, the materials, the path file, the inventory");
+eq(P.DOORS.map((d) => d.id), ["document-excavation", "reconstruct", "work-with-sources", "start-from-hdt", "bring-in-data", "publish-and-tell", "inspect"],
+   "the seven doors, with the site's ids, in the screen's order");
+eq(P.MATERIALS.map((m) => m.id), ["written-sources", "drawings", "photos", "3d-survey", "tabular", "remote-sensing", "gis", "existing-em-graph", "cad", "hdt"],
+   "the materials: «Find your path»'s ids in its order, + hdt");
+eq(P.PROFILE_MATERIALS.map((m) => [m.id, m.profile]), [["geophysics-data", "geofisica"], ["surface-degradation", "conservazione"], ["imaging-data", "conservazione"]],   // ALLOW-IT: profile ids
+   "the three materials of a community, each with the profile it needs");
+{
+  const g = P.firstGesture("reconstruct", ["drawings", "3d-survey"]);
+  eq([g.now, g.material, g.next?.material, g.thenKey], ["bring-in", "3d-survey", "drawings", "doors.then.reconstruct"],
+     "«I reconstruct» with 3D survey + drawings: first the survey, then the drawings as references, then the Matrix with the first USV");
+  eq(P.firstGesture("reconstruct", []).now, "open-space", "…with nothing: the door's own gesture (open the 3D space)");
+  eq(P.firstGesture("document-excavation", ["geophysics-data"]).now, "first-unit", "a profile material without its profile does not count");
+  eq(P.firstGesture("document-excavation", ["geophysics-data"], new Set(["geofisica"])).material, "geophysics-data", "…with the profile installed it does");   // ALLOW-IT: profile id
+  eq(P.firstGesture("bring-in-data", ["tabular"]).now, "mapper", "«I bring in data» with a table: the mapper");
+  eq(P.firstGesture("start-from-hdt", ["hdt"]).nowKey, "have.gesture.hdt", "«I start from an HDT»: take the HDT as the handle");
+}
+{
+  const fx = JSON.parse(fs.readFileSync(path.join(FE, "testdata/reconstruct.empath.json"), "utf8"));
+  const r = P.parseEmPath(fx);
+  ok(r.ok && r.path.door === "reconstruct", "the fixture testdata/reconstruct.empath.json opens «I reconstruct»");
+  eq(r.path.have, ["drawings", "3d-survey"], "…with 3d-survey and drawings ticked");
+  eq(r.path.from, "extendedmatrix.org/find-your-path", "…and says where it comes from");
+  eq(P.parseEmPath({ ...fx, have: ["3d-survey", "lidar-x"] }).dropped, ["lidar-x"], "an unknown material is dropped and said");
+  eq([P.parseEmPath({ kind: "x" }).why, P.parseEmPath({ ...fx, version: 2 }).why, P.parseEmPath({ ...fx, door: "dig" }).why],
+     ["kind", "newer", "door"], "a file that is not a path is refused with why (kind, a newer version, an unknown door)");
+  eq(JSON.parse(P.emPathJson("reconstruct", ["3d-survey", "drawings"])), fx, "the file written is the site's (materials in the vocabulary's order)");
+  ok(P.isEmPathName("Mio.EMPATH.json") && !P.isEmPathName("x.em.json"), "a path file is known by its extension .empath.json");
+}
+{
+  const p = P.newStudyPath("reconstruct", ["drawings", "3d-survey"], undefined, "2026-12-20");
+  const header = { format: "em.json", [P.HEADER_KEY]: P.studyPathValue(p) };
+  eq(P.HEADER_KEY, "em_path", "the header key");
+  eq(P.readStudyPath(JSON.parse(JSON.stringify(header))), { door: "reconstruct", have: [{ id: "drawings", state: "pending" }, { id: "3d-survey", state: "pending" }],
+     facets: ["matrix", "graph", "landscape"], at: "2026-12-20" }, "the study's path round-trips through the header (every material «to bring»)");
+  const q = P.withMaterial(P.withMaterial(p, "photos"), "drawings", "in");
+  eq(q.have.map((h) => `${h.id}:${h.state}`), ["drawings:in", "photos:pending", "3d-survey:pending"], "«+ add a material» and a state by hand, in the vocabulary's order");
+  const doc = { graph: { nodes: [{ id: "m", node_type: "representation_model" }, { id: "d", node_type: "document", data: { url: "foto/a.JPG" } }] } };
+  const ev = P.materialEvidence(doc);
+  ok(ev.has("3d-survey") && ev.has("photos") && ev.has("written-sources") && !ev.has("drawings"), "the evidence: a model → 3D survey, a picture → photos, a document → sources; drawings only by hand");
+  eq(P.inventoryOf(p, ev).map((h) => `${h.id}:${h.state}`), ["drawings:pending", "3d-survey:in"], "the inventory as shown: «brought in» when the graph shows it");
+  eq(P.readStudyPath({}), null, "no em_path: a study born before the doors");
+}
+
+// ── 2 · the facets ───────────────────────────────────────────────────────────
+console.log("\n2 · the facets: fullness, the empty line, the embargo");
+const F = await load("facet-row.ts");
+const derynia = { graph: { nodes: [
+  { id: "hc3", node_type: "hdto:HC3_Tangible_Heritage_Entity", name: "Icon" },
+  { id: "hc2", node_type: "hdt", name: "Twin" },
+  { id: "e", node_type: "EpochNode", name: "XVI" },
+], edges: [{ source: "hc3", target: "hc2", edge_type: "has_digital_twin" }] } };
+{
+  const f = Object.fromEntries(F.facetFills(derynia).map((x) => [x.id, x]));
+  eq(Object.keys(f), ["matrix", "graph", "hdt"], "the community's row: Matrix, Graph, HDT (no lab facet)");
+  eq([f.hdt.fill, f.hdt.word], [1, "facet.word.complete"], "Derynia: the HDT full (HC3 + its twin, linked)");
+  eq([f.matrix.fill, f.matrix.empty, f.matrix.missing, f.matrix.missingVars?.hc, f.matrix.gesture], [0, true, "facet.miss.matrixOnHdt", "HC3", "first-unit"],
+     "…the Matrix empty, and its line: a first unit as part of the HC3, and an epoch");
+  eq([f.graph.word, f.graph.vars.n], ["facet.word.nodes", 3], "the Graph: the number of nodes");
+  const strat = { graph: { nodes: [{ id: "a", node_type: "US" }, { id: "b", node_type: "US" }, { id: "e", node_type: "EpochNode" }],
+    edges: [{ source: "a", target: "b", edge_type: "is_after" }, { source: "a", target: "e", edge_type: "has_first_epoch" }] } };
+  const m = F.facetFills(strat)[0];
+  eq([m.fill, m.word, m.vars.n, m.missing], [0.75, "facet.word.units", 2, "facet.miss.matrixEpochs"], "a Matrix half dated, wholly chained: 0.75, «2 units», one unit in no epoch");
+  eq(F.facetFills(strat)[2].missing, "facet.miss.hdt", "no HC1, no HC2: the HDT says the chain is missing");
+  const row = document.createElement("div");
+  let picked = null;
+  F.renderFacetRow(row, F.facetFills(derynia), "hdt", { t, pick: (id) => { picked = id; }, gesture: () => {} });
+  eq([...row.querySelectorAll("[data-facet]")].map((b) => `${b.dataset.facet}:${b.dataset.fill}:${b.getAttribute("aria-pressed")}`),
+     ["matrix:0.00:false", "graph:1.00:false", "hdt:1.00:true"], "the row: a chip per facet, its bar, the one in front pressed");
+  row.querySelector('[data-facet="matrix"]').dispatchEvent(new window.Event("click"));
+  eq(picked, "matrix", "a click picks the facet");
+  const box = document.createElement("div");
+  let gest = null;
+  F.renderFacetEmpty(box, f.matrix, { t, pick: () => {}, gesture: (g) => { gest = g; } });
+  ok(box.dataset.facetEmpty === "matrix" && box.textContent.includes("facet.miss.matrixOnHdt"), "the empty Matrix opens with its one line");
+  box.querySelector("[data-facet-gesture]").dispatchEvent(new window.Event("click"));
+  eq(gest, "first-unit", "…and its gesture: the first unit");
+}
+{
+  globalThis.__EM_EMBARGO__ = true;
+  const FL = await load("facet-row.ts", true);
+  eq(FL.facetsHere().map((f) => f.id), ["matrix", "graph", "hdt", "work", "landscape"], "the lab with the embargo on: Work and Landscape too");
+  delete globalThis.__EM_EMBARGO__;
+  const src = fs.readFileSync(`${SRC}facet-row.ts`, "utf8");
+  ok(/const LAB_FACETS: readonly FacetDef\[\] = LAB \? \[/.test(src) && /\] : \[\];/.test(src), "the lab's facets are written inside `LAB ? [ … ] : []` (folded out of the community)");
+  // the fold itself is rollup's, on the real build: check-embargo on dist/ (facet.work, facet.landscape absent)
+
+}
+
+// ── 3 · the screens ──────────────────────────────────────────────────────────
+console.log("\n3 · the screens: the doors, «what do you have?», Inspect, the frame, the HP23");
+{
+  const D = await load("doors-screen.ts");
+  const root = document.createElement("div");
+  const seen = [];
+  D.renderDoors(root, { t, recents: [{ name: "TempluMare v15", door: "reconstruct", when: "ieri", reopenable: true, open: () => seen.push("recent") }],
+    profiles: [{ id: "geofisica", name: "Geofisica" }], openLast: false,   // ALLOW-IT: a profile's id and name, data
+    door: (id) => seen.push(id), profile: (p) => seen.push(`p:${p.id}`), moreProfiles: () => seen.push("more"), openPath: () => seen.push("path"),
+    training: (d, p) => seen.push(`tr:${d}:${p}`), setOpenLast: (on) => seen.push(`last:${on}`), close: () => seen.push("close") });
+  eq([...root.querySelectorAll("[data-door]")].map((b) => b.dataset.door).length, 7, "seven doors on the screen");
+  root.querySelector('[data-door="reconstruct"]').dispatchEvent(new window.Event("click"));
+  root.querySelector("[data-doors-recent]").dispatchEvent(new window.Event("click"));
+  root.querySelector("[data-doors-profile]").dispatchEvent(new window.Event("click"));
+  root.querySelector("[data-doors-more]").dispatchEvent(new window.Event("click"));
+  root.querySelector("[data-doors-training]").dispatchEvent(new window.Event("click"));
+  eq(seen, ["reconstruct", "recent", "p:geofisica", "more", "tr:document-excavation:vr2dch-2027"],   // ALLOW-IT: a profile's id
+     "a door, a recent (skips the doors), a community, «+ profile…», the training path of a door that has one");
+  ok(root.textContent.includes("doors.title") && root.querySelector("[data-doors-open-last]") && root.querySelector("[data-doors-open-path]"),
+     "the title, «always open the last study», «Open a path…»");
+
+  const h = document.createElement("div");
+  let started = null;
+  D.renderHave(h, { t, door: "reconstruct", have: ["drawings", "3d-survey"], profiles: new Set(), profileName: (id) => id.toUpperCase(),
+    from: "extendedmatrix.org/find-your-path", skip: () => {}, start: (x) => { started = x; }, back: () => {} });
+  const box = h.querySelector("[data-have]");
+  eq([box.dataset.haveFirst, box.dataset.haveMaterial], ["bring-in", "3d-survey"], "«What do you have?» from the path: the first gesture computed live");
+  ok(h.querySelector("[data-have-from]") && h.querySelector('[data-material="3d-survey"]').classList.contains("on"), "…the line of where the ticks come from, and the ticks set");
+  ok(h.querySelector('[data-material="geophysics-data"]').disabled && h.textContent.includes("have.needsProfile"), "a community's material greyed: «needs the profile X»");
+  h.querySelector('[data-material="3d-survey"]').dispatchEvent(new window.Event("click"));
+  eq(box.dataset.haveMaterial, "drawings", "untick the survey: the first gesture follows (the drawings)");
+  h.querySelector("[data-have-start]").dispatchEvent(new window.Event("click"));
+  eq(started, ["drawings"], "«Start» hands the ticks");
+}
+{
+  const I = await load("inspect.ts");
+  const g = { id: "s1", name: "Derynia", origin: "mapper", where: null, doc: derynia, active: true };
+  eq(I.familyCounts(derynia).map((f) => `${f.family}:${f.n}`).sort(), ["epochs:1", "hdto:2"].sort(), "counts per family (the HDT-O family, the epochs)");
+  const c = I.heritageCandidates(g, new Set());
+  eq(c.map((x) => [x.id, x.whyVars.hc]), [["hc3", "HC3"]], "the candidate to main object: the HC3");
+  const root = document.createElement("div");
+  let confirmed = null;
+  I.renderInspect(root, [g], c, { t, glyph: () => document.createElement("span"), fills: (d) => (globalThis.__F ?? []), open: () => {}, confirm: (x) => { confirmed = x.id; }, show: () => {}, close: () => {} });
+  ok(root.querySelector('[data-inspect-graph="s1"] [data-inspect-origin="mapper"]'), "a card per graph, with its origin");
+  root.querySelector('[data-inspect-confirm="hc3"]').dispatchEvent(new window.Event("click"));
+  eq(confirmed, "hc3", "«Confirm» on a candidate");
+}
+{
+  const S = await load("study-frame.ts");
+  const root = document.createElement("div");
+  const calls = [];
+  const path0 = P.newStudyPath("reconstruct", ["3d-survey", "drawings"]);
+  S.renderStudyFrame(root, { title: "Il Tempio", question: null, object: null, candidates: [{ id: "hc3", name: "Icon", why: "w", graph: "g", chosen: false }],
+    authors: "E.D.", path: path0, evidence: new Set(["3d-survey"]) }, {
+    t, confirm: (c) => calls.push(`confirm:${c.id}`), select: () => {}, setFacets: (f) => calls.push(`facets:${f.join(",")}`), reopenDoor: () => calls.push("reopen"),
+    chooseDoor: () => calls.push("choose"), setMaterial: (id, s) => calls.push(`mat:${id}:${s}`), go: (f) => calls.push(`go:${f}`) });
+  eq([...root.querySelectorAll("[data-frame]")].map((x) => x.dataset.frame), ["studyTitle", "question", "object", "authors", "facets", "bornFrom"],
+     "the frame: title, question, object, author, facets, born from");
+  eq([...root.querySelectorAll("[data-frame-material]")].map((x) => `${x.dataset.frameMaterial}:${x.dataset.state}`), ["drawings:pending", "3d-survey:in"],
+     "the starting inventory: the survey «brought in» (the graph shows it), the drawings «to bring»");
+  root.querySelector('[data-frame-confirm="hc3"]').dispatchEvent(new window.Event("click"));
+  root.querySelector('[data-frame-reopen="reconstruct"]').dispatchEvent(new window.Event("click"));
+  root.querySelector('[data-frame-facet="hdt"]').dispatchEvent(new window.Event("click"));
+  root.querySelector('[data-frame-mat-state="drawings"]').dispatchEvent(new window.Event("click"));
+  eq(calls, ["confirm:hc3", "reopen", "facets:matrix,graph,hdt", "mat:drawings:in"], "confirm a candidate, reopen as born, a facet added, a material marked");
+}
+{
+  const H = await load("hdto.ts");
+  const doc = { graph: { nodes: [{ id: "s", node_type: "study", name: "Study" }, ...derynia.graph.nodes], edges: [...derynia.graph.edges, { source: "s", target: "hc3", edge_type: "study_about_heritage" }] } };
+  eq(H.hdtoChain(doc).about?.id, "hc3", "the HP23 written by «Confirm» is the chain's object (aboutByEdge), no marker in data");
+  eq(H.hdtoChain(derynia).about, null, "…and without it, no object");
+}
+
+// ── 4 · the wiring ───────────────────────────────────────────────────────────
+console.log("\n4 · the wiring: menus, hooks, words, the header key in the schema");
+{
+  const main = fs.readFileSync(`${SRC}main.ts`, "utf8");
+  const i18n = fs.readFileSync(`${SRC}i18n.ts`, "utf8");
+  const en = i18n.slice(i18n.indexOf("const EN: Dict"), i18n.indexOf("const IT: Dict"));
+  const it = i18n.slice(i18n.indexOf("const IT: Dict"), i18n.indexOf("const EL: Dict"));
+  const open = (s) => s.slice(0, s.indexOf("...(LAB_TEXTS ? {"));
+  const labOf = (s) => s.slice(s.indexOf("...(LAB_TEXTS ? {"));
+  ok(/getElementById\("btn-doors"\)/.test(main) && /getElementById\("btn-inspect"\)/.test(main), "File ▸ «What do you want to do?…» and Window ▸ Inspect have their handlers");
+  ok(/pt86DoorsAtStart\(\)/.test(main) && /isEmPathName\(file\.name\)/.test(main) && /isEmPathName\(res\.path\)/.test(main), "the doors at the start; a .empath.json from Open (web and desktop) and from a drop");
+  ok(/__EM_PT86__/.test(main), "the probes' hooks");
+  const keys = [];
+  for (const d of P.DOORS) keys.push(`doors.${d.id}`, `doors.hint.${d.id}`, `doors.gesture.${d.id}`);
+  for (const m of [...P.MATERIALS, ...P.PROFILE_MATERIALS]) keys.push(`have.${m.id}`, `have.hint.${m.id}`, `have.action.${m.id}`, `have.gesture.${m.id}`, `have.next.${m.id}`);
+  for (const g of ["first-unit", "open-space", "add-source", "pick-hdt", "mapper", "story", "inspect", "bring-in", "open-graph", "first-usv"]) keys.push(`fgo.${g}`);
+  const missing = keys.filter((k) => !open(en).includes(`"${k}":`) || !open(it).includes(`"${k}":`));
+  eq(missing, [], `every word of the doors, the materials and the gestures in EN and IT (${keys.length} keys)`);
+  ok(["facet.work", "facet.landscape", "facet.miss.work", "facet.miss.landscape"].every((k) => labOf(en).includes(`"${k}":`) && labOf(it).includes(`"${k}":`) && !open(en).includes(`"${k}":`) && !open(it).includes(`"${k}":`)),
+     "the lab facets' words only in the LAB_TEXTS blocks (EN + IT)");
+  const schema = JSON.parse(fs.readFileSync(path.join(ROOT, "schemas/em.v1.1.schema.json"), "utf8"));
+  ok(!!schema.$defs.header.properties.em_path, "header.em_path is declared by the em.json schema 1.1 (synced from s3Dgraphy)");
+}
+console.log(`\ncheck-doors: ${checks} checks passed`);

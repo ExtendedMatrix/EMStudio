@@ -91,7 +91,8 @@ const MAIN = readFileSync(`${SRC}main.ts`, "utf8");
 // six groups. Create and open (Open's box under it) · save · bring in and out ·
 // the files outside · the room · close.
 // MICRO-PT57 · «Nuovo progetto ▸» holds the EM folders, «Oggetto…», «Collezione…»
-const FILE_ORDER = ["new", "newKinds▸", "newKinds/newProject", "newKinds/newElement", "newKinds/newCollection", "open", "openReplaceBox", "openProject", "openRecent▸", "—",
+// MICRO-PT86 · «What do you want to do?…» (the doors) beside New
+const FILE_ORDER = ["new", "doors", "newKinds▸", "newKinds/newProject", "newKinds/newElement", "newKinds/newCollection", "open", "openReplaceBox", "openProject", "openRecent▸", "—",
   "save", "saveAs", "saveAll", "pin", "—",
   "bringIn", "integrate",
   "import▸", "import/importGraphml", "import/importMapping", "import/mappingStudio" /* MICRO-PT83 */,
@@ -108,7 +109,7 @@ const FILE_ORDER = ["new", "newKinds▸", "newKinds/newProject", "newKinds/newEl
   "close", "closeProject"];
 /** the 18 entries of File's first level (Quit aside), counted as E.D. counted them */
 const FIRST_LEVEL = FILE_ORDER.filter((x) => x !== "—" && !x.includes("/") && x !== "openReplaceBox");
-eq(FIRST_LEVEL.length, 19, "File: 19 entries on the first level (were 28; 18 + Georeferencing…, MICRO-SEG29)");
+eq(FIRST_LEVEL.length, 20, "File: 20 entries on the first level (were 28; 18 + Georeferencing…, MICRO-SEG29; + the doors, MICRO-PT86)");
 
 /** MICRO-TIL003 · every command of the table BEFORE the reorder (HEAD 8b211e8):
  *  menu/id → button. None may be lost: each is still a row, its button exists,
@@ -182,7 +183,7 @@ for (const platform of ["web", "mac", "win", "linux"]) {
   eq([...doc.querySelectorAll("#toolbar > .dropdown")].filter((d) => !d.classList.contains("hidden")).map((d) => d.id),
      ["dd-file", "dd-edit", "dd-window", "dd-help"], `${platform}: the page's menus are File, Edit, Window, Help`);
   ok(doc.querySelector("#dd-file #btn-georef"), `${platform}: Georeferencing… in File`);
-  eq(page.window, ["workspaces▸", "scripting", "console", "—", "detachWindow", "returnWindows", "—", "maximizeArea", "areaHeaders"],
+  eq(page.window, ["workspaces▸", "inspect", "scripting", "console", "—", "detachWindow", "returnWindows", "—", "maximizeArea", "areaHeaders"],
      `${platform}: Window — the workspaces, the console, the detached windows, the areas`);
   eq(page.edit, ["undo", "redo", "—", "commandSearch", "—", "graphCleanUp▸", "graphCleanUp/uniformSpellings", "graphCleanUp/sortLanes"],
      `${platform}: Edit — undo, Search commands…, Tidy the graph ▸ (Normalise the edges' spellings…)`);

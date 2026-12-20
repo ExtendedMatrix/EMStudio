@@ -1,0 +1,10 @@
+{
+ "kind": "em-path",
+ "version": 1,
+ "door": "reconstruct",
+ "have": [
+  "drawings",
+  "3d-survey"
+ ],
+ "from": "extendedmatrix.org/find-your-path"
+}
