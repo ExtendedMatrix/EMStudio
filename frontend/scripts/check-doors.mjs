@@ -334,8 +334,11 @@ console.log("\n5 · MICRO-PT88: the public Work, the question of the study, the 
   const main = fs.readFileSync(`${SRC}main.ts`, "utf8");
   ok(/\.filter\(\(r\) => r\.data\?\.scope !== "project"\)/.test(main), "the row «Other communities» leaves out a project's or a partner's package");
   const ext = fs.readFileSync(path.join(ROOT, "tools/em_extensions.py"), "utf8");
-  ok(/COMMUNITY_KEYS = \("qualia", "qualia_vocabularies", "extractor_types", "document_types"\)/.test(ext) && /data\["scope"\] = profile_scope/.test(ext),
-     "the bridge says each profile's scope from what it declares (a community reads its sources; STARC only maps records)");
+  ok(/from s3dgraphy\.profiles import profile_scope/.test(ext) && /data\["scope"\] = profile_scope/.test(ext)
+     && /data\["scope_declared"\] = scope_declared/.test(ext),
+     "the bridge reads each profile's declared scope through s3Dgraphy (MICRO-PT89), and says whether it was declared");
+  ok(/COMMUNITY_KEYS = \("qualia", "qualia_vocabularies", "extractor_types", "document_types"\)/.test(ext),
+     "…the rule of PT88 stays only as the fallback for a profile without scope on an older s3Dgraphy");
   // Inspect's guide
   const I = await load("inspect.ts");
   eq([I.inspectDocUrl("en"), I.inspectDocUrl("it-IT")], ["https://docs.extendedmatrix.org/projects/emstudio-doc/en/1.6/reference/inspect.html",

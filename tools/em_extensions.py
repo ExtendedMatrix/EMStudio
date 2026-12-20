@@ -161,16 +161,24 @@ class _Source:
 #: MICRO-PT88 · what a COMMUNITY profile declares: its own way of reading
 #: (qualia, their vocabularies, extractor and document types). A package that
 #: only maps a project's or a partner's records (STARC) declares none of them.
+#: MICRO-PT89 · the rule now lives in s3Dgraphy (profiles.COMMUNITY_KEYS) and
+#: applies only to a profile that does not say its ``scope``; this copy is the
+#: fallback for an s3Dgraphy older than 1.6.0.dev220.
 COMMUNITY_KEYS = ("qualia", "qualia_vocabularies", "extractor_types", "document_types")
 
 
 def profile_scope(manifest: Any) -> str:
-    """MICRO-PT88 (E.D., 20 Dec 2026: «Other communities» shows only the
-    community profiles) · ``"community"`` or ``"project"`` for a profile's
-    manifest (profile.json): an explicit ``scope`` wins when a future profile
-    format declares one; otherwise a profile is a community's when it declares
-    any of :data:`COMMUNITY_KEYS`, a project's (or a partner's) when it only
-    maps records."""
+    """MICRO-PT89 (E.D., 20 Dec 2026) · ``"community"`` or ``"project"`` for a
+    profile's manifest (profile.json): the key ``scope`` the profile declares
+    (s3dgraphy.profiles.profile_scope); a profile that does not declare it is
+    read by the rule of MICRO-PT88 (:data:`COMMUNITY_KEYS`), which s3Dgraphy's
+    validator flags with the warning ``scope_missing``."""
+    try:
+        from s3dgraphy.profiles import profile_scope as lib_scope
+    except ImportError:  # an s3Dgraphy before 1.6.0.dev220: the rule here
+        lib_scope = None
+    if lib_scope is not None:
+        return lib_scope(manifest)
     if not isinstance(manifest, dict):
         return "community"
     said = manifest.get("scope")
@@ -179,9 +187,16 @@ def profile_scope(manifest: Any) -> str:
     return "community" if any(manifest.get(k) for k in COMMUNITY_KEYS) else "project"
 
 
+def scope_declared(manifest: Any) -> bool:
+    """MICRO-PT89 · whether the profile says its ``scope`` itself."""
+    return isinstance(manifest, dict) and manifest.get("scope") in ("community", "project")
+
+
 def _with_scope(rows: List[Dict[str, Any]]) -> None:
     """Each installed data section gains ``scope`` (:func:`profile_scope`),
-    read from the installed profile; nothing when it cannot be read."""
+    read from the installed profile, and ``scope_declared`` (MICRO-PT89: the
+    key said by the profile, or computed by the rule); nothing when it cannot
+    be read."""
     try:
         P = _P()
     except ImportError:
@@ -196,6 +211,7 @@ def _with_scope(rows: List[Dict[str, Any]]) -> None:
             prof = None
         if prof is not None:
             data["scope"] = profile_scope(prof.manifest)
+            data["scope_declared"] = scope_declared(prof.manifest)
 
 
 def _with_active(E) -> List[Dict[str, Any]]:

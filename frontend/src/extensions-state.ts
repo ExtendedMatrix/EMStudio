@@ -56,10 +56,13 @@ export interface ExtDataSection {
   iri?: string;
   path?: string;
   carried_vocabularies?: Array<{ scheme: string; version: string }>;
-  /** MICRO-PT88 · a community's profile, or a project's / partner's package
-   *  (the bridge reads it from the profile: em_extensions.profile_scope);
-   *  absent: an older bridge */
+  /** MICRO-PT88 · a community's profile, or a project's / partner's package.
+   *  MICRO-PT89 · the key `scope` the profile declares (s3dgraphy
+   *  profiles.profile_scope through em_extensions.profile_scope); a profile
+   *  that does not say it is read by the rule of PT88; absent: an older bridge */
   scope?: "community" | "project" | string;
+  /** MICRO-PT89 · true when the profile says its scope, false when computed */
+  scope_declared?: boolean;
 }
 /** one row of the register (`installed()`), or a data-only package the profile library installed alone */
 export interface ExtRow {
