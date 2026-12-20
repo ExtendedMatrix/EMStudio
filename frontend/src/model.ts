@@ -15,7 +15,7 @@ import type {
 } from "./types";
 import { MEMBERSHIP_EDGES } from "./folding";
 import { edgeRemoved } from "./epoch-lanes";
-import { emIdMigration, isCodeProposed, isSaggio, proposalFor, proposedStudyTitle, settleHeaderCode, studyCode, isSite, makeSitePlace, placeEdgeType, placesIn, siteOf, sitePlaceId, studyPlace, studyKinds, withinType } from "./hdto";
+import { aboutByEdge, emIdMigration, isCodeProposed, isSaggio, proposalFor, proposedStudyTitle, settleHeaderCode, studyCode, isSite, makeSitePlace, placeEdgeType, placesIn, siteOf, sitePlaceId, studyPlace, studyKinds, withinType } from "./hdto";
 import type { HdtoRole } from "./hdto";
 import { paradataGroupName, rememberDocumentNumber } from "./naming";
 import { allowedEdgeTypes, edgeTypeFor, GENERIC_EDGE, nodeTypeForClass, planUniformSpellings, REQUESTED_EDGE_TYPE } from "./rules";
@@ -3571,6 +3571,8 @@ export class DocumentStore {
       (n) => (n.data as Record<string, unknown> | undefined)?.hdto_role === role,
     );
     if (byRole) return byRole;
+    // MICRO-PT86 · S1 · an HC1 confirmed as main object: the study's HP23 to it
+    if (role === "about") return aboutByEdge(this.doc);
     if (role === "proposition_set") return this.graphRootNode();
     return undefined;
   }

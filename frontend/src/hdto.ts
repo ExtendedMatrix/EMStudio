@@ -39,7 +39,7 @@
  */
 
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
-import { classOf, edgeTypeFor, nodeTypeForClass } from "./rules";
+import { ancestorsOf, classOf, edgeTypeFor, nodeTypeForClass } from "./rules";
 import { sha1Hex } from "./sha1";
 import type { EmDocument, EmEdge, EmNode } from "./types";
 
@@ -117,8 +117,34 @@ export function makeSitePlace(site: string, entityUuid?: string | null): EmNode 
 export function roleNode(doc: EmDocument | null | undefined, role: HdtoRole): EmNode | undefined {
   const nodes = doc?.graph?.nodes ?? [];
   const byRole = nodes.find((n) => dataOf(n).hdto_role === role);
-  if (byRole || role !== "proposition_set") return byRole;
+  if (byRole) return byRole;
+  // MICRO-PT86 · S1 · an HC1 CONFIRMED as the main object is the study's HP23
+  // (`study_about_heritage`) to it: the chain reads it from the edge, no marker
+  if (role === "about") return aboutByEdge(doc);
+  if (role !== "proposition_set") return byRole;
   return nodes.find((n) => classOf(n.node_type) === "GraphNode");
+}
+
+/** MICRO-PT86 · S1 · the heritage entity (HC1 or a subclass: HC3, HC4) the
+ *  study is about by its HP23 edge, `study_about_heritage` — the confirmation
+ *  of a candidate writes only that edge. The study is the node with the role,
+ *  else the graph's StudyNode. */
+export function aboutByEdge(doc: EmDocument | null | undefined): EmNode | undefined {
+  const nodes = doc?.graph?.nodes ?? [];
+  const study = nodes.find((n) => dataOf(n).hdto_role === "study") ?? nodes.find((n) => classOf(n.node_type) === "StudyNode");
+  if (!doc || !study) return undefined;
+  const hp23 = "study_about_heritage";
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const e of doc.graph.edges ?? []) {
+    if (e.source !== study.id || e.edge_type !== hp23) continue;
+    const n = byId.get(e.target);
+    if (n && isHeritageEntity(n) && !dataOf(n).removed) return n;
+  }
+  return undefined;
+}
+/** an HC1 or one of its subclasses (the datamodel's ancestry) */
+export function isHeritageEntity(n: EmNode | undefined): boolean {
+  return !!n && ancestorsOf(n.node_type).concat(classOf(n.node_type)).includes("HeritageEntityNode");
 }
 
 function outgoing(doc: EmDocument, id: string, edgeType: string | undefined): EmNode[] {

@@ -171,6 +171,9 @@ export const MENUS: MenuDef[] = [
     // hidden holder, `em.app.run_command` and the keys still find it).
     rows: [
       cmd("new", "toolbar.new", "btn-new", { title: "menu.newTitle", accel: "CmdOrCtrl+N" }),
+      // MICRO-PT86 · the doors («What do you want to do?»), beside New: the same
+      // graph opened from an intention, with the first gesture ready
+      cmd("doors", "doors.menu", "btn-doors", { title: "doors.menuTitle" }),
       // MICRO-CONTENTS-1 D9 · the folders of a new EM project, beside New
       // MICRO-PT57 · «Nuovo progetto ▸ Oggetto / Collezione» (the MICRO's
       // words): New project becomes a submenu — the folders of an EM project as
@@ -324,6 +327,8 @@ export const MENUS: MenuDef[] = [
     surfaces: { web: ["internal"], mac: ["internal", "native"], win: ["internal"], linux: ["internal"] },
     rows: [
       { kind: "sub", id: "workspaces", label: "menu.workspaces", title: "menu.workspacesTitle", dynamic: "workspaces", rows: [] },
+      // MICRO-PT86 · Inspect: the graphs loaded, their families, the facets' fullness
+      cmd("inspect", "inspect.menu", "btn-inspect", { title: "inspect.menuTitle" }),
       cmd("scripting", "menu.scripting", "btn-ws-scripting", { title: "menu.scriptingTitle" }),
       // it was Tools ▸ «Python console… · beta»
       cmd("console", "tools.console", "btn-tool-console", { title: "tools.consoleTitle" }),

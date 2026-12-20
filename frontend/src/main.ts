@@ -631,6 +631,28 @@ import { renderWorkBibliography, setWbHost, wbAsk, wbState } from "./work-biblio
 import { studyKindLabel } from "./hdto-card";
 import { HDT_DOC_KIND, askHdtView, centreKindKey, hdtvAsk, hdtvReset, hdtvState, isHdtHeader, renderHdtView, type HdtvActions } from "./hdt-view";
 const HDT_ON = LAB && featureOn("hdt-panel") && FM_ON;
+// MICRO-PT86 (E.D., 20 Dec 2026) · the doors and «what do you have already?»
+// (doors-screen.ts), the shared vocabulary and the path file (em-path.ts), the
+// row of the facets in the graph window (facet-row.ts), Inspect (inspect.ts),
+// the study as the frame (study-frame.ts). The state is declared HERE, before
+// the first paint of a graph window reads it (the functions are at the end).
+import { HEADER_KEY as PT86_HEADER, PROFILE_MATERIALS as PT86_PROFILE_MATERIALS, doorDef as pt86Door,
+         firstGesture as pt86First, isEmPathName, materialEvidence, newStudyPath, parseEmPath, readStudyPath, studyPathValue,
+         withMaterial as pt86WithMaterial, type DoorId as Pt86Door, type FacetId as Pt86Facet, type GestureId as Pt86Gesture,
+         type MaterialId as Pt86Material, type StudyPath as Pt86Path } from "./em-path";
+import { facetFills, facetsHere, renderFacetEmpty, renderFacetRow } from "./facet-row";
+import { renderDoors, renderHave, type ProfileChip as Pt86Profile, type RecentStudy as Pt86Recent } from "./doors-screen";
+import { heritageCandidates, renderInspect, type Candidate as Pt86Candidate, type InspectGraph as Pt86Graph } from "./inspect";
+import { renderStudyFrame } from "./study-frame";
+/** the graph windows looking through the HDT facet (the Graph, the HDT-O chain framed) */
+const pt86HdtWins = new Set<string>();
+/** the one-line box of an empty facet, closed per window (until the document or the facet changes) */
+const pt86Dismissed = new Map<string, string>();
+/** the overlay of the doors (null: never opened) and the Inspect panel */
+let pt86Overlay: HTMLElement | null = null;
+let pt86InspectPanel: HTMLElement | null = null;
+/** the first gesture's card */
+let pt86GestureCard: HTMLElement | null = null;
 /** MICRO-PT43 · the windows showing only the HDT (per person, this machine) */
 const hdtOnlyWins: Set<string> = HDT_ON ? (() => {
   try { return new Set<string>(JSON.parse(localStorage.getItem("emstudio.hdtOnly") ?? "[]")); } catch { return new Set<string>(); }
@@ -11771,6 +11793,8 @@ function loadDocument(
   const seed = emtree.active();
   const replaceSeed = !!seed && isUntouchedSeed(seed);
   const slot = emtree.add(loaded, slotNameFor(d, sourceName), path, fileId);
+  // MICRO-PT86 · a seed born of a door gives its door to what replaces it
+  if (replaceSeed && seed) pt86CarryPath(seed.store, loaded);
   if (replaceSeed && seed) emtree.remove(seed.id);
   activateSlot(slot.id, { rebuildOnly: true });
   dropHint.classList.add("hidden");
@@ -11966,6 +11990,8 @@ async function confirmOpenOverUnsaved(incoming: string): Promise<boolean> {
 }
 
 async function loadFile(file: File): Promise<void> {
+  // MICRO-PT86 · a path file (.empath.json) opens «What do you have already?»
+  if (isEmPathName(file.name)) { pt86OpenPathText(await file.text(), file.name); return; }
   if (!(await confirmOpenOverUnsaved(file.name))) return;
   const head = await file.slice(0, 2048).text();
   if (isGraphmlFile(file.name, head)) { await importGraphmlText(await file.text(), file.name); return; }
@@ -15036,6 +15062,7 @@ async function openDocument(): Promise<void> {
     try {
       const res = await openEmJson();
       if (!res) return; // cancelled
+      if (isEmPathName(res.path)) { pt86OpenPathText(res.text, baseName(res.path)); return; }
       if (!(await confirmOpenOverUnsaved(baseName(res.path)))) return;
       if (isGraphmlFile(res.path, res.text)) { await importGraphmlText(res.text, baseName(res.path), res.path); return; }
       if (!(await confirmLeaveSidecar("Opening a file"))) return;
@@ -37910,6 +37937,16 @@ function mountGraphCanvas(cv: HTMLCanvasElement, mini: HTMLCanvasElement,
     if (w) setLegendOpen(w, true);
   });
   cv.parentElement?.appendChild(legendBtn);
+  // MICRO-PT86 · «Look as:» — the row of the facets at the top of this window,
+  // and the one-line box of an empty facet under it
+  const facetHost = document.createElement("div");
+  facetHost.className = "facet-row-host hidden";
+  facetHost.addEventListener("pointerdown", (e) => e.stopPropagation());
+  cv.parentElement?.appendChild(facetHost);
+  const facetEmptyHost = document.createElement("div");
+  facetEmptyHost.className = "facet-empty-host hidden";
+  facetEmptyHost.addEventListener("pointerdown", (e) => e.stopPropagation());
+  cv.parentElement?.appendChild(facetEmptyHost);
   const mount: GraphMount = {
     winId,
     cv,
@@ -37924,6 +37961,7 @@ function mountGraphCanvas(cv: HTMLCanvasElement, mini: HTMLCanvasElement,
       hint.classList.toggle("hidden", !empty);
       mini.classList.toggle("hidden", empty);
       if (empty) fillGraphEmpty(hint, win, mode);
+      if (pt86PaintFacets(winId, cv, facetHost, facetEmptyHost, mode, !!here)) hint.classList.add("hidden");
       // MICRO-MF06 · EMBARGO · the overlay on a graph with no functional unit:
       // a row in the area says so, with the three ways in
       if (FO_ON) foEmptyRow(cv, winId, mode === "matrix" && !here && !empty && foOn(winId) && !hzWin(winId)
@@ -38005,6 +38043,8 @@ function fillGraphEmpty(hint: HTMLElement, win: Win, mode: ViewKind): void {
     b.textContent = t(key === "none" ? "empty.graphT" : "empty.graphEmptyT");
     p.textContent = t("empty.graphP");
     if (key === "none") {
+      // MICRO-PT86 · the doors, from the empty canvas too
+      act(t("doors.menu"), () => pt86OpenDoors());
       act(t("empty.openEmjson"), () => void openDocument());
       act(t("empty.importGraphml"), () => document.getElementById("btn-import-graphml")?.click());
     }
@@ -38136,6 +38176,7 @@ function unmountGraphCanvas(winId: string): void {
   graphWindows.get(winId)?.hint?.remove();
   graphWindows.get(winId)?.cv.parentElement?.querySelector(".fo-empty-row")?.remove();
   graphWindows.get(winId)?.cv.parentElement?.querySelector(".graph-legend-host")?.remove();
+  graphWindows.get(winId)?.cv.parentElement?.querySelectorAll(".facet-row-host, .facet-empty-host").forEach((x) => x.remove());
   legendHighlight.delete(winId);
   graphWindows.delete(winId);
 }
@@ -53610,6 +53651,10 @@ function renderStudyInto(body: HTMLElement): void {
     chain: hdtoChain(st.doc),
     // MICRO-PT43 · the objects of the study and the HDT panel of a work (lab)
     objects: HDT_ON ? (box: HTMLElement) => hdtSetupInto(box) : null,
+    // MICRO-PT86 · S1 · no HDT indicated: the candidates the graph proposes, to confirm
+    candidates: pt86Candidates(st),
+    confirm: (id: string) => pt86ConfirmObject(st, id),
+    select: (id: string) => { select(id); draw(); refreshInspector(); },
   });
   // MICRO-PT57 · the main study and the sub-studies of the file, per graph
   substudiesInto(setup);
@@ -84358,7 +84403,8 @@ renderTiles(); // WIN5 · lay out the arrangement this session was left in
 // …and THEN what this page was asked to be about. One function, because the
 // three steps have to happen in one order and that order is the whole repair:
 // see `bootSession`.
-void bootSession();
+// MICRO-PT86 · …and, with nothing open, the doors («What do you want to do?»)
+void bootSession().then(() => pt86DoorsAtStart());
 
 // EM-Data (DP-81): a live tabular view on the active store. Reads `store`
 // through a getter so it always sees the current slot; re-renders from the
@@ -86527,6 +86573,8 @@ function deskInto(setup: HTMLElement): void {
   const top = document.createElement("div");
   top.className = "study-desk";
   top.dataset.studyDesk = "1";
+  // MICRO-PT86 · S1 · the study as the frame, first: what the graph already says
+  pt86FrameInto(top, st);
   renderStudyCard(top, deskCardFields(st), (k, v) => t(k, v as Record<string, string>), deskCardGo, deskCardLanguage(st));
   renderDashboard(top, deskDashboard(st), {
     t: (k, v) => t(k, v as Record<string, string>),
@@ -86633,3 +86681,568 @@ function areaNest(member: string, container: string): boolean {
   fmAsk();
   return true;
 }
+
+// ════════════════════════════════════════════════════════════════════════════
+// MICRO-PT86 (E.D., 20 Dec 2026) · THE DOORS, «WHAT DO YOU HAVE ALREADY?», THE
+// ROW OF THE FACETS, INSPECT, THE STUDY AS THE FRAME.
+//
+// The perspective (brain, «Extended Matrix è un linguaggio per grafi di
+// conoscenza nel tempo»): in front of the person the intentions, under them the
+// facets. A door opens the SAME graph with the right facet and panels and ONE
+// first gesture lit — a card with its action, not a guided procedure. The study
+// remembers its door and its starting inventory in the em.json header
+// (`header.em_path`, s3Dgraphy em.json schema 1.1), never in a node's `data`.
+// The state these functions read is declared at the top (pt86HdtWins & co.).
+// ════════════════════════════════════════════════════════════════════════════
+import { proposedStudyTitle as pt86ProposedTitle } from "./hdto";
+const pt86T = (k: string, v?: Record<string, string | number>): string => t(k, v as Record<string, string>);
+
+// ── the facets' row ─────────────────────────────────────────────────────────
+
+/** the facet a graph window looks through now (null: the DTC, the paradata graphs) */
+function pt86ActiveFacet(win: Win): Pt86Facet | null {
+  const v = graphViewOf(win);
+  if (v === "pattern") return "work";
+  if (v === "landscape") return "landscape";
+  if (v === "matrix") return "matrix";
+  if (v === "graph") return pt86HdtWins.has(win.id) ? "hdt" : "graph";
+  return null;
+}
+/** paints the row (rebuilt only when what it says changes); true when the
+ *  one-line box of an empty facet is shown (the generic empty hint then hides) */
+function pt86PaintFacets(winId: string, cv: HTMLCanvasElement, host: HTMLElement, emptyHost: HTMLElement,
+                         mode: ViewKind, inContext: boolean): boolean {
+  const win = windowsOf().find((w) => w.id === winId);
+  const show = !!store && !!win && win.type === "graph" && !isChainWin(win) && mode !== "dtc" && mode !== "graphs" && !inContext;
+  host.classList.toggle("hidden", !show);
+  if (!show || !store || !win) { emptyHost.classList.add("hidden"); return false; }
+  const st = store;
+  const g = st.doc.graph;
+  const active = pt86ActiveFacet(win);
+  const dk = `${g.graph_id}:${active}`;
+  const k = `${getLocale()}:${g.graph_id}:${g.nodes.length}:${g.edges.length}:${active}:${pt86Dismissed.get(winId) === dk ? 1 : 0}`;
+  const top = `${cv.offsetTop + 6}px`;
+  if (host.style.top !== top) host.style.top = top;
+  if (host.dataset.k !== k) {
+    host.dataset.k = k;
+    const fills = facetFills(st.doc);
+    const acts = {
+      t: pt86T,
+      pick: (id: Pt86Facet) => pt86PickFacet(win, id),
+      gesture: (gid: Pt86Gesture) => pt86RunGesture(gid),
+      dismiss: () => { pt86Dismissed.set(winId, dk); draw(); },
+    };
+    renderFacetRow(host, fills, active, acts);
+    const f = fills.find((x) => x.id === active);
+    renderFacetEmpty(emptyHost, f && f.empty && pt86Dismissed.get(winId) !== dk ? f : undefined, acts);
+  }
+  const shown = !emptyHost.classList.contains("hidden");
+  if (shown) {
+    const et = `${cv.offsetTop + 12 + host.offsetHeight}px`;
+    if (emptyHost.style.top !== et) emptyHost.style.top = et;
+  }
+  return shown;
+}
+/** F1/F4 · a facet chosen: the window's view changes, the selection stays (and
+ *  when the node is not in the new facet, it says so) */
+function pt86PickFacet(win: Win, id: Pt86Facet): void {
+  const before = selectedId;
+  if (id === "hdt") {
+    pt86HdtWins.add(win.id);
+    if (!liquidHdto) setLiquidHdto(true);
+    if (graphViewOf(win) === "graph") { renderAreaHeaders(); draw(); }
+    else graphViewGo(win, "graph");
+    window.setTimeout(() => pt86FrameHdt(win), 160);
+  } else {
+    pt86HdtWins.delete(win.id);
+    const v: GraphView = id === "work" ? "pattern" : id === "landscape" ? "landscape" : id;
+    if (graphViewOf(win) === v) { renderAreaHeaders(); draw(); }
+    else graphViewGo(win, v);
+  }
+  window.setTimeout(() => pt86SayNotHere(win, before), 260);
+}
+function pt86SayNotHere(win: Win, id: string | null): void {
+  if (!id || !store || selectedId !== id) return;
+  const f = pt86ActiveFacet(win);
+  if (f !== "matrix" && f !== "graph" && f !== "hdt") return;
+  const sc = sceneOfWin(win.id, graphModeOf(win.id));
+  if (sc && !sc.byId.get(id)) toast(t("facet.notHere", { name: String(store.node(id)?.name ?? id) }));
+}
+/** the HDT facet frames the HDT-O chain in the Graph (no node is selected) */
+function pt86FrameHdt(win: Win): void {
+  if (!store) return;
+  const chain = hdtoChain(store.doc);
+  const ids = new Set<string>([...chain.layerIds]);
+  for (const n of store.doc.graph.nodes) {
+    const anc = ancestorsOf(n.node_type).concat(classOf(n.node_type));
+    if (anc.includes("HeritageEntityNode") || anc.includes("HDTNode") || anc.includes("StudyNode")) ids.add(n.id);
+  }
+  const sc = sceneOfWin(win.id, "graph");
+  const cv = graphWindows.get(win.id)?.cv;
+  if (!sc || !cv || !ids.size) return;
+  const boxes = [...ids].map((i) => sc.byId.get(i)).filter((b): b is NonNullable<typeof b> => !!b);
+  if (!boxes.length) return;
+  const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
+  const x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
+  const r = cv.getBoundingClientRect();
+  const pad = 80;
+  const w = Math.max(1, x1 - x0 + 2 * pad), h = Math.max(1, y1 - y0 + 2 * pad);
+  const vp = viewportFor(win.id, "graph");
+  vp.scale = Math.min(1.6, Math.min(r.width / w, r.height / h));
+  vp.x = (r.width - (x1 - x0) * vp.scale) / 2 - x0 * vp.scale;
+  vp.y = (r.height - (y1 - y0) * vp.scale) / 2 - y0 * vp.scale;
+  draw();
+}
+
+// ── the gestures ────────────────────────────────────────────────────────────
+
+function pt86SetWs(id: string): void {
+  if (WORKSPACES.some((w) => w.id === id) && activeWorkspace() !== id) setWorkspace(id);
+}
+function pt86GraphWin(): Win | undefined {
+  return windowsOf().find((w) => w.type === "graph" && !isChainWin(w));
+}
+/** the add menu at the middle of the first graph window (in the Matrix) */
+function pt86AddMenu(): void {
+  if (!store) newDocument();
+  let w = pt86GraphWin();
+  if (!w) { pt86SetWs("canvas"); w = pt86GraphWin(); }
+  if (!w) return;
+  const win = w;
+  if (graphViewOf(win) !== "matrix") graphViewGo(win, "matrix");
+  window.setTimeout(() => {
+    const r = graphWindows.get(win.id)?.cv.getBoundingClientRect();
+    if (r) openAddMenu(win, r.left + r.width / 2, r.top + r.height / 2);
+  }, 80);
+}
+/** a gesture of a door, of a material or of an empty facet: what already exists */
+function pt86RunGesture(g: Pt86Gesture): void {
+  switch (g) {
+    case "first-unit": case "first-usv": pt86AddMenu(); return;
+    case "open-space": pt86SetWs("space"); return;
+    case "add-source": pt86SetWs("provenance"); pt86AddMenu(); return;
+    case "pick-hdt": if (HDT_ON) void openHdtDialog(); else void openDocument(); return;
+    case "mapper": document.getElementById("btn-import-mapping")?.click(); return;
+    case "story": pt86SetWs("narrative"); return;
+    case "inspect": pt86OpenInspect(); return;
+    case "bring-in": void doorFromMenu(); return;
+    case "open-graph": void openDocument(); return;
+  }
+}
+/** P3 · the first gesture lit: one card, its action; it goes when done or closed */
+function pt86ShowGesture(door: Pt86Door, have: readonly string[]): void {
+  pt86GestureCard?.remove();
+  pt86GestureCard = null;
+  if (door === "inspect") return;
+  const g = pt86First(door, have, pt86ProfileIds());
+  const card = document.createElement("div");
+  card.className = "first-gesture";
+  card.dataset.firstGesture = g.now;
+  card.dataset.firstDoor = door;
+  const b = document.createElement("b");
+  b.textContent = t("fgo.title");
+  const say = document.createElement("span");
+  say.textContent = t(g.nowKey);
+  const go = document.createElement("button");
+  go.type = "button";
+  go.className = "fg-do";
+  go.dataset.fgDo = g.now;
+  go.textContent = t("fgo.do");
+  go.addEventListener("click", () => { card.remove(); pt86GestureCard = null; pt86RunGesture(g.now); });
+  const x = document.createElement("button");
+  x.type = "button";
+  x.className = "fg-x";
+  x.dataset.fgClose = "1";
+  x.textContent = "×";
+  x.title = t("fgo.close");
+  x.addEventListener("click", () => { card.remove(); pt86GestureCard = null; });
+  card.append(b, say, go, x);
+  document.body.appendChild(card);
+  pt86GestureCard = card;
+}
+
+// ── the profiles and the recents ────────────────────────────────────────────
+
+function pt86ProfileRows(): Pt86Profile[] {
+  const lang = getLocale();
+  return (extState.rows ?? [])
+    .filter((r) => (r.kind === "community-package" || r.kind === "mixed") && (!r.data || r.data.status === "installed"))
+    .map((r) => {
+      const n = typeof r.name === "string" ? r.name : (r.name?.[lang] ?? r.name?.en ?? "");
+      const k = `doors.profile.${r.id}`;
+      return { id: r.id, name: n || (t(k) !== k ? t(k) : r.id) };
+    });
+}
+function pt86ProfileIds(): Set<string> { return new Set(pt86ProfileRows().map((p) => p.id)); }
+function pt86ProfileName(id: string): string {
+  const row = pt86ProfileRows().find((p) => p.id === id);
+  if (row) return row.name;
+  const k = `doors.profile.${id}`;
+  return t(k) !== k ? t(k) : id;
+}
+const PT86_RECENT_DOORS = "emstudio.recentDoors";
+function pt86RecentDoorKey(path: string | null, name: string): string { return path ?? `name:${name}`; }
+function pt86NoteDoor(path: string | null, name: string, door: Pt86Door): void {
+  try {
+    const m = JSON.parse(localStorage.getItem(PT86_RECENT_DOORS) ?? "{}") as Record<string, string>;
+    m[pt86RecentDoorKey(path, name)] = door;
+    localStorage.setItem(PT86_RECENT_DOORS, JSON.stringify(m));
+  } catch { /* not fatal */ }
+}
+function pt86Recents(): Pt86Recent[] {
+  let doors: Record<string, string> = {};
+  try { doors = JSON.parse(localStorage.getItem(PT86_RECENT_DOORS) ?? "{}") as Record<string, string>; } catch { /* none */ }
+  const today = new Date().toDateString();
+  return getRecents().slice(0, 6).map((r) => {
+    const d = new Date(r.ts);
+    const when = d.toDateString() === today ? d.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString(getLocale(), { day: "numeric", month: "short" });
+    const door = pt86Door(doors[pt86RecentDoorKey(r.path, r.name)]);
+    return {
+      name: r.kind === "room" ? t("recent.roomLabel", { name: r.name }) : r.name,
+      door: door?.id ?? null, when, reopenable: recentReopenable(r),
+      open: () => { pt86CloseDoors(); void openRecentFile(r).then(() => pt86ArrangeOpened()); },
+    };
+  });
+}
+/** S2 · a study opened from the doors (a recent, «always the last») comes back
+ *  with the arrangement of the door it was born from */
+function pt86ArrangeOpened(): void {
+  const p = store ? readStudyPath(store.doc.header) : null;
+  if (p) pt86Arrange(p);
+}
+
+// ── the screens ─────────────────────────────────────────────────────────────
+
+function pt86EnsureOverlay(): HTMLElement {
+  if (pt86Overlay) return pt86Overlay;
+  const o = document.createElement("div");
+  o.className = "doors-overlay hidden";
+  o.id = "doors-overlay";
+  o.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); pt86CloseDoors(); } });
+  o.addEventListener("pointerdown", (e) => { if (e.target === o) pt86CloseDoors(); });
+  document.body.appendChild(o);
+  pt86Overlay = o;
+  return o;
+}
+function pt86CloseDoors(): void { pt86Overlay?.classList.add("hidden"); }
+/** P1 · «What do you want to do?» */
+function pt86OpenDoors(): void {
+  const o = pt86EnsureOverlay();
+  o.classList.remove("hidden");
+  renderDoors(o, {
+    t: pt86T,
+    recents: pt86Recents(),
+    profiles: pt86ProfileRows(),
+    openLast: localStorage.getItem("emstudio.openLast") === "1",
+    door: (id) => pt86OpenHave(id, [], null),
+    profile: (p) => {
+      const mats = PT86_PROFILE_MATERIALS.filter((m) => m.profile === p.id).map((m) => m.id);
+      pt86OpenHave("bring-in-data", mats.length ? mats : ["tabular"], null);
+    },
+    moreProfiles: () => {
+      toast(t("doors.moreProfilesNote"));
+      logInfo(t("doors.moreProfilesNote"));
+    },
+    openPath: () => pt86PickPathFile(),
+    training: () => { pt86CloseDoors(); document.getElementById("btn-open-training")?.click(); },
+    setOpenLast: (on) => { try { if (on) localStorage.setItem("emstudio.openLast", "1"); else localStorage.removeItem("emstudio.openLast"); } catch { /* */ } },
+    close: () => pt86CloseDoors(),
+  });
+  (o.querySelector("[data-door]") as HTMLElement | null)?.focus();
+}
+/** H1 · «What do you have already?» (a door that skips it applies at once) */
+function pt86OpenHave(door: Pt86Door, have: Pt86Material[], from: string | null, dropped: string[] = []): void {
+  if (pt86Door(door)?.skipHave) { pt86ApplyDoor(door, have, from); return; }
+  const o = pt86EnsureOverlay();
+  o.classList.remove("hidden");
+  renderHave(o, {
+    t: pt86T, door, have, from, dropped,
+    profiles: pt86ProfileIds(),
+    profileName: (id) => pt86ProfileName(id),
+    skip: () => pt86ApplyDoor(door, [], from),
+    start: (h) => pt86ApplyDoor(door, h, from),
+    back: () => pt86OpenDoors(),
+  });
+  (o.querySelector("[data-have-start]") as HTMLElement | null)?.focus();
+}
+/** a door taken: the graph (the one open, or a new one), its header, the
+ *  arrangement, the first gesture lit */
+function pt86ApplyDoor(door: Pt86Door, have: Pt86Material[], from: string | null): void {
+  pt86CloseDoors();
+  const d = pt86Door(door);
+  if (!d) return;
+  if (door === "inspect") { pt86OpenInspect(); return; }
+  if (!store) newDocument();
+  const st = store;
+  if (!st) return;
+  const slot = emtree.slots.find((s) => s.store === st);
+  const seed = !!slot && isUntouchedSeed(slot);
+  const had = readStudyPath(st.doc.header);
+  // a study that already remembers its door keeps it; a new one (or a seed) takes this one
+  const p = had && !seed ? had : newStudyPath(door, have, from ?? undefined, new Date().toISOString().slice(0, 10));
+  if (!had || seed) pt86WritePath(st, p, null);
+  pt86Arrange({ ...p, door });
+  pt86ShowGesture(door, have);
+  const g = pt86First(door, have, pt86ProfileIds());
+  logInfo(t("doors.log.door", { door: t(`doors.${door}`), gesture: t(g.nowKey) }));
+}
+/** the workspace and the facet of a door */
+function pt86Arrange(p: Pt86Path): void {
+  const d = pt86Door(p.door);
+  if (!d) return;
+  pt86SetWs(d.workspace);
+  window.setTimeout(() => {
+    const w = pt86GraphWin();
+    if (w && facetsHere().some((f) => f.id === d.facet)) pt86PickFacet(w, d.facet);
+  }, 120);
+}
+/** writes `header.em_path` in every graph of the study's file (the header is
+ *  the file's), the file modified; `say` → one «Undo» */
+function pt86WritePath(st: DocumentStore, p: Pt86Path, say: string | null): void {
+  const slot = emtree.slots.find((s) => s.store === st);
+  const file = slot ? emtree.fileOf(slot) : null;
+  const slots = file ? emtree.slotsOf(file.id) : slot ? [slot] : [];
+  const stores = slots.length ? slots.map((s) => s.store) : [st];
+  const before = stores.map((x) => [x, (x.doc.header ?? {})[PT86_HEADER]] as const);
+  const value = studyPathValue(p);
+  for (const x of stores) x.doc.header = { ...(x.doc.header ?? {}), [PT86_HEADER]: value };
+  const wasDirty = file?.dirty ?? st.dirty;
+  if (file) file.dirty = true; else st.dirty = true;
+  pt86NoteDoor(slot?.path ?? null, String(st.doc.graph.name ?? slot?.fallbackName ?? ""), p.door);
+  updateToolbar(); refreshEMTree(); refreshSurfaces("study");
+  if (say) {
+    logInfo(say);
+    toastUndoWith(say, () => {
+      for (const [x, v] of before) {
+        const h = { ...(x.doc.header ?? {}) };
+        if (v === undefined) delete h[PT86_HEADER]; else h[PT86_HEADER] = v;
+        x.doc.header = h;
+      }
+      if (file) file.dirty = wasDirty; else st.dirty = wasDirty;
+      updateToolbar(); refreshEMTree(); refreshSurfaces("study");
+    });
+  }
+}
+/** a seed born of a door gives its door to the graph that replaces it */
+function pt86CarryPath(from: DocumentStore, to: DocumentStore): void {
+  const p = readStudyPath(from.doc.header);
+  if (!p || readStudyPath(to.doc.header)) return;
+  to.doc.header = { ...(to.doc.header ?? {}), [PT86_HEADER]: studyPathValue(p) };
+}
+/** H2 · a path file read: «What do you have already?» with the ticks set */
+function pt86OpenPathText(text: string, name: string): void {
+  let j: unknown;
+  try { j = JSON.parse(text); } catch { toast(t("doors.pathRefused", { why: "JSON" })); return; }
+  const r = parseEmPath(j);
+  if (!r.ok) { toast(t("doors.pathRefused", { why: r.why })); logWarn(t("doors.pathRefused", { why: r.why })); return; }
+  logInfo(t("doors.pathRead", { door: t(`doors.${r.path.door}`), name }));
+  pt86OpenHave(r.path.door, r.path.have, r.path.from ?? name, r.dropped);
+}
+function pt86PickPathFile(): void {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = ".json,application/json";
+  inp.addEventListener("change", () => {
+    const f = inp.files?.[0];
+    if (f) void f.text().then((txt) => pt86OpenPathText(txt, f.name));
+  });
+  inp.click();
+}
+/** P1 · at the start, with nothing open: the doors (or the last study, when
+ *  that is the preference). A page driven by a test (`navigator.webdriver`)
+ *  starts as before unless it asks for them (`window.__EM_DOORS__ = true`). */
+async function pt86DoorsAtStart(): Promise<void> {
+  await new Promise((r) => window.setTimeout(r, 1200));
+  const forced = (window as unknown as { __EM_DOORS__?: unknown }).__EM_DOORS__ === true;
+  if (navigator.webdriver && !forced) return;
+  if (store || trainingSlots.size) return;
+  const sess = (window as unknown as { __EM_SESSION__?: { decided?: string } }).__EM_SESSION__;
+  if (sess?.decided === "ask" && !forced) return;
+  if (localStorage.getItem("emstudio.openLast") === "1") {
+    const r = getRecents().find((x) => recentReopenable(x));
+    if (r) { await openRecentFile(r); pt86ArrangeOpened(); return; }
+  }
+  pt86OpenDoors();
+}
+
+// ── the candidates, the confirmation, the study's frame ─────────────────────
+
+/** the candidates to main object of the open graph: its heritage entities (and,
+ *  in the lab, its crowned works), the one already chosen left out */
+function pt86Candidates(st: DocumentStore): Pt86Candidate[] {
+  const about = hdtoChain(st.doc).about?.id ?? null;
+  const g: Pt86Graph = { id: st.doc.graph.graph_id ?? "", name: String(st.doc.graph.name ?? ""), origin: "file", where: null, doc: st.doc, active: true };
+  const out = heritageCandidates(g, new Set(about ? [about] : [])).filter((c) => !c.chosen);
+  if (HDT_ON) {
+    for (const id of fmCrowned()) {
+      const n = st.node(id);
+      if (n && !out.some((c) => c.id === id)) out.push({ id, name: String(n.name ?? id), why: "inspect.why.work", graph: g.id, chosen: false });
+    }
+  }
+  return out;
+}
+/** I2 / S1 · a candidate confirmed: the study's HP23 (`study_about_heritage`)
+ *  to it — the study made first when there is none */
+function pt86ConfirmObject(st: DocumentStore, id: string): void {
+  if (refuseReadOnly()) return;
+  const n = st.node(id);
+  if (!n) return;
+  if (!hdtStudy(st)) {
+    logInfo(t("frame.noStudyYet"));
+    st.applyHdto({ ...st.readHdto(), studyTitle: st.readHdto().studyTitle || pt86ProposedTitle(st.doc) || String(st.doc.graph.name ?? n.name ?? "") });
+  }
+  const sid = hdtStudy(st);
+  if (!sid) { toast(t("setup.noStudy")); return; }
+  const isHe = (x: EmNode | undefined): boolean => !!x && ancestorsOf(x.node_type).concat(classOf(x.node_type)).includes("HeritageEntityNode");
+  let done = false;
+  st.batch(() => {
+    if (isHe(n)) for (const e of st.doc.graph.edges.filter((e) => e.source === sid && e.edge_type === "study_about_heritage" && e.target !== id && isHe(st.node(e.target)))) st.deleteEdge(e);
+    done = hdtEdge(st, sid, id, "study_about_heritage");
+  });
+  if (!done) { toast(t("bib.refused")); return; }
+  const msg = t("inspect.log.confirm", { name: String(n.name ?? id) });
+  logInfo(msg, [sid, id]);
+  toastUndo(msg, st);
+  refreshSurfaces("study");
+  pt86RefreshInspect(true);
+}
+/** S1/S2/H6 · the frame of the study at the top of the Study window */
+function pt86FrameInto(top: HTMLElement, st: DocumentStore): void {
+  const chain = hdtoChain(st.doc);
+  const studyNode = chain.study ? st.node(chain.study.id) : undefined;
+  const path = readStudyPath(st.doc.header);
+  renderStudyFrame(top, {
+    title: chain.study?.name || String(st.doc.graph.name ?? "") || null,
+    question: String(studyNode?.description ?? "").trim() || null,
+    object: chain.about ? { id: chain.about.id, name: chain.about.name } : null,
+    candidates: pt86Candidates(st),
+    authors: chain.study?.authors ?? null,
+    path,
+    evidence: materialEvidence(st.doc),
+  }, {
+    t: pt86T,
+    confirm: (c) => pt86ConfirmObject(st, c.id),
+    select: (id) => { select(id); draw(); refreshInspector(); },
+    setFacets: (f) => {
+      const p = readStudyPath(st.doc.header);
+      if (p) pt86WritePath(st, { ...p, facets: f }, t("frame.log.facets", { list: f.map((x) => t(`facet.${x}`)).join(" · ") }));
+    },
+    reopenDoor: () => {
+      const p = readStudyPath(st.doc.header);
+      if (!p) return;
+      pt86Arrange(p);
+      pt86ShowGesture(p.door, p.have.filter((h) => h.state === "pending").map((h) => h.id));
+    },
+    chooseDoor: () => pt86OpenDoors(),
+    setMaterial: (id, state) => {
+      const p = readStudyPath(st.doc.header);
+      if (p) pt86WritePath(st, pt86WithMaterial(p, id, state),
+        t("frame.log.material", { name: t(`have.${id}`), state: t(state === "in" ? "frame.in" : "frame.pending") }));
+    },
+    go: (f) => {
+      if (f === "question" && studyNode) { select(studyNode.id); draw(); refreshInspector(); }
+      else deskCardGo(f === "authors" ? "authors" : "title");
+    },
+  });
+}
+
+// ── Inspect ─────────────────────────────────────────────────────────────────
+
+function pt86Graphs(): Pt86Graph[] {
+  return emtree.slots.filter((s) => !trainingSlots.has(s.id)).map((s) => {
+    const g = s.store.doc.graph;
+    const room = !!(sync.room && sync.connected && s.store === store);
+    const mapper = s.auxiliaryFiles.some((a) => a.fileType === "mapped_source") || g.graph_id === "mapping_preview";
+    const origin: Pt86Graph["origin"] = room ? "room" : mapper ? "mapper" : s.path ? "file" : "new";
+    return { id: s.id, name: String(g.name || s.fallbackName || g.graph_id), origin, where: s.path ?? null, doc: s.store.doc, active: s.store === store };
+  });
+}
+function pt86RefreshInspect(force = false): void {
+  const p = pt86InspectPanel;
+  if (!p || p.classList.contains("hidden")) return;
+  const graphs = pt86Graphs();
+  const k = JSON.stringify([getLocale(), graphs.map((g) => [g.id, g.active, g.doc.graph?.nodes?.length ?? 0, g.doc.graph?.edges?.length ?? 0])]);
+  if (!force && p.dataset.k === k) return;
+  p.dataset.k = k;
+  const cands: Pt86Candidate[] = [];
+  for (const g of graphs) {
+    const sl = emtree.get(g.id);
+    const about = sl ? hdtoChain(sl.store.doc).about?.id ?? null : null;
+    cands.push(...heritageCandidates(g, new Set(about ? [about] : [])));
+  }
+  renderInspect(p, graphs, cands, {
+    t: pt86T,
+    glyph: (nt) => typeIconElement(nt),
+    fills: (doc) => facetFills(doc as EmDocument),
+    open: (gid) => { activateSlot(gid); pt86RefreshInspect(true); },
+    confirm: (c) => {
+      const sl = emtree.get(c.graph);
+      if (!sl) return;
+      if (sl.store !== store) activateSlot(c.graph);
+      if (store) pt86ConfirmObject(store, c.id);
+    },
+    show: (c) => {
+      const sl = emtree.get(c.graph);
+      if (sl && sl.store !== store) activateSlot(c.graph);
+      select(c.id); draw(); refreshInspector();
+    },
+    close: () => pt86CloseInspect(),
+  });
+}
+/** I1 · the Inspect panel (Window ▸ Inspect, the door «Inspect a graph») */
+function pt86OpenInspect(): void {
+  if (!pt86InspectPanel) {
+    const p = document.createElement("div");
+    p.className = "inspect-panel hidden";
+    p.id = "inspect-panel";
+    p.tabIndex = -1;
+    p.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); pt86CloseInspect(); } });
+    document.body.appendChild(p);
+    pt86InspectPanel = p;
+    // it follows the graphs: a change of any open store repaints it (keyed)
+    window.setInterval(() => pt86RefreshInspect(), 1200);
+  }
+  pt86InspectPanel.classList.remove("hidden");
+  pt86RefreshInspect(true);
+  pt86InspectPanel.focus();
+}
+function pt86CloseInspect(): void { pt86InspectPanel?.classList.add("hidden"); }
+
+// ── the doors in the menus and in the head ──────────────────────────────────
+
+document.getElementById("btn-doors")?.addEventListener("click", () => pt86OpenDoors());
+document.getElementById("btn-inspect")?.addEventListener("click", () => pt86OpenInspect());
+{
+  const bar = document.getElementById("workspace-bar");
+  if (bar && !document.getElementById("btn-doors-head")) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.id = "btn-doors-head";
+    b.className = "tb-doors";
+    b.dataset.i18n = "doors.headBtn";
+    b.dataset.i18nTitle = "doors.menuTitle";
+    b.textContent = t("doors.headBtn");
+    b.title = t("doors.menuTitle");
+    b.addEventListener("click", () => pt86OpenDoors());
+    bar.parentElement?.insertBefore(b, bar);
+  }
+}
+/** the probes' hooks (scripts/check-doors.mjs, the bench of the report) */
+(window as unknown as { __EM_PT86__?: unknown }).__EM_PT86__ = {
+  openDoors: () => pt86OpenDoors(),
+  openHave: (door: Pt86Door, have: Pt86Material[] = [], from: string | null = null) => pt86OpenHave(door, have, from),
+  openPath: (text: string, name = "path.empath.json") => pt86OpenPathText(text, name),
+  applyDoor: (door: Pt86Door, have: Pt86Material[] = []) => pt86ApplyDoor(door, have, null),
+  closeDoors: () => pt86CloseDoors(),
+  inspect: () => pt86OpenInspect(),
+  closeInspect: () => pt86CloseInspect(),
+  facets: () => (store ? facetFills(store.doc) : []),
+  activeFacet: (winId?: string) => { const w = winId ? windowsOf().find((x) => x.id === winId) : pt86GraphWin(); return w ? pt86ActiveFacet(w) : null; },
+  pickFacet: (id: Pt86Facet, winId?: string) => { const w = winId ? windowsOf().find((x) => x.id === winId) : pt86GraphWin(); if (w) pt86PickFacet(w, id); },
+  path: () => (store ? readStudyPath(store.doc.header) : null),
+  candidates: () => (store ? pt86Candidates(store) : []),
+  confirm: (id: string) => { if (store) pt86ConfirmObject(store, id); },
+  graphs: () => pt86Graphs().map((g) => ({ id: g.id, name: g.name, origin: g.origin, active: g.active })),
+  gesture: () => pt86GestureCard?.dataset.firstGesture ?? null,
+};

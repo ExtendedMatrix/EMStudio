@@ -40,6 +40,11 @@ export interface SetupInput {
   /** MICRO-PT43 · the objects of the study and the HDT panel (lab, under
    *  embargo): drawn into the box; null in the community build */
   objects: ((box: HTMLElement) => void) | null;
+  /** MICRO-PT86 · S1 · the declaration as the CONFIRMATION of a candidate the
+   *  graph proposes (its heritage entities), not empty boxes at the head */
+  candidates?: Array<{ id: string; name: string; why: string; whyVars?: Record<string, string | number> }>;
+  confirm?(id: string): void;
+  select?(id: string): void;
 }
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
@@ -68,6 +73,22 @@ export function renderStudySetup(root: HTMLElement, input: SetupInput): HTMLElem
     const twinWord = !twin ? t("setup.twinNone")
       : twin.state === "registered" ? t("insp.twinStateRegistered") : t("insp.twinStateProvisional");
     ind.appendChild(el("div", "", t("setup.indicated", { name, twin: twinWord })));
+  } else if (input.candidates?.length && input.confirm) {
+    // MICRO-PT86 · S1 · what the graph proposes, each confirmed with one click
+    ind.dataset.setupCandidates = String(input.candidates.length);
+    for (const c of input.candidates) {
+      const r = el("div", "frame-cand");
+      r.dataset.setupCandidate = c.id;
+      const n = el("button", "desk-num", c.name) as HTMLButtonElement;
+      n.type = "button";
+      n.addEventListener("click", () => input.select?.(c.id));
+      const ok = el("button", "insp-btn", t("inspect.confirm")) as HTMLButtonElement;
+      ok.type = "button";
+      ok.dataset.setupConfirm = c.id;
+      ok.addEventListener("click", () => input.confirm?.(c.id));
+      r.append(n, el("span", "insp-hint", ` ${t(c.why, c.whyVars)} `), ok);
+      ind.appendChild(r);
+    }
   } else {
     ind.appendChild(el("div", "insp-hint", t("setup.indicatedNoneShort")));
   }
