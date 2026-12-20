@@ -642,10 +642,23 @@ import { HEADER_KEY as PT86_HEADER, PROFILE_MATERIALS as PT86_PROFILE_MATERIALS,
          type MaterialId as Pt86Material, type StudyPath as Pt86Path } from "./em-path";
 import { facetFills, facetsHere, renderFacetEmpty, renderFacetRow } from "./facet-row";
 import { renderDoors, renderHave, type ProfileChip as Pt86Profile, type RecentStudy as Pt86Recent } from "./doors-screen";
-import { heritageCandidates, renderInspect, type Candidate as Pt86Candidate, type InspectGraph as Pt86Graph } from "./inspect";
-import { renderStudyFrame } from "./study-frame";
+import { heritageCandidates, inspectDocUrl, renderInspect, type Candidate as Pt86Candidate, type InspectGraph as Pt86Graph } from "./inspect";
+import { questionInDescription, renderStudyFrame } from "./study-frame";
 /** the graph windows looking through the HDT facet (the Graph, the HDT-O chain framed) */
 const pt86HdtWins = new Set<string>();
+// MICRO-PT88 (E.D., 20 Dec 2026) · THE PUBLIC WORK FACET: the Graph of a window
+// filtered on the works and their units (work-facet.ts), with the crown that
+// s3Dgraphy computes (bridge `/crowns`), drawn only in that window
+import { fetchCrowns, sceneKeeping, workFacetIds, type Crowns as Pt88Crowns } from "./work-facet";
+/** the graph windows looking through the public Work facet */
+const pt88WorkWins = new Set<string>();
+/** the crowns of the document (null: not asked, no bridge, an older s3Dgraphy) */
+let pt88Crowns: Pt88Crowns | null = null;
+let pt88CrownKey = "";
+/** true while a window looking through Work is drawn: the crown is its */
+let pt88CrownScope = false;
+/** the Work scene of a base Graph scene, once per base scene */
+const pt88Scenes = new WeakMap<object, object>();
 /** the one-line box of an empty facet, closed per window (until the document or the facet changes) */
 const pt86Dismissed = new Map<string, string>();
 /** the overlay of the doors (null: never opened) and the Inspect panel */
@@ -677,7 +690,10 @@ if (HDT_ON) {
   });
   // the crown in the Matrix (the works as nodes): the Functional Matrix's answer
   // MICRO-PT45 · with the kinds in force: the crown full or «in attesa» (PT48)
-  setCrownOf((id) => hdtCrowned(id) ? fmCrownKinds(id) ?? [] : null);
+  setCrownOf((id) => (pt88CrownScope ? pt88Crowns?.get(id) ?? null : null) ?? (hdtCrowned(id) ? fmCrownKinds(id) ?? [] : null));
+} else {
+  // MICRO-PT88 · the community: the crown only in a Graph looking through Work
+  setCrownOf((id) => (pt88CrownScope ? pt88Crowns?.get(id) ?? null : null));
 }
 /** the Matrix windows with the overlay on (per person, this machine) */
 const foWins: Set<string> = FO_ON ? (() => {
@@ -4832,7 +4848,10 @@ function paintGraphWindow(p: GraphPaint): void {
       // MICRO-CONTENTS-1 F10 · a DTC lane is not an epoch: no «+ phase» on it
       addPhase: p.mode !== "dtc",
   };
-  render(c, s, vp, renderState, w, h);
+  // MICRO-PT88 · the crown of the public Work facet: this window's only
+  pt88CrownScope = p.mode === "graph" && pt88WorkWins.has(p.winId);
+  if (pt88CrownScope) pt88AskCrowns();
+  try { render(c, s, vp, renderState, w, h); } finally { pt88CrownScope = false; }
   // MICRO-LAB bande-2 · a Matrix just framed opens with its bands' headers
   // (the chips, pinned to the left of the screen) clear of the boxes: the
   // camera moves right by what the widest overlap asks, once
@@ -8932,6 +8951,13 @@ let sharedLensKey = "";
 let lensFileCounts: ReturnType<typeof fileCounts> = new Map();
 function sceneOfWin(winId: string | null | undefined, mode: ViewKind): Scene | null {
   const sc = sceneOfWinBase(winId, mode);
+  // MICRO-PT88 · a Graph window looking through the public Work facet: a copy
+  // of the Graph with the works and their units only (the base is not touched)
+  if (mode === "graph" && sc && winId && pt88WorkWins.has(winId) && store) {
+    let w = pt88Scenes.get(sc) as Scene | undefined;
+    if (!w) { w = sceneKeeping(sc, workFacetIds(store.doc)); pt88Scenes.set(sc, w); }
+    return w;
+  }
   // MICRO-MF02 · EMBARGO · a Matrix window with the functional overlay on: a
   // copy of its scene, laid out by the plan (the base scene is not touched)
   // (a Matrix reading by horizons has no switch: its bands are laid out by themselves)
@@ -86705,7 +86731,7 @@ function pt86ActiveFacet(win: Win): Pt86Facet | null {
   if (v === "pattern") return "work";
   if (v === "landscape") return "landscape";
   if (v === "matrix") return "matrix";
-  if (v === "graph") return pt86HdtWins.has(win.id) ? "hdt" : "graph";
+  if (v === "graph") return pt86HdtWins.has(win.id) ? "hdt" : pt88WorkWins.has(win.id) ? "work" : "graph";
   return null;
 }
 /** paints the row (rebuilt only when what it says changes); true when the
@@ -86747,6 +86773,18 @@ function pt86PaintFacets(winId: string, cv: HTMLCanvasElement, host: HTMLElement
  *  when the node is not in the new facet, it says so) */
 function pt86PickFacet(win: Win, id: Pt86Facet): void {
   const before = selectedId;
+  // MICRO-PT88 · Work: the public facet (the Graph filtered on the works) unless
+  // the lab's rich Work is on (the Palimpsest's view, behind functional-matrix)
+  if (id === "work" && !featureOn("functional-matrix")) {
+    pt86HdtWins.delete(win.id);
+    pt88WorkWins.add(win.id);
+    pt88AskCrowns();
+    if (graphViewOf(win) === "graph") { renderAreaHeaders(); draw(); }
+    else graphViewGo(win, "graph");
+    window.setTimeout(() => pt86SayNotHere(win, before), 260);
+    return;
+  }
+  pt88WorkWins.delete(win.id);
   if (id === "hdt") {
     pt86HdtWins.add(win.id);
     if (!liquidHdto) setLiquidHdto(true);
@@ -86764,9 +86802,23 @@ function pt86PickFacet(win: Win, id: Pt86Facet): void {
 function pt86SayNotHere(win: Win, id: string | null): void {
   if (!id || !store || selectedId !== id) return;
   const f = pt86ActiveFacet(win);
-  if (f !== "matrix" && f !== "graph" && f !== "hdt") return;
+  if (f !== "matrix" && f !== "graph" && f !== "hdt" && !(f === "work" && pt88WorkWins.has(win.id))) return;
   const sc = sceneOfWin(win.id, graphModeOf(win.id));
   if (sc && !sc.byId.get(id)) toast(t("facet.notHere", { name: String(store.node(id)?.name ?? id) }));
+}
+/** MICRO-PT88 · asks the bridge for the crowns of the document, once per
+ *  revision (nothing is computed here: s3Dgraphy's heritage.crowned_works) */
+function pt88AskCrowns(): void {
+  const st = store;
+  if (!st) return;
+  const key = `${st.doc.graph.graph_id}:${st.rev}`;
+  if (key === pt88CrownKey) return;
+  pt88CrownKey = key;
+  void bridgeUrl().then((b) => fetchCrowns(b, st.toJSON())).then((c) => {
+    if (pt88CrownKey !== key) return;
+    pt88Crowns = c;
+    draw();
+  }).catch(() => { /* no bridge: no crown, the works are drawn all the same */ });
 }
 /** the HDT facet frames the HDT-O chain in the Graph (no node is selected) */
 function pt86FrameHdt(win: Win): void {
@@ -86867,6 +86919,9 @@ function pt86ProfileRows(): Pt86Profile[] {
   const lang = getLocale();
   return (extState.rows ?? [])
     .filter((r) => (r.kind === "community-package" || r.kind === "mixed") && (!r.data || r.data.status === "installed"))
+    // MICRO-PT88 · «Other communities» shows only the communities' profiles: a
+    // project's or a partner's package (STARC) is not a community
+    .filter((r) => r.data?.scope !== "project")
     .map((r) => {
       const n = typeof r.name === "string" ? r.name : (r.name?.[lang] ?? r.name?.en ?? "");
       const k = `doors.profile.${r.id}`;
@@ -87107,6 +87162,26 @@ function pt86ConfirmObject(st: DocumentStore, id: string): void {
   refreshSurfaces("study");
   pt86RefreshInspect(true);
 }
+/** MICRO-PT88 · writes the study's research question (data.research_question,
+ *  s3Dgraphy node datamodel 1.6.83), creating the study when there is none;
+ *  null empties it. One «Undo». */
+function pt88SetQuestion(st: DocumentStore, text: string | null): void {
+  if (refuseReadOnly()) return;
+  if (!hdtStudy(st)) {
+    if (!text) return;
+    logInfo(t("frame.noStudyYetQuestion"));
+    // a graph with no readable name still gets its study: «Untitled study», to be renamed in the frame
+    st.applyHdto({ ...st.readHdto(), studyTitle: st.readHdto().studyTitle || pt86ProposedTitle(st.doc) || String(st.doc.graph.name ?? "").trim() || t("hdto.untitledStudy") });
+  }
+  const sid = hdtStudy(st);
+  if (!sid) { toast(t("setup.noStudy")); return; }
+  if (text) st.setField(sid, "data.research_question", text);
+  else st.clearField(sid, "data.research_question");
+  const msg = text ? t("frame.log.question", { text }) : t("frame.log.questionCleared");
+  logInfo(msg, [sid]);
+  toastUndo(msg, st);
+  refreshSurfaces("study");
+}
 /** S1/S2/H6 · the frame of the study at the top of the Study window */
 function pt86FrameInto(top: HTMLElement, st: DocumentStore): void {
   const chain = hdtoChain(st.doc);
@@ -87114,7 +87189,11 @@ function pt86FrameInto(top: HTMLElement, st: DocumentStore): void {
   const path = readStudyPath(st.doc.header);
   renderStudyFrame(top, {
     title: chain.study?.name || String(st.doc.graph.name ?? "") || null,
-    question: String(studyNode?.description ?? "").trim() || null,
+    // MICRO-PT88 · the study's research question (a declared field), and the
+    // proposal from a description that held it before 1.6.83
+    question: String((studyNode?.data as Record<string, unknown> | undefined)?.research_question ?? "").trim() || null,
+    questionProposal: String((studyNode?.data as Record<string, unknown> | undefined)?.research_question ?? "").trim()
+      ? null : questionInDescription(String(studyNode?.description ?? "")),
     object: chain.about ? { id: chain.about.id, name: chain.about.name } : null,
     candidates: pt86Candidates(st),
     authors: chain.study?.authors ?? null,
@@ -87140,10 +87219,8 @@ function pt86FrameInto(top: HTMLElement, st: DocumentStore): void {
       if (p) pt86WritePath(st, pt86WithMaterial(p, id, state),
         t("frame.log.material", { name: t(`have.${id}`), state: t(state === "in" ? "frame.in" : "frame.pending") }));
     },
-    go: (f) => {
-      if (f === "question" && studyNode) { select(studyNode.id); draw(); refreshInspector(); }
-      else deskCardGo(f === "authors" ? "authors" : "title");
-    },
+    setQuestion: (text) => pt88SetQuestion(st, text),
+    go: (f) => deskCardGo(f === "authors" ? "authors" : "title"),
   });
 }
 
@@ -87186,6 +87263,11 @@ function pt86RefreshInspect(force = false): void {
       const sl = emtree.get(c.graph);
       if (sl && sl.store !== store) activateSlot(c.graph);
       select(c.id); draw(); refreshInspector();
+    },
+    guide: () => {
+      const url = inspectDocUrl(getLocale());
+      if (isTauri()) void openInSystemBrowser(url);
+      else window.open(url, "_blank", "noopener");
     },
     close: () => pt86CloseInspect(),
   });

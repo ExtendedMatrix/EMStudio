@@ -5858,13 +5858,26 @@ const EN: Dict = {
   "frame.log.material": "«{name}»: {state}.",
   "frame.log.door": "The study remembers the door «{door}».",
   "frame.noStudyYet": "A study (HC9) is created to hold the main object.",
+  // MICRO-PT88 · the public Work facet (the Graph filtered on the works), the research question
+  "facet.work": "Work",
+  "facet.miss.work": "No work yet: gather the units into a work.",
+  "inspect.guide": "Guide ↗",
+  "inspect.guideTitle": "What Inspect shows, in the EMStudio 1.6 guide",
+  "frame.questionNone": "not said yet",
+  "frame.questionWrite": "Write it",
+  "frame.questionEdit": "Edit",
+  "frame.questionSave": "Save",
+  "frame.questionPlaceholder": "The question the study sets out to answer",
+  "frame.questionFound": "In the description:",
+  "frame.questionUse": "Use it as the question",
+  "frame.noStudyYetQuestion": "A study (HC9) is created to hold the research question.",
+  "frame.log.question": "The study's question: «{text}».",
+  "frame.log.questionCleared": "The study's question emptied.",
   ...(LAB_TEXTS ? {
     // EMBARGO · lab build only (features.ts EMBARGO): folded out of the community
     "settings.embargo": "Functions under embargo",
-    // MICRO-PT86 · the lab's facets (functional-matrix, landscape-matrix)
-    "facet.work": "Work",
+    // MICRO-PT86 · the lab's facet (landscape-matrix); Work is public since MICRO-PT88
     "facet.landscape": "Landscape",
-    "facet.miss.work": "No work yet: gather the units into a work.",
     "facet.miss.landscape": "No place yet: the landscape begins from a site.",
     "inspect.why.work": "crowned work",
     "settings.embargoOn": "Turn on the functions under embargo on this machine — off by default",
@@ -18509,13 +18522,26 @@ const IT: Dict = {
   "frame.log.material": "«{name}»: {state}.",
   "frame.log.door": "Lo studio ricorda la porta «{door}».",
   "frame.noStudyYet": "Si crea uno studio (HC9) che tenga l'oggetto principale.",
+  // MICRO-PT88 · la faccetta Work pubblica (il Grafo filtrato sui work), la domanda di ricerca
+  "facet.work": "Work",
+  "facet.miss.work": "Ancora nessun work: raccogli le unità in un work.",
+  "inspect.guide": "Guida ↗",
+  "inspect.guideTitle": "Che cosa mostra Ispeziona, nella guida di EMStudio 1.6",
+  "frame.questionNone": "non ancora detta",
+  "frame.questionWrite": "Scrivila",
+  "frame.questionEdit": "Modifica",
+  "frame.questionSave": "Salva",
+  "frame.questionPlaceholder": "La domanda a cui lo studio vuole rispondere",
+  "frame.questionFound": "Nella descrizione:",
+  "frame.questionUse": "Usala come domanda",
+  "frame.noStudyYetQuestion": "Si crea uno studio (HC9) che tenga la domanda di ricerca.",
+  "frame.log.question": "La domanda dello studio: «{text}».",
+  "frame.log.questionCleared": "La domanda dello studio è stata svuotata.",
   ...(LAB_TEXTS ? {
     // EMBARGO · solo il compilato lab (features.ts EMBARGO)
     "settings.embargo": "Funzioni in embargo",
-    // MICRO-PT86 · the lab's facets (functional-matrix, landscape-matrix)
-    "facet.work": "Work",
+    // MICRO-PT86 · the lab's facet (landscape-matrix); Work is public since MICRO-PT88
     "facet.landscape": "Landscape",
-    "facet.miss.work": "Ancora nessun work: raccogli le unità in un work.",
     "facet.miss.landscape": "Ancora nessun luogo: il landscape comincia da un sito.",
     "inspect.why.work": "work coronato",
     "settings.embargoOn": "Accendi le funzioni in embargo su questa macchina — spente di default",

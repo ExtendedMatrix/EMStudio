@@ -96,7 +96,16 @@ export interface InspectActions {
   confirm(c: Candidate): void;
   /** show a candidate in the graph */
   show(c: Candidate): void;
+  /** MICRO-PT88 · the page of the EMStudio 1.6 guide on Inspect */
+  guide?(): void;
   close(): void;
+}
+
+/** MICRO-PT88 · the page of the EMStudio 1.6 guide (EMStudio-doc, branch 1.6)
+ *  that the panel and the site's door «Inspect a graph» point to */
+export const INSPECT_DOC_PATH = "reference/inspect.html";
+export function inspectDocUrl(lang: string): string {
+  return `https://docs.extendedmatrix.org/projects/emstudio-doc/${lang.startsWith("it") ? "it" : "en"}/1.6/${INSPECT_DOC_PATH}`;
 }
 
 /** The whole panel: the cards, then the candidates. */
@@ -106,6 +115,14 @@ export function renderInspect(root: HTMLElement, graphs: InspectGraph[], candida
   root.dataset.inspect = String(graphs.length);
   const head = el("div", "inspect-head");
   head.appendChild(el("b", "", a.t("inspect.title", { n: graphs.length })));
+  if (a.guide) {
+    const g = el("button", "insp-btn inspect-guide", a.t("inspect.guide")) as HTMLButtonElement;
+    g.type = "button";
+    g.dataset.inspectGuide = "1";
+    g.title = a.t("inspect.guideTitle");
+    g.addEventListener("click", () => a.guide!());
+    head.appendChild(g);
+  }
   const x = el("button", "doors-x", "×") as HTMLButtonElement;
   x.type = "button";
   x.dataset.inspectClose = "1";

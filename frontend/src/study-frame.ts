@@ -8,8 +8,11 @@
  * comes after, as the confirmation of a candidate:
  *
  *   · title — the study (HC9) or the graph's name;
- *   · question — the study's description (no field of the datamodel holds a
- *     research question yet: the description is its text, see the report);
+ *   · question — the study's research question, `data.research_question`
+ *     (s3Dgraphy node datamodel 1.6.83, MICRO-PT88: a declared field of
+ *     StudyNode), read and written here; a study that kept its question in its
+ *     description gets a PROPOSAL (`questionInDescription`, the rule of
+ *     s3dgraphy.hdto.research_question_proposal), moved only by a click;
  *   · object — the HC1 the study is about, or the candidates to confirm;
  *   · author — the study's authors;
  *   · facets — the ones the study looks through (header.em_path.facets);
@@ -32,6 +35,8 @@ type T = (key: string, vars?: Record<string, string | number>) => string;
 export interface FrameInput {
   title: string | null;
   question: string | null;
+  /** MICRO-PT88 · no question yet, but the description holds one: proposed */
+  questionProposal?: string | null;
   object: { id: string; name: string } | null;
   candidates: Candidate[];
   authors: string | null;
@@ -50,8 +55,22 @@ export interface FrameActions {
   chooseDoor(): void;
   /** a material added, or its state set by hand */
   setMaterial(id: MaterialId, state: "in" | "pending"): void;
+  /** MICRO-PT88 · the research question written (null: emptied) */
+  setQuestion(text: string | null): void;
   /** a click on a field leads to what writes it (the Study form) */
-  go(field: "title" | "question" | "authors"): void;
+  go(field: "title" | "authors"): void;
+}
+
+/** MICRO-PT88 · the GENTLE migration: the first sentence of a study's
+ *  description that ends in «?» — the same rule as s3Dgraphy's
+ *  `hdto.research_question_proposal` (a run of text without . ! ? or a new
+ *  line, closed by «?»). Null when there is none. Nothing is written. */
+export function questionInDescription(description: string | null | undefined): string | null {
+  for (const m of String(description ?? "").matchAll(/[^.!?\n]*\?/g)) {
+    const q = m[0].trim();
+    if (q.length > 1) return q;
+  }
+  return null;
 }
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
@@ -85,7 +104,42 @@ export function renderStudyFrame(root: HTMLElement, f: FrameInput, a: FrameActio
     grid.append(k, v);
   };
   row("studyTitle", f.title, () => a.go("title"));
-  row("question", f.question, () => a.go("question"));
+  // MICRO-PT88 · the research question: read and written here (a field of the
+  // study), with the proposal from the description when it is not said yet
+  const q = el("span", "frame-question");
+  const shown = el("span", f.question ? "" : "insp-hint", f.question ?? a.t("frame.questionNone"));
+  shown.dataset.frameQuestionText = f.question ? "1" : "0";
+  const edit = btn("insp-btn", a.t(f.question ? "frame.questionEdit" : "frame.questionWrite"), { frameQuestionEdit: "1" });
+  edit.addEventListener("click", () => {
+    const input = document.createElement("textarea");
+    input.className = "frame-question-input";
+    input.dataset.frameQuestionInput = "1";
+    input.rows = 2;
+    input.value = f.question ?? "";
+    input.placeholder = a.t("frame.questionPlaceholder");
+    const save = btn("insp-btn", a.t("frame.questionSave"), { frameQuestionSave: "1" });
+    const commit = (): void => {
+      const v = input.value.trim();
+      if (v !== (f.question ?? "")) a.setQuestion(v || null);
+    };
+    save.addEventListener("click", commit);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); }
+    });
+    q.replaceChildren(input, save);
+    input.focus();
+  });
+  q.append(shown, " ", edit);
+  if (!f.question && f.questionProposal) {
+    const p = el("span", "frame-question-proposal");
+    p.dataset.frameQuestionProposal = "1";
+    p.append(el("span", "insp-hint", a.t("frame.questionFound")), " ", el("q", "", f.questionProposal), " ");
+    const use = btn("insp-btn", a.t("frame.questionUse"), { frameQuestionUse: "1" });
+    use.addEventListener("click", () => a.setQuestion(f.questionProposal!));
+    p.appendChild(use);
+    q.append(el("br"), p);
+  }
+  row("question", q);
   // the object: confirmed, or the candidates to confirm (S1: a confirmation, not empty boxes)
   if (f.object) {
     const o = el("span", "");

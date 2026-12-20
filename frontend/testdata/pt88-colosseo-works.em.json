@@ -1,0 +1,407 @@
+{
+ "header": {
+  "format": "em.json",
+  "version": "1.1",
+  "schema_version": 3,
+  "generator": {
+   "tool": "s3dgraphy",
+   "version": "1.6.0.dev217"
+  },
+  "datamodel_versions": {
+   "nodes": "1.6.83",
+   "connections": "1.6.78",
+   "qualia": "1.6.34"
+  },
+  "ontology_versions": {
+   "CIDOC-CRM": "7.1.3",
+   "CRMarchaeo": "2.1.1",
+   "CRMsci": "3.2",
+   "CRMdig": "5.0",
+   "CRMgeo": "2.0.1",
+   "CRMinf": "1.2.1",
+   "HDT-O": "1.1",
+   "PROV-O": "W3C Recommendation 2013-04-30",
+   "DLN": "2.0",
+   "CRMem": "1.6.44"
+  }
+ },
+ "graph": {
+  "graph_id": "colosseo",
+  "nodes": [
+   {
+    "id": "geo_colosseo",
+    "node_type": "geo_position",
+    "name": "geo_position",
+    "data": {
+     "shift_x": 0.0,
+     "shift_y": 0.0,
+     "shift_z": 0.0,
+     "rotation": 0.0,
+     "rotation_reference": "grid"
+    }
+   },
+   {
+    "id": "W0",
+    "node_type": "FunctionalUnitNodeGroup",
+    "name": "Colosseo"
+   },
+   {
+    "id": "W1",
+    "node_type": "FunctionalUnitNodeGroup",
+    "name": "Anfiteatro Flavio"
+   },
+   {
+    "id": "W2",
+    "node_type": "FunctionalUnitNodeGroup",
+    "name": "Fortezza dei Frangipane"
+   },
+   {
+    "id": "W3",
+    "node_type": "FunctionalUnitNodeGroup",
+    "name": "Luogo della memoria cristiana"
+   },
+   {
+    "id": "US1",
+    "node_type": "US",
+    "name": "US1",
+    "data": {
+     "label": "US (or SU)"
+    }
+   },
+   {
+    "id": "US2",
+    "node_type": "US",
+    "name": "US2",
+    "data": {
+     "label": "US (or SU)"
+    }
+   },
+   {
+    "id": "US3",
+    "node_type": "US",
+    "name": "US3",
+    "data": {
+     "label": "US (or SU)"
+    }
+   },
+   {
+    "id": "US4",
+    "node_type": "US",
+    "name": "US4",
+    "data": {
+     "label": "US (or SU)"
+    }
+   },
+   {
+    "id": "E1",
+    "node_type": "EpochNode",
+    "name": "Flavio",
+    "data": {
+     "start_time": 70,
+     "end_time": 96,
+     "color": "#FFFFFF"
+    }
+   },
+   {
+    "id": "P1",
+    "node_type": "property",
+    "name": "material",
+    "description": "travertino",
+    "data": {
+     "value": "travertino",
+     "property_type": "material"
+    }
+   },
+   {
+    "id": "X1",
+    "node_type": "extractor",
+    "name": "D.01.01"
+   },
+   {
+    "id": "D1",
+    "node_type": "document",
+    "name": "D.01"
+   },
+   {
+    "id": "V0",
+    "node_type": "heritage_valuation",
+    "name": "UNESCO, Centro storico di Roma",
+    "data": {
+     "valuation_kind": "institution"
+    }
+   },
+   {
+    "id": "V0.absolute_time_start",
+    "node_type": "property",
+    "name": "absolute_time_start",
+    "description": "1980",
+    "data": {
+     "value": 1980,
+     "property_type": "absolute_time_start"
+    }
+   },
+   {
+    "id": "V1",
+    "node_type": "heritage_valuation",
+    "name": "proposta dello studio",
+    "data": {
+     "valuation_kind": "researcher"
+    }
+   },
+   {
+    "id": "V1.absolute_time_start",
+    "node_type": "property",
+    "name": "absolute_time_start",
+    "description": "2026",
+    "data": {
+     "value": 2026,
+     "property_type": "absolute_time_start"
+    }
+   },
+   {
+    "id": "V2",
+    "node_type": "heritage_valuation",
+    "name": "la fortezza come identità",
+    "data": {
+     "valuation_kind": "researcher"
+    }
+   },
+   {
+    "id": "V2.absolute_time_start",
+    "node_type": "property",
+    "name": "absolute_time_start",
+    "description": "2026",
+    "data": {
+     "value": 2026,
+     "property_type": "absolute_time_start"
+    }
+   },
+   {
+    "id": "V3",
+    "node_type": "heritage_valuation",
+    "name": "memoria del martirio",
+    "data": {
+     "valuation_kind": "community"
+    }
+   },
+   {
+    "id": "V3.absolute_time_start",
+    "node_type": "property",
+    "name": "absolute_time_start",
+    "description": "1675",
+    "data": {
+     "value": 1675,
+     "property_type": "absolute_time_start"
+    }
+   },
+   {
+    "id": "V4",
+    "node_type": "heritage_valuation",
+    "name": "la Via Crucis delle edicole",
+    "data": {
+     "valuation_kind": "institution"
+    }
+   },
+   {
+    "id": "HD1",
+    "node_type": "heritage_declaration",
+    "name": "Benedetto XIV"
+   },
+   {
+    "id": "HD1.absolute_time_start",
+    "node_type": "property",
+    "name": "absolute_time_start",
+    "description": "1749",
+    "data": {
+     "value": 1749,
+     "property_type": "absolute_time_start"
+    }
+   },
+   {
+    "id": "HD2",
+    "node_type": "heritage_declaration",
+    "name": "rimozione delle edicole"
+   },
+   {
+    "id": "HD2.absolute_time_start",
+    "node_type": "property",
+    "name": "absolute_time_start",
+    "description": "1874",
+    "data": {
+     "value": 1874,
+     "property_type": "absolute_time_start"
+    }
+   }
+  ],
+  "edges": [
+   {
+    "id": "W1__is_in_functional_unit__W0",
+    "edge_type": "is_in_functional_unit",
+    "source": "W1",
+    "target": "W0"
+   },
+   {
+    "id": "W2__is_in_functional_unit__W0",
+    "edge_type": "is_in_functional_unit",
+    "source": "W2",
+    "target": "W0"
+   },
+   {
+    "id": "W3__is_in_functional_unit__W0",
+    "edge_type": "is_in_functional_unit",
+    "source": "W3",
+    "target": "W0"
+   },
+   {
+    "id": "US1__is_in_functional_unit__W1",
+    "edge_type": "is_in_functional_unit",
+    "source": "US1",
+    "target": "W1"
+   },
+   {
+    "id": "US1__is_in_functional_unit__W2",
+    "edge_type": "is_in_functional_unit",
+    "source": "US1",
+    "target": "W2"
+   },
+   {
+    "id": "US1__is_in_functional_unit__W3",
+    "edge_type": "is_in_functional_unit",
+    "source": "US1",
+    "target": "W3"
+   },
+   {
+    "id": "US2__is_in_functional_unit__W1",
+    "edge_type": "is_in_functional_unit",
+    "source": "US2",
+    "target": "W1"
+   },
+   {
+    "id": "US3__is_in_functional_unit__W2",
+    "edge_type": "is_in_functional_unit",
+    "source": "US3",
+    "target": "W2"
+   },
+   {
+    "id": "US4__is_in_functional_unit__W3",
+    "edge_type": "is_in_functional_unit",
+    "source": "US4",
+    "target": "W3"
+   },
+   {
+    "id": "US3__is_after__US1",
+    "edge_type": "is_after",
+    "source": "US3",
+    "target": "US1"
+   },
+   {
+    "id": "US3__is_after__US2",
+    "edge_type": "is_after",
+    "source": "US3",
+    "target": "US2"
+   },
+   {
+    "id": "US1__has_first_epoch__E1",
+    "edge_type": "has_first_epoch",
+    "source": "US1",
+    "target": "E1"
+   },
+   {
+    "id": "US1__has_property__P1",
+    "edge_type": "has_property",
+    "source": "US1",
+    "target": "P1"
+   },
+   {
+    "id": "P1__has_data_provenance__X1",
+    "edge_type": "has_data_provenance",
+    "source": "P1",
+    "target": "X1"
+   },
+   {
+    "id": "X1__extracted_from__D1",
+    "edge_type": "extracted_from",
+    "source": "X1",
+    "target": "D1"
+   },
+   {
+    "id": "V0__values__W0",
+    "edge_type": "values",
+    "source": "V0",
+    "target": "W0"
+   },
+   {
+    "id": "V0__has_property__V0.absolute_time_start",
+    "edge_type": "has_property",
+    "source": "V0",
+    "target": "V0.absolute_time_start"
+   },
+   {
+    "id": "V1__values__W1",
+    "edge_type": "values",
+    "source": "V1",
+    "target": "W1"
+   },
+   {
+    "id": "V1__has_property__V1.absolute_time_start",
+    "edge_type": "has_property",
+    "source": "V1",
+    "target": "V1.absolute_time_start"
+   },
+   {
+    "id": "V2__values__W2",
+    "edge_type": "values",
+    "source": "V2",
+    "target": "W2"
+   },
+   {
+    "id": "V2__has_property__V2.absolute_time_start",
+    "edge_type": "has_property",
+    "source": "V2",
+    "target": "V2.absolute_time_start"
+   },
+   {
+    "id": "V3__values__W3",
+    "edge_type": "values",
+    "source": "V3",
+    "target": "W3"
+   },
+   {
+    "id": "V3__has_property__V3.absolute_time_start",
+    "edge_type": "has_property",
+    "source": "V3",
+    "target": "V3.absolute_time_start"
+   },
+   {
+    "id": "V4__values__W3",
+    "edge_type": "values",
+    "source": "V4",
+    "target": "W3"
+   },
+   {
+    "id": "HD1__initiated__V4",
+    "edge_type": "initiated",
+    "source": "HD1",
+    "target": "V4"
+   },
+   {
+    "id": "HD1__has_property__HD1.absolute_time_start",
+    "edge_type": "has_property",
+    "source": "HD1",
+    "target": "HD1.absolute_time_start"
+   },
+   {
+    "id": "HD2__terminated__V4",
+    "edge_type": "terminated",
+    "source": "HD2",
+    "target": "V4"
+   },
+   {
+    "id": "HD2__has_property__HD2.absolute_time_start",
+    "edge_type": "has_property",
+    "source": "HD2",
+    "target": "HD2.absolute_time_start"
+   }
+  ]
+ }
+}

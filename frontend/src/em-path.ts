@@ -176,6 +176,15 @@ export function firstGesture(door: DoorId, have: readonly string[], profiles: Re
 }
 
 // ── the path file (.empath.json) ────────────────────────────────────────────
+//
+// MICRO-PT88 · its schema is s3Dgraphy's, version 1: spec/em-json/
+// em-path.v1.schema.json (https://w3id.org/extendedmatrix/schemas/
+// em-path.v1.schema.json), copied into schemas/ by sync-datamodels.sh.
+// check-doors validates what `emPathJson` writes and the fixture against it,
+// and keeps DOOR_IDS / MATERIAL_IDS equal to its enums. The reader below stays
+// tolerant (unknown materials dropped and said), as the schema's description
+// asks of readers.
+export const EM_PATH_SCHEMA_ID = "https://w3id.org/extendedmatrix/schemas/em-path.v1.schema.json";
 
 export const EM_PATH_KIND = "em-path";
 export const EM_PATH_VERSION = 1;

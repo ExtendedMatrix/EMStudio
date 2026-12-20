@@ -186,6 +186,9 @@ export interface SceneGroup {
 export interface Scene {
   nodes: SceneNode[];
   byId: Map<string, SceneNode>;
+  /** MICRO-PT88 · a scene seen through the public Work facet: the liquid
+   *  Graph draws the crown on its crowned works */
+  workCrowns?: boolean;
   /** MICRO-BADGE-PD · members of an OPEN paradata group the Matrix arranged as
    *  its soloing (`views/pd-arrange.ts`) → the group; and per group the world
    *  point its arrangement's origin sits at (a hand move writes back there) */

@@ -3430,6 +3430,46 @@ POST_ROUTES = {r: _py_route for r in ("/py/session", "/py/run", "/py/resume",
 POST_ROUTES["/gis/store"] = _gis_store_route
 
 
+def crowns_answer(body):
+    """MICRO-PT88 · ``{doc}`` → ``(status, {ok, crowned: [{work, kinds}]})``:
+    the CROWNED works of the document, computed by s3Dgraphy
+    (``heritage.crowned_works``: at least one HC10 valuation in force) and the
+    natures of the valuations that crown each — what the public Work facet
+    draws on the works (the visual rules' ``render_modes.work_crown``).
+    Nothing is written. 501 with an s3Dgraphy older than MICRO-PT42."""
+    doc = body.get("doc") if isinstance(body, dict) else None
+    if not isinstance(doc, dict):
+        return 400, {"ok": False, "error": "{doc} wanted: the em.json of the graph"}
+    try:
+        from s3dgraphy import heritage as HE  # noqa: PLC0415
+    except ImportError:
+        return 501, {"ok": False, "error": "this s3Dgraphy has no `heritage` (older than MICRO-PT42)"}
+    from s3dgraphy import api  # noqa: PLC0415
+    graph, _warnings = api.load_emjson(doc)
+    out = []
+    for c in HE.crowned_works(graph):
+        live = set(c["in_force"])
+        kinds = sorted({v["kind"] for v in c["valuations"] if v["id"] in live and v.get("kind")})
+        out.append({"work": c["work"], "kinds": kinds})
+    return 200, {"ok": True, "crowned": out}
+
+
+def _crowns_route(handler, route, raw):
+    try:
+        body = json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception as exc:
+        handler._json({"ok": False, "error": f"invalid JSON body: {exc}"}, 400)
+        return
+    try:
+        status, out = crowns_answer(body)
+    except Exception as exc:  # pragma: no cover — surface to the UI
+        status, out = 500, {"ok": False, "error": f"crowns failed: {exc}"}
+    handler._json(out, status)
+
+
+POST_ROUTES["/crowns"] = _crowns_route
+
+
 def _training_route(handler, route, raw):
     """MICRO-PT61 · the training of EMStudio: ``/training/open`` reads a
     ``.emtraining`` package (its bytes, or ``{url}``), ``/training/check`` asks

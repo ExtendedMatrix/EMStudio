@@ -107,6 +107,9 @@ export function isPatternType(nodeType: string | undefined): boolean {
 function membersEdge(nodeType: string): string {
   return RAW[nodeType]?.pattern?.canvas_box?.members_edge ?? "is_in_functional_unit";
 }
+/** MICRO-PT88 · the edge that makes a unit a member of a pattern of this type
+ *  (the rules' `pattern.canvas_box.members_edge`): the public Work facet reads it */
+export function patternMembersEdge(nodeType: string): string { return membersEdge(nodeType); }
 export function labelBand(nodeType: string): number {
   const v = RAW[nodeType]?.pattern?.canvas_box?.label_band;
   return typeof v === "number" && v >= 0 ? v : 14;

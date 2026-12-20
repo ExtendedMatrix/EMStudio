@@ -158,11 +158,52 @@ class _Source:
                 pass
 
 
+#: MICRO-PT88 · what a COMMUNITY profile declares: its own way of reading
+#: (qualia, their vocabularies, extractor and document types). A package that
+#: only maps a project's or a partner's records (STARC) declares none of them.
+COMMUNITY_KEYS = ("qualia", "qualia_vocabularies", "extractor_types", "document_types")
+
+
+def profile_scope(manifest: Any) -> str:
+    """MICRO-PT88 (E.D., 20 Dec 2026: «Other communities» shows only the
+    community profiles) · ``"community"`` or ``"project"`` for a profile's
+    manifest (profile.json): an explicit ``scope`` wins when a future profile
+    format declares one; otherwise a profile is a community's when it declares
+    any of :data:`COMMUNITY_KEYS`, a project's (or a partner's) when it only
+    maps records."""
+    if not isinstance(manifest, dict):
+        return "community"
+    said = manifest.get("scope")
+    if said in ("community", "project"):
+        return said
+    return "community" if any(manifest.get(k) for k in COMMUNITY_KEYS) else "project"
+
+
+def _with_scope(rows: List[Dict[str, Any]]) -> None:
+    """Each installed data section gains ``scope`` (:func:`profile_scope`),
+    read from the installed profile; nothing when it cannot be read."""
+    try:
+        P = _P()
+    except ImportError:
+        return
+    for r in rows:
+        data = r.get("data")
+        if not (isinstance(data, dict) and data.get("status") == "installed"):
+            continue
+        try:
+            prof = P.find(str(r.get("id")))
+        except Exception:  # noqa: BLE001 — a profile that does not read: no scope
+            prof = None
+        if prof is not None:
+            data["scope"] = profile_scope(prof.manifest)
+
+
 def _with_active(E) -> List[Dict[str, Any]]:
     """The register's rows, each code's ``active`` read where activation lives
     (``enabled.json``: «Disattiva» writes there, not in the register)."""
     on = {str(e.get("id")): e for e in (E.read_enabled().get("plugins") or {}).values()}
     rows = _plain(E.installed())
+    _with_scope(rows)
     for r in rows:
         code = r.get("code")
         if isinstance(code, dict) and code.get("status") == "installed":

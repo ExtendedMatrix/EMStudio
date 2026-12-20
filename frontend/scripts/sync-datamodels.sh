@@ -399,7 +399,10 @@ SPEC="$(cd "$CFG/../../.." 2>/dev/null && pwd)/spec/em-json"
 if [ -d "$SPEC" ] && ls "$SPEC"/em.v*.schema.json >/dev/null 2>&1; then
   mkdir -p "$FRONTEND/../schemas"
   cp "$SPEC"/em.v*.schema.json "$FRONTEND/../schemas/"
-  echo "  em.json schemas  $(cd "$SPEC" && ls em.v*.schema.json | tr '\n' ' ')"
+  # MICRO-PT88 · the path file .empath.json (door and materials): its schema
+  # lives beside em.json's since s3Dgraphy dev218
+  cp "$SPEC"/em-path.v*.schema.json "$FRONTEND/../schemas/" 2>/dev/null || true
+  echo "  em.json schemas  $(cd "$SPEC" && ls em.v*.schema.json em-path.v*.schema.json 2>/dev/null | tr '\n' ' ')"
 else
   echo "  em.json schemas  not in this source (an installed package): vendored copies kept"
 fi

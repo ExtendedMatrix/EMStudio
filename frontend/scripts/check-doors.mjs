@@ -15,7 +15,10 @@
 //  3. the screens' DOM (doors-screen.ts, inspect.ts, study-frame.ts) and the
 //     HP23 confirmation read back by the HDT-O chain (hdto.ts aboutByEdge);
 //  4. the wiring: the menus, the hooks, the words EN + IT, the lab's words only
-//     in the LAB_TEXTS blocks, the header key declared by the em.json schema.
+//     in the LAB_TEXTS blocks, the header key declared by the em.json schema;
+//  5. MICRO-PT88: the public Work facet (the Graph filtered on the works, the
+//     crown from the bridge), the study's research question, the path file's
+//     schema (s3Dgraphy's), «Other communities» without partners, Inspect's guide.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -100,7 +103,8 @@ const derynia = { graph: { nodes: [
 ], edges: [{ source: "hc3", target: "hc2", edge_type: "has_digital_twin" }] } };
 {
   const f = Object.fromEntries(F.facetFills(derynia).map((x) => [x.id, x]));
-  eq(Object.keys(f), ["matrix", "graph", "hdt"], "the community's row: Matrix, Graph, HDT (no lab facet)");
+  eq(Object.keys(f), ["matrix", "graph", "hdt", "work"], "the community's row: Matrix, Graph, HDT, and Work (public since MICRO-PT88; no lab facet)");
+  eq([f.work.fill, f.work.empty, f.work.missing, f.work.gesture], [0, true, "facet.miss.work", "first-unit"], "Derynia has no work: Work empty, with its line");
   eq([f.hdt.fill, f.hdt.word], [1, "facet.word.complete"], "Derynia: the HDT full (HC3 + its twin, linked)");
   eq([f.matrix.fill, f.matrix.empty, f.matrix.missing, f.matrix.missingVars?.hc, f.matrix.gesture], [0, true, "facet.miss.matrixOnHdt", "HC3", "first-unit"],
      "…the Matrix empty, and its line: a first unit as part of the HC3, and an epoch");
@@ -114,7 +118,7 @@ const derynia = { graph: { nodes: [
   let picked = null;
   F.renderFacetRow(row, F.facetFills(derynia), "hdt", { t, pick: (id) => { picked = id; }, gesture: () => {} });
   eq([...row.querySelectorAll("[data-facet]")].map((b) => `${b.dataset.facet}:${b.dataset.fill}:${b.getAttribute("aria-pressed")}`),
-     ["matrix:0.00:false", "graph:1.00:false", "hdt:1.00:true"], "the row: a chip per facet, its bar, the one in front pressed");
+     ["matrix:0.00:false", "graph:1.00:false", "hdt:1.00:true", "work:0.00:false"], "the row: a chip per facet, its bar, the one in front pressed");
   row.querySelector('[data-facet="matrix"]').dispatchEvent(new window.Event("click"));
   eq(picked, "matrix", "a click picks the facet");
   const box = document.createElement("div");
@@ -127,7 +131,7 @@ const derynia = { graph: { nodes: [
 {
   globalThis.__EM_EMBARGO__ = true;
   const FL = await load("facet-row.ts", true);
-  eq(FL.facetsHere().map((f) => f.id), ["matrix", "graph", "hdt", "work", "landscape"], "the lab with the embargo on: Work and Landscape too");
+  eq(FL.facetsHere().map((f) => f.id), ["matrix", "graph", "hdt", "work", "landscape"], "the lab with the embargo on: Landscape too");
   delete globalThis.__EM_EMBARGO__;
   const src = fs.readFileSync(`${SRC}facet-row.ts`, "utf8");
   ok(/const LAB_FACETS: readonly FacetDef\[\] = LAB \? \[/.test(src) && /\] : \[\];/.test(src), "the lab's facets are written inside `LAB ? [ … ] : []` (folded out of the community)");
@@ -226,9 +230,117 @@ console.log("\n4 · the wiring: menus, hooks, words, the header key in the schem
   for (const g of ["first-unit", "open-space", "add-source", "pick-hdt", "mapper", "story", "inspect", "bring-in", "open-graph", "first-usv"]) keys.push(`fgo.${g}`);
   const missing = keys.filter((k) => !open(en).includes(`"${k}":`) || !open(it).includes(`"${k}":`));
   eq(missing, [], `every word of the doors, the materials and the gestures in EN and IT (${keys.length} keys)`);
-  ok(["facet.work", "facet.landscape", "facet.miss.work", "facet.miss.landscape"].every((k) => labOf(en).includes(`"${k}":`) && labOf(it).includes(`"${k}":`) && !open(en).includes(`"${k}":`) && !open(it).includes(`"${k}":`)),
-     "the lab facets' words only in the LAB_TEXTS blocks (EN + IT)");
+  ok(["facet.landscape", "facet.miss.landscape", "inspect.why.work"].every((k) => labOf(en).includes(`"${k}":`) && labOf(it).includes(`"${k}":`) && !open(en).includes(`"${k}":`) && !open(it).includes(`"${k}":`)),
+     "the lab facet's words only in the LAB_TEXTS blocks (EN + IT)");
+  const pt88Keys = ["facet.work", "facet.miss.work", "frame.questionNone", "frame.questionWrite", "frame.questionEdit", "frame.questionSave",
+    "frame.questionPlaceholder", "frame.questionFound", "frame.questionUse", "frame.noStudyYetQuestion", "frame.log.question",
+    "frame.log.questionCleared", "inspect.guide", "inspect.guideTitle"];
+  eq(pt88Keys.filter((k) => !open(en).includes(`"${k}":`) || !open(it).includes(`"${k}":`) || labOf(en).includes(`"${k}":`)), [],
+     `MICRO-PT88 · the words of the public Work, the question, the guide: public, EN + IT (${pt88Keys.length} keys)`);
   const schema = JSON.parse(fs.readFileSync(path.join(ROOT, "schemas/em.v1.1.schema.json"), "utf8"));
   ok(!!schema.$defs.header.properties.em_path, "header.em_path is declared by the em.json schema 1.1 (synced from s3Dgraphy)");
+}
+
+// ── 5 · MICRO-PT88 · the closures of PT86 and PT87 ──────────────────────────
+console.log("\n5 · MICRO-PT88: the public Work, the question of the study, the path's schema, the communities, Inspect's guide");
+{
+  // the public Work facet: the Graph filtered on the works, the crown asked to the bridge
+  const W = await load("work-facet.ts");
+  const colosseo = JSON.parse(fs.readFileSync(path.join(FE, "testdata/pt88-colosseo-works.em.json"), "utf8"));
+  const doc = colosseo.graphs ? { graph: colosseo.graphs[0] } : colosseo;
+  eq(W.worksOf(doc).map((n) => n.id).sort(), ["W0", "W1", "W2", "W3"], "the works of the Colosseo: the types the rules draw as a pattern (no type named)");
+  const keep = W.workFacetIds(doc);
+  eq([...keep].sort(), ["US1", "US2", "US3", "US4", "W0", "W1", "W2", "W3"], "Work keeps the works, the nested ones and their units — no epoch, no paradata, no valuation");
+  const base = { nodes: [...keep, "E1", "P1"].map((id) => ({ id })), byId: new Map(), edges: [{ source: "US1", target: "W1" }, { source: "US1", target: "E1" }],
+                 lanes: [], groups: [], memberOf: new Map([["US1", "W1"], ["P1", "E1"]]), outlineOf: new Map() };
+  const sc = W.sceneKeeping(base, keep);
+  eq([sc.nodes.length, sc.edges.length, [...sc.memberOf.keys()], base.nodes.length], [8, 1, ["US1"], 10], "the Work scene is a copy: the base Graph is not touched");
+  eq([sc.workCrowns, base.workCrowns], [true, undefined], "the Work scene carries workCrowns (the liquid Graph crowns only there)");
+  ok(/workCrowns && crowned\(n\.id\)\) drawCrown\(/.test(fs.readFileSync(`${SRC}liquid-render.ts`, "utf8")), "the liquid Graph draws the crown on a crowned work of the Work facet");
+  const crowns = W.crownsOf({ ok: true, crowned: [{ work: "W0", kinds: ["institution"] }, { work: "W1", kinds: ["researcher"] }] });
+  eq([...crowns.entries()], [["W0", ["institution"]], ["W1", ["researcher"]]], "the crowns read from the bridge's answer (/crowns: s3Dgraphy heritage.crowned_works)");
+  eq(W.crownsOf({ ok: false }), null, "…none when the bridge has none");
+  const main = fs.readFileSync(`${SRC}main.ts`, "utf8");
+  ok(/if \(id === "work" && !featureOn\("functional-matrix"\)\)/.test(main) && /pt88WorkWins\.add\(win\.id\)/.test(main),
+     "the chip Work opens the public facet unless the lab's rich Work (functional-matrix) is on");
+  ok(/pt88CrownScope = p\.mode === "graph" && pt88WorkWins\.has\(p\.winId\)/.test(main), "the crown is drawn only in the Graph window looking through Work");
+  const ws = fs.readFileSync(`${SRC}work-facet.ts`, "utf8");
+  ok(!/palimpsest|functional-matrix"|FM_ON|em-embargo/i.test(ws.replace(/^ \*.*$/gm, "")), "work-facet.ts takes nothing of the Palimpsest or of the embargo");
+  const bridge = fs.readFileSync(path.join(ROOT, "tools/em_bridge.py"), "utf8");
+  ok(/POST_ROUTES\["\/crowns"\] = _crowns_route/.test(bridge) && /HE\.crowned_works\(graph\)/.test(bridge), "the bridge's public route /crowns asks s3Dgraphy (no crown computed in TS)");
+}
+{
+  // the research question of the study (s3Dgraphy node datamodel 1.6.83)
+  const SF = await load("study-frame.ts");
+  eq(SF.questionInDescription("Trench in the nave. Why was the floor raised? Two campaigns."), "Why was the floor raised?",
+     "a question kept in the description is found (the rule of s3dgraphy.hdto.research_question_proposal)");
+  eq(SF.questionInDescription("No question here."), null, "…and none when there is none");
+  const acts = (log) => ({ t, confirm() {}, select() {}, setFacets() {}, reopenDoor() {}, chooseDoor() {}, setMaterial() {}, go() {},
+                           setQuestion: (q) => log.push(q) });
+  const input = { title: "Nave", question: null, questionProposal: "Why was the floor raised?", object: null, candidates: [], authors: null, path: null, evidence: new Set() };
+  let log = [];
+  let root = document.createElement("div");
+  SF.renderStudyFrame(root, input, acts(log));
+  ok(root.querySelector('[data-frame-question-text="0"]') && root.querySelector("[data-frame-question-proposal]"), "the frame: no question yet, and the proposal from the description");
+  root.querySelector("[data-frame-question-use]").dispatchEvent(new window.Event("click"));
+  eq(log, ["Why was the floor raised?"], "«Use it as the question» moves it (only a click writes)");
+  log = [];
+  root = document.createElement("div");
+  SF.renderStudyFrame(root, { ...input, question: "When was the nave rebuilt?", questionProposal: null }, acts(log));
+  ok(root.querySelector('[data-frame="question"]').textContent.includes("When was the nave rebuilt?") && !root.querySelector("[data-frame-question-proposal]"),
+     "a study with its question shows it, and no proposal");
+  root.querySelector("[data-frame-question-edit]").dispatchEvent(new window.Event("click"));
+  const ta = root.querySelector("[data-frame-question-input]");
+  ta.value = "  When, and with which materials?  ";
+  root.querySelector("[data-frame-question-save]").dispatchEvent(new window.Event("click"));
+  eq(log, ["When, and with which materials?"], "the frame writes it (trimmed)");
+  const main = fs.readFileSync(`${SRC}main.ts`, "utf8");
+  ok(/st\.setField\(sid, "data\.research_question", text\)/.test(main) && /st\.clearField\(sid, "data\.research_question"\)/.test(main),
+     "main.ts writes data.research_question on the StudyNode (a declared field), one Undo, and empties it with a tombstone");
+  const dm = JSON.parse(fs.readFileSync(`${SRC}assets/s3Dgraphy_node_datamodel.json`, "utf8"));
+  ok(!!dm.hdto_nodes.StudyNode.fields.research_question, "the synced datamodel declares StudyNode.fields.research_question");
+}
+{
+  // the path file's schema: s3Dgraphy's, version 1
+  const schema = JSON.parse(fs.readFileSync(path.join(ROOT, "schemas/em-path.v1.schema.json"), "utf8"));
+  eq([schema.$id, P.EM_PATH_SCHEMA_ID], [P.EM_PATH_SCHEMA_ID, "https://w3id.org/extendedmatrix/schemas/em-path.v1.schema.json"], "em-path.ts names the schema s3Dgraphy publishes");
+  const src3 = path.resolve(ROOT, "../s3Dgraphy/spec/em-json/em-path.v1.schema.json");
+  if (fs.existsSync(src3)) eq(JSON.parse(fs.readFileSync(src3, "utf8")), schema, "schemas/em-path.v1.schema.json is the copy of s3Dgraphy's spec/em-json (sync-datamodels.sh)");
+  eq(schema.properties.door.enum, [...P.DOOR_IDS], "the schema's doors are em-path.ts's");
+  eq(schema.properties.have.items.enum, [...P.MATERIAL_IDS], "the schema's materials are em-path.ts's, in the same order");
+  const errs = (v) => {
+    const out = [];
+    if (typeof v !== "object" || !v || Array.isArray(v)) return ["not an object"];
+    for (const r of schema.required) if (!(r in v)) out.push(`missing ${r}`);
+    for (const k of Object.keys(v)) if (!schema.properties[k]) out.push(`extra ${k}`);
+    if ("kind" in v && v.kind !== schema.properties.kind.const) out.push("kind");
+    if ("version" in v && v.version !== schema.properties.version.const) out.push("version");
+    if ("door" in v && !schema.properties.door.enum.includes(v.door)) out.push("door");
+    if ("have" in v) {
+      if (!Array.isArray(v.have)) out.push("have");
+      else { if (new Set(v.have).size !== v.have.length) out.push("have unique");
+             for (const m of v.have) if (!schema.properties.have.items.enum.includes(m)) out.push(`have ${m}`); }
+    }
+    if ("from" in v && typeof v.from !== "string") out.push("from");
+    return out;
+  };
+  const fx = JSON.parse(fs.readFileSync(path.join(FE, "testdata/reconstruct.empath.json"), "utf8"));
+  eq(errs(fx), [], "the fixture validates against the schema");
+  for (const d of P.DOOR_IDS) eq(errs(JSON.parse(P.emPathJson(d, [...P.MATERIAL_IDS]))), [], `what emPathJson writes for «${d}» validates`);
+  eq([errs({ ...fx, door: "dig" }), errs({ ...fx, version: 2 }), errs({ ...fx, extra: 1 })], [["door"], ["version"], ["extra extra"]], "…and the schema refuses what the parser refuses");
+}
+{
+  // «Other communities»: only the communities' profiles
+  const main = fs.readFileSync(`${SRC}main.ts`, "utf8");
+  ok(/\.filter\(\(r\) => r\.data\?\.scope !== "project"\)/.test(main), "the row «Other communities» leaves out a project's or a partner's package");
+  const ext = fs.readFileSync(path.join(ROOT, "tools/em_extensions.py"), "utf8");
+  ok(/COMMUNITY_KEYS = \("qualia", "qualia_vocabularies", "extractor_types", "document_types"\)/.test(ext) && /data\["scope"\] = profile_scope/.test(ext),
+     "the bridge says each profile's scope from what it declares (a community reads its sources; STARC only maps records)");
+  // Inspect's guide
+  const I = await load("inspect.ts");
+  eq([I.inspectDocUrl("en"), I.inspectDocUrl("it-IT")], ["https://docs.extendedmatrix.org/projects/emstudio-doc/en/1.6/reference/inspect.html",
+     "https://docs.extendedmatrix.org/projects/emstudio-doc/it/1.6/reference/inspect.html"], "Inspect's «Guide ↗» opens the page of the EMStudio 1.6 guide");
+  const docPage = path.resolve(ROOT, "../EMStudio-doc/docs/reference/inspect.rst");
+  if (fs.existsSync(docPage)) ok(true, "…which exists in EMStudio-doc (docs/reference/inspect.rst)");
 }
 console.log(`\ncheck-doors: ${checks} checks passed`);

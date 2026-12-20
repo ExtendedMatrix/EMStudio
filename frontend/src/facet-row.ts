@@ -12,11 +12,14 @@
  *
  * The facets of this build:
  *   · public: Matrix, Graph, HDT (the HDT-O chain is public in s3Dgraphy and
- *     drawn by the Graph since PT80);
- *   · EMBARGO (the lab only, `LAB` + `featureOn`): Work (the works, the
- *     Functional Matrix — `functional-matrix`) and Landscape
- *     (`landscape-matrix`). Their definitions are written inside `LAB ? … : []`
- *     and their words in the `LAB_TEXTS` blocks of i18n.ts: the community build
+ *     drawn by the Graph since PT80) and, since MICRO-PT88 (E.D. 20 Dec 2026),
+ *     Work: the Graph filtered on the works and their units, with the glyphs
+ *     and the crown (work-facet.ts) — nothing of the Palimpsest. In the lab,
+ *     with `functional-matrix` on, the same chip opens the rich Work (the
+ *     Palimpsest's view) instead (main.ts, pt86PickFacet);
+ *   · EMBARGO (the lab only, `LAB` + `featureOn`): Landscape
+ *     (`landscape-matrix`). Its definition is written inside `LAB ? … : []`
+ *     and its words in the `LAB_TEXTS` blocks of i18n.ts: the community build
  *     has neither (`check-doors.mjs`, embargo-guard).
  *
  * Pure but for the DOM builders at the end: the fullness is a READING of the
@@ -27,6 +30,7 @@ import type { FacetId, GestureId } from "./em-path";
 import { LAB, featureOn } from "./features";
 import { edgeFamilyOf, nodeFamilyOf } from "./filters";
 import { ancestorsOf, classOf } from "./rules";
+import { worksOf } from "./work-facet";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -123,21 +127,24 @@ function hdtFill(doc: DocLike): FacetFill {
            gesture: fill >= 1 ? null : "pick-hdt" };
 }
 
+/** MICRO-PT88 · the works (the types drawn as a pattern): how many */
+function workFill(doc: DocLike): FacetFill {
+  const n = worksOf(doc).length;
+  return n
+    ? { id: "work", fill: 1, word: "facet.word.n", vars: { n }, empty: false, missing: null, gesture: null }
+    : { id: "work", fill: 0, word: "facet.word.empty", empty: true, missing: "facet.miss.work", gesture: "first-unit" };
+}
+
 const PUBLIC: readonly FacetDef[] = [
   { id: "matrix", label: "facet.matrix", fill: matrixFill },
   { id: "graph", label: "facet.graph", fill: graphFill },
   { id: "hdt", label: "facet.hdt", fill: hdtFill },
+  { id: "work", label: "facet.work", fill: workFill },
 ];
 
 // ── EMBARGO · the lab's facets ──────────────────────────────────────────────
 
 const LAB_FACETS: readonly FacetDef[] = LAB ? [
-  { id: "work", label: "facet.work", fill: (doc: DocLike): FacetFill => {
-    const works = nodesOf(doc).filter((n) => isA(n.node_type, "FunctionalUnitNodeGroup"));
-    return works.length
-      ? { id: "work", fill: 1, word: "facet.word.n", vars: { n: works.length }, empty: false, missing: null, gesture: null }
-      : { id: "work", fill: 0, word: "facet.word.empty", empty: true, missing: "facet.miss.work", gesture: "first-unit" };
-  } },
   { id: "landscape", label: "facet.landscape", fill: (doc: DocLike): FacetFill => {
     const places = nodesOf(doc).filter((n) => isA(n.node_type, "LocationNodeGroup"));
     return places.length
@@ -146,7 +153,7 @@ const LAB_FACETS: readonly FacetDef[] = LAB ? [
   } },
 ] : [];
 /** which function of the register each lab facet belongs to */
-const LAB_FEATURE: Record<string, string> = LAB ? { work: "functional-matrix", landscape: "landscape-matrix" } : {};
+const LAB_FEATURE: Record<string, string> = LAB ? { landscape: "landscape-matrix" } : {};
 
 /** The facets this build shows, in the row's order (the lab's only with their switch on). */
 export function facetsHere(): FacetDef[] {

@@ -13,6 +13,7 @@
  * switch). Culling: a disc or an edge off screen is not drawn.
  */
 import { drawGlyph, type GlyphInk } from "./glyphs";
+import { crownKinds, crownSize, crowned, drawCrown } from "./pattern-canvas";
 import { farGlyphsHidden, markOverlay, overlayShown, type OverlayState } from "./overlays";
 import { drawnPdChips, drawPdChips } from "./pd-chip";
 import { propertyLabel, stratigraphicKindLetter, stratigraphicKindOf } from "./rules";
@@ -145,6 +146,7 @@ export function renderLiquid(
   const sel = (id: string): boolean => id === st.selectedId || !!st.selectedIds?.has(id);
   const order = [...scene.nodes].sort((p, q) => (sel(p.id) || p.id === hover ? 1 : 0) - (sel(q.id) || q.id === hover ? 1 : 0));
   const labels: Array<{ id: string; x: number; y: number; r: number; a: number }> = [];
+  const workCrowns = !!scene.workCrowns;
   for (const n of order) {
     const c = center.get(n.id)!;
     if (c.x + c.r < x0 || c.x - c.r > x1 || c.y + c.r < y0 || c.y - c.r > y1) continue;
@@ -192,6 +194,8 @@ export function renderLiquid(
       const gs = c.r * 1.25;
       drawGlyph(ctx, disc.glyph, c.x - gs / 2, c.y - gs / 2, gs, gs, ink, gs * k);
     }
+    // MICRO-PT88 · the public Work facet: a crowned work wears its crown on the disc
+    if (workCrowns && crowned(n.id)) drawCrown(ctx, c.x, c.y - c.r, crownSize(c.r), crownSize(c.r) * k, crownKinds(n.id));
     if (sel(n.id) || n.id === hover) {
       ctx.globalAlpha = 1;
       ctx.beginPath();
