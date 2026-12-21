@@ -91,8 +91,11 @@ import {
 import {
   renderStudio, emptyStudio, forTablePage, withNote, withNoteClosed, withStatus, withTransform,
   connect as studioConnect, disconnect as studioDisconnect, exclude as studioExclude, mergeKeepingPackage,
+  connectToValidate, replaceArrival, withLinkProperty, bandChange, removeWithNote, arrivalOfPick, pickerKinds,
   type StudioState, type StudioHandlers, type StudioFile, type Desk, type Example, type ExampleField, type PreviewGraph,
+  type PickerFor, type PickItem,
 } from "./mapping-studio";
+import { arrivalCatalog, edgeCatalog, searchPicks, pickByKey } from "./mapping-catalog";
 import { renderImport, EMPTY_IMPORT, type ImportState, type ImportHandlers, type ImportPlan, type Ranked } from "./mapping-import";
 import {
   badgeClass,
@@ -33126,8 +33129,24 @@ async function askPt83(route: string, body: Record<string, unknown>): Promise<{ 
 function pt83Glyph(type: string | null, px = 16): string {
   if (!type) return "";
   const g = glyphFor(type) ?? (() => { const k = cidocFallbackGlyphKey(type); return k ? glyphByKey(k) : null; })();
-  return g ? glyphSvg(g, null, px) : "";
+  if (g) return glyphSvg(g, null, px);
+  // MICRO-PT91 · a type the visual rules draw as a SHAPE (a unit, a document,
+  // a group): the same small figure the «Aggiungi» menu shows, as an image
+  const rt = type.includes(":") ? type : (nodeTypeForClass(type) ?? type);
+  const key = `${rt}|${px}`;
+  const have = PT91_ICONS.get(key);
+  if (have !== undefined) return have;
+  let html = "";
+  try {
+    const el = typeIconElement(rt);
+    html = el instanceof HTMLCanvasElement
+      ? `<img alt="" src="${el.toDataURL()}" style="width:${px + 6}px;height:auto">`
+      : el.outerHTML;
+  } catch { html = ""; }
+  PT91_ICONS.set(key, html);
+  return html;
 }
+const PT91_ICONS = new Map<string, string>();
 
 interface Pt83Studio { s: StudioState; win: ColoursWindow }
 const pt83Studios: Record<string, Pt83Studio> = {};
@@ -33356,11 +33375,13 @@ function pt83Handlers(st: Pt83Studio): StudioHandlers {
       pt83Paint(st);
     },
     connect: (key, arrival) => {
-      const r = studioConnect(s, key, arrival);
+      // MICRO-PT91 · a connector drawn by dragging is born «to validate» too
+      const a = [...(s.desk?.arrivals ?? []), ...s.extraArrivals].find((x) => x.key === arrival);
+      const r = a ? connectToValidate(s, key, a, s.author) : studioConnect(s, key, arrival);
       if (r.error || !r.mapping) { say(r.error ?? "ms.notByHand"); return; }
       s.note = "";
       if (r.id) s.selection = { kind: "connector", id: r.id };
-      s.extraArrivals = s.extraArrivals.filter((a) => a.key !== arrival);
+      s.extraArrivals = s.extraArrivals.filter((x) => x.key !== arrival);
       pt83Set(st, r.mapping);
     },
     disconnect: (id) => {
@@ -33416,6 +33437,65 @@ function pt83Handlers(st: Pt83Studio): StudioHandlers {
       s.classOpen = false; s.classQuery = ""; s.classHits = [];
       say("ms.classAdded", { cls: hit.label });
     },
+    // MICRO-PT91 · «Collega a…», the arrival read backwards, the searches
+    openPicker: (f) => void (async () => {
+      await ensureMappingCatalog();   // the property type a quale is written with
+      s.picker = { for: f, query: "", hits: searchPicks(pt91Items(f), "", pickerKinds(f)), title: pt91Title(s, f) };
+      pt83Paint(st);
+      pt91Focus(st, "pick-query");
+    })(),
+    pickQuery: (q) => {
+      if (!s.picker) return;
+      s.picker = { ...s.picker, query: q, hits: searchPicks(pt91Items(s.picker.for), q, pickerKinds(s.picker.for)) };
+      pt83Paint(st);
+      pt91Focus(st, "pick-query");
+    },
+    pick: (item) => {
+      const pk = s.picker;
+      if (!pk || !s.file) return;
+      const f = pk.for;
+      let out: { mapping?: Record<string, unknown>; error?: string; id?: string; proposal?: boolean } = {};
+      let done = "";
+      if (f.mode === "band") {
+        out = bandChange(s, f.index, item, s.author);
+        const b = s.desk?.band[f.index];
+        done = out.proposal ? t("ms.bandProposed", { voice: b?.source ?? "" }) : t("ms.bandChanged", { to: item.code });
+      } else if (item.kind === "property") {
+        // a property is the LINK of the field's linked entity
+        const conns = f.mode === "replace"
+          ? (s.desk?.connectors ?? []).filter((c) => c.id === f.connector)
+          : (s.desk?.connectors ?? []).filter((c) => `${c.record ?? ""}::${c.source_path || c.column}` === f.field);
+        const linked = conns.find((c) => [...(s.desk?.arrivals ?? []), ...s.extraArrivals]
+          .some((a) => a.key === c.arrival && !!a.column && "is_linked_entity" in a.column));
+        out = linked ? withLinkProperty(s, linked, item, s.author) : { error: "ms.propNeedsClass" };
+        if (linked) out.id = linked.id;
+        done = t("ms.linkSet", { prop: `${item.code} ${item.label}` });
+      } else if (f.mode === "replace") {
+        const c = s.desk?.connectors.find((x) => x.id === f.connector);
+        out = c ? replaceArrival(s, c, arrivalOfPick(item), s.author) : { error: "ms.noArrival" };
+        done = t("ms.changedTo", { to: `${item.code} ${item.label}` });
+      } else {
+        out = connectToValidate(s, f.field, arrivalOfPick(item), s.author);
+        done = t("ms.connectedTo", { field: f.field.slice(f.field.indexOf("::") + 2), to: `${item.code} ${item.label}` });
+      }
+      if (out.error || !out.mapping) { say(out.error ?? "ms.notByHand"); return; }
+      s.picker = null;
+      if (out.id) s.selection = { kind: "connector", id: out.id };
+      s.note = done;
+      pt83Set(st, out.mapping);
+    },
+    closePicker: () => { s.picker = null; pt83Paint(st); },
+    describe: (key) => pickByKey(key, meState.propertyType ?? null, pt91Lang()),
+    removeArrival: (id) => {
+      const c = s.desk?.connectors.find((x) => x.id === id);
+      const m = c ? removeWithNote(s, c, s.author) : null;
+      if (!m) { say("ms.cannotDisconnect"); return; }
+      s.selection = null;
+      s.note = t("ms.removedNoted");
+      pt83Set(st, m);
+    },
+    setArrivalSearch: (q) => { s.arrivalSearch = q; pt83Paint(st); pt91Focus(st, "arrival-search"); },
+    setBandSearch: (q) => { s.bandSearch = q; pt83Paint(st); pt91Focus(st, "band-search"); },
     preview: () => void pt83Preview(st, false),
     toggleTriples: () => void (async () => {
       s.showTriples = !s.showTriples;
@@ -33423,6 +33503,27 @@ function pt83Handlers(st: Pt83Studio): StudioHandlers {
       else pt83Paint(st);
     })(),
   };
+}
+
+// ── MICRO-PT91 · the catalogue of «Collega a…» (mapping-catalog.ts) ──
+const pt91Lang = (): "en" | "it" => (getLocale() === "it" ? "it" : "en");
+function pt91Items(f: PickerFor): PickItem[] {
+  return f.mode === "band" ? edgeCatalog(pt91Lang()) : arrivalCatalog(meState.propertyType ?? null, pt91Lang());
+}
+function pt91Title(s: StudioState, f: PickerFor): string {
+  if (f.mode === "connect") return t("ms.pickTitleConnect", { field: f.field.slice(f.field.indexOf("::") + 2) });
+  if (f.mode === "replace") {
+    const c = s.desk?.connectors.find((x) => x.id === f.connector);
+    const a = [...(s.desk?.arrivals ?? []), ...s.extraArrivals].find((x) => x.key === c?.arrival);
+    return t("ms.pickTitleReplace", { field: c?.source_path ?? "", from: a?.label ?? c?.arrival ?? "" });
+  }
+  const b = s.desk?.band[f.index];
+  return t("ms.pickTitleBand", { voice: b?.source ?? "", from: b?.target ?? "" });
+}
+/** a search field keeps its caret through the repaint */
+function pt91Focus(st: Pt83Studio, act: string): void {
+  const i = st.win.root?.querySelector<HTMLInputElement>(`[data-ms="${act}"]`);
+  if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
 
 async function pt83Preview(st: Pt83Studio, triples: boolean): Promise<void> {

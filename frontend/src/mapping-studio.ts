@@ -112,11 +112,44 @@ export interface StudioFile {
 }
 export type Selection =
   | { kind: "connector"; id: string }
+  /** MICRO-PT91 · an arrival of the right column: the read backwards */
+  | { kind: "arrival"; key: string }
   | { kind: "band"; index: number }
   | { kind: "field"; key: string }
   | { kind: "file" }
   | null;
 export interface ClassHit { cidoc: string; label: string; em_type: string | null; extension: string }
+
+/** MICRO-PT91 · one entry of the catalogue of «Collega a…» (`mapping-catalog.ts`
+ *  builds them from the vendored datamodels and registry): what it is, how it
+ *  is found, and the mapping format's keys it WRITES — as an arrival of a field
+ *  (`column`), as the link of a linked entity (`link`), as a row of the band
+ *  (`band`). This module never looks inside those keys' values. */
+export interface PickItem {
+  key: string;
+  kind: "class" | "quale" | "property" | "edge";
+  group: string;
+  code: string;
+  label: string;
+  note: string;
+  glyph: string | null;
+  family: string;
+  /** a quiet line beside the code (the CIDOC class an EM type reads as, the
+   *  ontology and domain → range of a property) */
+  tag?: string;
+  /** folded search text: code, labels and notes in EN and IT */
+  hay: string;
+  column?: Record<string, unknown>;
+  link?: Record<string, unknown>;
+  band?: Record<string, unknown>;
+}
+/** MICRO-PT91 · the selector open: for a field (connect), for a connector
+ *  (change its arrival), for a row of the band (change its edge / property) */
+export type PickerFor =
+  | { mode: "connect"; field: string }
+  | { mode: "replace"; connector: string }
+  | { mode: "band"; index: number };
+export interface PickerState { for: PickerFor; query: string; hits: PickItem[]; title: string }
 
 export interface StudioState {
   /** which of the two windows ("a" | "b") */
@@ -143,6 +176,11 @@ export interface StudioState {
   draft: { text: string; status: NoteStatus; doubt: boolean };
   /** who writes a note here (the session's identity) */
   author?: { name?: string; orcid?: string };
+  /** MICRO-PT91 · «Collega a…» open, and the searches of the right column and
+   *  of the band */
+  picker?: PickerState | null;
+  arrivalSearch?: string;
+  bandSearch?: string;
 }
 
 export function emptyStudio(win: string): StudioState {
@@ -151,6 +189,7 @@ export function emptyStudio(win: string): StudioState {
     onlyOpen: false, search: "", folded: {}, classOpen: false, classQuery: "", classHits: [],
     extraArrivals: [], preview: null, showTriples: false, busy: "", note: "",
     draft: { text: "", status: "uncertain", doubt: false },
+    picker: null, arrivalSearch: "", bandSearch: "",
   };
 }
 
@@ -184,6 +223,17 @@ export interface StudioHandlers {
   toggleTriples(): void;
   /** the inline SVG of the EM glyph of a node type or class (the page's glyphs) */
   glyph(type: string | null, px?: number): string;
+  /** MICRO-PT91 · «Collega a…»: open the selector, search it, choose, close */
+  openPicker(f: PickerFor): void;
+  pickQuery(q: string): void;
+  pick(item: PickItem): void;
+  closePicker(): void;
+  /** the catalogue's entry of an arrival (its scope note in the panel) */
+  describe(key: string): PickItem | null;
+  /** an arrival taken away with a note that says who and when */
+  removeArrival(connectorId: string): void;
+  setArrivalSearch(q: string): void;
+  setBandSearch(q: string): void;
 }
 
 // ── the JSON, edited in place ────────────────────────────────────────────────
@@ -382,10 +432,10 @@ function columnFor(arrival: Arrival): Record<string, unknown> | null {
  *  is keyed freely, its `source_path` says where); a table column already
  *  connected gets one more arrival in its `also` (grammar 1.8, MICRO-PT85: the
  *  importer applies every arrival). */
-export function connect(s: StudioState, key: string, arrivalKey: string): { mapping?: Record<string, unknown>; error?: string; id?: string } {
+export function connect(s: StudioState, key: string, arrivalKey: string, given?: Arrival): { mapping?: Record<string, unknown>; error?: string; id?: string; path?: JsonPath } {
   const f = s.file;
   if (!f) return { error: "ms.noFile" };
-  const arrival = [...(s.desk?.arrivals ?? []), ...s.extraArrivals].find((a) => a.key === arrivalKey);
+  const arrival = given ?? [...(s.desk?.arrivals ?? []), ...s.extraArrivals].find((a) => a.key === arrivalKey);
   if (!arrival) return { error: "ms.noArrival" };
   const col = columnFor(arrival);
   if (!col) return { error: "ms.notByHand" };
@@ -395,13 +445,16 @@ export function connect(s: StudioState, key: string, arrivalKey: string): { mapp
   const m = clone(f.mapping);
   const pkg = isPackage(m);
   let block: Record<string, unknown>;
+  let base: JsonPath;
   if (pkg) {
     const rec = recordsOf(m).find((r) => r.key === record);
     if (!rec) return { error: "ms.outsideRecords" };
     const r = (m.records as Record<string, unknown>[])[rec.index];
     block = (isObj(r.column_mappings) ? r.column_mappings : (r.column_mappings = {})) as Record<string, unknown>;
+    base = ["records", rec.index, "column_mappings"];
   } else {
     block = (isObj(m.column_mappings) ? m.column_mappings : (m.column_mappings = {})) as Record<string, unknown>;
+    base = ["column_mappings"];
   }
   const xml = pkg || String((entryAt(m, ["source_settings"]) ?? {}).format_type ?? "") === "xml";
   const same = Object.entries(block).filter(([k, v]) => isObj(v) && !k.startsWith("_") && ((v.source_path ?? k) === name));
@@ -428,9 +481,115 @@ export function connect(s: StudioState, key: string, arrivalKey: string): { mapp
     const entry = block[connected[0][0]] as Record<string, unknown>;
     const also = Array.isArray(entry.also) ? entry.also as unknown[] : (entry.also = []) as unknown[];
     also.push(col);
-    return { mapping: m, id: `${record ? record + "." : ""}${connected[0][0]}+${also.length}→${arrival.key}` };
+    return { mapping: m, id: `${record ? record + "." : ""}${connected[0][0]}+${also.length}→${arrival.key}`,
+             path: [...base, connected[0][0], "also", also.length - 1] };
   }
-  return { mapping: m, id: `${record ? record + "." : ""}${target}→${arrival.key}` };
+  return { mapping: m, id: `${record ? record + "." : ""}${target}→${arrival.key}`, path: [...base, target] };
+}
+
+// ── MICRO-PT91 · «Collega a…», an arrival changed, the band ──────────────────
+
+/** A catalogue entry as an arrival of the right column (pending until the
+ *  library reads it back on the desk). */
+export function arrivalOfPick(i: PickItem): Arrival {
+  return { key: i.key, label: i.code || i.label, family: i.family, glyph: i.glyph, detail: i.label,
+           used: 0, pending: true, column: i.column ? clone(i.column) : null };
+}
+
+/** the automatic note of a change made in the mapper: who, when, «to validate» */
+function changeNote(text: string, author?: { name?: string; orcid?: string }, on = today(), about?: string): StudioNote {
+  return { text, status: "to_validate", ...who(author), date: on, transient: true, ...(about ? { about } : {}) };
+}
+
+/** A field connected from the selector (or by dragging): the connector is born
+ *  «to validate», with a note of who drew it and when. */
+export function connectToValidate(s: StudioState, key: string, arrival: Arrival,
+                                  author?: { name?: string; orcid?: string }, on = today()): { mapping?: Record<string, unknown>; error?: string; id?: string; path?: JsonPath } {
+  const r = connect(s, key, arrival.key, arrival);
+  if (!r.mapping || !r.path) return r;
+  const name = key.slice(key.indexOf("::") + 2);
+  return { ...r, mapping: withNote(r.mapping, r.path,
+    changeNote(`Connected in the mapper: ${name} → ${arrival.label}${arrival.detail && arrival.detail !== arrival.label ? ` (${arrival.detail})` : ""}.`, author, on)) };
+}
+
+/** The keys that tie a linked entity to its record: they stay when a class is
+ *  changed for a class, they go when the arrival is no longer an entity. */
+const LINK_KEYS = ["link_cidoc", "link_edge_type", "link_reverse"];
+
+/** The arrival of a connector changed (MICRO-PT91, item 3): the keys the old
+ *  arrival wrote leave the entry, the new arrival's come in, and a note says
+ *  who changed it, from what, and when («to validate»). */
+export function replaceArrival(s: StudioState, c: Connector, to: Arrival,
+                               author?: { name?: string; orcid?: string }, on = today()): { mapping?: Record<string, unknown>; error?: string; id?: string } {
+  if (!s.file) return { error: "ms.noFile" };
+  const old = [...(s.desk?.arrivals ?? []), ...s.extraArrivals].find((a) => a.key === c.arrival);
+  const oldCol = old ? columnFor(old) : null;
+  const newCol = columnFor(to);
+  if (!oldCol || !newCol || c.path[0] === "epoch_mappings") return { error: "ms.notByHand" };
+  if (c.arrival === to.key) return { error: "ms.sameArrival" };
+  const m = clone(s.file.mapping);
+  const e = entryAt(m, c.path);
+  if (!e) return { error: "ms.noArrival" };
+  // the class is the old arrival's whatever its spelling («E19 …» or the compact)
+  for (const [k, v] of Object.entries(oldCol)) if (k === "cidoc" || JSON.stringify(e[k]) === JSON.stringify(v)) delete e[k];
+  if (!("is_linked_entity" in newCol)) for (const k of LINK_KEYS) delete e[k];
+  Object.assign(e, newCol);
+  e.notes = [...notesOf(e), changeNote(`Arrival changed in the mapper: ${old?.label ?? c.arrival} → ${to.label}${to.detail && to.detail !== to.label ? ` (${to.detail})` : ""}.`, author, on)];
+  return { mapping: m, id: c.id.replace(/→[^→]*$/, `→${to.key}`) };
+}
+
+/** An arrival taken away from the panel (MICRO-PT91, item 3): a note says who
+ *  and when, then the connector goes as `disconnect` takes it (the note
+ *  travels with the column's notes — to `excluded_columns` when it was the
+ *  column's only arrival). */
+export function removeWithNote(s: StudioState, c: Connector, author?: { name?: string; orcid?: string }, on = today()): Record<string, unknown> | null {
+  if (!s.file || c.path[0] === "epoch_mappings") return null;
+  const a = [...(s.desk?.arrivals ?? []), ...s.extraArrivals].find((x) => x.key === c.arrival);
+  const noted = withNote(s.file.mapping, c.path, changeNote(`Arrival removed in the mapper: ${c.source_path} → ${a?.label ?? c.arrival}.`, author, on));
+  return disconnect({ ...s, file: { ...s.file, mapping: noted } }, c);
+}
+
+/** A property of the catalogue chosen for a field: the LINK of its linked
+ *  entity (the grammar's `link_cidoc`), on the connector of a class. */
+export function withLinkProperty(s: StudioState, c: Connector, item: PickItem,
+                                 author?: { name?: string; orcid?: string }, on = today()): { mapping?: Record<string, unknown>; error?: string } {
+  if (!s.file || !item.link) return { error: "ms.noFile" };
+  const old = [...(s.desk?.arrivals ?? []), ...s.extraArrivals].find((a) => a.key === c.arrival);
+  if (!old?.column || !("is_linked_entity" in old.column)) return { error: "ms.propNeedsClass" };
+  const m = clone(s.file.mapping);
+  const e = entryAt(m, c.path);
+  if (!e) return { error: "ms.noArrival" };
+  for (const k of LINK_KEYS) if (k !== "link_reverse") delete e[k];
+  Object.assign(e, clone(item.link));
+  const about = Object.keys(item.link)[0];
+  e.notes = [...notesOf(e), changeNote(`Link set in the mapper: ${old.label} linked by ${item.code} ${item.label}.`, author, on, about)];
+  return { mapping: m };
+}
+
+/** A row of the band «Relazioni» given another arrival (MICRO-PT91, item 4).
+ *  A relation, a relation of values, a link between records: its edge or its
+ *  property is replaced (`edge_type` | `cidoc`), with a note. A VOICE of a
+ *  subsystem (pyArchInit's «Copre»): the subsystem decides its edge and the
+ *  contract refuses another (grammar 1.7, `check_voices`), so the choice is
+ *  written as a PROPOSAL — a note «to validate» on the voice — and the edge
+ *  stays. How the band reads `is_after` is not touched (E.D. is deciding it). */
+export function bandChange(s: StudioState, index: number, item: PickItem,
+                           author?: { name?: string; orcid?: string }, on = today()): { mapping?: Record<string, unknown>; error?: string; proposal?: boolean } {
+  const b = s.desk?.band[index];
+  if (!s.file || !b || !item.band) return { error: "ms.noArrival" };
+  const what = `${item.code}${item.label && item.label !== item.code ? ` (${item.label})` : ""}`;
+  if (b.kind === "voice") {
+    return { proposal: true, mapping: withNote(s.file.mapping, b.path, changeNote(
+      `Proposed in the mapper: «${b.source}» → ${what} instead of ${b.target}. The relation subsystem decides the edge; this is a proposal to validate.`,
+      author, on, Object.keys(item.band)[0])) };
+  }
+  const m = clone(s.file.mapping);
+  const e = entryAt(m, b.path);
+  if (!e) return { error: "ms.noArrival" };
+  for (const k of ["edge_type", "cidoc"]) delete e[k];
+  Object.assign(e, clone(item.band));
+  e.notes = [...notesOf(e), changeNote(`Arrival changed in the mapper: ${b.target} → ${what}.`, author, on)];
+  return { mapping: m };
 }
 
 /** A connector taken away: its column leaves `column_mappings` and, when it had
@@ -672,6 +831,7 @@ export function renderStudio(d: Doc, s: StudioState, h: StudioHandlers): HTMLEle
   board.append(cols, bandBox(d, s, h));
   main.append(board, selectedPanel(d, s, h));
   root.append(main, previewBox(d, s, h));
+  if (s.picker) root.appendChild(pickerBox(d, s, h));
   LINES.set(root, { s, h });
   board.addEventListener("scroll", () => SCROLL.set(s.win, board.scrollTop), { passive: true });
   const view = d.defaultView;
@@ -856,15 +1016,27 @@ function fieldEl(d: Doc, s: StudioState, h: StudioHandlers, r: FieldRow, label: 
   if (depth) row.style.paddingLeft = `${depth * 12}px`;
   if (s.selection?.kind === "field" && s.selection.key === r.key) row.classList.add("selected");
   if (r.connectors.some((c) => s.selection?.kind === "connector" && s.selection.id === c.id)) row.classList.add("selected");
+  // MICRO-PT91 · an arrival selected: the fields that reach it (read backwards)
+  if (s.selection?.kind === "arrival" && r.connectors.some((c) => c.arrival === (s.selection as { key: string }).key)) row.classList.add("selected", "from-arrival");
   const name = el(d, "span", "ms-fname", label);
   name.title = r.name;
   const sample = el(d, "span", "ms-sample", r.sample);
   row.append(name, sample);
   if (st === "missing" || (r.excluded && st !== "excluded")) {
     const dot = el(d, "span", `ms-dot st-${st}`, "●");
-    dot.title = r.excluded ? t("ms.excludedAs", { st: statusLabel(r.excluded.status) }) : t("ms.goesNowhere");
+    dot.title = `${r.excluded ? t("ms.excludedAs", { st: statusLabel(r.excluded.status) }) : t("ms.goesNowhere")} — ${t("ms.dragTip")}`;
+    // MICRO-PT91 · the red dot is a handle too: dragged onto an arrival
+    dot.dataset.msDot = r.key;
+    dot.addEventListener("pointerdown", (e) => startDrag(e, row, r.key, h));
     row.appendChild(dot);
   } else if (st === "excluded") row.appendChild(el(d, "span", "ms-excl", t("ms.excluded")));
+  // MICRO-PT91 · «Collega a…»: the selector with its search, on every field (a
+  // connected one gets one more arrival)
+  const link = btn(d, r.connectors.length ? "+" : t("ms.linkTo"), "link-to", () => h.openPicker({ mode: "connect", field: r.key }),
+                   r.connectors.length ? t("ms.linkMoreTip") : t("ms.linkToTip"));
+  link.classList.add("ms-linkto");
+  link.dataset.msLink = r.key;
+  row.appendChild(link);
   // A5 · the handle a connector is drawn from
   const grip = el(d, "span", "ms-grip", "●");
   grip.title = t("ms.dragTip");
@@ -891,6 +1063,7 @@ function rightColumn(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
   const head = el(d, "div", "ms-col-h");
   head.appendChild(el(d, "b", "", t("ms.arrivals")));
   head.appendChild(btn(d, t("ms.addClass"), "add-class", () => h.toggleClass(), t("ms.addClassTip")));
+  head.appendChild(searchInput(d, "arrival-search", s.arrivalSearch ?? "", t("ms.arrivalSearch"), (v) => h.setArrivalSearch(v)));
   col.appendChild(head);
   if (s.classOpen) {
     const box = el(d, "div", "ms-classbox");
@@ -920,6 +1093,7 @@ function rightColumn(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
   const conns = s.desk?.connectors ?? [];
   for (const fam of [...byFam.keys()].sort((a, b) => famOrder(a) - famOrder(b))) {
     const list = byFam.get(fam)!.filter((a) => matches(s, a.label, a.detail) &&
+      own(s.arrivalSearch, a.key, a.label, a.detail, h.describe(a.key)?.hay ?? "") &&
       (!s.onlyOpen || a.pending || conns.some((c) => c.arrival === a.key && c.status !== "certain")));
     if (!list.length) continue;
     const fh = el(d, "div", "ms-family", t(`ms.fam.${fam}`));
@@ -932,6 +1106,11 @@ function rightColumn(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
       g.innerHTML = h.glyph(a.glyph ?? (a.key.startsWith("class:") ? a.label : null), 16);
       row.append(g, el(d, "b", "", a.label), el(d, "span", "ms-detail", a.detail));
       if (s.selection?.kind === "connector" && conns.some((c) => c.id === (s.selection as { id: string }).id && c.arrival === a.key)) row.classList.add("selected");
+      // MICRO-PT91 · a click selects the arrival: its connectors and their fields light up
+      if (s.selection?.kind === "arrival" && s.selection.key === a.key) row.classList.add("selected");
+      const note = h.describe(a.key)?.note;
+      if (note) row.title = note;
+      row.addEventListener("click", () => h.select({ kind: "arrival", key: a.key }));
       col.appendChild(row);
     }
   }
@@ -967,7 +1146,8 @@ export function drawLines(root: HTMLElement): void {
     const y1 = a.top + a.height / 2 - box.top, y2 = b.top + b.height / 2 - box.top;
     const w = mid.width;
     const dpath = `M0 ${y1} C ${w * 0.5} ${y1}, ${w * 0.5} ${y2}, ${w} ${y2}`;
-    const sel = s.selection?.kind === "connector" && s.selection.id === c.id;
+    const sel = (s.selection?.kind === "connector" && s.selection.id === c.id) ||
+                (s.selection?.kind === "arrival" && s.selection.key === c.arrival);
     const hit = root.ownerDocument.createElementNS(SVGNS, "path");
     hit.setAttribute("d", dpath);
     hit.setAttribute("class", "ms-hit");
@@ -1036,9 +1216,13 @@ function startDrag(e: PointerEvent, row: HTMLElement, key: string, h: StudioHand
 
 function bandBox(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
   const box = el(d, "div", "ms-band");
-  box.appendChild(el(d, "div", "ms-band-h", t("ms.band")));
+  const bh = el(d, "div", "ms-band-h");
+  bh.append(el(d, "span", "", t("ms.band")), el(d, "span", "ms-spacer"),
+            searchInput(d, "band-search", s.bandSearch ?? "", t("ms.bandSearch"), (v) => h.setBandSearch(v)));
+  box.appendChild(bh);
   const rows = (s.desk?.band ?? []).map((b, i) => ({ b, i }))
-    .filter(({ b }) => (!s.onlyOpen || b.status !== "certain") && matches(s, b.source, b.target));
+    .filter(({ b }) => (!s.onlyOpen || b.status !== "certain") && matches(s, b.source, b.target) &&
+      own(s.bandSearch, b.source, b.target, b.matrix?.edge ?? "", t(`ms.bk.${b.kind}`)));
   if (!rows.length) box.appendChild(el(d, "p", "ms-hint", t(s.desk?.band.length ? "ms.bandFiltered" : "ms.bandNone")));
   for (const { b, i } of rows) {
     const r = el(d, "div", "ms-bandrow");
@@ -1046,8 +1230,10 @@ function bandBox(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
     if (s.selection?.kind === "band" && s.selection.index === i) r.classList.add("selected");
     const src = el(d, "span", "ms-band-src");
     src.append(el(d, "span", "ms-band-kind", t(`ms.bk.${b.kind}`)), d.createTextNode(` ${b.source}`));
+    const change = btn(d, "⇄", "band-change", () => h.openPicker({ mode: "band", index: i }), t("ms.bandChangeTip"));
+    change.dataset.msBandChange = String(i);
     r.append(src, el(d, "span", "ms-arrow", "→"), matrixCell(d, b),
-             el(d, "span", `ms-chip st-${b.status}`, statusLabel(b.status)));
+             el(d, "span", `ms-chip st-${b.status}`, statusLabel(b.status)), change);
     r.addEventListener("click", () => h.select({ kind: "band", index: i }));
     box.appendChild(r);
   }
@@ -1070,6 +1256,84 @@ function matrixCell(d: Doc, b: BandRow): HTMLElement {
   cell.appendChild(el(d, "span", "ms-band-edge", ` · ${b.target}`));
   cell.title = `${b.source} → ${b.target}${b.matrix ? ` → ${b.matrix.edge}` : ""}`;
   return cell;
+}
+
+// ── MICRO-PT91 · the searches and the selector «Collega a…» ──────────────────
+
+/** a search of its own (the right column, the band): every word somewhere */
+function own(q: string | undefined, ...texts: string[]): boolean {
+  const words = (q ?? "").trim().toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = texts.join(" ").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  return words.every((w) => hay.includes(w));
+}
+function searchInput(d: Doc, act: string, value: string, placeholder: string, on: (v: string) => void): HTMLInputElement {
+  const i = el(d, "input", "ms-search ms-search-own");
+  i.type = "search";
+  i.placeholder = placeholder;
+  i.value = value;
+  i.dataset.ms = act;
+  i.addEventListener("input", () => on(i.value));
+  i.addEventListener("click", (e) => e.stopPropagation());
+  return i;
+}
+
+/** the kinds of the catalogue a place accepts */
+export function pickerKinds(f: PickerFor): PickItem["kind"][] {
+  return f.mode === "band" ? ["edge", "property"] : ["class", "quale", "property"];
+}
+
+function pickerBox(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
+  const pk = s.picker!;
+  const box = el(d, "div", "ms-picker");
+  box.dataset.ms = "picker";
+  box.dataset.msPickerMode = pk.for.mode;
+  box.addEventListener("click", (e) => e.stopPropagation());
+  const head = el(d, "div", "ms-picker-h");
+  head.append(el(d, "b", "", pk.title), el(d, "span", "ms-spacer"), btn(d, "✕", "picker-close", () => h.closePicker(), t("ms.close")));
+  box.appendChild(head);
+  const q = el(d, "input", "ms-picker-q");
+  q.type = "search";
+  q.placeholder = t(pk.for.mode === "band" ? "ms.pickBandSearch" : "ms.pickSearch");
+  q.value = pk.query;
+  q.dataset.ms = "pick-query";
+  q.addEventListener("input", () => h.pickQuery(q.value));
+  q.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") { e.preventDefault(); h.closePicker(); }
+    else if (e.key === "Enter" && pk.hits[0]) { e.preventDefault(); h.pick(pk.hits[0]); }
+  });
+  box.appendChild(q);
+  if (pk.for.mode === "band" && s.desk?.band[pk.for.index]?.kind === "voice")
+    box.appendChild(el(d, "p", "ms-hint", t("ms.bandVoiceTip")));
+  const list = el(d, "div", "ms-picker-list");
+  list.dataset.msScroll = "picker";
+  if (!pk.hits.length) list.appendChild(el(d, "p", "ms-hint", t("ms.pickNone")));
+  let group = "";
+  for (const i of pk.hits) {
+    if (i.group !== group) {
+      group = i.group;
+      const gh = el(d, "div", "ms-picker-g", t(`ms.pg.${group}`));
+      gh.dataset.msPickGroup = group;
+      list.appendChild(gh);
+    }
+    const b = el(d, "button", "ms-pick");
+    b.type = "button";
+    b.dataset.msPick = i.key;
+    const g = el(d, "span", "ms-glyph");
+    g.innerHTML = h.glyph(i.glyph, 16);
+    const name = el(d, "span", "ms-pick-name");
+    name.append(el(d, "b", "", i.code), d.createTextNode(` ${i.label !== i.code ? i.label : ""}`));
+    if (i.tag) name.appendChild(el(d, "span", "ms-pick-tag", ` ${i.tag}`));
+    const top = el(d, "span", "ms-pick-top");
+    top.append(g, name);
+    b.append(top, el(d, "span", "ms-pick-note", i.note));
+    b.title = i.note;
+    b.addEventListener("click", (e) => { e.stopPropagation(); h.pick(i); });
+    list.appendChild(b);
+  }
+  box.appendChild(list);
+  return box;
 }
 
 // ── A7 · A9 · the entry selected ─────────────────────────────────────────────
@@ -1095,8 +1359,17 @@ function selectedPanel(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
       kv(t("ms.kArrival"), `${a?.label ?? c.arrival}${a?.detail ? ` · ${a.detail}` : ""}`);
       const row = fieldRows(s).find((r) => r.key === `${c.record ?? ""}::${c.source_path || c.column}`);
       if (row?.sample) kv(t("ms.kExample"), `«${row.sample}»`);
+      const note = h.describe(c.arrival)?.note;
+      if (note) p.appendChild(el(d, "p", "ms-scope", note));
       p.appendChild(transformsBox(d, s, h, c));
-      if (c.path[0] !== "epoch_mappings") p.appendChild(btn(d, t("ms.disconnect"), "disconnect", () => h.disconnect(c.id)));
+      if (c.path[0] !== "epoch_mappings") {
+        // MICRO-PT91 · change or take away the arrival, a note says who and when
+        const acts = el(d, "div", "ms-row");
+        acts.append(btn(d, t("ms.changeArrival"), "change-arrival", () => h.openPicker({ mode: "replace", connector: c.id }), t("ms.changeArrivalTip")),
+                    btn(d, t("ms.linkMore"), "link-more", () => h.openPicker({ mode: "connect", field: `${c.record ?? ""}::${c.source_path || c.column}` }), t("ms.linkMoreTip")),
+                    btn(d, t("ms.disconnect"), "disconnect", () => h.removeArrival(c.id), t("ms.disconnectTip")));
+        p.appendChild(acts);
+      }
     }
   } else if (sel?.kind === "band") {
     const b = s.desk?.band[sel.index];
@@ -1105,18 +1378,45 @@ function selectedPanel(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
       kv(t("ms.kSource"), `${t(`ms.bk.${b.kind}`)} ${b.source}`);
       kv(t("ms.kArrival"), b.target);
       kv(t("ms.kMatrix"), `${b.matrix ? b.matrix.edge + " · " : ""}${matrixText(b)}`);
+      const note = h.describe(`edge:${b.target}`)?.note;
+      if (note) p.appendChild(el(d, "p", "ms-scope", note));
+      p.appendChild(btn(d, t("ms.changeArrival"), "band-change", () => h.openPicker({ mode: "band", index: sel.index }),
+                        b.kind === "voice" ? t("ms.bandVoiceTip") : t("ms.bandChangeTip")));
     }
   } else if (sel?.kind === "field") {
     const r = fieldRows(s).find((x) => x.key === sel.key);
     if (r) {
       kv(t("ms.kSource"), r.name);
       if (r.sample) kv(t("ms.kExample"), `«${r.sample}»`);
-      if (r.excluded) { path = r.excluded.path; kv(t("ms.kArrival"), t("ms.excluded")); }
+      if (r.excluded) {
+        path = r.excluded.path; kv(t("ms.kArrival"), t("ms.excluded"));
+        p.appendChild(btn(d, t("ms.linkTo"), "link-to", () => h.openPicker({ mode: "connect", field: r.key }), t("ms.linkToTip")));
+      }
       else {
         p.appendChild(el(d, "p", "ms-hint", t("ms.fieldNowhere")));
+        p.appendChild(btn(d, t("ms.linkTo"), "link-to", () => h.openPicker({ mode: "connect", field: r.key }), t("ms.linkToTip"), true));
         p.appendChild(btn(d, t("ms.exclude"), "exclude", () => h.exclude(r.key)));
       }
     }
+  } else if (sel?.kind === "arrival") {
+    // MICRO-PT91 · the arrival read backwards: the fields that reach it
+    const a = [...(s.desk?.arrivals ?? []), ...s.extraArrivals].find((x) => x.key === sel.key);
+    const info = h.describe(sel.key);
+    kv(t("ms.kArrival"), `${a?.label ?? info?.code ?? sel.key}${a?.detail ? ` · ${a.detail}` : info?.label ? ` · ${info.label}` : ""}`);
+    if (info?.tag) kv("", info.tag);
+    if (info?.note) p.appendChild(el(d, "p", "ms-scope", info.note));
+    const from = (s.desk?.connectors ?? []).filter((c) => c.arrival === sel.key);
+    p.appendChild(el(d, "div", "ms-sub", t("ms.arrivingHere", { n: String(from.length) })));
+    if (!from.length) p.appendChild(el(d, "p", "ms-hint", t("ms.noneArrives")));
+    for (const c of from) {
+      const b = btn(d, "", "arrival-from", () => h.select({ kind: "connector", id: c.id }), c.id);
+      b.classList.add("ms-from");
+      b.dataset.msFrom = c.id;
+      b.append(el(d, "span", "", c.record ? `${c.record} · ${c.source_path}` : c.source_path),
+               el(d, "span", `ms-chip st-${c.status}`, statusLabel(c.status)));
+      p.appendChild(b);
+    }
+    return p;
   } else if (sel?.kind === "file") {
     path = [];
     kv(t("ms.kSource"), t("ms.wholeFile"));

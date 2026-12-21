@@ -14401,7 +14401,7 @@ body.training-shut > main { margin-right: 40px; }
 .ms-col-h { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 0 6px; font-size: 0.74rem; }
 .ms-examples { display: flex; gap: 3px; flex-wrap: wrap; }
 .ms-examples .ms-btn { font-size: 0.7rem; padding: 0 6px; }
-.ms-field { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto auto; align-items: center; gap: 6px; padding: 2px 4px; margin: 1px 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-panel); cursor: pointer; min-height: 22px; }
+.ms-field { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto auto auto; align-items: center; gap: 6px; padding: 2px 4px; margin: 1px 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-panel); cursor: pointer; min-height: 22px; }
 .ms-field.selected, .ms-arrival.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .ms-field.st-missing { border-color: var(--danger-border, var(--danger)); }
 .ms-fname { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -14435,6 +14435,32 @@ body.training-shut > main { margin-right: 40px; }
 .ms-classbox .ms-btn { display: flex; gap: 5px; align-items: center; text-align: left; white-space: normal; }
 .ms-band { margin: 6px 8px 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-subtle); }
 .ms-band-h { font-size: 0.74rem; color: var(--text-muted); margin-bottom: 4px; }
+/* MICRO-PT91 · «Collega a…», the arrival read backwards, the searches, the selector */
+.ms-band-h { display: flex; align-items: center; gap: 6px; }
+.ms-search-own { width: 11em; font-size: 0.72rem; }
+.ms-root { position: relative; }
+.ms-linkto { font-size: 0.66rem; padding: 0 6px; line-height: 1.4; }
+.ms-field.st-missing .ms-linkto { border-color: var(--danger); color: var(--danger); }
+.ms-field:not(.st-missing):not(:hover):not(.selected) .ms-linkto { opacity: 0.35; }
+.ms-dot { cursor: crosshair; touch-action: none; }
+.ms-field.from-arrival { background: var(--bg-hover); }
+.ms-arrival { cursor: pointer; }
+.ms-band .ms-bandrow .ms-btn { padding: 0 6px; font-size: 0.7rem; }
+.ms-band .ms-bandrow { grid-template-columns: minmax(0, 0.55fr) auto minmax(0, 1fr) auto auto; }
+.ms-scope { margin: 2px 0 4px; font-size: 0.72rem; color: var(--text-muted); line-height: 1.35; }
+.ms-from { display: flex; justify-content: space-between; align-items: center; gap: 6px; text-align: left; white-space: normal; font-family: var(--font-mono); font-size: 0.72rem; }
+.ms-picker { position: absolute; z-index: 5; top: 52px; left: 50%; transform: translateX(-50%); width: min(620px, calc(100% - 24px)); max-height: calc(100% - 70px); display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: 0 10px 32px rgba(0, 0, 0, 0.28); }
+.ms-picker-h { display: flex; align-items: center; gap: 6px; }
+.ms-picker-q { font: inherit; width: 100%; box-sizing: border-box; padding: 4px 6px; }
+.ms-picker-list { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+.ms-picker-g { font-size: 0.7rem; color: var(--text-muted); margin: 6px 0 1px; font-weight: 600; }
+.ms-pick { font: inherit; display: flex; flex-direction: column; align-items: stretch; gap: 1px; text-align: left; padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-sunken); color: var(--text); cursor: pointer; }
+.ms-pick:hover, .ms-pick:focus-visible { border-color: var(--accent); background: var(--bg-hover); }
+.ms-pick-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ms-pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-pick-name b { font-family: var(--font-mono); }
+.ms-pick-tag { color: var(--text-faint); font-family: var(--font-mono); font-size: 0.68rem; }
+.ms-pick-note { font-size: 0.7rem; color: var(--text-muted); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-left: 22px; }
 .ms-bandrow { display: grid; grid-template-columns: minmax(0, 0.55fr) auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 2px 4px; border-radius: var(--radius-sm); cursor: pointer; }
 .ms-bandrow:hover, .ms-bandrow.selected { background: var(--bg-hover); }
 .ms-band-src { font-family: var(--font-mono); font-size: 0.72rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

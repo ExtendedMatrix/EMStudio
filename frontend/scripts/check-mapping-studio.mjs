@@ -117,6 +117,147 @@ if (existsSync(DER)) {
   ok(c.mapping && c.mapping.records[1].column_mappings["DecorationType#2"]?.source_path === "DecorationType", "an XML field reaches a second arrival: a second entry on its path");
 }
 
+// ── MICRO-PT91 · «Collega a…», the arrival read backwards, the searches ──
+{
+  const C = await load("mapping-catalog.ts");
+  const PT = "PropertyNode";   // the library's mapping_property_node_type (bridge /mapping-catalog)
+  const items = C.arrivalCatalog(PT, "it");
+  const kinds = new Set(items.map((i) => i.kind));
+  ok(["class", "quale", "property"].every((k) => kinds.has(k)), "PT91 · the catalogue has classes, qualia and properties");
+  for (const g of ["em", "qualia", "crm", "crmarchaeo", "crmsci", "crmdig", "crminf", "crmgeo", "hdto", "dln", "props"])
+    ok(items.some((i) => i.group === g), `PT91 · …and the group ${g}`);
+  const ap11 = C.searchPicks(items, "AP11");
+  ok(ap11[0]?.key.startsWith("prop:crmarchaeo:AP11"), "PT91 · «AP11» finds the CRMarchaeo property first");
+  ok(ap11[0].note.length > 20, "…with its scope note under the name");
+  eq(C.searchPicks(items, "E22")[0]?.code, "E22", "PT91 · «E22» finds E22 first");
+  eq(C.searchPicks(items, "P2")[0]?.code, "P2", "PT91 · «P2» finds P2 first");
+  const strato = C.searchPicks(items, "strato");
+  ok(strato.some((i) => i.key === "node:US"), "PT91 · «strato» (Italian) finds the stratigraphic unit");
+  ok(C.searchPicks(C.arrivalCatalog(PT, "en"), "strato").some((i) => i.key === "node:US"), "…in an English session too (EN and IT searched)");
+  ok(C.searchPicks(items, "physical object").some((i) => i.key === "class:crm:E19_Physical_Object"), "PT91 · a class by the words of its label");
+  ok(C.searchPicks(items, "unita stratigrafica").length > 0, "PT91 · accents folded («unità»)");
+  ok(C.searchPicks(items, "", ["class"]).every((i) => i.kind === "class"), "PT91 · a place narrows the kinds it accepts");
+  const edges = C.edgeCatalog("it");
+  ok(edges.some((i) => i.key === "edge:overlies" && i.band?.edge_type === "overlies") && edges.some((i) => i.kind === "property"),
+     "PT91 · the band's catalogue: EM edges and CIDOC-family properties");
+  ok(items.filter((i) => i.kind === "quale").every((i) => i.column?.property_name && i.column?.node_type === PT), "PT91 · a quale is written with the property type and its id");
+  ok(!items.some((i) => i.key === `node:${PT}`), "PT91 · the property type itself is not offered bare (a quale names it)");
+  // the catalogue module names no type and no edge either
+  const src = await readFile(`${SRC}mapping-catalog.ts`, "utf8");
+  for (const name of ["StratigraphicUnit", "EpochNode", "DocumentNode", "PropertyNode", "has_property", "is_after", "overlies", "equals", "US", "USVs", "AuthorNode", "E55_Type"])
+    ok(!Sorg.nomina(src, name), `mapping-catalog.ts never names ${name}: it reads the vendored files`);
+
+  if (existsSync(S3D)) {
+    const text = await readFile(S3D, "utf8");
+    const pya = JSON.parse(text);
+    const f = { path: "x.json", mapping: pya, saved: JSON.stringify(pya) };
+    const E19 = items.find((i) => i.key === "class:crm:E19_Physical_Object");
+    const quale = items.find((i) => i.key === "quale:material") ?? items.find((i) => i.kind === "quale");
+    const desk0 = { counts: M.countNotes(pya), families: [], band: [], excluded: [], arrivals: [], connectors: [] };
+    const st = { ...M.emptyStudio("a"), file: f, desk: desk0 };
+    // 1 · a missing field connected to E19: born to validate, noted
+    const before = M.countNotes(pya).to_validate;
+    const r1 = M.connectToValidate(st, "::descrizione", M.arrivalOfPick(E19), { name: "E.D.", orcid: "0000-0002-9999-0678" }, "2026-12-21");
+    const e1 = M.entryAt(r1.mapping, r1.path);
+    ok(e1 && e1.cidoc === "crm:E19_Physical_Object" && e1.is_linked_entity === true, "PT91 · a missing field connected to E19: a linked entity of the class");
+    eq(M.statusOf(e1), "to_validate", "…born «to validate»");
+    eq(M.notesOf(e1).at(-1).author, "E.D.", "…with who drew it");
+    eq(M.notesOf(e1).at(-1).date, "2026-12-21", "…and when");
+    ok(!("descrizione" in (r1.mapping.excluded_columns ?? {})), "…it left excluded_columns");
+    eq(M.countNotes(r1.mapping).to_validate, before + 1 + 0, "…and the counter «da validare» says it");
+    ok(M.dirtyOf({ ...f, mapping: r1.mapping }), "…the file is marked modified");
+    // 2 · a field connected to a quale
+    const r2 = M.connectToValidate(st, "::nuovo_campo", M.arrivalOfPick(quale), { name: "E.D." }, "2026-12-21");
+    eq(M.entryAt(r2.mapping, ["column_mappings", "nuovo_campo"]).property_name, quale.code, "PT91 · a field connected to a quale: its property_name");
+    // 3 · a connected column gets one more arrival (also, grammar 1.8)
+    const r3 = M.connectToValidate(st, "::colore", M.arrivalOfPick(E19), { name: "E.D." }, "2026-12-21");
+    ok(r3.path.includes("also") && M.entryAt(r3.mapping, r3.path).cidoc === E19.column.cidoc, "PT91 · a connected table column: the new arrival in its also");
+    eq(M.statusOf(M.entryAt(r3.mapping, r3.path)), "to_validate", "…to validate, on the arrival of also");
+    // 4 · the arrival of a connector changed, and the link property of a linked entity
+    const deskC = { ...desk0, arrivals: [M.arrivalOfPick(E19)], connectors: [{ id: "descrizione→class:crm:E19_Physical_Object", column: "descrizione", record: null,
+      source_path: "descrizione", arrival: E19.key, status: "to_validate", transforms: [], path: ["column_mappings", "descrizione"] }] };
+    const st1 = { ...st, file: { ...f, mapping: r1.mapping }, desk: deskC };
+    const E57 = items.find((i) => i.key === "class:crm:E57_Material");
+    const r4 = M.replaceArrival(st1, deskC.connectors[0], M.arrivalOfPick(E57), { name: "E.D." }, "2026-12-21");
+    const e4 = M.entryAt(r4.mapping, ["column_mappings", "descrizione"]);
+    eq(e4.cidoc, "crm:E57_Material", "PT91 · the arrival changed: the new class written");
+    ok(M.notesOf(e4).at(-1).text.includes("E19") && M.notesOf(e4).at(-1).text.includes("E57") && M.notesOf(e4).at(-1).author === "E.D.",
+       "…with a note of who changed it, from what, to what");
+    ok(r4.id.endsWith("→class:crm:E57_Material"), "…the connector keeps its field and takes the new arrival");
+    const US = items.find((i) => i.key === "node:US");
+    const r4b = M.replaceArrival(st1, deskC.connectors[0], M.arrivalOfPick(US), { name: "E.D." });
+    const e4b = M.entryAt(r4b.mapping, ["column_mappings", "descrizione"]);
+    ok(e4b.node_type === "US" && !("cidoc" in e4b) && !("is_linked_entity" in e4b), "PT91 · a class changed for an EM type: the class's keys leave");
+    eq(M.replaceArrival(st1, deskC.connectors[0], M.arrivalOfPick(E19)).error, "ms.sameArrival", "PT91 · the same arrival: nothing to change");
+    const P45 = items.find((i) => i.key === "prop:crm:P45_consists_of");
+    const r5 = M.withLinkProperty(st1, deskC.connectors[0], P45, { name: "E.D." });
+    eq(M.entryAt(r5.mapping, ["column_mappings", "descrizione"]).link_cidoc, "crm:P45_consists_of", "PT91 · a property on a linked entity: its link_cidoc");
+    const deskQ = { ...desk0, arrivals: [M.arrivalOfPick(quale)], connectors: [{ ...deskC.connectors[0], arrival: quale.key }] };
+    eq(M.withLinkProperty({ ...st1, desk: deskQ }, deskQ.connectors[0], P45).error, "ms.propNeedsClass", "PT91 · a property on a quale: refused, said why");
+    // 5 · taken away from the panel, with a note
+    const r6 = M.removeWithNote(st1, deskC.connectors[0], { name: "E.D." }, "2026-12-21");
+    ok(r6 && !r6.column_mappings.descrizione && M.notesOf(r6.excluded_columns.descrizione).some((n) => n.text.startsWith("Arrival removed")),
+       "PT91 · an arrival taken away: the note says who and when, the field goes back with its notes");
+    // 6 · the band: a voice of the subsystem gets a PROPOSAL, the edge stays
+    const voicePath = ["column_mappings", "rapporti", "voices", "Copre"];
+    const deskB = { ...desk0, band: [{ kind: "voice", source: "Copre", target: "overlies", target_kind: "edge", status: "certain", notes: [], path: voicePath, matrix: { edge: "is_after", reading: "after" } }] };
+    const AP11 = edges.find((i) => i.key === "prop:crmarchaeo:AP11_has_physical_relation_to");
+    const r7 = M.bandChange({ ...st, desk: deskB }, 0, AP11, { name: "E.D." }, "2026-12-21");
+    ok(r7.proposal && !("edge_type" in M.entryAt(r7.mapping, voicePath)), "PT91 · a voice of pyArchInit: the edge is not changed (the subsystem decides)");
+    eq(M.statusOf(M.entryAt(r7.mapping, voicePath)), "to_validate", "…the proposal is a note to validate on the voice");
+    ok(M.notesOf(M.entryAt(r7.mapping, voicePath)).at(-1).text.includes("AP11"), "…naming what was chosen");
+    ok(JSON.stringify(pya) === f.saved, "PT91 · the file read is never changed in place");
+    // 7 · the arrival read backwards: rendered, its connectors and fields light up
+    const { parseHTML } = await import("linkedom");
+    const { document: doc, window: win } = parseHTML("<!doctype html><html><body></body></html>");
+    win.requestAnimationFrame = () => 0;
+    const deskR = { ...desk0, arrivals: [M.arrivalOfPick(E19), M.arrivalOfPick(quale)], connectors: [
+      { id: "a→" + E19.key, column: "a", record: null, source_path: "a", arrival: E19.key, status: "to_validate", transforms: [], path: ["column_mappings", "a"] },
+      { id: "b→" + E19.key, column: "b", record: null, source_path: "b", arrival: E19.key, status: "certain", transforms: [], path: ["column_mappings", "b"] },
+      { id: "c→" + quale.key, column: "c", record: null, source_path: "c", arrival: quale.key, status: "certain", transforms: [], path: ["column_mappings", "c"] }] };
+    const sel = { ...st, desk: deskR, selection: { kind: "arrival", key: E19.key } };
+    const calls = [];
+    const h = new Proxy({}, { get: (_t, k) => k === "glyph" ? () => "" : k === "describe" ? (key) => items.find((i) => i.key === key) ?? null : (...a) => calls.push([k, ...a]) });
+    const root = M.renderStudio(doc, sel, h);
+    doc.body.appendChild(root);
+    eq([...root.querySelectorAll(".ms-field.selected")].map((x) => x.dataset.msField).sort(), ["::a", "::b"], "PT91 · an arrival selected: the fields that reach it light up");
+    ok(root.querySelector(`[data-ms-arrival="${E19.key}"]`).classList.contains("selected"), "…the arrival too");
+    eq(root.querySelectorAll("[data-ms-from]").length, 2, "…and the panel lists the entries that arrive there");
+    ok(root.querySelector("[data-ms=selected]").textContent.includes(E19.note.slice(0, 30)), "…with the scope note of the class");
+    root.querySelector(`[data-ms-arrival="${quale.key}"]`).dispatchEvent(new win.Event("click"));
+    eq(calls.at(-1), ["select", { kind: "arrival", key: quale.key }], "PT91 · a click on an arrival selects it");
+    root.querySelector('[data-ms-link="::c"]').dispatchEvent(new win.Event("click"));
+    eq(calls.at(-1), ["openPicker", { mode: "connect", field: "::c" }], "PT91 · «Collega a…» on a field opens the selector");
+    ok(root.querySelector("[data-ms=arrival-search]") && root.querySelector("[data-ms=band-search]"), "PT91 · a search at the head of the arrivals and of the band");
+    const r8 = M.renderStudio(doc, { ...sel, arrivalSearch: "E19", selection: null }, h);
+    ok(r8.querySelector(`[data-ms-arrival="${E19.key}"]`) && !r8.querySelector(`[data-ms-arrival="${quale.key}"]`), "PT91 · the search of the right column filters the arrivals");
+    const r8b = M.renderStudio(doc, { ...sel, arrivalSearch: "oggetto fisico", selection: null }, h);
+    ok(!r8b.querySelector(`[data-ms-arrival="${quale.key}"]`), "…by the words of the definition too");
+    const pk = { ...sel, picker: { for: { mode: "connect", field: "::a" }, query: "AP11", hits: C.searchPicks(items, "AP11"), title: "x" } };
+    const r9 = M.renderStudio(doc, pk, h);
+    ok(r9.querySelector("[data-ms=picker] [data-ms-pick]")?.dataset.msPick.startsWith("prop:crmarchaeo:AP11"), "PT91 · the selector draws its hits, grouped, the best first");
+    ok(r9.querySelector("[data-ms-pick-group]"), "…under their family");
+  }
+  if (existsSync(DER)) {
+    // a link between records of an XML package: its property really changes
+    const der = JSON.parse(await readFile(DER, "utf8"));
+    const i = (der.record_links ?? []).findIndex((x) => x && typeof x === "object");
+    if (i >= 0) {
+      const desk = { counts: {}, families: [], excluded: [], connectors: [], arrivals: [],
+        band: [{ kind: "record_link", source: "x", target: String(der.record_links[i].cidoc ?? der.record_links[i].edge_type), target_kind: "cidoc", status: "certain", notes: [], path: ["record_links", i] }] };
+      const st = { ...M.emptyStudio("a"), file: { path: "d.json", mapping: der, saved: JSON.stringify(der) }, desk };
+      const P46 = C.edgeCatalog("en").find((x) => x.key === "prop:crm:P46_is_composed_of");
+      const r = M.bandChange(st, 0, P46, { name: "E.D." }, "2026-12-21");
+      const e = M.entryAt(r.mapping, ["record_links", i]);
+      ok(!r.proposal && e.cidoc === "crm:P46_is_composed_of" && !("edge_type" in e), "PT91 · a relation's arrival changed (a link between records): its property written");
+      eq(M.statusOf(e), "to_validate", "…to validate, with a note");
+    }
+  }
+  const i18nSrc = await readFile(new URL("../src/i18n.ts", import.meta.url), "utf8");
+  for (const k of ["ms.linkTo", "ms.changeArrival", "ms.arrivingHere", "ms.pickSearch", "ms.bandVoiceTip", "ms.propNeedsClass", "ms.pg.crmarchaeo", "ms.pg.props", "ms.arrivalSearch", "ms.bandSearch"])
+    eq((i18nSrc.match(new RegExp('"' + k.replace(/\./g, "\\.") + '"', "g")) ?? []).length, 2, `PT91 · ${k} in EN and IT`);
+}
+
 // ── window 2 ──
 eq(I.whereText({ ...I.EMPTY_IMPORT, plan: { per_site: true, graphs: [{}, {}, {}], coverage: {} } }).length > 0, true, "where it goes, in words");
 
