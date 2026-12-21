@@ -134,7 +134,7 @@ try:
         promote_of[curie] = nts
 except Exception as exc:                                # noqa: BLE001
     print(f"cidoc_classes: no promotion targets ({exc})", file=sys.stderr)
-classes, versions = {}, {}
+classes, versions, properties = {}, {}, {}
 for f in sorted(reg.glob("*.generated.json")):
     doc = json.loads(f.read_text(encoding="utf-8"))
     prefix = doc["prefix"]
@@ -148,13 +148,27 @@ for f in sorted(reg.glob("*.generated.json")):
                           "family": c.get("family") or "entity", "ontology": prefix,
                           "note": (m.group(1) if m else first)[:400],
                           "promote": promote_of.get(curie, [])}
+    # MICRO-PT91 (E.D., 21 Dec 2026) · the PROPERTIES too, forward only (the
+    # inverse «…i» is the same property read back): the mapper's «Collega a…»
+    # and the band «Relazioni» search them by code, label and scope note
+    for local, p in (doc.get("properties") or {}).items():
+        code = str(p.get("code") or "")
+        if code.endswith("i") or "." in code:    # P102.1: a property of a property
+            continue
+        note = re.sub(r"^.*?Scope note:\s*", "", str(p.get("scope_note") or ""), flags=re.S).strip()
+        first = note.split("\n")[0]
+        m = re.match(r"(.+?\.)(\s|$)", first)
+        properties[f"{prefix}:{local}"] = {"code": code, "label": p.get("label"), "ontology": prefix,
+                                           "domain": p.get("domain") or [], "range": p.get("range") or [],
+                                           "note": (m.group(1) if m else first)[:400]}
 doc = {"_generated": "frontend/scripts/sync-datamodels.sh from s3Dgraphy cidoc_registry (MICRO-PT66)",
        "families_version": fams.get("version"), "ontologies": versions,
        "families": [{"id": f["id"], "label": f["label"], "anchors": f.get("anchors", [])}
                     for f in fams["families"]],
-       "classes": dict(sorted(classes.items()))}
+       "classes": dict(sorted(classes.items())),
+       "properties": dict(sorted(properties.items()))}
 out.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-print(f"cidoc_classes.json: {len(classes)} classes, {sum(1 for c in classes.values() if c['promote'])} promotable")
+print(f"cidoc_classes.json: {len(classes)} classes, {sum(1 for c in classes.values() if c['promote'])} promotable, {len(properties)} properties")
 PYEOF
 fi
 mkdir -p "$DST/icons2d"
