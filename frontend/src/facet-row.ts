@@ -115,8 +115,20 @@ function graphFill(doc: DocLike): FacetFill {
 function hdtFill(doc: DocLike): FacetFill {
   const he = heritageEntities(doc);
   const twins = nodesOf(doc).filter((n) => isA(n.node_type, "HDTNode"));
+  // MICRO-PT92 · F2 · a work valued as heritage (an HC10 valuation `values` a
+  // work: the crown, s3Dgraphy heritage.crowned_works) fills the facet too
+  const valued = new Set(edgesOf(doc).filter((e) => e.edge_type === "values"
+    && isA(nodesOf(doc).find((n) => n.id === e.source)?.node_type, "HeritageValuationNode")).map((e) => e.target));
+  if (!he.length && !twins.length && valued.size) {
+    return { id: "hdt", fill: 1, word: "pt92.word.crowned", vars: { n: valued.size }, empty: false, missing: null, gesture: null };
+  }
   if (!he.length && !twins.length) {
-    return { id: "hdt", fill: 0, word: "facet.word.empty", empty: true, missing: "facet.miss.hdt", gesture: "pick-hdt" };
+    // MICRO-PT92 · F3 · the gesture that fills it: «crown a work» when the
+    // graph has works (the HDT is a crowned work), else open an HDT
+    const works = worksOf(doc).length;
+    return works
+      ? { id: "hdt", fill: 0, word: "facet.word.empty", empty: true, missing: "pt92.missHdtWorks", missingVars: { n: works }, gesture: "crown-work" }
+      : { id: "hdt", fill: 0, word: "facet.word.empty", empty: true, missing: "facet.miss.hdt", gesture: "pick-hdt" };
   }
   const heIds = new Set(he.map((n) => n.id)), twinIds = new Set(twins.map((n) => n.id));
   const linked = edgesOf(doc).some((e) => (heIds.has(e.source) && twinIds.has(e.target)) || (heIds.has(e.target) && twinIds.has(e.source)));
@@ -183,12 +195,39 @@ export interface FacetRowActions {
   dismiss?(): void;
 }
 
-/** The row «Look as: Matrix ▬ 12 US · Graph ▬ 212 nodes · HDT ▬ complete». */
-export function renderFacetRow(host: HTMLElement, fills: FacetFill[], active: FacetId | null, a: FacetRowActions): HTMLElement {
+/** MICRO-PT92 · F1 · under this width the row is a drop-down menu */
+export const FACET_ROW_COMPACT_PX = 560;
+
+/** The row «Look as: Matrix ▬ 12 US · Graph ▬ 212 nodes · HDT ▬ complete».
+ *  MICRO-PT92 · F1: the FIRST ROW of the window's head, in the flow (it pushes
+ *  the commands down, it never covers them); `compact` (a narrow window): a
+ *  drop-down menu. F3: an empty facet stays visible, DASHED, its gesture in
+ *  its title (and in the one-line box when chosen); the lab's Landscape has a
+ *  dotted border (style.css). */
+export function renderFacetRow(host: HTMLElement, fills: FacetFill[], active: FacetId | null, a: FacetRowActions,
+                               compact = false): HTMLElement {
   host.textContent = "";
   host.classList.add("facet-row");
-  host.dataset.facetRow = "1";
+  host.classList.toggle("facet-row-compact", compact);
+  host.dataset.facetRow = compact ? "compact" : "1";
   host.appendChild(el("span", "facet-row-k", a.t("facet.lookAs")));
+  if (compact) {
+    const sel = document.createElement("select");
+    sel.className = "facet-select";
+    sel.dataset.facetSelect = active ?? "";
+    for (const f of fills) {
+      const def = facetsHere().find((x) => x.id === f.id);
+      const o = new Option(`${a.t(def?.label ?? f.id)} · ${a.t(f.word, f.vars)}${f.empty && f.gesture ? ` — ${a.t(`fgo.${f.gesture}`)}` : ""}`, f.id);
+      o.dataset.facet = f.id;
+      if (f.empty) o.dataset.empty = "1";
+      if (f.id === active) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.addEventListener("change", () => a.pick(sel.value as FacetId));
+    sel.addEventListener("pointerdown", (e) => e.stopPropagation());
+    host.appendChild(sel);
+    return host;
+  }
   for (const f of fills) {
     const b = el("button", `facet-chip${f.id === active ? " on" : ""}${f.empty ? " empty" : ""}`) as HTMLButtonElement;
     b.type = "button";
@@ -197,7 +236,8 @@ export function renderFacetRow(host: HTMLElement, fills: FacetFill[], active: Fa
     b.setAttribute("aria-pressed", f.id === active ? "true" : "false");
     const def = facetsHere().find((x) => x.id === f.id);
     const word = a.t(f.word, f.vars);
-    b.title = `${a.t(def?.label ?? f.id)} · ${word}${f.missing ? `\n${a.t(f.missing, f.missingVars)}` : ""}`;
+    b.title = `${a.t(def?.label ?? f.id)} · ${word}${f.missing ? `\n${a.t(f.missing, f.missingVars)}` : ""}${f.empty && f.gesture ? `\n→ ${a.t(`fgo.${f.gesture}`)}` : ""}`;
+    if (f.empty && f.gesture) b.dataset.facetFills = f.gesture;
     b.appendChild(el("span", "facet-name", a.t(def?.label ?? f.id)));
     const bar = el("span", "facet-bar");
     const inner = el("span", "facet-bar-in");

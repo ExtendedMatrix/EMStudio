@@ -65,6 +65,8 @@ export interface DoorsInput {
   openPath(): void;
   /** the training path of a door (em-academy) */
   training(door: DoorId, path: string): void;
+  /** MICRO-PT92 T1 · «Training paths»: the two-column window (in the app · em-academy) */
+  trainingPaths?(): void;
   setOpenLast(on: boolean): void;
   close(): void;
 }
@@ -146,8 +148,15 @@ export function renderDoors(root: HTMLElement, a: DoorsInput): HTMLElement {
   side.appendChild(list);
   // P5 · the training path of a door, when em-academy has one (else nothing)
   const tr = DOORS.filter((d) => d.training);
-  if (tr.length) {
+  if (tr.length || a.trainingPaths) {
     const t = el("div", "doors-training");
+    // MICRO-PT92 T1 · the paths, all of them: those in the app and em-academy's catalogue
+    if (a.trainingPaths) {
+      const all = btn("doors-training-link doors-training-all", a.t("pt92.trw.doors"), { doorsTrainingAll: "1" });
+      all.title = a.t("pt92.trw.doorsTitle");
+      all.addEventListener("click", () => a.trainingPaths!());
+      t.appendChild(all);
+    }
     for (const d of tr) {
       const l = btn("doors-training-link", a.t("doors.training", { door: a.t(`doors.${d.id}`) }), { doorsTraining: d.id });
       l.title = a.t("doors.trainingTitle", { path: d.training! });

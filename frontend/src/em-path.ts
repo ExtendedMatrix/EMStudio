@@ -40,7 +40,9 @@ export type DoorId =
 /** the gestures a door or a material can light (main.ts binds each to what exists) */
 export type GestureId =
   | "first-unit" | "open-space" | "add-source" | "pick-hdt" | "mapper" | "story"
-  | "inspect" | "bring-in" | "open-graph" | "first-usv";
+  | "inspect" | "bring-in" | "open-graph" | "first-usv"
+  /** MICRO-PT92 · F3 · the HDT facet's gesture: crown a work (the Study's «The thing») */
+  | "crown-work";
 
 /** the facets (facet-row.ts): the public ones and the lab's */
 export type FacetId = "matrix" | "graph" | "hdt" | "work" | "landscape";

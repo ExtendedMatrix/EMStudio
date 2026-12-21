@@ -710,7 +710,11 @@ const BUILTIN_WORKSPACES: WorkspacePreset[] = [
 // vediamo) e va messo accanto a Stratigraphy») · its label is «Pattern» (a
 // provisional name: Pattern or HDT is still open), its place the second, right
 // after Stratigraphy; the id stays «functional» (every saved desk is keyed by it)
-if (FUNCTIONAL) BUILTIN_WORKSPACES.splice(BUILTIN_WORKSPACES.findIndex((w) => w.id === "canvas") + 1, 0, FUNCTIONAL);
+// MICRO-PT92 P1 (E.D., 21 Dec 2026: «la scheda Palinsesto sparisce; Spazio ha
+// tre modi: 3D, Mappa, Cubo dei dati») · the tab left the bar: it is PARKED
+// below (its saved desk carried through untouched, a persisted active id
+// «functional» falls back to Stratigraphy), and its desk stays reachable as a
+// model of the «+» («functional-desk», «functional-a», «functional-b»).
 
 /**
  * PARKED · the arrangements that left the bar on 28 September 2026 and wait to
@@ -759,6 +763,8 @@ export const PARKED_WORKSPACES: WorkspacePreset[] = [
                      b: { win: "inspector" } } },
     },
   },
+  // MICRO-PT92 P1 · the Palimpsest desk (lab), parked: not a tab any more
+  ...(FUNCTIONAL ? [FUNCTIONAL] : []),
   // (6 · ANNOTATOR went with MICRO-VIEWER-UNICO: it was Fonti with the reader
   // large, and the reader is the Viewer of Fonti now. A saved Annotator opens
   // Fonti — `initial` — and a window of its type opens a Viewer: `migrateWin`.)

@@ -362,7 +362,7 @@ import { ERROR_MANUAL_MIN, ERROR_PROFILES, normaliseErrorChoice, type ErrorChoic
 import { lastThreadResult, spaceThreadDefault, spaceThreadWanted, threadSupport } from "./tiles-remote";
 /** MICRO-ME5 · the Space (and the Doc's tilesets) in a thread of its own: the switch as left, else this machine's default */
 const spaceThreadOn = (): boolean => spaceThreadWanted(getSettings().viewer, spaceThreadDefault());
-import { mountGeoSpace, type GeoSpaceDeps } from "./geo-space";
+import { mountGeoSpace, type GeoSpaceDeps, type GeoSpace } from "./geo-space";
 import { mountGisSpace, type GisDocumentAsk, type GisSpace, type GisSpaceDeps } from "./gis-space";
 import { horizontalsOf, layerKey, layersOfValues, mountLayerSpace, verticalsOf, type LayerSpace, type LayerTool, type PluginLayer } from "./plugin-layers";
 import { STUDY_ONLY, studyOnlyNodes } from "./study-only";
@@ -643,7 +643,7 @@ import { HEADER_KEY as PT86_HEADER, PROFILE_MATERIALS as PT86_PROFILE_MATERIALS,
          firstGesture as pt86First, isEmPathName, materialEvidence, newStudyPath, parseEmPath, readStudyPath, studyPathValue,
          withMaterial as pt86WithMaterial, type DoorId as Pt86Door, type FacetId as Pt86Facet, type GestureId as Pt86Gesture,
          type MaterialId as Pt86Material, type StudyPath as Pt86Path } from "./em-path";
-import { facetFills, facetsHere, renderFacetEmpty, renderFacetRow } from "./facet-row";
+import { FACET_ROW_COMPACT_PX, facetFills, facetsHere, renderFacetEmpty, renderFacetRow } from "./facet-row";
 import { renderDoors, renderHave, type ProfileChip as Pt86Profile, type RecentStudy as Pt86Recent } from "./doors-screen";
 import { heritageCandidates, inspectDocUrl, renderInspect, type Candidate as Pt86Candidate, type InspectGraph as Pt86Graph } from "./inspect";
 import { questionInDescription, renderStudyFrame } from "./study-frame";
@@ -680,6 +680,35 @@ const hdtKindWins: Map<string, HdtFilterKind> = HDT_ON ? (() => {
 })() : new Map<string, HdtFilterKind>();
 /** MICRO-PT43 · the work whose HDT panel the Study setup shows (null: the main object's) */
 let hdtSetupWork: string | null = null;
+// MICRO-PT92 · the state of the study born with the file and of the measures
+// (declared here, at the top: read by renders that may run during the boot)
+import { worksOf as worksOfFacet } from "./work-facet";
+import { unitPropertyMeasure } from "./unit-properties";
+import { birthPlan as pt92Plan, studyProposals as pt92Proposals, type BirthPlan as Pt92Plan } from "./study-birth";
+import { fetchWorkLives, renderWorkBands, type WorkLives as Pt92Lives } from "./work-bands";
+/** F4 · the works in time (/work-lives), per graph revision */
+let pt92LivesAnswer: { key: string; v: Pt92Lives | null } | null = null;
+let pt92LivesAsked = "";
+/** F4 · the windows looking through Work that chose its graph instead of the bands */
+const pt92BandOff = new Set<string>();
+/** S1 · the study born at the open of a store, and the undo depth right after it */
+const pt92Born = new WeakMap<DocumentStore, { depth: number; plan: Pt92Plan }>();
+/** S2 · the proposals, per store revision */
+let pt92PropCache: { st: DocumentStore; rev: number; v: ReturnType<typeof pt92Proposals> } | null = null;
+/** S4 · the measure of the units' properties, per store revision and language */
+/** MICRO-PT92 P1 · the territory of each Space, for the 3D / Map / Cube modes of its head */
+const pt92GeoOf = new Map<string, GeoSpace>();
+/** MICRO-PT92 P1 · the Palimpsest desk is a model of the «+» (lab, its switch on) */
+const FUNCTIONAL_DESK_ON = WORKSPACE_TEMPLATES.some((w) => w.id === "functional-desk");
+let pt92PropsCache: { st: DocumentStore; rev: number; lang: string; v: ReturnType<typeof unitPropertyMeasure> } | null = null;
+const PT92_ORDER: readonly string[][] = [
+  ["frame", "pt92-facet", "desk-card", "hdto", "setup-substudies"],
+  ["setup-hdt", "objects"],
+  ["bib-study"],
+  ["desk-dash"],
+];
+const PT92_FILE: readonly string[] = ["graph", "meta", "site", "georef"];
+const PT92_FILE_SEEN = "emstudio.study.fileSeen";
 if (HDT_ON) {
   setHdtHost({
     bridge: () => bridgeUrl(),
@@ -1212,6 +1241,7 @@ import {
   familyOfLeaf,
   isAdornmentNodeType,
   NODE_FAMILIES,
+  nodeFamilyOf,
   nodeLeaf,
   TEMPLATES,
   UNKNOWN_EDGE_LEAF,
@@ -1496,6 +1526,7 @@ import {
 } from "./menu-ui";
 import { MENUS, currentPlatform, optionOn, setSlotRuns, type Row as MenuRow, type RunRow } from "./menu-table";
 import * as TR from "./training";
+import * as TRW from "./training-catalogue";
 import { askBringIn } from "./bring-in";
 // MICRO-PL17 (W14) · the plugins loaded from disk: their commands in the slots of phase 1
 import {
@@ -11852,6 +11883,11 @@ function loadDocument(
       completedAtOpen.push(t("emtree.noteGeo"));
     }
   }
+  // MICRO-PT92 · S1 · a file with a title or a code and no study: the study
+  // is born now, with them (one undo step; the Study window says it, green,
+  // with «Undo»). A completion of the open as the georeference above: the
+  // next Save writes it, closing does not ask (B6)
+  if (pt92BirthAtOpen(loaded, sourceName, fromRoom)) completedAtOpen.push(t("pt92.noteBorn"));
   if (placeholdersRemoved) completedAtOpen.push(tn("emtree.notePlaceholders", placeholdersRemoved));
   // MICRO-CONTENTS-1 B6 · a graph of a FILE that EMStudio completed while
   // opening it is not «modified»: nobody did anything. The completion is said
@@ -21255,7 +21291,8 @@ async function bridgeUrl(): Promise<string> {
 }
 /** The bridge level this editor expects (`BRIDGE_LEVEL` in tools/em_bridge.py). */
 // 93 = /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02)
-const BRIDGE_LEVEL_WANTED = 104;   // 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
+// 105 = POST /work-lives, the works in time for the Work facet's bands (MICRO-PT92)
+const BRIDGE_LEVEL_WANTED = 105;   // 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
 /** MICRO-INSTALLER-PULSANTE p.3 · the bridge that answers says its level; one
  *  that differs from BRIDGE_LEVEL_WANTED is said in the Log (its url, pid, since
  *  when) and in a notice — once per bridge. Asked at start, while the sidecar
@@ -24812,6 +24849,7 @@ function fwEmptyRow(el: HTMLElement): void {
     if (w && w.type === "table") rvSetTab(w, "proposals");
     if (w) { winAreas.get(w.id)?.scrollIntoView?.({ block: "nearest" }); winAreas.get(w.id)?.classList.add("fw-flash"); setTimeout(() => winAreas.get(w.id)?.classList.remove("fw-flash"), 900); }
     else if (WORKSPACES.some((x) => x.id === "functional")) setWorkspace("functional" as WorkspaceId);
+    else openReview(activeWin(), "proposals");   // MICRO-PT92 P1 · the Palimpsest tab parked: the Review where you are
   });
   act("read-as", t("fo.empty.readAs"), t("fo.empty.readAsTitle"), () => { void jarReadAs(); });
   const proof = FO_ON ? foProofPath() : null;
@@ -38074,6 +38112,12 @@ function mountGraphCanvas(cv: HTMLCanvasElement, mini: HTMLCanvasElement,
   facetEmptyHost.className = "facet-empty-host hidden";
   facetEmptyHost.addEventListener("pointerdown", (e) => e.stopPropagation());
   cv.parentElement?.appendChild(facetEmptyHost);
+  // MICRO-PT92 · F4 · the Work facet's bands, over the drawing (below the head)
+  const bandHost = document.createElement("div");
+  bandHost.className = "wb-overlay hidden";
+  bandHost.addEventListener("pointerdown", (e) => e.stopPropagation());
+  bandHost.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
+  cv.parentElement?.appendChild(bandHost);
   const mount: GraphMount = {
     winId,
     cv,
@@ -38089,6 +38133,7 @@ function mountGraphCanvas(cv: HTMLCanvasElement, mini: HTMLCanvasElement,
       mini.classList.toggle("hidden", empty);
       if (empty) fillGraphEmpty(hint, win, mode);
       if (pt86PaintFacets(winId, cv, facetHost, facetEmptyHost, mode, !!here)) hint.classList.add("hidden");
+      pt92PaintBands(winId, cv, bandHost, mode, !!here);
       // MICRO-MF06 · EMBARGO · the overlay on a graph with no functional unit:
       // a row in the area says so, with the three ways in
       if (FO_ON) foEmptyRow(cv, winId, mode === "matrix" && !here && !empty && foOn(winId) && !hzWin(winId)
@@ -38274,7 +38319,9 @@ function foEmptyRow(cv: HTMLCanvasElement, winId: string, show: boolean): void {
   };
   // «Read as…» writes a membership: the jar is of the Functional Matrix (MF05)
   if (FM_ON) act("read-as", t("fo.empty.readAs"), t("fo.empty.readAsTitle"), () => { void jarReadAs(); });
+  // MICRO-PT92 P1 · the tab is parked: the action opens the Palimpsest desk from its «+» model
   if (wsThere) act("workspace", t("fo.empty.workspace"), t("fo.empty.workspaceTitle"), () => setWorkspace("functional" as WorkspaceId));
+  else if (FUNCTIONAL_DESK_ON) act("workspace", t("fo.empty.workspace"), t("fo.empty.workspaceTitle"), () => { pt92OpenPalimpsest(); });
   if (proofThere && proof) act("proof", t("fo.empty.proof"), t("fo.empty.proofTitle", { name: paths.basename(proof) }),
                                () => { void foOpenProof(proof); });
 }
@@ -51742,6 +51789,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     return box;
   };
   spaceLayerSections.set(win.id, spaceLayersSection);
+  pt92GeoOf.set(win.id, geoSpace);   // MICRO-PT92 P1 · the head's 3D / Map modes
   gisSpaces.set(win.id, gisSpace);   // MICRO-OUTLINER-UNICO · the eyes of the Outliner's GIS branch
   const onBar = (e: Event) => {
     const vb = (e.target as HTMLElement).closest<HTMLElement>("[data-vis]");
@@ -52437,7 +52485,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     }, 12000);
   };
   refresh();
-  return { refresh, destroy: () => { gatherer.disconnect(); bar.removeEventListener("click", onBar); bar.remove(); tail.remove(); lead.remove(); if (sceneBars.get(win.id) === bar) sceneBars.delete(win.id); if (sceneTails.get(win.id) === tail) sceneTails.delete(win.id); if (sceneLeads.get(win.id) === lead) sceneLeads.delete(win.id); geoSpace.destroy(); gisSpace.destroy(); layerSpace.destroy(); if (layerSpaces.get(win.id) === layerSpace) layerSpaces.delete(win.id); spaceLayerSections.delete(win.id); visOpeners.delete(win.id); handle.dispose(); sceneHandles.delete(win.id); npanelRenderers.delete(win.id); sceneOverlayBtns.delete(win.id); spaceToolbarRenderers.delete(win.id); wallBarRenderers.delete(win.id); rowRO?.disconnect(); vpRO?.disconnect(); gatesWatch?.disconnect(); closeVpPop(); } };
+  return { refresh, destroy: () => { gatherer.disconnect(); bar.removeEventListener("click", onBar); bar.remove(); tail.remove(); lead.remove(); if (sceneBars.get(win.id) === bar) sceneBars.delete(win.id); if (sceneTails.get(win.id) === tail) sceneTails.delete(win.id); if (sceneLeads.get(win.id) === lead) sceneLeads.delete(win.id); geoSpace.destroy(); if (pt92GeoOf.get(win.id) === geoSpace) pt92GeoOf.delete(win.id); gisSpace.destroy(); layerSpace.destroy(); if (layerSpaces.get(win.id) === layerSpace) layerSpaces.delete(win.id); spaceLayerSections.delete(win.id); visOpeners.delete(win.id); handle.dispose(); sceneHandles.delete(win.id); npanelRenderers.delete(win.id); sceneOverlayBtns.delete(win.id); spaceToolbarRenderers.delete(win.id); wallBarRenderers.delete(win.id); rowRO?.disconnect(); vpRO?.disconnect(); gatesWatch?.disconnect(); closeVpPop(); } };
 }
 
 /** MICRO tileset, shift e epoche (E.D. 25 Oct 2026) · the Inspector's «Frame»
@@ -53782,15 +53830,23 @@ function renderStudyInto(body: HTMLElement): void {
     candidates: pt86Candidates(st),
     confirm: (id: string) => pt86ConfirmObject(st, id),
     select: (id: string) => { select(id); draw(); refreshInspector(); },
+    // MICRO-PT92 · S3 · the thing is a crowned work
+    crown: pt92CrownInput(st),
   });
   // MICRO-PT57 · the main study and the sub-studies of the file, per graph
   substudiesInto(setup);
   body.prepend(setup);
   // MICRO-PT47 · the identity card and the dashboard above, the bibliography of the study below
   deskInto(setup);
+  // MICRO-PT92 · F2 · what the facet of the graph window looks at
+  pt92FacetPanelInto(body, st);
   // MICRO-PT58 · every section folds (its state remembered), and the head's
   // search filters the sections and the fields
   sectionize(body, studyClosed, (key, shut) => { if (shut) studyClosed.add(key); else studyClosed.delete(key); saveClosed(studyClosed); });
+  // MICRO-PT92 · S1 · the study born with the file (green, «Undo»), or «Make
+  // the study be born»; S5 · the order of the window
+  pt92HeadInto(body, st);
+  pt92Order(body);
   if (studyQuery) filterStudy(body, studyQuery);
 }
 /** MICRO-PT58 · the Study window's folded sections and its query */
@@ -77903,6 +77959,8 @@ function buildAreaHeader(win: Win): DocumentFragment {
   wireBarDropdown(typeTog, typeMenu);
   typeDd.append(typeTog, typeMenu);
   frag.appendChild(typeDd);
+  // MICRO-PT92 P1 · EMBARGO · the Space's three modes (3D · Map · Data cube), lab only
+  if (LC_ON && (type === "scene" || type === "data-cube")) frag.appendChild(pt92SpaceModes(win));
 
   // ── the MODE: which projection of the document THIS window shows ──────────
   //
@@ -83770,6 +83828,9 @@ async function loadTrainingPackage(body: ArrayBuffer | { url: string }, source: 
     const j = await r.json() as { ok: boolean; error?: string } & TR.Pack;
     if (!j.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
     if (!(await trainingLeaveAsking())) return;   // MICRO-PT70 · another path takes the attempt too
+    // MICRO-PT92 T1 · remembered: the left column of «Training paths»
+    TRW.rememberPath({ id: j.percorso.percorso, title: (j.percorso.titolo ?? {}) as TRW.Txt2, lessons: j.lezioni.length, source });
+    pt92CloseTrainingWindow();
     startTrainingRun(j, source);
   } catch (e) {
     const why = e instanceof TypeError ? t("training.bridgeDown") : (e instanceof Error ? e.message : String(e));
@@ -83826,6 +83887,48 @@ function trainingStartDoc(lesson: TR.PackLesson): EmDocument {
   const h = (d.header ?? {}) as Record<string, unknown>;
   if (h.format !== "em.json") d.header = { ...h, format: "em.json", version: EMJSON_FORMAT_VERSION } as EmDocument["header"];
   return d;
+}
+
+/**
+ * MICRO-PT92 T1 · «Training paths» (from the Doors): two columns, the paths
+ * this computer has opened (left) and em-academy's catalogue (right: online
+ * when it answers, else the list carried in `training-catalogue.ts`), each
+ * opened or downloaded with one click through the bridge (`/training/open`).
+ */
+function pt92OpenTrainingWindow(): void {
+  let o = document.getElementById("pt92-training") as HTMLElement | null;
+  if (!o) {
+    o = document.createElement("div");
+    o.id = "pt92-training";
+    o.className = "trw-overlay";
+    o.addEventListener("pointerdown", (e) => { if (e.target === o) pt92CloseTrainingWindow(); });
+    o.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); pt92CloseTrainingWindow(); } });
+    document.body.appendChild(o);
+  }
+  const box = o.firstElementChild as HTMLElement | null ?? o.appendChild(document.createElement("div"));
+  box.className = "trw-box";
+  o.classList.remove("hidden");
+  const lang: "it" | "en" = TR.lessonLang(getLocale()) === "it" ? "it" : "en";
+  const paint = (catalogue: TrainingCatalogueState): void => {
+    const p = TR.loadProgress();
+    TRW.renderTrainingWindow(box, {
+      t: (k, v) => t(k, v), lang, known: TRW.knownPaths(), catalogue,
+      done: (id) => Object.keys(p[id] ?? {}).length,
+      openAddress: (url, src) => { void loadTrainingPackage({ url }, src); },
+      openFile: () => trainingFileInput.click(),
+      openDialog: () => { pt92CloseTrainingWindow(); void openTrainingDialog(); },
+      site: () => openOutside(TRW.TRAINING_SITE),
+      close: () => pt92CloseTrainingWindow(),
+    });
+  };
+  paint({ from: "asking", paths: [...TRW.TRAINING_CATALOGUE] });
+  box.querySelector<HTMLElement>("[data-trw-close]")?.focus();
+  void TRW.fetchCatalogue().then((c) => { if (!o!.classList.contains("hidden")) paint(c); });
+}
+type TrainingCatalogueState = TrainingCatalogueAnswer | { from: "asking"; paths: TRW.CatalogueEntry[] };
+type TrainingCatalogueAnswer = Awaited<ReturnType<typeof TRW.fetchCatalogue>>;
+function pt92CloseTrainingWindow(): void {
+  document.getElementById("pt92-training")?.classList.add("hidden");
 }
 
 function openTrainingLesson(i: number): void {
@@ -86490,13 +86593,19 @@ function deskCardFields(st: DocumentStore): CardField[] {
       // MICRO-PT58 · THE code of the graph (`graphCode`: the title's too), marked when it is read from the file
       case "code": { const gc = graphCode(st.doc);
         return { key: k, value: gc.code, note: gc.proposed ? t("insp.hdtStudyCodeProposed") : gc.code && !gc.own ? t(`code.from.${gc.from}`) : null }; }
-      case "authors": return { key: k, value: h.studyAuthors || ch.study?.authors || null };
-      case "date": return { key: k, value: h.studyDate || ch.study?.date || null };
+      // MICRO-PT92 · S2 · nothing said yet: the graph's authors and the file's date, in orange, to confirm
+      case "authors": { const v0 = h.studyAuthors || ch.study?.authors || null;
+        return v0 || !ch.study || !pt92Prop(st).authors ? { key: k, value: v0 } : { key: k, value: pt92Prop(st).authors, note: t("pt92.toConfirm"), proposed: true }; }
+      case "date": { const v0 = h.studyDate || ch.study?.date || null;
+        return v0 || !ch.study || !pt92Prop(st).date ? { key: k, value: v0 } : { key: k, value: pt92Prop(st).date, note: t("pt92.toConfirm"), proposed: true }; }
       case "kind": return { key: k, value: h.studyKind ? studyKindLabel(h.studyKind) : null };
       case "language": return { key: k, value: lang ? `${lang} · ${trx.languageName(lang, ui)}` : null };
       case "place": return { key: k, value: ch.place?.name || h.placeName || null };
-      case "heritage": return { key: k, value: ch.about?.name || (h.heritageDeclared ? h.heritageName : "") || null,
-                                note: main ? t("desk.mainWork", { name: main.name }) : null };
+      // MICRO-PT92 · S3 · the thing is a crowned WORK: the reading of the old
+      // tick («a recognised heritage asset») moved onto the crown
+      case "heritage": { const cr = pt92CrownedWorks(st);
+        return { key: k, value: cr && cr.length ? cr.map((w) => `♛ ${w.name}`).join(" · ") : ch.about?.name || null,
+                 note: main ? t("desk.mainWork", { name: main.name }) : cr && cr.length && ch.about ? ch.about.name : null }; }
       case "project": return { key: k, value: ch.project?.name || h.projectName || null };
       case "twin": return { key: k, value: twin };
     }
@@ -86519,7 +86628,7 @@ function deskCardGo(key: CardKey): void {
   const sel: Record<Exclude<CardKey, "language">, string> = {
     title: "[data-hdto-field=studyTitle]", code: "[data-hdto=code]", authors: "[data-hdto-field=studyAuthors]",
     date: "[data-hdto-field=studyDate]", kind: "[data-hdto=kind]", place: "[data-hdto=place]",
-    heritage: "[data-hdto=declared]", project: "[data-hdto-field=projectName]", twin: "[data-hdto=declared]",
+    heritage: "[data-study-sect=setup-hdt]", project: "[data-hdto-field=projectName]", twin: "[data-study-sect=setup-hdt]",
   };
   const f = root.querySelector<HTMLElement>(sel[key]);
   if (!f) return;
@@ -86558,6 +86667,8 @@ function deskDashboard(st: DocumentStore): ReturnType<typeof computeDashboard> {
     doc: st.doc, isUnit: isStratigraphicType, coverage,
     issues: allIssues().map((i) => ({ rule: i.rule, sev: i.sev, node: i.node })),
     linked: deskLinked(st),
+    // MICRO-PT92 · S4 · the units' properties on the US sheet (cached per revision)
+    props: pt92Props(st),
     lab: FM_ON ? {
       works: st.liveNodes().filter((n) => n.node_type === JAR_FU_TYPE).map((n) => n.id),
       // MICRO-PT58 · the units in a work (is_in_functional_unit), for the chart of completeness
@@ -86837,7 +86948,7 @@ function pt86ActiveFacet(win: Win): Pt86Facet | null {
 }
 /** paints the row (rebuilt only when what it says changes); true when the
  *  one-line box of an empty facet is shown (the generic empty hint then hides) */
-function pt86PaintFacets(winId: string, cv: HTMLCanvasElement, host: HTMLElement, emptyHost: HTMLElement,
+function pt86PaintFacets(winId: string, _cv: HTMLCanvasElement, host: HTMLElement, emptyHost: HTMLElement,
                          mode: ViewKind, inContext: boolean): boolean {
   const win = windowsOf().find((w) => w.id === winId);
   const show = !!store && !!win && win.type === "graph" && !isChainWin(win) && mode !== "dtc" && mode !== "graphs" && !inContext;
@@ -86847,9 +86958,15 @@ function pt86PaintFacets(winId: string, cv: HTMLCanvasElement, host: HTMLElement
   const g = st.doc.graph;
   const active = pt86ActiveFacet(win);
   const dk = `${g.graph_id}:${active}`;
-  const k = `${getLocale()}:${g.graph_id}:${g.nodes.length}:${g.edges.length}:${active}:${pt86Dismissed.get(winId) === dk ? 1 : 0}`;
-  const top = `${cv.offsetTop + 6}px`;
-  if (host.style.top !== top) host.style.top = top;
+  // MICRO-PT92 · F1 · the FIRST ROW of the window's head, in the flow, right
+  // under the window's bar: it pushes the commands and the drawing down and
+  // covers nothing; in a narrow window it is a drop-down menu
+  const area = host.parentElement;
+  const bar = area?.querySelector<HTMLElement>(":scope > .tile-bar");
+  if (bar && bar.nextElementSibling !== host) bar.after(host);
+  const compact = (area?.clientWidth ?? 9999) < FACET_ROW_COMPACT_PX;
+  const k = `${getLocale()}:${g.graph_id}:${g.nodes.length}:${g.edges.length}:${active}:${pt86Dismissed.get(winId) === dk ? 1 : 0}:${compact ? 1 : 0}`;
+  if (host.style.top) host.style.top = "";
   if (host.dataset.k !== k) {
     host.dataset.k = k;
     const fills = facetFills(st.doc);
@@ -86859,13 +86976,13 @@ function pt86PaintFacets(winId: string, cv: HTMLCanvasElement, host: HTMLElement
       gesture: (gid: Pt86Gesture) => pt86RunGesture(gid),
       dismiss: () => { pt86Dismissed.set(winId, dk); draw(); },
     };
-    renderFacetRow(host, fills, active, acts);
+    renderFacetRow(host, fills, active, acts, compact);
     const f = fills.find((x) => x.id === active);
     renderFacetEmpty(emptyHost, f && f.empty && pt86Dismissed.get(winId) !== dk ? f : undefined, acts);
   }
   const shown = !emptyHost.classList.contains("hidden");
   if (shown) {
-    const et = `${cv.offsetTop + 12 + host.offsetHeight}px`;
+    const et = `${host.offsetTop + host.offsetHeight + 8}px`;
     if (emptyHost.style.top !== et) emptyHost.style.top = et;
   }
   return shown;
@@ -86874,10 +86991,16 @@ function pt86PaintFacets(winId: string, cv: HTMLCanvasElement, host: HTMLElement
  *  when the node is not in the new facet, it says so) */
 function pt86PickFacet(win: Win, id: Pt86Facet): void {
   const before = selectedId;
+  window.setTimeout(() => refreshSurfaces("study"), 320);   // MICRO-PT92 · F2 · the Study shows the facet too
   // MICRO-PT88 · Work: the public facet (the Graph filtered on the works) unless
   // the lab's rich Work is on (the Palimpsest's view, behind functional-matrix)
-  if (id === "work" && !featureOn("functional-matrix")) {
+  // MICRO-PT92 · F4 · Work draws the works in time (the bands), in both
+  // builds: the lab's rich Palimpsest view stays reachable from the bands'
+  // command row and from the view menu
+  if (id === "work") {
     pt86HdtWins.delete(win.id);
+    pt92BandOff.delete(win.id);
+    pt92AskLives();
     pt88WorkWins.add(win.id);
     pt88AskCrowns();
     if (graphViewOf(win) === "graph") { renderAreaHeaders(); draw(); }
@@ -86894,7 +87017,7 @@ function pt86PickFacet(win: Win, id: Pt86Facet): void {
     window.setTimeout(() => pt86FrameHdt(win), 160);
   } else {
     pt86HdtWins.delete(win.id);
-    const v: GraphView = id === "work" ? "pattern" : id === "landscape" ? "landscape" : id;
+    const v: GraphView = id === "landscape" ? "landscape" : id;
     if (graphViewOf(win) === v) { renderAreaHeaders(); draw(); }
     else graphViewGo(win, v);
   }
@@ -86919,6 +87042,7 @@ function pt88AskCrowns(): void {
     if (pt88CrownKey !== key) return;
     pt88Crowns = c;
     draw();
+    refreshSurfaces("study");   // MICRO-PT92 · S3 · the head «The thing» reads the crowns
   }).catch(() => { /* no bridge: no crown, the works are drawn all the same */ });
 }
 /** the HDT facet frames the HDT-O chain in the Graph (no node is selected) */
@@ -86972,6 +87096,8 @@ function pt86AddMenu(): void {
 function pt86RunGesture(g: Pt86Gesture): void {
   switch (g) {
     case "first-unit": case "first-usv": pt86AddMenu(); return;
+    // MICRO-PT92 · F3 · «crown a work»: the Study's «The thing», its works to choose among
+    case "crown-work": pt92GoCrown(); return;
     case "open-space": pt86SetWs("space"); return;
     case "add-source": pt86SetWs("provenance"); pt86AddMenu(); return;
     case "pick-hdt": if (HDT_ON) void openHdtDialog(); else void openDocument(); return;
@@ -87101,7 +87227,8 @@ function pt86OpenDoors(): void {
       logInfo(t("doors.moreProfilesNote"));
     },
     openPath: () => pt86PickPathFile(),
-    training: () => { pt86CloseDoors(); document.getElementById("btn-open-training")?.click(); },
+    training: () => { pt86CloseDoors(); pt92OpenTrainingWindow(); },
+    trainingPaths: () => { pt86CloseDoors(); pt92OpenTrainingWindow(); },
     setOpenLast: (on) => { try { if (on) localStorage.setItem("emstudio.openLast", "1"); else localStorage.removeItem("emstudio.openLast"); } catch { /* */ } },
     close: () => pt86CloseDoors(),
   });
@@ -87298,10 +87425,13 @@ function pt86FrameInto(top: HTMLElement, st: DocumentStore): void {
     object: chain.about ? { id: chain.about.id, name: chain.about.name } : null,
     candidates: pt86Candidates(st),
     authors: chain.study?.authors ?? null,
+    authorsProposed: chain.study ? pt92Prop(st).authors || null : null,
     path,
     evidence: materialEvidence(st.doc),
+    activeFacet: (() => { const g = pt86GraphWin(); return g ? pt86ActiveFacet(g) : null; })(),
   }, {
     t: pt86T,
+    pick: (f) => pt92PickFromStudy(f),
     confirm: (c) => pt86ConfirmObject(st, c.id),
     select: (id) => { select(id); draw(); refreshInspector(); },
     setFacets: (f) => {
@@ -87323,6 +87453,453 @@ function pt86FrameInto(top: HTMLElement, st: DocumentStore): void {
     setQuestion: (text) => pt88SetQuestion(st, text),
     go: (f) => deskCardGo(f === "authors" ? "authors" : "title"),
   });
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// MICRO-PT92 (E.D., 21 Dec 2026) · THE STUDY THAT IS BORN WITH THE FILE (S1–S2),
+// THE THING IS A CROWNED WORK (S3), THE ORDER OF THE STUDY WINDOW (S5).
+// The reading is study-birth.ts; the one writer of the study is `applyHdto`.
+// ════════════════════════════════════════════════════════════════════════════
+
+/** the study born at the open of this store, and the undo depth right after
+ *  its birth (so «Undo» of the green line is the step itself when nothing
+ *  came after) */
+
+/** S2 · the proposals, per store revision (the card, the frame, the form) */
+
+function pt92Prop(st: DocumentStore): ReturnType<typeof pt92Proposals> {
+  if (pt92PropCache && pt92PropCache.st === st && pt92PropCache.rev === st.rev) return pt92PropCache.v;
+  const v = pt92Proposals(st.doc);
+  pt92PropCache = { st, rev: st.rev, v };
+  return v;
+}
+
+/** S4 · the measure of the units' properties, per store revision and language */
+
+function pt92Props(st: DocumentStore): ReturnType<typeof unitPropertyMeasure> {
+  const lang = getLocale();
+  if (pt92PropsCache && pt92PropsCache.st === st && pt92PropsCache.rev === st.rev && pt92PropsCache.lang === lang) return pt92PropsCache.v;
+  let v: ReturnType<typeof unitPropertyMeasure> = null;
+  try { v = unitPropertyMeasure(st.doc, lang); } catch (e) { logWarn(`unit properties: ${e instanceof Error ? e.message : String(e)}`); }
+  pt92PropsCache = { st, rev: st.rev, lang, v };
+  return v;
+}
+/** S1 · at the open of a FILE: a graph that carries a title or a code and no
+ *  study gets its study, with that title and that code (one step of undo).
+ *  Not in a room (every person entering would write it), not for Blender's
+ *  copy, a lesson's graph or an HDT document. True when born. */
+function pt92BirthAtOpen(st: DocumentStore, sourceName: string, fromRoom: boolean): boolean {
+  if (fromRoom || sourceName === "Blender (sync)" || trainingOpening || hdtvIsDoc(st)) return false;
+  const plan = pt92Plan(st.doc);
+  if (!plan) return false;
+  st.applyHdto({ ...st.readHdto(), studyTitle: plan.title, studyCode: plan.code, confirmStudyCode: !!plan.code,
+                 takenCodes: otherStudyCodes() });
+  if (!hdtStudy(st)) return false;
+  pt92Born.set(st, { depth: st.undoDepth, plan });
+  logInfo(t("pt92.bornLog", { title: plan.title || "—", code: plan.code || "—" }), [hdtStudy(st)!]);
+  return true;
+}
+/** «Make the study be born» (a graph with no study, born nothing at the open) */
+function pt92MakeBorn(st: DocumentStore): void {
+  if (refuseReadOnly() || hdtStudy(st)) return;
+  const plan = pt92Plan(st.doc);
+  st.applyHdto({ ...st.readHdto(), studyTitle: plan?.title || String(st.doc.graph.name ?? "").trim() || t("hdto.untitledStudy"),
+                 studyCode: plan?.code ?? "", confirmStudyCode: !!plan?.code, takenCodes: otherStudyCodes() });
+  pt92Born.delete(st);
+  const sid = hdtStudy(st);
+  const msg = t("pt92.madeLog", { title: String((sid && st.node(sid)?.name) || "—") });
+  logInfo(msg, sid ? [sid] : []);
+  toastUndo(msg, st);
+  refreshSurfaces("study");
+  refreshInspector();
+}
+/** «Undo» of the green line: the step itself when nothing came after it,
+ *  else the study's fields emptied (one more step, undoable too) */
+function pt92Undo(st: DocumentStore): void {
+  const born = pt92Born.get(st);
+  if (!born || refuseReadOnly()) return;
+  pt92Born.delete(st);
+  if (st.undoDepth === born.depth && st.canUndo) st.undo();
+  else st.applyHdto({ ...st.readHdto(), studyTitle: "", studyAuthors: "", studyDate: "", studyCode: "", studyKind: "",
+                      placeName: "", placeId: "" });
+  logInfo(t("pt92.undoneLog"));
+  buildScenes();
+  draw();
+  refreshSurfaces("study");
+  refreshInspector();
+}
+/** S1 · the line at the head of the Study window: green when the study was
+ *  born with the file («Undo»), «Make the study be born» when there is none */
+function pt92HeadInto(body: HTMLElement, st: DocumentStore): void {
+  const sid = hdtStudy(st);
+  const born = pt92Born.get(st);
+  const line = document.createElement("div");
+  if (sid && born) {
+    line.className = "pt92-born";
+    line.dataset.pt92Born = born.plan.code || "1";
+    const what = born.plan.code
+      ? t(born.plan.codeFrom === "em_id" ? "pt92.bornEmId" : "pt92.bornCode", { title: born.plan.title || "—", code: born.plan.code })
+      : t("pt92.bornTitle", { title: born.plan.title || "—" });
+    line.appendChild(document.createTextNode(`${t("pt92.born")} ${what} ${t("pt92.bornProposals")} `));
+    const undo = document.createElement("button");
+    undo.type = "button";
+    undo.className = "insp-btn";
+    undo.dataset.pt92Undo = "1";
+    undo.textContent = t("pt92.undo");
+    undo.title = t("pt92.undoTitle");
+    undo.addEventListener("click", () => pt92Undo(st));
+    line.appendChild(undo);
+  } else if (!sid) {
+    line.className = "pt92-nostudy";
+    line.dataset.pt92NoStudy = "1";
+    line.appendChild(document.createTextNode(`${t("pt92.noStudy")} `));
+    const go = document.createElement("button");
+    go.type = "button";
+    go.className = "insp-btn primary";
+    go.dataset.pt92Make = "1";
+    go.textContent = t("pt92.make");
+    go.title = t("pt92.makeTitle");
+    go.addEventListener("click", () => pt92MakeBorn(st));
+    line.appendChild(go);
+  } else return;
+  body.prepend(line);
+}
+
+/** S3 · the crowned works of the graph in front: the lab's HDT answer, else
+ *  the public crowns (`/crowns`, s3Dgraphy `heritage.crowned_works`); null
+ *  when not known (no bridge answered yet) */
+function pt92CrownedWorks(st: DocumentStore): Array<{ id: string; name: string }> | null {
+  if (st !== store) return null;
+  if (HDT_ON) {
+    const ans = hdtState().answer;
+    if (ans) return (ans.works ?? []).filter((w) => w.crowned).map((w) => ({ id: w.id, name: w.name }));
+  }
+  if (!pt88Crowns || pt88CrownKey !== `${st.doc.graph.graph_id}:${st.rev}`) return pt88Crowns ? [...pt88Crowns.keys()].filter((id) => st.node(id)).map((id) => ({ id, name: String(st.node(id)?.name ?? id) })) : null;
+  return [...pt88Crowns.keys()].filter((id) => st.node(id)).map((id) => ({ id, name: String(st.node(id)?.name ?? id) }));
+}
+/** S3 · what the head «The thing · crowned work» needs */
+function pt92CrownInput(st: DocumentStore): NonNullable<Parameters<typeof renderStudySetup>[1]["crown"]> {
+  pt88AskCrowns();
+  return {
+    crowned: pt92CrownedWorks(st),
+    works: worksOfFacet(st.doc).map((w) => ({ id: w.id, name: String(w.name ?? w.id) })),
+    choose: (id) => {
+      select(id);
+      // the lab: the work's HDT panel below (its valuations crown it); the
+      // community: the work shown in the Work facet of the graph window
+      if (HDT_ON) { hdtSetupWork = id; refreshSurfaces("study"); }
+      const g = pt86GraphWin();
+      if (g && pt86ActiveFacet(g) !== "work") pt86PickFacet(g, "work");
+      draw();
+      refreshInspector();
+    },
+  };
+}
+
+/** F4 · asks the bridge for the works in time, once per revision */
+function pt92AskLives(): void {
+  const st = store;
+  if (!st) return;
+  const key = `${st.doc.graph.graph_id}:${st.rev}`;
+  if (key === pt92LivesAsked) return;
+  pt92LivesAsked = key;
+  void bridgeUrl().then((b) => fetchWorkLives(b, st.toJSON())).then((v) => {
+    if (pt92LivesAsked !== key) return;
+    pt92LivesAnswer = { key, v };
+    draw();
+    refreshSurfaces("study");
+  }).catch(() => { pt92LivesAnswer = { key, v: null }; draw(); });
+}
+/** F4 · the works in time of the graph in front, by work (null: not known) */
+function pt92Lives(st: DocumentStore): Map<string, { epochs: string[]; members: Array<{ id: string }>; from: string | null }> | null {
+  if (st !== store) return null;
+  pt92AskLives();
+  const v = pt92LivesAnswer?.v;
+  if (!v) return null;
+  return new Map(v.works.map((w) => [w.work, { epochs: w.lanes, members: w.members, from: w.from }]));
+}
+/** F4 · paints the bands of a window looking through Work (hidden otherwise) */
+function pt92PaintBands(winId: string, cv: HTMLCanvasElement, host: HTMLElement, mode: ViewKind, inContext: boolean): void {
+  const show = !!store && mode === "graph" && !inContext && pt88WorkWins.has(winId) && !pt92BandOff.has(winId);
+  host.classList.toggle("hidden", !show);
+  if (!show || !store) return;
+  const st = store;
+  const top = `${cv.offsetTop}px`;
+  if (host.style.top !== top) host.style.top = top;
+  pt92AskLives();
+  const ans = pt92LivesAnswer && pt92LivesAnswer.key === `${st.doc.graph.graph_id}:${st.rev}` ? pt92LivesAnswer.v : undefined;
+  const sel = [...selectedIds, ...(selectedId ? [selectedId] : [])];
+  const k = `${getLocale()}:${pt92LivesAnswer?.key ?? ""}:${ans === undefined ? "wait" : ans ? "ok" : "none"}:${sel.join(",")}`;
+  if (host.dataset.k === k) return;
+  host.dataset.k = k;
+  host.textContent = "";
+  // the command row of the Work facet
+  const tools = document.createElement("div");
+  tools.className = "wb-tools";
+  tools.dataset.wbTools = "1";
+  const mk = (key: string, data: string, run: () => void, on = false): void => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `insp-btn${on ? " on" : ""}`;
+    b.dataset.wbTool = data;
+    b.textContent = t(key);
+    b.addEventListener("click", (e) => { e.stopPropagation(); run(); });
+    tools.appendChild(b);
+  };
+  mk("pt92.toolBands", "bands", () => undefined, true);
+  mk("pt92.toolGraph", "graph", () => { pt92BandOff.add(winId); host.dataset.k = ""; draw(); });
+  if (FM_ON) mk("pt92.toolPalimpsest", "palimpsest", () => { const w = windowsOf().find((x) => x.id === winId); if (w) { pt88WorkWins.delete(winId); graphViewGo(w, "pattern"); } });
+  host.appendChild(tools);
+  const body = document.createElement("div");
+  body.className = "wb-scroll";
+  host.appendChild(body);
+  if (ans === undefined) { body.appendChild(Object.assign(document.createElement("div"), { className: "wb-empty", textContent: t("pt92.bandsAsking") })); return; }
+  if (!ans) { body.appendChild(Object.assign(document.createElement("div"), { className: "wb-empty", textContent: t("pt92.bandsNoBridge") })); return; }
+  const colourOf = new Map(st.liveNodes().filter((n) => n.node_type === "EpochNode" || n.node_type === "epoch")
+    .map((n) => [n.id, String(((n.data ?? {}) as Record<string, unknown>).color ?? "")]));
+  renderWorkBands(body, ans, {
+    t: (key, v) => t(key, v as Record<string, string>),
+    select: (ids) => { if (ids.length === 1) select(ids[0]); else selectMany(ids); draw(); refreshInspector(); },
+    laneColour: (id) => colourOf.get(id) || null,
+    selected: new Set(sel),
+  });
+}
+/** F2 · a facet chosen in the Study's frame: the graph window of this desk
+ *  draws it (the first one), and the Study shows what it looks at */
+function pt92PickFromStudy(f: Pt86Facet): void {
+  const g = pt86GraphWin();
+  if (!g) { toast(t("pt92.noGraphWin")); return; }
+  pt86PickFacet(g, f);
+  window.setTimeout(() => refreshSurfaces("study"), 300);
+}
+/** F2 · what the Study shows of the facet the graph window looks through:
+ *  Matrix → the units by epoch; Graph → every node, by family; Work → the
+ *  works in time; HDT → the crowned work (its panel, in the lab) */
+function pt92FacetPanelInto(body: HTMLElement, st: DocumentStore): void {
+  const g = pt86GraphWin();
+  const f = g ? pt86ActiveFacet(g) : null;
+  if (!f) return;
+  const box = document.createElement("div");
+  box.className = "insp-canvas pt92-facet";
+  box.dataset.pt92Facet = f;
+  const h = document.createElement("h3");
+  h.className = "insp-sect";
+  h.dataset.studySect = "pt92-facet";
+  h.textContent = t("pt92.facetHead", { facet: t(`facet.${f}`) });
+  box.appendChild(h);
+  const list = document.createElement("div");
+  list.className = "pt92-facet-list";
+  const row = (label: string, ids: string[], note = "", key = ""): void => {
+    const r = document.createElement("div");
+    r.className = "desk-row";
+    if (key) r.dataset.pt92FacetRow = key;
+    const k = document.createElement("span");
+    k.className = "desk-k";
+    k.textContent = label;
+    const v = document.createElement("span");
+    v.className = "desk-v";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "desk-num";
+    b.textContent = String(ids.length);
+    b.title = t("desk.selectTitle");
+    b.addEventListener("click", () => { if (ids.length === 1) select(ids[0]); else selectMany(ids); draw(); refreshInspector(); });
+    v.appendChild(b);
+    if (note) v.appendChild(Object.assign(document.createElement("span"), { className: "insp-hint", textContent: ` ${note}` }));
+    r.append(k, v);
+    list.appendChild(r);
+  };
+  const nodes = st.liveNodes();
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const firstOf = new Map<string, string[]>();
+  for (const e of st.doc.graph.edges) if (e.edge_type === "has_first_epoch") (firstOf.get(e.source) ?? firstOf.set(e.source, []).get(e.source)!).push(e.target);
+  const epochs = nodes.filter((n) => n.node_type === "EpochNode" || n.node_type === "epoch")
+    .map((n) => ({ n, s: Number(((n.data ?? {}) as Record<string, unknown>).start_time ?? NaN) }))
+    .sort((a, b) => (Number.isFinite(b.s) ? b.s : -1e9) - (Number.isFinite(a.s) ? a.s : -1e9)).map((x) => x.n);
+  if (f === "matrix") {
+    const units = nodes.filter((n) => isStratigraphicType(n.node_type));
+    for (const ep of epochs) {
+      const ids = units.filter((u) => (firstOf.get(u.id) ?? []).includes(ep.id)).map((u) => u.id);
+      if (ids.length) row(String(ep.name ?? ep.id), ids, t("pt92.facetUnits"), ep.id);
+    }
+    const none = units.filter((u) => !(firstOf.get(u.id) ?? []).some((x) => byId.has(x))).map((u) => u.id);
+    if (none.length) row(t("pt92.facetNoEpoch"), none, t("pt92.facetUnits"), "none");
+  } else if (f === "graph") {
+    const fam = new Map<string, string[]>();
+    for (const n of nodes) { const k = nodeFamilyOf(n.node_type); (fam.get(k) ?? fam.set(k, []).get(k)!).push(n.id); }
+    for (const [k, ids] of [...fam].sort((a, b) => b[1].length - a[1].length)) {
+      const w = t(`fam.n.${k}`);
+      row(w === `fam.n.${k}` ? k : w, ids, "", k);
+    }
+  } else if (f === "work") {
+    const works = worksOfFacet(st.doc);
+    const lives = pt92Lives(st);
+    const crowned = new Set((pt92CrownedWorks(st) ?? []).map((w) => w.id));
+    for (const w of works) {
+      const life = lives?.get(w.id);
+      const span = life ? life.epochs.map((e) => String(byId.get(e)?.name ?? e)) : (firstOf.get(w.id) ?? []).map((e) => String(byId.get(e)?.name ?? e));
+      const members = life ? life.members.map((m) => m.id) : [];
+      row(`${crowned.has(w.id) ? "♛ " : ""}${String(w.name ?? w.id)}`, [w.id, ...members],
+        span.length ? `${span[span.length - 1]}${span.length > 1 ? ` → ${span[0]}` : ""}${life?.from === "proposed" ? ` · ${t("pt92.lifeProposed")}` : ""}` : t("pt92.lifeNone"), w.id);
+    }
+    if (!works.length) list.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("facet.miss.work") }));
+  } else if (f === "hdt") {
+    const cr = pt92CrownedWorks(st) ?? [];
+    for (const w of cr) row(`♛ ${w.name}`, [w.id], "", w.id);
+    if (!cr.length) list.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("pt92.crownNone") }));
+    if (HDT_ON && cr.length) { hdtSetupWork = hdtSetupWork ?? cr[0].id; }
+  } else {
+    list.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("pt92.facetLab") }));
+  }
+  box.appendChild(list);
+  body.appendChild(box);
+}
+/** F3 · «crown a work»: the Study setup desk, «The thing», the list of works open */
+function pt92GoCrown(): void {
+  pt86SetWs("setup");
+  window.setTimeout(() => {
+    const root = studyBodies()[0];
+    const sect = root?.querySelector<HTMLElement>('.study-sect[data-study-sect="setup-hdt"]');
+    if (!sect) return;
+    sect.classList.remove("study-sect-closed");
+    sect.scrollIntoView({ block: "start" });
+    root!.querySelector<HTMLElement>("[data-setup-work-list]")?.classList.remove("hidden");
+    sect.classList.add("flash");
+    window.setTimeout(() => sect.classList.remove("flash"), 1100);
+  }, 350);
+}
+/** S5 (E.D., 21 Dec 2026) · THE ORDER of the Study window: the study, the
+ *  thing (the crowned work), the study's bibliography, the dashboard with the
+ *  completeness; at the bottom, folded under «The file», the dataset, the
+ *  metadata, the site position and the georeference. Moved only: every
+ *  section keeps its renderer and its fold. */
+function pt92Order(body: HTMLElement): void {
+  // a section is moved WITH its renderer's box when it is the box's only
+  // child (the card's grid is styled under `.study-card`, the frame's under
+  // `.study-frame`…): the look stays the renderer's
+  const withBox = (x: HTMLElement): HTMLElement => {
+    const p = x.parentElement;
+    return p && p !== body && p.classList.contains("insp-canvas") && p.children.length === 1 ? p : x;
+  };
+  const topOf = (key: string): HTMLElement | null => {
+    for (const s of body.querySelectorAll<HTMLElement>(`.study-sect[data-study-sect="${key}"]`))
+      if (!s.parentElement?.closest(".study-sect")) return withBox(s);
+    // a block folded inside itself (the georeference): its box
+    const h = body.querySelector<HTMLElement>(`[data-study-sect-head="${key}"]`);
+    const sct = h?.closest<HTMLElement>(".study-sect");
+    return sct ? withBox(sct) : null;
+  };
+  const head = body.querySelector(".pt92-born, .pt92-nostudy");
+  const flow = document.createElement("div");
+  flow.className = "pt92-flow";
+  flow.dataset.pt92Flow = "1";
+  for (const keys of PT92_ORDER) for (const k of keys) { const s = topOf(k); if (s) flow.appendChild(s); }
+  // the file, at the bottom, closed the first time: a section of its own
+  // (study-sections' shape: head with the triangle, body), its sections inside
+  try {
+    if (!localStorage.getItem(PT92_FILE_SEEN)) { studyClosed.add("pt92-file"); saveClosed(studyClosed); localStorage.setItem(PT92_FILE_SEEN, "1"); }
+  } catch { /* private mode: open */ }
+  const file = document.createElement("div");
+  file.className = "study-sect pt92-file";
+  file.dataset.studySect = "pt92-file";
+  const fh = document.createElement("h3");
+  fh.className = "insp-sect study-sect-head";
+  fh.dataset.studySectHead = "pt92-file";
+  fh.setAttribute("role", "button");
+  fh.tabIndex = 0;
+  const tri = document.createElement("span");
+  tri.className = "study-tri";
+  tri.setAttribute("aria-hidden", "true");
+  fh.append(tri, t("pt92.file"));
+  const fb = document.createElement("div");
+  fb.className = "study-sect-body";
+  file.append(fh, fb);
+  const paint = (shut: boolean): void => {
+    file.classList.toggle("study-sect-closed", shut);
+    tri.textContent = shut ? "▸" : "▾";
+    fh.setAttribute("aria-expanded", String(!shut));
+  };
+  paint(studyClosed.has("pt92-file"));
+  const toggle = (): void => {
+    const shut = !file.classList.contains("study-sect-closed");
+    paint(shut);
+    if (shut) studyClosed.add("pt92-file"); else studyClosed.delete("pt92-file");
+    saveClosed(studyClosed);
+  };
+  fh.addEventListener("click", toggle);
+  fh.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  for (const k of PT92_FILE) { const sct = topOf(k); if (sct) fb.appendChild(sct); }
+  // what no list names stays, in its order, before the file
+  const rest = [...body.querySelectorAll<HTMLElement>(".study-sect")].filter((x) => !x.parentElement?.closest(".study-sect") && !flow.contains(x) && x !== file);
+  for (const x of rest) flow.appendChild(withBox(x));
+  if (fb.children.length) flow.appendChild(file);
+  // the containers the renderers drew, emptied of their sections, keep what
+  // was not a section (a hint): they follow, unseen when empty
+  const left = [...body.children].filter((c) => c !== head && c !== flow);
+  body.textContent = "";
+  if (head) body.appendChild(head);
+  body.appendChild(flow);
+  for (const c of left) if ((c.textContent ?? "").trim()) { c.classList.add("pt92-leftover"); flow.appendChild(c); }
+}
+
+/** MICRO-PT92 P1 · the Palimpsest desk, now a model of the «+» (the tab is
+ *  parked): the workspace made from it earlier (by its name), else a new one */
+function pt92OpenPalimpsest(): string | null {
+  const name = t("ws.functional");
+  const there = WORKSPACES.find((w) => !w.builtin && w.label === name);
+  const ws = there ?? addWorkspaceFromTemplate("functional-desk", name);
+  if (!ws) return null;
+  renderWorkspaceBar();
+  setWorkspace(ws.id);
+  return ws.id;
+}
+/**
+ * MICRO-PT92 P1 (E.D., 21 Dec 2026: «la scheda Palinsesto sparisce; Spazio ha
+ * tre modi: 3D, Mappa, Cubo dei dati; il Cubo è in embargo») · a segmented
+ * control in the head of a Space and of a Data cube: 3D is the Space with the
+ * territory off, Map the Space with it on (the globe, as its own button did),
+ * Cube the same window turned into the Data cube (and back: the window keeps
+ * its slot, its state and the cube's mode). Lab only (`LC_ON`, the cube's embargo).
+ */
+function pt92SpaceModes(win: Win): HTMLElement {
+  const seg = document.createElement("span");
+  seg.className = "win-seg pt92-space-modes";
+  seg.dataset.spaceModes = win.id;
+  seg.setAttribute("role", "group");
+  seg.setAttribute("aria-label", t("pt92.spaceModes"));
+  const geo = win.type === "scene" ? pt92GeoOf.get(win.id) : undefined;
+  const now = win.type === "data-cube" ? "cube" : geo?.isOn() ? "map" : "3d";
+  const toggleGeo = (want: boolean): void => {
+    const g = pt92GeoOf.get(win.id);
+    if (!g || g.isOn() === want) return;
+    const b = document.createElement("button");
+    b.dataset.geo = "toggle";
+    g.onBar(b);
+    renderTiles();
+  };
+  const go = (m: "3d" | "map" | "cube"): void => {
+    if (m === now) return;
+    if (m === "cube") { win.state["mode.data-cube"] = win.state["mode.data-cube"] ?? "cube"; transformWindowOf(win, "data-cube"); return; }
+    if (win.type !== "scene") {
+      transformWindowOf(win, "scene");
+      // the territory follows once the Space is mounted again
+      requestAnimationFrame(() => toggleGeo(m === "map"));
+      return;
+    }
+    toggleGeo(m === "map");
+  };
+  for (const [m, key] of [["3d", "pt92.mode3d"], ["map", "pt92.modeMap"], ["cube", "pt92.modeCube"]] as const) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = t(key);
+    b.title = t(`${key}Title`);
+    b.setAttribute("aria-label", t(key));
+    b.setAttribute("aria-pressed", m === now ? "true" : "false");
+    b.dataset.spaceMode = m;
+    b.addEventListener("click", (e) => { e.stopPropagation(); go(m); });
+    seg.appendChild(b);
+  }
+  return seg;
 }
 
 // ── Inspect ─────────────────────────────────────────────────────────────────
@@ -87412,6 +87989,15 @@ document.getElementById("btn-inspect")?.addEventListener("click", () => pt86Open
   }
 }
 /** the probes' hooks (scripts/check-doors.mjs, the bench of the report) */
+// MICRO-PT92 · the probes' seam: the parked Palimpsest desk (from its «+»
+// model), the study born at open, the US properties, the works in time
+(window as unknown as { __EM_PT92__?: unknown }).__EM_PT92__ = {
+  palimpsest: (): string | null => pt92OpenPalimpsest(),
+  born: () => (store ? pt92Born.get(store)?.plan ?? null : null),
+  undoBirth: () => { if (store) pt92Undo(store); },
+  props: () => (store ? pt92Props(store) : null),
+  lives: () => pt92LivesAnswer?.v ?? null,
+};
 (window as unknown as { __EM_PT86__?: unknown }).__EM_PT86__ = {
   openDoors: () => pt86OpenDoors(),
   openHave: (door: Pt86Door, have: Pt86Material[] = [], from: string | null = null) => pt86OpenHave(door, have, from),

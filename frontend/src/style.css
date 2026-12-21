@@ -14589,9 +14589,17 @@ body.training-shut > main { margin-right: 40px; }
 @media (prefers-reduced-motion: reduce) { .first-gesture .fg-do { animation: none; } }
 
 /* «Look as:» — the row at the top of the graph window */
-.facet-row-host { position: absolute; left: 8px; z-index: 6; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  max-width: calc(100% - 120px); padding: 3px 6px; border-radius: var(--radius); background: var(--bg-overview);
-  border: 1px solid var(--border-faint); font-size: 11px; pointer-events: auto; }
+/* MICRO-PT92 · F1 · the first row of the window's head, IN THE FLOW (the area
+   is a column): it pushes the commands and the drawing down, it covers nothing */
+.facet-row-host { position: static; flex: 0 0 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 4px 8px; background: var(--bg-panel); border-bottom: 1px solid var(--border-faint);
+  font-size: 11px; pointer-events: auto; box-sizing: border-box; }
+.facet-row-host.facet-row-compact { flex-wrap: nowrap; }
+.facet-select { font: inherit; font-size: 11px; max-width: 100%; min-width: 0; flex: 1 1 auto; background: var(--bg-elevated);
+  color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px 4px; }
+/* F3 · an empty facet stays, dashed; the lab's Landscape is dotted */
+.facet-chip.empty { border-style: dashed; }
+.facet-chip[data-facet="landscape"] { border-style: dotted; border-width: 1.5px; }
 .facet-row-host.hidden, .facet-empty-host.hidden { display: none; }
 .facet-row-k { color: var(--text-muted); font-weight: 600; margin-right: 2px; }
 .facet-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -14648,3 +14656,83 @@ body.training-shut > main { margin-right: 40px; }
 .frame-mat-state.pending { color: var(--warn-ink); }
 .frame-mat-state:disabled { cursor: default; }
 .frame-add { margin-top: 6px; font: inherit; font-size: 12px; }
+
+/* ── MICRO-PT92 · the study born with the file, the proposals, the thing, the file ── */
+.pt92-born { margin: 4px 6px 8px; padding: 7px 10px; border-radius: var(--radius); font-size: 12px; line-height: 1.45;
+  background: color-mix(in srgb, #2e9d4f 16%, var(--bg-panel)); border: 1px solid color-mix(in srgb, #2e9d4f 55%, var(--border));
+  color: var(--text); }
+.pt92-born .insp-btn, .pt92-nostudy .insp-btn { width: auto; display: inline-block; margin-left: 4px; padding: 0 10px; }
+.pt92-nostudy { margin: 4px 6px 8px; padding: 7px 10px; border-radius: var(--radius); font-size: 12px;
+  background: var(--bg-elevated); border: 1px dashed var(--border); }
+.pt92-proposed, input.pt92-proposed { color: #d9822b !important; font-style: italic; }
+input.pt92-proposed { border-color: #d9822b !important; }
+.pt92-tag { background: color-mix(in srgb, #d9822b 18%, transparent); color: #d9822b; border: 1px solid #d9822b; }
+.pt92-confirm-row { display: flex; align-items: center; gap: 6px; margin: 2px 0 6px; }
+.pt92-confirm-row .insp-btn { width: auto; padding: 0 10px; }
+.setup-crown { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 6px; font-size: 12px; }
+.setup-crown .insp-btn { width: auto; padding: 0 10px; }
+.setup-crowned { color: #c9a227; font-weight: 600; }
+.setup-work-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 8px; }
+.setup-work-list.hidden { display: none; }
+.pt92-file > h3.insp-sect { margin-top: 14px; }
+.pt92-leftover:empty { display: none; }
+.desk-props { margin: 4px 0 2px 8px; font-size: 11.5px; }
+.desk-props > summary { cursor: pointer; color: var(--text-muted); margin-bottom: 3px; }
+.desk-prop .desk-cbar-k { font-weight: 400; }
+.facet-chip.chosen::after { content: "•"; margin-left: 3px; color: var(--brand-ink, var(--brand)); }
+
+/* ── MICRO-PT92 · F4 · the Work facet: the works as bands across the epochs ── */
+.wb-overlay { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-direction: column;
+  background: var(--canvas-bg); }
+.wb-overlay.hidden { display: none; }
+.wb-tools { flex: 0 0 auto; display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--border-faint);
+  background: var(--bg-panel); }
+.wb-tools .insp-btn { width: auto; padding: 0 10px; height: 22px; line-height: 20px; font-size: 11.5px; }
+.wb-tools .insp-btn.on { border-color: var(--brand-ink, var(--brand)); font-weight: 600; }
+.wb-scroll { flex: 1 1 auto; overflow: auto; position: relative; }
+.wb-empty { padding: 16px; color: var(--text-muted); font-size: 12px; }
+.wb-board { position: relative; margin: 8px 0 16px; }
+.wb-lane { position: absolute; left: 0; right: 0; border-top: 1px solid var(--border-faint);
+  background: color-mix(in srgb, var(--wb-lane, transparent) 10%, transparent); }
+.wb-lane::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--wb-lane, var(--border)); }
+.wb-lane-label { position: absolute; left: 10px; top: 6px; display: flex; flex-direction: column; font-size: 11px; color: var(--text);
+  background: color-mix(in srgb, var(--wb-lane, var(--bg-elevated)) 70%, white); color: #222; padding: 2px 6px; border-radius: 3px; max-width: 112px; }
+.wb-lane-label span { font-family: var(--font-mono); font-size: 10px; opacity: 0.8; }
+.wb-band { position: absolute; border: 1.5px solid var(--text-muted); border-radius: 8px; background: color-mix(in srgb, var(--bg-elevated) 82%, transparent);
+  box-sizing: border-box; overflow: hidden; }
+.wb-band.wb-crowned { border: 2.5px solid #c9a227; box-shadow: 0 0 0 1px color-mix(in srgb, #c9a227 35%, transparent); }
+.wb-band.wb-proposed { border-style: dashed; }
+.wb-band.wb-undated { border-style: dotted; opacity: 0.8; }
+.wb-band.wb-on { outline: 2px solid var(--brand); }
+.wb-band-head { position: absolute; left: 0; right: 26px; top: 0; height: 24px; border: 0; background: none; color: var(--text); font: inherit;
+  font-size: 11.5px; font-weight: 600; text-align: left; padding: 3px 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-crowned .wb-band-head { color: #c9a227; }
+.wb-band-count { position: absolute; right: 4px; top: 3px; min-width: 18px; height: 18px; border-radius: 9px; border: 1px solid var(--border);
+  background: var(--bg-panel); color: var(--text-muted); font-size: 10px; cursor: pointer; padding: 0 4px; }
+.wb-member { position: absolute; left: 8px; right: 8px; height: 20px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-panel);
+  color: var(--text); font: inherit; font-size: 10.5px; text-align: left; padding: 1px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-member.wb-outside { border-style: dashed; color: var(--text-muted); }
+.wb-member.wb-on { border-color: var(--brand); color: var(--brand-ink, var(--brand)); }
+/* MICRO-PT92 T1 · «Training paths»: two columns, the app's and em-academy's */
+.trw-overlay { position: fixed; inset: 0; z-index: 9000; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
+.trw-overlay.hidden { display: none; }
+.trw-box { width: min(880px, 92vw); max-height: 82vh; overflow: auto; background: var(--bg-panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px 18px; box-shadow: 0 12px 40px rgba(0,0,0,.4); }
+.trw-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.trw-title { font-size: 17px; margin: 0; }
+.trw-close { background: none; border: 0; color: var(--text-dim); font-size: 20px; cursor: pointer; }
+.trw-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 640px) { .trw-cols { grid-template-columns: 1fr; } }
+.trw-col { border: 1px solid var(--border-faint); border-radius: 8px; padding: 10px 12px; min-height: 160px; display: flex; flex-direction: column; gap: 8px; }
+.trw-col-title { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); margin: 0 0 2px; }
+.trw-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border-faint); }
+.trw-name { font-weight: 600; }
+.trw-meta { grid-column: 1; font-size: 11.5px; color: var(--text-dim); }
+.trw-go { grid-column: 2; grid-row: 1 / span 2; width: auto; padding: 0 10px; }
+.trw-more { display: flex; gap: 8px; margin-top: auto; }
+.trw-more .insp-btn { width: auto; padding: 0 10px; }
+.trw-src, .trw-empty { font-size: 12px; color: var(--text-dim); margin: 0; }
+.trw-site { margin-top: auto; font-size: 12.5px; color: var(--accent); }
+.doors-training-all { font-weight: 600; }
+.pt92-space-modes button { padding: 0 8px; }
+.pt92-inline { width: auto; display: inline-block; padding: 0 8px; margin-left: 4px; }
