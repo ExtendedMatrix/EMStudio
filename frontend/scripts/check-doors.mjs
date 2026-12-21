@@ -261,8 +261,11 @@ console.log("\n5 · MICRO-PT88: the public Work, the question of the study, the 
   eq([...crowns.entries()], [["W0", ["institution"]], ["W1", ["researcher"]]], "the crowns read from the bridge's answer (/crowns: s3Dgraphy heritage.crowned_works)");
   eq(W.crownsOf({ ok: false }), null, "…none when the bridge has none");
   const main = fs.readFileSync(`${SRC}main.ts`, "utf8");
-  ok(/if \(id === "work" && !featureOn\("functional-matrix"\)\)/.test(main) && /pt88WorkWins\.add\(win\.id\)/.test(main),
-     "the chip Work opens the public facet unless the lab's rich Work (functional-matrix) is on");
+  // MICRO-PT92 F4 (E.D., 21 Dec 2026: «nella faccetta Work un work è una banda
+  // sulle epoche») · the chip Work opens the works in time in BOTH builds (the
+  // Palimpsest is one of its tools in the lab, no longer where the chip goes)
+  ok(/if \(id === "work"\) \{/.test(main) && !/if \(id === "work" && !featureOn\("functional-matrix"\)\)/.test(main) && /pt88WorkWins\.add\(win\.id\)/.test(main),
+     "the chip Work opens the works in time in both builds (PT92 F4)");
   ok(/pt88CrownScope = p\.mode === "graph" && pt88WorkWins\.has\(p\.winId\)/.test(main), "the crown is drawn only in the Graph window looking through Work");
   const ws = fs.readFileSync(`${SRC}work-facet.ts`, "utf8");
   ok(!/palimpsest|functional-matrix"|FM_ON|em-embargo/i.test(ws.replace(/^ \*.*$/gm, "")), "work-facet.ts takes nothing of the Palimpsest or of the embargo");

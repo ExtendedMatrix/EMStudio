@@ -306,8 +306,9 @@ const today = (() => { const d = new Date(); const p = (n) => String(n).padStart
 try {
   // ── A · the desk, on v11 (no functional unit) ──
   const { ctx, page, errors } = await open(DOC);
-  await page.waitForSelector('[data-ws="functional"]', { timeout: 30000 });
-  await page.click('[data-ws="functional"]');
+  // MICRO-PT92 P1 · the tab is parked: the desk from its «+» model
+  await page.waitForFunction(() => !!window.__EM_PT92__?.palimpsest, null, { timeout: 30000 });
+  const pws = await H(page, () => window.__EM_PT92__.palimpsest());
   // MICRO-PT11 (E.D., 7 Dec 2026) · the desk tidied — the expectations changed ON
   // PURPOSE: the Functional Matrix is the graph window on its tab Pattern, the
   // Space (plan) and the Cube are ONE Data cube (its modes), the Proposals a tab
@@ -416,7 +417,7 @@ try {
   // MICRO-PT11 · the Review shares the coherence window now, and the pointer left
   // on its AI button would take the focus back (focus follows the pointer,
   // pointerenter): the pointer goes onto the Matrix first, where the drag starts
-  { const cv = await H(page, () => { const a = document.querySelector('.tile-area[data-win="functional:canvas"]')?.getBoundingClientRect(); return a ? { x: a.x + a.width / 2, y: a.y + a.height / 2 } : null; });
+  { const cv = await H(page, (id) => { const a = document.querySelector(`.tile-area[data-win="${id}:canvas"]`)?.getBoundingClientRect(); return a ? { x: a.x + a.width / 2, y: a.y + a.height / 2 } : null; }, pws);
     if (cv) await page.mouse.move(cv.x, cv.y); }
   await H(page, (id) => window.__EM_DRAG__.jarShow(id), su2);
   await page.waitForTimeout(900);
@@ -466,7 +467,7 @@ try {
   // ── B · the AI (echo) proposes; an accepted proposal carries its paradata ──
   {
     const o = await open(DOC, { provider: "echo" });
-    await o.page.click('[data-ws="functional"]');
+    await o.page.waitForFunction(() => !!window.__EM_PT92__?.palimpsest, null, { timeout: 30000 }); await H(o.page, () => window.__EM_PT92__.palimpsest());
     await o.page.waitForSelector('[data-review-tab="proposals"]', { timeout: 60000 });
     await o.page.click('[data-review-tab="proposals"]');
     await o.page.waitForSelector('[data-fp-ai="graph"]', { timeout: 60000 });
@@ -515,7 +516,7 @@ try {
   // ── C/D/E · fu-prova: the plan's colours and instances, the four layers, the turntable ──
   {
     const o = await open(FU);
-    await o.page.click('[data-ws="functional"]');
+    await o.page.waitForFunction(() => !!window.__EM_PT92__?.palimpsest, null, { timeout: 30000 }); await H(o.page, () => window.__EM_PT92__.palimpsest());
     await o.page.waitForFunction(() => window.__EM_DRAG__.landscapeCube()?.status === "ok", null, { timeout: 180000 });
     const win = await H(o.page, () => window.__EM_DRAG__.landscapeCube().win);
     const a = await H(o.page, () => window.__EM_DRAG__.landscapeCube().answer);

@@ -455,8 +455,9 @@ if (REAL) {
     await r.page.locator('[data-app-dialog="jar-read-as"]').waitFor({ state: "detached", timeout: 20000 });
     // the workspace «Functional»
     await row.locator('[data-fo-empty-act="workspace"]').click();
-    await r.page.waitForFunction(() => document.querySelector('button[data-ws="functional"]')?.classList.contains("active"), null, { timeout: 20000 });
-    ok(true, "MF06 · «Apri lo spazio di lavoro Funzionale» opens it");
+    // MICRO-PT92 P1 · the tab is parked: the action opens the desk from its «+» model
+    await r.page.waitForFunction(() => window.__EM_DRAG__.wins().some((w) => w.type === "data-cube") && /Palinsesto/.test(document.querySelector("button.ws-tab.active, .ws-tab.active")?.textContent ?? ""), null, { timeout: 20000 });
+    ok(true, "MF06 · «Apri lo spazio di lavoro Funzionale» opens the Palimpsest desk (PT92: from its «+» model)");
     await r.ctx.close();
     // the proof file: opened from the row, and the braces come
     const r2 = await open(doc);

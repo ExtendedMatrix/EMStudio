@@ -110,10 +110,12 @@ globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem
 for (const [profile, embargo] of [["community", true], ["none", true], ["lab", false], ["lab", true]]) {
   const W = await load("workspace.ts", profile, embargo);
   const want = profile === "lab" && embargo;
-  eq([W.WORKSPACES.some((w) => w.id === "functional"), W.WORKSPACE_TEMPLATES.filter((w) => w.id.startsWith("functional-")).length],
-     [want, want ? 3 : 0], `${profile}${embargo ? " (switch on)" : ""}: the tab «Funzionale» and its three layouts (MF07: the desk, A, B) ${want ? "are" : "are not"} there`);
+  // MICRO-PT92 P1 (E.D., 21 Dec 2026) · the tab «Palinsesto» left the bar: PARKED
+  // (its saved desk carried through), its desk a model of the «+» as before
+  eq([W.WORKSPACES.some((w) => w.id === "functional"), W.PARKED_WORKSPACES.some((w) => w.id === "functional"), W.WORKSPACE_TEMPLATES.filter((w) => w.id.startsWith("functional-")).length],
+     [false, want, want ? 3 : 0], `${profile}${embargo ? " (switch on)" : ""}: no tab «Palinsesto» (PT92); its desk ${want ? "parked, and its three layouts (MF07: the desk, A, B) are models" : "not there"}`);
   if (want) {
-    const f = W.WORKSPACES.find((w) => w.id === "functional");
+    const f = W.PARKED_WORKSPACES.find((w) => w.id === "functional");
     // MICRO-MF07 · the tab is the desk; A of MF05 stays a model of the «+»
     // MICRO-PT49 · read on the desk of today: since MICRO-PT11 (7 Dec) the
     // Functional Matrix is a graph window on its view «pattern» (Works), the
@@ -321,10 +323,11 @@ try {
   // longer has (the Landscape is a view of the graph window, the Cube a mode
   // of the Data cube — check-functional-workspace, check-landscape-matrix):
   // its two assertions are gone with those areas.
-  await page.waitForSelector('[data-ws="functional"]', { timeout: 30000 });
-  ok(true, "the tab «Palinsesto» is on the bar (lab, switch on)");
-  ok(await H(page, () => /Palinsesto/.test(document.querySelector('[data-ws="functional"]')?.textContent ?? "")), "…named «Palinsesto» (PT32)");
-  await page.click('[data-ws="functional"]');
+  // MICRO-PT92 P1 · no tab any more: the desk from its «+» model, named «Palinsesto»
+  await page.waitForFunction(() => !!window.__EM_PT92__?.palimpsest, null, { timeout: 30000 });
+  eq(await H(page, () => !!document.querySelector('[data-ws="functional"]')), false, "PT92 · no tab «Palinsesto» on the bar");
+  const pws = await H(page, () => window.__EM_PT92__.palimpsest());
+  ok(await H(page, (id) => /Palinsesto/.test(document.querySelector(`[data-ws="${id}"]`)?.textContent ?? ""), pws), "…its desk opens from the «+» model, named «Palinsesto» (PT32)");
   await waitHits(page, { scope: ".tile-fmbody", kind: "unit" }, { timeout: 60000 });
   const wins = await H(page, () => window.__EM_DRAG__.wins().map((w) => w.type).sort());
   eq(wins, ["data-cube", "graph", "graph", "inspector", "outliner", "table"],
