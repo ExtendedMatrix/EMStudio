@@ -45,6 +45,15 @@ export interface SetupInput {
   candidates?: Array<{ id: string; name: string; why: string; whyVars?: Record<string, string | number> }>;
   confirm?(id: string): void;
   select?(id: string): void;
+  /** MICRO-PT92 · S3 · THE THING IS A WORK, NOT THE STUDY: the crowned works
+   *  of the graph (s3Dgraphy `heritage.crowned_works`, asked to the bridge)
+   *  and the works to choose among; null: not known yet (no bridge) */
+  crown?: {
+    crowned: Array<{ id: string; name: string }> | null;
+    works: Array<{ id: string; name: string }>;
+    /** a work chosen in «Choose among the N works…» */
+    choose(id: string): void;
+  };
 }
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
@@ -57,12 +66,54 @@ function el(tag: string, cls?: string, text?: string): HTMLElement {
 export function renderStudySetup(root: HTMLElement, input: SetupInput): HTMLElement {
   const box = el("div", "insp-canvas study-setup");
   box.dataset.setup = "1";
-  const head = el("h3", "insp-sect", t("setup.hdt"));
+  // MICRO-PT92 · S3 (E.D., 21 Dec 2026: «non è lo studio ad essere HDT ma un
+  // work») · «The thing · crowned work (HDT)»: which work is crowned, or the
+  // works to choose among; the tick «This study is about a recognised heritage
+  // asset» is gone from the form (the crown says it)
+  const head = el("h3", "insp-sect", t("pt92.thing"));
   head.dataset.studySect = "setup-hdt";
-  // the lab says what an HDT is in the words of the works (`setup.hdtHintWorks`)
-  const words = (input.objects ? t("setup.hdtHintWorks", undefined, "") : "") || t("setup.hdtHint");
-  head.append(" ", helpGlyph(`${words}\n\n${t("setup.indicatedNone")}`, "setup-hdt"));
+  head.append(" ", helpGlyph(t("pt92.thingHint"), "setup-hdt"));
   box.appendChild(head);
+  if (input.crown) {
+    const c = input.crown;
+    const line = el("div", "setup-crown");
+    line.dataset.setupCrown = c.crowned === null ? "unknown" : String(c.crowned.length);
+    if (c.crowned && c.crowned.length) {
+      line.appendChild(el("span", "", `${t(c.crowned.length === 1 ? "pt92.crownedOne" : "pt92.crownedMany")} `));
+      c.crowned.forEach((w, i) => {
+        const b = el("button", "desk-num setup-crowned", `♛ ${w.name}`) as HTMLButtonElement;
+        b.type = "button";
+        b.dataset.setupCrowned = w.id;
+        b.addEventListener("click", () => input.select?.(w.id));
+        if (i) line.appendChild(document.createTextNode(" · "));
+        line.appendChild(b);
+      });
+    } else {
+      line.appendChild(el("span", "insp-hint", c.crowned === null ? t("pt92.crownUnknown") : t("pt92.crownNone")));
+    }
+    if (c.works.length && !(c.crowned && c.crowned.length)) {
+      const pick = el("button", "insp-btn", t("pt92.chooseWork", { n: c.works.length })) as HTMLButtonElement;
+      pick.type = "button";
+      pick.dataset.setupChooseWork = String(c.works.length);
+      const list = el("div", "setup-work-list hidden");
+      list.dataset.setupWorkList = "1";
+      for (const w of c.works) {
+        const b = el("button", "desk-num", w.name) as HTMLButtonElement;
+        b.type = "button";
+        b.dataset.setupWork = w.id;
+        b.title = t("pt92.chooseWorkTitle");
+        b.addEventListener("click", () => c.choose(w.id));
+        list.appendChild(b);
+      }
+      pick.addEventListener("click", () => list.classList.toggle("hidden"));
+      line.append(" ", pick);
+      box.appendChild(line);
+      box.appendChild(list);
+    } else {
+      if (!c.works.length && !(c.crowned && c.crowned.length)) line.appendChild(el("span", "insp-hint", ` ${t("pt92.noWorks")}`));
+      box.appendChild(line);
+    }
+  }
 
   // the HDT indicated: the study's HC1 and its twin
   const ind = el("div", "setup-hdt");
@@ -89,10 +140,10 @@ export function renderStudySetup(root: HTMLElement, input: SetupInput): HTMLElem
       r.append(n, el("span", "insp-hint", ` ${t(c.why, c.whyVars)} `), ok);
       ind.appendChild(r);
     }
-  } else {
+  } else if (!input.crown) {
     ind.appendChild(el("div", "insp-hint", t("setup.indicatedNoneShort")));
   }
-  box.appendChild(ind);
+  if (ind.childNodes.length) box.appendChild(ind);
 
   // MICRO-PT43 · the objects of the study, the candidates, the HDT panel (lab)
   if (input.objects) input.objects(box);

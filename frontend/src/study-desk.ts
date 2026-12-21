@@ -66,7 +66,9 @@ const isRemoved = (x: { data?: unknown; removed?: unknown; attributes?: unknown 
 
 export type CardKey = "title" | "code" | "authors" | "date" | "kind" | "language" | "place" | "heritage" | "project" | "twin";
 export const CARD_KEYS: readonly CardKey[] = ["title", "code", "authors", "date", "kind", "language", "place", "heritage", "project", "twin"];
-export interface CardField { key: CardKey; value: string | null; note?: string | null }
+export interface CardField { key: CardKey; value: string | null; note?: string | null;
+  /** MICRO-PT92 · S2 · a value PROPOSED (the graph's authors, the file's date), drawn in orange until confirmed */
+  proposed?: boolean }
 /** MICRO-PT50 · the card writes the study's language: the tags offered, the
  *  one declared (or null), and the gesture (one step of the store) */
 export interface CardLanguage { current: string | null; options: Array<{ value: string; label: string }>; set(tag: string): void }
@@ -90,8 +92,9 @@ export function renderStudyCard(root: HTMLElement, fields: CardField[], t: T, go
     k.title = t("desk.cardGo");
     k.dataset.deskCardGo = f.key;
     k.addEventListener("click", () => go(f.key));
-    const v = el("span", `desk-card-v${f.value ? "" : " desk-none"}`, f.value || "—");
+    const v = el("span", `desk-card-v${f.value ? "" : " desk-none"}${f.proposed ? " pt92-proposed" : ""}`, f.value || "—");
     v.dataset.deskCard = f.key;
+    if (f.proposed) v.dataset.proposed = "1";
     if (f.key === "language" && lang) {
       v.textContent = "";
       const sel = document.createElement("select");
@@ -136,13 +139,23 @@ export interface DeskInput {
   /** MICRO-PT58 · the chart of completeness. MICRO-PT76: in both builds, no
    *  longer «experimental»; `false` leaves it out (a caller that does not want it) */
   experimental?: boolean;
+  /** MICRO-PT92 · S4 · the measure of the units' properties on the US sheet
+   *  (unit-properties.ts); null/absent: no sheet, no unit */
+  props?: { template: string; filled: number; slots: number; missingUnits: string[]; completeUnits: string[];
+            fields: Array<{ fid: string; label: string; done: string[]; missing: string[] }> } | null;
 }
 /** MICRO-PT58 · one author's contribution: nodes born by their hand, nodes
  *  changed (not born) by it, edges signed, and the same by month */
 export interface Contribution { who: string; created: string[]; changed: string[]; edges: number;
                                 months: Record<string, { created: number; changed: number }> }
 /** MICRO-PT58 · one bar of completeness: what is done, what is missing */
-export interface CompleteBar { key: string; done: string[]; missing: string[] }
+export interface CompleteBar { key: string; done: string[]; missing: string[];
+  /** MICRO-PT92 · S4 · a bar measured on BOXES, not on units (the share drawn) */
+  ratio?: number;
+  /** MICRO-PT92 · S4 · the detail under the bar: one line per box of the sheet */
+  fields?: Array<{ fid: string; label: string; done: string[]; missing: string[] }>;
+  /** MICRO-PT92 · S4 · what the bar was measured on (the sheet's definition) */
+  source?: string }
 export interface Dashboard {
   units: string[];
   epochs: string[];
@@ -308,6 +321,9 @@ function completeness(input: DeskInput, nodes: EmNode[], units: string[], epochs
   };
   const bars: CompleteBar[] = [];
   bars.push(split("epoch", (u) => next(u, ["has_first_epoch", "survive_in_epoch"]).some(isEpochNode)));
+  // MICRO-PT92 · S4 · the units' properties, on the boxes of the US sheet
+  if (input.props && input.props.slots) bars.push({ key: "props", done: input.props.completeUnits, missing: input.props.missingUnits,
+    ratio: input.props.filled / input.props.slots, fields: input.props.fields, source: input.props.template });
   if (coverage) { const w = new Set(coverage.withProxy); bars.push(split("proxy", (u) => w.has(u), coverage.units)); }
   bars.push(split("document", (u) => {
     for (const p of next(u, ["has_property"]))
@@ -624,7 +640,7 @@ function completenessChart(bars: CompleteBar[], a: DeskActions, t: T): HTMLEleme
   wrap.dataset.deskComplete = String(bars.length);
   for (const b of bars) {
     const n = b.done.length + b.missing.length;
-    const pct = n ? Math.round((b.done.length / n) * 100) : 0;
+    const pct = b.ratio !== undefined ? Math.round(b.ratio * 100) : n ? Math.round((b.done.length / n) * 100) : 0;
     const r = el("div", "desk-cbar");
     r.dataset.deskCbar = b.key;
     r.dataset.done = String(b.done.length);
@@ -639,8 +655,39 @@ function completenessChart(bars: CompleteBar[], a: DeskActions, t: T): HTMLEleme
     r.appendChild(link(`${pct}%`, b.missing.length ? () => a.select(b.missing) : null, { deskCbarMissing: b.key, n: String(b.missing.length) },
       t("desk.completeMissing", { n: b.missing.length })));
     wrap.appendChild(r);
+    if (b.fields) wrap.appendChild(propsDetail(b, a, t));
   }
   return wrap;
+}
+
+/** MICRO-PT92 · S4 · under the bar of the units' properties: one line per box
+ *  of the sheet (its label, its share), a click selects the units without it */
+function propsDetail(b: CompleteBar, a: DeskActions, t: T): HTMLElement {
+  const det = document.createElement("details");
+  det.className = "desk-props";
+  det.dataset.deskProps = String(b.fields!.length);
+  const sum = document.createElement("summary");
+  sum.textContent = t("pt92.propsDetail", { n: b.fields!.length, source: b.source ?? "" });
+  det.appendChild(sum);
+  for (const f of b.fields!) {
+    const n = f.done.length + f.missing.length;
+    const pct = n ? Math.round((f.done.length / n) * 100) : 0;
+    const r = el("div", "desk-cbar desk-prop");
+    r.dataset.deskProp = f.fid;
+    r.dataset.done = String(f.done.length);
+    r.dataset.of = String(n);
+    r.appendChild(el("span", "desk-cbar-k", f.label));
+    const track = el("span", "desk-cbar-track");
+    const fill = el("span", `desk-cbar-fill${pct >= 90 ? " desk-cbar-ok" : pct < 50 ? " desk-cbar-low" : ""}`);
+    fill.style.width = `${pct}%`;
+    track.appendChild(fill);
+    track.title = t("desk.completeBarTitle", { done: f.done.length, of: n, missing: f.missing.length });
+    r.appendChild(track);
+    r.appendChild(link(f.missing.length ? t("pt92.propMissing", { n: f.missing.length }) : "✓", f.missing.length ? () => a.select(f.missing) : null,
+      { deskPropMissing: f.fid, n: String(f.missing.length) }, t("pt92.propMissingTitle", { n: f.missing.length, box: f.label })));
+    det.appendChild(r);
+  }
+  return det;
 }
 
 // ── 3 · THE BIBLIOGRAPHY OF THE STUDY ───────────────────────────────────────

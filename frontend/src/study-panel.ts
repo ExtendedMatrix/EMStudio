@@ -43,6 +43,7 @@ import type { AuthorityCandidate, AuthorityRef } from "./types";
 import { renderSitePositionLine } from "./site-picker";
 import type { TwinSearchResult } from "./twins";
 import { describeSources } from "./twins";
+import { studyNodeOf, studyProposals } from "./study-birth";
 import { emIdMigration, graphCode, isSaggio, proposedStudyTitle, placesIn, studyKinds, studyPlaceChoices } from "./hdto";
 import { helpGlyph } from "./help-glyph";
 import { studyKindLabel } from "./hdto-card";
@@ -568,18 +569,9 @@ export function renderStudyPanel(
       tag.dataset.hdto = "code-legacy";
       tag.title = t("code.legacyTitle", { code: gc.code });
       row.appendChild(tag);
-      const ok = el("button", "insp-btn primary", t("code.confirmLegacy", { code: gc.code })) as HTMLButtonElement;
-      ok.dataset.hdto = "code-confirm-legacy";
-      ok.title = t("code.confirmLegacyTitle", { code: gc.code });
-      ok.addEventListener("click", () => {
-        // MICRO-PT76 · the title typed in the HDT-O field before the
-        // confirmation wins; else `applyHdto` proposes the graph's name
-        const typed = (panel.querySelector('input[data-hdto-field="studyTitle"]') as HTMLInputElement | null)?.value.trim() ?? "";
-        const cur = store.readHdto();
-        store.applyHdto({ ...cur, studyTitle: cur.studyTitle || typed, studyCode: gc.code ?? "", confirmStudyCode: true,
-                          takenCodes: cb.otherStudyCodes?.() ?? [] });
-      });
-      row.appendChild(ok);
+      // MICRO-PT92 · S1 · «Confirm GT16» is GONE: a file with a code and no
+      // study gets its study at the open (main.ts `pt92BirthAtOpen`), and the
+      // head of the Study window offers «Make the study be born» otherwise
     }
     if (cb.onChangeCode) {
       const btn = el("button", "insp-btn", t("code.change"));
@@ -653,6 +645,7 @@ export function renderStudyPanel(
   // the twin alone, and the state they are in is drawn and named rather than
   // shown as an empty field. See `TwinState` in model.ts.
   const hdto = store.readHdto();
+  const study = studyNodeOf(store.doc);
   // text-valued fields only (the authority refs and the twin are objects,
   // handled below)
   type HdtoTextKey = Exclude<
@@ -697,8 +690,9 @@ export function renderStudyPanel(
       // study is born with it anyway (`applyHdto`), a commit of another empty
       // field makes no study for it
       studyTitle: inputs.studyTitle.dataset.titleProposed ? "" : inputs.studyTitle.value,
-      studyAuthors: inputs.studyAuthors.value,
-      studyDate: inputs.studyDate.value,
+      // MICRO-PT92 · S2 · a proposal still untouched is not a write
+      studyAuthors: inputs.studyAuthors.dataset.proposed ? "" : inputs.studyAuthors.value,
+      studyDate: inputs.studyDate.dataset.proposed ? "" : inputs.studyDate.value,
       // MICRO-PT58 · a code shown from the file (EM-ID, header) is written
       // only by «Confirm» (`confirmedCode`); the birth of a study writes it
       // anyway (`applyHdto`: «a retired em_id is written as it is»)
@@ -809,14 +803,11 @@ export function renderStudyPanel(
     panel.appendChild(row);
   }
   if (legacyCode) {
+    // MICRO-PT92 · S1 · where the code was read, said; no «Confirm» (the
+    // study is born with it at the open, or by «Make the study be born»)
     const row = el("div", "insp-proposal");
     row.dataset.hdto = "code-legacy-row";
     row.appendChild(el("span", "tag quiet", t(`code.from.${gcode.from}`)));
-    const ok = el("button", "insp-btn", t("code.confirmLegacy", { code: legacyCode }));
-    ok.dataset.hdto = "code-confirm-legacy";
-    ok.title = t("code.confirmLegacyTitle", { code: legacyCode });
-    ok.addEventListener("click", () => { codeIn.value = legacyCode; commit(true, legacyCode); });
-    row.appendChild(ok);
     panel.appendChild(row);
   }
   // a file with the retired EM-ID: where the code came from, behind the «?»
@@ -842,6 +833,39 @@ export function renderStudyPanel(
   panel.appendChild(kindSel);
   hfield("studyAuthors", t("insp.hdtStudyAuthors"), t("insp.hdtStudyAuthorsPh"));
   hfield("studyDate", t("insp.hdtStudyDate"), t("insp.hdtStudyDatePh"));
+  // MICRO-PT92 · S2 · the authors (the graph's authors) and the date (the
+  // file's) PROPOSED in orange, «to confirm», until a hand touches them: the
+  // datamodel has no «proposed» for these two fields, so the proposal stays
+  // on the screen and is written only at the confirmation (or when typed)
+  if (study) {
+    const prop = studyProposals(store.doc);
+    const proposed: HTMLInputElement[] = [];
+    for (const [key, value] of [["studyAuthors", prop.authors], ["studyDate", prop.date]] as const) {
+      const inp = inputs[key];
+      if (!value || inp.value.trim()) continue;
+      inp.value = value;
+      inp.classList.add("insp-proposed", "pt92-proposed");
+      inp.dataset.proposed = "1";
+      inp.title = t("pt92.toConfirmTitle");
+      inp.addEventListener("input", () => { inp.classList.remove("insp-proposed", "pt92-proposed"); delete inp.dataset.proposed; }, { once: true });
+      proposed.push(inp);
+    }
+    if (proposed.length) {
+      const row = el("div", "insp-proposal pt92-confirm-row");
+      row.dataset.pt92Proposals = proposed.map((i) => i.dataset.hdtoField).join(" ");
+      row.appendChild(el("span", "tag pt92-tag", t("pt92.toConfirm")));
+      const ok = el("button", "insp-btn", t("pt92.confirmProposals")) as HTMLButtonElement;
+      ok.type = "button";
+      ok.dataset.pt92Confirm = "1";
+      ok.title = t("pt92.confirmProposalsTitle");
+      ok.addEventListener("click", () => {
+        for (const i of proposed) { i.classList.remove("insp-proposed", "pt92-proposed"); delete i.dataset.proposed; }
+        commit();
+      });
+      row.appendChild(ok);
+      panel.appendChild(row);
+    }
+  }
 
   // the PLACE — topography, always: the site the study took place at, chosen
   // among the places the graph already has (a datalist: free text stays
@@ -873,12 +897,31 @@ export function renderStudyPanel(
   groupTitle(t("insp.hdtEntity"), t("insp.hdtEntityGloss"), "heritage");
   // THE GESTURE: an HC1 exists because somebody said «this is a recognised
   // heritage asset», not because a name field was not empty
-  const declRow = el("label", "insp-check-row");
+  // MICRO-PT92 · S3 (E.D., 21 Dec 2026: «non è lo studio ad essere HDT ma un
+  // work») · the tick «This study is about a recognised heritage asset» is
+  // GONE: the crowned work says it (the head «The thing · crowned work»). Its
+  // readers moved there (the card's «Main heritage» reads the crown). An HC1
+  // already in the graph keeps its box below; a new one is born by confirming
+  // a candidate of the head. The state stays here, unseen, so a commit of
+  // another field neither makes nor deletes an HC1.
   declaredCb.dataset.hdto = "declared";
-  declRow.appendChild(declaredCb);
-  declRow.appendChild(document.createTextNode(` ${t("insp.hdtDeclared")}`));
-  help(declRow, t("insp.hdtDeclaredHint"), "hdto-declared");
-  panel.appendChild(declRow);
+  declaredCb.hidden = true;
+  declaredCb.tabIndex = -1;
+  panel.appendChild(declaredCb);
+  if (declaredCb.checked) {
+    const declRow = el("div", "insp-hint");
+    declRow.dataset.hdto = "declared-line";
+    declRow.textContent = t("pt92.hc1Kept") + " ";
+    // taking the declaration back stays one gesture, asked first (as the tick was)
+    const off = el("button", "insp-btn pt92-inline") as HTMLButtonElement;
+    off.type = "button";
+    off.textContent = t("pt92.hc1Remove");
+    off.title = t("pt92.hc1RemoveTitle");
+    off.dataset.hdto = "undeclare";
+    off.addEventListener("click", () => { declaredCb.checked = false; declaredCb.dispatchEvent(new Event("change")); });
+    declRow.appendChild(off);
+    panel.appendChild(declRow);
+  }
   // what only a declared heritage has: its name, its authority, its whole,
   // its twin — drawn in one box the checkbox shows and hides
   const heritageBox = el("div", "insp-hdto-heritage");

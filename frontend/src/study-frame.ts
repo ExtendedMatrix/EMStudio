@@ -40,8 +40,12 @@ export interface FrameInput {
   object: { id: string; name: string } | null;
   candidates: Candidate[];
   authors: string | null;
+  /** MICRO-PT92 · S2 · the graph's authors, proposed (orange, to confirm) while the study says none */
+  authorsProposed?: string | null;
   path: StudyPath | null;
   evidence: ReadonlySet<MaterialId>;
+  /** MICRO-PT92 · F2 · the facet the graph window looks through now */
+  activeFacet?: FacetId | null;
 }
 export interface FrameActions {
   t: T;
@@ -49,6 +53,8 @@ export interface FrameActions {
   select(id: string): void;
   /** the facets the study chose */
   setFacets(f: FacetId[]): void;
+  /** MICRO-PT92 · F2 · a facet chosen here: the view and the panel change */
+  pick?(f: FacetId): void;
   /** reopen the arrangement of the door the study was born from */
   reopenDoor(): void;
   /** «choose a door» for a study born before the doors */
@@ -161,15 +167,30 @@ export function renderStudyFrame(root: HTMLElement, f: FrameInput, a: FrameActio
     }
     row("object", o);
   } else row("object", el("span", "insp-hint", a.t("frame.noCandidates")));
-  row("authors", f.authors, () => a.go("authors"));
+  if (!f.authors && f.authorsProposed) {
+    const p = el("span", "pt92-proposed", f.authorsProposed);
+    p.dataset.proposed = "1";
+    const w = el("span", "");
+    w.append(p, el("span", "insp-hint", ` · ${a.t("pt92.toConfirm")}`));
+    row("authors", w, () => a.go("authors"));
+  } else row("authors", f.authors, () => a.go("authors"));
   // the facets the study looks through: chips that switch
   const fc = el("span", "frame-facets");
   const chosen = new Set<FacetId>(f.path?.facets ?? []);
+  // MICRO-PT92 · F2 (E.D., 21 Dec 2026: «se li seleziono non succede nulla»):
+  // a chip CHOOSES the facet — the graph window draws it and the Study shows
+  // what it looks at; the study born of a door remembers it among its facets
   for (const def of facetsHere()) {
-    const c = btn(`facet-chip${chosen.has(def.id) ? " on" : ""}`, a.t(def.label), { frameFacet: def.id });
-    c.setAttribute("aria-pressed", chosen.has(def.id) ? "true" : "false");
-    c.title = a.t("frame.facetToggle");
+    const on = f.activeFacet ? f.activeFacet === def.id : chosen.has(def.id);
+    const c = btn(`facet-chip${on ? " on" : ""}${chosen.has(def.id) ? " chosen" : ""}`, a.t(def.label), { frameFacet: def.id });
+    c.setAttribute("aria-pressed", on ? "true" : "false");
+    c.title = a.t(a.pick ? "pt92.facetPick" : "frame.facetToggle");
     c.addEventListener("click", () => {
+      if (a.pick) {
+        a.pick(def.id);
+        if (f.path && !chosen.has(def.id)) a.setFacets(facetsHere().map((d) => d.id).filter((id) => id === def.id || chosen.has(id)));
+        return;
+      }
       const next = facetsHere().map((d) => d.id).filter((id) => (id === def.id ? !chosen.has(id) : chosen.has(id)));
       a.setFacets(next);
     });
