@@ -14,6 +14,14 @@
 //     commands; the Work facet with bands; Space without Palimpsest, the
 //     Cube's mode in the lab only (switch off: none).
 //
+// MICRO-PT93 (E.D., 21 Dec 2026, «ok a tutte» on PT92's questions) · the
+// checks grow: the works' FRAMES of the Matrix facet (work-frames.ts: open,
+// closed, crowned, a proposed life dashed, sub-works inside, what a closed
+// frame hides; on the page a real click on a plate, «Apri tutti» / «Chiudi
+// tutti»), the Inspector's tab «Proposte» reached from Modifica ▸ Proposte and
+// from F3 (the Review has no tab of its own any more), the «+» with the
+// Palimpsest desk only, a workspace saved from the old model A reopened on it.
+//
 // Run: node scripts/check-studio-faccette.mjs  (PORT=<lab vite> to reuse one;
 // TEMPLU_V15=<em.json> for another copy; CHR=<chromium>)
 import assert from "node:assert/strict";
@@ -52,9 +60,9 @@ export const dtcGlyphUrl = () => null;
 export const iconUrl = () => null;`, loader: "ts" }));
   },
 };
-const load = async (entry, lab = true) => {
+const load = async (entry, lab = true, fresh = "") => {
   const b = await esbuild.build({ entryPoints: [`${SRC}${entry}`], bundle: true, format: "esm", write: false,
-    plugins: [STUB_ICONS], define: { __EM_LAB__: lab ? "true" : "false" }, banner: { js: "globalThis.__EM_EMBARGO__ = true;" },
+    plugins: [STUB_ICONS], define: { __EM_LAB__: lab ? "true" : "false" }, banner: { js: `globalThis.__EM_EMBARGO__ = true;${fresh ? ` /* ${fresh} */` : ""}` },
     loader: { ".glb": "empty", ".png": "empty", ".svg": "text" } });
   return import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
 };
@@ -138,6 +146,73 @@ const TW = await load("training-catalogue.ts");
   ok(/pt92BirthAtOpen\(loaded, sourceName, fromRoom\)/.test(main), "S1 · the study is born in loadDocument");
   ok(!/Confirm \{code\}|"insp\.hdtConfirmCode"/.test(read("frontend/src/study-panel.ts").replace(/^\s*\/\/.*$/gm, "")), "S1 · no «Confirm GT16» in the study panel");
 }
+// MICRO-PT93 · the works' frames (pure geometry from the bridge's answer)
+const WF = await load("work-frames.ts");
+{
+  const lives = { lanes: [{ id: "e2", name: "Post", start: 200, end: 1800 }, { id: "e1", name: "II", start: 100, end: 199 }], works: [
+    { work: "W", name: "TempluMare", life: [100, 199], from: "declared", first: ["e1"], survive: [], lanes: ["e1"], children: ["C"], crowned: true,
+      members: [{ id: "u1", name: "US1", lane: "e1" }, { id: "u2", name: "US2", lane: "e1" }, { id: "u9", name: "US9", lane: "e2" }] },
+    { work: "C", name: "Cella", life: [100, 199], from: "proposed", first: [], survive: [], lanes: ["e1"], children: [], crowned: false,
+      members: [{ id: "u2", name: "US2", lane: "e1" }] },
+    { work: "T", name: "TempluMare (twin)", life: [100, 199], from: "declared", first: ["e1"], survive: [], lanes: ["e1"], children: [], crowned: false,
+      members: [{ id: "u1", name: "US1", lane: "e1" }, { id: "u2", name: "US2", lane: "e1" }] }] };
+  const box = (id, x, y) => ({ id, x, y, w: 40, h: 20 });
+  const nodes = [box("u1", 10, 150), box("u2", 200, 160), box("u9", 10, 30), box("x", 400, 150)];
+  const scene = { lanes: [{ id: "e2", y: 0, height: 100 }, { id: "e1", y: 100, height: 200 }], nodes, byId: new Map(nodes.map((n) => [n.id, n])) };
+  const fr = WF.workFrames(lives, scene, new Set(), 1);
+  const W = fr.frames.find((f) => f.work === "W"), C = fr.frames.find((f) => f.work === "C");
+  ok(W && C && fr.frames.every((f) => f.lane === "e1"), "F4 · Matrix: each work a frame in the lane of its life where its members are drawn");
+  ok(C.x > W.x && C.y > W.y && C.x + C.w < W.x + W.w && C.y + C.h <= W.y + W.h, "…the sub-work's frame inside its parent's");
+  ok(W.x <= 10 && W.x + W.w >= 240 && W.inside.includes("u1") && W.inside.includes("u2") && !W.inside.includes("x"), "…the members inside, not the others");
+  eq([W.crowned, W.from, C.from, W.count, W.outside], [true, "declared", "proposed", 3, 1], "…crowned, declared, proposed (the bridge's words); the count; a member out of the life not framed");
+  const cl = WF.workFrames(lives, scene, new Set(["W"]), 1);
+  eq([...WF.hiddenNodes(cl)].sort(), ["u1", "u2"], "…a closed frame hides what it holds (its sub-works' members too)");
+  ok(cl.frames.find((f) => f.work === "C").hidden && cl.frames.find((f) => f.work === "T").hidden, "…its sub-work's frame is not drawn, nor a twin's whose units it took");
+  const Wc = cl.frames.find((f) => f.work === "W");
+  const p = WF.plateOf(Wc, 1, (n) => `${n} members`);
+  ok(/TempluMare · 3 members$/.test(p.text) && p.text.startsWith("♛"), `…closed: the plate says the name and the number of members (${p.text})`);
+  eq([WF.frameAt(cl, p.x + 5, p.y + p.h / 2, 1)?.part, WF.frameAt(cl, p.x + 40, p.y + p.h / 2, 1)?.part, WF.frameAt(cl, p.x - 30, p.y - 30, 1)], ["toggle", "head", null],
+     "…the plate: «▸/▾» toggles, the name selects, elsewhere nothing");
+  const k = WF.workFrames(lives, scene, new Set(), 0.1).frames.find((f) => f.work === "W");
+  ok(WF.plateOf(k, 0.1).h === 180, "…the chrome keeps its screen size at any zoom (the plate 18 px at 1:10)");
+  const src = fs.readFileSync(`${SRC}work-frames.ts`, "utf8").replace(/^\s*(\/\/|\*).*$/gm, "");
+  ok(!/has_first_epoch|survive_in_epoch|start_time|declared_life|proposed_life/.test(src), "…no rule of s3Dgraphy ported: the life is the bridge's answer");
+  const main = read("frontend/src/main.ts");
+  ok(/return sc && winId \? pt93SceneCut\(winId, mode, sc\) : sc;/.test(main) && /drawWorkPlates\(c, pt93Fr/.test(main), "…main: the scene cut by the closed frames, the plates drawn over the Matrix");
+  ok(/FRAME_INK = WORK_STYLE\.border_color/.test(fs.readFileSync(`${SRC}work-frames.ts`, "utf8")), "…the frame's ink is the work's border of the visual rules");
+}
+// MICRO-PT93 · the «+» with the desk only; a workspace saved from the old A opens on the desk
+{
+  const W = await load("workspace.ts");
+  eq(W.WORKSPACE_TEMPLATES.filter((w) => /^functional/.test(w.id)).map((w) => w.id), ["functional-desk"], "P · the «+»: the Palimpsest desk only (A and B gone)");
+  const OLD_A = '{"wins":[{"name":"fm","type":"graph","state":{"mode":"matrix","view":"pattern"}},{"name":"canvas","type":"graph","state":{"mode":"matrix"}},{"name":"land","type":"graph","state":{"mode":"matrix","view":"landscape"}},{"name":"inspector","type":"inspector"},{"name":"coherence","type":"table","state":{"current.table.sheet":"Issues"}}],"active":"fm","layout":{"dir":"col","ratio":0.7,"a":{"dir":"row","ratio":0.34,"a":{"win":"canvas"},"b":{"dir":"row","ratio":0.48,"a":{"win":"fm"},"b":{"win":"land"}}},"b":{"dir":"row","ratio":0.56,"a":{"win":"inspector"},"b":{"win":"coherence"}}}}';
+  mem.set("emstudio.workspaces.custom", JSON.stringify([
+    { id: "ws9", label: "Il mio A", icon: "{}", windowType: "graph", hintKey: "ws.qFunctional", arrangement: JSON.parse(OLD_A) },
+    { id: "ws10", label: "Mio", icon: "□", windowType: "graph", arrangement: JSON.parse(OLD_A) }]));
+  const W2 = await load("workspace.ts", true, "fresh-registry");
+  const ws9 = W2.WORKSPACES.find((w) => w.id === "ws9"), ws10 = W2.WORKSPACES.find((w) => w.id === "ws10");
+  const desk = W2.WORKSPACE_TEMPLATES.find((w) => w.id === "functional-desk").arrangement;
+  ok(W2.REOPENED_ON_DESK.has("ws9") && JSON.stringify(ws9.arrangement) === JSON.stringify(desk) && ws9.label === "Il mio A",
+     "P · a workspace made from the old model A opens on the desk (its name kept)");
+  ok(!W2.REOPENED_ON_DESK.has("ws10") && ws10.arrangement.wins.some((w) => w.name === "land"), "…a workspace of the person's own, not of a model, is left as it is");
+  mem.delete("emstudio.workspaces.custom");
+  const M = read("frontend/src/menu-table.ts");
+  ok(/cmd\("rvShowProposals", "pt93\.showProposals", "btn-rv-show-proposals"/.test(M), "P · Modifica ▸ Proposte ▸ «Mostra le proposte» (F3 finds it)");
+}
+{
+  const I = await load("i18n.ts");
+  const IC = await load("i18n.ts", false);
+  for (const lang of ["en", "it"]) {
+    I.setLocale(lang);
+    for (const k of ["pt93.frames", "pt93.framesOpenAll", "pt93.framesCloseAll", "pt93.framesMembers", "pt93.tabProposals", "pt93.showProposals", "pt93.openDesk"])
+      ok(I.t(k) !== k, `words · ${k} in ${lang}`);
+  }
+  I.setLocale("it");
+  eq([I.t("pt93.openDesk"), I.t("pt93.tabProposals"), I.t("pt93.framesCloseAll")], ["Apri la scrivania del palinsesto", "Proposte", "Chiudi tutti"], "words · IT: the desk's action, the tab, the frames' row");
+  IC.setLocale("en");
+  eq([IC.t("pt93.tabProposals"), IC.t("pt93.openDesk")], ["pt93.tabProposals", "pt93.openDesk"], "words · the Proposals' and the desk's words are the lab's only");
+  ok(IC.t("pt93.frames") !== "pt93.frames", "…the frames' are everybody's (both builds)");
+}
 {
   const I = await load("i18n.ts");
   const IC = await load("i18n.ts", false);
@@ -169,6 +244,16 @@ if (!pw || !fs.existsSync(py) || !fs.existsSync(V15)) {
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-faccette-")));
 const DOC = path.join(dir, "TempluMare_v15.em.json");
 fs.copyFileSync(V15, DOC);   // a copy: OneDrive only read
+// MICRO-PT93 · a crowned variant: a valuation in force «values» TempluMare (the frame turns gold)
+const CROWNED = path.join(dir, "TempluMare_v15_crowned.em.json");
+{
+  const d = JSON.parse(fs.readFileSync(DOC, "utf8"));
+  const g = d.graphs[d.active_graph_id];
+  const tm = g.nodes.find((n) => n.name === "TempluMare" && /work|functional/i.test(n.node_type ?? n.type ?? ""));
+  g.nodes.push({ id: "HV-PT93", node_type: "heritage_valuation", name: "HV.01", description: "check: a valuation in force", data: { valuation_kind: "institution" } });
+  g.edges.push({ id: "e-HV-PT93", source: "HV-PT93", target: tm?.id ?? "6160c484-cb6f-41ec-bfa7-41a10fdeeb6c", edge_type: "values" });
+  fs.writeFileSync(CROWNED, JSON.stringify(d));
+}
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 const bport = await freePort();
 const machine = { S3DGRAPHY_CONSOLE_DIR: path.join(dir, "m/console"), S3DGRAPHY_PROFILES_DIR: path.join(dir, "m/profiles"),
@@ -206,7 +291,7 @@ console.log("2 · the bridge's /work-lives on TempluMare_v15");
 console.log("3 · the page (lab) on a copy of TempluMare_v15");
 const CHR = process.env.CHR ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
 const browser = await pw.chromium.launch({ executablePath: fs.existsSync(CHR) ? CHR : undefined, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-async function open({ embargo = true, width = 1680 } = {}) {
+async function open({ embargo = true, width = 1680, file = DOC } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 960 } });
   const page = await ctx.newPage();
   const errors = [];
@@ -217,8 +302,8 @@ async function open({ embargo = true, width = 1680 } = {}) {
   }, [embargo]);
   await page.goto(`http://localhost:${PORT}/em/studio/?bridge=${encodeURIComponent(B)}`);
   await page.waitForFunction(() => !!window.__EM_DRAG__?.openAt, null, { timeout: 120000 });
-  const doc = JSON.parse(fs.readFileSync(DOC, "utf8"));
-  await page.evaluate(([d, p]) => window.__EM_DRAG__.openAt(d, p), [doc, DOC]);
+  const doc = JSON.parse(fs.readFileSync(file, "utf8"));
+  await page.evaluate(([d, p]) => window.__EM_DRAG__.openAt(d, p), [doc, file]);
   await page.waitForFunction(() => (window.__EM_SCENE__?.()?.nodes?.length ?? 0) > 5, null, { timeout: 120000 });
   await page.keyboard.press("Escape");
   return { ctx, page, errors };
@@ -289,6 +374,66 @@ try {
   ok(true, "…the Cube is a mode of the same window, and back");
   eq(errors, [], "no page error");
   await ctx.close();
+  // MICRO-PT93 · the works' frames on the crowned copy (Matrix facet): open, closed by a real click, crowned
+  {
+    const c = await open({ file: CROWNED });
+    const P = (fn, arg) => c.page.evaluate(fn, arg);
+    await tab(c.page, "canvas");
+    await c.page.waitForTimeout(2000);
+    await P(() => window.__EM_PT86__.pickFacet("matrix"));
+    await c.page.waitForFunction(() => (window.__EM_PT93__?.frames()?.frames.length ?? 0) > 3, null, { timeout: 90000 });
+    let f = await P(() => window.__EM_PT93__.frames());
+    const tm = f.frames.find((x) => x.crowned);
+    ok(f.on && tm?.name === "TempluMare" && tm.depth === 0 && tm.count > 20, `F4 · Matrix: the works' frames; TempluMare crowned (gold), ${tm?.count} members`);
+    ok(f.frames.some((x) => x.depth === 1) && f.frames.some((x) => x.from === "proposed" || x.from === "declared"), "…sub-works inside; the life declared or proposed from /work-lives");
+    ok(await P(() => { const r = document.querySelector(".pt93-frame-tools"); return !!r && r.offsetParent && getComputedStyle(r).position !== "absolute" && !!r.querySelector('[data-pt93-frames="close-all"]'); }),
+       "…the row «Cornici dei work · Apri tutti · Chiudi tutti» in the head's flow");
+    const sub = f.frames.find((x) => x.depth === 1 && !x.hidden);
+    await c.page.mouse.click(sub.toggle.x, sub.toggle.y);
+    await c.page.waitForTimeout(800);
+    f = await P(() => window.__EM_PT93__.frames());
+    ok(f.closed.includes(sub.work) && f.hidden.length > 0 && f.drawn < f.base, `…a real click on the plate's «▾» closes the sub-work: ${f.hidden.length} units folded`);
+    const par = f.frames.find((x) => x.work === tm.work && x.lane === tm.lane);
+    await c.page.mouse.click(par.toggle.x, par.toggle.y);
+    await c.page.waitForTimeout(800);
+    f = await P(() => window.__EM_PT93__.frames());
+    const pc = f.frames.find((x) => x.work === tm.work && x.lane === tm.lane);
+    ok(f.closed.includes(tm.work) && f.frames.filter((x) => x.hidden).length > 0 && /TempluMare · \d+ membri/.test(pc.plate.text ?? ""),
+       `…the crowned frame closed: one plate with name and number (${pc.plate.text}), the inner frames gone`);
+    await P(() => document.querySelector('[data-pt93-frames="open-all"]').click());
+    await c.page.waitForTimeout(500);
+    f = await P(() => window.__EM_PT93__.frames());
+    const nOpen = f.closed.length;
+    await P(() => document.querySelector('[data-pt93-frames="close-all"]').click());
+    await c.page.waitForTimeout(500);
+    f = await P(() => window.__EM_PT93__.frames());
+    eq([nOpen, f.closed.length >= new Set(f.frames.map((x) => x.work)).size], [0, true], "…«Apri tutti» / «Chiudi tutti»");
+    await P(() => document.querySelector('[data-pt93-frames="open-all"]').click());
+    // P · the Proposals: a tab of the Inspector from Modifica ▸ Proposte (its command) and from F3
+    await P(() => document.getElementById("btn-rv-show-proposals")?.click());
+    await c.page.waitForTimeout(1500);
+    let ip = await P(() => window.__EM_PT93__.inspectorPanels());
+    ok(ip.some((x) => x.panel === "proposals"), "P · Modifica ▸ Proposte ▸ «Mostra le proposte»: the Inspector on its tab «Proposte»");
+    ok(await P(() => !!document.querySelector('[data-panel-tab="proposals"]') && !document.querySelector("[data-review-tab]")), "…a tab of the Inspector; the Review has no tab of its own");
+    await P(() => document.querySelector('[data-panel-tab="inspector"]')?.click());
+    await c.page.waitForTimeout(400);
+    await c.page.keyboard.press("F3");
+    await c.page.waitForSelector(".cmd-search-q", { timeout: 10000 });
+    await c.page.fill(".cmd-search-q", "mostra le proposte");
+    await c.page.waitForTimeout(400);
+    await c.page.keyboard.press("Enter");
+    await c.page.waitForTimeout(1500);
+    ip = await P(() => window.__EM_PT93__.inspectorPanels());
+    ok(ip.some((x) => x.panel === "proposals"), "…and from F3 «mostra le proposte»");
+    // P · the «+»: the Palimpsest desk only
+    await P(() => document.querySelector(".ws-tab.ws-add")?.click());
+    await c.page.waitForTimeout(500);
+    const plus = await P(() => [...document.querySelectorAll("[data-ws-add-menu] [data-ws-add]")].map((x) => x.dataset.wsAdd));
+    ok(plus.includes("functional-desk") && !plus.some((x) => /^functional-[ab]$/.test(x)), `P · the «+»: the desk, not A nor B (${plus.join(", ")})`);
+    await c.page.keyboard.press("Escape");
+    eq(c.errors, [], "no page error (frames, Proposals)");
+    await c.ctx.close();
+  }
   // the switch off (as the community): no Cube mode
   const o = await open({ embargo: false });
   await tab(o.page, "space");

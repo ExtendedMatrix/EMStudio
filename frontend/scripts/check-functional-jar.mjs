@@ -113,7 +113,7 @@ for (const [profile, embargo] of [["community", true], ["none", true], ["lab", f
   // MICRO-PT92 P1 (E.D., 21 Dec 2026) · the tab «Palinsesto» left the bar: PARKED
   // (its saved desk carried through), its desk a model of the «+» as before
   eq([W.WORKSPACES.some((w) => w.id === "functional"), W.PARKED_WORKSPACES.some((w) => w.id === "functional"), W.WORKSPACE_TEMPLATES.filter((w) => w.id.startsWith("functional-")).length],
-     [false, want, want ? 3 : 0], `${profile}${embargo ? " (switch on)" : ""}: no tab «Palinsesto» (PT92); its desk ${want ? "parked, and its three layouts (MF07: the desk, A, B) are models" : "not there"}`);
+     [false, want, want ? 1 : 0], `${profile}${embargo ? " (switch on)" : ""}: no tab «Palinsesto» (PT92); its desk ${want ? "parked, and the desk alone a model of the «+» (PT93: A and B gone)" : "not there"}`);
   if (want) {
     const f = W.PARKED_WORKSPACES.find((w) => w.id === "functional");
     // MICRO-MF07 · the tab is the desk; A of MF05 stays a model of the «+»
@@ -125,13 +125,10 @@ for (const [profile, embargo] of [["community", true], ["none", true], ["lab", f
     const sig = (a) => a.wins.map((w) => `${w.type}${w.state?.view ? ":" + w.state.view : ""}`);
     eq(sig(f.arrangement), ["graph:pattern", "graph", "data-cube", "outliner", "inspector", "table"],
        "the tab (MF07 → PT11 → PT28, the desk): Works, the Matrix, the Data cube, the Outliner, the Inspector, the Review");
-    const A = W.WORKSPACE_TEMPLATES.find((w) => w.id === "functional-a");
-    eq(sig(A.arrangement), ["graph:pattern", "graph", "graph:landscape", "inspector", "table"],
-       "A (a model of the «+»): Works, the Matrix, the Landscape Matrix (graph windows on their views, PT11), the Inspector, the table");
+    // MICRO-PT93 (E.D., 21 Dec 2026: «resta solo la scrivania del Palinsesto;
+    // i vecchi modelli A e B si tolgono») · the «+» has the desk only
+    eq(W.WORKSPACE_TEMPLATES.filter((w) => /^functional/.test(w.id)).map((w) => w.id), ["functional-desk"], "the «+»: the Palimpsest desk only, A and B gone (MICRO-PT93)");
     eq(f.arrangement.wins.find((w) => w.name === "coherence").state, { "current.table.sheet": "Issues" }, "…the table on «Issues»: the coherence");
-    const B = W.WORKSPACE_TEMPLATES.find((w) => w.id === "functional-b");
-    eq(sig(B.arrangement), ["graph:pattern", "graph", "data-cube", "inspector", "table"], "B: the Cube (a Data cube, PT11) in the place of the landscape");
-    ok(B.arrangement.layout.dir === "col" && B.arrangement.layout.a.b.win === "cube", "B: the Cube across, under the two Matrices");
     // MICRO-PT51 · the «+» Palinsesto is the PT28 desk: the same panes, the
     // same layout, the Outliner over the Inspector — as the tab of the bar
     const D = W.WORKSPACE_TEMPLATES.find((w) => w.id === "functional-desk");
@@ -504,22 +501,20 @@ try {
   // a selection with nothing to read
   ok(await H(page, () => { window.__EM_DRAG__.jarReadAs(["EP_MED"]); return true; }), "an epoch alone…");
   await waitToast(page, /Seleziona unità che possono essere membri/, "…«Leggi come…» says what can be read");
-  // the «+» offers the two layouts
+  // the «+» offers the desk only (MICRO-PT93: A and B gone)
   await page.click(".ws-tab.ws-add");
   await page.waitForSelector("[data-ws-add-menu]", { timeout: 10000 });
   const models = await H(page, () => [...document.querySelectorAll("[data-ws-add-menu] [data-ws-add]")].map((b) => [b.dataset.wsAdd, b.textContent.trim()]));
-  // MICRO-PT49 · the names of PT32 («Palinsesto»), B's areas of PT11 (a Data cube)
-  ok(models.some(([k, l]) => k === "functional-desk" && /Palinsesto · la scrivania/.test(l)) && models.some(([k, l]) => k === "functional-a" && /Palinsesto A · tre viste/.test(l))
-     && models.some(([k, l]) => k === "functional-b" && /Palinsesto B · zoom e cubo/.test(l)),
-     `the «+» offers the desk and the two layouts «Palinsesto A · tre viste» and «Palinsesto B · zoom e cubo» (${models.map((m) => m[0]).join(", ")})`);
+  ok(models.some(([k, l]) => k === "functional-desk" && /Palinsesto · la scrivania/.test(l)) && !models.some(([k]) => k === "functional-a" || k === "functional-b"),
+     `the «+» offers the Palimpsest desk, no A, no B (${models.map((m) => m[0]).join(", ")})`);
   const before = await H(page, () => window.__EM_DRAG__.wins().map((w) => w.id));
-  await page.click('[data-ws-add-menu] [data-ws-add="functional-b"]');
+  await page.click('[data-ws-add-menu] [data-ws-add="functional-desk"]');
   await page.waitForSelector('[data-app-dialog="ws-add"] [data-dialog-ok]', { timeout: 10000 });
   await page.click('[data-app-dialog="ws-add"] [data-dialog-ok]');
   await page.waitForFunction((b) => window.__EM_DRAG__.wins().some((w) => w.type === "data-cube" && !b.includes(w.id)), before, { timeout: 30000 });
-  eq(await H(page, () => window.__EM_DRAG__.wins().map((w) => w.type).sort()), ["data-cube", "graph", "graph", "inspector", "table"],
-     "«Palinsesto B» saved as a workspace of its own: Works and the Matrix, the Data cube, the Inspector, the coherence");
-  await shot(page, "jar-5-variant-b");
+  eq(await H(page, () => window.__EM_DRAG__.wins().map((w) => w.type).sort()), ["data-cube", "graph", "graph", "inspector", "outliner", "table"],
+     "«Palinsesto · la scrivania» saved as a workspace of its own: Works and the Matrix, the Data cube, the Outliner over the Inspector, the coherence");
+  await shot(page, "jar-5-desk");
   await H(page, () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
   eq(errors, [], "no page error");
   await ctx.close();

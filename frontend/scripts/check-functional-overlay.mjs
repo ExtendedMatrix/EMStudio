@@ -443,7 +443,7 @@ if (REAL) {
     await r.page.locator('.fo-empty-row [data-fo-empty-act="proof"]').waitFor({ state: "visible", timeout: 20000 });
     const acts = await row.locator("[data-fo-empty-act]").evaluateAll((bs) => bs.map((b) => [b.dataset.foEmptyAct, b.textContent.trim()]));
     if (SHOTS) await r.page.screenshot({ path: path.join(SHOTS, "fo-3-v11-senza-unita.png") });
-    eq(acts, [["read-as", "Raggruppa come…"], ["workspace", "Apri lo spazio di lavoro Funzionale"], ["proof", "Apri il file di prova"]],
+    eq(acts, [["read-as", "Raggruppa come…"], ["workspace", "Apri la scrivania del palinsesto"], ["proof", "Apri il file di prova"]],
        "MF06 · v11: its three ways in");
     // «Read as…» on the selection: the jar's dialog, for the selected unit
     const us = on.nodes.find((n) => n.type === "US" && !n.of);
@@ -457,7 +457,7 @@ if (REAL) {
     await row.locator('[data-fo-empty-act="workspace"]').click();
     // MICRO-PT92 P1 · the tab is parked: the action opens the desk from its «+» model
     await r.page.waitForFunction(() => window.__EM_DRAG__.wins().some((w) => w.type === "data-cube") && /Palinsesto/.test(document.querySelector("button.ws-tab.active, .ws-tab.active")?.textContent ?? ""), null, { timeout: 20000 });
-    ok(true, "MF06 · «Apri lo spazio di lavoro Funzionale» opens the Palimpsest desk (PT92: from its «+» model)");
+    ok(true, "MF06 · «Apri la scrivania del palinsesto» (PT93) opens the Palimpsest desk (PT92: from its «+» model)");
     await r.ctx.close();
     // the proof file: opened from the row, and the braces come
     const r2 = await open(doc);

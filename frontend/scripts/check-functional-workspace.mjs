@@ -313,7 +313,8 @@ try {
   // PURPOSE: the Functional Matrix is the graph window on its tab Pattern, the
   // Space (plan) and the Cube are ONE Data cube (its modes), the Proposals a tab
   // of the Review (the coherence, the Table on «Issues»)
-  await page.waitForSelector('[data-review-tab="proposals"]', { timeout: 120000 });
+  // MICRO-PT93 (E.D., 21 Dec 2026) · the Proposals are a tab of the INSPECTOR now
+  await page.waitForSelector('[data-panel-tab="proposals"]', { timeout: 120000 });
   const wins = await H(page, () => window.__EM_DRAG__.wins().map((w) => w.type).sort());
   // MICRO-PT28 (E.D., 9 Dec 2026) · «Outliner e Inspector sempre impilati a destra,
   // anche nella scrivania Pattern»: the desk gains the Outliner over the Inspector
@@ -336,8 +337,10 @@ try {
        "…on the right a column down to the bottom: the Outliner over the Inspector (PT28)");
   } else ok(false, `the areas' boxes: ${JSON.stringify(box)}`);
   ok(await H(page, () => window.__EM_DRAG__.wins().find((w) => w.type === "table")?.state?.["current.table.sheet"] === "Issues"), "…the Review is the table on «Issues»");
-  eq(await H(page, () => [...document.querySelectorAll("[data-review-tab]")].map((b) => b.dataset.reviewTab)), ["warnings", "proposals"], "…its two tabs: Warnings · Proposals");
-  await page.click('[data-review-tab="proposals"]');
+  // MICRO-PT93 · the Review has no tab of its own; the Inspector has two: Inspector · Proposals
+  eq(await H(page, () => document.querySelectorAll("[data-review-tab]").length), 0, "…the Review shows the warnings only (MICRO-PT93)");
+  eq(await H(page, () => [...document.querySelectorAll("[data-panel-tab]")].map((b) => b.dataset.panelTab)), ["inspector", "proposals"], "…the Inspector's two tabs: Inspector · Proposals (MICRO-PT93)");
+  await page.click('[data-panel-tab="proposals"]');
   await page.waitForSelector(".fp-card", { timeout: 120000 });
   ok(true, "…the tab Proposals: the cards");
   // the Functional Matrix of a graph with no unit: the row and its actions
@@ -468,8 +471,8 @@ try {
   {
     const o = await open(DOC, { provider: "echo" });
     await o.page.waitForFunction(() => !!window.__EM_PT92__?.palimpsest, null, { timeout: 30000 }); await H(o.page, () => window.__EM_PT92__.palimpsest());
-    await o.page.waitForSelector('[data-review-tab="proposals"]', { timeout: 60000 });
-    await o.page.click('[data-review-tab="proposals"]');
+    await o.page.waitForSelector('[data-panel-tab="proposals"]', { timeout: 60000 });
+    await o.page.click('[data-panel-tab="proposals"]');
     await o.page.waitForSelector('[data-fp-ai="graph"]', { timeout: 60000 });
     await o.page.click('[data-fp-ai="graph"]');
     await o.page.waitForFunction(() => window.__EM_DRAG__.proposals()?.ai === "ok", null, { timeout: 60000 });
