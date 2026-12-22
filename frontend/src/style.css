@@ -12445,6 +12445,17 @@ button.uo-col { cursor: pointer; }
 .door-dosco .door-table select { max-width: 15em; }
 .door-dosco .door-dosco-all { flex-wrap: wrap; align-items: center; gap: 4px; }
 .door-dosco .door-dosco-all input[type="text"] { width: 9em; }
+/* MICRO-PT99 · the list of the sources: its preview scrolls, the table of the
+   differences keeps inside the card (long citations wrap, cut at 240 characters) */
+.door-body.slist-body { max-width: 760px; max-height: 64vh; overflow: auto; }
+.slist-body .slist-table { table-layout: fixed; }
+.slist-body .slist-table th:nth-child(1) { width: 6.5em; }
+.slist-body .slist-table th:nth-child(2) { width: 7em; }
+.slist-body .slist-table th:nth-child(5) { width: 8.5em; }
+.slist-body .slist-table td { vertical-align: top; overflow-wrap: anywhere; }
+.slist-body .slist-sec > summary { cursor: pointer; font-weight: 600; }
+.slist-body .slist-counts { font-weight: 600; }
+.slist-body .res-note { overflow-wrap: anywhere; }
 .scn-door { font-weight: 700; }
 
 /* MICRO-F-BUCKET-E-TILESET p.1 · Archive ▸ Files ▸ Bucket, read as the disk */

@@ -49,7 +49,8 @@ ok(/room: \(\) => \(sync\.connected \? sync\.room : null\)/.test(main) && /prepa
 ok(/ai: \(\) => \(\{ provider: getSettings\(\)\.ai\.provider/.test(main) && !/ai: \(\) => \(\{[^}]*key/i.test(main), "main.ts: the provider and model, never a key");
 ok(/private aiWire\(\)/.test(pys) && /\.\.\.this\.aiWire\(\), session: this\.id/.test(pys), "py-session.ts: room and ai on the opening and on every request");
 { const lv = [/^BRIDGE_LEVEL = (\d+)/m.exec(bridge)?.[1], /^LEVEL = (\d+)/m.exec(emPy)?.[1], /BRIDGE_LEVEL_WANTED = (\d+)/.exec(main)?.[1]].map(Number);
-  eq(lv, [111, 111, 111], "level 111: bridge, em_py, page"); }
+  // MICRO-PT99 moved the level on (112, /graph/source-list): em.ai's at 111 or after, the three equal
+  ok(lv[0] >= 111 && lv[0] === lv[1] && lv[1] === lv[2], `level ≥ 111 and the same in bridge, em_py, page (${lv.join(", ")})`); }
 ok(/def node_ask\(/.test(llm) && /def node_open_job\(/.test(llm) && /def node_usage\(/.test(llm) && /def node_deposit\(/.test(llm), "llm_provider: the node's doors");
 ok(!/\["accept_external"\]|"accept_external":/.test(llm.slice(llm.indexOf("def node_ask("), llm.indexOf("def node_open_job("))), "node_ask never says the person's yes (no accept_external)");
 ok(/body\["model"\] = self\.choice/.test(llm), "stratigraph-node sends the model chosen as `model` (the node's AskIn)");

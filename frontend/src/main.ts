@@ -3882,6 +3882,8 @@ window.__EM_SCENE__ = () => {
     if (w) openAddMenu(w, x, y, { fromId: id, dir });
   },
   doorDosco: (folder: string) => openDoscoDoor(folder),
+  /** MICRO-PT99 · the list of the sources at `path`, its preview open */
+  sourceList: (path: string) => openSourceListDoor({ path }),
   idsOfType: (type: string) =>
     (store?.doc.graph.nodes ?? []).filter((n) => n.node_type === type).map((n) => n.id),
   /** SHIFT-A · the scene's groups (world boxes), for aiming at a body */
@@ -20731,7 +20733,8 @@ interface AuxDelta { nodes: EmNode[]; edges: EmEdge[]; report?: AuxMapReport }
  * its own failure and returns null.
  *
  * AUX-COMPLETE: the xlsx aux types map through the bridge /import-em-data.
- * emdb_xlsx / pyarchinit / source_list carry a registry `mapping` (their sheet
+ * emdb_xlsx / pyarchinit carry a registry `mapping` (MICRO-PT99: source_list
+ * goes through the source-list door, `openSourceListDoor`) (their sheet
  * is transformed to nodes by the s3Dgraphy mapping); a bare em_data.xlsx has no
  * mapping (read directly). AUX2B · resource_collection is a FOLDER: scanned via
  * /scan-resources, its orphan files come in as ResourceNodes. IMPMAP · a MAPPED
@@ -20746,10 +20749,13 @@ async function fetchAuxDelta(
   if (!store) return null;
   if (f.fileType === "resource_collection") return scanResourceCollection(f);
   if (f.fileType === "mapped_source") return readMappedSource(f, injector);
+  // MICRO-PT99 · a source list takes the same road as «Import ▸ Source list…»:
+  // the preview (new / already there / different), then ONE step written in —
+  // never provisional nodes of a mapping named by the columns
+  if (f.fileType === "source_list") { void openSourceListDoor({ path: f.locator }); return null; }
   if (
     f.fileType !== "emdb_xlsx" &&
-    f.fileType !== "pyarchinit" &&
-    f.fileType !== "source_list"
+    f.fileType !== "pyarchinit"
   ) {
     toast(t("aux.folderFollowUp", { type: f.fileType }));
     return null;
@@ -21376,7 +21382,7 @@ async function bridgeUrl(): Promise<string> {
 /** The bridge level this editor expects (`BRIDGE_LEVEL` in tools/em_bridge.py). */
 // 93 = /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02)
 // 105 = POST /work-lives, the works in time for the Work facet's bands (MICRO-PT92)
-const BRIDGE_LEVEL_WANTED = 111;   // 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
+const BRIDGE_LEVEL_WANTED = 112;   // 112 = POST /graph/source-list, the list of the sources read against the graph and imported as one step (MICRO-PT99); 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
 /** MICRO-INSTALLER-PULSANTE p.3 · the bridge that answers says its level; one
  *  that differs from BRIDGE_LEVEL_WANTED is said in the Log (its url, pid, since
  *  when) and in a notice — once per bridge. Asked at start, while the sidecar
@@ -29208,6 +29214,166 @@ async function openDoscoDoor(folder: string): Promise<void> {
   for (const w of j.warnings ?? []) logWarn(w);
   toastUndo(msg, st);
 }
+
+// ---------- MICRO-PT99 · the list of the sources as a way in ----------
+// E.D., 22 Dec 2026: source_list.xlsx is no longer a register kept in step by
+// hand, it is an ENTRY format — whoever works in a library fills a sheet, the
+// graph reads it. The reading is s3Dgraphy's (importer.source_list, through
+// POST /graph/source-list): which mapping, which sheets, the three outcomes;
+// here only the preview, the person's choices on the conflicts, and ONE step.
+interface SlDiff { field: string; graph: string; sheet: string; kind: "fill" | "conflict" }
+interface SlRow { name: string; sheet: string; row: number; fields?: Record<string, string> }
+interface SlPlan {
+  file: string; mapping: string; mapping_display: string;
+  sheets: { sheet: string; role: string | null; header_row: number; documents: number }[];
+  skipped_sheets: { sheet: string; reason: string }[];
+  new: SlRow[]; same: SlRow[]; different: (SlRow & { node_id: string; diffs: SlDiff[] })[];
+  skipped: { sheet: string; row: number; name: string; reason: string; also?: string[]; text?: string }[];
+  blank_rows: number;
+  excluded: { column: string; count: number; examples: { name: string; value: string }[] }[];
+  dosco: { folder: string; with_file: { name: string; files: string[] }[]; without_file: string[] } | null;
+  counts: { new: number; same: number; different: number; fills: number; conflicts: number; skipped: number };
+  uploaded?: boolean;
+}
+
+/** «Import ▸ Source list…» of the menus: an .xlsx chosen */
+async function sourceListFromMenu(): Promise<void> {
+  if (!store) { toast(t("slist.noGraph")); return; }
+  const start = studyDir() || (currentFilePath ? paths.dirname(currentFilePath) : undefined);
+  const path = isTauri() ? await pickFile(t("slist.pickTitle"), start)
+    : await pickPathInApp({ mode: "file", title: t("slist.pickTitle"), start: start ?? null });
+  if (path) await openSourceListDoor({ path });
+}
+
+/** a dropped File's bytes, for a bridge that cannot read the browser's file */
+async function fileB64(f: File): Promise<string> {
+  const u = new Uint8Array(await f.arrayBuffer());
+  let out = "";
+  for (let i = 0; i < u.length; i += 0x8000) out += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+
+/** does this file name look like a list of the sources? (only .xlsx: the
+ *  bridge reads it and says when it is not one) */
+const isSourceListName = (name: string): boolean => /\.xlsx$/i.test(name);
+
+/** the list read against the graph open, its preview, then written in ONE step */
+async function openSourceListDoor(src: { path?: string; file?: File }): Promise<void> {
+  const st = store;
+  if (!st) { toast(t("slist.noGraph")); return; }
+  if (refuseReadOnly()) return;
+  const where: Record<string, unknown> = src.path ? { path: src.path }
+    : src.file ? { file_b64: await fileB64(src.file), name: src.file.name } : {};
+  if (!Object.keys(where).length) return;
+  const label = src.path ? paths.leafName(src.path) : src.file?.name ?? "";
+  const plan = await postGraph<SlPlan>("/graph/source-list", { doc: st.doc, doc_path: currentFilePath ?? "", plan: true, ...where });
+  if (!plan.ok) { toast(t("slist.failed", { file: label, why: String(plan.error ?? plan.status) })); return; }
+  if (store !== st) return;
+  const c = plan.counts;
+  const body = document.createElement("div");
+  body.className = "door-body slist-body";
+  body.dataset.slist = `${c.new}/${c.same}/${c.different}`;
+  const line = (text: string, cls = "res-note", data?: [string, string]): HTMLDivElement => {
+    const d = document.createElement("div");
+    d.className = cls;
+    d.textContent = text;
+    if (data) d.dataset[data[0]] = data[1];
+    return d;
+  };
+  const roleName = (r: string | null) => (r ? t(`slist.role.${r}`) : "");
+  const sheets = plan.sheets.map((x) => (x.role ? `${x.sheet} (${roleName(x.role)})` : x.sheet)).join(" · ");
+  body.appendChild(line(t("slist.read", { file: plan.file, mapping: plan.mapping_display, sheets }), "res-note slist-read"));
+  for (const x of plan.skipped_sheets) body.appendChild(line(t("slist.sheetSkipped", { sheet: x.sheet }), "res-note slist-sheet-skipped"));
+  body.appendChild(line(t("slist.counts", { n: String(c.new), s: String(c.same), d: String(c.different),
+    f: String(c.fills), k: String(c.conflicts) }), "slist-counts", ["slistCounts", `${c.new},${c.same},${c.different},${c.fills},${c.conflicts}`]));
+  const details = (title: string, kind: string, open = false): HTMLDetailsElement => {
+    const d = document.createElement("details");
+    d.className = `slist-sec slist-${kind}`;
+    d.dataset.slistSec = kind;
+    d.open = open;
+    const sm = document.createElement("summary");
+    sm.textContent = title;
+    d.appendChild(sm);
+    body.appendChild(d);
+    return d;
+  };
+  // already there and different: field by field, the graph's value and the sheet's
+  const takes = new Map<string, HTMLInputElement>();
+  if (plan.different.length) {
+    const sec = details(t("slist.secDifferent", { n: String(plan.different.length) }), "different", true);
+    const table = document.createElement("table");
+    table.className = "door-table slist-table";
+    const hd = document.createElement("tr");
+    for (const k of ["doc", "field", "graph", "sheet", "take"]) { const th = document.createElement("th"); th.textContent = t(`slist.col.${k}`); hd.appendChild(th); }
+    table.appendChild(hd);
+    for (const d of plan.different) for (const x of d.diffs) {
+      const tr = document.createElement("tr");
+      tr.dataset.slistDiff = `${d.name}:${x.field}`;
+      tr.dataset.kind = x.kind;
+      const td = (v: Node | string) => { const e = document.createElement("td"); e.append(v); tr.appendChild(e); return e; };
+      td(d.name).title = `${d.sheet}, ${t("slist.rowN", { n: String(d.row) })}`;
+      td(t(`slist.field.${x.field}`));
+      const cut = (v: string) => (v.length > 240 ? `${v.slice(0, 240)}…` : v);
+      const g = td(x.graph ? cut(x.graph) : t("slist.empty")); g.className = "slist-graph"; g.title = x.graph;
+      const sh = td(cut(x.sheet)); sh.className = "slist-sheet"; sh.title = x.sheet;
+      if (x.kind === "fill") td(t("slist.fill"));
+      else {
+        const lab = document.createElement("label");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.dataset.slistTake = `${d.name}:${x.field}`;
+        lab.append(cb, ` ${t("slist.takeSheet")}`);
+        lab.title = t("slist.takeSheetHint");
+        td(lab);
+        takes.set(`${d.name}:${x.field}`, cb);
+      }
+      table.appendChild(tr);
+    }
+    sec.appendChild(table);
+  }
+  const names = (rows: SlRow[]) => rows.map((r) => r.name).join(" · ");
+  if (plan.new.length) details(t("slist.secNew", { n: String(plan.new.length) }), "new").appendChild(line(names(plan.new)));
+  if (plan.same.length) details(t("slist.secSame", { n: String(plan.same.length) }), "same").appendChild(line(names(plan.same)));
+  if (plan.skipped.length) {
+    const sec = details(t("slist.secSkipped", { n: String(plan.skipped.length) }), "skipped", true);
+    for (const x of plan.skipped)
+      sec.appendChild(line(t(`slist.skip.${x.reason}`, { sheet: x.sheet, row: String(x.row), name: x.name || x.text || "",
+        also: (x.also ?? []).join(", ") }), "res-note", ["slistSkip", x.reason]));
+  }
+  if (plan.excluded.length) {
+    const sec = details(t("slist.secExcluded", { n: String(plan.excluded.length) }), "excluded", true);
+    for (const x of plan.excluded) {
+      const ex = x.examples[0];
+      sec.appendChild(line(t("slist.excludedCol", { col: x.column, n: String(x.count),
+        ex: ex ? `${ex.name} «${ex.value.length > 60 ? `${ex.value.slice(0, 60)}…` : ex.value}»` : "" }), "res-note", ["slistExcluded", x.column]));
+    }
+  }
+  // the DosCo beside the list: which documents have their file there
+  const dz = plan.dosco;
+  if (dz) {
+    const sec = details(t("slist.secDosco", { w: String(dz.with_file.length), o: String(dz.without_file.length) }), "dosco");
+    sec.dataset.slistDosco = `${dz.with_file.length}/${dz.without_file.length}`;
+    if (dz.with_file.length) sec.appendChild(line(t("slist.doscoWith", { list: dz.with_file.map((x) => `${x.name} (${x.files.join(", ")})`).join(" · ") })));
+    if (dz.without_file.length) sec.appendChild(line(t("slist.doscoWithout", { list: dz.without_file.join(" · ") })));
+    sec.appendChild(line(t("slist.doscoHow")));
+  } else body.appendChild(line(plan.uploaded ? t("slist.doscoUnknown") : t("slist.doscoNone"), "res-note slist-nodosco"));
+  const nothing = c.new === 0 && c.fills === 0 && c.conflicts === 0;
+  const a = await openDialog({ kind: "source-list", title: t("slist.title", { file: plan.file }), body,
+    message: nothing ? t("slist.nothing") : t("slist.hint"),
+    ok: nothing ? t("slist.close") : t("slist.go"), cancel: nothing ? null : undefined });
+  if (nothing || !a.ok || store !== st) return;
+  const take = [...takes].filter(([, cb]) => cb.checked).map(([k]) => k);
+  const j = await postGraph<{ delta: ContainerDelta; created: unknown[]; filled: unknown[]; taken: unknown[]; kept: unknown[] }>(
+    "/graph/source-list", { doc: st.doc, doc_path: currentFilePath ?? "", take_sheet: take, ...where });
+  if (!j.ok) { toast(t("slist.failed", { file: label, why: String(j.error ?? j.status) })); return; }
+  if (store !== st) return;
+  applyBridgeDelta(st, j.delta);
+  const msg = t("slist.done", { file: plan.file, n: String(j.created.length), f: String(j.filled.length),
+    k: String(j.taken.length), g: String(j.kept.length) });
+  logInfo(msg);
+  toastUndo(msg, st);
+}
+document.getElementById("btn-import-source-list")?.addEventListener("click", () => { void sourceListFromMenu(); });
 
 // MICRO-PULIZIA p.4 · «Uniform spellings…» left the graph's «⋯» for Tools: a
 // document fix-up, not a tool of one window. Not available → it says why.
@@ -42176,6 +42342,11 @@ async function wireDesktopFileDrop(): Promise<void> {
       // door — planDesktopDrop below, MICRO-F p.2)
       if (w?.type === "scene" && store && items.every((i) => i.kind === "file") && items.every((i) => doorTakes(i.path))) {
         await portaDentro(items.map((i) => ({ path: i.path, name: paths.leafName(i.path) })), { epoch: doorEpochHere() });
+        return;
+      }
+      // MICRO-PT99 · one .xlsx on a graph open: the list of the sources, previewed
+      if (store && items.length === 1 && items[0].kind === "file" && isSourceListName(items[0].path)) {
+        await openSourceListDoor({ path: items[0].path });
         return;
       }
       const plan = planDesktopDrop(items, w ? { win: w.id, type: w.type } : null);
@@ -55839,7 +56010,8 @@ function applyBridgeDelta(st: DocumentStore, d: ContainerDelta): void {
     for (const id of d.edges_removed ?? []) { const e = st.doc.graph.edges.find((x) => x.id === id); if (e) st.deleteEdge(e); }
     for (const id of d.nodes_removed ?? []) if (st.node(id)) st.deleteNode(id);
     for (const n of d.nodes_added ?? []) if (!st.node(n.id)) st.addNode(JSON.parse(JSON.stringify(n)));
-    for (const n of d.nodes_changed ?? []) if (st.node(n.id)) st.updateNode(n.id, { data: { ...(n.data ?? {}) } } as Parameters<typeof st.updateNode>[1]);
+    // MICRO-PT99 · a delta may carry the description beside data (it is not in data)
+    for (const n of d.nodes_changed ?? []) if (st.node(n.id)) st.updateNode(n.id, { data: { ...(n.data ?? {}) }, ...(typeof n.description === "string" ? { description: n.description } : {}) } as Parameters<typeof st.updateNode>[1]);
     for (const e of d.edges_added ?? []) if (!st.doc.graph.edges.some((x) => x.id === e.id) && st.node(e.source) && st.node(e.target)) st.addEdge(e.source, e.target, e.edge_type, e.attributes, e.id);
   });
 }
@@ -80719,6 +80891,8 @@ window.addEventListener("drop", (e) => {
   if (!carriesFiles(e)) return;
   e.preventDefault();
   const f = e.dataTransfer?.files?.[0];
+  // MICRO-PT99 · an .xlsx on a graph open: the list of the sources, previewed
+  if (f && store && isSourceListName(f.name)) { void openSourceListDoor({ file: f }); return; }
   if (f) loadFile(f);
 });
 
@@ -85248,6 +85422,15 @@ registerScriptForm("doorFolder", async (v) => {
 registerScriptForm("doorDosco", async (v) => {
   if (!v.path) { await doorDoscoFromMenu(); return null; }
   await openDoscoDoor(v.path as string);
+  return true;
+});
+// MICRO-PT99 · `em.app.commands.run("importSourceList", path=…, confirm=True)`:
+// the preview opens on the file and, asked to, its «Import» is pressed (the
+// conflicts left to the graph, as when nobody ticks them)
+registerScriptForm("importSourceList", async (v) => {
+  if (!v.path) { await sourceListFromMenu(); return null; }
+  const disarm = v.confirm ? armDialog("source-list", { ok: true }) : () => {};
+  try { await openSourceListDoor({ path: v.path as string }); } finally { disarm(); }
   return true;
 });
 registerScriptForm("importGraphml", async (v) => {
