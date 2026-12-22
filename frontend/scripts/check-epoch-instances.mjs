@@ -15,7 +15,7 @@ const SRC = new URL("../src/", import.meta.url).pathname;
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 const bundle = await esbuild.build({
-  stdin: { contents: `export * from "./epoch-instances"; export { buildSpace } from "./space"; export { isStratigraphicType } from "./rules";`, resolveDir: SRC, loader: "ts" },
+  stdin: { contents: `export * from "./epoch-instances"; export { buildSpace } from "./space"; export { isStratigraphicType, allowedEdgeTypes } from "./rules";`, resolveDir: SRC, loader: "ts" },
   bundle: true, format: "esm", write: false });
 const I = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
 
@@ -126,6 +126,20 @@ const doc = { graph };
   const r = I.planInstance({ from: "SF1", fromEpoch: "XX", epoch: "PA", chrono, node_type: "USD", name: "USD7", state: "", transform: XF(0), resource: null });
   eq(r.edges.find((x) => x.target === "$model").edge_type, "has_representation_model", "a non-SF unit's position: an RM");
   eq(I.instanceTypes("RSF"), ["RSF", "SF", "VSF"], "the types offered: its own first, then the special finds");
+  // MICRO-PT98 · connections 1.6.80: has_representation_model_sf also from VSF, RSF, serVSF —
+  // the position of such an instance goes on an RMSF, asked of the datamodel (main.ts modelSfFor)
+  const sfModel = (nt) => I.allowedEdgeTypes(nt, "representation_model_sf").includes("has_representation_model_sf");
+  eq(["SF", "VSF", "RSF", "serVSF", "US", "USD", "serSU"].map(sfModel), [true, true, true, true, false, false, false],
+     "PT98 · the datamodel gives an RMSF to SF, VSF, RSF, serVSF; not to a US, a USD, a serSU");
+  for (const nt of ["VSF", "RSF"]) {
+    const v = I.planInstance({ from: "SF1", fromEpoch: "XX", epoch: "II", chrono, node_type: nt, name: `${nt}9`, state: "",
+                               transform: XF(2), resource: null, modelSf: sfModel(nt) });
+    eq([v.nodes.find((x) => x.key === "$model").node.node_type, v.edges.find((x) => x.target === "$model").edge_type],
+       ["representation_model_sf", "has_representation_model_sf"], `PT98 · a ${nt} instance's position: an RMSF`);
+  }
+  const u = I.planInstance({ from: "SF1", fromEpoch: "XX", epoch: "PA", chrono, node_type: "USD", name: "USD8", state: "",
+                             transform: XF(0), resource: null, modelSf: sfModel("USD") });
+  eq(u.edges.find((x) => x.target === "$model").edge_type, "has_representation_model", "PT98 · …a USD's still an RM");
 }
 
 // ── the GT16: every special find read as s3Dgraphy reads it ──────────────────

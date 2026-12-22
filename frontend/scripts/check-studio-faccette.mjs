@@ -361,8 +361,19 @@ const V17 = process.env.TEMPLU_V17 ?? path.join(path.dirname(V15), "TempluMare_v
 const DOC17 = path.join(dir, "TempluMare_v17.em.json");
 const DOC96 = path.join(dir, "TempluMare_v17_pt96.em.json");
 const HAS17 = fs.existsSync(V17);
+// v17 as E.D. keeps it (since PT97 the three series stand in Temple: Temple 22, TempluMare 57), and,
+// for PT96's cases, v17 as PT96 read it: the same copy without the three series → Temple (TempluMare 54)
+const DOC17V = path.join(dir, "TempluMare_v17_as_is.em.json");
 if (HAS17) {
-  fs.copyFileSync(V17, DOC17);
+  fs.copyFileSync(V17, DOC17V);
+  {
+    const d = JSON.parse(fs.readFileSync(DOC17V, "utf8"));
+    const g = d.graphs[d.active_graph_id ?? Object.keys(d.graphs)[0]];
+    const temple = g.nodes.find((x) => x.name === "Temple" && x.node_type === "FunctionalUnitNodeGroup")?.id;
+    const ser = new Set(g.nodes.filter((x) => ["USV145", "USV148", "USV131"].includes(x.name)).map((x) => x.id));
+    g.edges = g.edges.filter((e) => !(e.edge_type === "is_in_functional_unit" && e.target === temple && ser.has(e.source)));
+    fs.writeFileSync(DOC17, JSON.stringify(d));
+  }
   const d = JSON.parse(fs.readFileSync(DOC17, "utf8"));
   const g = d.graphs[d.active_graph_id ?? Object.keys(d.graphs)[0]];
   const byName = (n) => g.nodes.find((x) => x.name === n && x.node_type === "FunctionalUnitNodeGroup")?.id;
@@ -395,6 +406,19 @@ if (HAS17) {
     g.edges.push({ id: `${s}__is_in_functional_unit__${temple}`, source: s, target: temple, edge_type: "is_in_functional_unit" });
   }
   fs.writeFileSync(DOC97, JSON.stringify(d));
+}
+// MICRO-PT98 · the arrow of changed_from: the Great Temple's chain as it is (EXAMPLES, only read: a copy),
+// and the same chain drawn the other way round (every changed_from turned)
+const TEMPLE = process.env.TEMPLE ?? path.resolve(ROOT, "../EXAMPLES_EM_AI_WORKFLOW/GreatTemple/Temple.em.json");
+const HAS_TEMPLE = fs.existsSync(TEMPLE);
+const DOC98 = path.join(dir, "Temple.em.json");
+const DOC98R = path.join(dir, "Temple_reversed.em.json");
+if (HAS_TEMPLE) {
+  fs.copyFileSync(TEMPLE, DOC98);
+  const d = JSON.parse(fs.readFileSync(DOC98, "utf8"));
+  const g = d.graph ?? d.graphs[d.active_graph_id ?? Object.keys(d.graphs)[0]];
+  for (const e of g.edges) if (e.edge_type === "changed_from") [e.source, e.target] = [e.target, e.source];
+  fs.writeFileSync(DOC98R, JSON.stringify(d));
 }
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 const bport = await freePort();
@@ -434,6 +458,23 @@ console.log("2 · the bridge's /work-lives on TempluMare_v15");
     const ev = Object.fromEntries(b.works.map((w) => [w.name, w.evidence]));
     eq([ev.TempluMare, ev.Temple, ev["Columnade at the entrance"], ev.Courtyard], ["stratigraphic", "stratigraphic", "stratigraphic", "reconstructive"],
        "…v17: TempluMare, Temple, Columnade at the entrance stratigraphic (sub-works included), Courtyard reconstructive");
+  }
+}
+
+// MICRO-PT98 · /validate answers chain_reversed (s3Dgraphy functional_units.changed_from_reversed, level 109)
+{
+  const val = async (file) => (await (await fetch(`${B}/validate`, { method: "POST", body: JSON.stringify({ doc: JSON.parse(fs.readFileSync(file, "utf8")) }) })).json());
+  if (HAS_TEMPLE) {
+    const a = await val(DOC98);
+    ok(Array.isArray(a.chain_reversed) && a.chain_reversed.length === 0,
+       "PT98 · Temple as it is: no changed_from drawn the other way (USM5000-A of the XX century changed from USD5000-B, from SF5000-C of the II century)");
+    const r = await val(DOC98R);
+    eq(r.chain_reversed.map((x) => x.edge_type).sort(), ["changed_from", "changed_from", "changed_from"],
+       "PT98 · Temple with its three changed_from turned: three proposals to turn them back");
+  }
+  if (HAS17) {
+    const v = await val(DOC17V);
+    eq(v.chain_reversed, [], "PT98 · TempluMare_v17: no new warning (no changed_from drawn the other way)");
   }
 }
 
@@ -740,6 +781,35 @@ try {
        "PT97 · the jar puts a series in a work (not refused by type)");
     eq(e.errors, [], "no page error (PT97)");
     await e.ctx.close();
+  }
+  // MICRO-PT98 · the proposal among the warnings, and its gesture (one undo step); the community too
+  if (HAS_TEMPLE) {
+    const f = await open({ file: DOC98R, embargo: false });
+    const F = (fn, arg) => f.page.evaluate(fn, arg);
+    await f.page.waitForFunction(() => window.__EM_DRAG__.issues().filter((i) => i.rule === "chain").length === 3, null, { timeout: 90000 });
+    const rows = await F(() => window.__EM_DRAG__.issues().filter((i) => i.rule === "chain"));
+    ok(rows.every((i) => i.sev === "warn" && /Girare la freccia\? Decidi tu\./.test(i.txt) && i.fix?.label === "Gira la freccia"),
+       "PT98 · three warnings «… Girare la freccia? Decidi tu.», each with «Gira la freccia»");
+    const cf = () => F(() => JSON.parse(window.__EM_DRAG__.graphJson()).edges.filter((x) => x.edge_type === "changed_from")
+      .map((x) => [window.__EM_DRAG__.nodeName(x.source), window.__EM_DRAG__.nodeName(x.target)]).sort());
+    const before = await cf();
+    ok(before.some(([s, t]) => s === "SF5000-C" && t === "USD5000-B"), "PT98 · as drawn: SF5000-C (II A.D.) changed from USD5000-B (Post antiquity)");
+    const sf = await F(() => JSON.parse(window.__EM_DRAG__.graphJson()).nodes.find((n) => n.name === "SF5000-C")?.id);
+    ok(await F((id) => window.__EM_DRAG__.runIssueFix(id, "Girare la freccia"), sf), "PT98 · the gesture pressed on SF5000-C's row");
+    await f.page.waitForFunction(() => window.__EM_DRAG__.issues().filter((i) => i.rule === "chain").length === 2, null, { timeout: 60000 });
+    const after = await cf();
+    ok(after.some(([s, t]) => s === "USD5000-B" && t === "SF5000-C") && !after.some(([s, t]) => s === "SF5000-C" && t === "USD5000-B"),
+       "PT98 · …the arrow turned: USD5000-B changed from SF5000-C; two proposals left");
+    await F(() => window.__EM_DRAG__.undo());
+    await f.page.waitForFunction(() => window.__EM_DRAG__.issues().filter((i) => i.rule === "chain").length === 3, null, { timeout: 60000 });
+    eq(await cf(), before, "PT98 · «Annulla» puts the arrow back (one undo step)");
+    eq(f.errors, [], "no page error (PT98)");
+    await f.ctx.close();
+    const ok98 = await open({ file: DOC98, embargo: false });
+    await ok98.page.waitForTimeout(5000);
+    eq(await ok98.page.evaluate(() => window.__EM_DRAG__.issues().filter((i) => i.rule === "chain").length), 0,
+       "PT98 · Temple as it is: no proposal among the warnings");
+    await ok98.ctx.close();
   }
   // the switch off (as the community): no Cube mode
   const o = await open({ embargo: false });

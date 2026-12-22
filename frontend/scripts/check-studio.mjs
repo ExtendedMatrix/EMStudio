@@ -305,4 +305,46 @@ const eq = (got, want, what) => {
   }
 }
 
+// ── MICRO-PT98 · the changed_from drawn the other way: a proposal, one gesture ──
+{
+  const I = await load("issues.ts");
+  const R = await load("rules.ts");
+  const V = await load("table-views.ts");
+  const g = { nodes: [
+    { id: "ROM", node_type: "EpochNode", name: "Roman", data: { start_time: 1, end_time: 200 } },
+    { id: "POST", node_type: "EpochNode", name: "Post antiquity", data: { start_time: 500, end_time: 1500 } },
+    { id: "A", node_type: "US", name: "USM5000-A" }, { id: "B", node_type: "USD", name: "USD5000-B" }],
+    edges: [{ id: "cf", source: "A", target: "B", edge_type: "changed_from" },
+            { id: "a1", source: "A", target: "ROM", edge_type: "has_first_epoch" },
+            { id: "b1", source: "B", target: "POST", edge_type: "has_first_epoch" }] };
+  // the record as the bridge's /validate gives it (s3Dgraphy changed_from_reversed)
+  const rec = { edge_id: "cf", edge_type: "changed_from", new: "A", original: "B",
+                new_epoch: "ROM", original_epoch: "POST", new_start: 1, original_start: 500 };
+  const turned = [];
+  const run = (chain) => I.issues({ doc: { graph: g }, nodes: g.nodes, isUnit: R.isStratigraphicType, chainReversed: chain,
+    fixers: { retype: (e, et, rev) => turned.push([e, et, rev]) }, t: (k, v) => `${k}${v ? JSON.stringify(v) : ""}` })
+    .filter((i) => i.rule === "chain");
+  const rows = run([rec]);
+  eq(rows.map((i) => [i.node, i.sev]), [["A", "warn"]], "PT98 · a changed_from drawn the other way is one row, on the node written as the new one");
+  ok(rows[0].txt.startsWith("issues.chainReversed") && rows[0].txt.includes("USM5000-A") && rows[0].txt.includes("Roman, 1")
+     && rows[0].txt.includes("Post antiquity, 500"), "…saying the two units and their epochs of birth");
+  eq([rows[0].fix.kind, rows[0].fix.label], ["button", "issues.fixTurnArrow"], "…with ONE gesture, «Gira la freccia»");
+  rows[0].fix.run();
+  eq(turned, [["cf", "changed_from", true]], "…which turns the arrow: the same relation, reversed (the store's retype: one undo step)");
+  eq(run([]).length, 0, "PT98 · no record (the right way, or an older bridge): no row — the page never judges by itself");
+  eq(run([{ ...rec, edge_id: "gone" }]).length, 0, "PT98 · a record for an edge no longer in the document: no row");
+  // the TPQ preview: a series takes no date from what is part of it (s3Dgraphy _contained_in)
+  const gs = { nodes: [
+    { id: "E", node_type: "EpochNode", name: "Restoration", data: { start_time: 1950, end_time: 2000 } },
+    { id: "S", node_type: "serUSVn", name: "USV145" }, { id: "C", node_type: "USVn", name: "USV147" },
+    { id: "W", node_type: "US", name: "US12" }, { id: "B", node_type: "serSU", name: "brick courses" },
+    { id: "pc", node_type: "property", name: "absolute_time_start", data: { property_type: "absolute_time_start", value: "1950" } },
+    { id: "pb", node_type: "property", name: "absolute_time_start", data: { property_type: "absolute_time_start", value: "1950" } }],
+    edges: [{ id: "p", source: "C", target: "S", edge_type: "is_part_of" }, { id: "c1", source: "C", target: "pc", edge_type: "has_property" },
+            { id: "q", source: "B", target: "W", edge_type: "is_part_of" }, { id: "b1", source: "B", target: "pb", edge_type: "has_property" }] };
+  const ix = V.indexOf({ doc: { graph: gs }, nodes: gs.nodes, isUnit: R.isStratigraphicType, issues: [], t: (k) => k });
+  eq(V.fromFinds(ix, "S"), null, "PT98 · a series takes no date from its members (the column restored in 1950 does not date USV145)");
+  eq(V.fromFinds(ix, "W")?.v, 1950, "PT98 · …a series as a member still dates its container (the brick courses in US12)");
+}
+
 console.log(`studio: ${checks} checks passed`);
