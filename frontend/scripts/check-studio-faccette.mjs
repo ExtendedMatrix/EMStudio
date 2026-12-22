@@ -22,8 +22,17 @@
 // from F3 (the Review has no tab of its own any more), the «+» with the
 // Palimpsest desk only, a workspace saved from the old model A reopened on it.
 //
+// MICRO-PT96 (E.D., 22 Dec 2026) · «la cornice chiusa diventa un nodo»: a
+// closed work is ONE node (em-core's compact layout, the lanes closed up),
+// its lines ×N, the units in between in amber, a life over more epochs with
+// the continuity node's sign, the border saying three things (evidence,
+// life, crown) from the visual rules; on a copy of TempluMare_v17 the
+// MICRO's numbers, reopening exact, the file untouched; a doc built here
+// (from v17) for the unit in two works, the lives with and without rhombus,
+// the crown, the colours and the lines.
+//
 // Run: node scripts/check-studio-faccette.mjs  (PORT=<lab vite> to reuse one;
-// TEMPLU_V15=<em.json> for another copy; CHR=<chromium>)
+// TEMPLU_V15=<em.json> / TEMPLU_V17=<em.json> for other copies; CHR=<chromium>)
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -199,7 +208,77 @@ const WF = await load("work-frames.ts");
   ok(!/has_first_epoch|survive_in_epoch|start_time|declared_life|proposed_life/.test(src), "…no rule of s3Dgraphy ported: the life is the bridge's answer");
   const main = read("frontend/src/main.ts");
   ok(/return sc && winId \? pt93SceneCut\(winId, mode, sc\) : sc;/.test(main) && /drawWorkPlates\(c, pt93Fr/.test(main), "…main: the scene cut by the closed frames, the plates drawn over the Matrix");
-  ok(/FRAME_INK = WORK_STYLE\.border_color/.test(fs.readFileSync(`${SRC}work-frames.ts`, "utf8")), "…the frame's ink is the work's border of the visual rules");
+  ok(/FRAME_INK = WORK_GREY/.test(fs.readFileSync(`${SRC}work-frames.ts`, "utf8")), "…the frame's ink is the work's border of the visual rules (work-style.ts, MICRO-PT96)");
+}
+// MICRO-PT96 · the border of a work from the visual rules; the closed work's plan (pure)
+const WS = await load("work-style.ts");
+const WC96 = await load("work-closed.ts");
+{
+  const RULES = JSON.parse(fs.readFileSync(`${SRC}assets/em_visual_rules.json`, "utf8"));
+  const col = (t) => RULES.node_styles[t].style.border_color;
+  const want = { stratigraphic: col("US"), documentary: col("USD"), reconstructive: col("USVs") };
+  const lines = { declared: ["solid", 0], proposed: ["dashed", 2], null: ["dotted", 2] };
+  let n = 0;
+  for (const [ev, c] of Object.entries(want)) for (const [from, [css, dashes]] of Object.entries(lines)) {
+    const b = WS.workBorder({ evidence: ev, from: from === "null" ? null : from });
+    if (b.colour === c && b.css === css && b.dash.length === dashes) n++;
+  }
+  eq(n, 9, "B · the border: three colours (US, USD, USV/s from the rules' evidence_modifiers) × three lines (declared full, proposed dashed, missing dotted)");
+  const grey = WS.workBorder({ evidence: "symbol", from: "declared" });
+  eq([grey.colour, grey.css], [RULES.node_styles.FunctionalUnitNodeGroup.evidence_modifiers.symbol.border_color, "solid"], "…no unit: grey, and the grey is not dotted (its line says the life)");
+  eq([WS.CROWN_GOLD, WS.CROWN_GAP_PX > 0], [RULES.render_modes.work_crown.frame.colour, true], "…the crown's gold, a second outer line (render_modes.work_crown.frame)");
+  eq(RULES.version >= "1.6.75", true, "…visual rules 1.6.75 synced (work_crown.frame, work_life, work_closed)");
+  const strip = (f) => fs.readFileSync(`${SRC}${f}`, "utf8").replace(/^\s*(\/\/|\*).*$/gm, "");
+  ok(!/FRAME_GOLD|#c9a227/i.test(strip("work-frames.ts") + strip("work-bands.ts") + strip("work-closed.ts")), "…no FRAME_GOLD, no gold written in the frames, the bands, the closed works");
+  ok(!/^\.wb-band[^{\n]*\{[^}]*(#c9a227|dashed|dotted)/m.test(fs.readFileSync(`${SRC}style.css`, "utf8")), "…the bands' CSS has no gold nor dashes of its own: the rules' (vars set by work-bands.ts)");
+  // a small Matrix: W (with its sub-work C) and S, a unit u5 in C and in S
+  const L = (id, n0, n1) => ({ id, name: id, start: n0, end: n1 });
+  const lives = { lanes: [L("e3", 1801, 2026), L("e2", 200, 1800), L("e1", 100, 199)], works: [
+    { work: "W", name: "Tempio", life: [100, 199], from: "declared", first: ["e1"], survive: [], lanes: ["e1"], children: ["C"], crowned: true, evidence: "stratigraphic",
+      members: ["u1", "u2", "u3", "u4", "u5"].map((id) => ({ id, name: id, lane: "e1" })) },
+    { work: "C", name: "Cella", life: [100, 199], from: "declared", first: ["e1"], survive: [], lanes: ["e1"], children: [], crowned: false, evidence: "stratigraphic",
+      members: [{ id: "u4", name: "u4", lane: "e1" }, { id: "u5", name: "u5", lane: "e1" }] },
+    { work: "S", name: "Scala", life: [100, 199], from: "proposed", first: ["e1"], survive: [], lanes: ["e1"], children: [], crowned: false, evidence: "reconstructive",
+      members: [{ id: "u5", name: "u5", lane: "e1" }, { id: "u6", name: "u6", lane: "e1" }] },
+    { work: "V", name: "Viva", life: [100, 2026], from: "declared", first: ["e1"], survive: ["e3"], lanes: ["e3", "e2", "e1"], children: [], crowned: false, evidence: "stratigraphic",
+      members: [{ id: "u7", name: "u7", lane: "e1" }] },
+    { work: "F", name: "Finita", life: [100, 1800], from: "declared", first: ["e1"], survive: ["e2"], lanes: ["e2", "e1"], children: [], crowned: false, evidence: "stratigraphic",
+      members: [{ id: "u8", name: "u8", lane: "e1" }] }] };
+  const U = (id) => ({ id, node_type: "US", name: id });
+  const E = (s, t, ty = "is_after") => ({ id: `${s}-${ty}-${t}`, source: s, target: t, edge_type: ty });
+  const graph = { nodes: [..."123456789".split("").map((k) => U(`u${k}`)), U("x"), U("y"), U("m"), { id: "p1", node_type: "US", name: "p1" },
+                          { id: "pd", node_type: "ParadataNodeGroup", name: "PD" }, { id: "d1", node_type: "document", name: "D.01" }, { id: "act", node_type: "ActivityNodeGroup", name: "A" }],
+    edges: [E("x", "u1"), E("x", "u2"), E("u3", "y"), E("u2", "m"), E("m", "u3"), E("p1", "u1", "is_part_of"), E("u1", "pd", "has_paradata_nodegroup"),
+            E("d1", "pd", "is_in_paradata_nodegroup"), E("u4", "act", "is_in_activity"), E("u5", "act", "is_in_activity"), E("u6", "y", "abuts")] };
+  const opts = { isUnit: (t) => t === "US" };
+  const p = WC96.closedPlan(lives, new Set(["W"]), graph, opts);
+  const w = p.works.find((x) => x.work === "W");
+  eq([p.works.map((x) => x.work), w.units.length, w.parts.length], [["W"], 5, 1], "N · W closed: one node, its units (its sub-work's too) and its part inside");
+  ok(p.owner.get("pd") === "W" && p.owner.get("d1") === "W", "…the paradata group and what it holds go inside (no orphan)");
+  const xin = w.lines.find((l) => l.other === "x");
+  eq([xin?.dir, xin?.relations.length, w.lines.some((l) => l.other === "y" && l.dir === "out")], ["in", 2, true], "A · one line per unit outside and direction, ×2 when two relations");
+  eq(w.between.map((b) => [b.unit, b.after, b.before]), [["m", 1, 1]], "I · m after a member and before another: in between, not an arrow");
+  ok(p.keep.has("u5"), "S · u5 in W and in S (open): its S instance stays drawn (shared_member)");
+  const p2 = WC96.closedPlan(lives, new Set(["W", "S"]), graph, opts);
+  eq([p2.works.map((x) => x.work).sort(), p2.keep.has("u5")], [["S", "W"], false], "…both closed: each takes its own instance, no number");
+  ok(p2.works.find((x) => x.work === "S").lines.some((l) => l.type === "abuts" && l.other === "y") && p2.works.find((x) => x.work === "W").lines.some((l) => l.type === "is_after" && l.other === "y"),
+     "…each keeps its own arrows (S's physical «abuts», W's «è dopo», to the same unit)");
+  const p3 = WC96.closedPlan(lives, new Set(["W", "C"]), graph, opts);
+  eq(p3.works.map((x) => x.work), ["W"], "…a nested work drawn once, in its innermost container: closed inside a closed W it is W's");
+  const l1 = WC96.closeLevel(lives, new Set());
+  eq([[...l1].sort(), [...WC96.closeLevel(lives, l1)].sort(), [...WC96.openLevel(lives, new Set(["W", "C", "S"]))].sort()],
+     [["C", "F", "S", "V"], ["C", "F", "S", "V", "W"], ["C"]], "C · «Chiudi tutti» from the sub-works up, «Apri tutti» back down (the outermost first: W and S)");
+  const pl = WC96.closedPlan(lives, new Set(["V", "F"]), graph, opts);
+  const box = { x: 0, y: 500, w: 150, h: 44 };
+  const lanesY = [{ id: "e3", y: 0, height: 100 }, { id: "e2", y: 100, height: 100 }, { id: "e1", y: 200, height: 400 }];
+  const lv = WF.lifeLineOf(box, pl.works.find((x) => x.work === "V"), lanesY), lf = WF.lifeLineOf(box, pl.works.find((x) => x.work === "F"), lanesY);
+  eq([lv?.rhombus, lv && lv.top < 100, lf?.rhombus, lf && lf.top >= 100 && lf.top < 200], [false, true, true, true],
+     "L · a life over more epochs: the line to the top when it still lives, a rhombus where it stops");
+  eq([...WC96.emptiedContainers(graph.edges, (id) => ["u4", "u5"].includes(id))], ["act"], "…a container all of whose members went goes too");
+  const src = read("frontend/src/main.ts");
+  ok(/const dup = pt96SameWork\(p\.name, members\)/.test(src) && /const dup = members\.length \? pt96SameWork\(name, members\)/.test(src) && /const dup = pt96SameWork\(name, members\);\n\s*if \(dup\) \{ pt96RefuseDuplicate\(dup\); return true; \}/.test(src),
+     "D · no duplicates: accepting a proposal (fwAccept), a group/selection made a work (ptCreate, jarReadAs) find the same work first");
+  ok(!/pt96[^\n]*setFirstEpoch|pt96[^\n]*survive_in_epoch.*addEdge/.test(src), "…no BR, no epoch written for a closed work");
 }
 // MICRO-PT93 · the «+» with the desk only; a workspace saved from the old A opens on the desk
 {
@@ -225,6 +304,9 @@ const WF = await load("work-frames.ts");
   for (const lang of ["en", "it"]) {
     I.setLocale(lang);
     for (const k of ["pt93.frames", "pt93.framesOpenAll", "pt93.framesCloseAll", "pt93.framesMembers", "pt93.tabProposals", "pt93.showProposals", "pt93.openDesk"])
+      ok(I.t(k) !== k, `words · ${k} in ${lang}`);
+    for (const k of ["pt96.units", "pt96.parts", "pt96.closedSays", "pt96.open", "pt96.lineIn.other", "pt96.lineOut.one", "pt96.relMember", "pt96.betweenSays", "pt96.betweenAsk",
+                     "pt96.betweenRefused", "pt96.chooseTitle", "pt96.chooseOpen", "pt96.duplicate", "pt96.lineNoDelete"])
       ok(I.t(k) !== k, `words · ${k} in ${lang}`);
   }
   I.setLocale("it");
@@ -274,6 +356,34 @@ const CROWNED = path.join(dir, "TempluMare_v15_crowned.em.json");
   g.edges.push({ id: "e-HV-PT93", source: "HV-PT93", target: tm?.id ?? "6160c484-cb6f-41ec-bfa7-41a10fdeeb6c", edge_type: "values" });
   fs.writeFileSync(CROWNED, JSON.stringify(d));
 }
+// MICRO-PT96 · TempluMare_v17 (a copy: OneDrive only read) and a doc built from it for the cases v17 has not
+const V17 = process.env.TEMPLU_V17 ?? path.join(path.dirname(V15), "TempluMare_v17.em.json");
+const DOC17 = path.join(dir, "TempluMare_v17.em.json");
+const DOC96 = path.join(dir, "TempluMare_v17_pt96.em.json");
+const HAS17 = fs.existsSync(V17);
+if (HAS17) {
+  fs.copyFileSync(V17, DOC17);
+  const d = JSON.parse(fs.readFileSync(DOC17, "utf8"));
+  const g = d.graphs[d.active_graph_id ?? Object.keys(d.graphs)[0]];
+  const byName = (n) => g.nodes.find((x) => x.name === n && x.node_type === "FunctionalUnitNodeGroup")?.id;
+  const ep = (n) => g.nodes.find((x) => x.node_type === "EpochNode" && x.name === n)?.id;
+  const E = (source, target, edge_type) => g.edges.push({ id: `pt96-${g.edges.length}`, source, target, edge_type });
+  // the crown: a valuation in force values TempluMare (as PT93)
+  g.nodes.push({ id: "HV-PT96", node_type: "heritage_valuation", name: "HV.01", description: "check: a valuation in force", data: { valuation_kind: "institution" } });
+  E("HV-PT96", byName("TempluMare"), "values");
+  // a life over more epochs: Courtyard stops in Post antiquity (rhombus), Columnade lives to the XX century (to the top)
+  E(byName("Courtyard"), ep("Post antiquity"), "survive_in_epoch");
+  E(byName("Columnade"), ep("XX sec"), "survive_in_epoch");
+  // a unit in two works: a member of Temple is also Courtyard's
+  const temple = byName("Temple");
+  const shared = g.edges.find((e) => e.edge_type === "is_in_functional_unit" && e.target === temple && /^US|^SU/.test(g.nodes.find((n) => n.id === e.source)?.node_type ?? ""))?.source;
+  E(shared, byName("Courtyard"), "is_in_functional_unit");
+  // a life proposed (no declared epoch): Lintel of the columnade
+  const lintel = byName("Lintel of the columnade");
+  g.edges = g.edges.filter((e) => !(e.source === lintel && e.edge_type === "has_first_epoch"));
+  fs.writeFileSync(DOC96, JSON.stringify(d));
+  process.env.PT96_SHARED = shared;
+}
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 const bport = await freePort();
 const machine = { S3DGRAPHY_CONSOLE_DIR: path.join(dir, "m/console"), S3DGRAPHY_PROFILES_DIR: path.join(dir, "m/profiles"),
@@ -306,6 +416,13 @@ console.log("2 · the bridge's /work-lives on TempluMare_v15");
   const a = await (await fetch(`${B}/work-lives`, { method: "POST", body: JSON.stringify({ doc }) })).json();
   ok(a.ok && a.lanes.length === 3, `bridge · /work-lives: the three epochs of v15 (${berr.slice(-200)})`);
   ok(a.works.length > 0 && a.works.every((w) => Array.isArray(w.lanes) && "crowned" in w), "…each work with its lanes and its crown (s3Dgraphy's rules)");
+  ok(a.works.every((w) => typeof w.evidence === "string"), "bridge · /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence, level 108)");
+  if (HAS17) {
+    const b = await (await fetch(`${B}/work-lives`, { method: "POST", body: JSON.stringify({ doc: JSON.parse(fs.readFileSync(DOC17, "utf8")) }) })).json();
+    const ev = Object.fromEntries(b.works.map((w) => [w.name, w.evidence]));
+    eq([ev.TempluMare, ev.Temple, ev["Columnade at the entrance"], ev.Courtyard], ["stratigraphic", "stratigraphic", "stratigraphic", "reconstructive"],
+       "…v17: TempluMare, Temple, Columnade at the entrance stratigraphic (sub-works included), Courtyard reconstructive");
+  }
 }
 
 console.log("3 · the page (lab) on a copy of TempluMare_v15");
@@ -408,18 +525,22 @@ try {
     ok(f.frames.some((x) => x.depth === 1) && f.frames.some((x) => x.from === "proposed" || x.from === "declared"), "…sub-works inside; the life declared or proposed from /work-lives");
     ok(await P(() => { const r = document.querySelector(".pt93-frame-tools"); return !!r && r.offsetParent && getComputedStyle(r).position !== "absolute" && !!r.querySelector('[data-pt93-frames="close-all"]'); }),
        "…the row «Cornici dei work · Apri tutti · Chiudi tutti» in the head's flow");
+    const drawn0 = f.drawn;
     const sub = f.frames.find((x) => x.depth === 1 && !x.hidden);
     await c.page.mouse.click(sub.toggle.x, sub.toggle.y);
-    await c.page.waitForTimeout(800);
+    // MICRO-PT96 · closed, a work is a node of em-core's compact layout (computed, then drawn)
+    await c.page.waitForFunction((w) => window.__EM_PT96__.scene()?.works.some((x) => x.work === w), sub.work, { timeout: 60000 });
     f = await P(() => window.__EM_PT93__.frames());
-    ok(f.closed.includes(sub.work) && f.hidden.length > 0 && f.drawn < f.base, `…a real click on the plate's «▾» closes the sub-work: ${f.hidden.length} units folded`);
+    ok(f.closed.includes(sub.work) && f.drawn < drawn0, `…a real click on the plate's «▾» closes the sub-work: one node, ${drawn0 - f.drawn} boxes fewer`);
     const par = f.frames.find((x) => x.work === tm.work && x.lane === tm.lane);
     await c.page.mouse.click(par.toggle.x, par.toggle.y);
-    await c.page.waitForTimeout(800);
+    await c.page.waitForFunction((w) => window.__EM_PT96__.scene()?.works.some((x) => x.work === w), tm.work, { timeout: 60000 });
     f = await P(() => window.__EM_PT93__.frames());
-    const pc = f.frames.find((x) => x.work === tm.work && x.lane === tm.lane);
-    ok(f.closed.includes(tm.work) && f.frames.filter((x) => x.hidden).length > 0 && /TempluMare · \d+ membri/.test(pc.plate.text ?? ""),
-       `…the crowned frame closed: one plate with name and number (${pc.plate.text}), the inner frames gone`);
+    const pc = await P(() => window.__EM_PT96__.plan());
+    ok(f.closed.includes(tm.work) && !f.frames.some((x) => x.work === tm.work) && pc.length === 1 && pc[0].crowned && pc[0].units > 20,
+       `…the crowned frame closed: one node (♛ TempluMare, ${pc[0]?.units} units), the inner frames gone`);
+    await P(() => document.querySelector('[data-pt93-frames="open-all"]').click());
+    await c.page.waitForTimeout(500);
     await P(() => document.querySelector('[data-pt93-frames="open-all"]').click());
     await c.page.waitForTimeout(500);
     f = await P(() => window.__EM_PT93__.frames());
@@ -427,8 +548,8 @@ try {
     await P(() => document.querySelector('[data-pt93-frames="close-all"]').click());
     await c.page.waitForTimeout(500);
     f = await P(() => window.__EM_PT93__.frames());
-    eq([nOpen, f.closed.length >= new Set(f.frames.map((x) => x.work)).size], [0, true], "…«Apri tutti» / «Chiudi tutti»");
-    await P(() => document.querySelector('[data-pt93-frames="open-all"]').click());
+    eq([nOpen, f.closed.length > 0 && !f.closed.includes(tm.work)], [0, true], "…«Apri tutti» / «Chiudi tutti» (one level a time, from the sub-works: MICRO-PT96)");
+    await P(() => window.__EM_PT96__.setClosed([]));
     // P · the Proposals: a tab of the Inspector from Modifica ▸ Proposte (its command) and from F3
     await P(() => document.getElementById("btn-rv-show-proposals")?.click());
     await c.page.waitForTimeout(1500);
@@ -453,6 +574,125 @@ try {
     await c.page.keyboard.press("Escape");
     eq(c.errors, [], "no page error (frames, Proposals)");
     await c.ctx.close();
+  }
+  // MICRO-PT96 · the closed work becomes a node, on the v17 copy
+  if (HAS17) {
+    const c = await open({ file: DOC17 });
+    const P = (fn, arg) => c.page.evaluate(fn, arg);
+    await tab(c.page, "canvas");
+    await c.page.waitForTimeout(2000);
+    await P(() => window.__EM_PT86__.pickFacet("matrix"));
+    await c.page.waitForFunction(() => (window.__EM_PT93__?.frames()?.frames.length ?? 0) > 3, null, { timeout: 90000 });
+    await c.page.waitForTimeout(1500);
+    const works = await P(() => Object.fromEntries(window.__EM_PT93__.frames().frames.map((x) => [x.name, x.work])));
+    const lane = (sc) => sc.lanes.find((l) => l.id.startsWith("c36f2263"))?.height;
+    const s0 = await P(() => window.__EM_PT96__.scene());
+    const g0 = await P(() => window.__EM_DRAG__.graphJson());
+    const hash = () => fs.readFileSync(DOC17, "utf8").length + ":" + fs.statSync(DOC17).mtimeMs;
+    const h0 = hash();
+    const close = async (ids) => {
+      const t0 = Date.now();
+      await P((ids) => window.__EM_PT96__.setClosed(ids), ids);
+      await c.page.waitForFunction((n) => { const s = window.__EM_PT96__.scene(); return n ? s?.compact && s.works.length === n : !s?.compact; }, ids.length, { timeout: 60000, polling: 50 });
+      return Date.now() - t0;
+    };
+    const ms = await close([works.TempluMare]);
+    const tm = (await P(() => window.__EM_PT96__.plan()))[0];
+    const s1 = await P(() => window.__EM_PT96__.scene());
+    eq([tm.units, tm.parts, tm.relations, tm.external, tm.lines, s1.strat, tm.between.map((b) => b.name).sort()],
+       [54, 24, 18, 11, 14, 38, ["USV131", "USV145", "USV148"]],
+       "N · v17: TempluMare closed: 54 units and 24 parts in the node, 18 relations to 11 units outside, 14 lines, 38 units stay; USV131, USV145, USV148 in between");
+    ok(s1.works.length === 1 && s1.works[0].lane?.startsWith("c36f2263"), "…one node, in its lane (II A.D.)");
+    ok(lane(s1) < lane(s0) * 0.7, `…the lane closes up: II A.D. ${Math.round(lane(s0))} → ${Math.round(lane(s1))}`);
+    console.log(`  · TempluMare closed in ${ms} ms (em-core ${Math.round(await P(() => window.__EM_PT96__.layoutMs()))} ms)`);
+    // a line clicked: the Inspector lists the real relations; the in-between asks
+    const many = s1.lines.find((l) => l.n > 1) ?? s1.lines[0];
+    await P((k) => window.__EM_PT96__.selectLine(k), many.id.replace(/^pt96:/, ""));
+    await c.page.waitForTimeout(600);
+    eq(await P(() => document.querySelectorAll(".pt96-line .pt96-rel[data-pt96-rel]").length), many.n, "A · a line clicked: the Inspector lists its real relations, each with its member");
+    const usv = await P(() => window.__EM_DRAG__.allNodes().find((n) => n.name === "USV131")?.id);
+    await P((id) => window.__EM_DRAG__.select(id), usv);
+    await c.page.waitForTimeout(600);
+    ok(await P(() => !!document.querySelector(".pt96-between[data-pt96-between]") && (!!document.querySelector("[data-pt96-add]") || !!document.querySelector("[data-pt96-refused]"))),
+       "I · a unit in between: the Inspector asks whether it belongs to the work (or says the datamodel does not admit its type)");
+    // reopened by a real click on «▸»
+    const tg = (await P(() => window.__EM_PT96__.scene())).works[0];
+    await P(([x, y, w, h]) => window.__EM_DRAG__.frameWorld(x - 200, y - 120, w + 400, h + 240, 20), [tg.box.x, tg.box.y, tg.box.w, tg.box.h]);
+    await c.page.waitForTimeout(800);
+    const tp = (await P(() => window.__EM_PT96__.scene())).works[0].page.toggle;
+    const t1 = Date.now();
+    await c.page.mouse.click(tp.x, tp.y);
+    await c.page.waitForFunction(() => !window.__EM_PT96__.scene()?.compact, null, { timeout: 30000, polling: 50 });
+    console.log(`  · reopened in ${Date.now() - t1} ms`);
+    const s2 = await P(() => window.__EM_PT96__.scene());
+    const moved = Object.keys(s0.positions).filter((k) => JSON.stringify(s0.positions[k]) !== JSON.stringify(s2.positions[k]));
+    eq([moved.length, JSON.stringify(s2.lanes) === JSON.stringify(s0.lanes)], [0, true], "R · a real click on «▸» reopens it: every unit where it was, the lanes as they were");
+    eq([await P(() => window.__EM_DRAG__.graphJson()) === g0, await P(() => window.__EM_DRAG__.dirty()), hash() === h0], [true, false, true], "…the compact layout never written: the graph, the dirty flag, the file as they were");
+    // Temple closed inside an open TempluMare
+    await close([works.Temple]);
+    const te = (await P(() => window.__EM_PT96__.plan()))[0];
+    eq([te.units, te.parts, te.relations, te.lines], [19, 14, 10, 9], "N · Temple closed inside an open TempluMare: 19 units, 14 parts, 10 relations, 9 lines");
+    // per study, on this computer
+    const mem = await P(() => [window.__EM_PT96__.studyKey(), JSON.parse(localStorage.getItem("emstudio.closedWorks") ?? "{}")]);
+    eq(mem[1][mem[0]], [works.Temple], "R · what is closed is remembered on this computer, per study");
+    // decision 10 · an arrow released on a closed work: which unit? (search, «Apri … e scegli lì»)
+    await P(([f, w]) => window.__EM_PT96__.connectTo(f, w), [usv, works.Temple]);
+    await c.page.waitForSelector('[data-app-dialog="pt96-choose"] [data-pt96-choice]', { timeout: 10000 });
+    const rows = await P(() => document.querySelectorAll('[data-app-dialog="pt96-choose"] [data-pt96-choice]').length);
+    await c.page.fill('[data-app-dialog="pt96-choose"] [data-pt96-search]', "zzzz-nothing");
+    const none = await P(() => document.querySelectorAll('[data-app-dialog="pt96-choose"] [data-pt96-choice]').length);
+    await P(() => document.querySelector('[data-app-dialog="pt96-choose"] [data-dialog-choice="open"]')?.click());
+    await c.page.waitForFunction(() => !window.__EM_PT96__.scene()?.compact, null, { timeout: 30000 });
+    eq([rows, none, await P(() => window.__EM_PT96__.closed())], [19, 0, []], "W · an arrow on a closed work: «quale unità?» with its 19 units and a search; «Apri Temple e scegli lì» opens it");
+    eq(await P(() => window.__EM_DRAG__.graphJson()) === g0, true, "…no arrow written on the work itself");
+    // no duplicates: the same name and members find the work that exists
+    const tmMembers = await P((w) => JSON.parse(window.__EM_DRAG__.graphJson()).edges.filter((e) => e.edge_type === "is_in_functional_unit" && e.target === w).map((e) => e.source), works.Temple);
+    eq(await P(([m]) => window.__EM_PT96__.sameWork(" temple ", m), [tmMembers]), works.Temple, "D · a work with the same name and members is found (and selected), not made twice");
+    // «Chiudi tutti» one level a time
+    await P(() => document.querySelector('[data-pt93-frames="close-all"]')?.click());
+    await c.page.waitForTimeout(1500);
+    const lv1 = await P(() => window.__EM_PT96__.closed());
+    await P(() => document.querySelector('[data-pt93-frames="close-all"]')?.click());
+    await c.page.waitForTimeout(1500);
+    const lv2 = await P(() => window.__EM_PT96__.closed());
+    await P(() => document.querySelector('[data-pt93-frames="open-all"]')?.click());
+    await c.page.waitForTimeout(1500);
+    const lv3 = await P(() => window.__EM_PT96__.closed());
+    eq([lv1.length, lv1.includes(works.TempluMare), lv2.length, lv3.length, lv3.includes(works.TempluMare)], [6, false, 7, 6, false],
+       "C · «Chiudi tutti» from the six rooms, then TempluMare; «Apri tutti» back one level");
+    await P(() => window.__EM_PT96__.setClosed([]));
+    eq(c.errors, [], "no page error (closed works on v17)");
+    await c.ctx.close();
+    // the doc built here: a unit in two works, lives over more epochs, a proposed life, the crown
+    const d = await open({ file: DOC96 });
+    const Q = (fn, arg) => d.page.evaluate(fn, arg);
+    await tab(d.page, "canvas");
+    await d.page.waitForTimeout(2000);
+    await Q(() => window.__EM_PT86__.pickFacet("matrix"));
+    await d.page.waitForFunction(() => (window.__EM_PT93__?.frames()?.frames.length ?? 0) > 3, null, { timeout: 90000 });
+    await d.page.waitForTimeout(1500);
+    const w96 = await Q(() => Object.fromEntries(window.__EM_PT93__.frames().frames.map((x) => [x.name, x.work])));
+    await Q((ids) => window.__EM_PT96__.setClosed(ids), [w96.Courtyard, w96.Columnade]);
+    await d.page.waitForFunction(() => window.__EM_PT96__.scene()?.works.length === 2, null, { timeout: 60000 });
+    const sc = await Q(() => window.__EM_PT96__.scene());
+    const life = Object.fromEntries(sc.works.map((w) => [w.work, w.life]));
+    eq([life[w96.Courtyard]?.rhombus, life[w96.Columnade]?.rhombus, life[w96.Columnade]?.top < life[w96.Courtyard]?.top],
+       [true, false, true], "L · v17 + lives: Courtyard stops in Post antiquity (a rhombus), Columnade lives to the XX century (the line to the top)");
+    ok(sc.works.every((w) => w.lane?.startsWith("c36f2263")), "…each node in its birth epoch; no BR written");
+    const sh = process.env.PT96_SHARED;
+    const pl = await Q(() => window.__EM_PT96__.plan());
+    ok(sh in sc.positions && pl.find((x) => x.work === w96.Courtyard).units > 0, "S · a unit in Temple and Courtyard: Courtyard closed takes only its own instance, Temple's stays drawn");
+    await Q((ids) => window.__EM_PT96__.setClosed(ids), [w96.TempluMare]);
+    await d.page.waitForFunction((w) => window.__EM_PT96__.scene()?.works[0]?.work === w, w96.TempluMare, { timeout: 60000 });
+    const crown = (await Q(() => window.__EM_PT96__.plan()))[0];
+    eq([crown.crowned, crown.evidence, crown.from], [true, "stratigraphic", "declared"], "B · the crowned TempluMare closed: gold outer line and ♛ on its plate, stratigraphic, declared");
+    await Q((ids) => window.__EM_PT96__.setClosed(ids), [w96["Lintel of the columnade"]]);
+    await d.page.waitForFunction((w) => window.__EM_PT96__.scene()?.works[0]?.work === w, w96["Lintel of the columnade"], { timeout: 60000 });
+    const li = (await Q(() => window.__EM_PT96__.plan()))[0];
+    eq([li.from, li.evidence], ["proposed", "reconstructive"], "B · Lintel without its declared epoch: a proposed life (dashed), USV/s colour");
+    await Q(() => window.__EM_PT96__.setClosed([]));
+    eq(d.errors, [], "no page error (the doc built here)");
+    await d.ctx.close();
   }
   // the switch off (as the community): no Cube mode
   const o = await open({ embargo: false });
