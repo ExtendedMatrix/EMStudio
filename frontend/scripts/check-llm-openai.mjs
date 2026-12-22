@@ -179,8 +179,10 @@ p = L.get_provider("echo", model="x")
 print(json.dumps({"t": p.generate("S", "P", {"activity": {"name": "Scavo"}}), "prov": L.available_providers(),
   "sov": {n: L._PROVIDERS[n].sovereignty for n in L.available_providers()}}))`);
   eq(r.t, "[bozza generata] Scavo.", "echo answers with no network");
-  eq(r.prov, ["claude", "echo", "openai-compatible"], "three providers registered");
-  eq(r.sov, { claude: "external", echo: "local", "openai-compatible": "unvalidated" }, "Claude flagged as external");
+  // MICRO-AI2 · the node asked by role is the fourth
+  eq(r.prov, ["claude", "echo", "openai-compatible", "stratigraph-node"], "four providers registered");
+  eq(r.sov, { claude: "external", echo: "local", "openai-compatible": "unvalidated", "stratigraph-node": "node" },
+     "Claude flagged as external, the node's to say");
 }
 
 // ── 6 · the wiring ──────────────────────────────────────────────────────────

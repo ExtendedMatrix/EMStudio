@@ -1,0 +1,57 @@
+{
+ "_note": "Manifesto di prova di un nodo da campo (forma di GET /v1/models, stratigraph-server docs/REST-API.md), MICRO-AI2.",
+ "offered": true,
+ "roles": [
+  "translation",
+  "sheet_and_commands",
+  "long_reasoning"
+ ],
+ "models": [
+  {
+   "id": "mistral-small:24b",
+   "roles": [
+    "sheet_and_commands",
+    "translation"
+   ],
+   "runs_at": "node",
+   "sovereign": true,
+   "provider": "ollama",
+   "licence": "Apache-2.0",
+   "validated_by": "0000-0002-5065-7970",
+   "validated_on": "2026-11-30",
+   "runtime": "ollama 0.12",
+   "endpoint": ""
+  },
+  {
+   "id": "MichelRosselli/apertus:8b-instruct-2509-q4_k_m",
+   "roles": [
+    "sheet_and_commands",
+    "translation"
+   ],
+   "runs_at": "local",
+   "sovereign": false,
+   "provider": "ollama",
+   "licence": "Apache-2.0",
+   "endpoint": "",
+   "note": "da misurare sul banco europeo prima di validarlo"
+  },
+  {
+   "id": "qwen2.5:7b",
+   "roles": [
+    "translation"
+   ],
+   "runs_at": "local",
+   "sovereign": false,
+   "provider": "ollama",
+   "licence": "Apache-2.0",
+   "endpoint": ""
+  }
+ ],
+ "problems": [
+  {
+   "level": "warn",
+   "code": "not-validated",
+   "en": "apertus runs on the ecosystem's own infrastructure but is not validated."
+  }
+ ]
+}

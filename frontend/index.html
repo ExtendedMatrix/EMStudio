@@ -912,6 +912,16 @@
                 placeholder="for example http://localhost:11434/v1"
               />
             </label>
+            <!-- MICRO-AI2 · the models that are there: asked of whoever answers,
+                 chosen from a list; the field above stays for writing by hand -->
+            <label id="set-ai-model-list-row" hidden
+              ><span data-i18n="settings.aiModelList">Models offered</span>
+              <select id="set-ai-model-list"></select>
+            </label>
+            <p class="settings-url" id="set-ai-model-list-actions" hidden>
+              <span class="settings-hint" id="set-ai-model-list-state"></span>
+              <button id="set-ai-model-refresh" type="button" data-i18n="settings.aiModelRefresh">Ask again</button>
+            </p>
             <p class="settings-hint" id="set-ai-sovereignty"></p>
             <label id="set-ai-key-row"
               ><span data-i18n="settings.aiKey">API key</span>

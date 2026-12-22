@@ -1,0 +1,203 @@
+{
+ "_note": "Risposta REGISTRATA di prova di LiteLLM GET /model/info (forma pubblica di LiteLLM), MICRO-AI2: Nanonets-OCR-s \u00e8 dichiarato Qwen2.5-VL in litellm_params.model.",
+ "data": [
+  {
+   "model_name": "meta-llama/Llama-3.3-70B-Instruct",
+   "litellm_params": {
+    "model": "hosted_vllm/meta-llama/Llama-3.3-70B-Instruct"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "meta-llama/Llama-3.1-8B-Instruct",
+   "litellm_params": {
+    "model": "hosted_vllm/meta-llama/Llama-3.1-8B-Instruct"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "mistralai/Mistral-Small-3.2-24B-Instruct-2506",
+   "litellm_params": {
+    "model": "hosted_vllm/mistralai/Mistral-Small-3.2-24B-Instruct-2506"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "mistralai/Ministral-8B-Instruct-2410",
+   "litellm_params": {
+    "model": "hosted_vllm/mistralai/Ministral-8B-Instruct-2410"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "mistralai/Pixtral-12B-2409",
+   "litellm_params": {
+    "model": "hosted_vllm/mistralai/Pixtral-12B-2409"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "google/gemma-3-27b-it",
+   "litellm_params": {
+    "model": "hosted_vllm/google/gemma-3-27b-it"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "google/gemma-3-12b-it",
+   "litellm_params": {
+    "model": "hosted_vllm/google/gemma-3-12b-it"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "utter-project/EuroLLM-22B-Instruct",
+   "litellm_params": {
+    "model": "hosted_vllm/utter-project/EuroLLM-22B-Instruct"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "utter-project/EuroLLM-9B-Instruct",
+   "litellm_params": {
+    "model": "hosted_vllm/utter-project/EuroLLM-9B-Instruct"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "swiss-ai/Apertus-70B-Instruct-2509",
+   "litellm_params": {
+    "model": "hosted_vllm/swiss-ai/Apertus-70B-Instruct-2509"
+   },
+   "model_info": {
+    "max_input_tokens": 32768
+   }
+  },
+  {
+   "model_name": "swiss-ai/Apertus-8B-Instruct-2509",
+   "litellm_params": {
+    "model": "hosted_vllm/swiss-ai/Apertus-8B-Instruct-2509"
+   },
+   "model_info": {
+    "max_input_tokens": 32768
+   }
+  },
+  {
+   "model_name": "speakleash/Bielik-11B-v2.6-Instruct",
+   "litellm_params": {
+    "model": "hosted_vllm/speakleash/Bielik-11B-v2.6-Instruct"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "deepseek-ai/DeepSeek-R1-Distill-Llama-70B",
+   "litellm_params": {
+    "model": "hosted_vllm/deepseek-ai/DeepSeek-R1-Distill-Llama-70B"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "microsoft/phi-4",
+   "litellm_params": {
+    "model": "hosted_vllm/microsoft/phi-4"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "ibm-granite/granite-3.3-8b-instruct",
+   "litellm_params": {
+    "model": "hosted_vllm/ibm-granite/granite-3.3-8b-instruct"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "Nanonets-OCR-s",
+   "litellm_params": {
+    "model": "hosted_vllm/Qwen/Qwen2.5-VL-3B-Instruct"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "Qwen/Qwen3-32B",
+   "litellm_params": {
+    "model": "hosted_vllm/Qwen/Qwen3-32B"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "Qwen/Qwen2.5-VL-72B-Instruct",
+   "litellm_params": {
+    "model": "hosted_vllm/Qwen/Qwen2.5-VL-72B-Instruct"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "qwen3:30b-a3b",
+   "litellm_params": {
+    "model": "hosted_vllm/qwen3:30b-a3b"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "Qwen/QwQ-32B",
+   "litellm_params": {
+    "model": "hosted_vllm/Qwen/QwQ-32B"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "Qwen/Qwen2.5-Coder-32B-Instruct",
+   "litellm_params": {
+    "model": "hosted_vllm/Qwen/Qwen2.5-Coder-32B-Instruct"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  },
+  {
+   "model_name": "bielik:11b-v2.6-Q8_0",
+   "litellm_params": {
+    "model": "hosted_vllm/bielik:11b-v2.6-Q8_0"
+   },
+   "model_info": {
+    "max_input_tokens": null
+   }
+  }
+ ]
+}

@@ -1,0 +1,43 @@
+{
+ "_note": "Risposta di prova di Ollama GET /api/tags (forma pubblica), MICRO-AI2: un modello che si chiama altrimenti ma la cui famiglia \u00e8 qwen2.",
+ "models": [
+  {
+   "name": "ministral-3:8b",
+   "model": "ministral-3:8b",
+   "details": {
+    "family": "mistral3",
+    "families": [
+     "mistral3"
+    ],
+    "parameter_size": "8.9B"
+   }
+  },
+  {
+   "name": "MichelRosselli/apertus:8b-instruct-2509-q4_k_m",
+   "model": "MichelRosselli/apertus:8b-instruct-2509-q4_k_m",
+   "details": {
+    "family": "apertus",
+    "parameter_size": "8.1B"
+   }
+  },
+  {
+   "name": "deepseek-r1:7b",
+   "model": "deepseek-r1:7b",
+   "details": {
+    "family": "qwen2",
+    "families": [
+     "qwen2"
+    ],
+    "parameter_size": "7.6B"
+   }
+  },
+  {
+   "name": "qwen3:8b",
+   "model": "qwen3:8b",
+   "details": {
+    "family": "qwen3",
+    "parameter_size": "8.2B"
+   }
+  }
+ ]
+}

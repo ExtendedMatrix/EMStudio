@@ -4368,6 +4368,8 @@ body.sync-active #footer-brand #em-version {
 /* the key indicator states set/unset — never the key itself */
 .ai-key-set { color: #2e7d32; font-weight: 600; }
 .ai-key-unset { color: var(--text-dim); }
+/* MICRO-AI2 · the excluded models: last, grey, with their reason */
+#set-ai-model-list option.ai-model-excluded { color: var(--text-dim); }
 
 /* "Valida" with nobody chosen to sign: it still acts — it takes you to the
    picker — so it reads as available-but-incomplete, not as broken. */

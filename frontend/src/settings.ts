@@ -335,6 +335,8 @@ export const AI_PROVIDERS: { value: string; label: string }[] = [
   { value: "echo", label: "Echo — local trial, no key" },   // ALLOW-IT: a provider id/label pair, listed once and shown as-is
   // MICRO-AI1 · a model on this machine or on a project's server, without a node
   { value: "openai-compatible", label: "OpenAI-compatible model (Ollama, llama.cpp, vLLM…)" },   // ALLOW-IT: a provider id/label pair, listed once and shown as-is
+  // MICRO-AI2 · the StratiGraph node EMStudio is connected to, asked by role
+  { value: "stratigraph-node", label: "StratiGraph node (by role)" },   // ALLOW-IT: a provider id/label pair, listed once and shown as-is
 ];
 
 /** MICRO-AI1 · the Qwen family is excluded from StratiGraph (E.D.): the bridge

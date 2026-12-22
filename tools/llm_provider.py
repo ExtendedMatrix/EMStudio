@@ -433,6 +433,369 @@ class OpenAICompatibleProvider(LLMProvider):
         return text
 
 
+# ── the models that are there — MICRO-AI2 (E.D., 22 Dec 2026) ─────────────────
+#
+# «Model» stops being a text to guess: given the address, EMStudio asks whoever
+# answers for its list and shows it as a choice; writing by hand stays as the
+# fallback. Three sources, in the order they are tried:
+#
+#   node    a StratiGraph node EMStudio is connected to — `GET /v1/models` with
+#           the person's token: the node's manifest (id, roles, runs_at,
+#           provider, licence, sovereign, note). With a node EMStudio asks by
+#           ROLE (`POST /v1/ask`, the `stratigraph-node` provider below), so on
+#           a field node it sees the node's local models without knowing them;
+#   openai  an OpenAI-compatible provider (PSNC, vLLM, LiteLLM) — `GET
+#           {base_url}/models` with the session's key; ids shown EXACTLY as they
+#           arrive (PSNC tells case and `:` apart), `max_input_tokens` when there;
+#   ollama  a local Ollama — `GET {base_url}/models`, else `/api/tags`.
+#
+# The list is asked HERE, in the bridge, never by the browser: the key does not
+# leave the bridge. Qwen stays out of the list too: by name, and by what the
+# server DECLARES a model derives from when it says so (LiteLLM's /model/info,
+# `litellm_params.model` with `Qwen/`; Ollama's `details.family`). The excluded
+# are given back apart, with the reason, to be shown last and grey — never
+# dropped in silence. Each entry carries its standing: «sovereign» only when a
+# node says `sovereign: true`, «signalled» for everything else.
+
+#: the StratiGraph node this process asks (its address and the person's token),
+#: handed in by the page like the endpoint's address — in memory, never written,
+#: never logged, never returned
+_NODE_URL: str = ""
+_NODE_TOKEN: str = ""
+NODE_ROLES = ("translation", "sheet_and_commands", "long_reasoning",
+              "image_reading", "transcription")
+LIST_TIMEOUT = 15
+
+
+def set_node(url: str, token: str = "") -> str:
+    """Hold the node's address and the person's token for this process."""
+    global _NODE_URL, _NODE_TOKEN
+    _NODE_URL = (url or "").strip().rstrip("/")
+    _NODE_TOKEN = (token or "").strip()
+    return _NODE_URL
+
+
+def node_url() -> str:
+    return _NODE_URL or os.environ.get("EM_LLM_NODE_URL", "").strip().rstrip("/")
+
+
+def _node_token() -> str:
+    return _NODE_TOKEN
+
+
+def excluded_reason(model_id: str, declared: str = "", family: str = "") -> str:
+    """Why an entry is out of the list, or "" when it is not. ``declared`` is
+    what the server says the model is made from (LiteLLM's
+    ``litellm_params.model``), ``family`` Ollama's ``details.family``."""
+    if is_excluded_model(model_id):
+        return "qwen-name"
+    if declared and ("qwen/" in declared.lower() or is_excluded_model(declared)):
+        return "qwen-declared"
+    if family and family.strip().lower().startswith(("qwen", "qwq")):
+        return "qwen-declared"
+    return ""
+
+
+def _get_json(url: str, key: str = "", timeout: int = LIST_TIMEOUT) -> Any:
+    headers = {"accept": "application/json"}
+    if key:
+        headers["authorization"] = f"Bearer {key}"
+    req = urllib.request.Request(url, method="GET", headers=headers)
+    with em_net.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _list_error(exc: BaseException, address: str, url: str) -> Dict[str, Any]:
+    """The sentence of a list that did not arrive — the key never in it."""
+    if isinstance(exc, urllib.error.HTTPError):
+        code = exc.code
+        if code in (401, 403):
+            return {"code": "refused", "status": code,
+                    "error": f"{address} refused the list ({code}): it wants a "
+                             "key or a sign-in. Write the model by hand meanwhile."}
+        if code == 404:
+            return {"code": "no-list", "status": code,
+                    "error": f"{address} has no list of models at {url} (404). "
+                             "Write the model by hand."}
+        return {"code": "server", "status": code,
+                "error": f"{address} answered {code} to the list of models. "
+                         "Write the model by hand meanwhile."}
+    if isinstance(exc, urllib.error.URLError):
+        return {"code": "unreachable", "status": 0,
+                "error": f"could not reach {address} ({em_net.reason(exc)}): is "
+                         "the server running? Write the model by hand meanwhile."}
+    if isinstance(exc, ValueError):
+        return {"code": "not-json", "status": 0,
+                "error": f"{address} did not answer the list with JSON. "
+                         "Write the model by hand."}
+    return {"code": "unreachable", "status": 0,
+            "error": f"{address} did not answer in time ({type(exc).__name__}). "
+                     "Write the model by hand meanwhile."}
+
+
+def _entry(mid: str, **kw) -> Dict[str, Any]:
+    out = {"id": mid, "roles": [], "runs_at": "", "provider": "", "licence": "",
+           "sovereign": False, "standing": "signalled", "note": ""}
+    out.update({k: v for k, v in kw.items() if v not in (None, "")})
+    out["sovereign"] = bool(out.get("sovereign"))
+    out["standing"] = "sovereign" if out["sovereign"] else "signalled"
+    return out
+
+
+def _split(entries: List[Dict[str, Any]]) -> Dict[str, Any]:
+    keep, out = [], []
+    for e in entries:
+        why = excluded_reason(e["id"], e.pop("_declared", ""), e.pop("_family", ""))
+        if why:
+            e["excluded"] = why
+            e["sovereign"] = False
+            e["standing"] = "excluded"
+            out.append(e)
+        else:
+            keep.append(e)
+    return {"models": keep, "excluded": out}
+
+
+def _root_of(base: str) -> str:
+    """`http://h:11434/v1` → `http://h:11434` (Ollama's own API and LiteLLM's
+    /model/info live beside /v1, not under it)."""
+    return base[:-3] if base.endswith("/v1") else base
+
+
+def _list_node(base: str) -> Dict[str, Any]:
+    url = f"{base}/v1/models"
+    try:
+        payload = _get_json(url, _node_token())
+    except Exception as exc:  # noqa: BLE001 — said with its sentence
+        return {"ok": False, **_list_error(exc, base, url)}
+    if not isinstance(payload, dict):
+        return {"ok": False, "code": "not-json", "status": 0,
+                "error": f"{base} did not answer the manifest of models."}
+    entries = []
+    for m in payload.get("models") or []:
+        if not isinstance(m, dict) or not str(m.get("id") or "").strip():
+            continue
+        entries.append(_entry(
+            str(m["id"]),
+            roles=[str(r) for r in m.get("roles") or []],
+            runs_at=str(m.get("runs_at") or ""),
+            provider=str(m.get("provider") or ""),
+            licence=str(m.get("licence") or m.get("license") or ""),
+            sovereign=m.get("sovereign") is True,
+            note=str(m.get("note") or "")))
+    out = {"ok": True, **_split(entries)}
+    out["roles"] = [str(r) for r in payload.get("roles") or []] or sorted(
+        {r for e in out["models"] for r in e["roles"]})
+    out["offered"] = bool(payload.get("offered", bool(out["models"])))
+    out["problems"] = [p for p in payload.get("problems") or [] if isinstance(p, dict)]
+    return out
+
+
+def _list_openai(base: str, key: str) -> Dict[str, Any]:
+    url = f"{base}/models"
+    try:
+        payload = _get_json(url, key)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, **_list_error(exc, base, url)}
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        return {"ok": False, "code": "not-json", "status": 0,
+                "error": f"{base}/models is not an OpenAI-compatible list "
+                         "(no `data`). Write the model by hand."}
+    # what a LiteLLM says each name is made of, when it says so: best effort,
+    # a server without /model/info is not an error
+    declared: Dict[str, Dict[str, Any]] = {}
+    for info_url in (f"{base}/model/info", f"{_root_of(base)}/model/info"):
+        try:
+            info = _get_json(info_url, key)
+        except Exception:  # noqa: BLE001 — not a LiteLLM, or not exposed
+            continue
+        for row in (info.get("data") if isinstance(info, dict) else None) or []:
+            if isinstance(row, dict) and row.get("model_name"):
+                declared[str(row["model_name"])] = row
+        break
+    entries = []
+    for r in rows:
+        if not isinstance(r, dict) or not str(r.get("id") or "").strip():
+            continue
+        mid = str(r["id"])          # exactly as it arrives: case and `:` kept
+        d = declared.get(mid) or {}
+        params = d.get("litellm_params") or {}
+        minfo = d.get("model_info") or {}
+        mit = r.get("max_input_tokens") or minfo.get("max_input_tokens") \
+            or r.get("max_model_len")
+        e = _entry(mid, provider=str(r.get("owned_by") or ""),
+                   licence=str(r.get("licence") or r.get("license") or ""))
+        if isinstance(mit, (int, float)) and mit > 0:
+            e["max_input_tokens"] = int(mit)
+        e["_declared"] = str(params.get("model") or "")
+        entries.append(e)
+    return {"ok": True, **_split(entries)}
+
+
+def _list_ollama(base: str) -> Dict[str, Any]:
+    first = _list_openai(base, "")
+    root = _root_of(base)
+    url = f"{root}/api/tags"
+    try:
+        tags = _get_json(url)
+    except Exception as exc:  # noqa: BLE001
+        if first["ok"]:
+            return first
+        return {"ok": False, **_list_error(exc, root, url)}
+    families = {}
+    entries = []
+    for m in (tags.get("models") if isinstance(tags, dict) else None) or []:
+        if not isinstance(m, dict) or not (m.get("name") or m.get("model")):
+            continue
+        mid = str(m.get("name") or m.get("model"))
+        det = m.get("details") or {}
+        fam = " ".join([str(det.get("family") or "")] +
+                       [str(f) for f in det.get("families") or []]).strip()
+        families[mid] = fam
+        e = _entry(mid, runs_at="local", provider="ollama")
+        if det.get("parameter_size"):
+            e["note"] = str(det["parameter_size"])
+        e["_family"] = fam.split(" ")[0] if fam else ""
+        if any(f.lower().startswith(("qwen", "qwq")) for f in fam.split()):
+            e["_family"] = "qwen"
+        entries.append(e)
+    if first["ok"] and not entries:
+        return first
+    return {"ok": True, **_split(entries)}
+
+
+def list_models(source: str, base_url: Optional[str] = None) -> Dict[str, Any]:
+    """The models `source` offers: ``{ok, source, address, models, excluded,
+    roles?, problems?}`` or ``{ok: False, source, address, code, error}``. Never
+    raises for a list that does not arrive: the sentence says why, and the
+    field stays writable by hand."""
+    source = (source or "").strip().lower()
+    if source == "node":
+        base = (base_url or node_url() or "").strip().rstrip("/")
+        if not base:
+            return {"ok": False, "source": source, "address": "", "code": "no-node",
+                    "error": "EMStudio is not connected to a StratiGraph node."}
+        out = _list_node(base)
+    elif source in ("openai", "ollama"):
+        base = (base_url or endpoint_url() or "").strip().rstrip("/")
+        if not base and source == "ollama":
+            base = "http://localhost:11434/v1"
+        if not base:
+            return {"ok": False, "source": source, "address": "", "code": "no-address",
+                    "error": "no server address: write it in Settings (AI provider)."}
+        if not base.startswith(("http://", "https://")):
+            return {"ok": False, "source": source, "address": base, "code": "bad-address",
+                    "error": f"the address «{base}» is not an http(s) address"}
+        out = _list_openai(base, _openai_key()) if source == "openai" else _list_ollama(base)
+    else:
+        return {"ok": False, "source": source, "address": "", "code": "bad-source",
+                "error": "source is one of node, openai, ollama"}
+    out.update({"source": source, "address": base})
+    return out
+
+
+def _role_for(context: Dict[str, Any], system: str) -> str:
+    """The role a task asks the node for, read from the shape of its context
+    (as echo reads it): a translation translates, a table extraction and a
+    reading of a value fill a sheet, the rest is long reasoning."""
+    if context.get("translation"):
+        return "translation"
+    if context.get("sheets") or context.get("reading"):
+        return "sheet_and_commands"
+    return "long_reasoning"
+
+
+@register_provider("stratigraph-node")
+class NodeProvider(LLMProvider):
+    """`POST {node}/v1/ask` by ROLE, with the person's token: the node picks
+    the model (sovereign first) and says who answered. ``model`` is either
+    ``role:<role>`` (ask that role for every task), a model id the node lists
+    (sent as ``wanted``, with the task's role), or empty (each task its role).
+
+    ``model`` after a call is the attribution, as AI1's: «id @ node · non
+    validato», «· sovrano» only when the node answers ``sovereign: true``.
+    """
+
+    name = "stratigraph-node"
+    sovereignty = "node"
+    model = ""
+
+    def __init__(self, model: Optional[str] = None, timeout: int = DEFAULT_TIMEOUT,
+                 base_url: Optional[str] = None, **_opts):
+        self.choice = (model or "").strip()
+        self.base_url = (base_url or node_url() or "").strip().rstrip("/")
+        self.timeout = timeout
+        if not self.base_url:
+            raise LLMError("EMStudio is not connected to a StratiGraph node: "
+                           "connect one (Settings ▸ Connections) or choose "
+                           "another provider.", status=501)
+        if not _node_token():
+            raise LLMError(f"not signed in to {self.base_url}: sign in to ask "
+                           "its models.", status=501)
+        if self.choice and not self.choice.startswith("role:") \
+                and is_excluded_model(self.choice):
+            raise LLMError(
+                f"«{self.choice}» is a Qwen model, and the Qwen family is "
+                "excluded from StratiGraph: choose another model.", status=400)
+        self.model = f"{self.choice or 'role'} @ {self.base_url} · {UNVALIDATED}"
+
+    def generate(self, system: str, prompt: str,
+                 context: Dict[str, Any]) -> str:
+        role = self.choice[5:] if self.choice.startswith("role:") \
+            else _role_for(context, system)
+        body: Dict[str, Any] = {"role": role, "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": f"{prompt}\n\n<context>\n"
+             f"{json.dumps(context, ensure_ascii=False, indent=2)}\n</context>"}]}
+        if self.choice and not self.choice.startswith("role:"):
+            body["wanted"] = self.choice
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/ask", data=json.dumps(body).encode("utf-8"),
+            method="POST", headers={"content-type": "application/json",
+                                    "authorization": f"Bearer {_node_token()}"})
+        try:
+            with em_net.urlopen(request, timeout=self.timeout) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail: Any = ""
+            try:
+                detail = json.loads(exc.read().decode("utf-8")).get("detail")
+            except Exception:  # noqa: BLE001
+                pass
+            if isinstance(detail, dict):
+                detail = detail.get("message") or ""
+            if exc.code == 401:
+                raise LLMError(f"{self.base_url} did not accept the sign-in "
+                               "(401): sign in again.", status=502) from None
+            # 409 is the node's question before a call that leaves the
+            # ecosystem: its sentence, as it is
+            raise LLMError(str(detail or f"{self.base_url}/v1/ask answered "
+                                         f"{exc.code}"),
+                           status=409 if exc.code == 409 else 502) from None
+        except urllib.error.URLError as exc:
+            raise LLMError(f"could not reach {self.base_url} "
+                           f"({em_net.reason(exc)})", status=502) from None
+        except (TimeoutError, OSError) as exc:
+            raise LLMError(f"{self.base_url} did not answer in time ({exc})",
+                           status=502) from None
+        except ValueError:
+            raise LLMError(f"{self.base_url} did not answer with JSON",
+                           status=502) from None
+        by = payload.get("answered_by") or {}
+        mid = str(by.get("id") or self.choice or role)
+        self.model = (f"{mid} @ {self.base_url} · "
+                      f"{'sovrano' if by.get('sovereign') is True else UNVALIDATED}")
+        self.answered_by = by
+        text = str(payload.get("answer") or "").strip()
+        cut = text.find("<context>")
+        if cut > 0:
+            text = text[:cut].strip()
+        if not text:
+            raise LLMError("the model returned no text", status=502)
+        return text
+
+
 @register_provider("echo")
 class EchoProvider(LLMProvider):
     """A provider that writes a deterministic paragraph from the context.
