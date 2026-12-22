@@ -23,6 +23,10 @@ export interface ImportPlan {
   graphs: Array<{ name: string | null; id: string | null; rows?: number | null }>;
   per_site: boolean;
   coverage: { covered: string[]; excluded: string[]; out: string[]; total: number; ratio: number };
+  /** MICRO-PT94 · what the label asks at import (the site's code) and how it
+   *  reads on the first rows, the code still empty */
+  asks?: string[];
+  label_sample?: string[] | null;
 }
 export type ImportLanding = "volatile" | "baked" | "attached";
 export interface ImportState {
@@ -40,6 +44,9 @@ export interface ImportState {
   preview?: { nodes: number; edges: number; site?: string | null } | null;
   /** after an import: what was made, and the fields left out */
   done?: { nodes: number; edges: number; graphs: number } | null;
+  /** MICRO-PT94 · the site's code chosen once at import, by site ("" = the
+   *  one graph); proposed from the code the graph already keeps */
+  siteCodes?: Record<string, string>;
 }
 export const EMPTY_IMPORT: ImportState = {
   path: "", ranked: null, mapping: null, plan: null, target: "new", landing: "baked",
@@ -56,6 +63,18 @@ export interface ImportHandlers {
   preview(): void;
   cancel(): void;
   importNow(): void;
+  /** MICRO-PT94 · the site's code for a site ("" = the one graph) */
+  setSiteCode(site: string, code: string): void;
+}
+
+/** MICRO-PT94 · the options of the import for the site's code: `site_codes` by
+ *  site, `site_code` for one graph; empty codes are not sent. */
+export function siteCodeOptions(s: ImportState): Record<string, unknown> {
+  const codes = Object.fromEntries(Object.entries(s.siteCodes ?? {}).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+  if (!Object.keys(codes).length) return {};
+  const one = codes[""];
+  delete codes[""];
+  return { ...(Object.keys(codes).length ? { site_codes: codes } : {}), ...(one ? { site_code: one } : {}) };
 }
 
 const pct = (r: number): string => `${Math.round(r * 100)}%`;
@@ -134,6 +153,32 @@ export function renderImport(host: HTMLElement, s: ImportState, h: ImportHandler
     }
     sel.addEventListener("change", () => h.setLanding(sel.value as ImportLanding));
     box.appendChild(sel);
+    root.appendChild(box);
+  }
+  if (s.plan?.asks?.includes("site_code")) {
+    // MICRO-PT94 · the site's code, chosen once: the first part of every label
+    const box = el("div", "mi-codes");
+    box.dataset.mi = "site-codes";
+    const head = el("div", "mi-label", t("mi.siteCode"));
+    head.title = t("mi.siteCodeTip");
+    box.appendChild(head);
+    const sites = s.plan.per_site && s.target === "new" ? s.plan.graphs.map((g) => g.name ?? "") : [""];
+    for (const site of sites) {
+      const lab = el("label", "mi-code");
+      const inp = el("input");
+      inp.value = s.siteCodes?.[site] ?? "";
+      inp.placeholder = "GT16";
+      inp.size = 8;
+      inp.dataset.miSiteCode = site;
+      inp.title = t("mi.siteCodeTip");
+      inp.addEventListener("change", () => h.setSiteCode(site, inp.value.trim()));
+      lab.append(d.createTextNode(site ? `${t("mi.siteCodeFor", { site })} ` : ""), inp);
+      box.appendChild(lab);
+    }
+    if (s.plan.label_sample?.length) {
+      // the library's labels of the first rows, the code still empty
+      box.appendChild(el("div", "mi-sample", t("mi.labelSample", { list: s.plan.label_sample.join(" · ") })));
+    }
     root.appendChild(box);
   }
   if (s.plan?.per_site) {

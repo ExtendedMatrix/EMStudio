@@ -23,6 +23,7 @@ const load = async (file) => {
 };
 const M = await load("mapping-studio.ts");
 const I = await load("mapping-import.ts");
+const K = await load("mapping-compose.ts");
 let checks = 0;
 const ok = (c, what) => { assert.ok(c, what); checks++; };
 const eq = (got, want, what) => { assert.deepEqual(got, want, `${what} — got ${JSON.stringify(got)}`); checks++; };
@@ -38,7 +39,9 @@ if (existsSync(OLD)) {
 } else console.log("  (the 1.6.9 copy is absent: PT83_PYA_169)");
 if (existsSync(S3D)) {
   const pya = JSON.parse(await readFile(S3D, "utf8"));
-  eq(M.countNotes(pya), { certain: 9, uncertain: 44, to_validate: 16, missing: 31 }, "pyArchInit 1.6.10: «Uguale a» to validate");
+  // MICRO-PT94 · 1.7.0: Enzo Cocca's description on the 131 columns (certain),
+  // the columns reviewed in his words (1.6.10 was 9 · 44 · 16 · 31)
+  eq(M.countNotes(pya), { certain: 141, uncertain: 57, to_validate: 33, missing: 32 }, "pyArchInit 1.7.0: the counters with Enzo's descriptions");
   // untouched: not dirty, and the JSON is the same
   const f = { path: "x.json", mapping: pya, saved: JSON.stringify(pya) };
   ok(!M.dirtyOf(f), "a file opened and not touched has nothing to save");
@@ -261,8 +264,102 @@ if (existsSync(DER)) {
 // ── window 2 ──
 eq(I.whereText({ ...I.EMPTY_IMPORT, plan: { per_site: true, graphs: [{}, {}, {}], coverage: {} } }).length > 0, true, "where it goes, in words");
 
+// ── MICRO-PT94 · the label composed (mapping grammar 1.9) ──
+{
+  const { spawnSync } = await import("node:child_process");
+  const LABEL = { parts: [{ param: "site_code" }, { column: "area" }, { column: "settore" },
+                          { parts: [{ column: "unita_tipo" }, { column: "us" }], separator: "" }], separator: "." };
+  const MORE = { parts: [{ first_of: ["quota_abs", "quota_relativa"] }, { column: "us", pad: 4 },
+                         { column: "area", replace: { "Area 1": "a1" }, case: "upper" }, { text: "x", case: "upper" }], separator: "|" };
+  const ROWS = [{ area: "1", settore: "1", unita_tipo: "USM", us: "102", quota_abs: "", quota_relativa: "-0.20" },
+                { area: "Area 1", settore: " ", unita_tipo: "US", us: "7", quota_abs: "488.27" },
+                { area: "", settore: "", unita_tipo: "", us: "12a" }];
+  const P = { site_code: "GT16" };
+  const ts = { label: ROWS.map((r) => K.composeValue(LABEL, r, P)), more: ROWS.map((r) => K.composeValue(MORE, r, P)),
+               bare: ROWS.map((r) => K.composeValue(LABEL, r, {})) };
+  eq(ts.label, ["GT16.1.1.USM102", "GT16.Area 1.US7", "GT16.12a"], "PT94 · the label: empty parts fall with their dot");
+  eq(ts.bare, ["1.1.USM102", "Area 1.US7", "12a"], "…no site code: the part falls, as before");
+  eq(ts.more, ["-0.20|0102|1|X", "488.27|0007|A1|X", "012a|X"], "…first non-empty, zeros, substitution, case");
+  // the mirror holds to the library: the same rows through s3Dgraphy
+  const PY = new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname;
+  const SRCPY = new URL("../../../s3Dgraphy/src", import.meta.url).pathname;
+  if (existsSync(PY)) {
+    const code = "import json,sys; from s3dgraphy import api; a=json.load(sys.stdin); " +
+      "print(json.dumps({k: api.mapping_compose_preview(a[k], a['rows'], (a['p'] if k != 'bare' else {})) for k in ('label','more','bare')}))";
+    const r = spawnSync(PY, ["-c", code], { input: JSON.stringify({ label: LABEL, more: MORE, bare: LABEL, rows: ROWS, p: P }),
+                                            env: { ...process.env, PYTHONPATH: SRCPY }, encoding: "utf8" });
+    if (r.status === 0) eq(JSON.parse(r.stdout.trim().split("\n").at(-1)), ts, "PT94 · the mirror gives the library's values (s3dgraphy.mappings.compose)");
+    else console.log("  (s3Dgraphy's python did not answer: " + (r.stderr || "").slice(-200) + ")");
+  } else console.log("  (s3Dgraphy's .venv is absent: the mirror is not compared)");
+  ok(K.checkCompose({ parts: [{ column: "us", eval: "1" }] }).some((e) => e.includes("unknown operation 'eval'")), "PT94 · an unknown operation is refused");
+  ok(K.checkCompose({ parts: [{ param: "anno" }] }).length > 0, "…and an unknown parameter");
+  eq(K.fromTemplate("{area}.{settore}.{unita_tipo}{us}"), { parts: [{ column: "area" }, { column: "settore" },
+     { parts: [{ column: "unita_tipo" }, { column: "us" }], separator: "" }], separator: "." }, "PT94 · node_name_template is a composition");
+  const chips = K.chipsOf(LABEL);
+  eq(chips.map((c) => [K.chipText(c.part), c.joined]), [["⟨site_code⟩", false], ["area", false], ["settore", false], ["unita_tipo", false], ["us", true]], "PT94 · the label as chips, the type glued to the number");
+  eq(K.specOf(chips, "."), LABEL, "…and back to the same composition");
+  const lowered = K.specOf(K.withChipKey(chips, 3, "case", "lower"), ".");
+  eq(K.composeValue(lowered, ROWS[0], P), "GT16.1.1.usm102", "PT94 · a case set on one part");
+  eq(K.specOf(K.withChipKey(chips, 4, "joined", false), "."), { ...LABEL, parts: [...LABEL.parts.slice(0, 3), { column: "unita_tipo" }, { column: "us" }] }, "…a part un-glued gets its separator");
+  if (existsSync(S3D)) {
+    const pya = JSON.parse(await readFile(S3D, "utf8"));
+    const lab = K.labelOf(pya);
+    ok(lab && !lab.fromTemplate && JSON.stringify(lab.compose) === JSON.stringify(LABEL), "PT94 · pyArchInit 1.7.0: its label is name_compose with the site's code");
+    const old = JSON.parse(JSON.stringify(pya)); delete old.table_settings.name_compose;
+    ok(K.labelOf(old).fromTemplate, "…an older mapping: its template read as one");
+    const w = K.withLabel(pya, lowered);
+    ok(w.table_settings.node_name_template === pya.table_settings.node_name_template && w.table_settings.name_compose.parts[3].parts[0].case === "lower", "PT94 · a label written: name_compose, the template kept");
+    ok(JSON.stringify(pya.table_settings.name_compose) === JSON.stringify(LABEL), "…the file read never changed in place");
+    // rendered: the box of the label on the file's panel, three rows of the example
+    const { parseHTML } = await import("linkedom");
+    const { document: doc, window: win } = parseHTML("<!doctype html><html><body></body></html>");
+    win.requestAnimationFrame = () => 0;
+    const calls = [];
+    const h = new Proxy({}, { get: (_t, k) => k === "glyph" ? () => "" : k === "describe" ? () => null : (...a) => calls.push([k, ...a]) });
+    const fields = Object.keys(ROWS[0]).map((name) => ({ name, samples: ROWS.map((r) => r[name] ?? "") }));
+    const st = { ...M.emptyStudio("a"), file: { path: "x.json", mapping: pya, saved: JSON.stringify(pya) },
+                 desk: { counts: M.countNotes(pya), arrivals: [], connectors: [], excluded: [], families: [], band: [] },
+                 examples: [{ path: "demo.sqlite", format: "sqlite", table: "us_table", fields }], selection: { kind: "file" }, labelCode: "GT16" };
+    const root = M.renderStudio(doc, st, h);
+    doc.body.appendChild(root);
+    const box = root.querySelector("[data-ms=label]");
+    ok(box, "PT94 · the file's panel shows the label of the units");
+    eq([...box.querySelectorAll("[data-ms-label-row]")].map((x) => x.dataset.msLabelRow), ts.label, "…on three true rows of the example, with the site's code");
+    eq(box.querySelectorAll("[data-ms-label-part]").length, 5, "…one chip per part");
+    const add = box.querySelector("[data-ms=label-add]");
+    ok([...add.querySelectorAll("option")].some((o) => o.value === "column:quad_par"), "…the parts chosen from the columns");
+    const pick = (sel, v) => { for (const o of sel.querySelectorAll("option")) { if (o.getAttribute("value") === v) o.setAttribute("selected", ""); else o.removeAttribute("selected"); } };
+    pick(add, "column:quad_par");
+    add.dispatchEvent(new win.Event("change"));
+    eq(calls.at(-1)[0], "setLabel", "PT94 · a part added writes the label");
+    eq(calls.at(-1)[1].parts.at(-1), { column: "quad_par" }, "…as the last part");
+    pick(box.querySelector("[data-ms-label-case='3']"), "lower");
+    box.querySelector("[data-ms-label-case='3']").dispatchEvent(new win.Event("change"));
+    eq(K.composeValue(calls.at(-1)[1], ROWS[0], P), "GT16.1.1.usm102", "PT94 · a case chosen on a chip");
+    const none = M.renderStudio(doc, { ...st, selection: null }, h);
+    ok(none.querySelector("[data-ms=label]"), "…and with nothing selected too");
+  }
+  // window 2: the site's code asked once at import
+  const plan = { format: "sqlite", per_site: true, graphs: [{ name: "Scavo A", id: "scavo_a" }, { name: "Scavo B", id: "scavo_b" }],
+                 coverage: { covered: [], excluded: [], out: [], total: 0, ratio: 1 }, asks: ["site_code"], label_sample: ["1.1.US1"] };
+  const { parseHTML } = await import("linkedom");
+  const { document: d2 } = parseHTML("<!doctype html><html><body><div id=h></div></body></html>");
+  const host = d2.getElementById("h");
+  const got = [];
+  I.renderImport(host, { ...I.EMPTY_IMPORT, path: "db.sqlite", mapping: { path: "m.json", ratio: 1, covered: 1, total: 1 }, plan,
+                         siteCodes: { "Scavo A": "SA" } }, new Proxy({}, { get: (_t, k) => (...a) => got.push([k, ...a]) }));
+  eq([...host.querySelectorAll("[data-mi-site-code]")].map((x) => [x.dataset.miSiteCode, x.value]), [["Scavo A", "SA"], ["Scavo B", ""]], "PT94 · the import asks the site's code, once per site");
+  ok(host.querySelector("[data-mi=site-codes]").textContent.includes("1.1.US1"), "…with the labels of the first rows");
+  eq(I.siteCodeOptions({ siteCodes: { "Scavo A": "SA", "Scavo B": " " } }), { site_codes: { "Scavo A": "SA" } }, "PT94 · the options sent: the codes given, by site");
+  eq(I.siteCodeOptions({ siteCodes: { "": "GT16" } }), { site_code: "GT16" }, "…one graph: site_code");
+  eq(I.siteCodeOptions({}), {}, "…none given: nothing sent, the labels as before");
+  const i18nSrc = await readFile(new URL("../src/i18n.ts", import.meta.url), "utf8");
+  for (const k of ["ms.label", "ms.labelTip", "ms.labelPreview", "ms.labelAdd", "ms.labelSiteCode", "mi.siteCode", "mi.siteCodeTip", "mi.duplicates"])
+    eq((i18nSrc.match(new RegExp('"' + k.replace(/\./g, "\\.") + '"', "g")) ?? []).length, 2, `PT94 · ${k} in EN and IT`);
+}
+
 // ── the fence: no type, no edge, no class written in the two modules ──
-for (const file of ["mapping-studio.ts", "mapping-import.ts"]) {
+for (const file of ["mapping-studio.ts", "mapping-import.ts", "mapping-compose.ts"]) {
   const source = await readFile(`${SRC}${file}`, "utf8");
   for (const name of ["StratigraphicUnit", "EpochNode", "DocumentNode", "PropertyNode", "has_property", "is_after",
                       "overlies", "equals", "US", "USVs", "AuthorNode", "E55_Type", "CRMarchaeo", "HDT-O"]) {

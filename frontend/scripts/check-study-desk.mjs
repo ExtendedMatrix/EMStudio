@@ -346,7 +346,7 @@ print(json.dumps(out))`;
       fs.rmSync(dir, { recursive: true, force: true });
     } else console.log("  (s3Dgraphy .venv not found: the bridge's ORCID run skipped)");
   }
-  eq(Number(/^BRIDGE_LEVEL = (\d+)/m.exec(br)?.[1]), 105, "bridge level 105 (MICRO-PT68; pin moved by MICRO-PT78, MICRO-PT83, MICRO-PT92)");
+  eq(Number(/^BRIDGE_LEVEL = (\d+)/m.exec(br)?.[1]), 106, "bridge level 106 (MICRO-PT68; pin moved by MICRO-PT78, MICRO-PT83, MICRO-PT92, MICRO-PT94)");
   for (const k of ["desk.langPickTitle", "desk.langNone", "desk.writerOrcid", "bib.dataset", "bib.kindDataset", "bib.entryHintKind"])
     ok(!inLab(k) && [...i18n.matchAll(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g"))].length === 2, `«${k}» EN and IT, the community's`);
 }

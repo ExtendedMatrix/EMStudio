@@ -425,6 +425,9 @@ export interface MappingEditorState {
   onlyMissing?: boolean;
   /** who writes a note here (the identity of the session) */
   noteAuthor?: { name?: string; orcid?: string };
+  /** MICRO-PT94 · options of the import a table mapping takes (the site's
+   *  code: site_code | site_codes), set by the import window */
+  importOptions?: Record<string, unknown>;
 }
 
 /** MICRO-PT16 · a table of SPOT HEIGHTS (cores, map readings, testimonies): the

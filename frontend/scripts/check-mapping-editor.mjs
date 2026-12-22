@@ -448,7 +448,8 @@ function xmlState(overrides = {}) {
     eq(st.choices.inclusi.role, "excluded", "PT68 · an excluded column is excluded");
     ok(st.fields.length === Object.keys(pya.column_mappings).length + Object.keys(pya.excluded_columns).length,
        "PT68 · the fields are the file's columns and its excluded ones");
-    eq(M.missingOf(st, "quad_par"), "to_validate", "PT68 · quad_par carries its open note");
+    // 1.7.0 (MICRO-PT94): Enzo's description says quad_par is the wall's face for masonry: a doubt, uncertain
+    eq(M.missingOf(st, "quad_par"), "uncertain", "PT68 · quad_par carries its open note");
     eq(M.missingOf(st, "colore"), null, "PT68 · colore is certain");
     eq(M.missingOf(st, "id_us"), null, "PT68 · a key of the database, excluded for certain, is not missing");
     ok(M.visibleFields({ ...st, onlyMissing: true }).length < st.fields.length, "PT68 · «Che cosa manca» filters");

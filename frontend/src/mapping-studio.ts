@@ -41,6 +41,8 @@
  * studio.mjs` drives the pure part in node.
  */
 import { t } from "./i18n";
+import { checkCompose, chipsOf, chipText, composeValue, labelOf, rowsOfFields, specOf, withChipKey,
+         type Chip, type Composition } from "./mapping-compose";
 
 // ── what the library answers ────────────────────────────────────────────────
 
@@ -90,6 +92,9 @@ export interface Desk {
   band: BandRow[];
   targets?: string[];
   verdict?: { ok: boolean; errors: string[]; warnings: string[] };
+  /** MICRO-PT94 · the label's composition, as the library reads it */
+  label?: { compose: Composition; from_template: boolean; template?: string | null;
+            columns: string[]; params: string[]; errors: string[] } | null;
 }
 export interface ExampleField { name: string; source_path?: string; samples: string[] }
 export interface Example { path: string; format: string; table?: string; recordPath?: string;
@@ -181,6 +186,8 @@ export interface StudioState {
   picker?: PickerState | null;
   arrivalSearch?: string;
   bandSearch?: string;
+  /** MICRO-PT94 · the site's code the label's preview is shown with */
+  labelCode?: string;
 }
 
 export function emptyStudio(win: string): StudioState {
@@ -234,6 +241,10 @@ export interface StudioHandlers {
   removeArrival(connectorId: string): void;
   setArrivalSearch(q: string): void;
   setBandSearch(q: string): void;
+  /** MICRO-PT94 · the label's composition written (name_compose), and the
+   *  site's code its preview is shown with */
+  setLabel(spec: Composition | null): void;
+  setLabelCode(code: string): void;
 }
 
 // ── the JSON, edited in place ────────────────────────────────────────────────
@@ -1420,9 +1431,11 @@ function selectedPanel(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
   } else if (sel?.kind === "file") {
     path = [];
     kv(t("ms.kSource"), t("ms.wholeFile"));
+    p.appendChild(labelBox(d, s, h));
   } else {
     p.appendChild(el(d, "p", "ms-hint", t("ms.selectHint")));
     p.appendChild(btn(d, t("ms.fileNotes"), "file-notes", () => h.select({ kind: "file" })));
+    p.appendChild(labelBox(d, s, h));
     return p;
   }
   if (!path) return p;
@@ -1477,6 +1490,126 @@ function selectedPanel(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
   p.appendChild(form);
   if (s.author?.name) p.appendChild(el(d, "p", "ms-hint", t("ms.writesAs", { who: s.author.name })));
   return p;
+}
+
+// ── MICRO-PT94 · the label of the units, composed ─────────────────────────────
+
+/** The composition of the label on the desk now: the file's (edited here), else
+ *  the library's reading of it. */
+export function labelSpecOf(s: StudioState): { compose: Composition; fromTemplate: boolean } | null {
+  const own = labelOf(s.file?.mapping);
+  if (own) return own;
+  const lib = s.desk?.label;
+  return lib ? { compose: lib.compose, fromTemplate: lib.from_template } : null;
+}
+
+/** The label on the first three rows of the active example (the preview). */
+export function labelPreview(s: StudioState, spec: Composition): string[] {
+  const ex = s.examples[s.activeExample];
+  const params: Record<string, string> = s.labelCode ? { site_code: s.labelCode } : {};
+  return ex ? rowsOfFields(ex.fields).map((r) => composeValue(spec, r, params)) : [];
+}
+
+function labelBox(d: Doc, s: StudioState, h: StudioHandlers): HTMLElement {
+  const box = el(d, "div", "ms-label");
+  box.dataset.ms = "label";
+  const head = el(d, "div", "ms-sub", t("ms.label"));
+  head.title = t("ms.labelTip");
+  box.appendChild(head);
+  const got = labelSpecOf(s);
+  if (!got) { box.appendChild(el(d, "p", "ms-hint", t("ms.labelNone"))); return box; }
+  const spec = got.compose;
+  const sep = typeof spec.separator === "string" ? spec.separator : ".";
+  if (got.fromTemplate) {
+    const tpl = String(((s.file?.mapping?.table_settings ?? s.file?.mapping?.source_settings) as Record<string, unknown> | undefined)?.node_name_template ?? s.desk?.label?.template ?? "");
+    box.appendChild(el(d, "p", "ms-hint", t("ms.labelFromTemplate", { t: tpl })));
+  }
+  const errors = checkCompose(spec);
+  if (errors.length) box.appendChild(el(d, "p", "ms-note", t("ms.labelErrors", { e: errors.join("; ") })));
+  const chips = chipsOf(spec);
+  const write = (next: Chip[], separator = sep): void => h.setLabel(specOf(next, separator));
+  const row = el(d, "div", "ms-label-parts");
+  chips.forEach((c, i) => {
+    const chip = el(d, "span", "ms-label-chip" + (c.joined ? " joined" : ""));
+    chip.dataset.msLabelPart = String(i);
+    if (i > 0) {
+      const glue = el(d, "input");
+      glue.type = "checkbox";
+      glue.checked = c.joined;
+      glue.title = t("ms.labelJoin");
+      glue.dataset.msLabelJoin = String(i);
+      glue.addEventListener("change", () => write(withChipKey(chips, i, "joined", glue.checked)));
+      chip.appendChild(glue);
+    }
+    chip.appendChild(el(d, "b", "", chipText(c.part)));
+    const cs = el(d, "select", "ms-label-case");
+    cs.title = t("ms.labelCase");
+    cs.dataset.msLabelCase = String(i);
+    for (const [v, lab] of [["", "Aa"], ["upper", "AA"], ["lower", "aa"]] as const) {
+      const o = el(d, "option", "", lab); o.value = v; o.selected = String(c.part.case ?? "") === v; cs.appendChild(o);
+    }
+    cs.addEventListener("change", () => write(withChipKey(chips, i, "case", cs.value)));
+    const pad = el(d, "input", "ms-label-pad");
+    pad.type = "number"; pad.min = "0"; pad.max = "32";
+    pad.value = String(c.part.pad ?? "");
+    pad.title = t("ms.labelPad");
+    pad.placeholder = "0";
+    pad.dataset.msLabelPad = String(i);
+    pad.addEventListener("change", () => write(withChipKey(chips, i, "pad", Number(pad.value) || 0)));
+    const rm = btn(d, "✕", "label-remove", () => write(chips.filter((_, j) => j !== i)), t("ms.labelRemove"));
+    chip.append(cs, pad, rm);
+    row.appendChild(chip);
+  });
+  box.appendChild(row);
+  const tools = el(d, "div", "ms-row");
+  const sepIn = el(d, "input", "ms-label-sep");
+  sepIn.value = sep;
+  sepIn.size = 2;
+  sepIn.title = t("ms.labelSep");
+  sepIn.dataset.ms = "label-sep";
+  sepIn.addEventListener("change", () => write(chips, sepIn.value));
+  const add = el(d, "select", "ms-label-add");
+  add.dataset.ms = "label-add";
+  const first = el(d, "option", "", t("ms.labelAdd")); first.value = ""; add.appendChild(first);
+  const param = el(d, "option", "", t("ms.labelSiteCode")); param.value = "param:site_code"; add.appendChild(param);
+  const fixed = el(d, "option", "", t("ms.labelText")); fixed.value = "text:"; add.appendChild(fixed);
+  const ex = s.examples[s.activeExample];
+  const names = [...new Set([...(ex?.fields ?? []).map((f) => f.name),
+                             ...Object.keys((s.file?.mapping?.column_mappings ?? {}) as Record<string, unknown>)])]
+    .filter((n) => !n.startsWith("_") && !n.includes("#"));
+  for (const n of names) { const o = el(d, "option", "", n); o.value = `column:${n}`; add.appendChild(o); }
+  add.addEventListener("change", () => {
+    const v = add.value;
+    if (!v) return;
+    let part: Record<string, unknown> | null = null;
+    if (v.startsWith("column:")) part = { column: v.slice(7) };
+    else if (v.startsWith("param:")) part = { param: v.slice(6) };
+    else {
+      const text = d.defaultView?.prompt?.(t("ms.labelTextAsk")) ?? "";
+      if (text) part = { text };
+    }
+    if (part) write([...chips, { part, joined: false }]);
+  });
+  tools.append(el(d, "span", "ms-k", t("ms.labelSep")), sepIn, add);
+  box.appendChild(tools);
+  const pv = el(d, "div", "ms-label-preview");
+  pv.dataset.ms = "label-preview";
+  const code = el(d, "input", "ms-label-code");
+  code.placeholder = "GT16";
+  code.value = s.labelCode ?? "";
+  code.title = t("ms.labelPreviewCode");
+  code.dataset.ms = "label-code";
+  code.addEventListener("change", () => h.setLabelCode(code.value.trim()));
+  pv.append(el(d, "span", "ms-k", t("ms.labelPreview")), code);
+  const rows = errors.length ? [] : labelPreview(s, spec);
+  if (!s.examples.length) pv.appendChild(el(d, "p", "ms-hint", t("ms.labelNoExample")));
+  for (const r of rows) {
+    const line = el(d, "code", "ms-label-row", r || "—");
+    line.dataset.msLabelRow = r;
+    pv.appendChild(line);
+  }
+  box.appendChild(pv);
+  return box;
 }
 
 function transformsBox(d: Doc, s: StudioState, h: StudioHandlers, c: Connector): HTMLElement {
