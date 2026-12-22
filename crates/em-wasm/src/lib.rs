@@ -31,6 +31,14 @@ struct LayoutRequest {
     /// for by the person, never at the opening nor in every «Disponi»
     #[serde(default)]
     reduce_crossings: bool,
+    /// MICRO-PT96 · closed groups (a work closed in the Matrix): each one a
+    /// node, the lanes closed up, the given layout as the sketch
+    #[serde(default)]
+    collapse: Vec<em_core::collapse::Collapse>,
+    /// MICRO-PT96 · members of a closed group that stay drawn (shared with a
+    /// work still open)
+    #[serde(default)]
+    keep: Vec<String>,
 }
 
 #[no_mangle]
@@ -83,12 +91,15 @@ pub unsafe extern "C" fn em_layout(ptr: *const u8, len: usize) -> *mut u8 {
                 let sketch = req.layout.as_ref();
                 opts.use_sketch = sketch.is_some();
                 opts.inquiry.d_median_transpose = req.reduce_crossings;
-                let computed = match (req.sizes_only, sketch) {
+                let computed = if !req.collapse.is_empty() {
+                    let keep: std::collections::BTreeSet<String> = req.keep.iter().cloned().collect();
+                    em_core::collapse::compute_collapsed(&req.graph, &opts, sketch, &req.collapse, &keep)
+                } else { match (req.sizes_only, sketch) {
                     // sizes only: the same engine owns the size, so there is no
                     // second implementation to diverge from
                     (true, Some(l)) => layout::reassert_sizes(&req.graph, l, &opts),
                     _ => layout::compute_with_sketch(&req.graph, &opts, sketch),
-                };
+                } };
                 match serde_json::to_string(&computed) {
                     Ok(json) => format!(r#"{{"ok":{json}}}"#),
                     Err(e) => format!(r#"{{"err":"serialize: {e}"}}"#),

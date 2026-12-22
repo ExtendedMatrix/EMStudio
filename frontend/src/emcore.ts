@@ -40,7 +40,11 @@ async function ensure(): Promise<EmCoreExports> {
 export async function computeLayout(
   graph: EmGraph,
   sketch?: EmLayout,
-  opts?: { sizesOnly?: boolean; reduceCrossings?: boolean },
+  opts?: { sizesOnly?: boolean; reduceCrossings?: boolean;
+          /** MICRO-PT96 · closed works: each one node, the lanes closed up (em-core `collapse`) */
+          collapse?: Array<{ id: string; members: string[]; epoch: string | null; w: number; h: number }>;
+          /** MICRO-PT96 · members of a closed work that stay drawn */
+          keep?: string[] },
 ): Promise<EmLayout> {
   const core = await ensure();
   const input = new TextEncoder().encode(
@@ -48,6 +52,7 @@ export async function computeLayout(
       graph, layout: sketch, sizes_only: !!opts?.sizesOnly,
       // MICRO-V · «Disponi riducendo gli incroci»: D for this run only
       ...(opts?.reduceCrossings ? { reduce_crossings: true } : {}),
+      ...(opts?.collapse?.length ? { collapse: opts.collapse, keep: opts.keep ?? [] } : {}),
     }),
   );
   const ptr = core.em_alloc(input.length);

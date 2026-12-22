@@ -71,6 +71,9 @@ pub struct LayoutOptions {
     /// MICRO-R · the strategies of the layout inquiry; MICRO-V · C and G on by
     /// default (`Inquiry::app`), D on request
     pub inquiry: Inquiry,
+    /// MICRO-PT96 · per node id, a box the caller decides (a closed work's
+    /// node, `collapse.rs`): it wins over the type's and the pattern's
+    pub box_override: std::collections::BTreeMap<String, (f64, f64)>,
 }
 
 /// MICRO-R (E.D., 18 Nov 2026: «dove mettere i nodi» — USV158 on the v10, after
@@ -154,6 +157,7 @@ impl Default for LayoutOptions {
             // MICRO-V · C and G on (`Inquiry::app`); `Inquiry::default()` is
             // every strategy off, the engine before MICRO-R
             inquiry: Inquiry::app(),
+            box_override: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -754,6 +758,10 @@ pub fn compute_with_sketch(
         .nodes
         .iter()
         .map(|nd| {
+            // MICRO-PT96 · a closed work's node: the caller's box
+            if let Some(&wh) = opts.box_override.get(&nd.id) {
+                return wh;
+            }
             // MICRO-PT3 · a pattern: the box of its circle and its name
             if let Some(&wh) = pattern_sizes.get(&nd.id) {
                 return wh;

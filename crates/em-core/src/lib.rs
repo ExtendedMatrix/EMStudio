@@ -12,6 +12,7 @@ pub mod emjson;
 pub mod validation;
 pub mod geometry;
 pub mod layout;
+pub mod collapse;
 mod layered;
 
 pub use model::{Document, Edge, Graph, Layout, Node};
