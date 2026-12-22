@@ -14718,13 +14718,21 @@ input.pt92-proposed { border-color: #d9822b !important; }
 .wb-lane-label span { font-family: var(--font-mono); font-size: 10px; opacity: 0.8; }
 .wb-band { position: absolute; border: 1.5px solid var(--text-muted); border-radius: 8px; background: color-mix(in srgb, var(--bg-elevated) 82%, transparent);
   box-sizing: border-box; overflow: hidden; }
-.wb-band.wb-crowned { border: 2.5px solid #c9a227; box-shadow: 0 0 0 1px color-mix(in srgb, #c9a227 35%, transparent); }
-.wb-band.wb-proposed { border-style: dashed; }
-.wb-band.wb-undated { border-style: dotted; opacity: 0.8; }
+/* MICRO-PT96 · the border from the visual rules (work-bands.ts sets the vars):
+   colour = evidence, line = life, the crown a second outer line */
+.wb-band { border-color: var(--wb-ink, var(--text-muted)); border-style: var(--wb-line, solid); }
+.wb-band.wb-crowned { outline: var(--wb-gold-w, 2.4px) solid var(--wb-gold); outline-offset: var(--wb-gold-gap, 3px); }
+.wb-band.wb-undated { opacity: 0.8; }
+.pt96-rels { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
+.pt96-rel, .pt96-choice { text-align: left; border: 1px solid var(--border-faint); border-radius: 4px; background: none; color: var(--text); padding: 3px 6px; font: inherit; font-size: 11.5px; cursor: pointer; }
+.pt96-rel:hover, .pt96-choice:hover, .pt96-choice.on { border-color: var(--brand); }
+.pt96-choose { display: flex; flex-direction: column; gap: 6px; min-width: 320px; }
+.pt96-choose-list { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow: auto; }
+.pt96-between .insp-btn, .pt96-closed .insp-btn { margin-top: 4px; }
 .wb-band.wb-on { outline: 2px solid var(--brand); }
 .wb-band-head { position: absolute; left: 0; right: 26px; top: 0; height: 24px; border: 0; background: none; color: var(--text); font: inherit;
   font-size: 11.5px; font-weight: 600; text-align: left; padding: 3px 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wb-crowned .wb-band-head { color: #c9a227; }
+.wb-crowned .wb-band-head { color: var(--wb-gold); }
 .wb-band-count { position: absolute; right: 4px; top: 3px; min-width: 18px; height: 18px; border-radius: 9px; border: 1px solid var(--border);
   background: var(--bg-panel); color: var(--text-muted); font-size: 10px; cursor: pointer; padding: 0 4px; }
 .wb-member { position: absolute; left: 8px; right: 8px; height: 20px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-panel);

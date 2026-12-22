@@ -705,8 +705,24 @@ let pt92PropsCache: { st: DocumentStore; rev: number; lang: string; v: ReturnTyp
 // MICRO-PT93 · the works' FRAMES of the Matrix facet (work-frames.ts): per
 // window, the works the person closed, and the windows that turned them off;
 // the scene without what a closed frame holds → the scene it was cut from
-import { drawWorkFrames, drawWorkPlates, frameAt as pt93FrameAt, plateOf as pt93PlateOf, hiddenNodes as pt93Hidden, workFrames as pt93Frames, type WorkFrames as Pt93Frames } from "./work-frames";
-const pt93Closed = new Map<string, Set<string>>();
+import { drawWorkFrames, drawWorkPlates, frameAt as pt93FrameAt, plateOf as pt93PlateOf, hiddenNodes as pt93Hidden, workFrames as pt93Frames, type WorkFrames as Pt93Frames,
+         drawClosedNode as pt96DrawNode, drawLifeLine as pt96DrawLife, drawLineCount as pt96DrawCount, drawBetween as pt96DrawBetween,
+         lifeLineOf as pt96LifeLine, closedToggleAt as pt96ToggleAt, type ClosedInk as Pt96Ink } from "./work-frames";
+// MICRO-PT96 · a closed work is a node (work-closed.ts), laid out by em-core
+import { closeLevel as pt96CloseLevel, closedBox as pt96Box, emptiedContainers as pt96Emptied, type EdgeLike as Pt96EdgeLike, closedPlan as pt96PlanOf, countText as pt96Count, openLevel as pt96OpenLevel,
+         unitsOf as pt96UnitsOf, type ClosedLine as Pt96Line, type ClosedPlan as Pt96Plan, type ClosedWork as Pt96Work } from "./work-closed";
+import { CLOSED_H as PT96_H, CLOSED_MIN_W as PT96_MIN_W } from "./work-style";
+/** MICRO-PT96 · the closed works are the STUDY's on this computer (E.D.: «EMStudio
+ *  ricorda su questo computer quali work erano chiusi in quello studio»): every
+ *  Matrix window of the study reads them (PT93 kept them per window) */
+const pt93Closed = {
+  get: (_win: string): Set<string> => pt96Closed(),
+  set: (_win: string, v: Set<string>): void => pt96SetClosed(v),
+};
+let pt96Build: ((leaves: Set<string> | null, cont: boolean, pts: boolean,
+                 cut: (fv: { nodes: EmNode[]; edges: EmEdge[] }) => unknown,
+                 lay: import("./types").EmLayout, key: string) => Scene | null) | null = null;
+const pt96Restack = newRestackMemo();
 const pt93FramesOff = new Set<string>();
 const pt93BaseOf = new WeakMap<object, Scene>();
 const pt93Cut = new WeakMap<object, { k: string; sc: Scene }>();
@@ -4856,6 +4872,8 @@ function paintGraphWindow(p: GraphPaint): void {
       underlay: pt93Fr && pt93Fr.frames.length
         ? (ctx: CanvasRenderingContext2D, scale: number) => drawWorkFrames(ctx, pt93Fr, scale, pt93Ink(), new Set([...selIds, ...(selId ? [selId] : [])]))
         : null,
+      // MICRO-PT96 · a closed work is a node of its own drawing
+      nodeDraw: p.mode === "matrix" ? pt96NodeDraw(s, new Set([...selIds, ...(selId ? [selId] : [])]), live?.hoverId ?? null) : null,
       hoverId: live?.hoverId ?? null,
       selectedId: selId,
       selectedIds: selIds,
@@ -4908,6 +4926,13 @@ function paintGraphWindow(p: GraphPaint): void {
     c.save();
     c.setTransform(dpr * vp.scale, 0, 0, dpr * vp.scale, dpr * vp.x, dpr * vp.y);
     drawWorkPlates(c, pt93Fr, vp.scale, pt93Ink(), new Set([...selIds, ...(selId ? [selId] : [])]), pt93MinX(vp));
+    c.restore();
+  }
+  // MICRO-PT96 · the closed works' life lines, «×N», the units in between
+  if (p.mode === "matrix" && pt96FactsOf.has(s)) {
+    c.save();
+    c.setTransform(dpr * vp.scale, 0, 0, dpr * vp.scale, dpr * vp.x, dpr * vp.y);
+    pt96Overlay(c, s, vp.scale);
     c.restore();
   }
   // MICRO-LAB bande-2 · a Matrix just framed opens with its bands' headers
@@ -5681,6 +5706,8 @@ function renderInspectorInto(host: HTMLElement): void {
   // acquisition on the DTC canvas selects a node of the CORPUS, and a panel that
   // only ever looked at the study graph would answer "nothing selected" about a
   // node the user can see. One rule, no special case in the panel itself.
+  // MICRO-PT96 · a closed work's line: its real relations, not an edge of the graph
+  if (pt96IsLine(selectedEdge) && pt96LineInspector(host, selectedEdge!)) return;
   const owning = storeOfNode(selectedId) ?? store;
   inspHistNote(selectedId);
   renderInspector(
@@ -5917,6 +5944,7 @@ function renderInspectorInto(host: HTMLElement): void {
     if (FM_ON) fmInspectorInto(host, selectedId);        // MICRO-MF01 · «how we know it», «read by»
     if (HDT_ON) hdtInspectorInto(host, selectedId);      // MICRO-PT43 · the HDT panel of a work
     if (FM_ON) workBibInto(host, selectedId);            // MICRO-PT47 · the literature of a work (own, inherited, cascade)
+    pt96InspectorInto(host, selectedId);                 // MICRO-PT96 · a closed work, a unit in between
     if (HDT_ON) specificObjectLine(host, selectedId);    // MICRO-PT47 · «Specific object of this study» (HP26), any node
     const chip = aiChipFor(selectedId);
     if (chip) host.querySelector(".insp-head .insp-chip")?.after(chip);
@@ -9327,21 +9355,11 @@ function buildScenesNow(): void {
       warnIds.add(n.id);
   const vdoc = viewDocNow();
   const handPlaced = new Set(doc.layout?.hand_placed ?? []);
-  const matrixFrom = (fv: ReturnType<typeof filteredView>, cont: boolean): Scene | null => {
-    const sc = buildMatrixScene(
-      vdoc,
-      fv,
-      // MICRO-PULIZIA p.5 · the view layout; a node it does not know yet (added
-      // since — its own run is queued) at its archival place meanwhile
-      matrixViewLayout ? { ...matrixViewLayout, positions: viewPositionsNow(doc) } : undefined,
-      phasesVisible,
-      warnIds,
-      // MICRO-OVERLAY-PER-FINESTRA · one remembered re-stack for every lens: the
-      // key ignores what a filter hides, so a unit is in the same place in two
-      // Matrix windows that filter differently
-      restackMemo,
-      restackKey(doc, fv, phasesVisible),
-    );
+  // MICRO-PT96 · the same build with another layout (the compact one of the
+  // closed works, em-core's) and its own re-stack memory
+  const matrixFromWith = (fv: ReturnType<typeof filteredView>, cont: boolean,
+                          lay: import("./types").EmLayout | undefined, memo: ReturnType<typeof newRestackMemo>, memoKey: string): Scene | null => {
+    const sc = buildMatrixScene(vdoc, fv, lay, phasesVisible, warnIds, memo, memoKey);
     // MICRO-GLIFI-OVERLAY-CONTINUITA p.3 · the overlay «Continuity» off: the BR
     // and its line are not drawn (and not touched); the graph keeps them
     if (sc && !cont) dropContinuity(sc, isContinuityType);
@@ -9354,6 +9372,22 @@ function buildScenesNow(): void {
     if (sc) seatContinuity(sc, vdoc);
     markPinnedGroups(sc);
     markNoEpoch(sc);
+    return sc;
+  };
+  const matrixFrom = (fv: ReturnType<typeof filteredView>, cont: boolean): Scene | null =>
+    matrixFromWith(fv, cont,
+      // MICRO-PULIZIA p.5 · the view layout; a node it does not know yet (added
+      // since — its own run is queued) at its archival place meanwhile
+      matrixViewLayout ? { ...matrixViewLayout, positions: viewPositionsNow(doc) } : undefined,
+      // MICRO-OVERLAY-PER-FINESTRA · one remembered re-stack for every lens: the
+      // key ignores what a filter hides, so a unit is in the same place in two
+      // Matrix windows that filter differently
+      restackMemo, restackKey(doc, fview, phasesVisible));
+  // MICRO-PT96 · a window's closed works: its lens's view, cut and laid out again
+  pt96Build = (leaves, cont, pts, cut, lay, key) => {
+    const fv = leaves ? filteredView({ wholeGraph: false, hidden: hiddenFor("matrix", leaves), placesUndrawn: true, patternsUndrawn: !pts }) : fview;
+    const sc = matrixFromWith(cut(fv) as ReturnType<typeof filteredView>, cont, lay, pt96Restack, key);
+    if (sc) labelResources(sc, lensFileCounts);
     return sc;
   };
   const sharedCont = overlayShown(overlaysOf("matrix"), "continuity");
@@ -18585,6 +18619,10 @@ function updateConnect(wx: number, wy: number): void {
   if (hit && hit.id !== connect.fromId && isWork) {
     connect.targetId = hit.id;
     connect.validity = workHandleEdges(srcType, hit.node.node_type).length ? "valid" : "invalid";
+  } else if (hit && hit.id !== connect.fromId && pt96IsClosedNode(hit.id)) {
+    // MICRO-PT96 · a closed work: the release asks to which of its units
+    connect.targetId = hit.id;
+    connect.validity = "valid";
   } else if (hit && hit.id !== connect.fromId) {
     connect.targetId = hit.id;
     // with a direction, only an EM relation in that verso is admitted: the
@@ -18630,6 +18668,8 @@ function finishConnect(forceCreate = false): void {
   showHandleHint();
   setCanvasCursor("connecting", false);
   draw();
+  // MICRO-PT96 (decision 10) · released on a closed work: to which unit?
+  if (!forceCreate && targetId && pt96IsClosedNode(targetId)) { pt96OnConnect(fromId, targetId, dir, x, y); return; }
   if (dir) {
     finishHandle(fromId, targetId, validity, x, y, dir, forceCreate);
     return;
@@ -21335,7 +21375,7 @@ async function bridgeUrl(): Promise<string> {
 /** The bridge level this editor expects (`BRIDGE_LEVEL` in tools/em_bridge.py). */
 // 93 = /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02)
 // 105 = POST /work-lives, the works in time for the Work facet's bands (MICRO-PT92)
-const BRIDGE_LEVEL_WANTED = 107;   // 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
+const BRIDGE_LEVEL_WANTED = 108;   // 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
 /** MICRO-INSTALLER-PULSANTE p.3 · the bridge that answers says its level; one
  *  that differs from BRIDGE_LEVEL_WANTED is said in the Log (its url, pid, since
  *  when) and in a notice — once per bridge. Asked at start, while the sidecar
@@ -21720,6 +21760,9 @@ async function jarReadAs(ids?: string[], o: { preferNew?: boolean } = {}): Promi
   const c = form.choice();
   if (c.mode === "existing") return c.unit ? jarGesture(members, c.unit, { kind: "add" }) : false;
   const name = c.name || jarDefaultName(c.fn, st.doc.graph);
+  // MICRO-PT96 (decision 11) · the same name and the same members: said and selected, not made twice
+  const dup = pt96SameWork(name, members);
+  if (dup) { pt96RefuseDuplicate(dup); return true; }
   let fu = "";
   let reading: string | null = null;
   st.batch(() => {
@@ -21830,6 +21873,9 @@ async function ptCreate(ids: string[] | null, o: { empty?: boolean; parent?: str
   if (!ans.ok || store !== st) return null;
   const c = form.choice();
   const name = c.name || pt5FreeName(st.doc.graph, t("pt5.stem"));
+  // MICRO-PT96 (decision 11) · the same name and the same members: said and selected, not made twice
+  const dup = members.length ? pt96SameWork(name, members) : null;
+  if (dup) { pt96RefuseDuplicate(dup); return dup; }
   let fu = "";
   st.batch(() => {
     fu = st.newId();
@@ -24829,6 +24875,10 @@ function fwAccept(p: Proposal, parentId: string | null): string | null {
   const st = store;
   if (!FW_ON || !FM_ON || !st) return null;
   const members = p.members.filter((m) => st.node(m) && jarCanBeMember(st.node(m)?.node_type));
+  // MICRO-PT96 (decision 11) · accepting a proposal that is already a work (the
+  // six twins of TempluMare_v15 were born so, 7 Dec 2026): said and selected
+  const dup = pt96SameWork(p.name, members);
+  if (dup) { pt96RefuseDuplicate(dup); return dup; }
   const day = jarToday();
   const me = identityForSigning();
   let fu = "";
@@ -80843,6 +80893,12 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
     const s = scene();
     if (!s) return;
     const w = worldPos(e);
+    // MICRO-PT96 · the «▸» of a closed work comes first: a press there is a click (opened at the release)
+    if (e.button === 0 && view === "matrix" && !inContext() && pt96FactsOf.has(s) && pt96ToggleHit(winId, s, w.x, w.y)) {
+      dragMode = "none";
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     // connect handle? The bullet shows on the hovered/selected node always, and
     // on EVERY node when zoomed in (renderer) — so allow starting a connect from
     // any node's right-edge handle there, not only the focused one (the handle
@@ -80887,7 +80943,11 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
     // follows it (views/matrix.ts seatContinuity, continuity.ts continuityRoute)
     // MICRO-MF02 · EMBARGO · the functional overlay places its units itself (a
     // copy of the scene): a press there is a click, nothing is moved or stored
-    if ((hit?.instanceOf && !instMovable || (FO_ON && !!hit && !!s.functional)) && (view === "matrix" || inContext())) {
+    // MICRO-PT96 · a closed work (and a hook on its life line) has no place of
+    // its own: its place is the compact layout's, never stored → a press is a click
+    const pt96Fixed = view === "matrix" && !!hit && !!pt96FactsOf.get(s) &&
+      (pt96FactsOf.get(s)!.works.has(hit.id) || pt96FactsOf.get(s)!.hooks.has(hit.id));
+    if ((hit?.instanceOf && !instMovable || (FO_ON && !!hit && !!s.functional) || pt96Fixed) && (view === "matrix" || inContext())) {
       // TOCCARE · a document INSTANCE is drawn by the view in its usage context;
       // it has no position of its own to store and no membership of its own to
       // change (a drop used to hand its scene id to moveToGroup, which wrote an
@@ -81580,6 +81640,12 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
     }
     if (!moved) {
       const hit = hitTest(s, w.x, w.y, hitTol());
+      // MICRO-PT96 · the «▸» of a closed work opens it (the rest of the node selects it)
+      const tog = view === "matrix" && !inContext() && pt96FactsOf.has(s) ? pt96ToggleHit(winId, s, w.x, w.y) : null;
+      if (tog && (!hit || hit.id === tog)) {
+        const cs = pt96Closed(); cs.delete(tog); pt96SetClosed(cs);
+        return;
+      }
       // MICRO-MF02 · EMBARGO · a click on the label row of a brace of the
       // functional overlay selects its functional unit
       if (FO_ON && !hit && s.functional) {
@@ -83611,6 +83677,8 @@ window.addEventListener("keydown", (e) => {
   if ((e.key === "Delete" || e.key === "Backspace") && selectedEdge && store) {
     e.preventDefault();
     if (refuseReadOnly()) return;
+    // MICRO-PT96 · a closed work's line is not an edge of the graph: its relations are listed, nothing deleted
+    if (pt96IsLine(selectedEdge)) { toast(t("pt96.lineNoDelete")); return; }
     const edge = selectedEdge;
     selectedEdge = null; // clear before the store's onChange re-render
     (storeOfEdge(edge) ?? store).deleteEdge(edge);
@@ -87801,13 +87869,20 @@ function pt93FramesFor(winId: string, base: Scene | null): Pt93Frames | null {
   const ck = `${[...closed].sort().join(",")}@${scale}`;
   const m = pt93Memo.get(winId);
   if (m && m.base === base && m.ans === ans && m.ck === ck) return m.fr;
-  const fr = pt93Frames(ans, base, closed, scale);
+  const fr0 = pt93Frames(ans, base, closed, scale);
+  // MICRO-PT96 · in the compact scene a closed work is a node: no frame, no plate of its own
+  const nodes = pt96FactsOf.get(base)?.works;
+  const fr = nodes ? { ...fr0, frames: fr0.frames.filter((f) => !nodes.has(f.work)) } : fr0;
   pt93Memo.set(winId, { base, ans, ck, fr });
   return fr;
 }
 /** sceneOfWin's last step: what closed frames hold leaves a copy of the scene */
 function pt93SceneCut(winId: string, mode: ViewKind, sc: Scene): Scene {
   if (!pt93Closed.get(winId)?.size || !pt93FramesOn(winId, mode)) return sc;
+  // MICRO-PT96 · the closed works as nodes, the lanes closed up (em-core); the
+  // cut of PT93 only while the compact layout is being computed
+  const compact = pt96SceneOf(winId, sc);
+  if (compact) return compact;
   const fr = pt93FramesFor(winId, sc);
   const hide = fr ? pt93Hidden(fr) : new Set<string>();
   if (!hide.size) return sc;
@@ -87845,10 +87920,13 @@ function pt93Toggle(winId: string, work: string, close?: boolean): void {
   pt93Closed.set(winId, set);
   draw();
 }
-/** «Apri tutti» / «Chiudi tutti» of the frames' row */
+/** «Apri tutti» / «Chiudi tutti» of the frames' row — MICRO-PT96 (decision 7):
+ *  one level at a time, «Chiudi tutti» from the sub-works, «Apri tutti» back */
 function pt93All(winId: string, close: boolean): void {
   const ans = pt93Lives();
-  pt93Closed.set(winId, close && ans ? new Set(ans.works.map((w) => w.work)) : new Set());
+  if (!ans) return;
+  const cur = pt93Closed.get(winId);
+  pt93Closed.set(winId, close ? pt96CloseLevel(ans, cur) : pt96OpenLevel(ans, cur));
   draw();
 }
 /** the world x right of the lanes' chips pinned on the left of the screen
@@ -87899,6 +87977,467 @@ function pt93PaintFrameTools(winId: string, facetHost: HTMLElement, host: HTMLEl
     say.textContent = t(waiting ? "pt92.bandsAsking" : "pt93.framesNoBridge");
     host.appendChild(say);
   }
+}
+
+// ── MICRO-PT96 · THE CLOSED FRAME BECOMES A NODE AND THE MATRIX CLOSES UP ──
+//
+// E.D. (22 Dec 2026, the sketch «la cornice chiusa diventa un nodo» and the
+// answers closed at 13:24): a closed work is ONE node; the units that stay come
+// closer and the lane gets lower, the order left to right kept, the node at the
+// centre of the place the work took. The layout is em-core's (`collapse`, the
+// current view layout as its sketch: no second engine here); what goes inside,
+// the lines, the units in between are work-closed.ts's; the drawing is
+// work-frames.ts's; the signs are the visual rules' (1.6.75). Nothing is
+// written in the file: the compact layout lives beside the view's, and the
+// works closed are remembered on this computer, per study.
+
+const PT96_KEY = "emstudio.closedWorks";
+let pt96Mem: Record<string, string[]> | null = null;
+/** the study a closed set belongs to: the file and its graph */
+function pt96StudyKey(): string {
+  const st = store;
+  if (!st) return "";
+  const slot = emtree.active();
+  const file = slot ? emtree.fileOf(slot) : null;
+  return `${file?.path ?? file?.name ?? ""}#${st.doc.graph.graph_id}`;
+}
+function pt96Closed(): Set<string> {
+  if (!pt96Mem) {
+    try { pt96Mem = JSON.parse(localStorage.getItem(PT96_KEY) ?? "{}") as Record<string, string[]>; } catch { pt96Mem = {}; }
+    if (!pt96Mem || typeof pt96Mem !== "object") pt96Mem = {};
+  }
+  const k = pt96StudyKey();
+  const live = store ? new Set(store.liveNodes().map((n) => n.id)) : null;
+  return new Set((pt96Mem[k] ?? []).filter((id) => !live || live.has(id)));
+}
+function pt96SetClosed(v: Set<string>): void {
+  const k = pt96StudyKey();
+  if (!k) return;
+  pt96Closed();
+  if (v.size) pt96Mem![k] = [...v].sort(); else delete pt96Mem![k];
+  try { localStorage.setItem(PT96_KEY, JSON.stringify(pt96Mem)); } catch { /* storage refused: this session only */ }
+  pt96T0 = performance.now();
+  draw();
+}
+
+/** the plan of the closed works (per graph revision and closed set) */
+const pt96Plans = new Map<string, Pt96Plan>();
+function pt96Plan(): Pt96Plan | null {
+  const st = store;
+  const closed = pt96Closed();
+  if (!st || !closed.size) return null;
+  const ans = pt93Lives();
+  if (!ans) return null;
+  const k = `${pt92LivesAnswer?.key ?? ""}|${st.doc.graph.edges.length}|${[...closed].sort().join(",")}`;
+  let plan = pt96Plans.get(k);
+  if (!plan) {
+    const nodes = st.liveNodes();
+    const edges = st.doc.graph.edges.filter((e) => !edgeRemoved(e));
+    plan = pt96PlanOf(ans, closed, { nodes, edges: edges as unknown as Pt96EdgeLike[] }, { isUnit: (ty) => isStratigraphicType(ty), isContinuity: (ty) => isContinuityType(ty) });
+    if (pt96Plans.size > 8) pt96Plans.clear();
+    pt96Plans.set(k, plan);
+  }
+  return plan.works.length ? plan : null;
+}
+
+/** em-core's compact layout of a plan: asked once (async), then kept */
+const pt96Layouts = new Map<string, { layout: EmLayout | null; ms: number }>();
+let pt96Asking = "";
+let pt96T0 = 0;
+let pt96LastMs: { layout: number; total: number } | null = null;
+function pt96LayoutKey(plan: Pt96Plan): string {
+  return `${matrixViewSig}|${plan.works.map((w) => `${w.work}:${w.takes.length}`).join(",")}|${[...plan.keep].sort().join(",")}`;
+}
+function pt96Layout(plan: Pt96Plan): EmLayout | null {
+  const st = store;
+  if (!st || !matrixViewLayout || !lastViewInput) return null;
+  const key = pt96LayoutKey(plan);
+  const hit = pt96Layouts.get(key);
+  if (hit) return hit.layout;
+  if (pt96Asking === key) return null;
+  pt96Asking = key;
+  const input = lastViewInput.graph as EmDocument["graph"];
+  const sketch: EmLayout = { ...matrixViewLayout, positions: viewPositionsNow(st.doc) ?? matrixViewLayout.positions };
+  void (async () => {
+    const t0 = performance.now();
+    let layout: EmLayout | null = null;
+    try {
+      const { computeLayout } = await import("./emcore");
+      const ids = new Set(input.nodes.map((n) => n.id));
+      const collapse = plan.works.map((cw) => {
+        const b = pt96Box(cw.name, cw.crowned, PT96_MIN_W, PT96_H);
+        return { id: cw.work, members: cw.takes.filter((id) => ids.has(id)), epoch: cw.epoch, w: b.w, h: b.h };
+      });
+      layout = await computeLayout(input, sketch, { collapse, keep: [...plan.keep].filter((id) => ids.has(id)) });
+    } catch (e) {
+      logWarn(`${t("pt96.layoutFailed")}: ${String((e as Error)?.message ?? e)}`);
+    }
+    const ms = performance.now() - t0;
+    if (pt96Layouts.size > 12) pt96Layouts.clear();
+    pt96Layouts.set(key, { layout, ms });
+    if (pt96Asking === key) pt96Asking = "";
+    draw();
+  })();
+  return null;
+}
+
+/** what a window's compact scene knows of its closed works */
+interface Pt96Facts { plan: Pt96Plan; works: Map<string, Pt96Work>; lines: Map<string, Pt96Line>; hooks: Set<string> }
+const pt96FactsOf = new WeakMap<object, Pt96Facts>();
+const pt96Scenes = new WeakMap<object, { k: string; sc: Scene }>();
+function pt96IsLine(e: EmEdge | null | undefined): boolean {
+  return !!e && typeof e.id === "string" && e.id.startsWith("pt96:");
+}
+
+/** the scene of a Matrix window with closed works: the lens's view without
+ *  what they take, their nodes, laid out by em-core; then their lines */
+function pt96SceneOf(winId: string, base: Scene): Scene | null {
+  const st = store;
+  if (!st || !pt96Build) return null;
+  const plan = pt96Plan();
+  if (!plan) return null;
+  const lay = pt96Layout(plan);
+  if (!lay) return null;
+  const layKey = pt96LayoutKey(plan);
+  const leaves = leavesOfWin(winId, "matrix");
+  const cont = overlayShown(overlaysOfWin(winId, "matrix"), "continuity");
+  const pts = ptNodesShown(winId);
+  const lensKey = `${leavesKey(leaves)}|${cont}|${pts ? "pt" : ""}`;
+  const k = `${lensKey}|${layKey}`;
+  const memo = pt96Scenes.get(base);
+  if (memo && memo.k === k) return memo.sc;
+  const closedIds = new Set(plan.works.map((w) => w.work));
+  const workNodes = plan.works.map((w) => st.node(w.work)).filter((n): n is EmNode => !!n);
+  const gone0 = (id: string): boolean => plan.owner.has(id) || closedIds.has(id);
+  // the containers emptied by the closing go with their members (em-core drops them too)
+  const emptied = pt96Emptied(st.doc.graph.edges.filter((e) => !edgeRemoved(e)) as unknown as Pt96EdgeLike[], gone0);
+  const gone = (id: string): boolean => gone0(id) || emptied.has(id);
+  const cut = (fv: { nodes: EmNode[]; edges: EmEdge[] }) => ({
+    ...fv,
+    nodes: [...fv.nodes.filter((n) => !gone(n.id)), ...workNodes],
+    edges: fv.edges.filter((e) => !gone(e.source) && !gone(e.target)),
+  });
+  const sc = pt96Build(lensKey === sharedLensKey ? null : leaves, cont, pts, cut, lay,
+                       `pt96|${layKey}|${JSON.stringify(lay.swimlanes ?? [])}|${restackEpoch}`);
+  if (!sc) return null;
+  // the lines: one per unit outside (or other closed work), direction and kind;
+  // a unit in between has no arrow, its amber stroke says it (drawn over)
+  const facts: Pt96Facts = { plan, works: new Map(plan.works.map((w) => [w.work, w])), lines: new Map(), hooks: new Set() };
+  const laneOfBox = (b: { y: number; h: number }): string | null => {
+    const cy = b.y + b.h / 2;
+    for (const l of sc.lanes) if (cy >= l.y && cy <= l.y + l.height) return l.id;
+    return null;
+  };
+  for (const cw of plan.works) {
+    const node = sc.byId.get(cw.work);
+    if (!node) continue;
+    const between = new Set(cw.between.map((b) => b.unit));
+    const life = pt96LifeLine(node, cw, sc.lanes);
+    for (const l of cw.lines) {
+      if (l.mirror || between.has(l.other)) continue;
+      const other = sc.byId.get(l.other);
+      if (!other) continue;
+      // a life over more epochs: the line meets it at the height of its epoch
+      let end = cw.work;
+      const lane = life ? laneOfBox(other) : null;
+      if (life && lane && lane !== cw.epoch && cw.lanes.includes(lane)) {
+        const ln = sc.lanes.find((x) => x.id === lane)!;
+        end = `pt96hook:${cw.work}:${lane}`;
+        if (!sc.byId.has(end)) {
+          const hook = { id: end, x: life.x - 1, y: ln.y + ln.height / 2 - 1, w: 2, h: 2,
+                         node: { id: end, node_type: "pt96_hook", name: "" } as unknown as EmNode } as Scene["nodes"][number];
+          sc.nodes.push(hook);
+          sc.byId.set(end, hook);
+          facts.hooks.add(end);
+        }
+      }
+      const edge = { id: `pt96:${l.key}`, source: l.dir === "in" ? l.other : end, target: l.dir === "in" ? end : l.other,
+                     edge_type: l.type } as EmEdge;
+      sc.edges.push({ source: edge.source, target: edge.target, edge });
+      facts.lines.set(`pt96:${l.key}`, l);
+    }
+  }
+  pt96FactsOf.set(sc, facts);
+  pt96Scenes.set(base, { k, sc });
+  if (pt96T0) { pt96LastMs = { layout: pt96Layouts.get(layKey)?.ms ?? 0, total: performance.now() - pt96T0 }; pt96T0 = 0; }
+  return sc;
+}
+
+function pt96InkNow(): Pt96Ink {
+  const th = canvasTheme();
+  const br = nodeStyle("BR").fill || "#000000";
+  return {
+    ink: th.labelInk, muted: th.labelMuted, bg: th.canvasBg, accent: th.accent,
+    rhombus: activeTheme() === "dark" && br.toLowerCase() === "#000000" ? th.labelInk : br,
+    font: (wt, sz) => canvasFont(wt, sz),
+    countText: (cw) => pt96Count(cw, (k, v) => t(k, v)),
+  };
+}
+/** the renderer's hook: a closed work's node is drawn here, a hook not at all */
+function pt96NodeDraw(s: Scene, sel: ReadonlySet<string>, hover: string | null): ((ctx: CanvasRenderingContext2D, n: Scene["nodes"][number], scale: number) => boolean) | null {
+  const f = pt96FactsOf.get(s);
+  if (!f) return null;
+  const ink = pt96InkNow();
+  return (ctx, n, scale) => {
+    if (f.hooks.has(n.id)) return true;
+    const cw = f.works.get(n.id);
+    if (!cw) return false;
+    pt96DrawNode(ctx, n, cw, scale, ink, sel.has(n.id), hover === n.id);
+    return true;
+  };
+}
+/** over the drawing: the life lines, «×N», the units in between */
+function pt96Overlay(c: CanvasRenderingContext2D, s: Scene, scale: number): void {
+  const f = pt96FactsOf.get(s);
+  if (!f) return;
+  const ink = pt96InkNow();
+  for (const cw of f.works.values()) {
+    const node = s.byId.get(cw.work);
+    if (!node) continue;
+    const life = pt96LifeLine(node, cw, s.lanes);
+    if (life) pt96DrawLife(c, life, scale, ink);
+    for (const b of cw.between) {
+      const u = s.byId.get(b.unit);
+      if (u) pt96DrawBetween(c, node, u, b.after, b.before, scale, ink);
+    }
+  }
+  const k = 1 / Math.max(scale, 0.02);
+  for (const [id, l] of f.lines) {
+    if (l.relations.length < 2) continue;
+    const se = s.edges.find((e) => e.edge.id === id);
+    const o = se ? s.byId.get(l.other) : undefined;
+    if (!o) continue;
+    const y = l.dir === "in" ? o.y + o.h + 10 * k : o.y - 10 * k;
+    pt96DrawCount(c, o.x + o.w / 2 + 4 * k, y, l.relations.length, scale, ink);
+  }
+}
+/** a click on a closed node's «▸»: it opens */
+function pt96ToggleHit(winId: string, s: Scene, wx: number, wy: number): string | null {
+  const f = pt96FactsOf.get(s);
+  if (!f) return null;
+  for (const cw of f.works.values()) {
+    const n = s.byId.get(cw.work);
+    if (n && pt96ToggleAt(n, wx, wy)) return cw.work;
+  }
+  void winId;
+  return null;
+}
+/** the closed work of the window in front, if `id` is one */
+function pt96WorkOf(id: string | null | undefined): Pt96Work | null {
+  if (!id) return null;
+  const w = activeWin();
+  const s = w?.type === "graph" ? sceneOfWin(w.id, "matrix") : null;
+  return (s && pt96FactsOf.get(s)?.works.get(id)) ?? pt96Plan()?.works.find((x) => x.work === id) ?? null;
+}
+
+/** the Inspector of a closed work's LINE: its real relations, each with the
+ *  member it belongs to (decision 2) */
+function pt96LineInspector(host: HTMLElement, edge: EmEdge): boolean {
+  let l: Pt96Line | undefined;
+  for (const w of windowsOf()) {
+    const sc = w.type === "graph" ? sceneOfWin(w.id, "matrix") : null;
+    l = sc ? pt96FactsOf.get(sc)?.lines.get(edge.id ?? "") : undefined;
+    if (l) break;
+  }
+  if (!l) return false;
+  const st = store!;
+  const nm = (id: string): string => String(st.node(id)?.name ?? id);
+  host.textContent = "";
+  const box = document.createElement("div");
+  box.className = "insp-canvas pt96-line";
+  box.dataset.pt96Line = l.key;
+  const h = document.createElement("h3");
+  h.className = "insp-sect";
+  h.textContent = tn(l.dir === "in" ? "pt96.lineIn" : "pt96.lineOut", l.relations.length, { other: nm(l.other), work: nm(l.work) });
+  box.appendChild(h);
+  const list = document.createElement("div");
+  list.className = "pt96-rels";
+  for (const r of l.relations) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "desk-row pt96-rel";
+    row.dataset.pt96Rel = r.edge.id ?? `${r.edge.source}>${r.edge.target}`;
+    row.dataset.pt96Member = r.member;
+    row.textContent = `${nm(r.edge.source)} · ${edgeLabel(r.edge.edge_type)} · ${nm(r.edge.target)}`;
+    const m = document.createElement("span");
+    m.className = "insp-hint";
+    m.textContent = ` ${t("pt96.relMember", { unit: nm(r.member) })}`;
+    row.appendChild(m);
+    row.title = t("pt96.relTitle");
+    row.addEventListener("click", () => { selectEdge(r.edge as EmEdge); });
+    list.appendChild(row);
+  }
+  box.appendChild(list);
+  const hint = document.createElement("div");
+  hint.className = "insp-hint";
+  hint.textContent = t("pt96.lineHint");
+  box.appendChild(hint);
+  host.appendChild(box);
+  return true;
+}
+
+/** the Inspector of a closed work (its counts, «Apri») and of a unit IN
+ *  BETWEEN (decision 4: asked, added only when confirmed, one undoable step,
+ *  only when the datamodel admits its type) */
+function pt96InspectorInto(host: HTMLElement, id: string): void {
+  const st = store;
+  if (!st) return;
+  const plan = pt96Plan();
+  if (!plan) return;
+  const nm = (x: string): string => String(st.node(x)?.name ?? x);
+  const cw = plan.works.find((w) => w.work === id);
+  if (cw) {
+    const box = document.createElement("div");
+    box.className = "insp-canvas pt96-closed";
+    box.dataset.pt96Closed = id;
+    const p = document.createElement("div");
+    p.className = "insp-hint";
+    p.textContent = t("pt96.closedSays", { count: pt96Count(cw, (k, v) => t(k, v)), lines: String(cw.lines.filter((l) => !l.mirror).length) });
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "insp-btn";
+    b.dataset.pt96Open = id;
+    b.textContent = t("pt96.open");
+    b.addEventListener("click", () => { const s = pt96Closed(); s.delete(id); pt96SetClosed(s); refreshInspector(); });
+    box.append(p, b);
+    host.querySelector(".insp-head")?.after(box) ?? host.appendChild(box);
+  }
+  for (const w of plan.works) {
+    const b = w.between.find((x) => x.unit === id);
+    if (!b) continue;
+    const box = document.createElement("div");
+    box.className = "insp-canvas pt96-between";
+    box.dataset.pt96Between = w.work;
+    const p = document.createElement("div");
+    p.className = "insp-hint";
+    p.textContent = t("pt96.betweenSays", { unit: nm(id), work: w.name, after: String(b.after), before: String(b.before) });
+    box.appendChild(p);
+    const type = st.node(id)?.node_type;
+    if (type && jarCanBeMember(type)) {
+      const q = document.createElement("button");
+      q.type = "button";
+      q.className = "insp-btn";
+      q.dataset.pt96Add = w.work;
+      q.textContent = t("pt96.betweenAdd", { work: w.name });
+      q.addEventListener("click", () => { void pt96AddMember(id, w.work); });
+      box.appendChild(q);
+    } else {
+      const no = document.createElement("div");
+      no.className = "insp-hint";
+      no.dataset.pt96Refused = String(type ?? "");
+      no.textContent = t("pt96.betweenRefused", { type: datamodelTypeLabel(String(type ?? "")), work: w.name });
+      box.appendChild(no);
+    }
+    host.querySelector(".insp-head")?.after(box) ?? host.appendChild(box);
+  }
+}
+/** the unit in between made a member: asked, then ONE step («Annulla» in the toast) */
+async function pt96AddMember(unit: string, work: string): Promise<boolean> {
+  const st = store;
+  if (!st || refuseReadOnly()) return false;
+  if (!jarCanBeMember(st.node(unit)?.node_type)) { toast(t("pt96.betweenRefused", { type: datamodelTypeLabel(String(st.node(unit)?.node_type ?? "")), work: String(st.node(work)?.name ?? work) })); return false; }
+  const ok = await askConfirm(t("pt96.betweenAsk", { unit: String(st.node(unit)?.name ?? unit), work: String(st.node(work)?.name ?? work) }), { kind: "pt96-add" });
+  if (!ok || store !== st) return false;
+  st.batch(() => st.addEdge(unit, work, JAR_MEMBER_EDGE));
+  const msg = t("pt96.betweenAdded", { unit: String(st.node(unit)?.name ?? unit), work: String(st.node(work)?.name ?? work) });
+  toastUndo(msg, st);
+  logInfo(`${t("log.edit.prefix")}: ${msg}`, [unit, work]);
+  return true;
+}
+
+/** decision 10 · an arrow released on a closed work: «to which unit?» — a
+ *  list one can search, and at the bottom «Open <work> and choose there».
+ *  Never an edge written on the work in place of the unit. */
+async function pt96ChooseUnit(work: string): Promise<string | null> {
+  const st = store;
+  const ans = pt93Lives();
+  if (!st || !ans) return null;
+  const units = pt96UnitsOf(ans, work).filter((id) => st.node(id)).sort((a, b) => String(st.node(a)?.name ?? a).localeCompare(String(st.node(b)?.name ?? b), undefined, { numeric: true }));
+  const wname = String(st.node(work)?.name ?? work);
+  const body = document.createElement("div");
+  body.className = "pt96-choose";
+  const q = document.createElement("input");
+  q.type = "search";
+  q.className = "insp-input";
+  q.placeholder = t("pt96.chooseSearch");
+  q.dataset.pt96Search = "1";
+  const list = document.createElement("div");
+  list.className = "pt96-choose-list";
+  let picked: string | null = units[0] ?? null;
+  const paint = (): void => {
+    list.textContent = "";
+    const want = q.value.trim().toLowerCase();
+    const shown = units.filter((id) => !want || `${st.node(id)?.name ?? ""} ${st.node(id)?.description ?? ""}`.toLowerCase().includes(want));
+    if (picked && !shown.includes(picked)) picked = shown[0] ?? null;
+    for (const id of shown.slice(0, 200)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `desk-row pt96-choice${id === picked ? " on" : ""}`;
+      b.dataset.pt96Choice = id;
+      const n = st.node(id);
+      b.textContent = `${String(n?.name ?? id)}${n?.description ? `  ${String(n.description).slice(0, 60)}` : ""}`;
+      b.addEventListener("click", () => { picked = id; (body.closest(".modal-card")?.querySelector<HTMLButtonElement>("[data-dialog-ok]"))?.click(); });
+      list.appendChild(b);
+    }
+  };
+  q.addEventListener("input", paint);
+  paint();
+  body.append(q, list);
+  const a = await openDialog({ kind: "pt96-choose", title: t("pt96.chooseTitle", { work: wname }), body, ok: t("pt96.chooseOk"),
+                               choices: [{ key: "open", label: t("pt96.chooseOpen", { work: wname }) }] });
+  if (a.choice === "open") {
+    const s = pt96Closed(); s.delete(work); pt96SetClosed(s);
+    toast(t("pt96.chooseOpened", { work: wname }));
+    return null;
+  }
+  return a.ok ? picked : null;
+}
+/** the connect gesture released on a closed work: asked, then the gesture
+ *  goes on with the unit chosen as its target */
+function pt96OnConnect(fromId: string, work: string, dir: HandleDir | null, x: number, y: number): void {
+  void (async () => {
+    const unit = await pt96ChooseUnit(work);
+    if (!unit || !store) return;
+    const src = storeOfNode(fromId)?.node(fromId)?.node_type;
+    const tgt = store.node(unit)?.node_type;
+    if (dir) {
+      finishHandle(fromId, unit, handleEdgeTypes(src, tgt, dir).length ? "valid" : "invalid", x, y, dir, false);
+      return;
+    }
+    const v = connectValidity(src, tgt);
+    if (v === "invalid") { toast(t("l.noConnection", { src: String(src), tgt: String(tgt) })); return; }
+    const types = v === "valid" ? allowedEdgeTypes(src, tgt) : [GENERIC_EDGE];
+    if (types.length === 1) createEdge(fromId, unit, types[0]); else showEdgeMenu(fromId, unit, types);
+  })();
+}
+/** is `id` a closed work drawn as a node in the window in front? */
+function pt96IsClosedNode(id: string | null | undefined): boolean {
+  if (!id) return false;
+  const w = activeWin();
+  const s = w?.type === "graph" ? sceneOfWin(w.id, "matrix") : null;
+  return !!s && !!pt96FactsOf.get(s)?.works.has(id);
+}
+
+/** decision 11 · «no duplicates»: a work with the same members and the same
+ *  name already there (name compared without case and spaces at the ends) */
+function pt96SameWork(name: string, members: readonly string[]): string | null {
+  const st = store;
+  if (!st) return null;
+  const want = name.trim().toLowerCase();
+  const set = new Set(members);
+  for (const n of st.liveNodes()) {
+    if (n.node_type !== JAR_FU_TYPE || String(n.name ?? "").trim().toLowerCase() !== want) continue;
+    const own = st.doc.graph.edges.filter((e) => e.edge_type === JAR_MEMBER_EDGE && e.target === n.id && !edgeRemoved(e)).map((e) => e.source);
+    if (own.length === set.size && own.every((m) => set.has(m))) return n.id;
+  }
+  return null;
+}
+/** the duplicate refused: said, and the work that exists selected */
+function pt96RefuseDuplicate(id: string): void {
+  toast(t("pt96.duplicate", { name: String(store?.node(id)?.name ?? id) }));
+  logInfo(t("pt96.duplicate", { name: String(store?.node(id)?.name ?? id) }), [id]);
+  select(id);
+  draw();
 }
 
 /** F2 · a facet chosen in the Study's frame: the graph window of this desk
@@ -88272,6 +88811,55 @@ document.getElementById("btn-inspect")?.addEventListener("click", () => pt86Open
   showProposals: () => pt93ShowProposals()?.id ?? null,
   inspectorPanels: () => windowsOf().filter((w) => w.type === "inspector").map((w) => ({ id: w.id, panel: panelIdOf(w) })),
   openDesk: (): string | null => pt92OpenPalimpsest(),
+};
+(window as unknown as { __EM_PT96__?: unknown }).__EM_PT96__ = {
+  closed: (): string[] => [...pt96Closed()].sort(),
+  setClosed: (ids: string[]) => pt96SetClosed(new Set(ids)),
+  toggle: (work: string) => { const cs = pt96Closed(); if (cs.has(work)) cs.delete(work); else cs.add(work); pt96SetClosed(cs); },
+  all: (close: boolean) => { const w = windowsOf().find((x) => x.type === "graph" && !isChainWin(x) && graphModeOf(x.id) === "matrix"); if (w) pt93All(w.id, close); },
+  studyKey: () => pt96StudyKey(),
+  plan: () => {
+    const p = pt96Plan();
+    return p ? p.works.map((w) => ({ work: w.work, name: w.name, crowned: w.crowned, from: w.from, evidence: w.evidence, epoch: w.epoch,
+      lanes: w.lanes, alive: w.alive, units: w.units.length, parts: w.parts.length, takes: w.takes.length,
+      relations: w.lines.reduce((a, l) => a + l.relations.length, 0), lines: w.lines.filter((l) => !l.mirror).length,
+      external: new Set(w.lines.flatMap((l) => l.otherUnits)).size,
+      between: w.between.map((b) => ({ unit: b.unit, name: String(store?.node(b.unit)?.name ?? b.unit), after: b.after, before: b.before })),
+      lineList: w.lines.filter((l) => !l.mirror).map((l) => ({ key: l.key, other: String(store?.node(l.other)?.name ?? l.other), dir: l.dir, type: l.type, n: l.relations.length })) }))
+      : [];
+  },
+  layoutReady: () => { const p = pt96Plan(); return !p || pt96Layouts.has(pt96LayoutKey(p)); },
+  timing: () => pt96LastMs,
+  layoutMs: () => { const p = pt96Plan(); return p ? pt96Layouts.get(pt96LayoutKey(p))?.ms ?? null : null; },
+  scene: (winId?: string) => {
+    const w = winId ? winById(winId) : windowsOf().find((x) => x.type === "graph" && !isChainWin(x) && graphModeOf(x.id) === "matrix");
+    const g = w ? graphWindows.get(w.id) : undefined;
+    if (!w || !g) return null;
+    const s = sceneOfWin(w.id, "matrix");
+    if (!s) return null;
+    const f = pt96FactsOf.get(s);
+    const vp = viewportFor(w.id, "matrix");
+    const r = g.cv.getBoundingClientRect();
+    const px = (x: number, y: number) => ({ x: r.left + vp.x + x * vp.scale, y: r.top + vp.y + y * vp.scale });
+    const strat = s.nodes.filter((n) => isStratigraphicType(n.node.node_type) && !n.collapsed);
+    return {
+      win: w.id, compact: !!f, nodes: s.nodes.length, strat: strat.length,
+      lanes: s.lanes.map((l) => ({ id: l.id, y: l.y, height: l.height })),
+      positions: Object.fromEntries(s.nodes.filter((n) => !n.collapsed).map((n) => [n.id, [Math.round(n.x * 10) / 10, Math.round(n.y * 10) / 10]])),
+      works: f ? [...f.works.keys()].map((id) => { const n = s.byId.get(id)!; return { work: id, box: { x: n.x, y: n.y, w: n.w, h: n.h },
+        life: pt96LifeLine(n, f.works.get(id)!, s.lanes), lane: s.lanes.find((l) => n.y + n.h / 2 >= l.y && n.y + n.h / 2 <= l.y + l.height)?.id ?? null,
+        page: { ...px(n.x + n.w / 2, n.y + n.h / 2), toggle: px(n.x + n.h * 0.375, n.y + n.h / 2) } }; }) : [],
+      lines: f ? s.edges.filter((e) => f.lines.has(e.edge?.id ?? "")).map((e) => ({ id: e.edge!.id, source: e.source, target: e.target, type: e.edge!.edge_type,
+        n: f.lines.get(e.edge!.id ?? "")!.relations.length })) : [],
+      hooks: f ? [...f.hooks] : [],
+    };
+  },
+  selectLine: (key: string) => { const w = windowsOf().find((x) => x.type === "graph" && graphModeOf(x.id) === "matrix"); const s = w ? sceneOfWin(w.id, "matrix") : null;
+    const e = s?.edges.find((x) => x.edge?.id === `pt96:${key}`); if (e?.edge) selectEdge(e.edge); return !!e; },
+  workOf: (id: string) => pt96WorkOf(id)?.name ?? null,
+  /** decision 10 · an arrow released on a closed work (the dialog «which unit?») */
+  connectTo: (fromId: string, work: string) => pt96OnConnect(fromId, work, null, 0, 0),
+  sameWork: (name: string, members: string[]) => pt96SameWork(name, members),
 };
 (window as unknown as { __EM_PT86__?: unknown }).__EM_PT86__ = {
   openDoors: () => pt86OpenDoors(),

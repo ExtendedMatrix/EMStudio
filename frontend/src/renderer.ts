@@ -97,6 +97,9 @@ export interface RenderState {
   /** MICRO-PT93 · what a window draws in WORLD units under the edges and the
    *  nodes, after the lanes (the works' frames of the Matrix facet) */
   underlay?: ((ctx: CanvasRenderingContext2D, scale: number) => void) | null;
+  /** MICRO-PT96 · a node the window draws itself (a closed work of the Matrix
+   *  facet): true = drawn, the renderer's own drawing is skipped */
+  nodeDraw?: ((ctx: CanvasRenderingContext2D, n: SceneNode, scale: number) => boolean) | null;
   /** edge_type predicate; edges failing it are skipped */
   edgeVisible: (edgeType: string | undefined) => boolean;
   /** index (into scene.edges) of the hovered connector, if any */
@@ -979,6 +982,7 @@ export function render(
   const hz = state.horizon ?? null;
   for (const n of shown) {
     if (n.collapsed) continue; // PD1 · shown as a bottom-left tablet, not a node
+    if (state.nodeDraw && state.nodeDraw(ctx, n, vp.scale)) continue;   // MICRO-PT96 · a closed work
     // FONTE · a TRACE (removed keeping its trace, still read) is attenuated
     ctx.globalAlpha = n.trace ? 0.38 : 1;
     // MICRO-LAB orizzonti · the horizon's colour behind the node, and the node

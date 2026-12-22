@@ -20,6 +20,7 @@
  * Pure DOM from the answer; the caller binds the clicks.
  */
 
+import { CROWN_GAP_PX, CROWN_GOLD, CROWN_WIDTH_PX, workBorder } from "./work-style";
 export interface WorkLane { id: string; name: string; start: number | null; end: number | null; colour?: string }
 export interface WorkLife {
   work: string;
@@ -33,6 +34,8 @@ export interface WorkLife {
   children: string[];
   members: Array<{ id: string; name: string; lane: string | null }>;
   crowned: boolean;
+  /** MICRO-PT96 · the work's evidence (s3Dgraphy functional_units.work_evidence, bridge ≥ 108) */
+  evidence?: string | null;
 }
 export interface WorkLives { lanes: WorkLane[]; works: WorkLife[] }
 
@@ -131,6 +134,14 @@ export function renderWorkBands(host: HTMLElement, w: WorkLives, a: BandActions)
     const ix = life.lanes.map((id) => laneIx.get(id)).filter((x): x is number => x !== undefined);
     const x = LABEL + GAP + k * (COL + GAP);
     const band = el("div", `wb-band${life.crowned ? " wb-crowned" : ""}${life.from === "proposed" ? " wb-proposed" : ""}${!ix.length ? " wb-undated" : ""}${a.selected?.has(life.work) ? " wb-on" : ""}`);
+    // MICRO-PT96 · the same border as the Matrix's frames: the evidence's colour,
+    // the life's line, the crown's outer gold line (the visual rules, work-style.ts)
+    const border = workBorder(life);
+    band.style.setProperty("--wb-ink", border.colour);
+    band.style.setProperty("--wb-line", ix.length ? border.css : "dotted");
+    band.style.setProperty("--wb-gold", CROWN_GOLD);
+    band.style.setProperty("--wb-gold-gap", `${CROWN_GAP_PX}px`);
+    band.style.setProperty("--wb-gold-w", `${CROWN_WIDTH_PX}px`);
     band.dataset.wbBand = life.work;
     band.dataset.wbLanes = life.lanes.join(" ");
     band.dataset.wbFrom = life.from ?? "";

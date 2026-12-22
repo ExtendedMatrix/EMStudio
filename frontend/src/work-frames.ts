@@ -25,15 +25,15 @@
  * Pure but for `drawWorkFrames` (canvas): no DOM, no store.
  */
 import type { WorkLife, WorkLives } from "./work-bands";
-import rules from "./assets/em_visual_rules.json";
+import type { ClosedWork } from "./work-closed";
+import { BETWEEN_COLOUR, BETWEEN_DASH, CROWN_GAP_PX, CROWN_GOLD, CROWN_WIDTH_PX, WORK_GREY, WORK_LINE_PX,
+         evidenceColour, lifeDash } from "./work-style";
+import { drawParent } from "./work-closed";
 
-/** the gold of the crown, the bands' (style.css `.wb-crowned`) */
-export const FRAME_GOLD = "#c9a227";
-/** a work's border as the visual rules declare it (`node_styles.FunctionalUnitNodeGroup.style`) */
-const WORK_STYLE = ((rules as unknown as { node_styles?: Record<string, { style?: { border_color?: string; border_width?: number } }> })
-  .node_styles?.FunctionalUnitNodeGroup?.style) ?? {};
-export const FRAME_INK = WORK_STYLE.border_color ?? "#8C8C8C";
-const FRAME_W = WORK_STYLE.border_width ?? 1.8;
+/** MICRO-PT96 · the frame's ink when no evidence is known: the rules' grey
+ *  (the gold and the strokes are the rules' too: work-style.ts) */
+export const FRAME_INK = WORK_GREY;
+const FRAME_W = WORK_LINE_PX;
 /** the chrome is in SCREEN pixels (the Matrix is drawn far out: a world
  *  measure would vanish): the room around the members, the room over a
  *  sub-work for its plate, the plate's height and its letters */
@@ -59,6 +59,8 @@ export interface WorkFrame {
   x: number; y: number; w: number; h: number;
   from: WorkLife["from"];
   crowned: boolean;
+  /** MICRO-PT96 · the work's evidence (s3Dgraphy, `/work-lives`): the border's colour */
+  evidence: string | null;
   closed: boolean;
   depth: number;
   /** the units inside (its members drawn in this lane, and its sub-works') */
@@ -84,11 +86,9 @@ function laneAt(lanes: LaneLike[], b: BoxLike): string | null {
   return null;
 }
 
-/** the parents of every work (a work met twice keeps its first parent) */
+/** the parents of every work: MICRO-PT96 · its INNERMOST container («nested: once») */
 function parentsOf(w: WorkLives): Map<string, string> {
-  const up = new Map<string, string>();
-  for (const x of w.works) for (const c of x.children) if (!up.has(c) && c !== x.work) up.set(c, x.work);
-  return up;
+  return drawParent(w);
 }
 
 /**
@@ -147,6 +147,17 @@ export function workFrames(w: WorkLives | null | undefined, scene: SceneLike | n
       }
     }
     for (const c of x.children) {
+      // MICRO-PT96 · a sub-work drawn as a node (closed): its box is inside
+      const node = up.get(c) === x.work ? scene.byId.get(c) : undefined;
+      if (node && !frameOf.get(c)?.size) {
+        const lane = laneAt(scene.lanes, node);
+        if (lane && (!life || life.has(lane))) {
+          const p = per.get(lane) ?? per.set(lane, { boxes: [], inside: [] }).get(lane)!;
+          p.boxes.push(node);
+          p.inside.push(c);
+        }
+      }
+      if (up.get(c) !== x.work) continue;   // drawn once, in its innermost container
       for (const [lane, f] of frameOf.get(c) ?? []) {
         const p = per.get(lane) ?? per.set(lane, { boxes: [], inside: [] }).get(lane)!;
         p.boxes.push(f);
@@ -164,7 +175,8 @@ export function workFrames(w: WorkLives | null | undefined, scene: SceneLike | n
       const f: WorkFrame = {
         work: x.work, name: x.name || x.work, lane,
         x: x0 - PAD, y: y0 - top, w: x1 - x0 + 2 * PAD, h: y1 - y0 + top + PAD,
-        from: x.from, crowned: !!x.crowned, closed: closed.has(x.work), depth: depthOf(x.work),
+        from: x.from, crowned: !!x.crowned, evidence: (x as WorkLife & { evidence?: string | null }).evidence ?? null,
+        closed: closed.has(x.work), depth: depthOf(x.work),
         inside: [...new Set(p.inside)], count, outside, hidden: false,
       };
       mine.set(lane, f);
@@ -233,8 +245,10 @@ export interface FrameInk {
   membersText: (n: number) => string;
 }
 
-const dashOf = (f: WorkFrame, k: number): number[] => (f.from === "proposed" ? [6 * k, 4 * k] : f.from ? [] : [1.5 * k, 3 * k]);
-const widthOf = (f: WorkFrame, k: number, on: boolean): number => (f.crowned ? FRAME_W + 1 : FRAME_W) * k * (on ? 1.6 : 1);
+/** MICRO-PT96 · the line is the life (`render_modes.work_life`), the colour the evidence */
+const dashOf = (f: { from: WorkLife["from"] }, k: number): number[] => lifeDash(f.from).map((d) => d * k);
+const widthOf = (_f: WorkFrame, k: number, on: boolean): number => FRAME_W * k * (on ? 1.6 : 1);
+const inkOf = (f: { evidence: string | null }): string => evidenceColour(f.evidence);
 
 /** Draws the open frames in WORLD units (the caller set the camera's
  *  transform), under the edges and the nodes; lines keep their screen size. */
@@ -247,10 +261,20 @@ export function drawWorkFrames(ctx: CanvasRenderingContext2D, fr: WorkFrames, sc
     if (f.hidden || f.closed) continue;
     ctx.setLineDash(dashOf(f, k));
     ctx.lineWidth = widthOf(f, k, !!selected?.has(f.work));
-    ctx.strokeStyle = f.crowned ? FRAME_GOLD : FRAME_INK;
+    ctx.strokeStyle = inkOf(f);
     ctx.beginPath();
     roundRect(ctx, f.x, f.y, f.w, f.h, Math.min(10 * k, f.h / 3, f.w / 3));
     ctx.stroke();
+    // MICRO-PT96 B2 · the crown: a second line, outside, solid gold
+    if (f.crowned) {
+      const g = CROWN_GAP_PX * k;
+      ctx.setLineDash([]);
+      ctx.lineWidth = CROWN_WIDTH_PX * k;
+      ctx.strokeStyle = CROWN_GOLD;
+      ctx.beginPath();
+      roundRect(ctx, f.x - g, f.y - g, f.w + 2 * g, f.h + 2 * g, Math.min(10 * k + g, (f.h + 2 * g) / 3, (f.w + 2 * g) / 3));
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -270,17 +294,17 @@ export function drawWorkPlates(ctx: CanvasRenderingContext2D, fr: WorkFrames, sc
     const p = plateOf(f, scale, ink.membersText, minX);
     ctx.setLineDash(dashOf(f, k));
     ctx.lineWidth = widthOf(f, k, !!selected?.has(f.work));
-    ctx.strokeStyle = f.crowned ? FRAME_GOLD : FRAME_INK;
+    ctx.strokeStyle = f.crowned ? CROWN_GOLD : inkOf(f);
     ctx.fillStyle = ink.bg;
     ctx.beginPath();
     roundRect(ctx, p.x, p.y, p.w, p.h, p.h / 2);
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = f.crowned ? FRAME_GOLD : ink.muted;
+    ctx.fillStyle = f.crowned ? CROWN_GOLD : ink.muted;
     ctx.font = ink.font(700, 10 * k);
     ctx.fillText(f.closed ? "▸" : "▾", p.x + 7 * k, p.y + p.h / 2);
-    ctx.fillStyle = f.crowned ? FRAME_GOLD : ink.ink;
+    ctx.fillStyle = f.crowned ? CROWN_GOLD : ink.ink;
     ctx.font = ink.font(600, 10.5 * k);
     ctx.fillText(p.text, p.x + 20 * k, p.y + p.h / 2, p.w - 26 * k);
   }
@@ -298,4 +322,177 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.lineTo(x, y + r);
   ctx.quadraticCurveTo(x, y, x + r, y);
   ctx.closePath();
+}
+
+// ── MICRO-PT96 · THE CLOSED WORK AS A NODE ──────────────────────────────────
+//
+// The node's box is the layout's (em-core `collapse`, world units like every
+// box of the Matrix). Its border: the evidence's colour, the life's line, the
+// crown's outer gold line (work-style.ts, the visual rules 1.6.75); inside
+// «▸ ♛ name» and the count. Above it, when it lives in later epochs, the
+// continuity node's sign: the life line up to the last epoch it lives in and
+// the black rhombus where it stops (none when it still lives: the line
+// reaches the top). Drawing only.
+
+export interface ClosedInk {
+  ink: string;
+  muted: string;
+  bg: string;
+  accent: string;
+  /** the continuity node's ink (node_styles.BR) */
+  rhombus: string;
+  font: (weight: number, size: number) => string;
+  countText: (cw: ClosedWork) => string;
+}
+
+/** a closed work's node, in world units (the camera's transform set) */
+export function drawClosedNode(ctx: CanvasRenderingContext2D, b: BoxLike, cw: ClosedWork, scale: number,
+                               ink: ClosedInk, selected: boolean, hover: boolean): void {
+  const k = 1 / Math.max(scale, 0.02);
+  const r = b.h / 2;
+  const lw = Math.max(WORK_LINE_PX * 1.4, 1.2 * k);
+  ctx.save();
+  if (cw.crowned) {
+    const g = Math.max(CROWN_GAP_PX * 1.6, CROWN_GAP_PX * k * 0.8);
+    ctx.setLineDash([]);
+    ctx.lineWidth = Math.max(CROWN_WIDTH_PX * 1.2, CROWN_WIDTH_PX * k * 0.7);
+    ctx.strokeStyle = CROWN_GOLD;
+    ctx.beginPath();
+    roundRect(ctx, b.x - g, b.y - g, b.w + 2 * g, b.h + 2 * g, r + g);
+    ctx.stroke();
+  }
+  ctx.fillStyle = ink.bg;
+  ctx.strokeStyle = evidenceColour(cw.evidence);
+  ctx.lineWidth = lw;
+  ctx.setLineDash(lifeDash(cw.from).map((d) => d * Math.max(1.4, 0.9 * k)));
+  ctx.beginPath();
+  roundRect(ctx, b.x, b.y, b.w, b.h, r);
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (selected || hover) {
+    ctx.strokeStyle = selected ? ink.accent : ink.muted;
+    ctx.lineWidth = (selected ? 3 : 1.6) * k;
+    ctx.beginPath();
+    roundRect(ctx, b.x - 3 * k, b.y - 3 * k, b.w + 6 * k, b.h + 6 * k, r + 3 * k);
+    ctx.stroke();
+  }
+  // the words: a world size, readable when the Matrix is read (like a unit's name)
+  const fs = Math.min(b.h * 0.3, 13);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = cw.crowned ? CROWN_GOLD : ink.ink;
+  ctx.font = ink.font(700, fs);
+  // «▸» at the left end, where a click opens the work (closedToggleAt)
+  ctx.fillText("▸", b.x + r * 0.75, b.y + b.h / 2);
+  const name = `${cw.crowned ? "♛ " : ""}${cw.name}`;
+  ctx.fillText(name, b.x + b.w / 2 + r * 0.25, b.y + b.h * 0.36, b.w - 2 * r);
+  ctx.fillStyle = ink.muted;
+  ctx.font = ink.font(500, fs * 0.82);
+  ctx.fillText(ink.countText(cw), b.x + b.w / 2 + r * 0.25, b.y + b.h * 0.7, b.w - 2 * r);
+  ctx.restore();
+}
+
+/** the toggle of a closed node (its «▸»): a click there opens it */
+export function closedToggleAt(b: BoxLike, wx: number, wy: number): boolean {
+  return wx >= b.x && wx <= b.x + Math.min(b.w, b.h * 1.5) && wy >= b.y && wy <= b.y + b.h;
+}
+
+export interface LaneY { id: string; y: number; height: number }
+
+/** the life line of a closed work that lives in later epochs (the continuity
+ *  node's sign), and where the lines of a lane meet it: x, the lane's middle */
+export function lifeLineOf(b: BoxLike, cw: ClosedWork, lanes: readonly LaneY[]): { x: number; top: number; bottom: number; rhombus: boolean } | null {
+  if (!cw.from || cw.lanes.length < 2) return null;
+  const ys = cw.lanes.map((id) => lanes.find((l) => l.id === id)).filter((l): l is LaneY => !!l);
+  if (ys.length < 2) return null;
+  const newest = ys.reduce((a, l) => (l.y < a.y ? l : a));
+  const sceneTop = Math.min(...lanes.map((l) => l.y));
+  const top = cw.alive ? sceneTop + 6 : newest.y + 10;
+  return { x: b.x + b.w / 2, top, bottom: b.y, rhombus: !cw.alive };
+}
+
+export function drawLifeLine(ctx: CanvasRenderingContext2D, line: NonNullable<ReturnType<typeof lifeLineOf>>,
+                             scale: number, ink: ClosedInk): void {
+  const k = 1 / Math.sqrt(Math.max(scale, 0.02));
+  ctx.save();
+  ctx.strokeStyle = ink.rhombus;
+  ctx.fillStyle = ink.rhombus;
+  ctx.lineWidth = 1.6 * k;
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(line.x, line.bottom);
+  ctx.lineTo(line.x, line.top);
+  ctx.stroke();
+  if (line.rhombus) {
+    // the continuity node: a black rhombus (0.7 of a unit's 32) and the bar of an end
+    const s = 0.7 * 32 / 2;
+    const cy = line.top - s;
+    ctx.beginPath();
+    ctx.moveTo(line.x, cy - s);
+    ctx.lineTo(line.x + s, cy);
+    ctx.lineTo(line.x, cy + s);
+    ctx.lineTo(line.x - s, cy);
+    ctx.closePath();
+    ctx.fill();
+    const a = Math.max(5, 7 * k);
+    ctx.lineWidth = 2.4 * k;
+    ctx.beginPath();
+    ctx.moveTo(line.x - a, line.top + a * 0.5);
+    ctx.lineTo(line.x + a, line.top + a * 0.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** «×N» beside a line's end on the unit outside (world units, screen-sized) */
+export function drawLineCount(ctx: CanvasRenderingContext2D, x: number, y: number, n: number, scale: number,
+                              ink: ClosedInk): void {
+  if (n < 2) return;
+  const k = 1 / Math.max(scale, 0.02);
+  ctx.save();
+  ctx.font = ink.font(700, 10.5 * k);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const text = `×${n}`;
+  const w = ctx.measureText(text).width + 8 * k;
+  ctx.fillStyle = ink.bg;
+  ctx.strokeStyle = ink.muted;
+  ctx.lineWidth = 1 * k;
+  ctx.beginPath();
+  roundRect(ctx, x, y - 8 * k, w, 16 * k, 8 * k);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = ink.ink;
+  ctx.fillText(text, x + 4 * k, y);
+  ctx.restore();
+}
+
+/** a unit IN BETWEEN: the amber dashed stroke from the closed node to it, and
+ *  «↑a ↓b» (how many arrows come from above, how many go below) */
+export function drawBetween(ctx: CanvasRenderingContext2D, from: BoxLike, to: BoxLike, after: number, before: number,
+                            scale: number, ink: ClosedInk): void {
+  const k = 1 / Math.max(scale, 0.02);
+  const right = to.x > from.x + from.w / 2;
+  const x0 = right ? from.x + from.w : from.x, y0 = from.y + from.h / 2;
+  const x1 = right ? to.x : to.x + to.w, y1 = to.y + to.h / 2;
+  const mx = (x0 + x1) / 2;
+  ctx.save();
+  ctx.strokeStyle = BETWEEN_COLOUR;
+  ctx.lineWidth = 1.8 * k;
+  ctx.setLineDash(BETWEEN_DASH.map((d) => d * k));
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(mx, y0);
+  ctx.lineTo(mx, y1);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.font = ink.font(700, 10 * k);
+  ctx.textBaseline = "middle";
+  ctx.textAlign = right ? "left" : "right";
+  ctx.fillStyle = BETWEEN_COLOUR;
+  const tx = right ? to.x + to.w + 5 * k : to.x - 5 * k;
+  ctx.fillText(`↓${after} ↑${before}`, tx, y1);
+  ctx.restore();
 }
