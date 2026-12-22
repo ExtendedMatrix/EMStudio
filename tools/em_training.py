@@ -25,11 +25,14 @@ writes the graph.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import io
 import json
 import mimetypes
 import posixpath
 import re
+import unicodedata
 import zipfile
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -406,6 +409,14 @@ class PackageError(ValueError):
     pass
 
 
+class ShaMismatch(PackageError):
+    """MICRO-PT95 · the download is not the package the catalogue names."""
+
+    def __init__(self, msg: str, got: str, want: str):
+        super().__init__(msg)
+        self.got, self.want = got, want
+
+
 def _text(z: zipfile.ZipFile, name: str) -> str:
     return z.read(name).decode("utf-8-sig")
 
@@ -475,6 +486,13 @@ def read_package(data: bytes) -> Dict[str, Any]:
         raise PackageError("no percorso.yaml in the package")
     _, manifest = _yaml_or_json(z, root + "manifest")
     manifest = manifest if isinstance(manifest, dict) else {}
+    # MICRO-PT95 · format 2: the facts of «rappresenta» and «domanda» as
+    # fingerprints, salted by the manifest's «sale»
+    fmt = manifest.get("versione_formato", 1)
+    if not isinstance(fmt, int) or fmt not in FORMATS:
+        raise PackageError(f"a package of format {fmt}: this EMStudio reads the formats {', '.join(map(str, FORMATS))} — update EMStudio")
+    if fmt == FORMAT_SEALED and not str(manifest.get("sale") or "").strip():
+        raise PackageError("a package of format 2 without its «sale» in manifest.json")
     ids = percorso.get("lezioni")
     if not isinstance(ids, list) or not ids:
         raise PackageError(f"{pname}: no «lezioni»")
@@ -511,12 +529,24 @@ def read_package(data: bytes) -> Dict[str, Any]:
             mime = mimetypes.guess_type(n)[0] or ("image/svg+xml" if ext == ".svg" else "application/octet-stream")
             images[n[len(base):]] = f"data:{mime};base64," + base64.b64encode(z.read(n)).decode("ascii")
         lessons.append({"id": lid, "lezione": lesson, "partenza": start, "immagini": images,
-                        # the solution travels in the package (specification §11): the
-                        # engine does not read it today, it only says it is there
+                        # format 1 carried the solution (specification §11), never read by
+                        # the engine; format 2 does not (MICRO-PT95): only said whether there
                         "soluzione": (base + "soluzione.em.json") in names})
     if problems:
         raise PackageError("; ".join(problems))
-    return {"ok": True, "manifest": manifest, "percorso": percorso, "lezioni": lessons}
+    return {"ok": True, "manifest": manifest, "percorso": percorso, "lezioni": lessons, "formato": fmt}
+
+
+def check_sha256(data: bytes, want: Any, url: str = "") -> None:
+    """MICRO-PT95 · the catalogue names each package with its sha256: a
+    download that is not that package is said, never opened."""
+    want = str(want or "").strip().lower()
+    if not want:
+        return
+    got = hashlib.sha256(data).hexdigest()
+    if got != want:
+        raise ShaMismatch(f"the package downloaded{(' from ' + url) if url else ''} is not the one the catalogue names: "
+                           f"sha256 {got[:16]}… instead of {want[:16]}…", got, want)
 
 
 def fetch_package(url: str, opener=None) -> bytes:
@@ -557,6 +587,24 @@ def _name(n) -> str:
     return str(getattr(n, "name", "") or "").strip()
 
 
+def edge_reading(et: str, dm=None) -> Tuple[str, bool, bool]:
+    """An edge type in s3Dgraphy's CANONICAL reading: ``(name, ends swapped?,
+    symmetric?)``. ``is_before`` is ``is_after`` with the ends swapped; a
+    symmetric edge (``has_same_time``) holds both ways. The ONE reading of an
+    edge used by the checks below and by the fingerprints of format 2 (the
+    packer in em-academy calls this same function, MICRO-PT95)."""
+    if dm is None:
+        from s3dgraphy.edges.connections_loader import get_connections_datamodel
+        dm = get_connections_datamodel()
+    name = dm.normalize_edge_name(et, prefer_canonical=False) or et
+    if dm.edge_exists(name):
+        if dm.is_symmetric(dm.normalize_edge_name(name) or name):
+            return dm.normalize_edge_name(name) or name, False, True
+        if not dm.is_canonical(name):
+            return dm.normalize_edge_name(name) or name, True, False
+    return name, False, False
+
+
 class _Reading:
     """The graph read once for a batch of conditions."""
 
@@ -575,10 +623,8 @@ class _Reading:
             self.canon.append(self.canonical(e.edge_type, e.edge_source, e.edge_target))
 
     def canonical(self, et: str, s: str, t: str) -> Tuple[str, str, str]:
-        name = self.dm.normalize_edge_name(et, prefer_canonical=False) or et
-        if self.dm.edge_exists(name) and not self.dm.is_symmetric(name) and not self.dm.is_canonical(name):
-            return self.dm.normalize_edge_name(name) or name, t, s
-        return name, s, t
+        name, swapped, _sym = edge_reading(et, self.dm)
+        return (name, t, s) if swapped else (name, s, t)
 
     def symmetric(self, et: str) -> bool:
         return self.dm.is_symmetric(self.dm.normalize_edge_name(et) or et)
@@ -766,24 +812,349 @@ def check(doc: Dict[str, Any], conditions: List[Dict[str, Any]], selected: Optio
     return {"ok": True, "results": results, "all": all(x["ok"] for x in results)}
 
 
+# ── format 2: the facts as fingerprints, the texts sealed (MICRO-PT95) ───────
+#
+# E.D., 22 Dec 2026: the public package carries no solution. In the steps
+# «rappresenta» and «domanda» each condition of `verifica` is a FINGERPRINT of
+# its fact (the kind of condition stays readable, the fact does not), and the
+# lesson's «bravo» and «correggi» travel SEALED with a key made from the fact
+# that makes them appear: the right fact (bravo), the reversed arrow, another
+# connector between the same units, the unit in another lane. The salt is in
+# the package's manifest. A BRAKE for whoever peeks, NOT a defence: who knows
+# the units' names (they are in the step's text) guesses a fact in a moment;
+# the real check is the test for the badge, outside EMStudio.
+#
+# A fact is written in its CANONICAL form before it is fingerprinted, with
+# s3Dgraphy's reading of the edges (`edge_reading`): the packer of em-academy
+# calls `condition_facts` / `seal_step`, the bridge `graph_facts` /
+# `check_sealed`, the same strings on both sides. Standard library only.
+
+FORMAT_SEALED = 2
+#: the formats this reader knows
+FORMATS = (1, 2)
+_SEP = "\x1f"
+
+
+def _nm(x: Any) -> str:
+    return unicodedata.normalize("NFC", str(x if x is not None else "")).strip()
+
+
+def fact(kind: str, *parts: Any) -> str:
+    """A fact as a string: its kind and its parts, names normalised (NFC, no
+    blanks at the ends)."""
+    return _SEP.join([kind] + [_nm(p) for p in parts])
+
+
+def fact_edge(et: str, a: Any, b: Any, dm=None) -> Tuple[str, str, str]:
+    """(the fact of the edge, the fact of the reversed edge or "", the fact of
+    the pair of units) for an edge of type ``et`` from ``a`` to ``b``, read
+    canonically."""
+    name, swapped, sym = edge_reading(str(et), dm)
+    a, b = _nm(a), _nm(b)
+    if swapped:
+        a, b = b, a
+    if sym:
+        a, b = sorted((a, b))
+    pair = fact("coppia", *sorted((a, b)))
+    return fact("arco", name, a, b), ("" if sym else fact("arco", name, b, a)), pair
+
+
+def condition_facts(cond: Dict[str, Any], dm=None) -> Dict[str, Any]:
+    """A condition in clear → ``{kind, facts: [the facts that make it true],
+    variants: [(name, fact)]}``. A variant is a wrong act the lesson can speak
+    of: the arrow reversed, another connector between the same two units, the
+    unit present elsewhere (another lane, another type). For ``arco_assente``
+    the fact is the one that must NOT be in the graph."""
+    kind, arg = next(iter(cond.items()))
+    a = arg if isinstance(arg, dict) else {"nodo": arg}
+    if kind == "nodo":
+        nome, tipo = a.get("nome"), a.get("tipo")
+        if tipo:
+            return {"kind": kind, "facts": [fact("nodo", tipo, nome)], "variants": [("present", fact("nome", nome))]}
+        return {"kind": kind, "facts": [fact("nome", nome)], "variants": []}
+    if kind in ("arco", "arco_assente"):
+        f, rev, pair = fact_edge(str(a.get("tipo")), a.get("da"), a.get("a"), dm)
+        if kind == "arco_assente":
+            return {"kind": kind, "facts": [f], "variants": []}
+        return {"kind": kind, "facts": [f], "variants": ([("reversed", rev)] if rev else []) + [("between", pair)]}
+    if kind == "in_epoca":
+        return {"kind": kind, "facts": [fact("in_epoca", a.get("nodo"), a.get("epoca"))],
+                "variants": [("elsewhere", fact("unita", a.get("nodo")))]}
+    if kind == "vive_in":
+        eps = a.get("epoche")
+        eps = eps if isinstance(eps, list) else [eps]
+        return {"kind": kind, "facts": [fact("vive_in", a.get("nodo"), e) for e in eps],
+                "variants": [("present", fact("unita", a.get("nodo")))]}
+    if kind == "catena":
+        parts = [a.get("nodo"), a.get("proprieta")] + ([a.get("documento")] if a.get("documento") else [])
+        return {"kind": kind, "facts": [fact("catena", *parts)], "variants": [("present", fact("unita", a.get("nodo")))]}
+    if kind == "selezione":
+        return {"kind": kind, "facts": [fact("selezione", a.get("nodo"))], "variants": []}
+    raise ValueError(f"unknown condition {kind}")
+
+
+def fingerprint(salt: str, f: str) -> str:
+    return hashlib.sha256(f"{salt}\x00impronta\x00{f}".encode("utf-8")).hexdigest()[:32]
+
+
+def _key(salt: str, facts: List[str]) -> bytes:
+    return hashlib.sha256((f"{salt}\x00chiave\x00" + "\x1e".join(facts)).encode("utf-8")).digest()
+
+
+def _stream(key: bytes, nonce: bytes, n: int) -> bytes:
+    out = bytearray()
+    i = 0
+    while len(out) < n:
+        out += hashlib.sha256(key + nonce + i.to_bytes(4, "big")).digest()
+        i += 1
+    return bytes(out[:n])
+
+
+def seal(salt: str, facts: List[str], obj: Any) -> str:
+    """``obj`` (a text {it, en}) sealed under the key of ``facts``:
+    base64(nonce 16 · ciphertext · tag 16). Deterministic (the package is
+    reproducible): the nonce comes from the key and the text."""
+    key = _key(salt, facts)
+    data = json.dumps(obj, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    nonce = hmac.new(key, b"nonce" + data, hashlib.sha256).digest()[:16]
+    ct = bytes(x ^ y for x, y in zip(data, _stream(key, nonce, len(data))))
+    tag = hmac.new(key, nonce + ct, hashlib.sha256).digest()[:16]
+    return base64.b64encode(nonce + ct + tag).decode("ascii")
+
+
+def unseal(salt: str, facts: List[str], sealed: Any) -> Any:
+    """The text sealed under ``facts``, or None (another key, a broken seal)."""
+    try:
+        raw = base64.b64decode(str(sealed), validate=True)
+    except Exception:
+        return None
+    if len(raw) < 33:
+        return None
+    key = _key(salt, facts)
+    nonce, ct, tag = raw[:16], raw[16:-16], raw[-16:]
+    if not hmac.compare_digest(tag, hmac.new(key, nonce + ct, hashlib.sha256).digest()[:16]):
+        return None
+    try:
+        return json.loads(bytes(x ^ y for x, y in zip(ct, _stream(key, nonce, len(ct)))).decode("utf-8"))
+    except ValueError:
+        return None
+
+
+#: the steps whose facts are sealed in format 2 (the «gesto» stays in clear:
+#: its sentence already says what to do)
+SEALED_KINDS = ("rappresenta", "domanda")
+
+
+def is_sealed(cond: Any) -> bool:
+    if not isinstance(cond, dict) or len(cond) != 1:
+        return False
+    arg = next(iter(cond.values()))
+    return isinstance(arg, dict) and "impronte" in arg
+
+
+def seal_step(step: Dict[str, Any], salt: str, dm=None) -> Dict[str, Any]:
+    """A step «rappresenta» or «domanda» in clear → the same step of format 2:
+    every condition a fingerprint, «bravo» and the «correggi» sealed;
+    ``correggi.selezione`` (said at every wrong selection) and ``aiuto`` (said
+    when something is simply missing) stay in clear — the packer refuses them
+    when they say the answer."""
+    out: Dict[str, Any] = {k: v for k, v in step.items() if k not in ("verifica", "bravo", "correggi")}
+    out["sigillato"] = FORMAT_SEALED
+    cor = step.get("correggi") or {}
+    positive: List[str] = []
+    ver = []
+    for c in step.get("verifica") or []:
+        cf = condition_facts(c, dm)
+        kind = cf["kind"]
+        text = cor.get(kind) if kind != "selezione" else None
+        arg: Dict[str, Any] = {"impronte": [fingerprint(salt, f) for f in cf["facts"]]}
+        if kind == "arco_assente":
+            if text:
+                arg["testo"] = seal(salt, cf["facts"], text)
+        else:
+            positive += cf["facts"]
+            vs = []
+            for (vname, vf) in cf["variants"]:
+                v: Dict[str, Any] = {"impronta": fingerprint(salt, vf)}
+                if text:
+                    v["testo"] = seal(salt, [vf], text)
+                vs.append(v)
+            if vs:
+                arg["varianti"] = vs
+        ver.append({kind: arg})
+    out["verifica"] = ver
+    if step.get("bravo"):
+        out["bravo_chiuso"] = seal(salt, positive, step["bravo"])
+    if cor.get("selezione"):
+        out["correggi"] = {"selezione": cor["selezione"]}
+    return out
+
+
+def _chains(r: "_Reading") -> List[Tuple[str, str, Optional[str]]]:
+    """(unit, property, document or None) for every paradata chain of the
+    graph: unit —has_property→ property —has_data_provenance→ (combiner
+    —combines→)* extractor —extracted_from→ document."""
+    from s3dgraphy.nodes.combiner_node import CombinerNode
+    from s3dgraphy.nodes.document_node import DocumentNode
+    from s3dgraphy.nodes.extractor_node import ExtractorNode
+    from s3dgraphy.nodes.property_node import PropertyNode
+    from s3dgraphy.nodes.stratigraphic_node import StratigraphicNode
+    out_e: Dict[str, List[Tuple[str, str]]] = {}
+    for (t, s, d) in r.canon:
+        out_e.setdefault(s, []).append((t, d))
+    res: List[Tuple[str, str, Optional[str]]] = []
+    for u in r.nodes:
+        if not isinstance(u, StratigraphicNode):
+            continue
+        for (t, p) in out_e.get(u.node_id, []):
+            if t != "has_property" or not isinstance(r.by_id.get(p), PropertyNode):
+                continue
+            res.append((_name(u), _name(r.by_id[p]), None))
+            seen, frontier = set(), [d for (t2, d) in out_e.get(p, []) if t2 == "has_data_provenance"]
+            while frontier:
+                cur = frontier.pop()
+                if cur in seen:
+                    continue
+                seen.add(cur)
+                n = r.by_id.get(cur)
+                if isinstance(n, CombinerNode):
+                    frontier += [d for (t2, d) in out_e.get(cur, []) if t2 == "combines"]
+                elif isinstance(n, ExtractorNode):
+                    for (t2, d) in out_e.get(cur, []):
+                        if t2 == "extracted_from" and isinstance(r.by_id.get(d), DocumentNode):
+                            res.append((_name(u), _name(r.by_id[p]), _name(r.by_id[d])))
+    return res
+
+
+def graph_facts(r: "_Reading", selected: Optional[List[str]] = None) -> List[str]:
+    """Every fact of the student's graph, in the canonical form of
+    ``condition_facts``: nodes by type and name, units, their birth epoch and
+    the epochs they live in (unit_life), each edge read canonically and the
+    pair it joins, the paradata chains, the selection (one node)."""
+    from s3dgraphy.nodes.epoch_node import EpochNode
+    from s3dgraphy.nodes.stratigraphic_node import StratigraphicNode
+    from s3dgraphy.unit_life import lives_in, unit_life
+    out: List[str] = []
+    epochs = [n for n in r.nodes if isinstance(n, EpochNode)]
+    for n in r.nodes:
+        out += [fact("nodo", getattr(n, "node_type", ""), _name(n)), fact("nome", _name(n))]
+        if isinstance(n, StratigraphicNode):
+            out.append(fact("unita", _name(n)))
+            try:
+                b = unit_life(r.graph, n.node_id)["birth"]
+            except Exception:
+                b = None
+            if b in r.by_id:
+                out.append(fact("in_epoca", _name(n), _name(r.by_id[b])))
+            for e in epochs:
+                try:
+                    if lives_in(r.graph, n.node_id, e.node_id):
+                        out.append(fact("vive_in", _name(n), _name(e)))
+                except Exception:
+                    pass
+    for e in r.edges:
+        s, d = r.by_id.get(e.edge_source), r.by_id.get(e.edge_target)
+        if s is None or d is None:
+            continue
+        f, _rev, pair = fact_edge(e.edge_type, _name(s), _name(d), r.dm)
+        out += [f, pair]
+    for (u, p, d) in _chains(r):
+        out.append(fact("catena", u, p) if d is None else fact("catena", u, p, d))
+    sel = [r.by_id[i] for i in (selected or []) if i in r.by_id]
+    if len(sel) == 1:
+        out.append(fact("selezione", _name(sel[0])))
+    return out
+
+
+def check_sealed(doc: Dict[str, Any], conditions: List[Dict[str, Any]], selected: Optional[List[str]],
+                 salt: str, bravo: Optional[str] = None) -> Dict[str, Any]:
+    """The conditions of a sealed step asked of the student's graph: the
+    graph's facts fingerprinted with the package's salt and compared. Each
+    result ``{kind, ok, facts, text?}``: ``facts`` says ``variant`` (a wrong
+    act: reversed, between, elsewhere, present), ``present`` (an arco_assente
+    that is there), ``wrong`` (another selection) or ``missing``; ``text`` is
+    the lesson's «correggi» opened by the fact that made it appear. When every
+    condition holds, ``bravo`` is the lesson's, opened by the right facts."""
+    r = _Reading(_graph_of(doc))
+    have: Dict[str, str] = {}
+    for f in graph_facts(r, selected):
+        have.setdefault(fingerprint(salt, f), f)
+    results = []
+    positive: List[str] = []
+    for c in conditions or []:
+        if not is_sealed(c):
+            results.append({"kind": None, "ok": False, "facts": {"error": "not a sealed condition"}})
+            continue
+        kind, arg = next(iter(c.items()))
+        imps = [str(x) for x in arg.get("impronte") or []]
+        res: Dict[str, Any] = {"kind": kind, "ok": False, "facts": {}}
+        if kind == "arco_assente":
+            hit = next((h for h in imps if h in have), None)
+            res["ok"] = hit is None
+            if hit is not None:
+                res["facts"] = {"present": True}
+                if arg.get("testo"):
+                    t = unseal(salt, [have[hit]], arg["testo"])
+                    if t is not None:
+                        res["text"] = t
+        else:
+            ok = bool(imps) and all(h in have for h in imps)
+            res["ok"] = ok
+            if ok:
+                positive += [have[h] for h in imps]
+            else:
+                v = next((v for v in arg.get("varianti") or [] if str(v.get("impronta")) in have), None)
+                if v is not None:
+                    vf = have[str(v["impronta"])]
+                    res["facts"] = {"variant": vf.split(_SEP, 1)[0]}
+                    if v.get("testo"):
+                        t = unseal(salt, [vf], v["testo"])
+                        if t is not None:
+                            res["text"] = t
+                elif kind == "selezione" and selected:
+                    res["facts"] = {"wrong": True}
+                else:
+                    res["facts"] = {"missing": True}
+        results.append(res)
+    allok = bool(results) and all(x["ok"] for x in results)
+    out: Dict[str, Any] = {"ok": True, "results": results, "all": allok}
+    if allok and bravo:
+        b = unseal(salt, positive, bravo)
+        if b is not None:
+            out["bravo"] = b
+    return out
+
+
 # ── the routes ───────────────────────────────────────────────────────────────
 
 def route(handler, path: str, raw: bytes) -> None:
     """``POST /training/open``: the body is the package's bytes (a zip), or
-    JSON ``{url}``. ``POST /training/check``: ``{doc, conditions, selected}``."""
+    JSON ``{url, sha256?}`` (the download checked against the catalogue's
+    sha256). ``POST /training/check``: ``{doc, conditions, selected}``, and for
+    a sealed step of format 2 also ``{sale, bravo}`` (MICRO-PT95)."""
     try:
         if path == "/training/open":
             if raw[:2] == b"PK":
                 data = raw
             else:
                 body = json.loads(raw.decode("utf-8") or "{}")
-                data = fetch_package(str(body.get("url") or ""))
+                url = str(body.get("url") or "")
+                data = fetch_package(url)
+                check_sha256(data, body.get("sha256"), url)   # MICRO-PT95
             handler._json(read_package(data))
         elif path == "/training/check":
             body = json.loads(raw.decode("utf-8") or "{}")
-            handler._json(check(body.get("doc") or {}, body.get("conditions") or [], body.get("selected") or []))
+            conds = body.get("conditions") or []
+            if body.get("sale") and conds and all(is_sealed(c) for c in conds):
+                # MICRO-PT95 · a step of format 2: fingerprints and sealed texts
+                handler._json(check_sealed(body.get("doc") or {}, conds, body.get("selected") or [],
+                                           str(body["sale"]), body.get("bravo")))
+            else:
+                handler._json(check(body.get("doc") or {}, conds, body.get("selected") or []))
         else:
             handler._json({"ok": False, "error": "unknown training route"}, 404)
+    except ShaMismatch as exc:
+        handler._json({"ok": False, "error": str(exc), "code": "sha256_mismatch", "got": exc.got, "want": exc.want}, 422)
     except PackageError as exc:
         handler._json({"ok": False, "error": str(exc)}, 422)
     except Exception as exc:  # pragma: no cover — said to the page, not swallowed

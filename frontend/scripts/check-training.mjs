@@ -18,6 +18,12 @@
 //     wiring: the command in Help, the register, the bridge level, the trial
 //     study kept out of the recents and of the kept session.
 //
+// MICRO-PT95 (E.D., 22 Dec 2026) · the two formats: format 1 (in clear) and
+// format 2 (the facts of «rappresenta» and «domanda» as fingerprints, the
+// texts sealed); the words of a sealed step (the author's correction, the
+// «aiuto», never the defaults that name the answer); the catalogue of
+// em-training read from a LOCAL server, a right sha256 and a wrong one.
+//
 // Parts 2–3 need s3Dgraphy's venv (../s3Dgraphy/.venv, or S3D=…): without it
 // they are SKIPPED, and said.
 import assert from "node:assert/strict";
@@ -114,6 +120,39 @@ console.log("\n1 · the engine: pointers, words, steps, progress, the panel");
   eq(TR.asksOnChange({ tipo: "gesto" }) && !TR.asksOnChange({ tipo: "rappresenta" }) && !TR.asksOnChange({ tipo: "domanda" }), true,
      "a gesture asks at every change; a representation and a question at «Hand in»");
 
+  // MICRO-PT95 · a sealed step (format 2): the words the bridge opened, the
+  // author's «aiuto» for what is missing, never the defaults that name the answer
+  {
+    const sealed = { tipo: "rappresenta", sigillato: 2, testo: { it: "SU001 poggia su SU050." },
+      aiuto: { it: "Chi poggia viene dopo.", en: "What rests on top comes after." },
+      verifica: [{ nodo: { impronte: ["a"] } }, { arco: { impronte: ["b"], varianti: [{ impronta: "c", testo: "…" }] } }], bravo_chiuso: "…" };
+    ok(TR.isSealed(sealed) && !TR.isSealed(step), "isSealed: a step of format 2 says so (sigillato)");
+    const reversedS = [{ kind: "nodo", ok: true, facts: {} }, { kind: "arco", ok: false, facts: { variant: "arco" }, text: { it: "La freccia parte da SU001.", en: "The arrow starts at SU001." } }];
+    eq(TR.feedback(sealed, reversedS, "it", t, "handin").lines.map((l) => [l.kind, l.text]), [["arco", "La freccia parte da SU001."]],
+       "sealed · the reversed arrow: the author's correction the bridge opened, in the page's language");
+    eq(TR.feedback(sealed, [{ kind: "nodo", ok: false, facts: { missing: true } }, { kind: "arco", ok: false, facts: { missing: true } }], "en", t, "handin").lines.map((l) => l.text),
+       ["What rests on top comes after."], "sealed · what is simply missing: the author's «aiuto», once");
+    eq(TR.feedback({ ...sealed, aiuto: undefined }, [{ kind: "nodo", ok: false, facts: { missing: true } }], "it", t, "handin").lines.map((l) => l.text),
+       ["training.aiutoDefault"], "…no «aiuto» written: EMStudio's own generic sentence");
+    eq(TR.feedback(sealed, [{ kind: "nodo", ok: true, facts: {} }, { kind: "arco", ok: false, facts: { variant: "coppia" } }], "it", t, "handin").lines.map((l) => l.text),
+       ["training.fix.sealedWrong"], "…a wrong act the author wrote nothing for: one generic sentence, never defaultFix (it names the answer)");
+    const l03 = { tipo: "rappresenta", sigillato: 2, testo: "x", verifica: [{ arco: { impronte: ["a"] } }, { arco_assente: { impronte: ["b"] } }] };
+    eq(TR.feedback(l03, [{ kind: "arco", ok: false, facts: { variant: "coppia" } }, { kind: "arco_assente", ok: false, facts: { present: true }, text: { it: "Chi si appoggia viene dopo." } }], "it", t, "handin").lines.map((l) => l.text),
+       ["Chi si appoggia viene dopo."], "…L03 sealed: one error, one sentence (MICRO-PT70) — the generic one is not added to the author's");
+    const q = { tipo: "domanda", sigillato: 2, testo: "?", verifica: [{ selezione: { impronte: ["s"] } }], correggi: { selezione: { it: "Sulla tela il tempo sale." } }, aiuto: { it: "Si sceglie un'unità sola." } };
+    eq(TR.feedback(q, [{ kind: "selezione", ok: false, facts: { wrong: true } }], "it", t, "handin").lines.map((l) => l.text), ["Sulla tela il tempo sale."],
+       "sealed question · another unit selected: correggi.selezione, in clear in the package");
+    eq(TR.feedback(q, [{ kind: "selezione", ok: false, facts: { missing: true } }], "it", t, "handin").lines.map((l) => l.text), ["Si sceglie un'unità sola."],
+       "…nothing selected: the «aiuto»");
+    eq(TR.feedback(sealed, [{ kind: "nodo", ok: true, facts: {} }, { kind: "arco", ok: true, facts: {} }], "it", t, "handin", { it: "SU001 è dopo SU050." }).lines, [{ kind: null, ok: true, text: "SU001 è dopo SU050." }],
+       "…held: the «bravo» the bridge opened with the right facts");
+    eq(TR.feedback(sealed, [{ kind: "nodo", ok: true, facts: {} }, { kind: "arco", ok: true, facts: {} }], "it", t, "handin").lines[0].text, "training.bravoDefault",
+       "…held, no bravo opened: the default");
+    ok(TR.wrongAct({ kind: "arco", ok: false, facts: { variant: "arco" } }) && TR.wrongAct({ kind: "arco_assente", ok: false, facts: { present: true } })
+       && TR.wrongAct({ kind: "selezione", ok: false, facts: { wrong: true } }) && !TR.wrongAct({ kind: "nodo", ok: false, facts: { missing: true } }),
+       "wrong acts of a sealed step: a variant met, an absent edge there, another selection; a missing fact is not one");
+  }
+
   // the run
   const pack = {
     manifest: { data: "2026-12-18" },
@@ -204,12 +243,22 @@ console.log("\n3a · the wiring");
   // MICRO-PT70 · the three commands that clear the trial study ask first when the attempt is not kept
   ok(/openLesson: \(i\) => \{ void trainingLeaveAsking\(\)/.test(main) && /restart: \(\) => \{ void trainingLeaveAsking\(\)/.test(main)
      && /close: \(\) => \{ void trainingLeaveAsking\(\)/.test(main), "«close», «start again», another lesson: an attempt not saved is said and its save offered");
-  ok(/if \(!\(await trainingLeaveAsking\(\)\)\) return;\s+\/\/ MICRO-PT70[^\n]*\n\s+startTrainingRun/.test(main), "…another path too");
+  ok(/if \(!\(await trainingLeaveAsking\(\)\)\) return;\s+\/\/ MICRO-PT70[^\n]*\n[\s\S]{0,600}?\n\s+startTrainingRun\(j, source\);/.test(main), "…another path too (MICRO-PT95: the remembered path of PT92 now sits between)");
   ok(/function trainingUnsaved\(\): boolean \{\s+return !!trainingStore\(\)\?\.dirty;/.test(main), "an attempt not kept = the trial study's own dirty (the starting graph is not an attempt to save)");
   ok(/b\.dataset\.edge = et;/.test(main), "the edge menu's buttons carry their edge (palette:connettore:<edge>)");
   ok(/POST_ROUTES\["\/training\/open"\] = _training_route/.test(bridge) && /POST_ROUTES\["\/training\/check"\] = _training_route/.test(bridge), "the bridge's routes");
   const lv = Number(/^BRIDGE_LEVEL = (\d+)/m.exec(bridge)?.[1]), want = Number(/const BRIDGE_LEVEL_WANTED = (\d+)/.exec(main)?.[1]);
-  ok(lv >= 102 && lv === want, `bridge level ${lv}, the editor wants it`);
+  ok(lv >= 107 && lv === want, `bridge level ${lv} (≥ 107, MICRO-PT95: format 2 and the catalogue's sha256), the editor wants it`);
+  const emPy = fs.readFileSync(path.join(ROOT, "tools/em_py.py"), "utf8");
+  eq(Number(/^LEVEL = (\d+)/m.exec(emPy)?.[1]), lv, "em_py follows the bridge's level");
+  ok(/TR\.isSealed\(step\) \? \{ sale: String\(run\.pack\.manifest\.sale \?\? ""\), bravo: step\.bravo_chiuso \?\? null \}/.test(main),
+     "MICRO-PT95 · a sealed step sends the package's salt and its sealed «bravo» to /training/check");
+  ok(/TR\.applyAnswer\(run, j\.results, trainingLang\(\), t, at, j\.bravo\)/.test(main), "…and says the «bravo» the bridge opened");
+  ok(/j\.code === "sha256_mismatch"/.test(main) && /openAddress: \(url, src, sha256\) => \{ void loadTrainingPackage\(sha256 \? \{ url, sha256 \} : \{ url \}, src\); \}/.test(main),
+     "…a download from the catalogue carries its sha256, a mismatch is said in the page's words");
+  for (const k of ["training.fix.sealedWrong", "training.aiutoDefault", "pt95.trw.unreachable", "pt95.trw.downloadOff", "pt95.shaMismatch"]) {
+    ok((i18n.match(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g")) ?? []).length === 2, `${k}: EN + IT`);
+  }
 }
 
 // ── 2 · 3b · the bridge on s3Dgraphy ─────────────────────────────────────────
@@ -286,6 +335,50 @@ doc = {"header": {"format": "em.json", "version": "1.1"}, "graph": {"graph_id": 
 C = json.loads(sys.argv[3])
 r = T.check(doc, C, ["u20"])
 out["seven"] = [[x["kind"], x["ok"], x["facts"]] for x in r["results"]]
+# MICRO-PT95 · format 2: one step sealed by the same functions the packer calls
+SALT = "0123456789abcdef0123456789abcdef"
+step = {"tipo": "rappresenta", "testo": {"it": "SU001 poggia su SU050", "en": "SU001 rests on SU050"},
+        "verifica": [{"nodo": {"tipo": "US", "nome": "SU050"}}, {"in_epoca": {"nodo": "SU050", "epoca": "II secolo d.C."}},
+                     {"arco": {"tipo": "is_after", "da": "SU001", "a": "SU050"}}, {"arco_assente": {"tipo": "is_after", "da": "SU050", "a": "SU001"}}],
+        "bravo": {"it": "SU001 è dopo SU050.", "en": "SU001 is after SU050."},
+        "correggi": {"arco": {"it": "Chi poggia viene dopo.", "en": "What rests on top comes after."},
+                     "in_epoca": {"it": "Nella corsia del II secolo.", "en": "In the 2nd-century lane."},
+                     "arco_assente": {"it": "La freccia parte da chi poggia.", "en": "The arrow starts at what rests on top."}},
+        "aiuto": {"it": "Ogni unità è un nodo.", "en": "Every unit is a node."}}
+sealed = T.seal_step(step, SALT)
+txt = json.dumps({k: v for k, v in sealed.items() if k not in ("testo", "aiuto")}, ensure_ascii=False)   # the step's text stays in clear
+f2 = {"no_fact_in_clear": all(x not in txt for x in ("is_after", "SU050", "II secolo", "Chi poggia", "SU001 è dopo")) and "SU050" in json.dumps(step),
+      "kinds": [next(iter(c)) for c in sealed["verifica"]], "aiuto": sealed.get("aiuto"), "sigillato": sealed.get("sigillato")}
+f2["canon"] = [T.condition_facts({"arco": {"tipo": "is_before", "da": "SU050", "a": "SU001"}})["facts"] == T.condition_facts({"arco": {"tipo": "is_after", "da": "SU001", "a": "SU050"}})["facts"],
+               T.condition_facts({"arco": {"tipo": "has_same_time", "da": "B", "a": "A"}})["facts"] == T.condition_facts({"arco": {"tipo": "has_same_time", "da": "A", "a": "B"}})["facts"]]
+def run(d, sel=None):
+    r = T.check_sealed(d, sealed["verifica"], sel or [], SALT, sealed.get("bravo_chiuso"))
+    return [[x["kind"], x["ok"], x["facts"], (x.get("text") or {}).get("it")] for x in r["results"]], r["all"], (r.get("bravo") or {}).get("it")
+good = json.loads(json.dumps(doc))   # SU001 is_after SU050 in the 2nd century: the doc above holds it
+f2["good"] = run(good)
+rev = json.loads(json.dumps(doc)); rev["graph"]["edges"] = [x for x in rev["graph"]["edges"] if x["id"] != "u1-is_after-u50"] + [e("is_after", "u50", "u1")]
+f2["reversed"] = run(rev)
+lane = json.loads(json.dumps(doc)); [x.__setitem__("target", "e3") for x in lane["graph"]["edges"] if x["id"] == "u50-has_first_epoch-e1"]
+f2["lane"] = run(lane)
+empty = {"header": doc["header"], "graph": {"graph_id": "g", "name": "t", "nodes": [n for n in nodes if n["node_type"] == "EpochNode"], "edges": []}}
+f2["empty"] = run(empty)
+f2["before"] = run(json.loads(json.dumps(doc).replace('"is_after", "source": "u1", "target": "u50"', '"is_before", "source": "u50", "target": "u1"')))
+f2["wrong_salt"] = T.check_sealed(good, sealed["verifica"], [], "another salt")["all"]
+f2["sha_ok"] = T.check_sha256(b"abc", __import__("hashlib").sha256(b"abc").hexdigest()) is None
+try: T.check_sha256(b"abc", "0" * 64, "http://x/p.emtraining"); f2["sha_bad"] = None
+except T.ShaMismatch as ex: f2["sha_bad"] = [str(ex), ex.got[:8]]
+man2 = {"formato": "emtraining", "versione_formato": 2, "sale": SALT, "data": "2026-12-22"}
+les2 = {"lezione": "L02-freccia", "titolo": {"it": "x", "en": "x"}, "passi": [sealed]}
+pk = T.read_package(zipped({"manifest.json": json.dumps(man2), "percorso.yaml": PERC.replace("L01-tela", "L02-freccia"),
+     "lezioni/L02-freccia/lezione.json": json.dumps(les2), "lezioni/L02-freccia/partenza.em.json": json.dumps(start)}))
+f2["read"] = [pk["formato"], pk["manifest"]["sale"], pk["lezioni"][0]["soluzione"], pk["lezioni"][0]["lezione"]["passi"][0]["sigillato"]]
+f2["v3"] = refused({"manifest.json": json.dumps({**man2, "versione_formato": 3}), "percorso.yaml": PERC, "lezioni/L01-tela/lezione.yaml": L01})
+f2["nosalt"] = refused({"manifest.json": json.dumps({**man2, "sale": ""}), "percorso.yaml": PERC, "lezioni/L01-tela/lezione.yaml": L01})
+out["f2"] = f2
+out["f2_zip"] = __import__("base64").b64encode(zipped({"manifest.json": json.dumps(man2), "percorso.yaml": PERC.replace("L01-tela", "L02-freccia"),
+     "lezioni/L02-freccia/lezione.json": json.dumps(les2), "lezioni/L02-freccia/partenza.em.json": json.dumps(start)})).decode()
+out["f2_step"] = sealed
+out["f2_good"] = good
 print(json.dumps(out, ensure_ascii=False))
 `);
   const CASES = [
@@ -324,6 +417,28 @@ print(json.dumps(out, ensure_ascii=False))
   eq(out.seven[5][2], { reversed: true }, "the reversed arrow is said as a fact, for the «correggi»");
   eq(out.seven[11][2], { born_in: ["XX secolo"] }, "the lane it is born in, for the «correggi»");
 
+  // MICRO-PT95 · format 2
+  console.log("\n2b · format 2: fingerprints, the canonical form, the sealed texts");
+  const f2 = out.f2;
+  ok(f2.no_fact_in_clear, "a sealed step carries no fact in clear beside its text: no edge type, no unit, no lane, no bravo, no correggi");
+  eq([f2.kinds, f2.sigillato, f2.aiuto?.it], [["nodo", "in_epoca", "arco", "arco_assente"], 2, "Ogni unità è un nodo."],
+     "…the kind of each condition stays readable; the «aiuto» stays in clear");
+  eq(f2.canon, [true, true], "the canonical form of s3Dgraphy: is_before is is_after with the ends swapped, has_same_time holds both ways");
+  eq(f2.good, [[[ "nodo", true, {}, null ], [ "in_epoca", true, {}, null ], [ "arco", true, {}, null ], [ "arco_assente", true, {}, null ]], true, "SU001 è dopo SU050."],
+     "the right graph: every condition true, the «bravo» opened by the right facts");
+  eq(f2.before, f2.good, "…the same graph written with is_before: the same facts, the same answer");
+  eq(f2.reversed[0].filter((x) => !x[1]).map((x) => [x[0], x[2], x[3]]),
+     [["arco", { variant: "arco" }, "Chi poggia viene dopo."], ["arco_assente", { present: true }, "La freccia parte da chi poggia."]],
+     "the reversed arrow: the author's corrections, opened by the reversed fact");
+  eq(f2.lane[0].filter((x) => !x[1]).map((x) => [x[0], x[2], x[3]]), [["in_epoca", { variant: "unita" }, "Nella corsia del II secolo."]],
+     "the unit in another lane: its correction, opened by the unit's presence");
+  eq([f2.empty[1], f2.empty[0].filter((x) => !x[1]).every((x) => x[2].missing === true && x[3] === null)], [false, true],
+     "nothing drawn: every positive condition «missing», no text opened (the page says the «aiuto»)");
+  eq(f2.wrong_salt, false, "another salt: nothing matches");
+  ok(f2.sha_ok && /not the one the catalogue names/.test(f2.sha_bad?.[0] ?? "") && f2.sha_bad?.[1] === "ba7816bf", "the sha256 of a download: the right one passes, a wrong one is refused with both");
+  eq(f2.read, [2, "0123456789abcdef0123456789abcdef", false, 2], "a package of format 2 read: its format, its salt, no solution, the sealed step");
+  ok(/format 3/.test(f2.v3 ?? "") && /sale/.test(f2.nosalt ?? ""), "refused with the reason: a format this EMStudio does not know, a format 2 without its salt");
+
   // 3b · the routes on a real bridge
   console.log("\n3b · the routes /training/open and /training/check");
   const port = 9700 + Math.floor(Math.random() * 200);
@@ -350,6 +465,36 @@ z.close(); sys.stdout.write(base64.b64encode(b.getvalue()).decode())`], { encodi
     const c = await fetch(`${base}/training/check`, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ doc, conditions: [{ selezione: "SU1" }, { nodo: { tipo: "US", nome: "SU2" } }], selected: ["a"] }) }).then((x) => x.json());
     eq([c.ok, c.results.map((x) => x.ok), c.all], [true, [true, false], false], "POST /training/check answers condition by condition");
+    // MICRO-PT95 · a sealed step through the route
+    const cs = await fetch(`${base}/training/check`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ doc: out.f2_good, conditions: out.f2_step.verifica, selected: [], sale: "0123456789abcdef0123456789abcdef", bravo: out.f2_step.bravo_chiuso }) }).then((x) => x.json());
+    eq([cs.all, cs.bravo?.it], [true, "SU001 è dopo SU050."], "POST /training/check with {sale, bravo}: the sealed step, its «bravo» opened");
+    // MICRO-PT95 · the catalogue from a local server: a right sha256 and a wrong one
+    const http = await import("node:http");
+    const crypto = await import("node:crypto");
+    const zip = Buffer.from(out.f2_zip, "base64");
+    const sha = crypto.createHash("sha256").update(zip).digest("hex");
+    const srv = http.createServer((req, res) => {
+      if (req.url === "/catalogo.json") { res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }); res.end(JSON.stringify({ paths: [{ id: "p", title: { it: "P", en: "P" }, em: "1.6", lessons: 1, url: `http://127.0.0.1:${srv.address().port}/p.emtraining`, sha256: sha, release: "training-2026-12-22" }] })); }
+      else if (req.url === "/p.emtraining") { res.writeHead(200, { "Content-Type": "application/zip" }); res.end(zip); }
+      else { res.writeHead(404); res.end(); }
+    });
+    await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+    try {
+      const TW = await load("training-catalogue.ts");
+      const cat = await TW.fetchCatalogue(3000, `http://127.0.0.1:${srv.address().port}/catalogo.json`);
+      eq([cat.from, cat.paths[0]?.sha256 === sha, cat.paths[0]?.release], ["online", true, "training-2026-12-22"], "the catalogue from a local server: online, each path with its sha256 and release");
+      const dead = await TW.fetchCatalogue(1500, "http://127.0.0.1:9/catalogo.json");
+      eq([dead.from, dead.paths.map((p) => p.id), !!dead.why], ["unreachable", ["vr2dch-2027"], true], "…a catalogue that does not answer: «unreachable», with why");
+      const good = await fetch(`${base}/training/open`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: cat.paths[0].url, sha256: cat.paths[0].sha256 }) });
+      const gj = await good.json();
+      eq([good.status, gj.ok, gj.formato], [200, true, 2], "POST /training/open {url, sha256}: the right sha256, the package of format 2 opened");
+      const bad = await fetch(`${base}/training/open`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: cat.paths[0].url, sha256: "f".repeat(64) }) });
+      const bj = await bad.json();
+      eq([bad.status, bj.ok, bj.code, bj.got === sha, bj.want], [422, false, "sha256_mismatch", true, "f".repeat(64)], "…a wrong sha256: refused, said, never opened");
+    } finally {
+      srv.close();
+    }
   } finally {
     child.kill();
   }

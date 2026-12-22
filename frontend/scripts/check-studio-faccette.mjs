@@ -128,11 +128,31 @@ const TW = await load("training-catalogue.ts");
   eq(TW.catalogueOf({ nope: 1 }), null, "…anything else is not one");
   TW.rememberPath({ id: "vr2dch-2027", title: { it: "ABC" }, lessons: 4, source: "https://x/vr.emtraining" });
   const host = document.createElement("div");
-  TW.renderTrainingWindow(host, { t, lang: "it", known: TW.knownPaths(), done: () => 1, catalogue: { from: "carried", paths: [...TW.TRAINING_CATALOGUE] },
-    openAddress: () => {}, openFile: () => {}, openDialog: () => {}, site: () => {}, close: () => {} });
-  eq([...host.querySelectorAll("[data-trw-col]")].map((c) => c.dataset.trwCol), ["app", "catalogue"], "T1 · two columns: in the app, em-academy");
+  const opened = [];
+  const input = (from) => ({ t, lang: "it", known: TW.knownPaths(), done: () => 1, catalogue: { from, paths: [...TW.TRAINING_CATALOGUE], why: "timeout" },
+    openAddress: (...a) => opened.push(a), openFile: () => {}, openDialog: () => {}, site: () => {}, close: () => {} });
+  TW.renderTrainingWindow(host, input("online"));
+  eq([...host.querySelectorAll("[data-trw-col]")].map((c) => c.dataset.trwCol), ["app", "catalogue"], "T1 · two columns: in the app, the catalogue");
   ok(host.querySelector('[data-trw-known="vr2dch-2027"]') && host.querySelector('[data-trw-download="vr2dch-2027"]'), "…the path opened before on the left, the catalogue's downloadable on the right");
   ok(host.querySelector("[data-trw-site]")?.getAttribute("href") === TW.TRAINING_SITE, "…and the catalogue on the site");
+  // MICRO-PT95 · the public repository em-training, a release by its tag, the sha256
+  eq([TW.TRAINING_CATALOGUE_URL, TW.TRAINING_RELEASE], ["https://raw.githubusercontent.com/ExtendedMatrix/em-training/main/catalogo.json",
+     "https://github.com/ExtendedMatrix/em-training/releases/download/training-2026-12-22"], "PT95 · the catalogue on em-training's main, the packages of a release by its tag (never «latest»)");
+  ok(TW.TRAINING_CATALOGUE.every((p) => p.url.startsWith(TW.TRAINING_RELEASE + "/") && /^[0-9a-f]{64}$/.test(p.sha256 ?? "") && p.release === TW.TRAINING_RELEASE_TAG),
+     "…the list carried aboard: each path at that release, with its sha256");
+  host.querySelector('[data-trw-download="vr2dch-2027"]').click();
+  eq(opened.pop(), [TW.TRAINING_CATALOGUE[0].url, TW.TRAINING_CATALOGUE[0].url, TW.TRAINING_CATALOGUE[0].sha256], "…«Download» hands the bridge the address AND the sha256");
+  eq(TW.catalogueOf({ paths: [{ id: "p", url: "https://x/p.emtraining", sha256: "AB".repeat(32), release: "training-2027-01-01" }, { id: "q", url: "https://x/q", sha256: "nope" }] }).map((p) => [p.sha256, p.release ?? null]),
+     [["ab".repeat(32), "training-2027-01-01"], [undefined, null]], "PT95 · catalogueOf reads the sha256 (64 hex, lowercase) and the release; a malformed sha256 is none");
+  TW.renderTrainingWindow(host, input("unreachable"));
+  const src = host.querySelector("[data-trw-from]");
+  const dl = host.querySelector('[data-trw-download="vr2dch-2027"]');
+  eq([src?.dataset.trwFrom, /pt95\.trw\.unreachable/.test(src?.textContent ?? ""), /timeout/.test(src?.textContent ?? ""), dl?.disabled, dl?.title],
+     ["unreachable", true, true, true, "pt95.trw.downloadOff"], "PT95 · the catalogue not answering: one line says it (and why), «Download» does not pretend");
+  dl.click();
+  eq(opened.length, 0, "…a click on it opens nothing");
+  TW.renderTrainingWindow(host, input("asking"));
+  eq(host.querySelector('[data-trw-download="vr2dch-2027"]')?.disabled, true, "…nor while the catalogue is being asked");
 }
 {
   const W = await load("workspace.ts");

@@ -22,6 +22,16 @@
  * `training/catalogo.json` in the form `catalogueOf` reads (committed on its
  * branch `master`); the packages are the assets of its latest release (built
  * into `training/dist/`, not committed, the release made from the chat).
+ *
+ * MICRO-PT95 (E.D., 22 Dec 2026) · em-academy is PRIVATE: EMStudio downloads
+ * nothing from it. The catalogue and the packages move to the PUBLIC
+ * repository `ExtendedMatrix/em-training`: `catalogo.json` on its branch
+ * `main`, the packages as the assets of a release tagged
+ * `training-YYYY-MM-DD` (never «latest»: a release with one path does not
+ * break the others). Each entry carries its package's `sha256`: the bridge
+ * checks the download against it and says so when it does not match. When the
+ * catalogue does not answer the window says it in one line and its «Download»
+ * buttons do not pretend: they are off.
  */
 
 export type Txt2 = { it?: string; en?: string };
@@ -30,8 +40,12 @@ export interface CatalogueEntry {
   title: Txt2;
   em?: string;
   lessons?: number;
-  /** where the `.emtraining` is downloaded from */
+  /** where the `.emtraining` is downloaded from (a release with its tag) */
   url: string;
+  /** MICRO-PT95 · the package's sha256: the download is checked against it */
+  sha256?: string;
+  /** MICRO-PT95 · the release that carries it (`training-YYYY-MM-DD`) */
+  release?: string;
 }
 export interface KnownPath {
   id: string;
@@ -40,21 +54,27 @@ export interface KnownPath {
   /** an address (reopens with a click) or a file name (asks for the file) */
   source: string;
   when: string;
+  /** MICRO-PT95 · the catalogue's sha256 of a package downloaded from it */
+  sha256?: string;
 }
 
 /** the site's catalogue (StratiGraph Academy, the em-academy courses) */
 export const TRAINING_SITE = "https://academy.stratigraph-eccch.eu";
-/** the catalogue an app reads: em-academy's `training/catalogo.json`, written
- *  by `impacchetta.py` (MICRO-PT93). Its branch is `master` (the repository's
- *  default, origin/HEAD on 22 Dec 2026), not `main` as PT92 had guessed */
-export const TRAINING_CATALOGUE_URL = "https://raw.githubusercontent.com/zalmoxes-laran/em-academy/master/training/catalogo.json";
-/** where a path's package is downloaded from (a release of em-academy) */
-export const TRAINING_RELEASE = "https://github.com/zalmoxes-laran/em-academy/releases/latest/download";
+/** the public repository of the training paths (MICRO-PT95) */
+export const TRAINING_REPOSITORY = "ExtendedMatrix/em-training";
+/** the catalogue an app reads: em-training's `catalogo.json` on `main`,
+ *  written by em-academy's `impacchetta.py --pubblica` (MICRO-PT95) */
+export const TRAINING_CATALOGUE_URL = `https://raw.githubusercontent.com/${TRAINING_REPOSITORY}/main/catalogo.json`;
+/** the release of the packages carried here (the tag, never «latest») */
+export const TRAINING_RELEASE_TAG = "training-2026-12-22";
+export const TRAINING_RELEASE = `https://github.com/${TRAINING_REPOSITORY}/releases/download/${TRAINING_RELEASE_TAG}`;
 
-/** the paths of em-academy `training/percorsi/` (21 Dec 2026) */
+/** the paths of em-training's catalogue on 22 Dec 2026, as `impacchetta.py
+ *  --pubblica --data 2026-12-22` writes them (same lessons and date, same bytes) */
 export const TRAINING_CATALOGUE: readonly CatalogueEntry[] = [
   { id: "vr2dch-2027", title: { it: "Extended Matrix, l'ABC", en: "Extended Matrix, the ABC" }, em: "1.6", lessons: 4,
-    url: `${TRAINING_RELEASE}/vr2dch-2027.emtraining` },
+    url: `${TRAINING_RELEASE}/vr2dch-2027.emtraining`, release: TRAINING_RELEASE_TAG,
+    sha256: "e3fcbd34e8fa318294f267e88fbac2dd3c3f00a900e50e2d1db807fe441c84d8" },
 ];
 
 const KNOWN_KEY = "emstudio.training.known";
@@ -90,24 +110,30 @@ export function catalogueOf(raw: unknown): CatalogueEntry[] | null {
   for (const p of r.paths as Array<Record<string, unknown>>) {
     if (!p || typeof p.id !== "string" || typeof p.url !== "string") continue;
     out.push({ id: p.id, title: (p.title ?? {}) as Txt2, em: typeof p.em === "string" ? p.em : undefined,
-      lessons: typeof p.lessons === "number" ? p.lessons : undefined, url: p.url });
+      lessons: typeof p.lessons === "number" ? p.lessons : undefined, url: p.url,
+      sha256: typeof p.sha256 === "string" && /^[0-9a-f]{64}$/i.test(p.sha256) ? p.sha256.toLowerCase() : undefined,
+      release: typeof p.release === "string" ? p.release : undefined });
   }
   return out;
 }
 
-/** the online catalogue, else the one carried here (`from` says which) */
-export async function fetchCatalogue(timeoutMs = 4000): Promise<{ from: "online" | "carried"; paths: CatalogueEntry[] }> {
+/** the online catalogue; when it does not answer, `unreachable` with the
+ *  paths carried here (shown, not downloadable) and why */
+export async function fetchCatalogue(timeoutMs = 4000, url = TRAINING_CATALOGUE_URL):
+    Promise<{ from: "online"; paths: CatalogueEntry[] } | { from: "unreachable"; paths: CatalogueEntry[]; why: string }> {
+  let why = "";
   try {
     const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : 0;
-    const res = await fetch(TRAINING_CATALOGUE_URL, { signal: ctl?.signal, cache: "no-store" });
+    const res = await fetch(url, { signal: ctl?.signal, cache: "no-store" });
     if (timer) clearTimeout(timer);
     if (res.ok) {
       const c = catalogueOf(await res.json());
       if (c && c.length) return { from: "online", paths: c };
-    }
-  } catch { /* offline, or not published */ }
-  return { from: "carried", paths: [...TRAINING_CATALOGUE] };
+      why = "no paths";
+    } else why = `HTTP ${res.status}`;
+  } catch (e) { why = e instanceof Error ? (e.name === "AbortError" ? "timeout" : e.message) : String(e); }
+  return { from: "unreachable", paths: [...TRAINING_CATALOGUE], why };
 }
 
 export interface TrainingWindowInput {
@@ -116,8 +142,9 @@ export interface TrainingWindowInput {
   known: KnownPath[];
   /** lessons done on this computer, by path */
   done: (pathId: string) => number;
-  catalogue: { from: "online" | "carried" | "asking"; paths: CatalogueEntry[] };
-  openAddress: (url: string, source: string) => void;
+  catalogue: { from: "online" | "unreachable" | "asking"; paths: CatalogueEntry[]; why?: string };
+  /** an address to open; `sha256` = the catalogue's, checked by the bridge */
+  openAddress: (url: string, source: string, sha256?: string) => void;
   openFile: () => void;
   openDialog: () => void;
   site: () => void;
@@ -164,7 +191,7 @@ export function renderTrainingWindow(host: HTMLElement, a: TrainingWindowInput):
     go.type = "button";
     go.title = k.source;
     go.dataset.trwOpen = k.id;
-    go.addEventListener("click", () => { if (isAddress(k.source)) a.openAddress(k.source, k.source); else a.openFile(); });
+    go.addEventListener("click", () => { if (isAddress(k.source)) a.openAddress(k.source, k.source, k.sha256); else a.openFile(); });
     row.append(name, meta, go);
     left.appendChild(row);
   }
@@ -183,8 +210,9 @@ export function renderTrainingWindow(host: HTMLElement, a: TrainingWindowInput):
   const right = el("section", "trw-col");
   right.dataset.trwCol = "catalogue";
   right.appendChild(el("h3", "trw-col-title", a.t("pt92.trw.catalogue")));
+  const off = a.catalogue.from !== "online";
   const src = el("p", "trw-src", a.catalogue.from === "asking" ? a.t("pt92.trw.asking")
-    : a.catalogue.from === "online" ? a.t("pt92.trw.fromOnline") : a.t("pt92.trw.fromCarried"));
+    : a.catalogue.from === "online" ? a.t("pt92.trw.fromOnline") : a.t("pt95.trw.unreachable", { why: a.catalogue.why || "—" }));
   src.dataset.trwFrom = a.catalogue.from;
   right.appendChild(src);
   const knownIds = new Set(a.known.map((k) => k.id));
@@ -196,9 +224,11 @@ export function renderTrainingWindow(host: HTMLElement, a: TrainingWindowInput):
     row.appendChild(el("div", "trw-meta", bits.filter(Boolean).join(" · ")));
     const dl = el("button", "insp-btn trw-go", a.t("pt92.trw.download"));
     dl.type = "button";
-    dl.title = a.t("pt92.trw.downloadTitle", { url: p.url });
     dl.dataset.trwDownload = p.id;
-    dl.addEventListener("click", () => a.openAddress(p.url, p.url));
+    // MICRO-PT95 · the catalogue not answering: the button does not pretend
+    dl.disabled = off;
+    dl.title = off ? a.t(a.catalogue.from === "asking" ? "pt92.trw.asking" : "pt95.trw.downloadOff") : a.t("pt92.trw.downloadTitle", { url: p.url });
+    dl.addEventListener("click", () => { if (!dl.disabled) a.openAddress(p.url, p.url, p.sha256); });
     row.appendChild(dl);
     right.appendChild(row);
   }

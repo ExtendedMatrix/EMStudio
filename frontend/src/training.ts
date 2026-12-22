@@ -32,6 +32,17 @@
  *   · `rappresenta` — the student draws, then «Hand in»: every false condition
  *     says its «correggi».
  *   · `domanda` — the student selects, then «Hand in»: `selezione`.
+ *
+ * MICRO-PT95 (E.D., 22 Dec 2026) · FORMAT 2, the public package. In the steps
+ * «rappresenta» and «domanda» each condition is a FINGERPRINT of its fact and
+ * the lesson's «bravo» and «correggi» travel SEALED (`sigillato`): the bridge
+ * fingerprints the facts of the student's graph with the package's salt,
+ * compares them, and opens the text the fact unlocks (`CondResult.text`,
+ * `bravo`). The words stay the lesson's: «right» (its bravo), the correction
+ * its author wrote when the act is wrong, its `aiuto` when something is simply
+ * missing. The defaults of `defaultFix` NAME the answer: never said in a sealed
+ * step — there EMStudio has two sentences of its own, generic and affirmative.
+ * A brake for whoever peeks, not a defence: the real check is the badge.
  */
 
 export type Lang = "it" | "en";
@@ -57,6 +68,12 @@ export interface Step {
   correggi?: Partial<Record<ConditionKind, Txt>>;
   /** an image of the lesson's folder (`immagini/…`) */
   immagine?: string;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  /** MICRO-PT95 · what is said when something is simply missing (the author's, never the answer) */
+  aiuto?: Txt;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  /** MICRO-PT95 · format 2: the conditions are fingerprints, the texts sealed */
+  sigillato?: number;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  /** MICRO-PT95 · the «bravo» sealed under the right facts */
+  bravo_chiuso?: string;
 }
 export interface Lesson { lezione: string; titolo: Txt; passi: Step[] }
 export interface PackLesson {
@@ -70,7 +87,18 @@ export interface PackLesson {
 }
 export interface Percorso { percorso: string; titolo: Txt; em?: string; lezioni: string[] }
 export interface Pack { manifest: Record<string, unknown>; percorso: Percorso; lezioni: PackLesson[] }
-export interface CondResult { kind: ConditionKind | null; ok: boolean; facts: Record<string, unknown> }
+export interface CondResult {
+  kind: ConditionKind | null;
+  ok: boolean;
+  facts: Record<string, unknown>;
+  /** MICRO-PT95 · a sealed step: the lesson's «correggi» opened by the fact that made it appear */
+  text?: Txt;
+}
+
+/** MICRO-PT95 · a step of format 2: fingerprints and sealed texts */
+export function isSealed(step: Step | null | undefined): boolean {
+  return !!step && !!step.sigillato;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+}
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -132,6 +160,9 @@ export interface Feedback { ok: boolean; lines: Said[] }
 export function wrongAct(r: CondResult): boolean {
   if (r.ok) return false;
   const f = r.facts ?? {};
+  // MICRO-PT95 · a sealed result: a variant met (the arrow reversed, another
+  // connector, the unit elsewhere), an absent edge that is there, another selection
+  if (f.variant || f.present || f.wrong) return true;
   if (r.kind === "arco_assente") return true;
   if (r.kind === "arco") return !!f.reversed || (Array.isArray(f.between) && f.between.length > 0);
   if (r.kind === "nodo") return Array.isArray(f.type);
@@ -197,8 +228,9 @@ export function unitsOf(c: Condition | undefined): string {
  * «Has same time» SU100: `arco` and `arco_assente` fail together, only the
  * lesson's `arco_assente` is said).
  */
-export function feedback(step: Step, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin"): Feedback {
+export function feedback(step: Step, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin", bravo?: Txt | null): Feedback {
   const ok = results.length > 0 && results.every((r) => r.ok);
+  if (isSealed(step)) return sealedFeedback(step, results, lang, t, at, ok, bravo);
   if (ok) return { ok, lines: [{ kind: null, ok: true, text: txt(step.bravo, lang) || t("training.bravoDefault") }] };
   const lines: Said[] = [];
   const seen = new Set<string>();
@@ -215,6 +247,33 @@ export function feedback(step: Step, results: CondResult[], lang: Lang, t: T, at
     seen.add(text);
     lines.push({ kind: r.kind, ok: false, text });
   });
+  return { ok, lines };
+}
+
+/**
+ * MICRO-PT95 · the words of a SEALED step. Held: the lesson's «bravo» as the
+ * bridge opened it (the default when it wrote none). Not held: the lesson's
+ * corrections the bridge opened, once each; `correggi.selezione` (in clear) for
+ * another selection; for a wrong act the lesson wrote nothing for, ONE generic
+ * sentence of EMStudio, only when no correction of the lesson is said (one
+ * error, one sentence — MICRO-PT70); for what is simply missing, the lesson's
+ * `aiuto`, else EMStudio's generic one, once. Never `defaultFix`: it names the
+ * answer.
+ */
+function sealedFeedback(step: Step, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin", ok: boolean, bravo?: Txt | null): Feedback {
+  if (ok) return { ok, lines: [{ kind: null, ok: true, text: txt(bravo ?? undefined, lang) || t("training.bravoDefault") }] };
+  const lines: Said[] = [];
+  const seen = new Set<string>();
+  const push = (kind: ConditionKind | null, text: string) => { if (text && !seen.has(text)) { seen.add(text); lines.push({ kind, ok: false, text }); } };
+  const shown = results.filter((r) => !r.ok && !(at === "gesture" && !wrongAct(r)));
+  for (const r of shown) {
+    if (r.kind === "selezione" && r.facts?.wrong) push(r.kind, txt(step.correggi?.selezione, lang));
+    else if (r.text) push(r.kind, txt(r.text, lang));
+  }
+  const silentWrong = shown.find((r) => wrongAct(r) && !r.text && !(r.kind === "selezione" && txt(step.correggi?.selezione, lang)));
+  if (silentWrong && !lines.length) push(silentWrong.kind, t("training.fix.sealedWrong"));
+  const missing = shown.find((r) => !wrongAct(r));
+  if (missing) push(missing.kind, txt(step.aiuto, lang) || t("training.aiutoDefault"));   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
   return { ok, lines };
 }
 
@@ -295,10 +354,10 @@ export function startLesson(run: Run, i: number): void {
 /** The answer of the bridge on the current step: what is said, and whether
  *  the step is passed (then the run moves on; the lesson's last step finishes
  *  it and the progress is written). Gives back `"next" | "finished" | "stay"`. */
-export function applyAnswer(run: Run, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin"): "next" | "finished" | "stay" {
+export function applyAnswer(run: Run, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin", bravo?: Txt | null): "next" | "finished" | "stay" {
   const step = currentStep(run);
   if (!step) return "stay";
-  const fb = feedback(step, results, lang, t, at);
+  const fb = feedback(step, results, lang, t, at, bravo);
   if (!fb.ok) {
     run.said = fb.lines;
     return "stay";
