@@ -17,6 +17,11 @@
  * from `training/percorsi/` on 21 Dec 2026), each entry downloadable from
  * the release address `TRAINING_RELEASE`. What em-academy needs to publish is
  * written in the MICRO-PT92 report.
+ *
+ * MICRO-PT93 (22 Dec 2026) · em-academy publishes it: `impacchetta.py` writes
+ * `training/catalogo.json` in the form `catalogueOf` reads (committed on its
+ * branch `master`); the packages are the assets of its latest release (built
+ * into `training/dist/`, not committed, the release made from the chat).
  */
 
 export type Txt2 = { it?: string; en?: string };
@@ -39,8 +44,10 @@ export interface KnownPath {
 
 /** the site's catalogue (StratiGraph Academy, the em-academy courses) */
 export const TRAINING_SITE = "https://academy.stratigraph-eccch.eu";
-/** the catalogue an app reads, when em-academy publishes it */
-export const TRAINING_CATALOGUE_URL = "https://raw.githubusercontent.com/zalmoxes-laran/em-academy/main/training/catalogo.json";
+/** the catalogue an app reads: em-academy's `training/catalogo.json`, written
+ *  by `impacchetta.py` (MICRO-PT93). Its branch is `master` (the repository's
+ *  default, origin/HEAD on 22 Dec 2026), not `main` as PT92 had guessed */
+export const TRAINING_CATALOGUE_URL = "https://raw.githubusercontent.com/zalmoxes-laran/em-academy/master/training/catalogo.json";
 /** where a path's package is downloaded from (a release of em-academy) */
 export const TRAINING_RELEASE = "https://github.com/zalmoxes-laran/em-academy/releases/latest/download";
 
