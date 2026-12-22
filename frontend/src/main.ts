@@ -88025,7 +88025,7 @@ const pt96Plans = new Map<string, Pt96Plan>();
 function pt96Plan(): Pt96Plan | null {
   const st = store;
   const closed = pt96Closed();
-  if (!st || !closed.size) return null;
+  if (!FM_ON || !st || !closed.size) return null;
   const ans = pt93Lives();
   if (!ans) return null;
   const k = `${pt92LivesAnswer?.key ?? ""}|${st.doc.graph.edges.length}|${[...closed].sort().join(",")}`;
@@ -88281,7 +88281,7 @@ function pt96LineInspector(host: HTMLElement, edge: EmEdge): boolean {
  *  only when the datamodel admits its type) */
 function pt96InspectorInto(host: HTMLElement, id: string): void {
   const st = store;
-  if (!st) return;
+  if (!FM_ON || !st) return;
   const plan = pt96Plan();
   if (!plan) return;
   const nm = (x: string): string => String(st.node(x)?.name ?? x);
@@ -88334,7 +88334,7 @@ function pt96InspectorInto(host: HTMLElement, id: string): void {
 /** the unit in between made a member: asked, then ONE step («Annulla» in the toast) */
 async function pt96AddMember(unit: string, work: string): Promise<boolean> {
   const st = store;
-  if (!st || refuseReadOnly()) return false;
+  if (!FM_ON || !st || refuseReadOnly()) return false;
   if (!jarCanBeMember(st.node(unit)?.node_type)) { toast(t("pt96.betweenRefused", { type: datamodelTypeLabel(String(st.node(unit)?.node_type ?? "")), work: String(st.node(work)?.name ?? work) })); return false; }
   const ok = await askConfirm(t("pt96.betweenAsk", { unit: String(st.node(unit)?.name ?? unit), work: String(st.node(work)?.name ?? work) }), { kind: "pt96-add" });
   if (!ok || store !== st) return false;
@@ -88422,7 +88422,7 @@ function pt96IsClosedNode(id: string | null | undefined): boolean {
  *  name already there (name compared without case and spaces at the ends) */
 function pt96SameWork(name: string, members: readonly string[]): string | null {
   const st = store;
-  if (!st) return null;
+  if (!FM_ON || !st) return null;
   const want = name.trim().toLowerCase();
   const set = new Set(members);
   for (const n of st.liveNodes()) {
