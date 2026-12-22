@@ -714,7 +714,7 @@ const BUILTIN_WORKSPACES: WorkspacePreset[] = [
 // tre modi: 3D, Mappa, Cubo dei dati») · the tab left the bar: it is PARKED
 // below (its saved desk carried through untouched, a persisted active id
 // «functional» falls back to Stratigraphy), and its desk stays reachable as a
-// model of the «+» («functional-desk», «functional-a», «functional-b»).
+// model of the «+» («functional-desk»; MICRO-PT93: A and B are gone).
 
 /**
  * PARKED · the arrangements that left the bar on 28 September 2026 and wait to
@@ -790,10 +790,9 @@ export const WORKSPACE_TEMPLATES: WorkspacePreset[] = [
     // MICRO-PT51 · the PT28 desk, with the Outliner: the «+» gives the tab's own desk)
     { id: "functional-desk", labelKey: "ws.functionalDesk", hintKey: "ws.qFunctional", icon: "{}", windowType: "graph" as WindowType,
       arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_DESK_PT28)) as Arrangement },
-    { id: "functional-a", labelKey: "ws.functionalA", hintKey: "ws.qFunctional", icon: "{}", windowType: "graph" as WindowType,
-      arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_A_PT11)) as Arrangement },
-    { id: "functional-b", labelKey: "ws.functionalB", hintKey: "ws.qFunctional", icon: "{}", windowType: "graph" as WindowType,
-      arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_B_PT11)) as Arrangement },
+    // MICRO-PT93 (E.D., 21 Dec 2026: «resta solo la scrivania del Palinsesto;
+    // i vecchi modelli A e B si tolgono») · A and B are gone from the «+»; a
+    // workspace made from one of them opens on the desk (`loadCustom`)
   ] : []),
 ];
 
@@ -826,13 +825,26 @@ export function addWorkspaceFromTemplate(templateId: string, label: string): Wor
 
 const CUSTOM_KEY = "emstudio.workspaces.custom";
 
+/** MICRO-PT93 · the person's workspaces made from the old models A or B of the
+ *  Palimpsest (their arrangement is still the model's): reopened on the desk */
+export const REOPENED_ON_DESK = new Set<string>();
+function onDeskIfOldModel(w: WorkspacePreset): WorkspacePreset {
+  if (!FUNCTIONAL_ON || w.hintKey !== "ws.qFunctional" || !w.arrangement || !Array.isArray(w.arrangement.wins)) return w;
+  let sig = "";
+  try { sig = arrangementSignature(w.arrangement); } catch { return w; }
+  const old = [FUNCTIONAL_A_PT11, FUNCTIONAL_B_PT11, FUNCTIONAL_A, FUNCTIONAL_B].map((a) => arrangementSignature(a));
+  if (!old.includes(sig)) return w;
+  REOPENED_ON_DESK.add(w.id);
+  return { ...w, arrangement: JSON.parse(JSON.stringify(FUNCTIONAL_DESK_PT28)) as Arrangement };
+}
+
 function loadCustom(): WorkspacePreset[] {
   try {
     const raw = localStorage.getItem(CUSTOM_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as WorkspacePreset[];
+    const parsed = (JSON.parse(raw) as WorkspacePreset[]);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    return parsed.map((w) => (w && typeof w.id === "string" ? onDeskIfOldModel(w) : w)).filter(
       (w) =>
         w && typeof w.id === "string" &&
         ![...BUILTIN_WORKSPACES, ...PARKED_WORKSPACES].some((b) => b.id === w.id),
@@ -1343,6 +1355,12 @@ function loadRegistry(): Registry {
         migratedOnLoad = true;
       }
     }
+    // MICRO-PT93 · a workspace of the old models A / B: its saved arrangement
+    // goes, it opens on the desk (`onDeskIfOldModel`)
+    for (const id of REOPENED_ON_DESK) {
+      if ((parsed as Record<string, unknown>)[id]) { delete (parsed as Record<string, unknown>)[id]; }
+      migratedOnLoad = true;
+    }
     for (const preset of WORKSPACES) {
       const entry = parsed[preset.id];
       if (!entry || !Array.isArray(entry.wins) || entry.wins.length === 0)
@@ -1427,6 +1445,8 @@ const parkedSaved: Record<string, unknown> = (() => {
 
 // SHIFT-A · a migrated arrangement is written back once, at load
 if (migratedOnLoad) queueMicrotask(() => persistWindows());
+// MICRO-PT93 · …and the workspace itself is saved with the desk's arrangement
+if (REOPENED_ON_DESK.size) queueMicrotask(() => persistCustom());
 
 function persistWindows(): void {
   try {

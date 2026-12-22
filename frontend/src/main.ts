@@ -613,7 +613,7 @@ const LC_ON = LAB && featureOn("landscape-cube");
 import { lcPlanOf, planLassoAt, renderFunctionalPlanInto, setPlanView } from "./landscape-cube";
 // MICRO-PT11 · EMBARGO (landscape-cube) · the Data cube: the cube, the plan by horizon, the exploded view
 import { dcLegend, dcStateOf, renderDataCubeInto, type DcMode } from "./landscape-cube";
-import { fpAccept, fpAcceptAll, fpAreaAccept, fpList, fpAsk, fpAskAi, fpDiscard, fpRename, fpShow, fpState, renderFunctionalProposalsInto, setProposalsHost,
+import { fpAccept, fpAcceptAll, fpAreaAccept, fpAsk, fpAskAi, fpDiscard, fpRename, fpShow, fpState, renderFunctionalProposalsInto, setProposalsHost,
          type Proposal } from "./functional-proposals";
 const FW_ON = LAB && featureOn("functional-workspace");
 // MICRO-PT43 · EMBARGO (hdt-panel) · the HDT panel (the twin of a work, its
@@ -702,6 +702,17 @@ const pt92GeoOf = new Map<string, GeoSpace>();
 /** MICRO-PT92 P1 · the Palimpsest desk is a model of the «+» (lab, its switch on) */
 const FUNCTIONAL_DESK_ON = WORKSPACE_TEMPLATES.some((w) => w.id === "functional-desk");
 let pt92PropsCache: { st: DocumentStore; rev: number; lang: string; v: ReturnType<typeof unitPropertyMeasure> } | null = null;
+// MICRO-PT93 · the works' FRAMES of the Matrix facet (work-frames.ts): per
+// window, the works the person closed, and the windows that turned them off;
+// the scene without what a closed frame holds → the scene it was cut from
+import { drawWorkFrames, drawWorkPlates, frameAt as pt93FrameAt, plateOf as pt93PlateOf, hiddenNodes as pt93Hidden, workFrames as pt93Frames, type WorkFrames as Pt93Frames } from "./work-frames";
+const pt93Closed = new Map<string, Set<string>>();
+const pt93FramesOff = new Set<string>();
+const pt93BaseOf = new WeakMap<object, Scene>();
+const pt93Cut = new WeakMap<object, { k: string; sc: Scene }>();
+const pt93Memo = new Map<string, { base: Scene; ans: Pt92Lives; ck: string; fr: Pt93Frames }>();
+/** MICRO-PT93 · the Palimpsest desk made from the «+» model, remembered by its id */
+const PT93_DESK_KEY = "emstudio.palimpsestDesk";
 const PT92_ORDER: readonly string[][] = [
   ["frame", "pt92-facet", "desk-card", "hdto", "setup-substudies"],
   ["setup-hdt", "objects"],
@@ -1107,6 +1118,7 @@ function openGraphTab(from: Win, v: "landscape" | "pattern"): void {
   if (w && w.type === "graph") graphViewGo(w, v);
 }
 function openReview(from: Win, tab: "warnings" | "proposals"): void {
+  if (tab === "proposals") { pt93ShowProposals(); return; }   // MICRO-PT93 · a tab of the Inspector
   const there = windowsOf().find((w) => w.type === "table" && currentSheetKey(w) === "Issues");
   const w = there ?? from;
   if (!there) { if (w.type !== "table") transformWindowOf(w, "table"); }
@@ -1300,7 +1312,6 @@ import {
   emDataFilter,
   hasEmDataFacets,
   clearEmDataFilters,
-  setIssuesOuter,
 } from "./emdata";
 import { addQualiaClaim, addRow, deleteRow } from "./em-data";
 import * as SP from "./sheet-print";
@@ -4839,7 +4850,12 @@ function paintGraphWindow(p: GraphPaint): void {
   const selectedEdgeIdx = selectedEdge
     ? s.edges.findIndex((se) => sameEdge(se.edge, selectedEdge!))
     : -1;
+  // MICRO-PT93 · the works' frames of a Matrix (computed on the scene before a closed frame cut it)
+  const pt93Fr = p.mode === "matrix" ? pt93FramesFor(p.winId, pt93BaseOf.get(s) ?? s) : null;
   const renderState: Parameters<typeof render>[3] = {
+      underlay: pt93Fr && pt93Fr.frames.length
+        ? (ctx: CanvasRenderingContext2D, scale: number) => drawWorkFrames(ctx, pt93Fr, scale, pt93Ink(), new Set([...selIds, ...(selId ? [selId] : [])]))
+        : null,
       hoverId: live?.hoverId ?? null,
       selectedId: selId,
       selectedIds: selIds,
@@ -4887,6 +4903,13 @@ function paintGraphWindow(p: GraphPaint): void {
   pt88CrownScope = p.mode === "graph" && pt88WorkWins.has(p.winId);
   if (pt88CrownScope) pt88AskCrowns();
   try { render(c, s, vp, renderState, w, h); } finally { pt88CrownScope = false; }
+  // MICRO-PT93 · the frames' plates over the drawing (what a click reaches first)
+  if (pt93Fr && pt93Fr.frames.length) {
+    c.save();
+    c.setTransform(dpr * vp.scale, 0, 0, dpr * vp.scale, dpr * vp.x, dpr * vp.y);
+    drawWorkPlates(c, pt93Fr, vp.scale, pt93Ink(), new Set([...selIds, ...(selId ? [selId] : [])]), pt93MinX(vp));
+    c.restore();
+  }
   // MICRO-LAB bande-2 · a Matrix just framed opens with its bands' headers
   // (the chips, pinned to the left of the screen) clear of the boxes: the
   // camera moves right by what the widest overlap asks, once
@@ -9000,7 +9023,8 @@ function sceneOfWin(winId: string | null | undefined, mode: ViewKind): Scene | n
   // functional unit) the Matrix as it is WITHOUT its activities: the page
   // decides that the view by activity is off, not the plan
   if (FO_ON && mode === "matrix" && sc && foOn(winId) && !hzWin(winId)) return foSceneOf(sc) ?? foNoActivities(sc);
-  return sc;
+  // MICRO-PT93 · a Matrix with closed works' frames: a copy without what they hold
+  return sc && winId ? pt93SceneCut(winId, mode, sc) : sc;
 }
 
 /** MICRO-MF06 · EMBARGO · the Matrix scene without its activities (boxes,
@@ -24532,40 +24556,46 @@ if (HDT_ON) document.getElementById("btn-open-hdt")?.addEventListener("click", (
 // Review on this tab, `migrateWin`); what GENERATES proposals is a tool
 // (Edit ▸ Proposals ▸, F3, and the tab's own buttons).
 type ReviewTab = "warnings" | "proposals";
-function rvTabOf(win: Win | undefined): ReviewTab {
-  return FW_ON && FM_ON && !!win && winCurrent(win, "table.reviewTab") === "proposals" ? "proposals" : "warnings";
-}
+// MICRO-PT93 · the Review is the warnings again: «Proposals» is a tab of the
+// Inspector (`pt93ShowProposals`); a Review asked on «Proposals» opens it
 function rvSetTab(win: Win, tab: ReviewTab): void {
   if (!(FW_ON && FM_ON)) return;
-  setWinCurrent(win, "table.reviewTab", tab === "proposals" ? "proposals" : null);
-  if (tab === "proposals") fpAsk();
+  setWinCurrent(win, "table.reviewTab", null);
+  if (tab === "proposals") { pt93ShowProposals(); return; }
   renderEmData();
   renderAreaHeaders();
 }
-/** the Review on «Proposals» follows the proposals (an answer, an accept) */
+/** MICRO-PT93 · the Inspector's tab «Proposals» follows the proposals (an
+ *  answer, an accept): the Inspector windows showing it repaint */
 function rvRefresh(): void {
   if (!(FW_ON && FM_ON)) return;
-  if (windowsOf().some((w) => w.type === "table" && currentSheetKey(w) === "Issues" && rvTabOf(w) === "proposals")) renderEmData();
+  for (const w of windowsOf()) if (w.type === "inspector" && panelIdOf(w) === "proposals") surfaceOf(w.id)?.refresh();
+}
+/**
+ * MICRO-PT93 (E.D., 21 Dec 2026: «la Revisione con le Proposte diventa una
+ * scheda Proposte dell'Inspector … Modifica ▸ Proposte e F3 portano lì; il
+ * pulsante della riga vuota resta, e apre la scheda») · the Inspector on its
+ * tab «Proposals»: the one on screen (the first), else one opened beside the
+ * graph (`ensureInspectorWin`). The Review keeps the warnings only: its tab
+ * «Proposals» is gone (a saved Review on it opens on the warnings).
+ */
+function pt93ShowProposals(): Win | null {
+  if (!(FW_ON && FM_ON)) return null;
+  const w = ensureInspectorWin();
+  if (!w) return null;
+  setWinCurrent(w, "panel", "proposals");
+  fpAsk();
+  renderAreaHeaders();
+  surfaceOf(w.id)?.refresh();
+  const area = winAreas.get(w.id);
+  area?.classList.add("fw-flash");
+  setTimeout(() => area?.classList.remove("fw-flash"), 900);
+  return w;
 }
 if (FW_ON && FM_ON) {
-  setIssuesOuter((win) => {
-    // the count of the proposals once they were asked (before: none, never a «0» that is not one)
-    const open = fpState()?.activities === "ok" ? fpList().filter((p) => p.status === "open").length : null;
-    return {
-      tabs: [{ key: "warnings", label: t("rv.tab.warnings"), title: t("rv.tab.warningsTitle"), count: allIssues().length },
-             { key: "proposals", label: t("rv.tab.proposals"), title: t("rv.tab.proposalsTitle"), count: open }],
-      current: rvTabOf(win),
-      draw: (pane) => { if (win && FW_ON) renderFunctionalProposalsInto(pane, win.id); },
-      pick: (k) => { if (win) rvSetTab(win, k === "proposals" ? "proposals" : "warnings"); },
-    };
-  });
-  // the tools (Edit ▸ Proposals ▸, F3): the Review on «Proposals» in sight, then the verb
-  const toolThen = (run: () => void): void => {
-    const w = windowsOf().find((x) => x.type === "table" && currentSheetKey(x) === "Issues");
-    if (w) rvSetTab(w, "proposals");
-    else if (!WORKSPACES.some((x) => x.id === "functional")) openReview(activeWin(), "proposals");
-    run();
-  };
+  // the tools (Edit ▸ Proposals ▸, F3): the Inspector on «Proposals» in sight, then the verb
+  const toolThen = (run: () => void): void => { pt93ShowProposals(); run(); };
+  document.getElementById("btn-rv-show-proposals")?.addEventListener("click", () => { pt93ShowProposals(); });
   document.getElementById("btn-rv-ai-selection")?.addEventListener("click", () => toolThen(() => { void fpAskAi("selection"); }));
   document.getElementById("btn-rv-ai-graph")?.addEventListener("click", () => toolThen(() => { void fpAskAi("graph"); }));
   document.getElementById("btn-rv-accept-activities")?.addEventListener("click", () => toolThen(() => { fpAcceptAll("activity"); }));
@@ -24861,15 +24891,8 @@ function fwEmptyRow(el: HTMLElement): void {
     b.addEventListener("click", (e) => { e.stopPropagation(); run(); });
     row.appendChild(b);
   };
-  if (FW_ON) act("proposals", t("fw.empty.proposals"), t("fw.empty.proposalsTitle"), () => {
-    // MICRO-PT11 · the Proposals are a tab of the Review: the Review on it
-    const w = windowsOf().find((x) => x.type === "functional-proposals")
-      ?? windowsOf().find((x) => x.type === "table" && currentSheetKey(x) === "Issues");
-    if (w && w.type === "table") rvSetTab(w, "proposals");
-    if (w) { winAreas.get(w.id)?.scrollIntoView?.({ block: "nearest" }); winAreas.get(w.id)?.classList.add("fw-flash"); setTimeout(() => winAreas.get(w.id)?.classList.remove("fw-flash"), 900); }
-    else if (WORKSPACES.some((x) => x.id === "functional")) setWorkspace("functional" as WorkspaceId);
-    else openReview(activeWin(), "proposals");   // MICRO-PT92 P1 · the Palimpsest tab parked: the Review where you are
-  });
+  // MICRO-PT93 · the Proposals are a tab of the Inspector: the button opens it
+  if (FW_ON) act("proposals", t("fw.empty.proposals"), t("fw.empty.proposalsTitle"), () => { pt93ShowProposals(); });
   act("read-as", t("fo.empty.readAs"), t("fo.empty.readAsTitle"), () => { void jarReadAs(); });
   const proof = FO_ON ? foProofPath() : null;
   if (FO_ON && proof && foProofThere(proof)) act("proof", t("fo.empty.proof"), t("fo.empty.proofTitle", { name: paths.basename(proof) }),
@@ -38150,6 +38173,12 @@ function mountGraphCanvas(cv: HTMLCanvasElement, mini: HTMLCanvasElement,
   bandHost.addEventListener("pointerdown", (e) => e.stopPropagation());
   bandHost.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
   cv.parentElement?.appendChild(bandHost);
+  // MICRO-PT93 · the works' frames' row of a Matrix (in the flow, under the facets)
+  const frameToolsHost = document.createElement("div");
+  frameToolsHost.className = "pt93-frame-tools hidden";
+  frameToolsHost.dataset.pt93FrameTools = winId;
+  frameToolsHost.addEventListener("pointerdown", (e) => e.stopPropagation());
+  cv.parentElement?.appendChild(frameToolsHost);
   const mount: GraphMount = {
     winId,
     cv,
@@ -38166,6 +38195,7 @@ function mountGraphCanvas(cv: HTMLCanvasElement, mini: HTMLCanvasElement,
       if (empty) fillGraphEmpty(hint, win, mode);
       if (pt86PaintFacets(winId, cv, facetHost, facetEmptyHost, mode, !!here)) hint.classList.add("hidden");
       pt92PaintBands(winId, cv, bandHost, mode, !!here);
+      pt93PaintFrameTools(winId, facetHost, frameToolsHost, mode);
       // MICRO-MF06 · EMBARGO · the overlay on a graph with no functional unit:
       // a row in the area says so, with the three ways in
       if (FO_ON) foEmptyRow(cv, winId, mode === "matrix" && !here && !empty && foOn(winId) && !hzWin(winId)
@@ -38329,8 +38359,7 @@ function foEmptyRow(cv: HTMLCanvasElement, winId: string, show: boolean): void {
   if (row.style.top !== top) row.style.top = top;
   const proof = foProofPath();
   const proofThere = !!proof && foProofThere(proof);
-  const wsThere = WORKSPACES.some((w) => w.id === "functional");
-  const k = `${getLocale()}:${FM_ON ? 1 : 0}:${wsThere ? 1 : 0}:${proofThere ? proof : "-"}`;
+  const k = `${getLocale()}:${FM_ON ? 1 : 0}:${proofThere ? proof : "-"}`;
   if (row.dataset.k === k) return;
   row.dataset.k = k;
   row.textContent = "";
@@ -38352,8 +38381,8 @@ function foEmptyRow(cv: HTMLCanvasElement, winId: string, show: boolean): void {
   // «Read as…» writes a membership: the jar is of the Functional Matrix (MF05)
   if (FM_ON) act("read-as", t("fo.empty.readAs"), t("fo.empty.readAsTitle"), () => { void jarReadAs(); });
   // MICRO-PT92 P1 · the tab is parked: the action opens the Palimpsest desk from its «+» model
-  if (wsThere) act("workspace", t("fo.empty.workspace"), t("fo.empty.workspaceTitle"), () => setWorkspace("functional" as WorkspaceId));
-  else if (FUNCTIONAL_DESK_ON) act("workspace", t("fo.empty.workspace"), t("fo.empty.workspaceTitle"), () => { pt92OpenPalimpsest(); });
+  // MICRO-PT93 · «Apri la scrivania del palinsesto»: made from the model once, then reopened
+  if (FUNCTIONAL_DESK_ON) act("workspace", t("pt93.openDesk"), t("pt93.openDeskTitle"), () => { pt92OpenPalimpsest(); });
   if (proofThere && proof) act("proof", t("fo.empty.proof"), t("fo.empty.proofTitle", { name: paths.basename(proof) }),
                                () => { void foOpenProof(proof); });
 }
@@ -77269,7 +77298,11 @@ const PANEL_TABS: Partial<Record<WindowType, { id: string; labelKey: string }[]>
   // their graphs and every dimension of a graph («nodelist», the list of the
   // units, is its «Units» branch; a saved «current.panel» naming it falls back)
   outliner: [{ id: "unified", labelKey: "panel.outliner" }],
-  inspector: [{ id: "inspector", labelKey: "panel.inspector" }],
+  inspector: [{ id: "inspector", labelKey: "panel.inspector" },
+              // MICRO-PT93 (E.D., 21 Dec 2026: «la Revisione con le Proposte
+              // diventa una scheda Proposte dell'Inspector, perché le proposte
+              // riguardano i nodi selezionati») · lab, under the Review's embargo
+              ...(FW_ON && FM_ON ? [{ id: "proposals", labelKey: "pt93.tabProposals" }] : [])],
 };
 
 /*
@@ -77353,6 +77386,14 @@ function mountPanel(panelId: string, host: HTMLElement, win: Win): PanelMount {
   }
   if (panelId === "inspector") {
     const paint = (): void => renderInspectorInto(host);
+    paint();
+    return { refresh: paint };
+  }
+  // MICRO-PT93 · the Inspector's tab «Proposals»: the proposals' own panel
+  // (from the activities, from the AI on the selection or the graph)
+  if (panelId === "proposals" && FW_ON && FM_ON) {
+    fpAsk();
+    const paint = (): void => renderFunctionalProposalsInto(host, win.id);
     paint();
     return { refresh: paint };
   }
@@ -79065,10 +79106,13 @@ function buildHeaderStrip(win: Win): HTMLElement {
   const tabs = PANEL_TABS[win.type];
   if (tabs && tabs.length > 1) {
     const showing = panelIdOf(win);
+    strip.classList.add("win-strip-tabs");
     for (const tab of tabs) {
       const chip = document.createElement("button");
       chip.className = "panel-tab win-strip-tab"
         + (tab.id === showing ? " active" : "");
+      chip.dataset.panelTab = tab.id;   // MICRO-PT93 · the Inspector's «Proposals» found by the checks
+      chip.setAttribute("aria-pressed", tab.id === showing ? "true" : "false");
       chip.textContent = t(tab.labelKey);
       chip.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -80822,6 +80866,14 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
       canvas.setPointerCapture(e.pointerId);
       return;
     }
+    // MICRO-PT93 · a work frame's plate is drawn over the nodes: the press is
+    // its (the click is resolved at the release, `pt93OnHead`), not the node's under it
+    if (e.button === 0 && view === "matrix" && !inContext() && pt93HitAt(winId, s, w.x, w.y)) {
+      dragMode = "marquee";
+      marquee = { x0: w.x, y0: w.y, x1: w.x, y1: w.y };
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     const hit = hitTest(s, w.x, w.y, hitTol());
     // MICRO-BADGE-PD · the soloing of a paradata group draws its instances too
     // MICRO-GLIFI-OVERLAY-CONTINUITA p.3 · …and so is a continuity node: the
@@ -81513,9 +81565,12 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
         // the cursor, otherwise clear the selection
         // MICRO-MF02 · EMBARGO · …unless it is the label row of a brace of the
         // functional overlay: that selects its functional unit
-        const brace = FO_ON && s.functional ? hitBrace(s, w.x, w.y) : null;
-        const ei = brace ? -1 : pickEdgeAt(w.x, w.y);
-        if (brace) select(brace.unit);
+        // MICRO-PT93 · the head of a work's frame: «▸/▾» opens or closes it, the name selects the work
+        const fh = view === "matrix" && !inContext() ? pt93HitAt(winId, s, w.x, w.y) : null;
+        const brace = !fh && FO_ON && s.functional ? hitBrace(s, w.x, w.y) : null;
+        const ei = brace || fh ? -1 : pickEdgeAt(w.x, w.y);
+        if (fh) pt93OnHead(winId, fh);
+        else if (brace) select(brace.unit);
         else if (ei >= 0) selectEdge(s.edges[ei].edge);
         else select(null);
       }
@@ -81530,6 +81585,11 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
       if (FO_ON && !hit && s.functional) {
         const b = hitBrace(s, w.x, w.y);
         if (b) { select(b.unit); return; }
+      }
+      // MICRO-PT93 · the head of a work's frame (no node under the pointer)
+      if (!hit && view === "matrix" && !inContext()) {
+        const fh = pt93HitAt(winId, s, w.x, w.y);
+        if (fh) { pt93OnHead(winId, fh); return; }
       }
       // group container ± toggle
       const toggle = hitGroupToggle(s, w.x, w.y);
@@ -87696,6 +87756,146 @@ function pt92PaintBands(winId: string, cv: HTMLCanvasElement, host: HTMLElement,
     selected: new Set(sel),
   });
 }
+// ── MICRO-PT93 · THE WORKS' FRAMES OF THE MATRIX FACET (F4, second half) ────
+//
+// E.D. (21 Dec 2026, «ok a tutte», PT92's F4): in the Matrix facet each work
+// is a frame that closes, around its units, with the SAME rule as the bands —
+// the life from s3Dgraphy through `/work-lives` (the answer the bands already
+// ask, `pt92AskLives`), the members inside. Geometry only here
+// (work-frames.ts); a closed frame is a view state of the window, never written.
+
+/** does this window draw the works' frames? A Matrix graph window, not the
+ *  Chain, not in a context, not read by horizons, not with the lab's pattern
+ *  braces on (they say the same works their own way) */
+function pt93FramesEligible(winId: string | null | undefined, mode: ViewKind): boolean {
+  if (!winId || mode !== "matrix" || !store || contextIn(winId) || hzWin(winId)) return false;
+  if (FO_ON && foOn(winId)) return false;
+  const w = winById(winId);
+  return !!w && w.type === "graph" && !isChainWin(w);
+}
+function pt93FramesOn(winId: string | null | undefined, mode: ViewKind): boolean {
+  return pt93FramesEligible(winId, mode) && !pt93FramesOff.has(winId!);
+}
+/** the works' lives of the graph in front (the last answer of this graph: a
+ *  frame does not blink while the bridge answers an edit) */
+function pt93Lives(): Pt92Lives | null {
+  const st = store;
+  if (!st) return null;
+  pt92AskLives();
+  const a = pt92LivesAnswer;
+  return a && a.v && a.key.startsWith(`${st.doc.graph.graph_id}:`) ? a.v : null;
+}
+/** the frames of a window, on the scene before a closed frame cut it */
+function pt93FramesFor(winId: string, base: Scene | null): Pt93Frames | null {
+  if (!base || !pt93FramesOn(winId, "matrix")) return null;
+  const ans = pt93Lives();
+  if (!ans || !ans.works.length) return null;
+  const closed = pt93Closed.get(winId) ?? new Set<string>();
+  // the chrome keeps its screen size: the geometry follows the zoom (to 2 digits)
+  const scale = Number(viewportFor(winId, "matrix").scale.toPrecision(2));
+  const ck = `${[...closed].sort().join(",")}@${scale}`;
+  const m = pt93Memo.get(winId);
+  if (m && m.base === base && m.ans === ans && m.ck === ck) return m.fr;
+  const fr = pt93Frames(ans, base, closed, scale);
+  pt93Memo.set(winId, { base, ans, ck, fr });
+  return fr;
+}
+/** sceneOfWin's last step: what closed frames hold leaves a copy of the scene */
+function pt93SceneCut(winId: string, mode: ViewKind, sc: Scene): Scene {
+  if (!pt93Closed.get(winId)?.size || !pt93FramesOn(winId, mode)) return sc;
+  const fr = pt93FramesFor(winId, sc);
+  const hide = fr ? pt93Hidden(fr) : new Set<string>();
+  if (!hide.size) return sc;
+  const k = `${winId}|${[...hide].sort().join(",")}`;
+  const memo = pt93Cut.get(sc);
+  if (memo && memo.k === k) return memo.sc;
+  const nodes = sc.nodes.filter((n) => !hide.has(n.id));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const edges = sc.edges.filter((e) => byId.has(e.source) && byId.has(e.target));
+  const groups = (sc.groups ?? []).filter((g) => !hide.has(g.id));
+  const keepMap = (m?: Map<string, string>): Map<string, string> | undefined =>
+    m ? new Map([...m].filter(([a, b]) => byId.has(a) && !hide.has(b))) : undefined;
+  const cut: Scene = { ...sc, nodes, byId, edges, groups, groupsById: new Map(groups.map((g) => [g.id, g])),
+                       memberOf: keepMap(sc.memberOf), outlineOf: keepMap(sc.outlineOf),
+                       arrangedIn: keepMap(sc.arrangedIn) };
+  pt93Cut.set(sc, { k, sc: cut });
+  pt93BaseOf.set(cut, sc);
+  return cut;
+}
+/** the head of a frame under a world point of a window's scene */
+function pt93HitAt(winId: string, s: Scene, wx: number, wy: number): ReturnType<typeof pt93FrameAt> {
+  const fr = pt93FramesFor(winId, pt93BaseOf.get(s) ?? s);
+  const vp = viewportFor(winId, "matrix");
+  return fr ? pt93FrameAt(fr, wx, wy, vp.scale, (n) => t("pt93.framesMembers", { n: String(n) }), pt93MinX(vp)) : null;
+}
+function pt93OnHead(winId: string, h: NonNullable<ReturnType<typeof pt93FrameAt>>): void {
+  if (h.part === "toggle") pt93Toggle(winId, h.frame.work);
+  else { select(h.frame.work); refreshInspector(); }
+}
+/** opens or closes a work's frame in a window (null: as it is not) */
+function pt93Toggle(winId: string, work: string, close?: boolean): void {
+  const set = pt93Closed.get(winId) ?? new Set<string>();
+  const shut = close ?? !set.has(work);
+  if (shut) set.add(work); else set.delete(work);
+  pt93Closed.set(winId, set);
+  draw();
+}
+/** «Apri tutti» / «Chiudi tutti» of the frames' row */
+function pt93All(winId: string, close: boolean): void {
+  const ans = pt93Lives();
+  pt93Closed.set(winId, close && ans ? new Set(ans.works.map((w) => w.work)) : new Set());
+  draw();
+}
+/** the world x right of the lanes' chips pinned on the left of the screen
+ *  (a click under 160 px there picks the lane) */
+function pt93MinX(vp: { x: number; scale: number }): number {
+  return (170 - vp.x) / Math.max(vp.scale, 0.02);
+}
+function pt93Ink(): Parameters<typeof drawWorkFrames>[3] {
+  const th = canvasTheme();
+  return { ink: th.labelInk, muted: th.labelMuted, bg: th.canvasBg, font: (wt, sz) => canvasFont(wt, sz),
+           membersText: (n) => t("pt93.framesMembers", { n: String(n) }) };
+}
+/** the frames' row of a Matrix: in the flow, under «Guarda come» (the
+ *  Work facet's commands in the sketch: «Apri tutti · Chiudi tutti») */
+function pt93PaintFrameTools(winId: string, facetHost: HTMLElement, host: HTMLElement, mode: ViewKind): void {
+  const st = store;
+  const show = !!st && !facetHost.classList.contains("hidden") && pt93FramesEligible(winId, mode) && worksOfFacet(st.doc).length > 0;
+  host.classList.toggle("hidden", !show);
+  if (!show || !st) return;
+  if (facetHost.nextElementSibling !== host) facetHost.after(host);
+  const on = !pt93FramesOff.has(winId);
+  const ans = pt93Lives();
+  const waiting = !ans && (!pt92LivesAnswer || pt92LivesAnswer.v !== null);
+  const closed = pt93Closed.get(winId)?.size ?? 0;
+  const k = `${getLocale()}:${on ? 1 : 0}:${ans ? ans.works.length : waiting ? "w" : "x"}:${closed}`;
+  if (host.dataset.k === k) return;
+  host.dataset.k = k;
+  host.textContent = "";
+  const mk = (key: string, data: string, run: () => void, pressed?: boolean, title?: string): void => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `insp-btn${pressed ? " on" : ""}`;
+    b.dataset.pt93Frames = data;
+    if (pressed !== undefined) b.setAttribute("aria-pressed", pressed ? "true" : "false");
+    b.textContent = t(key);
+    if (title) b.title = t(title);
+    b.addEventListener("click", (e) => { e.stopPropagation(); run(); });
+    host.appendChild(b);
+  };
+  mk("pt93.frames", "toggle", () => { if (on) pt93FramesOff.add(winId); else pt93FramesOff.delete(winId); host.dataset.k = ""; draw(); }, on, "pt93.framesTitle");
+  if (on && ans) {
+    mk("pt93.framesOpenAll", "open-all", () => pt93All(winId, false));
+    mk("pt93.framesCloseAll", "close-all", () => pt93All(winId, true));
+  }
+  if (on && !ans) {
+    const say = document.createElement("span");
+    say.className = "insp-hint";
+    say.textContent = t(waiting ? "pt92.bandsAsking" : "pt93.framesNoBridge");
+    host.appendChild(say);
+  }
+}
+
 /** F2 · a facet chosen in the Study's frame: the graph window of this desk
  *  draws it (the first one), and the Study shows what it looks at */
 function pt92PickFromStudy(f: Pt86Facet): void {
@@ -87875,12 +88075,18 @@ function pt92Order(body: HTMLElement): void {
 }
 
 /** MICRO-PT92 P1 · the Palimpsest desk, now a model of the «+» (the tab is
- *  parked): the workspace made from it earlier (by its name), else a new one */
+ *  parked): the workspace made from it earlier, else a new one.
+ *  MICRO-PT93 · «Apri la scrivania del palinsesto»: the one made is
+ *  remembered by its id (a rename keeps it); before PT93 by its name */
 function pt92OpenPalimpsest(): string | null {
   const name = t("ws.functional");
-  const there = WORKSPACES.find((w) => !w.builtin && w.label === name);
+  let kept = "";
+  try { kept = localStorage.getItem(PT93_DESK_KEY) ?? ""; } catch { /* storage refused */ }
+  const there = WORKSPACES.find((w) => !w.builtin && kept && w.id === kept)
+    ?? WORKSPACES.find((w) => !w.builtin && w.label === name);
   const ws = there ?? addWorkspaceFromTemplate("functional-desk", name);
   if (!ws) return null;
+  try { localStorage.setItem(PT93_DESK_KEY, ws.id); } catch { /* storage refused */ }
   renderWorkspaceBar();
   setWorkspace(ws.id);
   return ws.id;
@@ -88029,6 +88235,38 @@ document.getElementById("btn-inspect")?.addEventListener("click", () => pt86Open
   undoBirth: () => { if (store) pt92Undo(store); },
   props: () => (store ? pt92Props(store) : null),
   lives: () => pt92LivesAnswer?.v ?? null,
+};
+// MICRO-PT93 · probe hooks: the works' frames of a Matrix window (heads in
+// page px, what a closed frame hides), the Inspector's tab, the desk
+(window as unknown as { __EM_PT93__?: unknown }).__EM_PT93__ = {
+  frames: (winId?: string) => {
+    const w = winId ? winById(winId) : windowsOf().find((x) => x.type === "graph" && !isChainWin(x) && graphModeOf(x.id) === "matrix");
+    const g = w ? graphWindows.get(w.id) : undefined;
+    if (!w || !g) return null;
+    const shown = sceneOfWin(w.id, "matrix");
+    const base = shown ? pt93BaseOf.get(shown) ?? shown : null;
+    const fr = pt93FramesFor(w.id, base);
+    const vp = viewportFor(w.id, "matrix");
+    const r = g.cv.getBoundingClientRect();
+    const px = (x: number, y: number) => ({ x: r.left + vp.x + x * vp.scale, y: r.top + vp.y + y * vp.scale });
+    return {
+      win: w.id, on: pt93FramesOn(w.id, "matrix"), eligible: pt93FramesEligible(w.id, "matrix"),
+      closed: [...(pt93Closed.get(w.id) ?? [])],
+      hidden: fr ? [...pt93Hidden(fr)] : [],
+      drawn: shown ? shown.nodes.length : 0, base: base ? base.nodes.length : 0,
+      frames: (fr?.frames ?? []).map((f) => ({ work: f.work, name: f.name, lane: f.lane, from: f.from, crowned: f.crowned, closed: f.closed,
+        hidden: f.hidden, depth: f.depth, count: f.count, inside: f.inside.length, outside: f.outside,
+        box: { x: f.x, y: f.y, w: f.w, h: f.h },
+        ...((p) => ({ plate: { ...px(p.x, p.y), w: p.w * vp.scale, h: p.h * vp.scale, text: p.text },
+                      toggle: px(p.x + 10 / vp.scale, p.y + p.h / 2), head: px(p.x + Math.min(p.w * 0.6, 60 / vp.scale), p.y + p.h / 2) }))(
+          pt93PlateOf(f, vp.scale, (n) => t("pt93.framesMembers", { n: String(n) }), pt93MinX(vp))) })),
+    };
+  },
+  toggle: (work: string, winId?: string) => { const w = winId ? winById(winId) : windowsOf().find((x) => x.type === "graph" && !isChainWin(x) && graphModeOf(x.id) === "matrix"); if (w) pt93Toggle(w.id, work); },
+  all: (close: boolean, winId?: string) => { const w = winId ? winById(winId) : windowsOf().find((x) => x.type === "graph" && !isChainWin(x) && graphModeOf(x.id) === "matrix"); if (w) pt93All(w.id, close); },
+  showProposals: () => pt93ShowProposals()?.id ?? null,
+  inspectorPanels: () => windowsOf().filter((w) => w.type === "inspector").map((w) => ({ id: w.id, panel: panelIdOf(w) })),
+  openDesk: (): string | null => pt92OpenPalimpsest(),
 };
 (window as unknown as { __EM_PT86__?: unknown }).__EM_PT86__ = {
   openDoors: () => pt86OpenDoors(),

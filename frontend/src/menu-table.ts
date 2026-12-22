@@ -305,9 +305,11 @@ export const MENUS: MenuDef[] = [
       // Tools went with SEG29), F3 finds them, and they are the buttons of the
       // Review's tab «Proposals» too. The same rules: the AI only when asked.
       ...(LAB ? [{ kind: "sub" as const, id: "rvTools", label: "rv.tools", title: "rv.toolsTitle", rows: [
-        cmd("rvAiSelection", "fwp.ai.selection", "btn-rv-ai-selection", { title: "fwp.ai.selectionTitle", feature: "functional-workspace", home: "cmds.home.rvProposals" }),
-        cmd("rvAiGraph", "fwp.ai.graph", "btn-rv-ai-graph", { title: "fwp.ai.graphTitle", feature: "functional-workspace", home: "cmds.home.rvProposals" }),
-        cmd("rvAcceptActivities", "fwp.acceptAllActivities", "btn-rv-accept-activities", { title: "rv.acceptAllTitle", feature: "functional-workspace", home: "cmds.home.rvProposals" }),
+        // MICRO-PT93 · the Proposals are a tab of the Inspector: the first row opens it
+        cmd("rvShowProposals", "pt93.showProposals", "btn-rv-show-proposals", { title: "pt93.showProposalsTitle", feature: "functional-workspace", home: "cmds.home.inspProposals" }),
+        cmd("rvAiSelection", "fwp.ai.selection", "btn-rv-ai-selection", { title: "fwp.ai.selectionTitle", feature: "functional-workspace", home: "cmds.home.inspProposals" }),
+        cmd("rvAiGraph", "fwp.ai.graph", "btn-rv-ai-graph", { title: "fwp.ai.graphTitle", feature: "functional-workspace", home: "cmds.home.inspProposals" }),
+        cmd("rvAcceptActivities", "fwp.acceptAllActivities", "btn-rv-accept-activities", { title: "rv.acceptAllTitle", feature: "functional-workspace", home: "cmds.home.inspProposals" }),
       ] }] : []),
       // MICRO-SEG29 · the instruments that live in a window's header now
       // (Blender's Add menu and the Matrix's own verbs): no menu draws them,

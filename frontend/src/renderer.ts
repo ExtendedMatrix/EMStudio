@@ -94,6 +94,9 @@ export interface RenderState {
   /** MICRO-MF02 · EMBARGO · the words under a border slot of the functional
    *  overlay («on the border»), in the interface's language */
   functionalBorderText?: string | null;
+  /** MICRO-PT93 · what a window draws in WORLD units under the edges and the
+   *  nodes, after the lanes (the works' frames of the Matrix facet) */
+  underlay?: ((ctx: CanvasRenderingContext2D, scale: number) => void) | null;
   /** edge_type predicate; edges failing it are skipped */
   edgeVisible: (edgeType: string | undefined) => boolean;
   /** index (into scene.edges) of the hovered connector, if any */
@@ -769,6 +772,8 @@ export function render(
   // MICRO-PT33 · the lanes (washes, borders, phase bands) are drawn by one
   // function the Palimpsest and the Landscape Matrix share (`renderLanes`)
   drawLaneWashes(ctx, scene, vp, state, worldLeft, worldRight);
+  // MICRO-PT93 · the works' frames (the Matrix facet), under everything else
+  if (state.underlay) { ctx.save(); state.underlay(ctx, vp.scale); ctx.restore(); }
 
   // MICRO-MF02 · EMBARGO · the functional overlay: the braces of the functional
   // units around their members (under the edges and the nodes), the borders
