@@ -384,6 +384,18 @@ if (HAS17) {
   fs.writeFileSync(DOC96, JSON.stringify(d));
   process.env.PT96_SHARED = shared;
 }
+// MICRO-PT97 · v17 with the three series (USV145, USV148, USV131, serUSVn) in Temple, as E.D. will write them
+const DOC97 = path.join(dir, "TempluMare_v17_pt97.em.json");
+if (HAS17) {
+  const d = JSON.parse(fs.readFileSync(DOC17, "utf8"));
+  const g = d.graphs[d.active_graph_id ?? Object.keys(d.graphs)[0]];
+  const temple = g.nodes.find((x) => x.name === "Temple" && x.node_type === "FunctionalUnitNodeGroup")?.id;
+  for (const n of ["USV145", "USV148", "USV131"]) {
+    const s = g.nodes.find((x) => x.name === n)?.id;
+    g.edges.push({ id: `${s}__is_in_functional_unit__${temple}`, source: s, target: temple, edge_type: "is_in_functional_unit" });
+  }
+  fs.writeFileSync(DOC97, JSON.stringify(d));
+}
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 const bport = await freePort();
 const machine = { S3DGRAPHY_CONSOLE_DIR: path.join(dir, "m/console"), S3DGRAPHY_PROFILES_DIR: path.join(dir, "m/profiles"),
@@ -615,6 +627,10 @@ try {
     await c.page.waitForTimeout(600);
     ok(await P(() => !!document.querySelector(".pt96-between[data-pt96-between]") && (!!document.querySelector("[data-pt96-add]") || !!document.querySelector("[data-pt96-refused]"))),
        "I · a unit in between: the Inspector asks whether it belongs to the work (or says the datamodel does not admit its type)");
+    // MICRO-PT97 (E.D., 22 Dec 2026) · USV131 is a series of USV/n (serUSVn): since connections 1.6.79 the
+    // datamodel admits it as a member — «Aggiungi a TempluMare», not «non ammesso»
+    eq(await P(() => [!!document.querySelector("[data-pt96-add]"), document.querySelector("[data-pt96-refused]")?.dataset.pt96Refused ?? null]),
+       [true, null], "PT97 · the series in between (serUSVn) may enter the work: the Inspector offers «Aggiungi»");
     // reopened by a real click on «▸»
     const tg = (await P(() => window.__EM_PT96__.scene())).works[0];
     await P(([x, y, w, h]) => window.__EM_DRAG__.frameWorld(x - 200, y - 120, w + 400, h + 240, 20), [tg.box.x, tg.box.y, tg.box.w, tg.box.h]);
@@ -693,6 +709,37 @@ try {
     await Q(() => window.__EM_PT96__.setClosed([]));
     eq(d.errors, [], "no page error (the doc built here)");
     await d.ctx.close();
+    // MICRO-PT97 · the series enter the works: v17 with USV145, USV148, USV131 in Temple
+    const e = await open({ file: DOC97 });
+    const E = (fn, arg) => e.page.evaluate(fn, arg);
+    await tab(e.page, "canvas");
+    await e.page.waitForTimeout(2000);
+    await E(() => window.__EM_PT86__.pickFacet("matrix"));
+    await e.page.waitForFunction(() => (window.__EM_PT93__?.frames()?.frames.length ?? 0) > 3, null, { timeout: 90000 });
+    await e.page.waitForTimeout(1500);
+    const w97 = await E(() => Object.fromEntries(window.__EM_PT93__.frames().frames.map((x) => [x.name, x.work])));
+    eq(await E((t) => JSON.parse(window.__EM_DRAG__.graphJson()).edges.filter((x) => x.target === t && x.edge_type === "generic_connection").length, w97.Temple), 0,
+       "PT97 · the three series → Temple read as is_in_functional_unit, none generic");
+    const closeE = async (ids) => {
+      await E((ids) => window.__EM_PT96__.setClosed(ids), ids);
+      await e.page.waitForFunction((n) => window.__EM_PT96__.scene()?.compact && window.__EM_PT96__.scene().works.length === n, ids.length, { timeout: 60000, polling: 50 });
+      return (await E(() => window.__EM_PT96__.plan()))[0];
+    };
+    const tm97 = await closeE([w97.TempluMare]);
+    eq([tm97.units, tm97.between.map((b) => b.name)], [57, []], "PT97 · TempluMare closed: 57 units, nothing left in between");
+    await E(() => window.__EM_PT96__.setClosed([]));
+    await e.page.waitForFunction(() => !window.__EM_PT96__.scene()?.compact, null, { timeout: 30000 });
+    const te97 = await closeE([w97.Temple]);
+    eq([te97.units, te97.between.map((b) => b.name)], [22, ["USV118"]], "PT97 · Temple closed: 22 units, USV118 alone in between");
+    await E(() => window.__EM_PT96__.setClosed([]));
+    // the jar (the Matrix's drag calls it): a series is not refused
+    const ser = await E(() => window.__EM_DRAG__.allNodes().filter((n) => n.name === "USV145").map((n) => n.id));
+    await E(([m, w]) => window.__EM_DRAG__.jarAdd(m, w), [ser, w97.Courtyard]);
+    await e.page.waitForTimeout(600);
+    eq(await E(() => { const j = window.__EM_DRAG__.jar().last; return [j?.added.length, j?.refused.length]; }), [1, 0],
+       "PT97 · the jar puts a series in a work (not refused by type)");
+    eq(e.errors, [], "no page error (PT97)");
+    await e.ctx.close();
   }
   // the switch off (as the community): no Cube mode
   const o = await open({ embargo: false });
