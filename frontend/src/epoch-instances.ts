@@ -167,6 +167,11 @@ export interface InstanceRequest {
   chrono: readonly string[];
   node_type: string;
   name: string;
+  /** MICRO-PT98 · the datamodel admits `has_representation_model_sf` from this
+   *  type (an SF, and since connections 1.6.80 a VSF, an RSF, a serVSF): the
+   *  position goes on an RMSF; else on an RM. Asked of the datamodel by the
+   *  caller (`rules.allowedEdgeTypes`); absent = an SF alone, as before. */
+  modelSf?: boolean;
   /** the conservation state, "" = none */
   state: string;
   /** the transform the new model holds (s3Dgraphy's form), null = none */
@@ -198,10 +203,10 @@ export function planInstance(req: InstanceRequest): InstancePlan {
     edges.push({ source: "$unit", target: "$state", edge_type: "has_property" });
   }
   // the position: a model with ONLY the transform, hatted to the same asset —
-  // an RMSF for a special find (has_representation_model_sf is the SF's), an RM
-  // for the others
+  // an RMSF for a find the datamodel gives one (has_representation_model_sf:
+  // SF, VSF, RSF, serVSF since connections 1.6.80), an RM for the others
   if (req.transform) {
-    const sf = req.node_type === "SF";
+    const sf = req.modelSf ?? req.node_type === "SF";
     nodes.push({ key: "$model", node: { node_type: sf ? "representation_model_sf" : "representation_model",
       name: `${req.name}_position`, description: "", data: { transform: req.transform } } as Omit<EmNode, "id"> });
     edges.push({ source: "$unit", target: "$model", edge_type: sf ? "has_representation_model_sf" : "has_representation_model" });

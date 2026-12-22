@@ -23,6 +23,7 @@ import type { EmDocument, EmNode } from "./types";
 import type { FacetDef, FacetRow, FacetValue } from "./facets";
 import type { Issue } from "./issues";
 import { epochSpan, epochStart } from "./outline";
+import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 import type { ChronEntry } from "./chron-bridge";
 
 export type EmdbSheet = "Units" | "Epochs" | "Authors" | "Documents" | "Claims";
@@ -182,6 +183,15 @@ export function writtenStart(ix: Index, id: string): number | null {
  */
 export type FindDate = { v: number; via: string; origin?: string; fromEpoch?: boolean };
 
+/** MICRO-PT98 · the series types, read from the node datamodel (`is_series`):
+ *  a series as container takes no date from what is part of it (s3Dgraphy
+ *  `builtin_rules._contained_in`, connections 1.6.80) — a column added by a
+ *  restoration does not make the series of the columns later. */
+const SERIES_TYPES: ReadonlySet<string> = new Set(
+  Object.entries((nodeDatamodel as unknown as {
+    stratigraphic_nodes?: { StratigraphicNode?: { subtypes?: Record<string, { is_series?: boolean }> } };
+  }).stratigraphic_nodes?.StratigraphicNode?.subtypes ?? {}).filter(([, v]) => v?.is_series).map(([k]) => k));
+
 export function fromFinds(ix: Index, id: string): FindDate | null {
   let best: FindDate | null = null;
   const seen = new Set<string>([id]);
@@ -210,6 +220,7 @@ export function fromFinds(ix: Index, id: string): FindDate | null {
     return null;
   };
   const walk = (u: string): void => {
+    if (SERIES_TYPES.has(String(ix.byId.get(u)?.node_type ?? ""))) return;
     for (const m of ix.inn(u, "is_part_of")) {
       if (seen.has(m)) continue;
       seen.add(m);

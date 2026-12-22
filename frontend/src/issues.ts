@@ -163,6 +163,12 @@ export interface IssueSources {
   /** DEV30 D6 · the library's own warnings (`api.validate` via the bridge),
    *  each with the node its message names, when it names one */
   library?: Array<{ txt: string; node: string }>;
+  /** MICRO-PT98 · the `changed_from` drawn the other way, as the library reads
+   *  them (s3Dgraphy `functional_units.changed_from_reversed`, the bridge's
+   *  /validate): the node written as the NEW one is born earlier than the
+   *  original. A PROPOSAL, turned with one gesture (`fixers.retype`, reversed:
+   *  one undo step) — never converted by itself. */
+  chainReversed?: ChainReversedRecord[];
   /** FONTE · the library's diagnostics of the reasoning between properties
    *  (`property_source.diagnose`, the `reasoning` records of the bridge's
    *  /validate): `source_changed`, `source_removed`, `reasoning_cycle`,
@@ -204,6 +210,20 @@ export interface IssueSources {
   };
   /** i18n for the hint texts */
   t: (key: string, vars?: Record<string, string>) => string;
+}
+
+/** A record of `s3dgraphy.functional_units.changed_from_reversed` (MICRO-PT98). */
+export interface ChainReversedRecord {
+  edge_id: string;
+  /** `changed_from` (or `changed_to`, read the other way round) */
+  edge_type: string;
+  /** the node written as the new one, and as the original */
+  new: string;
+  original: string;
+  new_epoch?: string;
+  original_epoch?: string;
+  new_start?: number;
+  original_start?: number;
 }
 
 /** A record of `s3dgraphy.property_source.diagnose`. */
@@ -695,6 +715,19 @@ export function issues(src: IssueSources): Issue[] {
     push({ node: w.node, sev: "warn", rule: "library", txt: w.txt });
   // FONTE · the reasoning's diagnostics, the library's too (they arrive with it)
   for (const i of reasoningIssues(src, name)) push(i);
+  // MICRO-PT98 · a changed_from drawn the other way (the library's reading,
+  // with the library's rows): «turn the arrow», one undo step, the user decides
+  for (const r of src.chainReversed ?? []) {
+    const edge = (doc.graph.edges ?? []).find((e) => e.id === r.edge_id);
+    if (!edge) continue;
+    const epoch = (id: string | undefined, y: number | undefined): string =>
+      `${id ? name(id) : "?"}${y != null ? `, ${y}` : ""}`;
+    push({ node: r.new, sev: "warn", rule: "chain",
+           txt: t("issues.chainReversed", { n: name(r.new), o: name(r.original),
+                                            ne: epoch(r.new_epoch, r.new_start), oe: epoch(r.original_epoch, r.original_start) }),
+           ...(fx.retype ? { fix: { kind: "button" as const, label: t("issues.fixTurnArrow"),
+                                    run: () => fx.retype!(r.edge_id, edge.edge_type ?? r.edge_type, true) } } : {}) });
+  }
   // MICRO-U · the vocabulary's two rules, after the library's: the installed
   // list arrives from the bridge later still
   if (src.vocabulary) {
