@@ -85,7 +85,11 @@ export function armDialog(kind: string, a: { value?: string | null; choice?: str
     ok: !!a.ok, until: Date.now() + ttlMs });
   return () => { armed.delete(kind); };
 }
+/** MICRO-PT101 · the dialogs nobody but the person answers: the «yes» to a
+ *  third party's service is never given by a script (no arm is taken) */
+const NEVER_ARMED = new Set(["ai-consent"]);
 function takeArm(kind: string): Arm | null {
+  if (NEVER_ARMED.has(kind)) { armed.delete(kind); return null; }
   const a = armed.get(kind);
   if (!a) return null;
   armed.delete(kind);

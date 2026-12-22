@@ -77,6 +77,8 @@ export interface PyAnswer {
   stale?: boolean;
   /** level 83 (MICRO-PL17): what a plugin's command gave back, or the checks' warnings */
   result?: PyResult;
+  /** level 113 (MICRO-PT101): the node's question for the person (the page's window) */
+  consent?: unknown;
 }
 
 /** What a plugin's command returned: a value, a file (an exporter), warnings (the checks). */
@@ -173,6 +175,12 @@ export interface PyPage {
   /** MICRO-AI3 · before a session opens: hand the bridge what em.ai needs
    *  (the node and the person's token, as the AI actions do) */
   prepare?(): Promise<void>;
+  /** MICRO-PT101 · the person's yeses to a third party's service, as the page
+   *  holds them (given in its window, never by code): sent on every request */
+  consents?(): unknown[];
+  /** MICRO-PT101 · a run met the node's question nobody answered (a 409):
+   *  the page opens its window with it */
+  consentAsked?(question: unknown): void;
   /** apply ONE step in ONE batch (one undo); the revision after it */
   applyStep(step: PyStep): number;
   host: PyAppHost;
@@ -222,6 +230,8 @@ export class PySession {
       body: JSON.stringify(body),
     });
     const answer = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` })) as PyAnswer;
+    // MICRO-PT101 · em.ai met the node's 409: the window is the page's
+    if (answer && answer.consent) this.page.consentAsked?.(answer.consent);
     return { status: r.status, answer };
   }
 
@@ -230,7 +240,9 @@ export class PySession {
    *  or left, a provider changed, between two runs) */
   private aiWire(): Record<string, unknown> {
     return { ...(this.page.room ? { room: this.page.room() ?? "" } : {}),
-      ...(this.page.ai ? { ai: this.page.ai() } : {}) };
+      ...(this.page.ai ? { ai: this.page.ai() } : {}),
+      // MICRO-PT101 · the person's yeses (with the secret, as every /py/* request)
+      ...(this.page.consents ? { consents: this.page.consents() } : {}) };
   }
 
   async open(): Promise<PyAnswer> {

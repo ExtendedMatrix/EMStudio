@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 the EMStudio authors — an example of EMStudio, under the
+# same licence as EMStudio and s3Dgraphy (see LICENSE beside em-extension.toml).
 """stratiminer-skeleton — an EXAMPLE for StratiMiner (MICRO-AI3, 22 Dec 2026).
 
 Not StratiMiner: the smallest extension that walks the whole path StratiMiner
@@ -7,7 +10,9 @@ will walk, so its author starts from a path that already works.
    kind ``path``; the manifest's permission ``files`` says why);
 2. **ask a model through ``em.ai``** — with a JSON Schema for the answer,
    inside a round opened with ``em.ai.job`` (a ceiling the round cannot
-   pass). The plugin has NO network permission and never sees a key: it asks,
+   pass). The plugin has NO network permission and never sees a key; it
+   declares ``models`` («may send text to the language models», MICRO-PT101),
+   without which em.ai refuses it. It asks,
    EMStudio's bridge calls — the StratiGraph node by role when EMStudio is
    connected to one, else the provider chosen in Settings (``echo`` with no
    model at all);

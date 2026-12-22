@@ -73,10 +73,22 @@ WORDS: Dict[str, Dict[str, str]] = {
                          "it": "em.ai.ask: il contesto deve essere JSON (un dict di stringhe, numeri, liste): {why}"},
     "provider": {"en": "the model could not be asked: {why}",
                  "it": "non è stato possibile chiedere al modello: {why}"},
-    "external": {"en": "{why}. The «yes» is the person's: em.ai does not give it for them — ask through "
-                       "EMStudio's AI actions, or choose a role a sovereign model covers",
-                 "it": "{why}. Il «sì» è della persona: em.ai non lo dà al suo posto — chiedi dalle azioni AI "
-                       "di EMStudio, o scegli un ruolo coperto da un modello sovrano"},
+    "external": {"en": "{why}. The «yes» is the person's: EMStudio asks it in its window, em.ai never "
+                       "gives it — after «Send» run again (the yes holds for this session, this service and "
+                       "this study), or choose a role a sovereign model covers",
+                 "it": "{why}. Il «sì» è della persona: EMStudio lo chiede nella sua finestra, em.ai non lo dà "
+                       "mai — dopo «Manda» esegui di nuovo (il sì vale per questa sessione, questo servizio e "
+                       "questo studio), o scegli un ruolo coperto da un modello sovrano"},
+    # MICRO-PT101 · decision 2: the permission «models»
+    "no_models": {"en": "em.ai.{what}: the plugin «{plugin}» did not declare the permission «models» (may send "
+                        "text to the language models) — its author adds it to [code.permissions] and the trust "
+                        "is asked again",
+                  "it": "em.ai.{what}: il plugin «{plugin}» non ha dichiarato il permesso «models» (può mandare "
+                        "testo ai modelli linguistici) — il suo autore lo aggiunge a [code.permissions] e la "
+                        "fiducia si richiede"},
+    # MICRO-PT101 · decision 1: on this machine, the warning said BEFORE the first call of the session
+    "w_local_first": {"en": "em.ai: before the first call of this session — {warning}",
+                      "it": "em.ai: prima della prima chiamata di questa sessione — {warning}"},
     "not_json": {"en": "the answer of {model} is not the JSON the schema asks ({why}); the call is counted "
                        "all the same (receipt {call_ref})",
                  "it": "la risposta di {model} non è il JSON che lo schema chiede ({why}); la chiamata è contata "
@@ -142,15 +154,53 @@ _AIError = None
 
 
 def AIError(key: str, *, warning: Optional[Dict[str, Any]] = None, call_ref: str = "",
-            **kw: Any) -> Exception:
+            consent: Optional[Dict[str, Any]] = None, **kw: Any) -> Exception:
     """An :class:`EmError` with the words of ``key`` (made once: s3Dgraphy is
     imported when the first error is raised, as em_py imports it)."""
     global _AIError
     if _AIError is None:
         _AIError = _error_class()
     exc = _AIError(words(key, call_ref=call_ref, **kw), code=key, warning=warning, call_ref=call_ref)
-    exc.code, exc.warning, exc.call_ref = key, warning, call_ref
+    exc.code, exc.warning, exc.call_ref, exc.consent = key, warning, call_ref, consent
     return exc
+
+
+def require_models(what: str) -> None:
+    """MICRO-PT101 · decision 2: ``ask``, ``job`` and ``deposit`` on behalf of a
+    plugin that did not declare ``models`` are refused (s3Dgraphy ≥ em 1.3 says
+    the same in ``em.ai``; kept here for an older one, whose ``em.ai`` is
+    :class:`AIProxy`). The person's console and Script Editor run on no
+    plugin's behalf: nothing to declare."""
+    try:
+        from s3dgraphy.em import plugins as P
+    except Exception:                                # noqa: BLE001
+        return
+    calling = P.calling_now() if hasattr(P, "calling_now") else None
+    if calling is None:
+        return
+    plugin = calling.plugin
+    if hasattr(P, "declares"):
+        ok = P.declares(plugin, "models")
+    else:
+        code = (getattr(plugin, "meta", None) or {}).get("code") or {}
+        ok = isinstance(code.get("permissions"), dict) and "models" in code["permissions"]
+    if not ok:
+        raise AIError("no_models", what=what, plugin=plugin.id)
+
+
+def record_consent(answer: str, request: Dict[str, Any], called_by: str = "",
+                   call_ref: str = "") -> str:
+    """MICRO-PT101 · the person's yes or no, written in the local receipts
+    (``receipts.jsonl``) with nothing more than the question: the node, the
+    service, the study, the embargo's list, who asked, when — and, for a yes,
+    the node's receipt of the call it sent. Returns the line's ``call_ref``."""
+    request = request if isinstance(request, dict) else {}
+    return _local_receipt({
+        "kind": "consent", "consent": "yes" if answer == "yes" else "no",
+        "node": request.get("node"), "service": request.get("service"), "study": request.get("study"),
+        "embargo": request.get("embargo"), "called_by": called_by or "",
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        **({"for_call": call_ref} if call_ref else {})})
 
 
 def _lang_pick(msgs: Dict[str, str], lang: Optional[str]) -> str:
@@ -293,6 +343,33 @@ def embargo_holders(graph: Any, today: Optional[datetime.date] = None) -> List[s
             add(declared.get("author") or declared.get("authors") or data.get("author")
                 or getattr(n, "name", None) or getattr(n, "node_id", None))
     return holders
+
+
+def embargo_material(graph: Any, today: Optional[datetime.date] = None) -> List[str]:
+    """MICRO-PT101 · WHAT of this document is under embargo: the ids of the
+    nodes whose ``embargo_until`` (declared, or in data) is still to come — the
+    same rule as the page's ``embargoMaterial`` (frontend/src/ai-consent.ts).
+    A person's yes holds for this list (with the holders the node names) and
+    is asked again when it changes. The study's own embargo is the node's to
+    say (its holders)."""
+    if graph is None:
+        return []
+    try:
+        from s3dgraphy import study
+    except Exception:                                # noqa: BLE001
+        return []
+    out: List[str] = []
+    for n in getattr(graph, "nodes", []) or []:
+        data = getattr(n, "data", None) or {}
+        declared = data.get("declared") if isinstance(data.get("declared"), dict) else {}
+        until = declared.get("embargo_until") or data.get("embargo_until")
+        try:
+            active = bool(until) and study.embargo_active(until, today)
+        except Exception:                            # noqa: BLE001
+            active = False
+        if active:
+            out.append(str(getattr(n, "node_id", "") or getattr(n, "name", "")))
+    return sorted(set(out))
 
 
 # ── JSON answers ────────────────────────────────────────────────────────────
@@ -455,6 +532,7 @@ class EMStudioAI:
         Qwen named, a job spent, the node's 409 (a third party's service: the
         yes is the person's, never the script's), a provider not configured.
         """
+        require_models("ask")
         text = str(text or "")
         if not text.strip():
             raise AIError("no_text")
@@ -497,7 +575,9 @@ class EMStudioAI:
                           "sovereign": bool(out["answered_by"].get("sovereign")),
                           "standing": out["answered_by"].get("standing"),
                           "role": role, "where": out["where"], "called_by": called_by,
-                          "attribution": out["attribution"]})
+                          "attribution": out["attribution"],
+                          # MICRO-PT101 · the person's yes, when it sent this call
+                          **({"consent": out["consent"]} if out.get("consent") else {})})
         return out
 
     def _warning(self, standing: str, model: str, provider: str, holders: List[str],
@@ -518,13 +598,24 @@ class EMStudioAI:
     def _ask_node(self, text: str, role: str, model: str, system: str, ctx_json: str,
                   job_id: str, holders: List[str]) -> Dict[str, Any]:
         user = text if ctx_json in ("{}", "") else f"{text}\n\n<context>\n{ctx_json}\n</context>"
+        graph = getattr(self._session, "graph", None)
+        # MICRO-PT101 · the person's yeses come from the page with the request
+        # (never from here): the node's 409 goes on only with one that matches
+        # this node, this service, this study and this embargo
+        scope = L.consent_scope(getattr(self._session, "consents", None),
+                                study=self.room or getattr(graph, "graph_id", "") or "",
+                                material=embargo_material(graph))
         try:
-            got = L.node_ask(role, [{"role": "system", "content": system},
-                                    {"role": "user", "content": user}],
-                             model=model, room=self.room or "", job=job_id)
+            with scope:
+                got = L.node_ask(role, [{"role": "system", "content": system},
+                                        {"role": "user", "content": user}],
+                                 model=model, room=self.room or "", job=job_id)
         except L.LLMError as exc:
             if exc.status == 409:
-                raise AIError("external", why=str(exc), warning=exc.warning)
+                # the page opens its window with this question (the run's answer carries it)
+                self._run.consent_asked = getattr(exc, "consent", None)
+                raise AIError("external", why=str(exc), warning=exc.warning,
+                              consent=getattr(exc, "consent", None))
             raise AIError("node_said", why=str(exc))
         by = dict(got.get("answered_by") or {})
         sovereign = by.get("sovereign") is True
@@ -539,7 +630,8 @@ class EMStudioAI:
                 "call_ref": str(got.get("call_ref") or ""), "seconds": got.get("seconds"),
                 "tokens": tokens, "warning": _lang_pick(warning, self._lang()) if warning else None,
                 "warnings": warning, "where": "node", "role": got.get("role") or role,
-                "job": got.get("job"), "room": self.room}
+                "job": got.get("job"), "room": self.room,
+                **({"consent": "yes"} if got.get("consent") == "yes" else {})}
 
     def _ask_local(self, text: str, role: str, model: str, system: str, ctx: Dict[str, Any],
                    job_id: str, holders: List[str], called_by: str) -> Dict[str, Any]:
@@ -555,6 +647,16 @@ class EMStudioAI:
                        "unvalidated": "unvalidated", "local": "local-echo"}
         standing = standing_of.get(getattr(provider, "sovereignty", ""), "unvalidated")
         mid = getattr(provider, "model_id", "") or getattr(provider, "model", "") or provider.name
+        if standing in ("external", "unvalidated"):
+            # MICRO-PT101 · on this machine the warning of today, said BEFORE the
+            # first call of the session (once per provider and model), not asked
+            said = getattr(self._session, "ai_said", None)
+            if isinstance(said, set) and (provider.name, mid) not in said:
+                said.add((provider.name, mid))
+                first = self._warning(standing, mid, provider.name, holders)
+                if first:
+                    print(_lang_pick(words("w_local_first", warning=_lang_pick(first, self._lang())),
+                                     self._lang()))
         started = time.monotonic()
         try:
             answer = provider.generate(system, text, ctx)
@@ -594,6 +696,7 @@ class EMStudioAI:
         node, or its equivalent on this machine (kept while the bridge runs).
         Pass what it returns (or its ``id``) as ``job=`` to every ask of the
         round: past the ceiling the next ask is refused with a sentence."""
+        require_models("job")
         name = str(name or "").strip()
         if not name or (int(max_calls or 0) <= 0 and int(max_tokens or 0) <= 0):
             raise AIError("job_bad")
@@ -632,6 +735,7 @@ class EMStudioAI:
         ``call_ref`` goes into ``transformation.model_call``: the NODE then
         writes the provenance from its own receipt (model, where it ran, who
         called, when). Returns the node's answer (``ref``, ``acts``…)."""
+        require_models("deposit")
         if not L.node_connected():
             raise AIError("no_node", what="deposit")
         room = self.room
@@ -701,7 +805,25 @@ class AIProxy:
             return "<em.ai: not given by this host>"
 
 
+def ensure_models_permission() -> None:
+    """MICRO-PT101 · an s3Dgraphy older than em 1.3 does not know the
+    permission ``models`` and would refuse a manifest that declares it (the
+    skeleton does): add it to the closed set this process reads, with its
+    words. Nothing when the library already has it."""
+    try:
+        from s3dgraphy.profiles import package as PKG
+    except Exception:                                # noqa: BLE001
+        return
+    if "models" not in PKG.PERMISSIONS:
+        PKG.PERMISSIONS = tuple(PKG.PERMISSIONS) + ("models",)
+    words_ = getattr(PKG, "PERMISSION_WORDS", None)
+    if isinstance(words_, dict) and "models" not in words_:
+        words_["models"] = {"en": "may send text to the language models",
+                            "it": "può mandare testo ai modelli linguistici"}
+
+
 def install(em: Any) -> None:
     """Give ``em`` its ``ai`` when this s3Dgraphy does not declare it."""
+    ensure_models_permission()
     if not hasattr(em, "ai"):
         em.ai = AIProxy()

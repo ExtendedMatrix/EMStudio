@@ -123,7 +123,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 # 107: em_py follows the bridge (/training/* reads the format 2 of the training packages, MICRO-PT95)
 # 109: em_py follows the bridge (/validate answers chain_reversed, MICRO-PT98)
 # 108: em_py follows the bridge (/work-lives gives each work's evidence, MICRO-PT96)
-LEVEL = 112  # 112: the level moved with POST /graph/source-list, the list of the sources as a way in (MICRO-PT99); 111: em.ai in the Python session, /py/session and the requests on it take room and ai {provider, model} (MICRO-AI3); 110: em_py follows the bridge (GET /llm-models, POST /set-llm-node, MICRO-AI2); 109: see the line above (MICRO-PT98); 108: MICRO-PT96; 107: MICRO-PT95; 106: em_py follows the bridge (POST /mapping-apply takes the site's code, MICRO-PT94); 104: em_py follows the bridge again (102–104 moved with /training/*, /mapping-open|write and the mapper in two windows, routes outside /py/*: MICRO-PT61, PT68, PT83); 101 as before; 95: the level moved with POST /obliteration, the diary of obliteration of the Inspector (MICRO-LG6); 94: the level moved with POST /visibility, the diary of visibility of the Inspector (MICRO-LG5); 93: /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02); 92: the level moved with /graph/door taking the survey and the site (MICRO-COR11); 91: the level moved with POST /graph/door-dosco, a DosCo folder through the door (MICRO-COR06); 90: GET /py/layer-image, the pictures of a plugin's layer of the Space (MICRO-GEO11); 89: the level moved with the signature of a repository (MICRO-PL28); 88: /py/compute, the values of phase 2 (MICRO-PL25); 87: the level moved with the list of the reviewed (MICRO-PL24); 86: the level moved with the updates (MICRO-PL23); 85: with the repositories (MICRO-PL22); the /py/* routes unchanged
+LEVEL = 113  # 113: /py/* take the page's consents (the person's yeses, MICRO-PT101), a run's answer carries the node's open question as `consent`; 112: the level moved with POST /graph/source-list, the list of the sources as a way in (MICRO-PT99); 111: em.ai in the Python session, /py/session and the requests on it take room and ai {provider, model} (MICRO-AI3); 110: em_py follows the bridge (GET /llm-models, POST /set-llm-node, MICRO-AI2); 109: see the line above (MICRO-PT98); 108: MICRO-PT96; 107: MICRO-PT95; 106: em_py follows the bridge (POST /mapping-apply takes the site's code, MICRO-PT94); 104: em_py follows the bridge again (102–104 moved with /training/*, /mapping-open|write and the mapper in two windows, routes outside /py/*: MICRO-PT61, PT68, PT83); 101 as before; 95: the level moved with POST /obliteration, the diary of obliteration of the Inspector (MICRO-LG6); 94: the level moved with POST /visibility, the diary of visibility of the Inspector (MICRO-LG5); 93: /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02); 92: the level moved with /graph/door taking the survey and the site (MICRO-COR11); 91: the level moved with POST /graph/door-dosco, a DosCo folder through the door (MICRO-COR06); 90: GET /py/layer-image, the pictures of a plugin's layer of the Space (MICRO-GEO11); 89: the level moved with the signature of a repository (MICRO-PL28); 88: /py/compute, the values of phase 2 (MICRO-PL25); 87: the level moved with the list of the reviewed (MICRO-PL24); 86: the level moved with the updates (MICRO-PL23); 85: with the repositories (MICRO-PL22); the /py/* routes unchanged
 TOKEN_ENV = "EM_BRIDGE_TOKEN"
 #: D-8 · the code of an act kept in its DTC node up to this many bytes
 CODE_MAX = 4096
@@ -533,6 +533,12 @@ class Session:
         #: in Settings for em.ai's local path ({provider, model} — never a key)
         self.room: Optional[str] = None
         self.ai: Dict[str, str] = {}
+        #: MICRO-PT101 · the person's yeses to a third party's service, as the
+        #: page holds them (given in its window, never by code): replaced at
+        #: every request that carries them — the page is their only source
+        self.consents: List[Dict[str, Any]] = []
+        #: MICRO-PT101 · the local warnings already said in this session
+        self.ai_said: set = set()
         self.take_ai(body)
         self.listeners: Dict[str, List[Callable]] = {name: [] for name in em.EVENTS}
         self.ns: Dict[str, Any] = {"__name__": "__console__", "__builtins__": builtins, "em": em}
@@ -567,6 +573,10 @@ class Session:
         ai = body.get("ai")
         if isinstance(ai, dict):
             self.ai = {"provider": str(ai.get("provider") or ""), "model": str(ai.get("model") or "")}
+        # MICRO-PT101 · the yeses the page holds (every /py/* request takes the
+        # bridge's secret: no plugin, no script reaches this from its code)
+        if isinstance(body.get("consents"), list):
+            self.consents = [dict(c) for c in body["consents"] if isinstance(c, dict)][:32]
 
     def overlay(self) -> Any:
         if self._overlay is None:
@@ -1153,6 +1163,9 @@ class Run:
         self._dtc_n = 0
         #: MICRO-AI3 · the model calls of this run (em.ai.ask): its em.write DTC names them
         self.ai_calls: List[Dict[str, Any]] = []
+        #: MICRO-PT101 · the node's question nobody answered yet (a 409): the
+        #: page opens its window with it
+        self.consent_asked: Optional[Dict[str, Any]] = None
         self.thread = threading.Thread(target=self._main, name=f"em-py {self.id}", daemon=True)
 
     # what the page is asked
@@ -1329,6 +1342,8 @@ class Run:
             payload["messages"] = self.messages
         if self.result is not None and self.status not in ("running", "waiting"):
             payload["result"] = self.result
+        if self.consent_asked and self.status not in ("running", "waiting"):
+            payload["consent"] = self.consent_asked
         return payload
 
 

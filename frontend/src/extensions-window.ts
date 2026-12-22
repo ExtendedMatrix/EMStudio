@@ -619,7 +619,7 @@ export function extensionsContent(doc: Document, host: ExtWindowHost, state: Ext
       k.appendChild(el("div", "ext-part-h", t("ext.asks")));
       if (perms.length) {
         const ul = el("ul", "ext-perms");
-        for (const [p, why] of perms) { const li = el("li", "", `${p} — «${why}»`); li.dataset.extPerm = p; ul.appendChild(li); }
+        for (const [p, why] of perms) { const li = el("li", "", permLine(t, p, String(why))); li.dataset.extPerm = p; ul.appendChild(li); }
         k.appendChild(ul);
       }
       if (caps.length) k.appendChild(el("div", "cw-hint", t("ext.can", { c: caps.map((x) => capWord(t, x)).join(", ") })));
@@ -1293,7 +1293,7 @@ export function confirmBody(doc: Document, host: Pick<ExtWindowHost, "t" | "lang
     box.appendChild(el("div", "", perms.length ? t("ext.permissions") : t("ext.noPermissions")));
     if (perms.length) {
       const ul = el("ul", "ext-perms");
-      for (const [k, why] of perms) { const li = el("li", "", `${k} — «${why}»`); li.dataset.extPerm = k; ul.appendChild(li); }
+      for (const [k, why] of perms) { const li = el("li", "", permLine(t, k, String(why))); li.dataset.extPerm = k; ul.appendChild(li); }
       box.appendChild(ul);
     }
     if (c.capabilities?.length) box.appendChild(el("div", "", t("ext.can", { c: c.capabilities.map((x) => capWord(t, x)).join(", ") })));
@@ -1324,6 +1324,13 @@ function sourceWord(t: ExtWindowHost["t"], source: string | undefined): string {
   if (source === "profiles") return t("ext.source.profiles");
   if (isRepoSource(source)) return t("ext.source.repo", { r: source! });
   return t("ext.source.disk");
+}
+/** MICRO-PT101 · a permission and what it lets the plugin do (EN + IT):
+ *  «models (may send text to the language models) — «why»» */
+function permLine(t: ExtWindowHost["t"], perm: string, why: string): string {
+  const k = `ext.perm.${perm}`;
+  const w = t(k);
+  return w === k ? `${perm} — «${why}»` : `${perm} (${w}) — «${why}»`;
 }
 function capWord(t: ExtWindowHost["t"], cap: string): string {
   const k = `ext.cap.${cap}`;

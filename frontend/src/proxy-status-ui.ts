@@ -246,6 +246,17 @@ export function addProxySource(store: DocumentStore, unit: string, src: PxsSourc
 let resolveBridge: () => Promise<string> = async () => "http://localhost:8765";
 export function setProxyStatusBridgeResolver(fn: () => Promise<string>): void { resolveBridge = fn; }
 
+/** MICRO-PT101 · the person's «yes» to a third party's service, for the AI
+ *  scouting: the yeses the page holds (with the bridge's secret) and its
+ *  window when the node asks. Set by the page; without it a 409 is an error. */
+export interface PxsConsent {
+  wire: () => unknown;
+  headers: () => Promise<Record<string, string>>;
+  ask: (question: unknown) => Promise<boolean>;
+}
+let consentHooks: PxsConsent | null = null;
+export function setProxyStatusConsent(c: PxsConsent): void { consentHooks = c; }
+
 export interface PxsHost {
   /** the em.json's path (the folder of its proxies and models), or null */
   path: () => string | null;
@@ -287,12 +298,18 @@ function discardedOf(store: DocumentStore): Set<string> {
 /** the em.json travels as the store's own text (`toJSON()` is a string),
  *  spliced in rather than parsed and serialised again */
 async function post(docText: string, body: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> | null }> {
-  const rest = JSON.stringify(body);
-  const res = await fetch(`${await resolveBridge()}/proxy-status`, { method: "POST",
-    headers: { "Content-Type": "application/json" }, body: `{"doc":${docText}${rest.length > 2 ? "," + rest.slice(1) : "}"}` });
-  let json: Record<string, unknown> | null = null;
-  try { json = (await res.json()) as Record<string, unknown>; } catch { /* not JSON */ }
-  return { status: res.status, json };
+  const ai = body.mode === "ai" && consentHooks;
+  for (let round = 0; ; round++) {
+    const rest = JSON.stringify(ai ? { ...body, ai_consent: consentHooks!.wire() } : body);
+    const res = await fetch(`${await resolveBridge()}/proxy-status`, { method: "POST",
+      headers: ai ? await consentHooks!.headers() : { "Content-Type": "application/json" },
+      body: `{"doc":${docText}${rest.length > 2 ? "," + rest.slice(1) : "}"}` });
+    let json: Record<string, unknown> | null = null;
+    try { json = (await res.json()) as Record<string, unknown>; } catch { /* not JSON */ }
+    // MICRO-PT101 · the node asks the person: the page's window, then once more
+    if (ai && res.status === 409 && json?.consent && round === 0 && await consentHooks!.ask(json.consent)) continue;
+    return { status: res.status, json };
+  }
 }
 
 /** run a scouting for ONE unit (Inspector) — deterministic or AI. Nothing is

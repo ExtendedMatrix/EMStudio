@@ -9,7 +9,7 @@ import { applyFolding, buildMembership, MEMBERSHIP_EDGES } from "./folding";
 import { geoOf, georeferenceScene, reprojectPoint, setBridgeResolver } from "./geo";
 import { chronologyFor, onChronologyUpdate, setChronologyBridgeResolver } from "./chron-bridge";
 import { setObliterationBridgeResolver } from "./obliteration-ui";
-import { onToDrawUpdate, setProxyStatusBridgeResolver, setProxyStatusHost } from "./proxy-status-ui";
+import { onToDrawUpdate, setProxyStatusBridgeResolver, setProxyStatusConsent, setProxyStatusHost } from "./proxy-status-ui";
 import {
   BANDS_KEY, BANDS_OFF_KEY, BANDS_PER_KEY, GRAPH_TINTS, horizonSpace, HZ_LANE, projectByHorizons, SEP as HZ_SEP,
   type BandGraphInput, type Bands, type HorizonProjection,
@@ -1569,6 +1569,7 @@ import {
 } from "./plugin-commands";
 import { renderPanelInto, renderSectionInto, type ValueState } from "./plugin-surfaces";
 import { armDialog, askConfirm, askText, openDialog, tell } from "./app-dialog";
+import { ConsentBook, consentLines, consentWire, embargoMaterial, isConsentRequest } from "./ai-consent";
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 import { onFirstVisible } from "./lazy";
 import { blendLabel, filterChoices, flatten, STATE_SIGN, type BlendFilters, type BlendFolder, type BlendState, type CheckRow } from "./blend-folder";
@@ -21382,7 +21383,7 @@ async function bridgeUrl(): Promise<string> {
 /** The bridge level this editor expects (`BRIDGE_LEVEL` in tools/em_bridge.py). */
 // 93 = /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02)
 // 105 = POST /work-lives, the works in time for the Work facet's bands (MICRO-PT92)
-const BRIDGE_LEVEL_WANTED = 112;   // 112 = POST /graph/source-list, the list of the sources read against the graph and imported as one step (MICRO-PT99); 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
+const BRIDGE_LEVEL_WANTED = 113;   // 113 = the person's «yes» to a third party's service: the AI routes take ai_consent (with the secret), a 409 carries the question as `consent`, POST /ai-consent/no, /py/* take consents (MICRO-PT101); 112 = POST /graph/source-list, the list of the sources read against the graph and imported as one step (MICRO-PT99); 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
 /** MICRO-INSTALLER-PULSANTE p.3 · the bridge that answers says its level; one
  *  that differs from BRIDGE_LEVEL_WANTED is said in the Log (its url, pid, since
  *  when) and in a notice — once per bridge. Asked at start, while the sidecar
@@ -21497,6 +21498,9 @@ setObliterationBridgeResolver(bridgeUrl);
 // MICRO-LG12 · the proxy not drawn yet: the bridge (POST /proxy-status), the
 // em.json's folder (its proxies and models), the AI seam of the drafts
 setProxyStatusBridgeResolver(bridgeUrl);
+// MICRO-PT101 · the AI scouting asks the node's question in the same window
+setProxyStatusConsent({ wire: () => aiConsentWire(), headers: () => aiHeaders(),
+  ask: (q) => askAiConsent(q, "/proxy-status") });
 setProxyStatusHost({
   path: () => { const sl = emtree.active(); return sl ? emtree.fileOf(sl)?.path ?? null : null; },
   ai: { provider: () => getSettings().ai.provider, model: () => getSettings().ai.model,
@@ -26279,11 +26283,107 @@ setAiBaseUrl.addEventListener("change", () => void refreshModelList());
  *  or no sign-in: an empty pair, so the bridge forgets the last one. */
 async function syncLlmNode(): Promise<void> {
   const base = getSettings().sync.hubUrl.trim().replace(/\/+$/, "");
+  // MICRO-PT101 · another node or another sign-in closes the session of the yeses
+  aiConsents.bind(base, hubToken ?? "");
   try {
     await fetch(`${await bridgeUrl()}/set-llm-node`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(hubToken && base ? { base_url: base, token: hubToken } : {}) });
   } catch { /* the bridge is not running: nothing to hand over */ }
+}
+
+/**
+ * MICRO-PT101 (E.D., 22 Dec 2026) · the person's «yes» to a third party's
+ * service. The node answers 409 when a role is covered by a service that
+ * leaves the ecosystem; the bridge hands the question back (`consent`) and
+ * THIS window asks the person — the service, where it runs, the material under
+ * embargo and who deposited it — «Send» or «Cancel» (the default, Enter). The
+ * yes holds for this session (this page's memory: a reload, another node or
+ * another sign-in close it), this node, this service and this study, and is
+ * asked again when the material under embargo changes (ai-consent.ts). It
+ * goes to the bridge only with the bridge's secret; no script can arm the
+ * window (app-dialog NEVER_ARMED) and em.ai has no argument for it.
+ */
+const aiConsents = new ConsentBook();
+let aiConsentAsking: Promise<boolean> | null = null;
+
+function aiStudy(): string {
+  return (sync.connected && sync.room) ? sync.room : String(store?.doc.graph.graph_id ?? "");
+}
+function aiConsentWire(): ReturnType<typeof consentWire> {
+  return consentWire(aiConsents, aiStudy(),
+    embargoMaterial((store?.doc.graph.nodes ?? []) as { id: string; data?: unknown }[], new Date().toISOString().slice(0, 10)));
+}
+/** JSON, and the bridge's secret when this page has one: without it a yes does not count */
+async function aiHeaders(): Promise<Record<string, string>> {
+  const token = await pyToken(bridgeToken).catch(() => null);
+  return { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+}
+
+/** The window. Resolves true on «Send». One at a time: a second question
+ *  waits for the first answer. */
+async function askAiConsent(question: unknown, calledBy = "page"): Promise<boolean> {
+  if (!isConsentRequest(question)) return false;
+  while (aiConsentAsking) await aiConsentAsking.catch(() => false);
+  if (aiConsents.has(question)) return true;
+  const body = document.createElement("div");
+  body.className = "ai-consent";
+  const [first, ...rest] = consentLines(question, (k, v) => t(k, v as Record<string, string>));
+  const p = document.createElement("p");
+  p.className = "ai-consent-sentence";
+  p.dataset.consentSentence = "1";
+  p.textContent = first ?? "";
+  body.appendChild(p);
+  const ul = document.createElement("ul");
+  ul.className = "ai-consent-lines";
+  for (const line of rest) { const li = document.createElement("li"); li.textContent = line; ul.appendChild(li); }
+  body.appendChild(ul);
+  aiConsentAsking = openDialog({ title: t("ai.consent.title"), body, ok: t("ai.consent.send"),
+    cancel: t("ai.consent.cancel"), danger: true, kind: "ai-consent" }).then((a) => a.ok);
+  const yes = await aiConsentAsking;
+  aiConsentAsking = null;
+  const who = `${question.service.model || "?"} (${question.service.provider || "?"})`;
+  if (yes) {
+    aiConsents.give(question);
+    logInfo(t("ai.consent.given", { service: who, study: question.study || "?" }));
+  } else {
+    aiConsents.refuse(question);
+    logInfo(t("ai.consent.refused", { service: who }));
+    // the no, written in the local receipts (it opens nothing)
+    try {
+      await fetch(`${await bridgeUrl()}/ai-consent/no`, { method: "POST", headers: await aiHeaders(),
+        body: JSON.stringify({ consent: question, called_by: calledBy }) });
+    } catch { /* the bridge is not there: nothing to write */ }
+  }
+  return yes;
+}
+
+/** An AI action of EMStudio: the request with the yeses of this session; the
+ *  node's question asked in the window, then the request once more. «Cancel»
+ *  gives back the node's 409 (the action says its sentence). */
+async function aiFetch(path: string, body: Record<string, unknown>): Promise<Response> {
+  for (let round = 0; ; round++) {
+    const res = await fetch(`${await bridgeUrl()}${path}`, { method: "POST", headers: await aiHeaders(),
+      body: JSON.stringify({ ...body, ai_consent: aiConsentWire() }) });
+    if (res.status !== 409 || round > 0) return res;
+    const j = await res.clone().json().catch(() => null) as { consent?: unknown } | null;
+    if (!j || !isConsentRequest(j.consent)) return res;
+    if (aiConsents.has(j.consent)) { toast(t("ai.consent.notReached")); return res; }
+    if (!(await askAiConsent(j.consent, path))) return res;
+  }
+}
+
+/** MICRO-PT101 · on this machine (Claude, an OpenAI-compatible server) the
+ *  warning of today, said before the FIRST call of the session — once per
+ *  provider and model; said, not asked. */
+const aiLocalSaid = new Set<string>();
+function sayLocalAiOnce(provider: string, model: string): void {
+  const key = `${provider}|${model}`;
+  if (aiLocalSaid.has(key)) return;
+  aiLocalSaid.add(key);
+  const line = provider === "claude" ? t("ai.sovereignty.external") : t("ai.sovereignty.unvalidated");
+  toast(t("ai.local.first", { warning: line }));
+  logInfo(t("ai.local.first", { warning: line }));
 }
 
 /** MICRO-AI1 · hand the OpenAI-compatible address to em-bridge, which holds it
@@ -34226,10 +34326,8 @@ const smHandlers: StratiMinerHandlers = {
     smSet({ busy: "extract", report: "", warnings: [] });
     toast(t("sm.toastExtracting"));
     try {
-      const res = await fetch(`${await bridgeUrl()}/stratiminer-extract`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      // MICRO-PT101 · through aiFetch: the node's question asked in the window
+      const res = await aiFetch("/stratiminer-extract", {
           folder: smState.folder.trim(),
           language: smState.language.trim(),
           provider: getSettings().ai.provider,
@@ -34237,7 +34335,6 @@ const smHandlers: StratiMinerHandlers = {
           // extraction is a frontier model rather than the prose default.
           // Settings' model is the narrative one; sending it here would quietly
           // downgrade the harder task.
-        }),
       });
       if (!res.ok) {
         const msg = await smBridgeError(res);
@@ -35252,9 +35349,12 @@ async function aiConfigured(): Promise<boolean> {
   if (ai.provider === "openai-compatible") {
     if (!ai.baseUrl?.trim() || !ai.model.trim() || isExcludedModel(ai.model)) return false;
     await syncLlmEndpoint(ai.baseUrl);
+    sayLocalAiOnce(ai.provider, ai.model);       // MICRO-PT101
     return true;
   }
-  return (await readAiKeyState()).set;
+  const set = (await readAiKeyState()).set;
+  if (set && ai.provider === "claude") sayLocalAiOnce(ai.provider, ai.model);   // MICRO-PT101
+  return set;
 }
 
 /** The AI action waiting for its configuration, run once it is saved. */
@@ -35324,10 +35424,8 @@ async function generateChapterDraft(narrativeId: string,
   // removed by the repaint in `finally` whatever the outcome was.
   markChapterGenerating(chapterIndex, chapter?.title ?? activityId);
   try {
-    const res = await fetch(`${await bridgeUrl()}/generate-narrative-draft`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    // MICRO-PT101 · through aiFetch: the node's question asked in the window
+    const res = await aiFetch("/generate-narrative-draft", {
         doc: store.doc,
         activity_id: activityId,
         narrative_id: narrativeId,
@@ -35340,7 +35438,6 @@ async function generateChapterDraft(narrativeId: string,
         // when it was written, recorded with the block: a provenance note
         // without a date answers "who" but not "when this was still current"
         date: new Date().toISOString().slice(0, 10),
-      }),
     });
     reached = true;
     if (!res.ok) {
@@ -40562,11 +40659,9 @@ const translationUi: trui.TranslationUi = {
   proposeAi: async (text, from, to) => {
     const ai = getSettings().ai;
     try {
-      const r = await fetch(`${await bridgeUrl()}/propose-translation`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, from_lang: from, to_lang: to, provider: ai.provider, model: ai.model }),
-      });
+      // MICRO-PT101 · through aiFetch: the node's question asked in the window
+      const r = await aiFetch("/propose-translation",
+        { text, from_lang: from, to_lang: to, provider: ai.provider, model: ai.model });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) return { ok: false, why: String(j?.error ?? r.status) };
       return { ok: true, text: String(j.text), provider: String(j.provider || ai.provider), model: String(j.model || ai.model) };
@@ -40714,12 +40809,9 @@ async function proposeReading(win: Win, x: string, docId: string, text: string):
   toast(t("rd.aiAsking"));
   let res: { start: number; end: number; quote: string; value: string; why: string; provider: string; model: string };
   try {
-    const r = await fetch(`${await bridgeUrl()}/propose-reading`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, property: String(prop?.name ?? ""),
-        unit: String(st.node(owner ?? "")?.name ?? ""), provider: ai.provider, model: ai.model }),
-    });
+    // MICRO-PT101 · through aiFetch: the node's question asked in the window
+    const r = await aiFetch("/propose-reading", { text, property: String(prop?.name ?? ""),
+      unit: String(st.node(owner ?? "")?.name ?? ""), provider: ai.provider, model: ai.model });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) { toast(t("rd.aiFailed", { why: String(j?.error ?? r.status) })); return; }
     res = j;
@@ -85256,6 +85348,10 @@ function pySessionFor(st: DocumentStore): PySession {
     room: () => (sync.connected ? sync.room : null) ?? null,
     ai: () => ({ provider: getSettings().ai.provider || "claude", model: getSettings().ai.model || "" }),
     prepare: () => syncLlmNode(),
+    // MICRO-PT101 · the person's yeses (given in the page's window), and the
+    // window when em.ai met the node's question: after «Send» the person runs again
+    consents: () => aiConsents.list(),
+    consentAsked: (q) => { void askAiConsent(q, "em.ai").then((yes) => { if (yes) toast(t("ai.consent.runAgain")); }); },
     applyStep: (step: PyStep) => { applyDelta(st, step.delta, { renameCopies: true }); return st.rev; },
     log: (level, message, ids) => (level === "error" ? logError : level === "warn" ? logWarn : logInfo)(message, ids),
     t: (key, vars) => t(key, vars),

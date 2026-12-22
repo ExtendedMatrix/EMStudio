@@ -4,7 +4,7 @@ version = "0.1.0"
 name = "StratiMiner skeleton (EXAMPLE)"
 tagline = "Reads a source, asks a model via em.ai, writes the rows"
 maintainer = "EMStudio (example for StratiMiner, MICRO-AI3)"
-license = ["SPDX:MIT"]
+license = ["SPDX:GPL-3.0-or-later"]
 em_api_min = "1.0"
 type = "plugin"
 
@@ -15,6 +15,9 @@ platforms = ["macos-arm64", "windows-x64", "linux-x64"]
   [code.permissions]
   # NO "network": the plugin asks, EMStudio's bridge calls (em.ai)
   files = "Reads the text file chosen as the source"
+  # MICRO-PT101 · em.ai.ask / job / deposit need it: the trust window says
+  # «may send text to the language models»
+  models = "Sends the text of the source to a language model"
   [code.descriptor]
   host = "emstudio-side"
   transport = ["direct"]

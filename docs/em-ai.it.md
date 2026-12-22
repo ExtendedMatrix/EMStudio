@@ -1,6 +1,8 @@
 # Parlare con i modelli da EM Python (`em.ai`)
 
-*MICRO-AI3, 22 dicembre 2026. Fonte in inglese: [em-ai.md](em-ai.md).*
+*MICRO-AI3 e MICRO-PT101, 22 dicembre 2026. Fonte in inglese: [em-ai.md](em-ai.md).*
+
+`em.ai` fa parte di `em` **1.3.0** (`em.API_VERSION`): è un nome pubblico nuovo.
 
 `em.ai` permette a uno script della console Python di EMStudio, o a un plugin,
 di chiedere a un modello linguistico **senza un client proprio, senza una
@@ -8,12 +10,23 @@ chiave e senza scrivere nel grafo per conto suo**. È nato perché StratiMiner
 (Luca Dini, CNR-ILC) possa nascere come estensione di EMStudio. Qualunque altra
 estensione lo usa allo stesso modo.
 
-Tre regole valgono sempre:
+Cinque regole valgono sempre:
 
 - **Il plugin chiede, il bridge chiama.** Il token del nodo e le chiavi dei
   fornitori restano nel bridge di EMStudio. Nessun risultato, errore o `repr`
   li porta. Un plugin che usa `em.ai` non dichiara **nessun permesso
   `network`**.
+- **Un plugin dichiara `models`.** `em.ai.ask`, `em.ai.job` ed
+  `em.ai.deposit` chiedono il permesso `models` nei `[code.permissions]` del
+  manifesto; la finestra di fiducia lo dice: «può mandare testo ai modelli
+  linguistici». Senza, la chiamata è rifiutata con una frase
+  (`code: "no_models_permission"`). `em.ai.sources()` ed `em.ai.models()`
+  restano liberi, e il codice della persona (la console, lo Script Editor)
+  non ha bisogno di permessi. A un plugin che aggiunge `models` più tardi la
+  fiducia si richiede, come per ogni altro permesso.
+- **Il «sì» a un servizio di terzi è della persona** (vedi sotto): nessun
+  argomento di `em.ai`, niente che un plugin o uno script possa chiamare lo
+  dà.
 - **La famiglia Qwen non si chiede mai.** Compare in `em.ai.models()` con
   `standing: "excluded"` e la sua ragione. Se uno script nomina un modello
   Qwen, `em.ai.ask` lo rifiuta.
@@ -21,7 +34,9 @@ Tre regole valgono sempre:
   grafo come un `em.write` dello script o del plugin: un passo di annulla,
   oppure una **proposta** quando la sessione è legata a una stanza del nodo. Il
   DTC di quell'atto nomina il modello, dove ha girato e la sua ricevuta, senza
-  codice in più: l'ospite tiene le chiamate del giro.
+  codice in più: l'ospite tiene le chiamate del giro. **Quello che un modello
+  scrive in una stanza resta una proposta**, fuori dal file salvato, finché
+  una persona non l'accetta.
 
 s3Dgraphy resta puro. Si limita a *dichiarare* l'interfaccia
 (`s3dgraphy.em.host.AI`, ed `em.ai` inoltra all'ospite corrente). EMStudio la
@@ -64,11 +79,43 @@ chiamata passa dal nodo. Altrimenti passa dal fornitore scelto in
 | ricevuta (`call_ref`) | quella del nodo (`2026-11-30:9f2c…`): la porta del deposito ne scrive la provenienza | una locale (`local:<giorno>:<hex>`) in `~/.s3dgraphy/ai/receipts.jsonl` (il modello, chi ha chiamato, i token, lo sha256 del prompt, mai il prompt) |
 | token | contati dal nodo | **stimati** (4 caratteri ≈ 1 token), segnati `estimated` |
 | `warning` | il `caveat` del nodo (un modello che gira di qua ma non è validato) | non validato (compatibile OpenAI) o di terzi (Claude); nessuno per `echo` |
-| un servizio di terzi | il nodo risponde 409. `em.ai` solleva un errore con la frase del nodo: **il «sì» è della persona**, e uno script non lo dà mai al suo posto | va, con l'avviso: la persona ha scelto quel fornitore, con la sua chiave |
+| un servizio di terzi | il nodo risponde 409. Senza il sì della persona `em.ai` solleva un errore con la frase del nodo ed EMStudio apre la sua finestra (sotto); con il sì, la chiamata parte | va, con l'avviso detto **prima della prima chiamata della sessione**: la persona ha scelto quel fornitore, con la sua chiave |
 | `job` | `POST /v1/ask/jobs`; il nodo rifiuta la chiamata che supererebbe il tetto | lo stesso recinto, tenuto dal bridge finché gira |
 | `usage` | `GET /v1/ask/usage` (quello della persona) | il conto di questo bridge da quando è partito, e i suoi job |
 | `deposit` | `POST /v1/rooms/{room}/objects`: prima la scheda, poi il file | rifiutato: per depositare servono un nodo, una stanza e una ricevuta del nodo |
 | scrittura nel grafo | un `em.write(..., volatile=True)`: una **proposta** nella stanza | un `em.write`: **un passo di annulla** |
+
+## Il «sì» della persona a un servizio di terzi
+
+*MICRO-PT101 (E.D., 22 dicembre 2026).* Quando il modello che copre un ruolo è
+un servizio di terzi, il nodo risponde 409 prima di chiamarlo. EMStudio mostra
+allora la frase del nodo in una sua finestra: il servizio, dove gira, il
+materiale dello studio sotto embargo e chi l'ha depositato. Due scelte:
+**Manda** e **Annulla** (la predefinita: Invio ed Esc annullano).
+
+- Il sì si dà **una volta per sessione e per servizio**. Vale fino alla
+  chiusura della sessione (la memoria di EMStudio: un ricaricamento, un altro
+  nodo o un altro accesso la chiudono), solo per **quel nodo, quel servizio e
+  quello studio**. Se cambia l'elenco del materiale sotto embargo, si
+  richiede.
+- Vale per le azioni AI di EMStudio (la bozza del racconto, la lettura di un
+  valore, la traduzione, l'estrazione di StratiMiner, lo scouting AI dei
+  proxy) e per `em.ai`.
+- **Un plugin o uno script non può darlo.** `em.ai` non ha un argomento per
+  farlo; nessuna rotta del bridge lo apre; la pagina passa i suoi sì al bridge
+  solo con il segreto del bridge. `em.ai.ask` senza il sì resta un errore con
+  la frase del nodo (`code: "external"`), e la pagina apre la finestra: dopo
+  «Manda», si esegue di nuovo lo script o il comando.
+- Il sì (o il no) si scrive nella ricevuta o nel DTC, senza dati in più:
+  `consent: "yes"` fra i `model_calls` dell'atto, e una riga `kind: "consent"`
+  in `~/.s3dgraphy/ai/receipts.jsonl` (il nodo, il servizio, lo studio,
+  l'elenco dell'embargo, chi ha chiesto, quando).
+- Su questa macchina (Claude, un server compatibile OpenAI) non si chiede
+  niente: l'avviso di oggi è detto prima della prima chiamata della sessione.
+
+Le chiavi restano nel processo del bridge, dove girano anche la console e i
+plugin: separarli è il passo successivo, prima di aprire le estensioni a terzi
+(una nota di progetto di MICRO-PT101).
 
 ## L'esempio: `stratiminer-skeleton`
 
@@ -76,11 +123,14 @@ chiamata passa dal nodo. Altrimenti passa dal fornitore scelto in
 StratiMiner. È la più piccola estensione che percorre tutta la strada:
 
 1. legge una fonte, un file di testo scelto dalla persona (slot `path`; il
-   permesso `files` dice perché);
+   permesso `files` dice perché; `models` dice che manda testo a un modello);
 2. apre un giro con `em.ai.job`;
 3. chiede con uno schema JSON. I tipi di unità ammessi sono letti dal
    datamodel (`em.catalogs.node_types()`), mai scritti a mano;
 4. porta le righe nel grafo con un solo `em.write`.
+
+Lo scheletro è **GPL-3.0-or-later**, come EMStudio e s3Dgraphy (il suo
+`LICENSE`, la `license` del manifesto, l'intestazione del modulo).
 
 **Per provarlo:**
 
@@ -104,5 +154,8 @@ un nodo finto, senza nessun fornitore vero:
 
 - fuori linea;
 - passando dal nodo: il ruolo, la stanza, il job, il 409, il deposito;
+- il sì della persona: un plugin che prova a darselo, un plugin senza
+  `models`, un sì che non passa a un altro servizio o studio, il no, la
+  sessione chiusa;
 - lo scheletro, come passo e come proposta;
 - il token assente da ogni risposta e dal log del bridge.

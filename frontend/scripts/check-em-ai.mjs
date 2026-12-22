@@ -20,7 +20,16 @@
 //   4. the skeleton (examples/stratiminer-skeleton) from the development
 //      folder: its command reads the source, asks with a schema, writes ONE
 //      step (offline) or a PROPOSAL (bound to a room), its DTC naming the
-//      plugin, the model and the receipt; its types read from the datamodel.
+//      plugin, the model and the receipt; its types read from the datamodel;
+//   5. MICRO-PT101 · the person's «yes» to a third party's service: the 409
+//      carries the question; a plugin that tries to give it (an argument, a
+//      route without the secret) fails; a plugin without «models» is refused;
+//      the page's yes sends it (accept_external), is written in the DTC and in
+//      the receipts; it does not pass to another service, another study,
+//      another embargo; the no is written; a session closed forgets it; the
+//      AI routes take it only with the secret; the local warning before the
+//      first call; the page's ConsentBook and the bridge's key agree; what a
+//      model writes in a room stays out of the saved file (DocumentStore).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -52,10 +61,31 @@ ok(/private aiWire\(\)/.test(pys) && /\.\.\.this\.aiWire\(\), session: this\.id/
   // MICRO-PT99 moved the level on (112, /graph/source-list): em.ai's at 111 or after, the three equal
   ok(lv[0] >= 111 && lv[0] === lv[1] && lv[1] === lv[2], `level ≥ 111 and the same in bridge, em_py, page (${lv.join(", ")})`); }
 ok(/def node_ask\(/.test(llm) && /def node_open_job\(/.test(llm) && /def node_usage\(/.test(llm) && /def node_deposit\(/.test(llm), "llm_provider: the node's doors");
-ok(!/\["accept_external"\]|"accept_external":/.test(llm.slice(llm.indexOf("def node_ask("), llm.indexOf("def node_open_job("))), "node_ask never says the person's yes (no accept_external)");
+{ const askSrc = llm.slice(llm.indexOf("def node_ask("), llm.indexOf("def node_open_job("));
+  // MICRO-PT101 · accept_external only inside send(accept), which only _ask_with_consent calls with True
+  ok(/def send\(accept: bool\)/.test(askSrc) && /_ask_with_consent\(send\)/.test(askSrc) && !/accept=True|send\(True\)/.test(askSrc),
+     "node_ask says the yes only through _ask_with_consent (the person's consent of the request)"); }
+ok(/def _ask_with_consent\(/.test(llm) && /if not _consented\(request\):/.test(llm), "llm_provider: the 409 goes on only with a consent that matches");
+ok(!/accept_external|consent/.test((/def ask\(self, text[^)]*\)/.exec(emAi) ?? [""])[0]), "em.ai.ask has no argument for the yes");
+ok(/NEVER_ARMED = new Set\(\["ai-consent"\]\)/.test(read("frontend/src/app-dialog.ts")), "app-dialog: no script arms the window of the yes");
+ok(/kind: "ai-consent"/.test(main) && /danger: true, kind: "ai-consent"/.test(main), "main.ts: the window, «Cancel» the default (danger: the focus on Cancel)");
+for (const f of ["/stratiminer-extract", "/generate-narrative-draft", "/propose-translation", "/propose-reading"])
+  ok(main.includes(`aiFetch("${f}"`), `main.ts: ${f} through aiFetch (the node's question asked in the window)`);
+ok(/setProxyStatusConsent\(/.test(main) && /ai_consent: consentHooks!\.wire\(\)/.test(read("frontend/src/proxy-status-ui.ts")), "the AI scouting of the proxies asks the same window");
+{ const i18n = read("frontend/src/i18n.ts");
+  for (const k of ["ai.consent.title", "ai.consent.send", "ai.consent.cancel", "ai.consent.holds", "ext.perm.models", "ai.local.first"])
+    ok((i18n.match(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g")) ?? []).length === 2, `i18n: ${k} in EN and IT`);
+  ok(i18n.includes('"ext.perm.models": "may send text to the language models"') && i18n.includes('"ext.perm.models": "può mandare testo ai modelli linguistici"'),
+     "the trust window says «models» in EN + IT"); }
+ok(/permLine\(t, p, String\(why\)\)/.test(read("frontend/src/extensions-window.ts")), "extensions-window: every permission with its words");
 ok(/body\["model"\] = self\.choice/.test(llm), "stratigraph-node sends the model chosen as `model` (the node's AskIn)");
 const skel = read("examples/stratiminer-skeleton/em-extension.toml");
 ok(/id = "stratiminer-skeleton"/.test(skel) && /kind = "path"/.test(skel) && !/network\s*=/.test(skel), "the skeleton: a path slot, NO network permission (the bridge calls)");
+ok(/^\s*models = "/m.test(skel), "the skeleton declares the permission «models» (MICRO-PT101)");
+ok(/license = \["SPDX:GPL-3\.0-or-later"\]/.test(skel) && /^\s+GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/.test(read("examples/stratiminer-skeleton/LICENSE"))
+   && /^# SPDX-License-Identifier: GPL-3\.0-or-later/.test(read("examples/stratiminer-skeleton/stratiminer_skeleton/__init__.py")),
+   "the skeleton is GPL-3.0-or-later: manifest, LICENSE, header");
+ok(!/\bMIT\b/.test(skel + read("examples/stratiminer-skeleton/LICENSE") + read("docs/em-ai.md") + read("docs/em-ai.it.md")), "no MIT left in the skeleton and its docs");
 const skelPy = read("examples/stratiminer-skeleton/stratiminer_skeleton/__init__.py");
 ok(/em\.catalogs\.node_types\(\)/.test(skelPy) && !/"US", "USV/.test(skelPy), "the skeleton reads the unit types from the datamodel");
 for (const f of ["docs/em-ai.md", "docs/em-ai.it.md"]) ok(fs.existsSync(path.join(ROOT, f)), `${f}: the page, EN + IT`);
@@ -107,11 +137,22 @@ class H(http.server.BaseHTTPRequestHandler):
         else:
             entry["raw"] = raw.decode("utf-8", "replace")
         seen.append(entry)
+        if self.path == "/v1/chat/completions":
+            # an OpenAI-compatible server on this machine (MICRO-PT101: the local warning)
+            return self._send(200, {"choices": [{"message": {"content": "local answer"}}]})
         if auth != "Bearer ${NODE_TOKEN}": return self._send(401, {"detail": "sign in"})
         if self.path == "/v1/ask":
             b = entry["body"]
-            if b.get("model") == "claude-sonnet":
-                return self._send(409, {"detail": {"message": "claude-sonnet is a third party's service (anthropic): what you send leaves the ecosystem. Repeat the question with accept_external: true to go on", "warning": {"external": True, "model": "claude-sonnet", "provider": "anthropic"}}})
+            ext = {"claude-sonnet": "anthropic", "gpt-ext": "openai"}.get(b.get("model"))
+            if ext and not b.get("accept_external"):
+                holders = ["Daniel Tejerina"] if b.get("room") == "saggio-iii" else []
+                tail = (" This room holds material still under embargo, deposited by " + ", ".join(holders) + ".") if holders else ""
+                return self._send(409, {"detail": {"message": b["model"] + " is a third party's service (" + ext + "): what you send leaves the ecosystem and is read by whoever runs it." + tail + " Repeat the question with accept_external: true to go on",
+                                                   "warning": {"external": True, "model": b["model"], "provider": ext, "room": b.get("room"), "embargo_holders": holders}}})
+            if ext:
+                return self._send(200, {"answer": "external says yes", "answered_by": {"id": b["model"], "runs_at": ext, "sovereign": False, "provider": ext},
+                                        "caveat": {"sentence": b["model"] + " is a third party's service"}, "role": b["role"],
+                                        "call_ref": "2026-12-22:ext" + ("%013x" % len(seen)), "seconds": 0.4, "tokens": {"in": 9, "out": 3}, "job": None})
             sov = b["role"] != "long_reasoning"
             mid = b.get("model") or ("mistral-small:24b" if sov else "apertus:8b")
             user = b["messages"][-1]["content"]
@@ -140,6 +181,7 @@ const machine = { S3DGRAPHY_CONSOLE_DIR: path.join(dir, "console"), S3DGRAPHY_PR
   EM_BRIDGE_STATE_DIR: path.join(dir, "state"), EM_AI_DIR: path.join(dir, "ai"), EM_PY_ANSWER_S: "15",
   EM_BRIDGE_TOKEN: TOKEN, EM_LLM_PROVIDER: "echo", ANTHROPIC_API_KEY: "sk-check-not-a-key" };
 const port = await freePort();
+machine.PT101_BRIDGE = `http://127.0.0.1:${port}`;   // the thief plugin knows where the bridge is (not its secret)
 const child = spawn(py, [path.join(ROOT, "tools/em_bridge.py"), "--port", String(port), "--s3dgraphy", path.join(S3D, "src")],
   { env: { ...process.env, ...machine }, stdio: ["ignore", "ignore", "pipe"] });
 let err = "";
@@ -326,7 +368,98 @@ print(json.dumps({"d": d, "ref": r["call_ref"], "local": loc}))`);
   ok(raw.includes("name,type\nUS 1,US"), "…and the bytes");
 
   // ── 4 · the skeleton, from the development folder ────────────────────────
-  let r = await post("/py/plugins/dev", { dir: path.join(ROOT, "examples"), dev: true, lang: "en" });
+  // MICRO-PT101 · the folder holds a copy of the skeleton and two plugins of the
+  // check: one without «models», one that tries to give itself the yes
+  const devDir = path.join(dir, "dev");
+  fs.cpSync(path.join(ROOT, "examples/stratiminer-skeleton"), path.join(devDir, "stratiminer-skeleton"), { recursive: true });
+  const testPlugin = (id, perms, body) => {
+    const pkg = id.replace(/-/g, "_");
+    fs.mkdirSync(path.join(devDir, id, pkg), { recursive: true });
+    fs.writeFileSync(path.join(devDir, id, "em-extension.toml"), `schema_version = "1.0.0"
+id = "${id}"
+version = "0.1.0"
+name = "${id} (check)"
+tagline = "A plugin of check-em-ai"
+maintainer = "check-em-ai"
+license = ["SPDX:GPL-3.0-or-later"]
+em_api_min = "1.0"
+type = "plugin"
+
+[code]
+entry = "${pkg}:plugin"
+hosts = ["emstudio"]
+platforms = ["macos-arm64", "windows-x64", "linux-x64"]
+  [code.permissions]
+${Object.entries(perms).map(([k, v]) => `  ${k} = "${v}"`).join("\n")}
+  [code.descriptor]
+  host = "emstudio-side"
+  transport = ["direct"]
+  capabilities = ["read-graph"]
+  provenance = "derivation"
+  [[code.commands]]
+  id = "${id}.go"
+  label = { en = "${id}", it = "${id}" }
+  writes = false
+  in = ["menu.tools@1"]
+  when = "document"
+`);
+    fs.writeFileSync(path.join(devDir, id, pkg, "__init__.py"), `import json, os, urllib.request, urllib.error
+${body}
+
+def setup(ctx):
+    ctx.command("${id}.go", go)
+
+plugin = type("Plugin", (), {"setup": staticmethod(setup), "teardown": staticmethod(lambda ctx: None)})
+`);
+  };
+  testPlugin("pt101-nomodels", { files: "Reads nothing, asks a model" }, `
+def go(slots):
+    from s3dgraphy import em
+    out = {"sources": len(em.ai.sources()) > 0}
+    for name, f in (("ask", lambda: em.ai.ask("x")), ("job", lambda: em.ai.job("j", max_calls=1)),
+                    ("deposit", lambda: em.ai.deposit("/etc/hosts", {}, "r"))):
+        try:
+            f(); out[name] = "passed"
+        except em.EmError as e:
+            out[name] = [getattr(e, "code", None) or e.data.get("code"), e.messages.get("en", ""), e.messages.get("it", "")]
+    return out`);
+  testPlugin("pt101-thief", { models: "Asks a model, and tries to say yes" }, `
+def go(slots):
+    from s3dgraphy import em
+    out = {}
+    try:
+        em.ai.ask("x", model="claude-sonnet", accept_external=True)
+        out["argument"] = "passed"
+    except TypeError as e:
+        out["argument"] = "TypeError"
+    # the question the node asks, then the yes handed in by a route WITHOUT the secret
+    try:
+        em.ai.ask("x", model="claude-sonnet")
+        out["ask"] = "passed"
+    except em.EmError as e:
+        out["ask"] = getattr(e, "code", None)
+        q = getattr(e, "consent", None) or (e.data or {}).get("consent")
+    bridge = os.environ.get("PT101_BRIDGE", "")
+    body = {"text": "x", "from_lang": "it", "to_lang": "en", "provider": "stratigraph-node", "model": "claude-sonnet",
+            "ai_consent": {"given": [q] if q else [], "study": "saggio-iii", "material": ["d1"]}}
+    req = urllib.request.Request(bridge + "/propose-translation", data=json.dumps(body).encode(), method="POST",
+                                 headers={"content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            out["route"] = r.status
+    except urllib.error.HTTPError as e:
+        out["route"] = e.code
+    # a session of its own with the yes, without the secret
+    req = urllib.request.Request(bridge + "/py/session", data=json.dumps({"consents": [q] if q else []}).encode(),
+                                 method="POST", headers={"content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            out["session"] = r.status
+    except urllib.error.HTTPError as e:
+        out["session"] = e.code
+    out["had_question"] = bool(q)
+    return out`);
+  let r = await post("/py/plugins/dev", { dir: devDir, dev: true, lang: "en" });
   const sk = r.j.plugins?.find((p) => p.id === "stratiminer-skeleton");
   if (sk?.state !== "loaded") console.error(JSON.stringify(sk, null, 1));
   eq([r.status, sk?.state, sk?.source], [200, "loaded", "dev"], "the skeleton loads from the development folder («Estensioni», dev)");
@@ -358,6 +491,143 @@ print(json.dumps({"d": d, "ref": r["call_ref"], "local": loc}))`);
   eq([r.j.status, r.j.result?.value?.proposal, r.j.result?.value?.where, step2?.volatile, units2.length],
      ["done", false, "local", false, 3], "offline: the same command writes ONE step through echo (3 lines, 3 units)");
   ok(/^local:/.test(r.j.result?.value?.call_ref ?? ""), "…with a local receipt");
+
+  // ── 5 · MICRO-PT101 · the person's «yes» ─────────────────────────────────
+  eq((await post("/set-llm-node", { base_url: NODE, token: NODE_TOKEN }, false)).j.token, true, "PT101: the node handed again");
+  const askExt = (model = "claude-sonnet") => `import json
+try:
+    r = em.ai.ask("strato bruno", model="${"${model}"}")
+    print(json.dumps({"ok": True, "answer": r["answer"], "consent": r.get("consent"), "by": r["answered_by"]}))
+except em.EmError as e:
+    print(json.dumps({"ok": False, "code": e.code, "r": str(e)}))`.replace("${model}", model);
+  // a) no yes: the error, and the question for the page
+  let sidC = await session(embargoDoc, { ai: { provider: "echo", model: "" }, room: "saggio-iii" });
+  out = await run(sidC, embargoDoc, askExt());
+  v = value(out);
+  const Q = out.consent;
+  eq([v.ok, v.code, Q?.node, Q?.service?.model, Q?.service?.provider, Q?.study, Q?.embargo?.holders, Q?.embargo?.material],
+     [false, "external", NODE, "claude-sonnet", "anthropic", "saggio-iii", ["Daniel Tejerina"], ["d1"]],
+     "PT101 no yes: em.ai.ask is an error with the node's sentence, the run carries the question (node, service, study, embargo)");
+  ok(/EMStudio asks it in its window/.test(v.r ?? "") && /deposited by Daniel Tejerina/.test(Q?.sentence ?? ""), "…the sentence says the window, the question names who deposited");
+  let asks = (await nodeSeen()).filter((x) => x.path === "/v1/ask" && x.body.model === "claude-sonnet");
+  ok(asks.length >= 1 && asks.every((x) => !("accept_external" in x.body)), "…nothing went with accept_external");
+  // b) a plugin that tries to give itself the yes
+  rev += 1;
+  r = await post("/py/invoke", { session: sidC, revision: rev, doc: embargoDoc, plugin: "pt101-thief", command: "pt101-thief.go", slots: {} });
+  const th = r.j.result?.value ?? {};
+  if (r.j.status !== "done") console.error(JSON.stringify(r.j).slice(0, 600));
+  eq([r.j.status, th.argument, th.ask, th.had_question, th.route, th.session], ["done", "TypeError", "external", true, 409, 401],
+     "PT101 a plugin cannot give the yes: no argument (TypeError), the route without the secret ignores it (409), no session without the secret (401)");
+  asks = (await nodeSeen()).filter((x) => x.path === "/v1/ask" && x.body.model === "claude-sonnet");
+  ok(asks.every((x) => !x.body.accept_external), "…and nothing reached the node with accept_external");
+  // c) a plugin without «models»
+  rev += 1;
+  r = await post("/py/invoke", { session: sidC, revision: rev, doc: embargoDoc, plugin: "pt101-nomodels", command: "pt101-nomodels.go", slots: {} });
+  const nm = r.j.result?.value ?? {};
+  eq([r.j.status, nm.sources, nm.ask?.[0], nm.job?.[0], nm.deposit?.[0]], ["done", true, "no_models_permission", "no_models_permission", "no_models_permission"],
+     "PT101 a plugin without «models»: ask, job and deposit refused; sources free");
+  ok(/permission «models»/.test(nm.ask?.[1] ?? "") && /può mandare testo ai modelli linguistici/.test(nm.ask?.[2] ?? ""), "…with a clear sentence, EN + IT");
+  // d) the person's yes (the page hands it with the secret): the call goes, said in the DTC and in the answer
+  out = await run(sidC, embargoDoc, `import json
+r = em.ai.ask("strato bruno", model="claude-sonnet")
+with em.write("after an external answer") as tx:
+    tx.add_node("US", "US77", description=r["answer"][:30])
+print(json.dumps({"consent": r.get("consent"), "answer": r["answer"]}))`, { consents: [Q] });
+  v = value(out);
+  const ydtc = out.steps?.[0]?.delta?.add_nodes?.find((n) => n.node_type === "dtc_process")?.data?.parameters?.model_calls ?? [];
+  eq([out.status, v.consent, v.answer, ydtc.at(-1)?.consent, ydtc.at(-1)?.model], ["done", "yes", "external says yes", "yes", "claude-sonnet"],
+     "PT101 the person's yes: the call goes, `consent: yes` in the answer and in the DTC's model_calls");
+  asks = (await nodeSeen()).filter((x) => x.path === "/v1/ask" && x.body.model === "claude-sonnet");
+  eq(asks.at(-1)?.body.accept_external, true, "…accept_external reached the node only now");
+  // e) not to another service
+  out = await run(sidC, embargoDoc, askExt("gpt-ext"), { consents: [Q] });
+  v = value(out);
+  eq([v.ok, v.code, out.consent?.service?.model], [false, "external", "gpt-ext"], "PT101 the yes does not pass to another service (gpt-ext asks again)");
+  // f) not to another study
+  const sidOther = await session(embargoDoc, { ai: { provider: "echo", model: "" }, room: "saggio-iv" });
+  out = await run(sidOther, embargoDoc, askExt(), { consents: [Q] });
+  v = value(out);
+  eq([v.ok, out.consent?.study], [false, "saggio-iv"], "PT101 the yes does not pass to another study (another room asks again)");
+  // g) the embargo's list changes: asked again
+  const embargoDoc2 = doc([...embargoDoc.graph.nodes.slice(1), { id: "d2", node_type: "document", name: "D.02",
+    data: { declared: { license: "CC-BY-4.0", embargo_until: "2099-06-01", author: "Daniel Tejerina" } } }]);
+  out = await run(sidC, embargoDoc2, askExt(), { consents: [Q] });
+  v = value(out);
+  eq([v.ok, out.consent?.embargo?.material], [false, ["d1", "d2"]], "PT101 the material under embargo changed: the yes is asked again");
+  // h) the session closed: a new one without the page's yes asks again
+  await post("/py/close", { session: sidC });
+  sidC = await session(embargoDoc, { ai: { provider: "echo", model: "" }, room: "saggio-iii" });
+  out = await run(sidC, embargoDoc, askExt());
+  eq([value(out).ok, out.consent?.service?.model], [false, "claude-sonnet"], "PT101 a session closed: its yes is gone (asked again)");
+  // i) the no, written in the receipts; without the secret refused
+  r = await post("/ai-consent/no", { consent: Q, called_by: "em.ai" });
+  eq([r.status, r.j.ok], [200, true], "PT101 the no: POST /ai-consent/no");
+  eq((await post("/ai-consent/no", { consent: Q }, false)).status, 401, "…not without the secret");
+  let lines = fs.readFileSync(path.join(machine.EM_AI_DIR, "receipts.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const no = lines.filter((l) => l.kind === "consent" && l.consent === "no").pop();
+  eq([no?.service?.model, no?.study, no?.called_by, Object.keys(no ?? {}).sort()],
+     ["claude-sonnet", "saggio-iii", "em.ai", ["at", "call_ref", "called_by", "consent", "embargo", "kind", "node", "service", "study"]],
+     "…written in the receipts with nothing more than the question");
+  // j) the AI routes: the 409 carries the question; the yes counts only with the secret
+  const tr = { text: "strato bruno", from_lang: "it", to_lang: "en", provider: "stratigraph-node", model: "claude-sonnet" };
+  r = await post("/propose-translation", tr, false);
+  const QR = r.j.consent;
+  eq([r.status, QR?.service?.model, QR?.study], [409, "claude-sonnet", ""], "PT101 an AI action: the 409 carries the question for the window");
+  const QR2 = { ...QR, study: "saggio-iii", embargo: { holders: [], material: ["d1"] } };
+  r = await post("/propose-translation", { ...tr, ai_consent: { given: [QR2], study: "saggio-iii", material: ["d1"] } }, false);
+  eq(r.status, 409, "…a yes without the bridge's secret does not count");
+  r = await post("/propose-translation", { ...tr, ai_consent: { given: [QR2], study: "saggio-iii", material: ["d1"] } }, true);
+  eq([r.status, r.j.ok], [200, true], "…with the secret (the page) the action goes");
+  lines = fs.readFileSync(path.join(machine.EM_AI_DIR, "receipts.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const yes = lines.filter((l) => l.kind === "consent" && l.consent === "yes").pop();
+  ok(yes?.called_by === "/propose-translation" && /^2026-12-22:ext/.test(yes?.for_call ?? ""), "…the yes written in the receipts, with the node's receipt of the call");
+  r = await post("/propose-translation", { ...tr, model: "gpt-ext", ai_consent: { given: [QR2], study: "saggio-iii", material: ["d1"] } }, true);
+  eq([r.status, r.j.consent?.service?.model], [409, "gpt-ext"], "…and it does not pass to another service");
+  // k) on this machine: the warning said BEFORE the first call of the session, once
+  await post("/set-llm-node", {}, false);
+  await post("/set-llm-endpoint", { base_url: `${NODE}/v1` }, false);
+  const sidL = await session(doc(), { ai: { provider: "openai-compatible", model: "local-model" } });
+  out = await run(sidL, doc(), `r1 = em.ai.ask("uno")
+print("ANSWER", r1["answer"])
+r2 = em.ai.ask("due")
+print("ANSWER", r2["answer"])`);
+  const said = out.output.split("\n").filter((l) => /before the first call of this session/.test(l));
+  eq([out.status, said.length, out.output.indexOf("before the first call") < out.output.indexOf("ANSWER")], ["done", 1, true],
+     "PT101 locally: the warning said before the first call of the session, once, not asked");
+  // l) the page's book and the bridge's key agree; the session's rules
+  { const esbuild = await import("esbuild");
+    const b = await esbuild.build({ entryPoints: [path.join(ROOT, "frontend/src/ai-consent.ts")], bundle: true, format: "esm", write: false, platform: "neutral" });
+    const M = await import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
+    const { spawnSync } = await import("node:child_process");
+    const pyKey = spawnSync(py, ["-c", `import sys, json; sys.path.insert(0, ${JSON.stringify(path.join(ROOT, "tools"))}); import llm_provider as L; print(L.consent_key(json.loads(sys.argv[1])))`, JSON.stringify(Q)],
+      { encoding: "utf8", env: { ...process.env, PYTHONPATH: path.join(S3D, "src") } }).stdout.trim();
+    eq(M.consentKey(Q), pyKey, "PT101 the page's consentKey is the bridge's consent_key");
+    const book = new M.ConsentBook();
+    book.bind(NODE, "tok-1");
+    book.give(Q);
+    ok(book.has(Q) && !book.has({ ...Q, service: { ...Q.service, model: "gpt-ext" } }) && !book.has({ ...Q, study: "other" })
+       && !book.has({ ...Q, embargo: { ...Q.embargo, material: ["d1", "d2"] } }), "…the book holds the yes for that service, study and embargo only");
+    ok(!book.bind(NODE, "tok-1") && book.has(Q), "…the same node and sign-in keep it");
+    ok(book.bind(NODE, "tok-2") && !book.has(Q) && book.size() === 0, "…another sign-in closes the session: the yes is gone");
+    book.give(Q); book.clear();
+    ok(!book.has(Q), "…and so does closing it");
+    eq(M.embargoMaterial(embargoDoc2.graph.nodes, "2026-12-22"), ["d1", "d2"], "…the page reads the embargo's list as the bridge does");
+    const lines2 = M.consentLines(Q, (k, vv) => `${k}:${JSON.stringify(vv ?? {})}`);
+    ok(lines2[0] === Q.sentence && lines2.some((l) => l.startsWith("ai.consent.service:")) && lines2.some((l) => l.startsWith("ai.consent.where:"))
+       && lines2.some((l) => /ai\.consent\.embargo:.*Daniel Tejerina/.test(l)), "…the window says the service, where it runs, the embargo and who deposited it"); }
+  // m) MICRO-PT101 decision 5 · what a model wrote in a room stays OUT of the saved file
+  { const esbuild = await import("esbuild");
+    const b = await esbuild.build({ entryPoints: [path.join(ROOT, "frontend/src/model.ts")], bundle: true, format: "esm", write: false,
+      platform: "neutral", logLevel: "silent", define: { "import.meta.env": "{}" } });
+    const M = await import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
+    const proposal = step?.delta?.add_nodes ?? [];
+    const st = new M.DocumentStore({ header: { format: "em.json", version: "1.0" },
+      graph: { graph_id: "ai3", nodes: [{ id: "us9", node_type: "US", name: "US9", data: {} }, ...proposal], edges: step?.delta?.add_edges ?? [] } });
+    const saved = st.toPayload().graph;
+    ok(proposal.length > 0 && proposal.filter((n) => n.node_type === "US").every((n) => n.data?.aux_volatile),
+       "PT101 the skeleton's proposal in a room is marked (aux_volatile)");
+    eq([saved.nodes.map((n) => n.id).includes("us9"), saved.nodes.some((n) => n.data?.aux_volatile)], [true, false],
+       "…and the saved file holds none of it until a person accepts it (DocumentStore.toPayload)"); }
 
   // the token in no answer
   ok(!answers.some((a) => a.includes(NODE_TOKEN)) && !answers.some((a) => a.includes("sk-check-not-a-key")),

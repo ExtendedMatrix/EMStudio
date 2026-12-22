@@ -10,6 +10,24 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **The person's «yes» to a third party's service, the permission «models», the
+  skeleton under GPL** (MICRO-PT101, 22 December 2026; E.D. «Concordo su tutto…
+  Troverei meglio GNU GPL»). When the StratiGraph node answers 409 (a role covered
+  by a service that leaves the ecosystem), EMStudio shows the node's sentence in a
+  window of its own — the service, where it runs, the material under embargo and
+  who deposited it — with **Send** and **Cancel** (the default). The yes holds
+  until the session closes, for that node, that service and that study, and is
+  asked again when the material under embargo changes; it holds for the AI
+  actions and for `em.ai`. No plugin or script can give it: no argument of
+  `em.ai`, no route that opens it, and the page hands its yeses to the bridge only
+  with the bridge's secret (`ai_consent`, `/py/*` `consents`); the window cannot
+  be armed by a script. The yes and the no are written (`consent` in the act's
+  `model_calls`, `kind: "consent"` in the local receipts; `POST /ai-consent/no`).
+  On this machine the warning is said before the first call of the session. A
+  plugin declares **`models`** («may send text to the language models», shown in
+  the trust window with every permission's words, EN + IT) to call
+  `em.ai.ask`/`job`/`deposit`. `examples/stratiminer-skeleton` is
+  **GPL-3.0-or-later**. Bridge level **113**. `docs/em-ai.md`, check-em-ai.
 - **Every deposit into a room's bucket asks for, and writes, a DTC** (MICRO-BK1,
   27 November 2026, decision of E.D.: «la DTC è il sistema di caricamento»).
   Archive ▸ room store, the delivery form, gains **Source of the files (DTC)**:

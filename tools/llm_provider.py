@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -51,6 +52,10 @@ class LLMError(RuntimeError):
         #: MICRO-AI3 · the node's warning in pieces (a 409 before a call that
         #: leaves the ecosystem: external, model, provider, embargo_holders)
         self.warning = warning
+        #: MICRO-PT101 · the question for the PERSON (a 409 the consents of
+        #: this request do not cover): what the page's window shows, and the
+        #: consent it sends back after «Send» (``consent_request``)
+        self.consent: Optional[Dict[str, Any]] = None
 
 
 class LLMProvider:
@@ -488,6 +493,112 @@ def _node_token() -> str:
     return _NODE_TOKEN
 
 
+# ── MICRO-PT101 · the person's «yes» to a third party's service ──────────────
+#
+# E.D., 22 Dec 2026: the yes is given by the PERSON, in a window of EMStudio,
+# once per session and per service. When the node answers 409 (the role is
+# covered by a service that leaves the ecosystem), the page shows the node's
+# sentence — the service, where it runs, the material under embargo and who
+# deposited it — with «Send» and «Cancel» (the default). A yes holds until the
+# session closes, only for that node, that service and that study; when the
+# list of the material under embargo changes it is asked again.
+#
+# The PAGE keeps the yeses (in memory) and hands them in with the request that
+# needs them — on the /py/* routes, which take the bridge's secret, and on the
+# AI routes only with that secret (em_bridge ``_consents_of``). Here they live
+# for ONE request (a thread-local scope): no argument of em.ai, no route that
+# opens one, nothing kept between requests. The match is on what the node says
+# NOW: a request whose node, service, study or embargo differs is asked again.
+
+_consent_local = threading.local()
+
+
+class consent_scope:
+    """The consents of one request (``given``: the page's list) and what is
+    needed to match them: ``study`` (the room, else the graph's id) and
+    ``material`` (what of the document is under embargo, as ids). After the
+    call, ``used`` is the consent that sent it (a yes) and ``asked`` the
+    question still open (the 409 nobody answered)."""
+
+    def __init__(self, given: Any = None, study: str = "", material: Any = None):
+        self.given = [g for g in (given or []) if isinstance(g, dict)]
+        self.study = str(study or "")
+        self.material = sorted({str(m) for m in (material or []) if str(m)})
+        self.used: Optional[Dict[str, Any]] = None
+        self.used_call_ref = ""
+        self.asked: Optional[Dict[str, Any]] = None
+
+    def __enter__(self) -> "consent_scope":
+        self._before = getattr(_consent_local, "scope", None)
+        _consent_local.scope = self
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        _consent_local.scope = self._before
+
+
+def _scope() -> consent_scope:
+    return getattr(_consent_local, "scope", None) or consent_scope()
+
+
+def consent_request(warning: Optional[Dict[str, Any]], sentence: str) -> Dict[str, Any]:
+    """What the person is asked, built from the node's 409 and this request's
+    scope: ``{node, service: {model, provider, runs_at}, study, embargo:
+    {holders, material}, sentence}``. The page shows it and, after «Send»,
+    hands the same object back."""
+    w = warning or {}
+    sc = _scope()
+    holders = w.get("embargo_holders") or []
+    return {
+        "node": node_url(),
+        "service": {"model": str(w.get("model") or ""), "provider": str(w.get("provider") or ""),
+                    "runs_at": str(w.get("runs_at") or w.get("provider") or "")},
+        "study": str(w.get("room") or sc.study or ""),
+        "embargo": {"holders": sorted({str(h) for h in holders if str(h)}),
+                    "material": sorted({str(m) for m in (w.get("embargo_material") or [])} | set(sc.material))},
+        "sentence": str(sentence or ""),
+    }
+
+
+def consent_key(c: Dict[str, Any]) -> str:
+    """The identity of a yes: node, service, study, the embargo's list."""
+    sv = c.get("service") or {}
+    em = c.get("embargo") or {}
+    return json.dumps([str(c.get("node") or "").rstrip("/"), str(sv.get("provider") or ""),
+                       str(sv.get("model") or ""), str(c.get("study") or ""),
+                       sorted(set(map(str, em.get("holders") or []))),
+                       sorted(set(map(str, em.get("material") or [])))],
+                      separators=(",", ":"), ensure_ascii=False)   # the page's JSON.stringify
+
+
+def _consented(request: Dict[str, Any]) -> bool:
+    key = consent_key(request)
+    return any(consent_key(g) == key for g in _scope().given)
+
+
+def _ask_with_consent(send: Callable[[bool], Any]) -> Any:
+    """``send(accept_external)``: first without the yes; on the node's 409,
+    once more WITH it only when this request carries the person's consent for
+    exactly that question. Otherwise the 409 goes up with the question in
+    ``LLMError.consent``."""
+    try:
+        return send(False)
+    except LLMError as exc:
+        if exc.status != 409:
+            raise
+        request = consent_request(exc.warning, str(exc))
+        sc = _scope()
+        if not _consented(request):
+            sc.asked = request
+            exc.consent = request
+            raise
+        sc.used = request
+        got = send(True)
+        if isinstance(got, dict):
+            sc.used_call_ref = str(got.get("call_ref") or "")
+        return got
+
+
 def excluded_reason(model_id: str, declared: str = "", family: str = "") -> str:
     """Why an entry is out of the list, or "" when it is not. ``declared`` is
     what the server says the model is made from (LiteLLM's
@@ -744,6 +855,48 @@ class NodeProvider(LLMProvider):
                 f"«{self.choice}» is a Qwen model, and the Qwen family is "
                 "excluded from StratiGraph: choose another model.", status=400)
         self.model = f"{self.choice or 'role'} @ {self.base_url} · {UNVALIDATED}"
+        self.consent: Optional[str] = None
+
+    def _send(self, body: Dict[str, Any], accept_external: bool) -> Dict[str, Any]:
+        """One ``POST /v1/ask``; ``accept_external`` only from
+        :func:`_ask_with_consent`, when the person said yes (MICRO-PT101)."""
+        if accept_external:
+            body = {**body, "accept_external": True}
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/ask", data=json.dumps(body).encode("utf-8"),
+            method="POST", headers={"content-type": "application/json",
+                                    "authorization": f"Bearer {_node_token()}"})
+        try:
+            with em_net.urlopen(request, timeout=self.timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail: Any = ""
+            try:
+                detail = json.loads(exc.read().decode("utf-8")).get("detail")
+            except Exception:  # noqa: BLE001
+                pass
+            warning = None
+            if isinstance(detail, dict):
+                warning = detail.get("warning") if isinstance(detail.get("warning"), dict) else None
+                detail = detail.get("message") or ""
+            if exc.code == 401:
+                raise LLMError(f"{self.base_url} did not accept the sign-in "
+                               "(401): sign in again.", status=502) from None
+            # 409 is the node's question before a call that leaves the
+            # ecosystem: its sentence, as it is, and its pieces
+            raise LLMError(str(detail or f"{self.base_url}/v1/ask answered "
+                                         f"{exc.code}"),
+                           status=409 if exc.code == 409 else 502,
+                           warning=warning) from None
+        except urllib.error.URLError as exc:
+            raise LLMError(f"could not reach {self.base_url} "
+                           f"({em_net.reason(exc)})", status=502) from None
+        except (TimeoutError, OSError) as exc:
+            raise LLMError(f"{self.base_url} did not answer in time ({exc})",
+                           status=502) from None
+        except ValueError:
+            raise LLMError(f"{self.base_url} did not answer with JSON",
+                           status=502) from None
 
     def generate(self, system: str, prompt: str,
                  context: Dict[str, Any]) -> str:
@@ -757,38 +910,9 @@ class NodeProvider(LLMProvider):
             # MICRO-AI3 · the node reads the model chosen as `model` (AskIn,
             # stratigraph-server app/main.py): `wanted` was ignored there
             body["model"] = self.choice
-        request = urllib.request.Request(
-            f"{self.base_url}/v1/ask", data=json.dumps(body).encode("utf-8"),
-            method="POST", headers={"content-type": "application/json",
-                                    "authorization": f"Bearer {_node_token()}"})
-        try:
-            with em_net.urlopen(request, timeout=self.timeout) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail: Any = ""
-            try:
-                detail = json.loads(exc.read().decode("utf-8")).get("detail")
-            except Exception:  # noqa: BLE001
-                pass
-            if isinstance(detail, dict):
-                detail = detail.get("message") or ""
-            if exc.code == 401:
-                raise LLMError(f"{self.base_url} did not accept the sign-in "
-                               "(401): sign in again.", status=502) from None
-            # 409 is the node's question before a call that leaves the
-            # ecosystem: its sentence, as it is
-            raise LLMError(str(detail or f"{self.base_url}/v1/ask answered "
-                                         f"{exc.code}"),
-                           status=409 if exc.code == 409 else 502) from None
-        except urllib.error.URLError as exc:
-            raise LLMError(f"could not reach {self.base_url} "
-                           f"({em_net.reason(exc)})", status=502) from None
-        except (TimeoutError, OSError) as exc:
-            raise LLMError(f"{self.base_url} did not answer in time ({exc})",
-                           status=502) from None
-        except ValueError:
-            raise LLMError(f"{self.base_url} did not answer with JSON",
-                           status=502) from None
+        payload = _ask_with_consent(lambda accept: self._send(body, accept))
+        #: MICRO-PT101 · «yes» when the person's consent sent this call
+        self.consent = "yes" if _scope().used else None
         by = payload.get("answered_by") or {}
         mid = str(by.get("id") or self.choice or role)
         self.model = (f"{mid} @ {self.base_url} · "
@@ -863,7 +987,10 @@ def node_ask(role: str, messages: List[Dict[str, str]], *, model: str = "", room
              job: str = "", timeout: int = DEFAULT_TIMEOUT) -> Dict[str, Any]:
     """``POST /v1/ask`` by role: the node's answer as it is (answer,
     answered_by, caveat, role, call_ref, seconds, tokens, job). Never
-    ``accept_external``: the yes to a third party's service is the person's."""
+    ``accept_external`` of its own: the yes to a third party's service is the
+    person's — sent only when the request's consent scope carries the person's
+    yes for exactly the node's question (MICRO-PT101); the answer then says
+    ``consent: "yes"``."""
     if model and is_excluded_model(model):
         raise LLMError(f"«{model}» is a Qwen model, and the Qwen family is "
                        "excluded from StratiGraph: choose another model.", status=400)
@@ -874,7 +1001,15 @@ def node_ask(role: str, messages: List[Dict[str, str]], *, model: str = "", room
         body["room"] = room
     if job:
         body["job"] = job
-    return _node_call("POST", "/v1/ask", body, timeout=timeout)
+
+    def send(accept: bool) -> Dict[str, Any]:
+        return _node_call("POST", "/v1/ask", {**body, "accept_external": True} if accept else body,
+                          timeout=timeout)
+
+    got = _ask_with_consent(send)
+    if _scope().used and isinstance(got, dict):
+        got = {**got, "consent": "yes"}
+    return got
 
 
 def node_open_job(name: str, what: str = "", max_calls: int = 0,
