@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 
@@ -43,9 +44,13 @@ class LLMError(RuntimeError):
     failed) — the two mean very different things to whoever pressed the button.
     """
 
-    def __init__(self, message: str, status: int = 502):
+    def __init__(self, message: str, status: int = 502,
+                 warning: Optional[Dict[str, Any]] = None):
         super().__init__(message)
         self.status = status
+        #: MICRO-AI3 · the node's warning in pieces (a 409 before a call that
+        #: leaves the ecosystem: external, model, provider, embargo_holders)
+        self.warning = warning
 
 
 class LLMProvider:
@@ -711,7 +716,7 @@ class NodeProvider(LLMProvider):
     """`POST {node}/v1/ask` by ROLE, with the person's token: the node picks
     the model (sovereign first) and says who answered. ``model`` is either
     ``role:<role>`` (ask that role for every task), a model id the node lists
-    (sent as ``wanted``, with the task's role), or empty (each task its role).
+    (sent as ``model``, with the task's role), or empty (each task its role).
 
     ``model`` after a call is the attribution, as AI1's: «id @ node · non
     validato», «· sovrano» only when the node answers ``sovereign: true``.
@@ -749,7 +754,9 @@ class NodeProvider(LLMProvider):
             {"role": "user", "content": f"{prompt}\n\n<context>\n"
              f"{json.dumps(context, ensure_ascii=False, indent=2)}\n</context>"}]}
         if self.choice and not self.choice.startswith("role:"):
-            body["wanted"] = self.choice
+            # MICRO-AI3 · the node reads the model chosen as `model` (AskIn,
+            # stratigraph-server app/main.py): `wanted` was ignored there
+            body["model"] = self.choice
         request = urllib.request.Request(
             f"{self.base_url}/v1/ask", data=json.dumps(body).encode("utf-8"),
             method="POST", headers={"content-type": "application/json",
@@ -794,6 +801,122 @@ class NodeProvider(LLMProvider):
         if not text:
             raise LLMError("the model returned no text", status=502)
         return text
+
+
+# ── MICRO-AI3 · the node's doors for em.ai (ask, jobs, usage, deposit) ───────
+#
+# em.ai (tools/em_ai.py) is the scripting face; these are the calls. The token
+# is read here, at call time, from this module's memory: it never reaches the
+# caller, a result, an error sentence or a log line.
+
+def node_connected() -> bool:
+    """True when EMStudio handed this bridge a node AND a sign-in."""
+    return bool(node_url() and _node_token())
+
+
+def _node_call(method: str, path: str, body: Any = None, *, data: Optional[bytes] = None,
+               content_type: str = "application/json",
+               timeout: int = DEFAULT_TIMEOUT) -> Any:
+    """One request to the node with the person's token; the parsed JSON, or
+    :class:`LLMError` with the node's own sentence (and, on a 409, its
+    warning in pieces)."""
+    base = node_url()
+    if not base:
+        raise LLMError("EMStudio is not connected to a StratiGraph node.", status=501)
+    if not _node_token():
+        raise LLMError(f"not signed in to {base}: sign in first.", status=501)
+    if data is None and body is not None:
+        data = json.dumps(body).encode("utf-8")
+    headers = {"accept": "application/json", "authorization": f"Bearer {_node_token()}"}
+    if data is not None:
+        headers["content-type"] = content_type
+    request = urllib.request.Request(f"{base}{path}", data=data, method=method, headers=headers)
+    try:
+        with em_net.urlopen(request, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as exc:
+        detail: Any = ""
+        try:
+            detail = json.loads(exc.read().decode("utf-8")).get("detail")
+        except Exception:  # noqa: BLE001
+            pass
+        warning = None
+        if isinstance(detail, dict):
+            warning = detail.get("warning") if isinstance(detail.get("warning"), dict) else None
+            detail = detail.get("message") or detail.get("sentence") or ""
+        if exc.code == 401:
+            raise LLMError(f"{base} did not accept the sign-in (401): sign in again.",
+                           status=502) from None
+        raise LLMError(str(detail or f"{base}{path} answered {exc.code}"),
+                       status=exc.code if exc.code in (400, 403, 404, 409, 413, 422, 429, 503) else 502,
+                       warning=warning) from None
+    except urllib.error.URLError as exc:
+        raise LLMError(f"could not reach {base} ({em_net.reason(exc)})", status=502) from None
+    except (TimeoutError, OSError) as exc:
+        raise LLMError(f"{base} did not answer in time ({exc})", status=502) from None
+    except ValueError:
+        raise LLMError(f"{base} did not answer with JSON", status=502) from None
+
+
+def node_ask(role: str, messages: List[Dict[str, str]], *, model: str = "", room: str = "",
+             job: str = "", timeout: int = DEFAULT_TIMEOUT) -> Dict[str, Any]:
+    """``POST /v1/ask`` by role: the node's answer as it is (answer,
+    answered_by, caveat, role, call_ref, seconds, tokens, job). Never
+    ``accept_external``: the yes to a third party's service is the person's."""
+    if model and is_excluded_model(model):
+        raise LLMError(f"«{model}» is a Qwen model, and the Qwen family is "
+                       "excluded from StratiGraph: choose another model.", status=400)
+    body: Dict[str, Any] = {"role": role, "messages": messages}
+    if model:
+        body["model"] = model
+    if room:
+        body["room"] = room
+    if job:
+        body["job"] = job
+    return _node_call("POST", "/v1/ask", body, timeout=timeout)
+
+
+def node_open_job(name: str, what: str = "", max_calls: int = 0,
+                  max_tokens: int = 0) -> Dict[str, Any]:
+    """``POST /v1/ask/jobs``: the fence of one round of work."""
+    return _node_call("POST", "/v1/ask/jobs", {"name": name, "what": what,
+                                               "max_calls": int(max_calls or 0),
+                                               "max_tokens": int(max_tokens or 0)},
+                      timeout=LIST_TIMEOUT)
+
+
+def node_job(job_id: str) -> Dict[str, Any]:
+    """``GET /v1/ask/jobs/{id}``: what a round has spent and what is left."""
+    return _node_call("GET", f"/v1/ask/jobs/{urllib.parse.quote(job_id, safe='')}",
+                      timeout=LIST_TIMEOUT)
+
+
+def node_usage() -> Dict[str, Any]:
+    """``GET /v1/ask/usage``: how much this person asked, of which models."""
+    return _node_call("GET", "/v1/ask/usage", timeout=LIST_TIMEOUT)
+
+
+def node_deposit(room: str, dtc: Dict[str, Any], name: str, payload: bytes,
+                 media_type: str = "application/octet-stream") -> Dict[str, Any]:
+    """``POST /v1/rooms/{room}/objects``: the record (part ``dtc``) FIRST,
+    then the bytes (part ``file``), as the deposit door asks."""
+    import uuid
+    boundary = "em-ai-" + uuid.uuid4().hex
+    safe = name.replace('"', "_").replace("\r", "_").replace("\n", "_")
+    parts = [
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"dtc\"\r\n"
+        f"Content-Type: application/json\r\n\r\n".encode("utf-8"),
+        json.dumps(dtc, ensure_ascii=False).encode("utf-8"),
+        f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
+        f"filename=\"{safe}\"\r\nContent-Type: {media_type}\r\n\r\n".encode("utf-8"),
+        payload,
+        f"\r\n--{boundary}--\r\n".encode("utf-8"),
+    ]
+    return _node_call("POST", f"/v1/rooms/{urllib.parse.quote(room, safe='')}/objects",
+                      data=b"".join(parts),
+                      content_type=f"multipart/form-data; boundary={boundary}",
+                      timeout=DEFAULT_TIMEOUT)
 
 
 @register_provider("echo")
@@ -843,6 +966,11 @@ class EchoProvider(LLMProvider):
         # extraction endpoint would fail at the JSON parse and make the whole
         # Path-A wiring untestable without a key — the one thing this provider
         # exists to prevent.
+        if context.get("answer_schema") is not None:
+            # MICRO-AI3 · em.ai.ask(json_schema=…) with no model: a VALID
+            # instance of the schema, built from the text's lines
+            return json.dumps(self._echo_schema(context["answer_schema"], prompt),
+                              ensure_ascii=False)
         if context.get("sheets"):
             return self._echo_table(context)
         if context.get("reading"):
@@ -892,6 +1020,37 @@ class EchoProvider(LLMProvider):
         if epochs and units:
             units[0]["epoch"] = epochs[-1] if len(epochs) > 1 else epochs[0]
         return json.dumps({"units": units + rooms})
+
+    @staticmethod
+    def _echo_schema(schema: Any, text: str, index: int = 0, name: str = "") -> Any:
+        """MICRO-AI3 · an instance of a JSON Schema, obviously machine-made: an
+        array takes one item per line of the text (at most 3), a string the
+        enum's first value, a name-like field «echo N», any other string the
+        item's line. Valid for ``em_ai.check_schema``, so a plugin's whole path
+        (ask → rows → em.write) runs with no key."""
+        if not isinstance(schema, dict):
+            return None
+        lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()] or ["echo"]
+        t = schema.get("type")
+        if isinstance(t, list):
+            t = next((x for x in t if x != "null"), "null")
+        if "enum" in schema and schema["enum"]:
+            return schema["enum"][0]
+        if t == "object" or (t is None and "properties" in schema):
+            props = schema.get("properties") or {}
+            return {k: EchoProvider._echo_schema(v, text, index, k) for k, v in props.items()}
+        if t == "array":
+            n = min(3, len(lines))
+            return [EchoProvider._echo_schema(schema.get("items") or {}, text, i, name) for i in range(n)]
+        if t == "string":
+            if any(w in name.lower() for w in ("name", "id", "label", "code")):
+                return f"echo {index + 1}"
+            return f"[echo] {lines[index % len(lines)][:200]}"
+        if t in ("integer", "number"):
+            return index
+        if t == "boolean":
+            return False
+        return None
 
     @staticmethod
     def _echo_translation(job: Dict[str, Any]) -> str:

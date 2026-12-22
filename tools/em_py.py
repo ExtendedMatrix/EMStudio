@@ -123,7 +123,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 # 107: em_py follows the bridge (/training/* reads the format 2 of the training packages, MICRO-PT95)
 # 109: em_py follows the bridge (/validate answers chain_reversed, MICRO-PT98)
 # 108: em_py follows the bridge (/work-lives gives each work's evidence, MICRO-PT96)
-LEVEL = 110  # 110: em_py follows the bridge (GET /llm-models, POST /set-llm-node, MICRO-AI2); 109: see the line above (MICRO-PT98); 108: MICRO-PT96; 107: MICRO-PT95; 106: em_py follows the bridge (POST /mapping-apply takes the site's code, MICRO-PT94); 104: em_py follows the bridge again (102–104 moved with /training/*, /mapping-open|write and the mapper in two windows, routes outside /py/*: MICRO-PT61, PT68, PT83); 101 as before; 95: the level moved with POST /obliteration, the diary of obliteration of the Inspector (MICRO-LG6); 94: the level moved with POST /visibility, the diary of visibility of the Inspector (MICRO-LG5); 93: /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02); 92: the level moved with /graph/door taking the survey and the site (MICRO-COR11); 91: the level moved with POST /graph/door-dosco, a DosCo folder through the door (MICRO-COR06); 90: GET /py/layer-image, the pictures of a plugin's layer of the Space (MICRO-GEO11); 89: the level moved with the signature of a repository (MICRO-PL28); 88: /py/compute, the values of phase 2 (MICRO-PL25); 87: the level moved with the list of the reviewed (MICRO-PL24); 86: the level moved with the updates (MICRO-PL23); 85: with the repositories (MICRO-PL22); the /py/* routes unchanged
+LEVEL = 111  # 111: em.ai in the Python session, /py/session and the requests on it take room and ai {provider, model} (MICRO-AI3); 110: em_py follows the bridge (GET /llm-models, POST /set-llm-node, MICRO-AI2); 109: see the line above (MICRO-PT98); 108: MICRO-PT96; 107: MICRO-PT95; 106: em_py follows the bridge (POST /mapping-apply takes the site's code, MICRO-PT94); 104: em_py follows the bridge again (102–104 moved with /training/*, /mapping-open|write and the mapper in two windows, routes outside /py/*: MICRO-PT61, PT68, PT83); 101 as before; 95: the level moved with POST /obliteration, the diary of obliteration of the Inspector (MICRO-LG6); 94: the level moved with POST /visibility, the diary of visibility of the Inspector (MICRO-LG5); 93: /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02); 92: the level moved with /graph/door taking the survey and the site (MICRO-COR11); 91: the level moved with POST /graph/door-dosco, a DosCo folder through the door (MICRO-COR06); 90: GET /py/layer-image, the pictures of a plugin's layer of the Space (MICRO-GEO11); 89: the level moved with the signature of a repository (MICRO-PL28); 88: /py/compute, the values of phase 2 (MICRO-PL25); 87: the level moved with the list of the reviewed (MICRO-PL24); 86: the level moved with the updates (MICRO-PL23); 85: with the repositories (MICRO-PL22); the /py/* routes unchanged
 TOKEN_ENV = "EM_BRIDGE_TOKEN"
 #: D-8 · the code of an act kept in its DTC node up to this many bytes
 CODE_MAX = 4096
@@ -342,6 +342,13 @@ def _em():
     # namespace, but a script that imports it found no module of that name —
     # «from s3dgraphy import em» was the only spelling that worked here
     sys.modules.setdefault("em", em)
+    # MICRO-AI3 · em.ai: given by the host; an s3Dgraphy that does not declare
+    # the interface yet (the pinned release) gets the same forwarding object
+    try:
+        import em_ai
+        em_ai.install(em)
+    except Exception:                                # noqa: BLE001 — em.ai absent, em intact
+        pass
     return em
 
 
@@ -521,6 +528,12 @@ class Session:
         #: (features.ts ``featuresWire``: id, state, on). The community build
         #: sends no ``embargo`` entry, so no embargo API can attach.
         self.features: List[Dict[str, Any]] = [f for f in body.get("features") or [] if isinstance(f, dict)]
+        #: MICRO-AI3 · the room of the node the page is connected to (em.ai.room:
+        #: a model's output becomes a proposal there), and the AI provider chosen
+        #: in Settings for em.ai's local path ({provider, model} — never a key)
+        self.room: Optional[str] = None
+        self.ai: Dict[str, str] = {}
+        self.take_ai(body)
         self.listeners: Dict[str, List[Callable]] = {name: [] for name in em.EVENTS}
         self.ns: Dict[str, Any] = {"__name__": "__console__", "__builtins__": builtins, "em": em}
         self.runs: Dict[str, "Run"] = {}
@@ -546,6 +559,14 @@ class Session:
             self.commands = [c for c in body["commands"] if isinstance(c, dict)]
         if isinstance(body.get("features"), list):
             self.features = [f for f in body["features"] if isinstance(f, dict)]
+
+    def take_ai(self, body: Dict[str, Any]) -> None:
+        """MICRO-AI3 · the room and the AI choice, when the page says them."""
+        if "room" in body:
+            self.room = (str(body.get("room") or "").strip() or None)
+        ai = body.get("ai")
+        if isinstance(ai, dict):
+            self.ai = {"provider": str(ai.get("provider") or ""), "model": str(ai.get("model") or "")}
 
     def overlay(self) -> Any:
         if self._overlay is None:
@@ -1004,6 +1025,10 @@ class EMStudioHost:
     def __init__(self, run: "Run"):
         self.run = run
         self.app = EMStudioApp(run)
+        #: MICRO-AI3 · em.ai: the models from EM Python (tools/em_ai.py) — the
+        #: plugin asks, the bridge calls; nothing written from there
+        import em_ai
+        self.ai = em_ai.EMStudioAI(run)
         self.force_dry_run = bool(run.dry_run)
         self._caller = console_caller()
 
@@ -1126,6 +1151,8 @@ class Run:
         self._answers: "queue.Queue[Any]" = queue.Queue()
         self._cv = threading.Condition()
         self._dtc_n = 0
+        #: MICRO-AI3 · the model calls of this run (em.ai.ask): its em.write DTC names them
+        self.ai_calls: List[Dict[str, Any]] = []
         self.thread = threading.Thread(target=self._main, name=f"em-py {self.id}", daemon=True)
 
     # what the page is asked
@@ -1175,6 +1202,10 @@ class Run:
                            "source": vendor.get("source"), "verified": bool(vendor.get("verified")),
                            **({"package": vendor["package"]} if vendor.get("package") else {}),
                            **({"command": self.invoke[1]} if self.invoke else {})})
+        if self.ai_calls:
+            # MICRO-AI3 · what a model produced, written by the script or the
+            # plugin: the DTC names the model, where it ran, its receipt
+            params["model_calls"] = [dict(c) for c in self.ai_calls[-20:]]
         if self.code is not None:
             params.update(code_record(self.code))
         elif self.event is not None:
@@ -1359,6 +1390,7 @@ def _session(body: Dict[str, Any]) -> Tuple[Optional[Session], Optional[Tuple[in
         s.lang = str(body["lang"])
     if "selection" in body:
         s.selection = [str(i) for i in body.get("selection") or []]
+    s.take_ai(body)                                  # MICRO-AI3 · a room joined or left, a provider changed
     ack = body.get("ack")
     if isinstance(ack, dict) and ack.get("run") and ack.get("run") == s.pending:
         s.revision = int(ack.get("revision") or 0)

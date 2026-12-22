@@ -164,6 +164,15 @@ export interface PyPage {
   /** MICRO-SEG30 · the register of the functions as this build has it
    *  (`features.ts featuresWire`): `em.app.features()`, and the lab's APIs */
   features?(): unknown;
+  /** MICRO-AI3 · the room of the node the page is connected to (em.ai.room:
+   *  what a model produced becomes a proposal there), or null */
+  room?(): string | null;
+  /** MICRO-AI3 · the AI provider chosen in Settings, for em.ai's local path —
+   *  the provider's name and the model, never a key */
+  ai?(): { provider: string; model: string };
+  /** MICRO-AI3 · before a session opens: hand the bridge what em.ai needs
+   *  (the node and the person's token, as the AI actions do) */
+  prepare?(): Promise<void>;
   /** apply ONE step in ONE batch (one undo); the revision after it */
   applyStep(step: PyStep): number;
   host: PyAppHost;
@@ -217,8 +226,17 @@ export class PySession {
   }
 
   /** Open (or open again) the session on the current document. */
+  /** MICRO-AI3 · the room and the AI choice, on every request (a room joined
+   *  or left, a provider changed, between two runs) */
+  private aiWire(): Record<string, unknown> {
+    return { ...(this.page.room ? { room: this.page.room() ?? "" } : {}),
+      ...(this.page.ai ? { ai: this.page.ai() } : {}) };
+  }
+
   async open(): Promise<PyAnswer> {
+    await this.page.prepare?.().catch(() => undefined);
     const { status, answer } = await this.post("/py/session", {
+      ...this.aiWire(),
       doc: this.page.doc(), revision: this.page.revision(), author: this.page.author(),
       lang: this.page.lang(), declared: this.page.declared(), selection: this.page.selection(),
       ...(this.page.commands ? { commands: this.page.commands() } : {}),
@@ -237,7 +255,7 @@ export class PySession {
     let withDoc = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       const { status, answer } = await this.post(route, {
-        ...body, session: this.id, revision: this.page.revision(), lang: this.page.lang(),
+        ...body, ...this.aiWire(), session: this.id, revision: this.page.revision(), lang: this.page.lang(),
         selection: this.page.selection(), ...(this.ack ? { ack: this.ack } : {}),
         ...(withDoc ? { doc: this.page.doc(), declared: this.page.declared() } : {}) });
       if (status === 409 && answer.stale) { withDoc = true; this.ack = null; continue; }

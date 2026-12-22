@@ -1,0 +1,29 @@
+schema_version = "1.0.0"
+id = "stratiminer-skeleton"
+version = "0.1.0"
+name = "StratiMiner skeleton (EXAMPLE)"
+tagline = "Reads a source, asks a model via em.ai, writes the rows"
+maintainer = "EMStudio (example for StratiMiner, MICRO-AI3)"
+license = ["SPDX:MIT"]
+em_api_min = "1.0"
+type = "plugin"
+
+[code]
+entry = "stratiminer_skeleton:plugin"
+hosts = ["emstudio"]
+platforms = ["macos-arm64", "windows-x64", "linux-x64"]
+  [code.permissions]
+  # NO "network": the plugin asks, EMStudio's bridge calls (em.ai)
+  files = "Reads the text file chosen as the source"
+  [code.descriptor]
+  host = "emstudio-side"
+  transport = ["direct"]
+  capabilities = ["read-graph", "write-graph", "ingest-batch"]
+  provenance = "derivation"
+  [[code.commands]]
+  id = "stratiminer.skeleton.extract"
+  label = { en = "StratiMiner skeleton: units from a text", it = "Scheletro StratiMiner: unità da un testo" }
+  writes = true
+  slots = [{ name = "source", kind = "path" }]
+  in = ["menu.tools@1"]
+  when = "document"

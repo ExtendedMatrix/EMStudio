@@ -70,10 +70,10 @@ class H(http.server.BaseHTTPRequestHandler):
         seen.append({"m": "POST", "path": self.path, "auth": auth, "body": body})
         if self.path != "/node/v1/ask": return self._send(404, b"no")
         if auth != "Bearer tok-person": return self._send(401, {"detail": "sign in"})
-        if body.get("wanted") == "claude-sonnet":
+        if body.get("model") == "claude-sonnet":
             return self._send(409, {"detail": {"message": "claude-sonnet is a third party's service (anthropic): what you send leaves the ecosystem. Repeat with accept_external: true to go on", "warning": {"external": True}}})
         sov = body["role"] != "long_reasoning"
-        mid = body.get("wanted") or ("mistral-small:24b" if sov else "MichelRosselli/apertus:8b-instruct-2509-q4_k_m")
+        mid = body.get("model") or ("mistral-small:24b" if sov else "MichelRosselli/apertus:8b-instruct-2509-q4_k_m")
         return self._send(200, {"answer": "node says: " + body["role"], "answered_by": {"id": mid, "runs_at": "node", "sovereign": sov, "provider": "ollama"}, "role": body["role"], "call_ref": "2026-12-22:abc"})
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -204,8 +204,8 @@ print(json.dumps({"t": [t1, t2, t3, t4], "a": [a1, a2, p3.model, p4.model], "pos
      "node: the role from the task, or the one chosen");
   eq(r.posts[0].body.role, "translation", "node: a translation asks the role translation");
   eq(r.posts[0].body.messages.map((m) => m.role), ["system", "user"], "node: system + user messages");
-  ok(!("wanted" in r.posts[0].body), "node: no model named when asking by role");
-  eq(r.posts[2].body.wanted, "ministral-3:8b", "node: a model chosen travels as wanted");
+  ok(!("model" in r.posts[0].body), "node: no model named when asking by role");
+  eq(r.posts[2].body.model, "ministral-3:8b", "node: a model chosen travels as model (AskIn reads model, MICRO-AI3)");
   ok(r.posts.every((s) => s.auth === "Bearer tok-person"), "node: the token as a Bearer on /v1/ask");
   ok(/^mistral-small:24b @ http:\/\/127\.0\.0\.1:\d+\/node · sovrano$/.test(r.a[0]), "node: «sovrano» only when the node answers sovereign");
   ok(/^MichelRosselli\/apertus:8b-instruct-2509-q4_k_m @ .+ · non validato$/.test(r.a[1]), "node: «non validato» otherwise");
@@ -271,8 +271,9 @@ print(json.dumps({"t": p.generate("s", "p", {"translation": {"text": "x", "to_la
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const i18n = readFileSync(`${SRC}i18n.ts`, "utf8");
   ok(/route == "\/llm-models"/.test(bridge) && /route == "\/set-llm-node"/.test(bridge), "bridge: /llm-models and /set-llm-node");
-  ok(/^BRIDGE_LEVEL = 110\b/m.test(bridge) && /^LEVEL = 110\b/m.test(emPy) && /BRIDGE_LEVEL_WANTED = 110\b/.test(main),
-     "level 110: bridge, em_py, page");
+  // MICRO-AI3 moved the level on (111, em.ai): AI2's routes stay, at 110 or after
+  { const lv = [/^BRIDGE_LEVEL = (\d+)/m.exec(bridge)?.[1], /^LEVEL = (\d+)/m.exec(emPy)?.[1], /BRIDGE_LEVEL_WANTED = (\d+)/.exec(main)?.[1]].map(Number);
+    ok(lv.every((x) => x === lv[0]) && lv[0] >= 110, `level ≥ 110, the same in bridge, em_py, page: ${lv}`); }
   ok(/"node": \{"base_url": _lp\.node_url\(\),\s+"token": bool/.test(bridge), "bridge: /llm-endpoint says whether a token is held, never which");
   ok(html.includes('id="set-ai-model-list"') && html.includes('id="set-ai-model-refresh"'), "Settings: the list and «Ask again»");
   ok(/\/set-llm-node`/.test(main) && /fetchModels\(/.test(main), "page: hands the node over, asks the list");
