@@ -468,7 +468,9 @@ export function typeDescription(nodeType: string | undefined): string {
   if (!className) return "";
   // MICRO-PT32 · EMBARGO · as `typeLabel`: the lab's words for the type (the
   // datamodel's definition still says «Functional Unit»)
-  const over = t(`typeDescription.${className}`, undefined, "");
+  // MICRO-PT106 · …and the community's NEUTRAL words for a type under embargo
+  // (`pt106.typeDescription.<class>`, open texts): never the datamodel's «Functional Unit»
+  const over = t(`typeDescription.${className}`, undefined, "") || t(`pt106.typeDescription.${className}`, undefined, "");
   if (over) return over;
   const field = _TRANSLATIONS[className]?.description;
   if (field) {
@@ -494,7 +496,10 @@ export function typeLabel(nodeType: string): string {
   // is a «work»: «unità funzionale» leaves the interface, the technical name
   // stays. The words are the lab's texts (`typeLabel.<class>` in i18n.ts
   // LAB_TEXTS): the community build has none and reads the datamodel's label.
-  const over = className ? t(`typeLabel.${className}`, undefined, "") : "";
+  // MICRO-PT106 (E.D., 23 Dec 2026) · the works under embargo again: a work a
+  // file already holds is read in the community under a NEUTRAL name
+  // (`pt106.typeLabel.<class>`, open texts), the lab's word winning in the lab
+  const over = className ? t(`typeLabel.${className}`, undefined, "") || t(`pt106.typeLabel.${className}`, undefined, "") : "";
   if (over) return over;
   const field = className ? _TRANSLATIONS[className]?.label : undefined;
   if (field) {
@@ -861,7 +866,8 @@ const _EDGE_TRANSLATIONS = (
  *  then the edge_type itself. */
 export function edgeLabel(edgeType: string): string {
   // MICRO-PT32 · EMBARGO · as `typeLabel`: «is in work» (lab texts only)
-  const over = t(`edgeLabel.${edgeType}`, undefined, "");
+  // MICRO-PT106 · the community's neutral word (`pt106.edgeLabel.<edge>`)
+  const over = t(`edgeLabel.${edgeType}`, undefined, "") || t(`pt106.edgeLabel.${edgeType}`, undefined, "");
   if (over) return over;
   for (const field of [_EDGE_TRANSLATIONS[edgeType]?.label, _TRANSLATIONS[edgeType]?.label]) {
     const loc = field?.[getLocale()];

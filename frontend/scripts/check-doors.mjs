@@ -16,9 +16,14 @@
 //     HP23 confirmation read back by the HDT-O chain (hdto.ts aboutByEdge);
 //  4. the wiring: the menus, the hooks, the words EN + IT, the lab's words only
 //     in the LAB_TEXTS blocks, the header key declared by the em.json schema;
-//  5. MICRO-PT88: the public Work facet (the Graph filtered on the works, the
+//  5. MICRO-PT88: the Work facet (the Graph filtered on the works, the
 //     crown from the bridge), the study's research question, the path file's
-//     schema (s3Dgraphy's), «Other communities» without partners, Inspect's guide.
+//     schema (s3Dgraphy's), «Other communities» without partners, Inspect's guide;
+//  6. MICRO-PT106 (E.D., 23 Dec 2026): the works under embargo again — Work only
+//     in the lab with `functional-matrix`, nothing of the works offered in the
+//     community (facets, «crown a work», the frames, /crowns and /work-lives,
+//     the membership edge), a work of a file read under a neutral name, the
+//     type of end «transformed» behind `end-transformed`.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -36,10 +41,11 @@ globalThis.localStorage = { getItem: (k) => (LS.has(k) ? LS.get(k) : null), setI
 const ROOT = path.resolve(new URL("../..", import.meta.url).pathname);
 const FE = path.join(ROOT, "frontend");
 const SRC = path.join(FE, "src/");
-const load = async (entry, lab = false) => {
+// `nonce`: the same bundle imported again as a NEW module (the switch read anew)
+const load = async (entry, lab = false, nonce = "") => {
   const b = await esbuild.build({ entryPoints: [`${SRC}${entry}`], bundle: true, format: "esm", write: false,
     define: { __EM_LAB__: lab ? "true" : "false" }, loader: { ".svg": "text", ".png": "dataurl", ".woff2": "dataurl" } });
-  return import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
+  return import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text + (nonce ? `\n// ${nonce}\n` : "")).toString("base64"));
 };
 let checks = 0;
 const ok = (c, what) => { assert.ok(c, what); checks++; console.log(`  ✓ ${what}`); };
@@ -103,8 +109,7 @@ const derynia = { graph: { nodes: [
 ], edges: [{ source: "hc3", target: "hc2", edge_type: "has_digital_twin" }] } };
 {
   const f = Object.fromEntries(F.facetFills(derynia).map((x) => [x.id, x]));
-  eq(Object.keys(f), ["matrix", "graph", "hdt", "work"], "the community's row: Matrix, Graph, HDT, and Work (public since MICRO-PT88; no lab facet)");
-  eq([f.work.fill, f.work.empty, f.work.missing, f.work.gesture], [0, true, "facet.miss.work", "first-unit"], "Derynia has no work: Work empty, with its line");
+  eq(Object.keys(f), ["matrix", "graph", "hdt"], "the community's row: Matrix, Graph, HDT (Work under embargo again since MICRO-PT106; no lab facet)");
   eq([f.hdt.fill, f.hdt.word], [1, "facet.word.complete"], "Derynia: the HDT full (HC3 + its twin, linked)");
   eq([f.matrix.fill, f.matrix.empty, f.matrix.missing, f.matrix.missingVars?.hc, f.matrix.gesture], [0, true, "facet.miss.matrixOnHdt", "HC3", "first-unit"],
      "…the Matrix empty, and its line: a first unit as part of the HC3, and an epoch");
@@ -118,7 +123,7 @@ const derynia = { graph: { nodes: [
   let picked = null;
   F.renderFacetRow(row, F.facetFills(derynia), "hdt", { t, pick: (id) => { picked = id; }, gesture: () => {} });
   eq([...row.querySelectorAll("[data-facet]")].map((b) => `${b.dataset.facet}:${b.dataset.fill}:${b.getAttribute("aria-pressed")}`),
-     ["matrix:0.00:false", "graph:1.00:false", "hdt:1.00:true", "work:0.00:false"], "the row: a chip per facet, its bar, the one in front pressed");
+     ["matrix:0.00:false", "graph:1.00:false", "hdt:1.00:true"], "the row: a chip per facet, its bar, the one in front pressed");
   row.querySelector('[data-facet="matrix"]').dispatchEvent(new window.Event("click"));
   eq(picked, "matrix", "a click picks the facet");
   const box = document.createElement("div");
@@ -131,8 +136,12 @@ const derynia = { graph: { nodes: [
 {
   globalThis.__EM_EMBARGO__ = true;
   const FL = await load("facet-row.ts", true);
-  eq(FL.facetsHere().map((f) => f.id), ["matrix", "graph", "hdt", "work", "landscape"], "the lab with the embargo on: Landscape too");
+  eq(FL.facetsHere().map((f) => f.id), ["matrix", "graph", "hdt", "work", "landscape"], "the lab with the embargo on: Work and Landscape too");
+  const wl = Object.fromEntries(FL.facetFills(derynia).map((x) => [x.id, x]));
+  eq([wl.work.fill, wl.work.empty, wl.work.missing, wl.work.gesture], [0, true, "facet.miss.work", "first-unit"], "…Derynia has no work: Work empty, with its line (lab)");
   delete globalThis.__EM_EMBARGO__;
+  const FL0 = await load("facet-row.ts", true, "switch-off");
+  eq(FL0.facetsHere().map((f) => f.id), ["matrix", "graph", "hdt"], "MICRO-PT106 · the lab without its switch: no Work (functional-matrix off), no Landscape");
   const src = fs.readFileSync(`${SRC}facet-row.ts`, "utf8");
   ok(/const LAB_FACETS: readonly FacetDef\[\] = LAB \? \[/.test(src) && /\] : \[\];/.test(src), "the lab's facets are written inside `LAB ? [ … ] : []` (folded out of the community)");
   // the fold itself is rollup's, on the real build: check-embargo on dist/ (facet.work, facet.landscape absent)
@@ -203,7 +212,8 @@ console.log("\n3 · the screens: the doors, «what do you have?», Inspect, the 
   root.querySelector('[data-frame-reopen="reconstruct"]').dispatchEvent(new window.Event("click"));
   root.querySelector('[data-frame-facet="hdt"]').dispatchEvent(new window.Event("click"));
   root.querySelector('[data-frame-mat-state="drawings"]').dispatchEvent(new window.Event("click"));
-  eq(calls, ["confirm:hc3", "reopen", "facets:matrix,graph,hdt", "mat:drawings:in"], "confirm a candidate, reopen as born, a facet added, a material marked");
+  // MICRO-PT106 · the door's Landscape, not shown in the community, is KEPT when a chip adds HDT
+  eq(calls, ["confirm:hc3", "reopen", "facets:matrix,graph,hdt,landscape", "mat:drawings:in"], "confirm a candidate, reopen as born, a facet added (the hidden Landscape kept), a material marked");
 }
 {
   const H = await load("hdto.ts");
@@ -230,13 +240,13 @@ console.log("\n4 · the wiring: menus, hooks, words, the header key in the schem
   for (const g of ["first-unit", "open-space", "add-source", "pick-hdt", "mapper", "story", "inspect", "bring-in", "open-graph", "first-usv"]) keys.push(`fgo.${g}`);
   const missing = keys.filter((k) => !open(en).includes(`"${k}":`) || !open(it).includes(`"${k}":`));
   eq(missing, [], `every word of the doors, the materials and the gestures in EN and IT (${keys.length} keys)`);
-  ok(["facet.landscape", "facet.miss.landscape", "inspect.why.work"].every((k) => labOf(en).includes(`"${k}":`) && labOf(it).includes(`"${k}":`) && !open(en).includes(`"${k}":`) && !open(it).includes(`"${k}":`)),
-     "the lab facet's words only in the LAB_TEXTS blocks (EN + IT)");
-  const pt88Keys = ["facet.work", "facet.miss.work", "frame.questionNone", "frame.questionWrite", "frame.questionEdit", "frame.questionSave",
+  ok(["facet.landscape", "facet.miss.landscape", "inspect.why.work", "facet.work", "facet.miss.work", "fgo.crown-work", "pt92.missHdtWorks"].every((k) => labOf(en).includes(`"${k}":`) && labOf(it).includes(`"${k}":`) && !open(en).includes(`"${k}":`) && !open(it).includes(`"${k}":`)),
+     "the lab facets' words (Landscape, and Work with «crown a work» again since MICRO-PT106) only in the LAB_TEXTS blocks (EN + IT)");
+  const pt88Keys = ["frame.questionNone", "frame.questionWrite", "frame.questionEdit", "frame.questionSave",
     "frame.questionPlaceholder", "frame.questionFound", "frame.questionUse", "frame.noStudyYetQuestion", "frame.log.question",
     "frame.log.questionCleared", "inspect.guide", "inspect.guideTitle"];
   eq(pt88Keys.filter((k) => !open(en).includes(`"${k}":`) || !open(it).includes(`"${k}":`) || labOf(en).includes(`"${k}":`)), [],
-     `MICRO-PT88 · the words of the public Work, the question, the guide: public, EN + IT (${pt88Keys.length} keys)`);
+     `MICRO-PT88 · the words of the question and the guide: public, EN + IT (${pt88Keys.length} keys)`);
   const schema = JSON.parse(fs.readFileSync(path.join(ROOT, "schemas/em.v1.1.schema.json"), "utf8"));
   ok(!!schema.$defs.header.properties.em_path, "header.em_path is declared by the em.json schema 1.1 (synced from s3Dgraphy)");
 }
@@ -264,8 +274,8 @@ console.log("\n5 · MICRO-PT88: the public Work, the question of the study, the 
   // MICRO-PT92 F4 (E.D., 21 Dec 2026: «nella faccetta Work un work è una banda
   // sulle epoche») · the chip Work opens the works in time in BOTH builds (the
   // Palimpsest is one of its tools in the lab, no longer where the chip goes)
-  ok(/if \(id === "work"\) \{/.test(main) && !/if \(id === "work" && !featureOn\("functional-matrix"\)\)/.test(main) && /pt88WorkWins\.add\(win\.id\)/.test(main),
-     "the chip Work opens the works in time in both builds (PT92 F4)");
+  ok(/if \(id === "work"\) \{\n    if \(!WORKS_ON\) return;/.test(main) && /pt88WorkWins\.add\(win\.id\)/.test(main),
+     "the chip Work opens the works in time — MICRO-PT106: only where the works are (WORKS_ON)");
   ok(/pt88CrownScope = p\.mode === "graph" && pt88WorkWins\.has\(p\.winId\)/.test(main), "the crown is drawn only in the Graph window looking through Work");
   const ws = fs.readFileSync(`${SRC}work-facet.ts`, "utf8");
   ok(!/palimpsest|functional-matrix"|FM_ON|em-embargo/i.test(ws.replace(/^ \*.*$/gm, "")), "work-facet.ts takes nothing of the Palimpsest or of the embargo");
@@ -348,5 +358,54 @@ console.log("\n5 · MICRO-PT88: the public Work, the question of the study, the 
      "https://docs.extendedmatrix.org/projects/emstudio-doc/it/1.6/reference/inspect.html"], "Inspect's «Guide ↗» opens the page of the EMStudio 1.6 guide");
   const docPage = path.resolve(ROOT, "../EMStudio-doc/docs/reference/inspect.rst");
   if (fs.existsSync(docPage)) ok(true, "…which exists in EMStudio-doc (docs/reference/inspect.rst)");
+}
+
+// ── 6 · MICRO-PT106 · the works under embargo again ─────────────────────────
+console.log("\n6 · MICRO-PT106: the works under embargo, in the community too; «transformed» behind end-transformed");
+{
+  const colosseo = JSON.parse(fs.readFileSync(path.join(FE, "testdata/pt88-colosseo-works.em.json"), "utf8"));
+  const doc = colosseo.graphs ? { graph: colosseo.graphs[0] } : colosseo;
+  const noHdt = { graph: { nodes: doc.graph.nodes.filter((n) => !/HC\d|hdt|HeritageValuation|valuation/i.test(String(n.node_type))),
+    edges: doc.graph.edges.filter((e) => e.edge_type !== "values") } };
+  const E = await load("works-embargo.ts");
+  eq([E.WORKS_ON, [...E.WORK_TYPES], [...E.WORK_EDGES]], [false, ["FunctionalUnitNodeGroup"], ["is_in_functional_unit"]],
+     "the community: no works; which types and edges are the works is read from the visual rules (pattern.canvas_box)");
+  eq(E.offeredEdges(["is_in_functional_unit", "is_part_of", "has_property"]), ["is_part_of", "has_property"], "…the membership of a work is not offered");
+  eq([E.endReasonsOffered(["destroyed", "transformed", "removed", "unknown"]), E.endReasonsOffered(["destroyed", "transformed", "unknown"], "transformed")],
+     [["destroyed", "removed", "unknown"], ["destroyed", "transformed", "unknown"]], "«transformed» not offered — but kept and shown on a unit that has it");
+  const Fc = await load("facet-row.ts");
+  const hc = Object.fromEntries(Fc.facetFills(noHdt).map((x) => [x.id, x]));
+  eq([Object.keys(hc), hc.hdt.gesture, hc.hdt.missing], [["matrix", "graph", "hdt"], "pick-hdt", "facet.miss.hdt"],
+     "the Colosseo's works in the community: no Work chip, the HDT facet opens an HDT (no «crown a work», no count of the works)");
+  globalThis.__EM_EMBARGO__ = true;
+  const EL = await load("works-embargo.ts", true, "pt106-on");
+  const FLw = await load("facet-row.ts", true, "pt106-on");
+  delete globalThis.__EM_EMBARGO__;
+  eq([EL.WORKS_ON, EL.offeredEdges(["is_in_functional_unit"]), EL.endReasonsOffered(["destroyed", "transformed"])], [true, ["is_in_functional_unit"], ["destroyed", "transformed"]],
+     "the lab with its switch: everything as before");
+  eq(FLw.facetFills(noHdt).find((x) => x.id === "hdt").gesture, "crown-work", "…and «crown a work» in its HDT facet");
+  const src = (f) => fs.readFileSync(`${SRC}${f}`, "utf8");
+  const main = src("main.ts");
+  ok(/function pt92AskLives\(\): void \{\n  const st = store;\n  \/\/ MICRO-PT106[^\n]*\n  if \(!st \|\| !WORKS_ON\) return;/.test(main)
+     && /function pt88AskCrowns\(\): void \{\n  const st = store;\n  \/\/ MICRO-PT106[^\n]*\n  if \(!st \|\| !WORKS_ON\) return;/.test(main),
+     "the interface of the community asks the bridge nothing of the works (/work-lives, /crowns)");
+  ok(/function pt93FramesEligible[^\n]*\n[^\n]*\n  if \(!WORKS_ON\) return false;/.test(main), "the works' frames of the Matrix: lab only");
+  ok(/crown: WORKS_ON \? pt92CrownInput\(st\) : undefined/.test(main) && /input\.crown \? "pt92\.thing" : "pt106\.thing"/.test(src("study-setup.ts")),
+     "the Study setup: the crowned works only in the lab, a head that does not name them in the community");
+  ok(/offeredEdges\(allowedEdgeTypes\(from, to\)\)/.test(src("add-menu.ts")) && /validity === "valid" \? offeredEdges\(allowedEdgeTypes\(src, tgt\)\)/.test(main),
+     "the menus of the edges (Add, a connector drawn) offer no membership of a work in the community");
+  ok((main.match(/endReasonsOffered\(END_REASONS, /g) ?? []).length === 2, "both menus of the type of end («End in…», the BR's panel) read endReasonsOffered");
+  ok(/!FM_ON && LAB\) return book;/.test(main) && /FM_ON \? "pt40" : "pt106"/.test(main), "the community's phrase of the membership is neutral (pt106.phrase.*)");
+  const R = await load("rules.ts");
+  ok(!/functional/i.test(R.typeLabel("FunctionalUnitNodeGroup")) && !/functional/i.test(R.edgeLabel("is_in_functional_unit")) && !/functional/i.test(R.typeDescription("FunctionalUnitNodeGroup")),
+     `a work of a file in the community reads under a neutral name: «${R.typeLabel("FunctionalUnitNodeGroup")}», «${R.edgeLabel("is_in_functional_unit")}»`);
+  const i18n = src("i18n.ts");
+  const en = i18n.slice(0, i18n.indexOf("const IT: Dict")), it = i18n.slice(i18n.indexOf("const IT: Dict"));
+  const openOf = (d) => d.replace(/^  \.\.\.\(LAB_TEXTS \? \{[\s\S]*?\n  \} : \{\}\),/gm, "");
+  const pt106 = ["pt106.typeLabel.FunctionalUnitNodeGroup", "pt106.typeDescription.FunctionalUnitNodeGroup", "pt106.edgeLabel.is_in_functional_unit",
+    "pt106.phrase.is_in_functional_unit.as_source", "pt106.phrase.is_in_functional_unit.as_target", "pt106.thing", "pt106.thingHint"];
+  eq(pt106.filter((k) => !openOf(en).includes(`"${k}":`) || !openOf(it).includes(`"${k}":`)), [], `the neutral words, open, EN + IT (${pt106.length} keys)`);
+  ok(!/functional unit|unità funzionale/i.test([...openOf(en).matchAll(/"oblit\.[^"]+": "([^"]*)"/g), ...openOf(it).matchAll(/"oblit\.[^"]+": "([^"]*)"/g)].map((m) => m[1]).join(" ")),
+     "the obliteration's open words do not name the functional unit (the lab keeps wk.oblitHelp / wk.oblitKindFU)");
 }
 console.log(`\ncheck-doors: ${checks} checks passed`);

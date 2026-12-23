@@ -23,6 +23,7 @@ import type { EmDocument } from "./types";
 import connections from "./assets/s3Dgraphy_connections_datamodel.json";
 import { t } from "./i18n";
 import { DTC_REVERSED_EDGES } from "./views/dtc";
+import { offeredEdges } from "./works-embargo";
 
 /** RISORSA-FILE · the edges a MENU may propose between two types: those the
  *  datamodel allows AND gives words to (`ui_phrase`). An edge with no phrase is
@@ -36,7 +37,8 @@ const PHRASED = new Set(Object.entries(
 function menuEdgeTypes(from: string | undefined, to: string | undefined): string[] {
   if (throughExtractor(from, to)) return [];
   const readOnly = readOnlyEdgeTypes(from, to);
-  return allowedEdgeTypes(from, to).filter((e) => PHRASED.has(e) && !readOnly.includes(e));
+  // MICRO-PT106 · the membership of a work is offered only where the works are (works-embargo.ts)
+  return offeredEdges(allowedEdgeTypes(from, to)).filter((e) => PHRASED.has(e) && !readOnly.includes(e));
 }
 
 /**

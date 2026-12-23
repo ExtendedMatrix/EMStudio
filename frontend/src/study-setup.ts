@@ -70,9 +70,11 @@ export function renderStudySetup(root: HTMLElement, input: SetupInput): HTMLElem
   // work») · «The thing · crowned work (HDT)»: which work is crowned, or the
   // works to choose among; the tick «This study is about a recognised heritage
   // asset» is gone from the form (the crown says it)
-  const head = el("h3", "insp-sect", t("pt92.thing"));
+  // MICRO-PT106 · without the works (the community: `crown` absent) the head
+  // does not speak of a crowned work
+  const head = el("h3", "insp-sect", t(input.crown ? "pt92.thing" : "pt106.thing"));
   head.dataset.studySect = "setup-hdt";
-  head.append(" ", helpGlyph(t("pt92.thingHint"), "setup-hdt"));
+  head.append(" ", helpGlyph(t(input.crown ? "pt92.thingHint" : "pt106.thingHint"), "setup-hdt"));
   box.appendChild(head);
   if (input.crown) {
     const c = input.crown;

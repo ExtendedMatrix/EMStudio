@@ -180,6 +180,10 @@ export function renderStudyFrame(root: HTMLElement, f: FrameInput, a: FrameActio
   // MICRO-PT92 · F2 (E.D., 21 Dec 2026: «se li seleziono non succede nulla»):
   // a chip CHOOSES the facet — the graph window draws it and the Study shows
   // what it looks at; the study born of a door remembers it among its facets
+  // MICRO-PT106 · a facet of the path this build does not show (Work, Landscape
+  // of a lab study) is kept when a chip changes the others: nothing is lost
+  const here = new Set<FacetId>(facetsHere().map((d) => d.id));
+  const kept = [...chosen].filter((id) => !here.has(id));
   for (const def of facetsHere()) {
     const on = f.activeFacet ? f.activeFacet === def.id : chosen.has(def.id);
     const c = btn(`facet-chip${on ? " on" : ""}${chosen.has(def.id) ? " chosen" : ""}`, a.t(def.label), { frameFacet: def.id });
@@ -188,10 +192,10 @@ export function renderStudyFrame(root: HTMLElement, f: FrameInput, a: FrameActio
     c.addEventListener("click", () => {
       if (a.pick) {
         a.pick(def.id);
-        if (f.path && !chosen.has(def.id)) a.setFacets(facetsHere().map((d) => d.id).filter((id) => id === def.id || chosen.has(id)));
+        if (f.path && !chosen.has(def.id)) a.setFacets([...facetsHere().map((d) => d.id).filter((id) => id === def.id || chosen.has(id)), ...kept]);
         return;
       }
-      const next = facetsHere().map((d) => d.id).filter((id) => (id === def.id ? !chosen.has(id) : chosen.has(id)));
+      const next = [...facetsHere().map((d) => d.id).filter((id) => (id === def.id ? !chosen.has(id) : chosen.has(id))), ...kept];
       a.setFacets(next);
     });
     fc.appendChild(c);

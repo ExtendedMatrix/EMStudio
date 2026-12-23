@@ -239,7 +239,8 @@ await waitRows(page, "F3", [["obliterated", 200, 1979, "inherited", "RUIN"]], "S
 {
   const row = page.locator('[data-obl-sect="F3"] [data-obl-window][data-level="inherited"]');
   const text = await row.textContent();
-  ok(text.includes("ereditata da rudere") && text.includes("unità funzionale"), "…«ereditata da rudere (unità funzionale)»");
+  // MICRO-PT106 · the community names the work's kind neutrally (oblit.kind.functional_unit: «gruppo di unità»)
+  ok(text.includes("ereditata da rudere") && text.includes("gruppo di unità"), "…«ereditata da rudere (gruppo di unità)»");
   ok(text.includes("a un certo punto di Post antiquity (dubbio)") && text.includes("fra 1978 e 1979"), "…the doubtful start, the scissor of the end");
   ok(text.includes("lo afferma") && text.includes("Memoria E.D.") && text.includes("inizio non noto"), "…the paradata in view: who, on which source, the doubts");
   eq(await row.getAttribute("data-doubtful"), "1", "…data-doubtful");

@@ -82,6 +82,11 @@ const EMBARGO: readonly Feature[] = LAB ? [
   // MICRO-PT43 · the HDT panel: the twin of a work, its valuations and
   // declarations, the crown on the works, the HDT filter, the objects of the study
   { id: "hdt-panel", state: "embargo", title: "feat.hdtPanel.title", desc: "feat.hdtPanel.desc", sentinel: "em-embargo:hdt-panel" },
+  // MICRO-PT106 (E.D., 23 Dec 2026, 11:35) · the type of end «transformed»
+  // (Inspector ▸ End in… ▸ Type of end, the BR's panel): offered only here
+  // until the manual speaks of it; a unit that has it keeps it and shows it
+  // in every build (continuity.ts, endReasonsOffered)
+  { id: "end-transformed", state: "embargo", title: "feat.endTransformed.title", desc: "feat.endTransformed.desc", sentinel: "em-embargo:end-transformed" },
 ] : [];
 
 /** The register as THIS build has it (the community: no embargo entry). */

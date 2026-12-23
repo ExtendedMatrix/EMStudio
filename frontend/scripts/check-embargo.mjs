@@ -53,7 +53,8 @@ const featSrc = read("frontend/src/features.ts");
 const { block, start, end, entries } = embargoEntries(featSrc);
 // MICRO-MF05 · the fifth: the workspace «Functional» (functional-workspace)
 // MICRO-PT43 · the sixth: the HDT panel and the crown (hdt-panel)
-const EMBARGO_IDS = ["functional-matrix", "functional-overlay", "landscape-matrix", "landscape-cube", "functional-workspace", "hdt-panel"];
+// MICRO-PT106 · the seventh: the type of end «transformed» (end-transformed)
+const EMBARGO_IDS = ["functional-matrix", "functional-overlay", "landscape-matrix", "landscape-cube", "functional-workspace", "hdt-panel", "end-transformed"];
 eq(entries.map((e) => e.id), EMBARGO_IDS, "the five functions under embargo are in the register's EMBARGO block");
 ok(entries.every((e) => e.state === "embargo"), "the EMBARGO block holds only `embargo` entries");
 eq(entries.map((e) => e.sentinel), EMBARGO_IDS.map((id) => `em-embargo:${id}`), "each has its sentinel em-embargo:<id>");

@@ -684,6 +684,8 @@ let hdtSetupWork: string | null = null;
 // MICRO-PT92 · the state of the study born with the file and of the measures
 // (declared here, at the top: read by renders that may run during the boot)
 import { worksOf as worksOfFacet } from "./work-facet";
+// MICRO-PT106 · the works under embargo again: offered only where WORKS_ON (the lab, functional-matrix)
+import { WORKS_ON, endReasonsOffered, offeredEdges } from "./works-embargo";
 import { unitPropertyMeasure } from "./unit-properties";
 import { birthPlan as pt92Plan, studyProposals as pt92Proposals, type BirthPlan as Pt92Plan } from "./study-birth";
 import { fetchWorkLives, renderWorkBands, type WorkLives as Pt92Lives } from "./work-bands";
@@ -7835,7 +7837,8 @@ function renderNameStrip(): void {
     id ? String(store!.node(id)?.name || id) : "";
   ctx.textContent = [
     // MICRO-PT32 · EMBARGO · the lab's word for the type when it has one («Work»)
-    packagingLabel(n) ?? (t(`typeLabel.${classOf(n.node_type)}`, undefined, "") || nodeLabel(n.node_type)),
+    // MICRO-PT106 · …and the community's neutral word for a type under embargo («Unit group»)
+    packagingLabel(n) ?? (t(`typeLabel.${classOf(n.node_type)}`, undefined, "") || t(`pt106.typeLabel.${classOf(n.node_type)}`, undefined, "") || nodeLabel(n.node_type)),
     ep ? name(ep.target) : "",
     part ? t("strip.partOf", { x: name(part.target) }) : "",
   ].filter(Boolean).join(" · ");
@@ -18735,8 +18738,13 @@ function finishConnect(forceCreate = false): void {
     toast(t("l.noConnection", { src: String(src), tgt: String(tgt) }));
     return;
   }
+  // MICRO-PT106 · the community does not offer the membership of a work
   const types =
-    validity === "valid" ? allowedEdgeTypes(src, tgt) : [GENERIC_EDGE];
+    validity === "valid" ? offeredEdges(allowedEdgeTypes(src, tgt)) : [GENERIC_EDGE];
+  if (!types.length) {
+    toast(t("l.noConnection", { src: String(src), tgt: String(tgt) }));
+    return;
+  }
   if (types.length === 1) {
     createEdge(fromId, targetId, types[0]);
   } else {
@@ -20104,9 +20112,12 @@ const DATAMODEL_PHRASES = labPhrases(datamodelPhraseBook(connectionsDatamodel, d
  *  `pt40.phrase.<edge>.<dir>`; the community has no such key and reads the
  *  datamodel. */
 function labPhrases(book: PhraseBook): PhraseBook {
-  if (!FM_ON) return book;
+  // MICRO-PT106 · the community says a work's membership with NEUTRAL words
+  // (`pt106.phrase.<edge>.<dir>`, open texts: «in unit group»), never the
+  // datamodel's «in functional unit»; the lab without its switch as before
+  if (!FM_ON && LAB) return book;
   const lab = (e: string, dir: PhraseDir, lang: string): string | undefined => {
-    const key = `pt40.phrase.${e}.${dir}`;
+    const key = `${FM_ON ? "pt40" : "pt106"}.phrase.${e}.${dir}`;
     const v = t(key, undefined);
     return v && v !== key && (lang === "en" || lang === getLocale()) ? v : undefined;
   };
@@ -54442,7 +54453,7 @@ function renderStudyInto(body: HTMLElement): void {
     confirm: (id: string) => pt86ConfirmObject(st, id),
     select: (id: string) => { select(id); draw(); refreshInspector(); },
     // MICRO-PT92 · S3 · the thing is a crowned work
-    crown: pt92CrownInput(st),
+    crown: WORKS_ON ? pt92CrownInput(st) : undefined,   // MICRO-PT106 · the crowned works: lab only
   });
   // MICRO-PT57 · the main study and the sub-studies of the file, per graph
   substudiesInto(setup);
@@ -83220,7 +83231,9 @@ function openContinuityForm(unitId: string, x: number, y: number): void {
   // when the BR has none (and then not written)
   const reasonSel = document.createElement("select");
   reasonSel.dataset.cont = "reason";
-  for (const r of END_REASONS) {
+  // MICRO-PT106 · «transformed» only with its function (end-transformed); the
+  // type the BR already has is offered all the same (kept, shown)
+  for (const r of endReasonsOffered(END_REASONS, cur?.reason)) {
     opt(reasonSel, r, endReasonLabel(r), (cur?.reason ?? END_REASON_DEFAULT) === r);
     (reasonSel.lastElementChild as HTMLOptionElement).title = endReasonDescription(r);
   }
@@ -83791,7 +83804,7 @@ function renderBrSection(brId: string): HTMLElement | null {
   }
   const sel = document.createElement("select");
   sel.dataset.br = "type";
-  for (const r of END_REASONS) {
+  for (const r of endReasonsOffered(END_REASONS, eu.end_reason)) {   // MICRO-PT106 · as in «End in…»
     const o = document.createElement("option");
     o.value = r; o.textContent = endReasonLabel(r); o.title = endReasonDescription(r); o.selected = r === eu.end_reason;
     sel.appendChild(o);
@@ -87928,6 +87941,7 @@ function pt86PickFacet(win: Win, id: Pt86Facet): void {
   // builds: the lab's rich Palimpsest view stays reachable from the bands'
   // command row and from the view menu
   if (id === "work") {
+    if (!WORKS_ON) return;   // MICRO-PT106 · not in the community (nor in the lab without its switch)
     pt86HdtWins.delete(win.id);
     pt92BandOff.delete(win.id);
     pt92AskLives();
@@ -87964,7 +87978,8 @@ function pt86SayNotHere(win: Win, id: string | null): void {
  *  revision (nothing is computed here: s3Dgraphy's heritage.crowned_works) */
 function pt88AskCrowns(): void {
   const st = store;
-  if (!st) return;
+  // MICRO-PT106 · the interface of the community asks nothing of the works
+  if (!st || !WORKS_ON) return;
   const key = `${st.doc.graph.graph_id}:${st.rev}`;
   if (key === pt88CrownKey) return;
   pt88CrownKey = key;
@@ -88531,7 +88546,8 @@ function pt92CrownInput(st: DocumentStore): NonNullable<Parameters<typeof render
 /** F4 · asks the bridge for the works in time, once per revision */
 function pt92AskLives(): void {
   const st = store;
-  if (!st) return;
+  // MICRO-PT106 · the interface of the community asks nothing of the works
+  if (!st || !WORKS_ON) return;
   const key = `${st.doc.graph.graph_id}:${st.rev}`;
   if (key === pt92LivesAsked) return;
   pt92LivesAsked = key;
@@ -88608,6 +88624,8 @@ function pt92PaintBands(winId: string, cv: HTMLCanvasElement, host: HTMLElement,
  *  Chain, not in a context, not read by horizons, not with the lab's pattern
  *  braces on (they say the same works their own way) */
 function pt93FramesEligible(winId: string | null | undefined, mode: ViewKind): boolean {
+  // MICRO-PT106 · the works' frames are the works': under embargo again
+  if (!WORKS_ON) return false;
   if (!winId || mode !== "matrix" || !store || contextIn(winId) || hzWin(winId)) return false;
   if (FO_ON && foOn(winId)) return false;
   const w = winById(winId);

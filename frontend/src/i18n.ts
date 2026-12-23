@@ -113,8 +113,6 @@ const EN: Dict = {
   "pt92.lifeNone": "no epoch (its life is not declared, nothing under it is dated)",
   "pt92.noGraphWin": "No graph window in this workspace: open one to look through a facet",
   "pt92.word.crowned": "{n} crowned",
-  "pt92.missHdtWorks": "No HDT yet: an HDT is a crowned work, and the graph has {n} works.",
-  "fgo.crown-work": "Crown a work",
   "pt92.toolBands": "Works in time",
   "pt92.toolGraph": "Graph of the works",
   "pt92.bandsAsking": "The works' lives are asked of the bridge…",
@@ -6087,9 +6085,17 @@ const EN: Dict = {
   "frame.log.material": "«{name}»: {state}.",
   "frame.log.door": "The study remembers the door «{door}».",
   "frame.noStudyYet": "A study (HC9) is created to hold the main object.",
-  // MICRO-PT88 · the public Work facet (the Graph filtered on the works), the research question
-  "facet.work": "Work",
-  "facet.miss.work": "No work yet: gather the units into a work.",
+  // MICRO-PT88 · the research question (the Work facet is under embargo again since MICRO-PT106)
+  // MICRO-PT106 (E.D., 23 Dec 2026) · the works under embargo: the community
+  // reads a work of a file under a NEUTRAL name (rules.ts typeLabel/edgeLabel,
+  // main.ts labPhrases); the lab's own words (`typeLabel.…`, LAB_TEXTS) win there
+  "pt106.typeLabel.FunctionalUnitNodeGroup": "Unit group",
+  "pt106.thing": "The thing (HDT)",
+  "pt106.thingHint": "The heritage digital twin (HDT) of this study: the thing in the world (HC1) the study is about, and its twin (HC2).",
+  "pt106.typeDescription.FunctionalUnitNodeGroup": "A group of units, as the file declares it.",
+  "pt106.edgeLabel.is_in_functional_unit": "Is in unit group",
+  "pt106.phrase.is_in_functional_unit.as_source": "{node} is in unit group {x}",
+  "pt106.phrase.is_in_functional_unit.as_target": "{x} is in unit group {node}",
   "inspect.guide": "Guide ↗",
   "inspect.guideTitle": "What Inspect shows, in the EMStudio 1.6 guide",
   "frame.questionNone": "not said yet",
@@ -6121,6 +6127,14 @@ const EN: Dict = {
     "pt93.openDesk": "Open the Palimpsest desk",
     "pt93.openDeskTitle": "The desk of the Palimpsest (Matrix, the Works view, the Cube, the Outliner over the Inspector): made from its «+» model the first time, then reopened",
     "settings.embargo": "Functions under embargo",
+    // MICRO-PT106 · the Work facet under embargo again (functional-matrix), with the HDT facet's «crown a work»
+    "facet.work": "Work",
+    "facet.miss.work": "No work yet: gather the units into a work.",
+    "pt92.missHdtWorks": "No HDT yet: an HDT is a crowned work, and the graph has {n} works.",
+    "fgo.crown-work": "Crown a work",
+    // MICRO-PT106 · the type of end «transformed» (end-transformed)
+    "feat.endTransformed.title": "End by transformation",
+    "feat.endTransformed.desc": "The type of end «transformed» in Inspector ▸ End in… and in the BR's panel. Elsewhere a unit that has it keeps it and shows it, but it is not offered until the manual speaks of it.",
     // MICRO-PT86 · the lab's facet (landscape-matrix); Work is public since MICRO-PT88
     "facet.landscape": "Landscape",
     "facet.miss.landscape": "No place yet: the landscape begins from a site.",
@@ -12698,7 +12712,7 @@ const EN: Dict = {
   "keys.commandSearch": "Search every command by its name (Edit ▸ Search commands…)",
   // MICRO-LG6 · the section «Obliteration» of the Inspector (was «Visibility», LG5): one line when nothing is said, the diary when something is
   "oblit.sect": "Obliteration",
-  "oblit.help": "The obliteration: something that was part of the perceivable configuration of its time (the walking surface and what stood on it or emerged from it) stops being so, while it goes on existing — the buried villa exists. It is normally not there: annotate it only to say this. Its absence says nothing (never «in view»), and the end of a window is the return to perception (an excavation). Declare it preferably on the functional unit: its members inherit it, each may override it here. Not the life, not the conservation, not being under the earth by function (a foundation under the building in use). Nothing is derived from the stratigraphy: a physical cover is only a hint. Computed by s3Dgraphy.",
+  "oblit.help": "The obliteration: something that was part of the perceivable configuration of its time (the walking surface and what stood on it or emerged from it) stops being so, while it goes on existing — the buried villa exists. It is normally not there: annotate it only to say this. Its absence says nothing (never «in view»), and the end of a window is the return to perception (an excavation). Declare it preferably on the group that holds the units (an activity, a time branch, an epoch): its members inherit it, each may override it here. Not the life, not the conservation, not being under the earth by function (a foundation under the building in use). Nothing is derived from the stratigraphy: a physical cover is only a hint. Computed by s3Dgraphy.",
   "oblit.annotate": "+ Annotate an obliteration…",
   "oblit.declare": "Annotate another window…",
   "oblit.loading": "Asking s3Dgraphy for the diary…",
@@ -12719,7 +12733,7 @@ const EN: Dict = {
   "oblit.src.epoch": "declared (by epoch)",
   "oblit.src.undated": "declared (no dates)",
   "oblit.inheritedFrom": "inherited from {node}",
-  "oblit.kind.functional_unit": "functional unit",
+  "oblit.kind.functional_unit": "unit group",
   "oblit.kind.activity": "activity",
   "oblit.kind.timebranch": "time branch",
   "oblit.kind.epoch": "epoch",
@@ -13142,8 +13156,6 @@ const IT: Dict = {
   "pt92.lifeNone": "nessuna epoca (la sua vita non è dichiarata, nulla sotto è datato)",
   "pt92.noGraphWin": "Nessuna finestra del grafo in questo spazio di lavoro: aprine una per guardare da una faccetta",
   "pt92.word.crowned": "{n} incoronati",
-  "pt92.missHdtWorks": "Nessun HDT per ora: un HDT è un work incoronato, e il grafo ha {n} work.",
-  "fgo.crown-work": "Incorona un work",
   "pt92.toolBands": "Work nel tempo",
   "pt92.toolGraph": "Grafo dei work",
   "pt92.bandsAsking": "Chiedo al bridge le vite dei work…",
@@ -19062,9 +19074,15 @@ const IT: Dict = {
   "frame.log.material": "«{name}»: {state}.",
   "frame.log.door": "Lo studio ricorda la porta «{door}».",
   "frame.noStudyYet": "Si crea uno studio (HC9) che tenga l'oggetto principale.",
-  // MICRO-PT88 · la faccetta Work pubblica (il Grafo filtrato sui work), la domanda di ricerca
-  "facet.work": "Work",
-  "facet.miss.work": "Ancora nessun work: raccogli le unità in un work.",
+  // MICRO-PT88 · la domanda di ricerca (la faccetta Work è di nuovo in embargo da MICRO-PT106)
+  // MICRO-PT106 · i work in embargo: la community legge un work del file con un nome NEUTRO
+  "pt106.typeLabel.FunctionalUnitNodeGroup": "Gruppo di unità",
+  "pt106.thing": "Il bene (HDT)",
+  "pt106.thingHint": "Il gemello digitale del bene (HDT) di questo studio: la cosa nel mondo (HC1) di cui lo studio parla, e il suo gemello (HC2).",
+  "pt106.typeDescription.FunctionalUnitNodeGroup": "Un gruppo di unità, come il file lo dichiara.",
+  "pt106.edgeLabel.is_in_functional_unit": "È nel gruppo di unità",
+  "pt106.phrase.is_in_functional_unit.as_source": "{node} è nel gruppo di unità {x}",
+  "pt106.phrase.is_in_functional_unit.as_target": "{x} è nel gruppo di unità {node}",
   "inspect.guide": "Guida ↗",
   "inspect.guideTitle": "Che cosa mostra Ispeziona, nella guida di EMStudio 1.6",
   "frame.questionNone": "non ancora detta",
@@ -19096,6 +19114,14 @@ const IT: Dict = {
     "pt93.openDesk": "Apri la scrivania del palinsesto",
     "pt93.openDeskTitle": "La scrivania del Palinsesto (Matrix, la vista Works, il Cubo, l'Outliner sopra l'Inspector): creata dal suo modello del «+» la prima volta, poi riaperta",
     "settings.embargo": "Funzioni in embargo",
+    // MICRO-PT106 · la faccetta Work di nuovo in embargo (functional-matrix), con «incorona un work» della faccetta HDT
+    "facet.work": "Work",
+    "facet.miss.work": "Ancora nessun work: raccogli le unità in un work.",
+    "pt92.missHdtWorks": "Nessun HDT per ora: un HDT è un work incoronato, e il grafo ha {n} work.",
+    "fgo.crown-work": "Incorona un work",
+    // MICRO-PT106 · il tipo di fine «trasformata» (end-transformed)
+    "feat.endTransformed.title": "Fine per trasformazione",
+    "feat.endTransformed.desc": "Il tipo di fine «trasformata» in Inspector ▸ Finisce in… e nel pannello del BR. Altrove un'unità che ce l'ha lo conserva e lo mostra, ma non si offre finché il manuale non ne parla.",
     // MICRO-PT86 · the lab's facet (landscape-matrix); Work is public since MICRO-PT88
     "facet.landscape": "Landscape",
     "facet.miss.landscape": "Ancora nessun luogo: il landscape comincia da un sito.",
@@ -25640,7 +25666,7 @@ const IT: Dict = {
   "keys.commandSearch": "Cerca ogni comando per nome (Modifica ▸ Cerca comandi…)",
   // MICRO-LG6 · la sezione «Obliterazione» dell'Inspector (era «Visibilità», LG5): una riga quando non c'è nulla, il diario quando c'è qualcosa
   "oblit.sect": "Obliterazione",
-  "oblit.help": "L'obliterazione: qualcosa che faceva parte della configurazione percepibile del suo tempo (il piano di frequentazione e ciò che vi stava sopra o affiorava) smette di esserlo, pur continuando a esistere — la villa sepolta esiste. Normalmente non c'è: la si annota solo per dire questo. La sua assenza non dice nulla (mai «in vista»), e la fine di una finestra è il ritorno alla percezione (uno scavo). Annotala di preferenza sull'unità funzionale: i membri la ereditano, ciascuno può sovrascriverla qui. Non è la vita, non è la conservazione, non è l'essere sotto terra per funzione (una fondazione sotto l'edificio in uso). Dalla stratigrafia non si deriva nulla: una copertura fisica è solo un indizio. La calcola s3Dgraphy.",
+  "oblit.help": "L'obliterazione: qualcosa che faceva parte della configurazione percepibile del suo tempo (il piano di frequentazione e ciò che vi stava sopra o affiorava) smette di esserlo, pur continuando a esistere — la villa sepolta esiste. Normalmente non c'è: la si annota solo per dire questo. La sua assenza non dice nulla (mai «in vista»), e la fine di una finestra è il ritorno alla percezione (uno scavo). Annotala di preferenza sul gruppo che tiene le unità (un'attività, un ramo temporale, un'epoca): i membri la ereditano, ciascuno può sovrascriverla qui. Non è la vita, non è la conservazione, non è l'essere sotto terra per funzione (una fondazione sotto l'edificio in uso). Dalla stratigrafia non si deriva nulla: una copertura fisica è solo un indizio. La calcola s3Dgraphy.",
   "oblit.annotate": "+ Annota un'obliterazione…",
   "oblit.declare": "Annota un'altra finestra…",
   "oblit.loading": "Chiedo il diario a s3Dgraphy…",
@@ -25661,7 +25687,7 @@ const IT: Dict = {
   "oblit.src.epoch": "dichiarata (per epoca)",
   "oblit.src.undated": "dichiarata (senza date)",
   "oblit.inheritedFrom": "ereditata da {node}",
-  "oblit.kind.functional_unit": "unità funzionale",
+  "oblit.kind.functional_unit": "gruppo di unità",
   "oblit.kind.activity": "attività",
   "oblit.kind.timebranch": "time branch",
   "oblit.kind.epoch": "epoca",
