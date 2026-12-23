@@ -1855,6 +1855,27 @@ export function toggleMaximize(winId: string, ws: WorkspaceId = active): boolean
   return true;
 }
 
+/**
+ * MICRO-PT105 (E.D., 23 Dec 2026) · a lesson's ESSENTIAL space: only `winIds`
+ * on screen (the first, the Matrix, takes the most of it; the others beside it,
+ * stacked), as a magnification — the arrangement is kept whole in `saved`, as
+ * WIN7 keeps it, and comes back with `unmaximize` or with the snapshot the
+ * lesson took before. False when none of the windows is in the workspace.
+ */
+export function focusWindows(winIds: readonly string[], ws: WorkspaceId = active): boolean {
+  const entry = registry[ws];
+  const ids = [...new Set(winIds)].filter((id) => entry.wins.some((w) => w.id === id));
+  if (!ids.length) return false;
+  if (!entry.maxOf) entry.saved = entry.layout;
+  entry.maxOf = ids[0];
+  entry.activeId = ids[0];
+  const leaf = (winId: string): Pane => ({ kind: "leaf", winId });
+  const side = ids.slice(1).map(leaf).reduce<Pane | null>((acc, p) => (acc ? { kind: "split", dir: "col", ratio: 0.5, a: acc, b: p } : p), null);
+  entry.layout = side ? { kind: "split", dir: "row", ratio: 0.7, a: leaf(ids[0]), b: side } : leaf(ids[0]);
+  persistWindows();
+  return true;
+}
+
 /** End any magnification before a structural edit. Internal to this module. */
 function endMagnification(ws: WorkspaceId): void {
   if (unmaximize(ws)) persistWindows();

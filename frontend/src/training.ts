@@ -74,8 +74,21 @@ export interface Step {
   sigillato?: number;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
   /** MICRO-PT95 · the «bravo» sealed under the right facts */
   bravo_chiuso?: string;
+  /** MICRO-PT105 · the step's TASK: one action, in the imperative, said big
+   *  (the `testo` is the explanation under it). Absent: the `testo` is the task. */
+  compito?: Txt;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  /** MICRO-PT105 · the gestures the little animation shows (else read from the
+   *  kinds of the conditions): crea, collega, scegli, seleziona */
+  animazione?: string[];   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  /** MICRO-PT105 · the windows the step uses beside the Matrix (inspector,
+   *  outliner, study): only those come on screen during the step */
+  spazio?: string[];   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
 }
-export interface Lesson { lezione: string; titolo: Txt; passi: Step[] }
+/** MICRO-PT105 · the starting graph in the interface's language: by the name a
+ *  node has in `partenza.em.json`, its name and its description in it and en.
+ *  The checks keep reading the name of the file (the page writes it back). */
+export type LessonLanguages = Record<string, { nome?: Txt; descrizione?: Txt }>;
+export interface Lesson { lezione: string; titolo: Txt; passi: Step[]; lingua?: LessonLanguages }
 export interface PackLesson {
   id: string;
   lezione: Lesson;
@@ -150,9 +163,73 @@ export const MENU_POINTERS: Record<string, string> = {
   help: "#dd-help > .dd-toggle",
 };
 
+// ── MICRO-PT105 · what the step asks, and how it closes ─────────────────────
+
+/** The kinds of gesture a little animation shows, one each, reused by every
+ *  lesson. Drawn in SVG/CSS (`gestureAnimation`), never a GIF. */
+export const GESTURES = ["crea", "collega", "scegli", "seleziona"] as const;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+export type Gesture = typeof GESTURES[number];
+
+/** The gestures a step asks: the lesson's `animazione`, else read from the
+ *  KINDS of its conditions (readable in a sealed step too: the kind is not the
+ *  answer) — a node or its lane: create; an edge or a chain: connect; a
+ *  selection: select; a pointer to a menu: choose in the menu. */
+export function gesturesOf(step: Step | null | undefined): Gesture[] {
+  if (!step) return [];
+  const own = (step.animazione ?? []).filter((g): g is Gesture => (GESTURES as readonly string[]).includes(g));   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  if (own.length) return own;
+  const kinds = new Set((step.verifica ?? []).map(conditionKind));   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  const out: Gesture[] = [];
+  if (kinds.has("nodo") || kinds.has("in_epoca") || kinds.has("vive_in")) out.push("crea");   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  if (kinds.has("arco") || kinds.has("catena")) out.push("collega");   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  if ((step.indica ?? []).some((p) => parsePointer(p)?.family === "menu")) out.push("scegli");   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  if (kinds.has("selezione")) out.push("seleziona");   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  return out;
+}
+
+/** The task said big: the lesson's `compito`, else its `testo`. */
+export function taskOf(step: Step, lang: Lang): string {
+  return txt(step.compito, lang) || txt(step.testo, lang);   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+}
+
+/** Why «Hand in» is still off (null: it can be pressed): nothing drawn since
+ *  the step began (rappresenta), nothing selected (domanda). */
+export function handInBlocked(step: Step, changed: boolean, selected: number, t: T): string | null {
+  if (step.tipo === "domanda" && selected === 0) return t("pt105.handInNoSelection");
+  if (step.tipo === "rappresenta" && !changed) return t("pt105.handInNothing");
+  return null;
+}
+
+/** The edge types a step in CLEAR speaks of (a sealed one says none). */
+export function edgeTypesOf(step: Step): string[] {
+  if (isSealed(step)) return [];
+  const out: string[] = [];
+  for (const c of step.verifica ?? []) {   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+    const k = conditionKind(c);
+    if (k === "arco" || k === "arco_assente") {
+      const tipo = argOf(c).tipo;
+      if (typeof tipo === "string" && !out.includes(tipo)) out.push(tipo);
+    }
+  }
+  return out;
+}
+
+/** An edge as the student drew it (the bridge's `facts.drawn`). */
+export interface Drawn { type: string; da: string; a: string }
+export function drawnOf(r: CondResult): Drawn[] {
+  const d = r.facts?.drawn;
+  return Array.isArray(d) ? d.filter((x): x is Drawn => !!x && typeof x === "object" && typeof (x as Drawn).type === "string") : [];
+}
+/** «You drew: SU102 — Has same time — SU100», with the words of the menus.
+ *  The student drew it: saying it gives nothing away. */
+export function drawnLine(ds: Drawn[], label: (edgeType: string) => string, t: T): string {
+  if (!ds.length) return "";
+  return t("pt105.drawn", { what: ds.map((d) => `${d.da} — ${label(d.type)} — ${d.a}`).join("; ") });
+}
+
 // ── the words ───────────────────────────────────────────────────────────────
 
-export interface Said { kind: ConditionKind | null; ok: boolean; text: string }
+export interface Said { kind: ConditionKind | null; ok: boolean; text: string; /** MICRO-PT105 · «You drew: …» */ drawn?: boolean }
 export interface Feedback { ok: boolean; lines: Said[] }
 
 /** A false condition whose facts say something WRONG was done (not merely
@@ -228,13 +305,17 @@ export function unitsOf(c: Condition | undefined): string {
  * «Has same time» SU100: `arco` and `arco_assente` fail together, only the
  * lesson's `arco_assente` is said).
  */
-export function feedback(step: Step, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin", bravo?: Txt | null): Feedback {
+export function feedback(step: Step, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin", bravo?: Txt | null,
+                         label: (edgeType: string) => string = (x) => x): Feedback {
   const ok = results.length > 0 && results.every((r) => r.ok);
-  if (isSealed(step)) return sealedFeedback(step, results, lang, t, at, ok, bravo);
+  if (isSealed(step)) return sealedFeedback(step, results, lang, t, at, ok, bravo, label);
   if (ok) return { ok, lines: [{ kind: null, ok: true, text: txt(step.bravo, lang) || t("training.bravoDefault") }] };
   const lines: Said[] = [];
   const seen = new Set<string>();
   const said = (r: CondResult) => !r.ok && !(at === "gesture" && !wrongAct(r));
+  // MICRO-PT105 · first what the graph holds as drawn, with the menus' words
+  const drawnText = drawnLine(uniqueDrawn(results.filter((r) => said(r) && wrongAct(r))), label, t);
+  if (drawnText) { seen.add(drawnText); lines.push({ kind: null, ok: false, text: drawnText, drawn: true }); }
   const ownOf = (r: CondResult) => (r.kind ? step.correggi?.[r.kind] : undefined);
   const spokenUnits = new Set<string>();
   results.forEach((r, i) => { if (said(r) && ownOf(r) && txt(ownOf(r), lang)) spokenUnits.add(unitsOf(step.verifica[i])); });   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
@@ -260,21 +341,40 @@ export function feedback(step: Step, results: CondResult[], lang: Lang, t: T, at
  * `aiuto`, else EMStudio's generic one, once. Never `defaultFix`: it names the
  * answer.
  */
-function sealedFeedback(step: Step, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin", ok: boolean, bravo?: Txt | null): Feedback {
+function sealedFeedback(step: Step, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin", ok: boolean, bravo: Txt | null | undefined,
+                        label: (edgeType: string) => string): Feedback {
   if (ok) return { ok, lines: [{ kind: null, ok: true, text: txt(bravo ?? undefined, lang) || t("training.bravoDefault") }] };
   const lines: Said[] = [];
   const seen = new Set<string>();
-  const push = (kind: ConditionKind | null, text: string) => { if (text && !seen.has(text)) { seen.add(text); lines.push({ kind, ok: false, text }); } };
+  const push = (kind: ConditionKind | null, text: string, drawn = false) => {
+    if (text && !seen.has(text)) { seen.add(text); lines.push({ kind, ok: false, text, ...(drawn ? { drawn } : {}) }); }
+  };
   const shown = results.filter((r) => !r.ok && !(at === "gesture" && !wrongAct(r)));
+  // MICRO-PT105 · what the graph holds as drawn between the units of the
+  // wrong act (the student's own edges: nothing of the answer)
+  push(null, drawnLine(uniqueDrawn(shown.filter(wrongAct)), label, t), true);
   for (const r of shown) {
     if (r.kind === "selezione" && r.facts?.wrong) push(r.kind, txt(step.correggi?.selezione, lang));
     else if (r.text) push(r.kind, txt(r.text, lang));
   }
+  // MICRO-PT105 · no more «The graph reads something else here»: a wrong act
+  // the lesson wrote nothing for is said by what was drawn, then the lesson's
+  // help (the author's, else EMStudio's generic one)
   const silentWrong = shown.find((r) => wrongAct(r) && !r.text && !(r.kind === "selezione" && txt(step.correggi?.selezione, lang)));
-  if (silentWrong && !lines.length) push(silentWrong.kind, t("training.fix.sealedWrong"));
   const missing = shown.find((r) => !wrongAct(r));
-  if (missing) push(missing.kind, txt(step.aiuto, lang) || t("training.aiutoDefault"));   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  if ((silentWrong && lines.every((l) => l.drawn)) || missing)
+    push((missing ?? silentWrong)!.kind, txt(step.aiuto, lang) || t("training.aiutoDefault"));   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
   return { ok, lines };
+}
+
+function uniqueDrawn(results: CondResult[]): Drawn[] {
+  const out: Drawn[] = [];
+  const seen = new Set<string>();
+  for (const r of results) for (const d of drawnOf(r)) {
+    const k = `${d.type}\u0000${d.da}\u0000${d.a}`;
+    if (!seen.has(k)) { seen.add(k); out.push(d); }
+  }
+  return out;
 }
 
 /** Does the step ask at every change (gesto) or at «Hand in»? */
@@ -330,7 +430,11 @@ export interface Run {
   busy: boolean;
   /** the bridge did not answer: said in the panel, nothing pretends */
   bridgeDown: boolean;
+  /** MICRO-PT105 · a step just held: its sign, shown a moment over the next one */
+  flash?: { text: string; at: number } | null;
 }
+/** MICRO-PT105 · how long the sign of a held step stays (ms) */
+export const FLASH_MS = 1800;
 
 export function newRun(pack: Pack, source: string): Run {
   return { pack, source, lesson: -1, step: 0, said: [], done: [], finished: false, busy: false, bridgeDown: false };
@@ -349,21 +453,24 @@ export function startLesson(run: Run, i: number): void {
   run.said = [];
   run.done = [];
   run.finished = false;
+  run.flash = null;
 }
 
 /** The answer of the bridge on the current step: what is said, and whether
  *  the step is passed (then the run moves on; the lesson's last step finishes
  *  it and the progress is written). Gives back `"next" | "finished" | "stay"`. */
-export function applyAnswer(run: Run, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin", bravo?: Txt | null): "next" | "finished" | "stay" {
+export function applyAnswer(run: Run, results: CondResult[], lang: Lang, t: T, at: "gesture" | "handin", bravo?: Txt | null,
+                            label?: (edgeType: string) => string, now = Date.now()): "next" | "finished" | "stay" {
   const step = currentStep(run);
   if (!step) return "stay";
-  const fb = feedback(step, results, lang, t, at, bravo);
+  const fb = feedback(step, results, lang, t, at, bravo, label);
   if (!fb.ok) {
     run.said = fb.lines;
     return "stay";
   }
   run.done.push({ step: run.step, text: fb.lines[0]?.text ?? "" });
   run.said = [];
+  run.flash = { text: fb.lines[0]?.text ?? "", at: now };
   const lesson = currentLesson(run)!;
   if (run.step + 1 >= lesson.lezione.passi.length) {
     run.finished = true;
@@ -389,7 +496,19 @@ export interface PanelHooks {
   saveAttempt?: () => void;
   /** the trial study has changes not saved since the lesson opened (or the last save) */
   unsaved?: boolean;
+  /** MICRO-PT105 · why «Hand in» is still off (null: on) */
+  handInBlocked?: string | null;
+  /** MICRO-PT105 · something the step needs is hidden in the window: one line, one button */
+  hidden?: { text: string; show: () => void } | null;
+  /** MICRO-PT105 · the inks of the canvas for the animation (a unit, an edge) */
+  ink?: GestureInk;
+  /** MICRO-PT105 · now, for the sign of a held step */
+  now?: number;
 }
+
+/** MICRO-PT105 · the colours the animation draws with: those of the canvas */
+export interface GestureInk { fill: string; border: string; edge: string }
+const DEFAULT_INK: GestureInk = { fill: "#ffffff", border: "#1a1a1a", edge: "#1a1a1a" };
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -398,9 +517,54 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 }
 
-/** The panel, drawn again from the run (it is small: a redraw per answer). */
+/**
+ * MICRO-PT105 · the little animation of a GESTURE, in a loop: the hand that
+ * does it, with the canvas's glyphs and colours. One drawing per kind of
+ * gesture, the same for every lesson; the units are «A» and «B», never the
+ * lesson's (in a «rappresenta» or a «domanda» it would say the answer). SVG
+ * and CSS (`.tr-anim-*` in style.css); with `prefers-reduced-motion` the CSS
+ * stops it on its last frame, which reads by itself.
+ */
+export function gestureSvg(kind: Gesture, ink: GestureInk = DEFAULT_INK, words: { a: string; b: string; menu: string } = { a: "A", b: "B", menu: "…" }): string {
+  const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+  const unit = (x: number, y: number, label: string, cls = "") =>
+    `<g class="tr-a-unit ${cls}"><rect x="${x}" y="${y}" width="56" height="22" rx="1" fill="${esc(ink.fill)}" stroke="${esc(ink.border)}" stroke-width="2.4"/>` +
+    `<text x="${x + 28}" y="${y + 15}" text-anchor="middle" font-size="11" font-weight="700" fill="${esc(ink.border)}">${esc(label)}</text></g>`;
+  const hand = `<g class="tr-a-hand"><path d="M0 0 L0 15 L4 11 L7 18 L10 17 L7 10 L12 10 Z" fill="#fff" stroke="#222" stroke-width="1.2" stroke-linejoin="round"/></g>`;
+  let body = "";
+  if (kind === "crea") {
+    body = `<rect x="4" y="30" width="212" height="40" fill="rgba(191,144,0,.10)" stroke="rgba(191,144,0,.55)" stroke-dasharray="3 3"/>` +
+      `<g class="tr-a-menu"><rect x="118" y="6" width="84" height="20" rx="3" fill="#fff" stroke="#999"/><text x="126" y="20" font-size="10" fill="#333">+ ${esc(words.menu)}</text></g>` +
+      unit(82, 39, "US", "tr-a-born") + hand;
+  } else if (kind === "collega") {
+    body = unit(20, 12, words.a) + unit(144, 56, words.b) +
+      `<circle class="tr-a-handle" cx="76" cy="23" r="4" fill="#fff" stroke="${esc(ink.border)}" stroke-width="1.5"/>` +
+      `<path class="tr-a-wire" d="M76 23 C 110 23, 140 40, 172 56" fill="none" stroke="${esc(ink.edge)}" stroke-width="2" stroke-dasharray="120" />` +
+      `<g class="tr-a-menu"><rect x="96" y="30" width="70" height="38" rx="3" fill="#fff" stroke="#999"/>` +
+      `<rect class="tr-a-pick" x="98" y="44" width="66" height="11" fill="rgba(191,144,0,.35)"/>` +
+      `<text x="102" y="41" font-size="8" fill="#555">· · ·</text><text x="102" y="53" font-size="8" fill="#222">${esc(words.menu)}</text><text x="102" y="64" font-size="8" fill="#555">· · ·</text></g>` +
+      hand;
+  } else if (kind === "scegli") {   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+    body = `<rect x="10" y="8" width="44" height="16" rx="3" fill="#eee" stroke="#999"/><text x="16" y="20" font-size="9" fill="#333">${esc(words.menu)} ▾</text>` +
+      `<g class="tr-a-menu"><rect x="10" y="26" width="110" height="46" rx="3" fill="#fff" stroke="#999"/>` +
+      `<rect class="tr-a-pick" x="12" y="42" width="106" height="13" fill="rgba(191,144,0,.35)"/>` +
+      `<text x="18" y="38" font-size="8" fill="#555">· · ·</text><text x="18" y="52" font-size="8" fill="#222">· · · · · ·</text><text x="18" y="66" font-size="8" fill="#555">· · ·</text></g>` + hand;
+  } else {
+    body = unit(30, 34, words.a) + unit(134, 34, words.b, "tr-a-chosen") +
+      `<rect class="tr-a-sel" x="130" y="30" width="64" height="30" rx="3" fill="none" stroke="#2f6fd6" stroke-width="2.5"/>` + hand;
+  }
+  return `<svg class="tr-anim tr-anim-${kind}" viewBox="0 0 220 80" role="img" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+}
+
+/** The panel, drawn again from the run (it is small: a redraw per answer).
+ *  MICRO-PT105 (E.D., 23 Dec 2026, «non è molto chiaro a destra cosa deve fare
+ *  l'utente») · the TASK of the step comes first and dominates: one action,
+ *  big, in the imperative; where you are (step 1 of 2) and what closes the
+ *  step; a gesture's little animation; what was said. The rest — the
+ *  explanation, the lessons of the path, the steps done — steps back. */
 export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = false): void {
   const { t, lang } = h;
+  const now = h.now ?? Date.now();
   host.innerHTML = "";
   host.classList.toggle("tr-shut", shut);
   host.dataset.trainingPanel = run.pack.percorso.percorso;
@@ -421,9 +585,18 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
   host.appendChild(head);
   if (shut) return;
 
-  // the lessons of the percorso, with the progress of this computer
+  const lesson = currentLesson(run);
+  if (run.bridgeDown) {
+    const p = el("p", "tr-bridge", t("training.bridgeDown"));
+    p.dataset.trBridgeDown = "";
+    host.appendChild(p);
+  }
+
+  // the lessons of the percorso, with the progress of this computer: open
+  // when no lesson is, folded under the task otherwise
   const progress = loadProgress();
   const list = el("ol", "tr-lessons");
+  let doneCount = 0;
   run.pack.lezioni.forEach((l, i) => {
     const li = el("li", "tr-lesson" + (i === run.lesson ? " tr-current" : ""));
     li.dataset.trLesson = l.id;
@@ -432,6 +605,7 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
     b.append(el("span", "tr-lesson-title", txt(l.lezione.titolo, lang) || l.id));
     const when = doneOn(progress, run.pack.percorso.percorso, l.id);
     if (when) {
+      doneCount++;
       const d = el("span", "tr-done", "✓ " + when.slice(0, 10));
       d.title = t("training.doneOn", { date: when.slice(0, 10) });
       d.dataset.trDone = when;
@@ -441,27 +615,40 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
     li.appendChild(b);
     list.appendChild(li);
   });
-  host.appendChild(list);
-
-  const lesson = currentLesson(run);
-  if (run.bridgeDown) {
-    const p = el("p", "tr-bridge", t("training.bridgeDown"));
-    p.dataset.trBridgeDown = "";
-    host.appendChild(p);
-  }
+  const more = el("details", "tr-more");
+  more.dataset.trMore = "";
+  more.appendChild(el("summary", "", t("pt105.lessonsOf", { done: doneCount, n: run.pack.lezioni.length })));
+  more.appendChild(list);
   if (!lesson) {
+    more.open = true;
+    host.appendChild(more);
     host.appendChild(el("p", "tr-hint", t("training.pickLesson")));
     return;
   }
+
   const body = el("div", "tr-body");
   body.dataset.trLessonOpen = lesson.id;
   const n = lesson.lezione.passi.length;
-  for (const d of run.done) {
-    const p = el("div", "tr-step tr-step-done");
-    p.dataset.trStepDone = String(d.step + 1);
-    p.append(el("span", "tr-step-n", `${d.step + 1}/${n}`), el("span", "tr-ok", d.text));
-    body.appendChild(p);
+  const where = el("div", "tr-where");
+  where.dataset.trWhere = "";
+  where.append(el("span", "tr-where-lesson", t("pt105.lessonOf", { i: run.lesson + 1, n: run.pack.lezioni.length, title: txt(lesson.lezione.titolo, lang) || lesson.id })));
+  const dots = el("span", "tr-dots");
+  for (let i = 0; i < n; i++) {
+    const d = el("span", "tr-dot" + (run.finished || i < run.step ? " tr-dot-done" : i === run.step ? " tr-dot-now" : ""));
+    dots.appendChild(d);
   }
+  where.appendChild(dots);
+  body.appendChild(where);
+
+  // the sign of the step just held, a moment, over the next one
+  const flash = run.flash && now - run.flash.at < FLASH_MS ? run.flash : null;
+  if (flash) {
+    const f = el("div", "tr-flash");
+    f.dataset.trFlash = "";
+    f.append(el("span", "tr-flash-mark", "✓"), el("span", "tr-flash-text", flash.text));
+    body.appendChild(f);
+  }
+
   if (run.finished) {
     const end = el("div", "tr-finished");
     end.dataset.trFinished = lesson.id;
@@ -476,28 +663,50 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
     body.appendChild(end);
   } else {
     const step = currentStep(run)!;
-    const box = el("div", "tr-step tr-step-now");
+    const box = el("div", "tr-step tr-step-now" + (flash ? " tr-enter" : ""));
     box.dataset.trStep = String(run.step + 1);
     box.dataset.trKind = step.tipo;
     const top = el("div", "tr-step-top");
-    top.append(el("span", "tr-step-n", `${run.step + 1}/${n}`), el("span", "tr-kind tr-kind-" + step.tipo, t(`training.kind.${step.tipo}`)));
+    top.append(el("span", "tr-step-n", t("pt105.stepOf", { i: run.step + 1, n })),
+               el("span", "tr-kind tr-kind-" + step.tipo, t(`training.kind.${step.tipo}`)));
     box.appendChild(top);
-    box.appendChild(el("p", "tr-text", txt(step.testo, lang)));
-    if (step.immagine) {   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
-      const src = lesson.immagini[step.immagine];   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
-      if (src) {
-        const img = el("img", "tr-img");
-        img.src = src;
-        img.alt = step.immagine;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
-        box.appendChild(img);
-      } else box.appendChild(el("p", "tr-hint", t("training.imageMissing", { name: step.immagine })));   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+    const task = el("p", "tr-task", taskOf(step, lang));
+    task.dataset.trTask = "";
+    box.appendChild(task);
+    // what closes the step
+    const closes = el("p", "tr-closes", t(asksOnChange(step) ? "pt105.closesSelf" : "pt105.closesHandIn"));
+    closes.dataset.trCloses = asksOnChange(step) ? "self" : "handin";
+    box.appendChild(closes);
+    // the hand that does the gesture
+    const gs = gesturesOf(step);
+    if (gs.length) {
+      const anim = el("div", "tr-anims");
+      anim.dataset.trAnim = gs.join(" ");
+      for (const g of gs) {
+        const cell = el("figure", "tr-anim-cell");
+        cell.innerHTML = gestureSvg(g, h.ink, { a: "A", b: "B", menu: t(`pt105.menuWord.${g}`) });
+        cell.appendChild(el("figcaption", "", t(`pt105.gesture.${g}`)));
+        anim.appendChild(cell);
+      }
+      box.appendChild(anim);
     }
-    if (step.tipo === "gesto") box.appendChild(el("p", "tr-hint", t("training.gestureHint")));
+    if (h.hidden) {
+      const hid = el("div", "tr-hidden");
+      hid.dataset.trHidden = "";
+      hid.appendChild(el("span", "", h.hidden.text));
+      const sb = el("button", "tr-btn", t("pt105.show"));
+      sb.type = "button";
+      sb.dataset.trShowHidden = "";
+      sb.addEventListener("click", () => h.hidden!.show());
+      hid.appendChild(sb);
+      box.appendChild(hid);
+    }
     const said = el("div", "tr-said");
     said.dataset.trSaid = "";
     for (const s of run.said) {
-      const p = el("p", s.ok ? "tr-ok" : "tr-fix", s.text);
+      const p = el("p", s.ok ? "tr-ok" : s.drawn ? "tr-drawn" : "tr-fix", s.text);
       if (s.kind) p.dataset.trFix = s.kind;
+      if (s.drawn) p.dataset.trDrawn = "";
       said.appendChild(p);
     }
     box.appendChild(said);
@@ -506,25 +715,54 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
       const hand = el("button", "tr-btn primary", t(run.busy ? "training.asking" : "training.handIn"));
       hand.type = "button";
       hand.dataset.trHandIn = "";
-      hand.disabled = run.busy;
-      hand.title = t(step.tipo === "domanda" ? "training.handInAnswerTitle" : "training.handInTitle");
+      const blocked = h.handInBlocked ?? null;
+      hand.disabled = run.busy || !!blocked;
+      hand.title = blocked ?? t(step.tipo === "domanda" ? "training.handInAnswerTitle" : "training.handInTitle");
+      if (blocked) hand.dataset.trBlocked = blocked;
       hand.addEventListener("click", () => h.handIn());
       acts.appendChild(hand);
+      if (blocked) acts.appendChild(el("span", "tr-why", blocked));
     }
-    const again = el("button", "tr-btn", t("training.restart"));
-    again.type = "button";
-    again.dataset.trRestart = "";
-    again.title = t("training.restartTitle");
-    again.addEventListener("click", () => h.restart());
-    acts.appendChild(again);
     box.appendChild(acts);
     body.appendChild(box);
+    // the explanation and the figure, under the task
+    const about = el("div", "tr-about");
+    about.dataset.trAbout = "";
+    if (step.compito) about.appendChild(el("p", "tr-text", txt(step.testo, lang)));   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+    if (step.immagine) {   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+      const src = lesson.immagini[step.immagine];   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+      if (src) {
+        const img = el("img", "tr-img");
+        img.src = src;
+        img.alt = step.immagine;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+        about.appendChild(img);
+      } else about.appendChild(el("p", "tr-hint", t("training.imageMissing", { name: step.immagine })));   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+    }
+    if (about.childElementCount) body.appendChild(about);
   }
+  // the steps done, small
+  if (run.done.length) {
+    const done = el("details", "tr-done-steps");
+    done.appendChild(el("summary", "", t("pt105.stepsDone", { n: run.done.length })));
+    for (const d of run.done) {
+      const p = el("div", "tr-step tr-step-done");
+      p.dataset.trStepDone = String(d.step + 1);
+      p.append(el("span", "tr-step-n", `${d.step + 1}/${n}`), el("span", "tr-ok", d.text));
+      done.appendChild(p);
+    }
+    body.appendChild(done);
+  }
+  const again = el("button", "tr-btn tr-quiet", t("training.restart"));
+  again.type = "button";
+  again.dataset.trRestart = "";
+  again.title = t("training.restartTitle");
+  again.addEventListener("click", () => h.restart());
   // MICRO-PT70 (E.D., 18 Dec 2026) · the attempt is the student's: it can be
   // kept as an em.json before «close», «start again» or another lesson take it
+  const keep = el("div", "tr-keep");
+  keep.appendChild(again);
   if (h.saveAttempt) {
-    const keep = el("div", "tr-keep");
-    const save = el("button", "tr-btn", t("training.saveAttempt"));
+    const save = el("button", "tr-btn tr-quiet", t("training.saveAttempt"));
     save.type = "button";
     save.dataset.trSave = "";
     save.title = t("training.saveAttemptTitle");
@@ -535,14 +773,18 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
       note.dataset.trUnsaved = "";
       keep.appendChild(note);
     }
-    body.appendChild(keep);
   }
+  body.appendChild(keep);
+  body.appendChild(more);
   host.appendChild(body);
 }
 
 /** The glow over the rectangles of the pointers (page coordinates). One
- *  element per rectangle, reused; pointer-events none: it never takes a click. */
-export function placeGlow(layer: HTMLElement, rects: { x: number; y: number; w: number; h: number; ptr: string }[]): void {
+ *  element per rectangle, reused; pointer-events none: it never takes a click.
+ *  MICRO-PT105 · `pulse`: the place to begin pulses gently until the person
+ *  begins (and once more after a while of nothing); else it stays still. */
+export function placeGlow(layer: HTMLElement, rects: { x: number; y: number; w: number; h: number; ptr: string }[], pulse = true): void {
+  layer.classList.toggle("tr-still", !pulse);
   const have = [...layer.children] as HTMLElement[];
   rects.forEach((r, i) => {
     const g = have[i] ?? layer.appendChild(el("div", "tr-glow"));

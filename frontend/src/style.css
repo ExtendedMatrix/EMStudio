@@ -5148,7 +5148,7 @@ body.sync-active #footer-brand #em-version {
   flex: 1 1 auto;
   color: var(--text);
   font-weight: 600;
-  min-width: 0;
+  min-width: min(9em, 100%);   /* MICRO-PT105 · narrow, it wraps under its label instead of one letter per line */
   overflow-wrap: anywhere;   /* I4 · never «CC-…» */
 }
 .insp-prop-source {
@@ -13960,6 +13960,13 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .insp-provenance .insp-prov-row > .insp-prov-src { grid-area: src; justify-self: start; }
 .insp-provenance .insp-prov-row > .insp-prop-source,
 .insp-provenance .insp-prov-row > .insp-prov-own { grid-area: btn; margin-left: 0; justify-self: end; }
+/* MICRO-PT105 (E.D., 23 Dec 2026: «Start» wrote «limit of the epoch: -27» one
+   letter per line) · narrow, the label goes ABOVE with its button and the
+   value takes the whole row */
+@container (max-width: 300px) {
+  .insp-provenance .insp-prov-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "rule btn" "value value" "src src"; }
+  .insp-provenance .insp-prov-row > .insp-prop-value { overflow-wrap: break-word; }
+}
 @container (min-width: 460px) {
   .insp-provenance .insp-prov-row { grid-template-columns: 68px minmax(0, 1fr) auto auto; grid-template-areas: "rule value src btn"; }
   .insp-provenance .insp-prov-row > .insp-prov-src { justify-self: end; }
@@ -14379,6 +14386,70 @@ body.training-shut > main { margin-right: 40px; }
   animation: tr-pulse 1.2s ease-in-out infinite;
 }
 @keyframes tr-pulse { 50% { box-shadow: 0 0 0 7px rgba(191, 144, 0, .12), 0 0 22px rgba(191, 144, 0, .7); } }
+/* MICRO-PT105 (E.D., 23 Dec 2026) · the task first and big; where you are and
+   what closes the step; the hand that does the gesture; the rest steps back.
+   The place to begin pulses until the person begins, then stays still. */
+/* no actions of a real study on the trial study of a lesson */
+body.training-front #ns-publish { display: none; }
+#training-glow.tr-still .tr-glow { animation: none; box-shadow: 0 0 0 3px rgba(191, 144, 0, .18); }
+#training-panel .tr-where { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }
+#training-panel .tr-dots { display: inline-flex; gap: 4px; flex: none; }
+#training-panel .tr-dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--border-strong); }
+#training-panel .tr-dot-done { background: var(--ok); border-color: var(--ok); }
+#training-panel .tr-dot-now { background: var(--accent); border-color: var(--accent); }
+#training-panel .tr-step-now { border: 2px solid var(--accent); box-shadow: 0 2px 10px rgba(191, 144, 0, .18); padding: 10px 12px; }
+#training-panel .tr-task { margin: 8px 0 4px; font: 600 17px/1.35 var(--font-display, var(--font-sans)); color: var(--text); }
+#training-panel .tr-closes { margin: 0 0 6px; font-size: 12px; color: var(--text-muted); }
+#training-panel .tr-anims { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+#training-panel .tr-anim-cell { margin: 0; padding: 4px; border-radius: var(--radius-sm); background: var(--bg-sunken); }
+#training-panel .tr-anim-cell figcaption { font-size: 11.5px; color: var(--text-muted); padding: 2px 2px 0; }
+#training-panel .tr-anim { display: block; width: 100%; height: auto; max-height: 92px; }
+#training-panel .tr-hidden { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 4px 6px; border-left: 3px solid var(--warn); background: var(--bg-sunken); font-size: 12px; }
+#training-panel .tr-hidden > span { flex: 1; }
+#training-panel .tr-drawn { margin: 4px 0; padding: 4px 6px; border-left: 3px solid var(--border-strong); background: var(--bg-sunken); font-family: var(--font-mono); font-size: 12px; }
+#training-panel .tr-why { font-size: 11.5px; color: var(--text-muted); flex: 1 1 140px; }
+#training-panel .tr-btn:disabled { opacity: .5; cursor: not-allowed; }
+#training-panel .tr-about { display: flex; flex-direction: column; gap: 6px; }
+#training-panel .tr-about .tr-text { margin: 0; font-size: 12px; color: var(--text-muted); }
+#training-panel .tr-more > summary, #training-panel .tr-done-steps > summary { cursor: pointer; font-size: 12px; color: var(--text-muted); }
+#training-panel .tr-more[open] > summary, #training-panel .tr-done-steps[open] > summary { margin-bottom: 4px; }
+#training-panel .tr-done-steps .tr-step-done { margin-top: 3px; font-size: 12px; }
+#training-panel .tr-quiet { font-size: 12px; padding: 2px 8px; }
+#training-panel .tr-flash { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius); background: var(--ok-soft, #e3f3e3); color: var(--ok-ink, #1d5e22); font-weight: 600; animation: tr-flash-in .35s ease-out; }
+#training-panel .tr-flash-mark { font-size: 26px; line-height: 1; }
+#training-panel .tr-enter { animation: tr-enter .5s ease-out .25s both; }
+@keyframes tr-flash-in { from { transform: scale(.92); opacity: 0; } }
+@keyframes tr-enter { from { transform: translateY(12px); opacity: 0; } }
+/* the animations: 4 s in a loop; the resting state is the LAST frame */
+.tr-anim .tr-a-hand { animation: 4s ease-in-out infinite; }
+.tr-anim-crea .tr-a-hand { animation-name: tr-crea-hand; transform: translate(110px, 50px); }
+.tr-anim-crea .tr-a-menu { animation: tr-crea-menu 4s infinite; opacity: 0; }
+.tr-anim-crea .tr-a-born { animation: tr-crea-born 4s infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes tr-crea-hand { 0% { transform: translate(200px, 76px); } 25%, 45% { transform: translate(112px, 52px); } 55% { transform: translate(150px, 16px); } 70%, 100% { transform: translate(110px, 50px); } }
+@keyframes tr-crea-menu { 0%, 28% { opacity: 0; } 32%, 58% { opacity: 1; } 62%, 100% { opacity: 0; } }
+@keyframes tr-crea-born { 0%, 60% { opacity: 0; transform: scale(.6); } 70%, 100% { opacity: 1; transform: scale(1); } }
+.tr-anim-collega .tr-a-hand { animation-name: tr-col-hand; transform: translate(130px, 58px); }
+.tr-anim-collega .tr-a-wire { animation: tr-col-wire 4s infinite; stroke-dashoffset: 0; }
+.tr-anim-collega .tr-a-menu { animation: tr-col-menu 4s infinite; opacity: 0; }
+.tr-anim-collega .tr-a-handle { animation: tr-col-handle 4s infinite; }
+@keyframes tr-col-hand { 0% { transform: translate(120px, 2px); } 15%, 20% { transform: translate(74px, 21px); } 45% { transform: translate(170px, 58px); } 60% { transform: translate(126px, 46px); } 72%, 100% { transform: translate(130px, 58px); } }
+@keyframes tr-col-wire { 0%, 18% { stroke-dashoffset: 120; } 45%, 100% { stroke-dashoffset: 0; } }
+@keyframes tr-col-menu { 0%, 47% { opacity: 0; } 50%, 70% { opacity: 1; } 75%, 100% { opacity: 0; } }
+@keyframes tr-col-handle { 0%, 10% { r: 4; } 15%, 22% { r: 6; } 30%, 100% { r: 4; } }
+.tr-anim-scegli .tr-a-hand { animation-name: tr-sce-hand; transform: translate(60px, 50px); }
+.tr-anim-scegli .tr-a-menu { animation: tr-sce-menu 4s infinite; }
+.tr-anim-scegli .tr-a-pick { animation: tr-sce-pick 4s infinite; }
+@keyframes tr-sce-hand { 0% { transform: translate(140px, 60px); } 25%, 35% { transform: translate(30px, 16px); } 60%, 100% { transform: translate(60px, 50px); } }
+@keyframes tr-sce-menu { 0%, 33% { opacity: 0; } 38%, 100% { opacity: 1; } }
+@keyframes tr-sce-pick { 0%, 55% { opacity: 0; } 62%, 100% { opacity: 1; } }
+.tr-anim-seleziona .tr-a-hand { animation-name: tr-sel-hand; transform: translate(160px, 46px); }
+.tr-anim-seleziona .tr-a-sel { animation: tr-sel-ring 4s infinite; }
+@keyframes tr-sel-hand { 0% { transform: translate(40px, 70px); } 45%, 100% { transform: translate(160px, 46px); } }
+@keyframes tr-sel-ring { 0%, 50% { opacity: 0; } 55%, 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .tr-anim *, #training-glow .tr-glow, #training-panel .tr-flash, #training-panel .tr-enter { animation: none !important; }
+  .tr-anim .tr-a-menu { opacity: 1 !important; }
+}
 
 /* MICRO-PT66 · a CIDOC entity in the Inspector: its class in clear, its family,
    the class's definition, «Promuovi a…» */

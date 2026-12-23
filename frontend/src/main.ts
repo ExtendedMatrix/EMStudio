@@ -281,7 +281,7 @@ import { evidenceWeight as paleoEvidenceWeight, familyColours, fromThree as pale
   surfaceMesh, thickness, type PaleoAnswer, type PaleoCore, type PaleoCurve, type PaleoMode, type PaleoSpot, type RenderModes,
   classColour, calibrationSvg, type BurialView, type DtcCard } from "./paleosurface";
 import { buildOverview, type OverviewApi } from "./overview";
-import { edgeStyle, nodeMaterialRgb, nodeStyle, nodeThreedStyle, placementColour } from "./palette";
+import { edgeInk, edgeStyle, nodeMaterialRgb, nodeStyle, nodeThreedStyle, placementColour } from "./palette";
 import { glyphMarkupFor, typeIconElement } from "./type-icons";
 import { buildDiscLegend, buildLegendPanel, discLegendContent, legendContent, showLegendModal } from "./legend";
 import { datamodelPhraseBook, linkedPhrase, phraseDirFor, type PhraseBook, type PhraseDir } from "./phrases";
@@ -1281,7 +1281,7 @@ import { adornmentBadges, type AdornmentBadge } from "./adornments";
 import { drawnPdChips, hitPdChip } from "./pd-chip";
 import {
   defaultOverlays, drawnOverlayCounts, farGlyphsHidden, withHideFar, loadOverlays, NOBODY, OVERLAY_GROUPS, overlayItemsFor, overlayShown, overlaysHideSomething,
-  overlayValue, edgeAngleOverride, saveOverlays, VISIBILITY_KEYS, withGroup, withOverlay, withValue, type OverlayKey, type OverlayState, type OverlayValueKey, type OverlayView,
+  overlayValue, edgeAngleOverride, saveOverlays, VISIBILITY_KEYS, OVERLAYS_KEY, withGroup, withOverlay, withValue, type OverlayKey, type OverlayState, type OverlayValueKey, type OverlayView,
 } from "./overlays";
 import { PD_CELL } from "./views/pd-arrange";
 import { isPatternType } from "./pattern-canvas";
@@ -1379,6 +1379,9 @@ import {
   closeSplitSide,
   workspaceSnapshot,
   restoreWorkspaceSnapshot,
+  focusWindows,
+  addWindow,
+  type WorkspaceWindows,
   setActiveWin,
   setActiveWorkspace,
   setWinCurrent,
@@ -3907,7 +3910,24 @@ window.__EM_SCENE__ = () => {
     bridgeDown: trainingRun.bridgeDown, slot: trainingSlotId, front: emtree.active()?.id === trainingSlotId,
     slots: emtree.slots.map((x) => ({ id: x.id, name: slotLabel(x), origin: x.originSuffix ?? null })),
     glow: trainingPointerRects(), progress: TR.loadProgress(),
+    // MICRO-PT105 · Hand in's why, what is hidden, the space on screen, the glow's pulse
+    blocked: trainingHandInBlocked(), hidden: trainingHidden()?.text ?? null,
+    windows: paneIds(layoutOf()).map((id) => windowsOf().find((w) => w.id === id)?.type ?? id),
+    pulse: !trainingGlow.classList.contains("tr-still"), kept: !!trainingBefore,
   } : null,
+  /** MICRO-PT105 · whether an edge type is hidden in the window in front */
+  trainingEdgeHidden: (edgeType: string) => !!edgeHiddenHere(edgeType),
+  /** MICRO-PT105 · a leaf of the filter of the graph window in front switched (as the funnel does) */
+  leafOn: (leaf: string, on: boolean) => {
+    const w = canvasAnchorId();
+    if (!w) return false;
+    const v = graphModeOf(w);
+    const cur = new Set(leavesOfWin(w, v));
+    if (on) cur.add(leaf); else cur.delete(leaf);
+    writeLeaves(w, v, cur);
+    return true;
+  },
+  leavesNow: () => { const w = canvasAnchorId(); return w ? [...leavesOfWin(w, graphModeOf(w))].sort() : null; },
   /** MICRO-PT61 · a training package's bytes (base64), as «From a file…» reads them */
   trainingOpenB64: (b64: string, name = "test.emtraining") => {
     const bin = atob(b64);
@@ -19005,6 +19025,22 @@ function hasRelation(
   return edges.some((e) => relationKey(e) === k);
 }
 
+/** MICRO-PT105 · the edge type is hidden by the filter of the window it is
+ *  drawn in: the gesture that shows it (null: it is shown) */
+function edgeHiddenHere(edgeType: string): (() => void) | null {
+  const win = canvasAnchorId();
+  if (!win) return null;
+  const v = graphModeOf(win);
+  const leaf = edgeLeaf(edgeType);
+  const cur = leavesOfWin(win, v);
+  if (!leaf || cur.has(leaf)) return null;
+  return () => {
+    writeLeaves(win, v, new Set([...leavesOfWin(win, v), leaf]));
+    if (filterPanelOpen()) renderCirclesPanel();
+    toast(t("l.filterShowing", { label: leafLabel(leaf) }));
+  };
+}
+
 function createEdge(source: string, target: string, edgeType: string): void {
   if (!store) return;
   // DAG · connecting two nodes of the corpus writes the edge IN the corpus. This
@@ -19031,9 +19067,12 @@ function createEdge(source: string, target: string, edgeType: string): void {
   // SOURCE, so attach onto `source`.
   if (ADORNMENT_EDGE_TYPES.has(edgeType))
     store.attachAdornmentToParadata(source, target);
-  toast(
-    `${store.node(source)?.name || source} — ${edgeLabel(edgeType)} → ${store.node(target)?.name || target}`,
-  );
+  const drawnWords = `${store.node(source)?.name || source} — ${edgeLabel(edgeType)} → ${store.node(target)?.name || target}`;
+  // MICRO-PT105 (E.D., 23 Dec 2026: the Abuts drawn and not seen) · a gesture
+  // never looks failed: an edge the window's filter hides is said at once, «Show»
+  const hiddenBy = edgeHiddenHere(edgeType);
+  if (hiddenBy) toastAsk(t("pt105.edgeHidden", { rel: drawnWords, by: t("pt105.filterWord") }), [{ label: t("pt105.show"), run: hiddenBy }], 9000);
+  else toast(drawnWords);
   // NAME1 · attaching an extractor to a document is what NAMES it. EMStudio has
   // no "create from the document's handle and name it on the way" path — the
   // connect gesture creates the node first and the edge second — so the edge is
@@ -21417,7 +21456,7 @@ async function bridgeUrl(): Promise<string> {
 /** The bridge level this editor expects (`BRIDGE_LEVEL` in tools/em_bridge.py). */
 // 93 = /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02)
 // 105 = POST /work-lives, the works in time for the Work facet's bands (MICRO-PT92)
-const BRIDGE_LEVEL_WANTED = 113;   // 113 = the person's «yes» to a third party's service: the AI routes take ai_consent (with the secret), a 409 carries the question as `consent`, POST /ai-consent/no, /py/* take consents (MICRO-PT101); 112 = POST /graph/source-list, the list of the sources read against the graph and imported as one step (MICRO-PT99); 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
+const BRIDGE_LEVEL_WANTED = 114;   // 114 = /training/check reads the relation that implies the one asked, answers drawn (MICRO-PT105); 113 = the person's «yes» to a third party's service: the AI routes take ai_consent (with the secret), a 409 carries the question as `consent`, POST /ai-consent/no, /py/* take consents (MICRO-PT101); 112 = POST /graph/source-list, the list of the sources read against the graph and imported as one step (MICRO-PT99); 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
 /** MICRO-INSTALLER-PULSANTE p.3 · the bridge that answers says its level; one
  *  that differs from BRIDGE_LEVEL_WANTED is said in the Log (its url, pid, since
  *  when) and in a notice — once per bridge. Asked at start, while the sidecar
@@ -84372,8 +84411,184 @@ function drawTraining(): void {
     collapse: (shut) => { trainingShut = shut; drawTraining(); },
     saveAttempt: trainingStore() ? () => { void saveTrainingAttempt(); } : undefined,
     unsaved: trainingUnsaved(),
+    // MICRO-PT105 · Hand in off until something is done, and why; what the
+    // step needs and the window hides; the canvas's inks for the animation
+    handInBlocked: trainingHandInBlocked(),
+    hidden: trainingHidden(),
+    ink: trainingInk(),
+    now: performance.timeOrigin + performance.now(),
   }, trainingShut);
   trainingUnsavedShown = trainingUnsaved();
+  trainingPanelSig = trainingPanelSigNow();
+}
+
+// ── MICRO-PT105 (E.D., 23 Dec 2026) · the lessons understand themselves ─────
+//
+// «non si vedeva il connettore perché era disattivato negli overlay […] non è
+// molto chiaro a destra cosa deve fare l'utente». What the lesson can ask is
+// shown (every node and edge type in the window of the trial study, the
+// overlays at their defaults) and the person's settings come back at the
+// close; each step checks that what it needs is visible, says it in one line
+// with «Show»; the space is the Matrix and the panel, with the Inspector, the
+// Outliner or the Study only when the step declares it (`spazio`); the
+// starting graph speaks the interface's language (`lingua`), the checks keep
+// the names of the file.
+let trainingPanelSig = "";
+/** the step in front and the state of the graph when it began */
+let trainingStepKey = "";
+/** the step whose space was applied */
+let trainingSpaceKey = "";
+let trainingStepRev = -1;
+let trainingStepAt = 0;
+/** the last change the person made in this step (0: not begun yet) */
+let trainingActedAt = 0;
+let trainingActSig = "";
+/** the invitation repeated once after a while of nothing: when */
+let trainingInviteAt = 0;
+const TRAINING_IDLE_MS = 20000;
+const TRAINING_SETTLE_MS = 1500;
+const TRAINING_INVITE_MS = 3600;
+/** what the lesson changed, to give back at the close (also kept on disk: an
+ *  app closed in the middle of a lesson gives it back at the next start) */
+const TRAINING_BEFORE_KEY = "emstudio.training.before";
+interface TrainingBefore { snaps: Record<string, WorkspaceWindows>; leaves: string | null; overlays: string | null; shown: boolean }
+let trainingBefore: TrainingBefore | null = null;
+/** node id of the starting graph → its name in the file and the names shown */
+let trainingNames = new Map<string, { canon: string; shown: Set<string> }>();
+
+function trainingNow(): number { return performance.timeOrigin + performance.now(); }
+function trainingFront(): boolean { return !!trainingSlotId && emtree.active()?.id === trainingSlotId; }
+/** the graph window that shows the trial study */
+function trainingWin(): string | null { return trainingFront() ? canvasAnchorId() : null; }
+
+function trainingHandInBlocked(): string | null {
+  const run = trainingRun;
+  const step = run ? TR.currentStep(run) : null;
+  const st = trainingStore();
+  if (!run || !step || !st || run.finished) return null;
+  return TR.handInBlocked(step, trainingStepRev < 0 || st.rev !== trainingStepRev, trainingSelection().length, t);
+}
+
+function trainingInk(): TR.GestureInk {
+  const u = nodeStyle("US");
+  return { fill: u.fill, border: u.border, edge: edgeInk("is_after") };
+}
+
+/** the node and edge leaves a lesson of the ABC can ask: the units, the
+ *  chronology and the stratigraphic relations (the families of filters.ts) */
+function trainingLeaves(v: ViewKind): string[] {
+  const fams = [...NODE_FAMILIES.filter((f) => ["units_real", "units_virtual", "special_finds"].includes(f.key)),
+                ...EDGE_FAMILIES.filter((f) => ["chronology", "stratigraphic"].includes(f.key))];
+  return fams.flatMap((f) => familyLeaves(f, v));
+}
+function trainingAllLeaves(v: ViewKind): Set<string> {
+  return new Set([...NODE_FAMILIES, ...EDGE_FAMILIES].flatMap((f) => familyLeaves(f, v)));
+}
+
+/** what the step needs and the window of the trial study hides: one line, and
+ *  «Show». A sealed step speaks of the filter, never of the connector it asks. */
+function trainingHidden(): { text: string; show: () => void } | null {
+  const run = trainingRun;
+  const step = run ? TR.currentStep(run) : null;
+  const win = trainingWin();
+  if (!run || !step || run.finished || !win) return null;
+  const v = graphModeOf(win);
+  const cur = leavesOfWin(win, v);
+  const missing = trainingLeaves(v).filter((l) => !cur.has(l));
+  if (!missing.length) return null;
+  const show = () => {
+    writeLeaves(win, v, new Set([...leavesOfWin(win, v), ...missing]));
+    if (filterPanelOpen()) renderCirclesPanel();
+    drawTraining();
+  };
+  if (!TR.isSealed(step)) {
+    const own = TR.edgeTypesOf(step).map((x) => edgeLeaf(x)).filter((l): l is string => !!l && missing.includes(l));
+    if (own.length) return { text: t("pt105.hiddenStep", { what: own.map(leafLabel).join(", ") }), show };
+  }
+  return { text: t("pt105.hiddenSealed"), show };
+}
+
+function trainingPanelSigNow(): string {
+  const run = trainingRun;
+  const flash = !!run?.flash && trainingNow() - run.flash.at < TR.FLASH_MS;
+  return `${trainingHandInBlocked() ?? ""}|${trainingHidden()?.text ?? ""}|${flash}|${run?.busy}`;
+}
+
+/** Before the lesson touches a workspace, its arrangement is kept; the
+ *  person's filters and overlays once for the whole path. */
+function trainingKeep(ws: string): void {
+  if (!trainingBefore) {
+    let leaves: string | null = null;
+    let overlays: string | null = null;
+    try { leaves = localStorage.getItem(LEAVES_KEY); overlays = localStorage.getItem(OVERLAYS_KEY); } catch { /* no storage */ }
+    trainingBefore = { snaps: {}, leaves, overlays, shown: false };
+  }
+  if (!trainingBefore.snaps[ws]) trainingBefore.snaps[ws] = workspaceSnapshot(ws);
+  try { localStorage.setItem(TRAINING_BEFORE_KEY, JSON.stringify(trainingBefore)); } catch { /* the session keeps it */ }
+}
+
+/** The step's space: the Matrix of the trial study, and beside it only the
+ *  windows the step declares (`spazio`: inspector, outliner, study). The first
+ *  time, every type of node and edge shown in that window, the overlays at
+ *  their defaults. */
+function trainingApplySpace(step: TR.Step): boolean {
+  const win = trainingWin();
+  if (!win) return false;
+  const ws = activeWorkspace();
+  trainingKeep(ws);
+  if (!trainingBefore!.shown) {
+    trainingBefore!.shown = true;
+    for (const v of ["matrix", "graph"] as ViewKind[]) writeLeaves(win, v, trainingAllLeaves(v));
+    setOverlays("matrix", defaultOverlays("matrix"), win);
+    setOverlays("graph", defaultOverlays("graph"), win);
+  }
+  const want = (step.spazio ?? []).filter((k) => ["inspector", "outliner", "study"].includes(k)) as WindowType[];   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+  const ids = [win];
+  for (const type of want) {
+    let w = windowsOf(ws).find((x) => x.type === type);
+    if (!w) w = addWindow(type, {}, ws);
+    ids.push(w.id);
+  }
+  focusWindows(ids, ws);
+  setActiveWin(win, ws);
+  renderTiles();
+  return true;
+}
+
+/** At the close: the arrangements, the filters and the overlays as they were. */
+function trainingGiveBack(): void {
+  const b = trainingBefore;
+  trainingBefore = null;
+  try { localStorage.removeItem(TRAINING_BEFORE_KEY); } catch { /* no storage */ }
+  if (!b) return;
+  trainingRestore(b);
+  renderTiles();
+  buildScenes();
+  draw();
+}
+function trainingRestore(b: TrainingBefore): void {
+  for (const [ws, snap] of Object.entries(b.snaps)) {
+    try { restoreWorkspaceSnapshot(snap, ws); } catch { /* a workspace gone since */ }
+  }
+  try {
+    if (b.leaves == null) localStorage.removeItem(LEAVES_KEY); else localStorage.setItem(LEAVES_KEY, b.leaves);
+    if (b.overlays == null) localStorage.removeItem(OVERLAYS_KEY); else localStorage.setItem(OVERLAYS_KEY, b.overlays);
+  } catch { /* no storage */ }
+  for (const v of Object.keys(circleState) as ViewKind[]) circleState[v] = loadLeaves(v);
+  overlayMemo.clear();
+  recomputeHiddenFromCircles();
+}
+// an app closed in the middle of a lesson: what the lesson changed comes back
+try {
+  const raw = localStorage.getItem(TRAINING_BEFORE_KEY);
+  if (raw) { localStorage.removeItem(TRAINING_BEFORE_KEY); trainingRestore(JSON.parse(raw) as TrainingBefore); }
+} catch { /* a broken note: nothing to give back */ }
+
+/** a name of the starting graph as shown (the interface's language) */
+function trainingShownName(canon: string): string {
+  const lesson = trainingRun ? TR.currentLesson(trainingRun) : null;
+  const tr = lesson?.lezione.lingua?.[canon];
+  return (tr?.nome && TR.txt(tr.nome, trainingLang())) || canon;
 }
 
 // ── MICRO-PT70 (E.D., 18 Dec 2026) · «Save my attempt…» ─────────────────────
@@ -84480,6 +84695,7 @@ async function loadTrainingPackage(body: ArrayBuffer | { url: string; sha256?: s
 
 function startTrainingRun(pack: TR.Pack, source: string): void {
   closeTrainingSlot();
+  if (trainingRun) trainingGiveBack();   // MICRO-PT105 · another path: the first gives back first
   trainingRun = TR.newRun(pack, source);
   trainingShut = false;
   logInfo(`${t("training.kicker")} · ${TR.txt(pack.percorso.titolo, trainingLang()) || pack.percorso.percorso} (${source})`);
@@ -84503,6 +84719,9 @@ function closeTraining(): void {
   closeTrainingSlot();
   trainingRun = null;
   trainingSig = "";
+  trainingStepKey = "";
+  trainingSpaceKey = "";
+  trainingGiveBack();   // MICRO-PT105 · the person's arrangement, filters, overlays
   drawTraining();
 }
 
@@ -84521,7 +84740,22 @@ function trainingStartDoc(lesson: TR.PackLesson): EmDocument {
   else d = { graph: { graph_id: crypto.randomUUID(), name, nodes: [], edges: [] },
              layout: { canvas: { width: 1200, height: 800 }, swimlanes: [], positions: {} } } as unknown as EmDocument;
   const g = d.graph as unknown as Record<string, unknown>;
-  if (!g.name) g.name = name;
+  // MICRO-PT105 · the trial study is named by the lesson's title in the
+  // interface's language, never «Lo stesso tempo · The same time»; its nodes
+  // by the lesson's `lingua` (the names of the file are kept for the checks)
+  g.name = name;
+  trainingNames = new Map();
+  const lang = trainingLang();
+  for (const n of (g.nodes as Array<Record<string, unknown>> | undefined) ?? []) {
+    const canon = String(n.name ?? "").trim();
+    const tr = lesson.lezione.lingua?.[canon];
+    if (!tr) continue;
+    const shown = new Set<string>([canon]);
+    for (const l of ["it", "en"] as TR.Lang[]) if (tr.nome) shown.add(TR.txt(tr.nome, l));
+    trainingNames.set(String(n.id), { canon, shown });
+    if (tr.nome) n.name = TR.txt(tr.nome, lang);
+    if (tr.descrizione) n.description = TR.txt(tr.descrizione, lang);
+  }
   // the reader of s3Dgraphy wants an em.json header (format and version)
   const h = (d.header ?? {}) as Record<string, unknown>;
   if (h.format !== "em.json") d.header = { ...h, format: "em.json", version: EMJSON_FORMAT_VERSION } as EmDocument["header"];
@@ -84597,6 +84831,15 @@ function openTrainingLesson(i: number): void {
 function trainingPayload(st: DocumentStore): ReturnType<DocumentStore["toPayload"]> {
   const p = st.toPayload();
   if (p.header.format !== "em.json") p.header = { ...p.header, format: "em.json", version: EMJSON_FORMAT_VERSION };
+  // MICRO-PT105 · the checks do not depend on the language: a node of the
+  // starting graph shown in the interface's language goes with its name of the file
+  if (trainingNames.size) {
+    const g = p.graph as unknown as { nodes: Array<Record<string, unknown>> };
+    g.nodes = g.nodes.map((n) => {
+      const k = trainingNames.get(String(n.id));
+      return k && k.shown.has(String(n.name ?? "").trim()) ? { ...n, name: k.canon } : n;
+    });
+  }
   return p;
 }
 
@@ -84619,8 +84862,12 @@ async function askTraining(at: "gesture" | "handin"): Promise<void> {
     if (!j.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
     run.bridgeDown = false;
     if (run !== trainingRun || my !== trainingAsk || key !== `${run.lesson}:${run.step}`) return;
-    const out = TR.applyAnswer(run, j.results, trainingLang(), t, at, j.bravo);
-    if (out !== "stay") trainingSig = "";
+    const out = TR.applyAnswer(run, j.results, trainingLang(), t, at, j.bravo, edgeLabel, trainingNow());
+    if (out !== "stay") {
+      trainingSig = "";
+      // MICRO-PT105 · the sign, then the next step comes into view by itself
+      window.setTimeout(() => { if (trainingRun === run) { drawTraining(); trainingHost.querySelector("[data-tr-step]")?.scrollIntoView({ block: "nearest" }); } }, TR.FLASH_MS + 30);
+    }
     if (out === "finished") logInfo(`${t("training.kicker")} · ${run.pack.lezioni[run.lesson]?.id}: ${t("training.lessonDone")}`);
   } catch (e) {
     if (e instanceof TypeError) run.bridgeDown = true;
@@ -84693,7 +84940,7 @@ function trainingPointerRects(): { x: number; y: number; w: number; h: number; p
       for (const w of wins) {
         if (w.mode !== "matrix") continue;
         for (const l of w.sc.lanes ?? []) {
-          if (String(l.label ?? "").trim() !== p.arg) continue;
+          if (String(l.label ?? "").trim() !== trainingShownName(p.arg)) continue;   // MICRO-PT105 · the lane as shown
           const c = clip({ x: w.r.left, y: w.r.top + l.y * w.vp.scale + w.vp.y, w: w.r.width, h: l.height * w.vp.scale }, w.r);
           if (c) out.push({ ...c, ptr: p.raw });
         }
@@ -84734,12 +84981,36 @@ function trainingLoop(): void {
   if (trainingLoopOn) return;
   trainingLoopOn = true;
   const frame = (now: number) => {
-    if (!trainingRun) { trainingLoopOn = false; TR.placeGlow(trainingGlow, []); return; }
-    TR.placeGlow(trainingGlow, trainingPointerRects());
-    if (trainingUnsaved() !== trainingUnsavedShown) drawTraining();   // MICRO-PT70 · the panel says an attempt not kept
+    if (!trainingRun) { trainingLoopOn = false; TR.placeGlow(trainingGlow, []); document.body.classList.remove("training-front"); return; }
     const run = trainingRun;
     const step = TR.currentStep(run);
     const st = trainingStore();
+    // MICRO-PT105 · the step in front: when it began, whether the person has begun
+    document.body.classList.toggle("training-front", trainingFront());
+    const key = `${run.lesson}:${run.step}:${run.finished}`;
+    const wall = trainingNow();
+    if (st && key !== trainingStepKey) {
+      trainingStepKey = key;
+      trainingStepRev = st.rev;
+      trainingStepAt = wall;
+      trainingActedAt = 0;
+      trainingInviteAt = 0;
+      trainingActSig = `${st.rev}|${trainingSelection().join(",")}`;
+    } else if (st) {
+      const actSig = `${st.rev}|${trainingSelection().join(",")}`;
+      // the first moments of a step are the page's own writes (the lesson's
+      // graph arriving, a name given back, the layout): not the person yet
+      if (actSig !== trainingActSig) { trainingActSig = actSig; if (wall - trainingStepAt > TRAINING_SETTLE_MS) { trainingActedAt = wall; trainingInviteAt = 0; } else trainingStepRev = st.rev; }
+    }
+    if (step && !run.finished && trainingSpaceKey !== key && trainingApplySpace(step)) trainingSpaceKey = key;
+    // the place to begin pulses until the person begins; after a while of
+    // nothing, the invitation once more
+    const last = Math.max(trainingActedAt, trainingStepAt);
+    if (trainingActedAt && !trainingInviteAt && wall - last > TRAINING_IDLE_MS) trainingInviteAt = wall;
+    const pulse = !trainingActedAt || (!!trainingInviteAt && wall - trainingInviteAt < TRAINING_INVITE_MS);
+    TR.placeGlow(trainingGlow, trainingPointerRects(), pulse);
+    if (trainingUnsaved() !== trainingUnsavedShown) drawTraining();   // MICRO-PT70 · the panel says an attempt not kept
+    else if (trainingPanelSigNow() !== trainingPanelSig) drawTraining();   // MICRO-PT105 · Hand in, a hidden thing, the sign
     if (step && st && !run.finished && TR.asksOnChange(step) && now - trainingLastAsk > 450) {
       trainingLastAsk = now;
       const sig = `${run.lesson}:${run.step}:${st.rev}:${trainingSelection().join(",")}`;
@@ -88190,6 +88461,8 @@ function pt92Undo(st: DocumentStore): void {
 /** S1 · the line at the head of the Study window: green when the study was
  *  born with the file («Undo»), «Make the study be born» when there is none */
 function pt92HeadInto(body: HTMLElement, st: DocumentStore): void {
+  // MICRO-PT105 · no warnings of a real study on the trial study of a lesson
+  if (trainingSlotId && trainingStore() === st) return;
   const sid = hdtStudy(st);
   const born = pt92Born.get(st);
   const line = document.createElement("div");

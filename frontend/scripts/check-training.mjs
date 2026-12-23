@@ -135,10 +135,33 @@ console.log("\n1 · the engine: pointers, words, steps, progress, the panel");
     eq(TR.feedback({ ...sealed, aiuto: undefined }, [{ kind: "nodo", ok: false, facts: { missing: true } }], "it", t, "handin").lines.map((l) => l.text),
        ["training.aiutoDefault"], "…no «aiuto» written: EMStudio's own generic sentence");
     eq(TR.feedback(sealed, [{ kind: "nodo", ok: true, facts: {} }, { kind: "arco", ok: false, facts: { variant: "coppia" } }], "it", t, "handin").lines.map((l) => l.text),
-       ["training.fix.sealedWrong"], "…a wrong act the author wrote nothing for: one generic sentence, never defaultFix (it names the answer)");
+       ["Chi poggia viene dopo."], "…a wrong act the author wrote nothing for: the lesson's «aiuto», never defaultFix (it names the answer) — MICRO-PT105: no more «The graph reads something else here»");
+    // MICRO-PT105 · what was drawn is said back with the menus' words, then the help
+    const lab = (x) => ({ has_same_time: "Contemporaneo a", abuts: "Si appoggia a" }[x] ?? x);
+    const drawnS = [{ kind: "nodo", ok: true, facts: {} }, { kind: "arco", ok: false, facts: { variant: "coppia", drawn: [{ type: "has_same_time", da: "SU102", a: "SU100" }] } }];
+    eq(TR.feedback(sealed, drawnS, "it", t, "handin", null, lab).lines.map((l) => [l.text, !!l.drawn]),
+       [['pt105.drawn{"what":"SU102 — Contemporaneo a — SU100"}', true], ["Chi poggia viene dopo.", false]],
+       "MICRO-PT105 · sealed · «You drew: SU102 — Has same time — SU100» with the menu's words, then the «aiuto»");
+    eq(TR.feedback(step, [{ kind: "arco", ok: false, facts: { reversed: true, drawn: [{ type: "is_after", da: "SU019", a: "SU020" }] } }, { kind: "arco_assente", ok: false, facts: { reversed: true, drawn: [{ type: "is_after", da: "SU019", a: "SU020" }] } }], "it", t, "gesture", null, lab).lines.map((l) => l.text),
+       ['pt105.drawn{"what":"SU019 — is_after — SU020"}', "La freccia parte da SU020."], "…in clear too: what was drawn, once, then the lesson's correction");
     const l03 = { tipo: "rappresenta", sigillato: 2, testo: "x", verifica: [{ arco: { impronte: ["a"] } }, { arco_assente: { impronte: ["b"] } }] };
     eq(TR.feedback(l03, [{ kind: "arco", ok: false, facts: { variant: "coppia" } }, { kind: "arco_assente", ok: false, facts: { present: true }, text: { it: "Chi si appoggia viene dopo." } }], "it", t, "handin").lines.map((l) => l.text),
        ["Chi si appoggia viene dopo."], "…L03 sealed: one error, one sentence (MICRO-PT70) — the generic one is not added to the author's");
+    // MICRO-PT105 · what the step asks, how it closes, the animation
+    const l03b = { tipo: "rappresenta", sigillato: 2, testo: { it: "Il muro SU102 si appoggia a SU100…" }, compito: { it: "Disegna il rapporto fra SU102 e SU100, poi consegna.", en: "Draw the relation between SU102 and SU100, then hand in." }, verifica: [{ arco: { impronte: ["a"] } }, { arco_assente: { impronte: ["b"] } }] };
+    eq([TR.taskOf(l03b, "en"), TR.taskOf({ ...l03b, compito: undefined }, "it")], ["Draw the relation between SU102 and SU100, then hand in.", "Il muro SU102 si appoggia a SU100…"],
+       "MICRO-PT105 · the task said big is the lesson's «compito», else its text");
+    eq([TR.gesturesOf(l03b), TR.gesturesOf({ tipo: "rappresenta", verifica: [{ nodo: {} }, { arco: {} }] }), TR.gesturesOf({ tipo: "domanda", verifica: [{ selezione: "x" }] }),
+        TR.gesturesOf({ tipo: "gesto", verifica: [{ nodo: {} }], indica: ["menu:file"] }), TR.gesturesOf({ tipo: "gesto", animazione: ["seleziona", "volare"], verifica: [{ nodo: {} }] })],
+       [["collega"], ["crea", "collega"], ["seleziona"], ["crea", "scegli"], ["seleziona"]], "…the gestures from the KINDS of the conditions (readable in a sealed step), else the lesson's «animazione»");
+    eq([TR.handInBlocked(l03b, false, 0, t), TR.handInBlocked(l03b, true, 0, t), TR.handInBlocked({ tipo: "domanda" }, true, 0, t), TR.handInBlocked({ tipo: "domanda" }, false, 1, t), TR.handInBlocked(step, false, 0, t)],
+       ["pt105.handInNothing", null, "pt105.handInNoSelection", null, null], "…Hand in stays off until something is drawn (or selected), and says why");
+    eq([TR.edgeTypesOf(step), TR.edgeTypesOf(l03b)], [["is_after"], []], "…the edge types a step speaks of: in clear only, none for a sealed one");
+    for (const g of TR.GESTURES) {
+      const svg = TR.gestureSvg(g, { fill: "#F0F0F0", border: "#9B3333", edge: "#222" }, { a: "A", b: "B", menu: "x" });
+      ok(svg.startsWith("<svg") && svg.includes(`tr-anim-${g}`) && svg.includes("tr-a-hand") && !/SU\d/.test(svg) && (g === "scegli" || svg.includes("#9B3333")),
+         `…the animation «${g}»: SVG, the hand, the canvas's ink, generic units (never the lesson's)`);
+    }
     const q = { tipo: "domanda", sigillato: 2, testo: "?", verifica: [{ selezione: { impronte: ["s"] } }], correggi: { selezione: { it: "Sulla tela il tempo sale." } }, aiuto: { it: "Si sceglie un'unità sola." } };
     eq(TR.feedback(q, [{ kind: "selezione", ok: false, facts: { wrong: true } }], "it", t, "handin").lines.map((l) => l.text), ["Sulla tela il tempo sale."],
        "sealed question · another unit selected: correggi.selezione, in clear in the package");
@@ -253,10 +276,11 @@ console.log("\n3a · the wiring");
   eq(Number(/^LEVEL = (\d+)/m.exec(emPy)?.[1]), lv, "em_py follows the bridge's level");
   ok(/TR\.isSealed\(step\) \? \{ sale: String\(run\.pack\.manifest\.sale \?\? ""\), bravo: step\.bravo_chiuso \?\? null \}/.test(main),
      "MICRO-PT95 · a sealed step sends the package's salt and its sealed «bravo» to /training/check");
-  ok(/TR\.applyAnswer\(run, j\.results, trainingLang\(\), t, at, j\.bravo\)/.test(main), "…and says the «bravo» the bridge opened");
+  ok(/TR\.applyAnswer\(run, j\.results, trainingLang\(\), t, at, j\.bravo, edgeLabel, trainingNow\(\)\)/.test(main), "…and says the «bravo» the bridge opened (MICRO-PT105: what was drawn in the menus' words)");
   ok(/j\.code === "sha256_mismatch"/.test(main) && /openAddress: \(url, src, sha256\) => \{ void loadTrainingPackage\(sha256 \? \{ url, sha256 \} : \{ url \}, src\); \}/.test(main),
      "…a download from the catalogue carries its sha256, a mismatch is said in the page's words");
-  for (const k of ["training.fix.sealedWrong", "training.aiutoDefault", "pt95.trw.unreachable", "pt95.trw.downloadOff", "pt95.shaMismatch"]) {
+  ok(!/"training\.fix\.sealedWrong"/.test(i18n), "MICRO-PT105 · «The graph reads something else here» is gone");
+  for (const k of ["pt105.drawn", "pt105.handInNothing", "pt105.handInNoSelection", "pt105.closesSelf", "pt105.closesHandIn", "pt105.hiddenStep", "pt105.hiddenSealed", "pt105.edgeHidden", "pt105.show", "training.aiutoDefault", "pt95.trw.unreachable", "pt95.trw.downloadOff", "pt95.shaMismatch"]) {
     ok((i18n.match(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g")) ?? []).length === 2, `${k}: EN + IT`);
   }
 }
@@ -414,7 +438,10 @@ print(json.dumps(out, ensure_ascii=False))
   ok(/vicino/.test(out.bad_cond ?? "") && /quiz/.test(out.bad_kind ?? "") && /L01-tela/.test(out.no_lesson ?? "") && /zip/.test(out.not_zip ?? "") && /leaves/.test(out.escape ?? ""),
      "refused with the reason: an unknown condition, an unknown kind of step, a lesson missing, not a zip, a name that leaves the package");
   CASES.forEach((c, i) => eq(out.seven[i][1], c[1], `${c[1] ? "TRUE " : "FALSE"} · ${c[2]}`));
-  eq(out.seven[5][2], { reversed: true }, "the reversed arrow is said as a fact, for the «correggi»");
+  const noDrawn = (f) => { const { drawn: _d, ...rest } = f ?? {}; return rest; };
+  eq(noDrawn(out.seven[5][2]), { reversed: true }, "the reversed arrow is said as a fact, for the «correggi»");
+  ok(Array.isArray(out.seven[5][2].drawn) && out.seven[5][2].drawn.length > 0 && out.seven[5][2].drawn.every((d) => d.type && d.da && d.a),
+     "MICRO-PT105 · …and the edges as drawn between the two units (type, from, to): what the panel says back");
   eq(out.seven[11][2], { born_in: ["XX secolo"] }, "the lane it is born in, for the «correggi»");
 
   // MICRO-PT95 · format 2
@@ -427,7 +454,7 @@ print(json.dumps(out, ensure_ascii=False))
   eq(f2.good, [[[ "nodo", true, {}, null ], [ "in_epoca", true, {}, null ], [ "arco", true, {}, null ], [ "arco_assente", true, {}, null ]], true, "SU001 è dopo SU050."],
      "the right graph: every condition true, the «bravo» opened by the right facts");
   eq(f2.before, f2.good, "…the same graph written with is_before: the same facts, the same answer");
-  eq(f2.reversed[0].filter((x) => !x[1]).map((x) => [x[0], x[2], x[3]]),
+  eq(f2.reversed[0].filter((x) => !x[1]).map((x) => [x[0], noDrawn(x[2]), x[3]]),
      [["arco", { variant: "arco" }, "Chi poggia viene dopo."], ["arco_assente", { present: true }, "La freccia parte da chi poggia."]],
      "the reversed arrow: the author's corrections, opened by the reversed fact");
   eq(f2.lane[0].filter((x) => !x[1]).map((x) => [x[0], x[2], x[3]]), [["in_epoca", { variant: "unita" }, "Nella corsia del II secolo."]],
@@ -438,6 +465,41 @@ print(json.dumps(out, ensure_ascii=False))
   ok(f2.sha_ok && /not the one the catalogue names/.test(f2.sha_bad?.[0] ?? "") && f2.sha_bad?.[1] === "ba7816bf", "the sha256 of a download: the right one passes, a wrong one is refused with both");
   eq(f2.read, [2, "0123456789abcdef0123456789abcdef", false, 2], "a package of format 2 read: its format, its salt, no solution, the sealed step");
   ok(/format 3/.test(f2.v3 ?? "") && /sale/.test(f2.nosalt ?? ""), "refused with the reason: a format this EMStudio does not know, a format 2 without its salt");
+
+  // MICRO-PT105 · a temporal condition holds with a relation that IMPLIES it
+  // (the connections datamodel's `implies`), in its direction, clear and sealed
+  {
+    const code = `
+import json, sys
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
+import em_training as m
+def g(et, a="SU102", b="SU100"):
+    ns = [{"id": "a", "node_type": "US", "name": a}, {"id": "b", "node_type": "US", "name": b}]
+    return {"header": {"format": "em.json", "version": "1.1"}, "graph": {"graph_id": "g", "nodes": ns, "edges": [{"id": "e", "edge_type": et, "source": "a", "target": "b"}]}}
+arco = [{"arco": {"tipo": "is_after", "da": "SU102", "a": "SU100"}}]
+st = [{"arco": {"tipo": "has_same_time", "da": "SU102", "a": "SU100"}}]
+step = m.seal_step({"tipo": "rappresenta", "verifica": arco, "bravo": {"it": "ok"}}, "s")
+out = {
+  "clear": [m.check(g(x), arco)["all"] for x in ("abuts", "cuts", "fills", "overlies", "is_after")],
+  "reversed": [m.check(g(x, "SU100", "SU102"), arco)["all"] for x in ("abuts", "overlies")],
+  "same": [m.check(g(x), st)["all"] for x in ("bonded_to", "equals", "abuts")],
+  "absent": m.check(g("abuts"), [{"arco_assente": {"tipo": "is_after", "da": "SU102", "a": "SU100"}}])["all"],
+  "sealed": [m.check_sealed(g(x), step["verifica"], [], "s", step["bravo_chiuso"]).get("bravo") for x in ("abuts", "is_after")],
+  "implied": [m.implied_reading(x) for x in ("abuts", "is_abutted_by", "bonded_to", "is_after", "has_property")],
+}
+print(json.dumps(out))`;
+    const r = spawnSync(PY, ["-c", code, path.join(ROOT, "tools"), path.join(S3D, "src")], { encoding: "utf8" });
+    if (r.status !== 0) { console.error(r.stderr); process.exit(1); }
+    const o = JSON.parse(r.stdout.trim().split("\n").pop());
+    console.log("\n2c · MICRO-PT105 · the relation that implies the one asked");
+    eq(o.clear, [true, true, true, true, true], "is_after holds with abuts, cuts, fills, overlies (the datamodel's implies) and itself");
+    eq(o.reversed, [false, false], "…drawn the other way it does not");
+    eq(o.same, [true, true, false], "has_same_time holds with bonded_to and equals, not with abuts (a sequence)");
+    eq(o.absent, false, "an absent is_after is present when an Abuts implies it");
+    eq(o.sealed, [{ it: "ok" }, { it: "ok" }], "sealed (format 2, the published packages unchanged): Abuts opens the «bravo» as is_after does");
+    eq(o.implied, [["is_after", false, false], ["is_after", true, false], ["has_same_time", false, true], null, null],
+       "implied_reading: the temporal relation and its direction, read from the datamodel; none for is_after itself or a non-physical edge");
+  }
 
   // 3b · the routes on a real bridge
   console.log("\n3b · the routes /training/open and /training/check");
