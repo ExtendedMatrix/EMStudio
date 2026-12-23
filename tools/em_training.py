@@ -605,6 +605,38 @@ def edge_reading(et: str, dm=None) -> Tuple[str, bool, bool]:
     return name, False, False
 
 
+def implied_reading(et: str, dm=None) -> Optional[Tuple[str, bool, bool]]:
+    """The TEMPORAL relation an edge type implies, as the connections datamodel
+    declares it (``implies: {edge, source_is_more_recent}``): ``(name, ends
+    swapped?, symmetric?)`` in the canonical reading of the implied relation,
+    or None when the edge implies nothing or is that relation itself.
+
+    MICRO-PT105 (E.D., 23 Dec 2026, L03 step 2): «Wall SU102 abuts SU100»
+    drawn with Abuts is right — abuts implies is_after (the source is more
+    recent), so a condition on is_after holds with it; cuts, fills and
+    overlies too; bonded_to and equals imply has_same_time. The rule is the
+    datamodel's, read here, never a list written in this file; the facts of
+    the published packages do not change (the reading only ADDS the implied
+    relation on the student's side)."""
+    if dm is None:
+        from s3dgraphy.edges.connections_loader import get_connections_datamodel
+        dm = get_connections_datamodel()
+    name = dm.normalize_edge_name(et, prefer_canonical=False) or et
+    d = dm.get_edge_definition(name) or {}
+    imp = d.get("implies") or {}
+    target = imp.get("edge")
+    if not target:
+        return None
+    own, _s, _y = edge_reading(name, dm)
+    tname, tswap, tsym = edge_reading(str(target), dm)
+    if tname == own:
+        return None
+    if tsym:
+        return tname, False, True
+    swapped = not bool(imp.get("source_is_more_recent", True))
+    return tname, swapped != tswap, False
+
+
 class _Reading:
     """The graph read once for a batch of conditions."""
 
@@ -621,6 +653,16 @@ class _Reading:
         self.canon: List[Tuple[str, str, str]] = []
         for e in self.edges:
             self.canon.append(self.canonical(e.edge_type, e.edge_source, e.edge_target))
+        # MICRO-PT105 · the temporal relation each physical one implies
+        # (abuts → is_after, bonded_to → has_same_time), in its canonical reading
+        self.implied: List[Tuple[str, str, str]] = []
+        for e in self.edges:
+            imp = implied_reading(e.edge_type, self.dm)
+            if imp is None:
+                continue
+            t, sw, sym = imp
+            s, d = (e.edge_target, e.edge_source) if sw else (e.edge_source, e.edge_target)
+            self.implied.append((t, s, d))
 
     def canonical(self, et: str, s: str, t: str) -> Tuple[str, str, str]:
         name, swapped, _sym = edge_reading(et, self.dm)
@@ -628,6 +670,25 @@ class _Reading:
 
     def symmetric(self, et: str) -> bool:
         return self.dm.is_symmetric(self.dm.normalize_edge_name(et) or et)
+
+    def drawn_between(self, A: Iterable[str], B: Iterable[str]) -> List[Dict[str, str]]:
+        """MICRO-PT105 · the edges the student's graph holds between the nodes
+        ``A`` and the nodes ``B``, as they are DRAWN (their own type and
+        direction, names for ends): what the panel says back («You drew: SU102
+        — Has same time — SU100»). The student drew them: saying them gives
+        nothing away."""
+        A, B = set(A), set(B)
+        out: List[Dict[str, str]] = []
+        for e in self.edges:
+            s, d = e.edge_source, e.edge_target
+            if (s in A and d in B) or (s in B and d in A):
+                item = {"type": str(e.edge_type), "da": _name(self.by_id[s]), "a": _name(self.by_id[d])}
+                if item not in out:
+                    out.append(item)
+        return out
+
+    def drawn_named(self, a: Any, b: Any) -> List[Dict[str, str]]:
+        return self.drawn_between({n.node_id for n in self.named(a)}, {n.node_id for n in self.named(b)})
 
     def named(self, name: Any, types: Optional[Iterable[str]] = None) -> List[Any]:
         got = self.by_name.get(str(name).strip(), [])
@@ -672,8 +733,20 @@ class _Reading:
                     reversed_ = True
                 else:
                     between.append(t)
+        # MICRO-PT105 · a relation that IMPLIES the one asked holds it too
+        # (Abuts for is_after), in its direction; the other way it is reversed
+        for (t, s, d) in self.implied:
+            if t != want:
+                continue
+            if (s in src and d in dst) or (sym and s in dst and d in src):
+                ok = True
+            elif s in dst and d in src:
+                reversed_ = True
         if reversed_:
             facts["reversed"] = True
+        drawn = self.drawn_between(A, B)
+        if drawn:
+            facts["drawn"] = drawn
         if between:
             facts["between"] = sorted(set(between))
         return ok, facts
@@ -684,7 +757,10 @@ def _cond_nodo(r: _Reading, arg: Dict[str, Any], _sel) -> Tuple[bool, Dict[str, 
     got = r.named(name)
     if not got:
         return False, {"missing": [str(name)]}
-    if tipo and not any(getattr(n, "node_type", "") == tipo for n in got):
+    # MICRO-PT105 · `tipo` may be a list: every type right in Extended Matrix
+    # (a destruction is a US, or a negative US-)
+    tipi = [str(x) for x in tipo] if isinstance(tipo, list) else ([str(tipo)] if tipo else [])
+    if tipi and not any(getattr(n, "node_type", "") in tipi for n in got):
         return False, {"type": sorted({str(getattr(n, "node_type", "")) for n in got})}
     return True, {}
 
@@ -869,6 +945,13 @@ def condition_facts(cond: Dict[str, Any], dm=None) -> Dict[str, Any]:
     a = arg if isinstance(arg, dict) else {"nodo": arg}
     if kind == "nodo":
         nome, tipo = a.get("nome"), a.get("tipo")
+        if isinstance(tipo, list) and len(tipo) > 1:
+            # MICRO-PT105 · one of several types: ANY of the facts holds it; the
+            # key of the «bravo» is the name (the same whichever type was drawn)
+            return {"kind": kind, "facts": [fact("nodo", t, nome) for t in tipo], "any": True,
+                    "key": [fact("nome", nome)], "variants": [("present", fact("nome", nome))]}
+        if isinstance(tipo, list):
+            tipo = tipo[0] if tipo else None
         if tipo:
             return {"kind": kind, "facts": [fact("nodo", tipo, nome)], "variants": [("present", fact("nome", nome))]}
         return {"kind": kind, "facts": [fact("nome", nome)], "variants": []}
@@ -972,7 +1055,11 @@ def seal_step(step: Dict[str, Any], salt: str, dm=None) -> Dict[str, Any]:
             if text:
                 arg["testo"] = seal(salt, cf["facts"], text)
         else:
-            positive += cf["facts"]
+            if cf.get("any"):
+                arg["una"] = True
+                positive += cf["key"]
+            else:
+                positive += cf["facts"]
             vs = []
             for (vname, vf) in cf["variants"]:
                 v: Dict[str, Any] = {"impronta": fingerprint(salt, vf)}
@@ -1058,12 +1145,29 @@ def graph_facts(r: "_Reading", selected: Optional[List[str]] = None) -> List[str
             continue
         f, _rev, pair = fact_edge(e.edge_type, _name(s), _name(d), r.dm)
         out += [f, pair]
+        # MICRO-PT105 · and the temporal relation it implies (abuts → is_after)
+        imp = implied_reading(e.edge_type, r.dm)
+        if imp is not None:
+            t, sw, sym = imp
+            a, b = (_nm(_name(d)), _nm(_name(s))) if sw else (_nm(_name(s)), _nm(_name(d)))
+            if sym:
+                a, b = sorted((a, b))
+            out.append(fact("arco", t, a, b))
     for (u, p, d) in _chains(r):
         out.append(fact("catena", u, p) if d is None else fact("catena", u, p, d))
     sel = [r.by_id[i] for i in (selected or []) if i in r.by_id]
     if len(sel) == 1:
         out.append(fact("selezione", _name(sel[0])))
     return out
+
+
+def _drawn_of_fact(r: "_Reading", f: str) -> List[Dict[str, str]]:
+    """MICRO-PT105 · the edges as drawn between the two units a fact of an
+    edge or of a pair names (``arco|type|a|b``, ``coppia|a|b``)."""
+    parts = f.split(_SEP)
+    if parts[0] not in ("arco", "coppia") or len(parts) < 3:
+        return []
+    return r.drawn_named(parts[-2], parts[-1])
 
 
 def check_sealed(doc: Dict[str, Any], conditions: List[Dict[str, Any]], selected: Optional[List[str]],
@@ -1093,20 +1197,33 @@ def check_sealed(doc: Dict[str, Any], conditions: List[Dict[str, Any]], selected
             res["ok"] = hit is None
             if hit is not None:
                 res["facts"] = {"present": True}
+                drawn = _drawn_of_fact(r, have[hit])
+                if drawn:
+                    res["facts"]["drawn"] = drawn
                 if arg.get("testo"):
                     t = unseal(salt, [have[hit]], arg["testo"])
                     if t is not None:
                         res["text"] = t
         else:
-            ok = bool(imps) and all(h in have for h in imps)
-            res["ok"] = ok
-            if ok:
-                positive += [have[h] for h in imps]
+            if arg.get("una"):
+                # MICRO-PT105 · one of several facts (a node of one of the right types)
+                hit = next((h for h in imps if h in have), None)
+                ok = hit is not None
+                if ok:
+                    positive.append(fact("nome", have[hit].split(_SEP)[-1]))
             else:
+                ok = bool(imps) and all(h in have for h in imps)
+                if ok:
+                    positive += [have[h] for h in imps]
+            res["ok"] = ok
+            if not ok:
                 v = next((v for v in arg.get("varianti") or [] if str(v.get("impronta")) in have), None)
                 if v is not None:
                     vf = have[str(v["impronta"])]
                     res["facts"] = {"variant": vf.split(_SEP, 1)[0]}
+                    drawn = _drawn_of_fact(r, vf)
+                    if drawn:
+                        res["facts"]["drawn"] = drawn
                     if v.get("testo"):
                         t = unseal(salt, [vf], v["testo"])
                         if t is not None:
