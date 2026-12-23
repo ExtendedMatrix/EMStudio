@@ -146,7 +146,7 @@ const TW = await load("training-catalogue.ts");
   ok(host.querySelector("[data-trw-site]")?.getAttribute("href") === TW.TRAINING_SITE, "…and the catalogue on the site");
   // MICRO-PT95 · the public repository em-training, a release by its tag, the sha256
   eq([TW.TRAINING_CATALOGUE_URL, TW.TRAINING_RELEASE], ["https://raw.githubusercontent.com/ExtendedMatrix/em-training/main/catalogo.json",
-     "https://github.com/ExtendedMatrix/em-training/releases/download/training-2026-12-22"], "PT95 · the catalogue on em-training's main, the packages of a release by its tag (never «latest»)");
+     "https://github.com/ExtendedMatrix/em-training/releases/download/training-2026-12-23"], "PT95/PT108 · the catalogue on em-training's main, the packages of a release by its tag (never «latest»)");
   ok(TW.TRAINING_CATALOGUE.every((p) => p.url.startsWith(TW.TRAINING_RELEASE + "/") && /^[0-9a-f]{64}$/.test(p.sha256 ?? "") && p.release === TW.TRAINING_RELEASE_TAG),
      "…the list carried aboard: each path at that release, with its sha256");
   host.querySelector('[data-trw-download="vr2dch-2027"]').click();

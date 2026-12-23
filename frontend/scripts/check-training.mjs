@@ -531,6 +531,35 @@ print(json.dumps(out))`;
        "implied_reading: the temporal relation and its direction, read from the datamodel; none for is_after itself or a non-physical edge");
   }
 
+  // MICRO-PT108 · a «nodo» of several types sealed in a form the engine of
+  // PT95 (dev.217, dev.218) reads too: its own fingerprint is the UNIT of that
+  // name (one, every engine computes it; it keys the «bravo»), the types an
+  // extra list `una` only this engine asks
+  {
+    const code = `
+import json, sys
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
+import em_training as m
+def g(t):
+    return {"header": {"format": "em.json", "version": "1.1"}, "graph": {"graph_id": "g", "nodes": [{"id": "a", "node_type": t, "name": "-SU03"}], "edges": []}}
+step = m.seal_step({"tipo": "rappresenta", "verifica": [{"nodo": {"tipo": ["US", "USN"], "nome": "-SU03"}}], "bravo": {"it": "ok"}}, "s")
+arg = step["verifica"][0]["nodo"]
+# the engine of PT95: the same check without the list it does not know
+old = {k: v for k, v in arg.items() if k != "una"}
+print(json.dumps({
+  "shape": [len(arg["impronte"]), len(arg.get("una") or [])],
+  "now": [m.check_sealed(g(t), step["verifica"], [], "s", step["bravo_chiuso"]).get("bravo") for t in ("US", "USN", "USVs")],
+  "old": [m.check_sealed(g(t), [{"nodo": old}], [], "s", step["bravo_chiuso"]).get("bravo") for t in ("US", "USN")],
+}))`;
+    const r = spawnSync(PY, ["-c", code, path.join(ROOT, "tools"), path.join(S3D, "src")], { encoding: "utf8" });
+    if (r.status !== 0) { console.error(r.stderr); process.exit(1); }
+    const o = JSON.parse(r.stdout.trim().split("\n").pop());
+    console.log("\n2d · MICRO-PT108 · one of several types, read by the old engine too");
+    eq(o.shape, [1, 2], "one fingerprint of its own (the unit), the two right types in `una`");
+    eq(o.now, [{ it: "ok" }, { it: "ok" }, null], "this engine: US or USN opens the «bravo», a USV/s does not");
+    eq(o.old, [{ it: "ok" }, { it: "ok" }], "…the step without `una` (as the engine of PT95 reads it): US and USN both open the same «bravo»");
+  }
+
   // 3b · the routes on a real bridge
   console.log("\n3b · the routes /training/open and /training/check");
   const port = 9700 + Math.floor(Math.random() * 200);

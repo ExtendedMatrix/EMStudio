@@ -946,10 +946,15 @@ def condition_facts(cond: Dict[str, Any], dm=None) -> Dict[str, Any]:
     if kind == "nodo":
         nome, tipo = a.get("nome"), a.get("tipo")
         if isinstance(tipo, list) and len(tipo) > 1:
-            # MICRO-PT105 · one of several types: ANY of the facts holds it; the
-            # key of the «bravo» is the name (the same whichever type was drawn)
-            return {"kind": kind, "facts": [fact("nodo", t, nome) for t in tipo], "any": True,
-                    "key": [fact("nome", nome)], "variants": [("present", fact("nome", nome))]}
+            # MICRO-PT105 · one of several types: ANY of them holds it.
+            # MICRO-PT108 · in a form the engine of PT95 (EMStudio dev.217,
+            # dev.218) reads too: the condition's own fact is the UNIT with that
+            # name (every engine computes it, and it keys the «bravo» whichever
+            # type was drawn); the types are an extra list (``una``) only the
+            # engines from PT108 on ask — the older ones skip it, so they take a
+            # stratigraphic unit of any type there, and never refuse a right one
+            return {"kind": kind, "facts": [fact("unita", nome)], "any": [fact("nodo", t, nome) for t in tipo],
+                    "variants": [("present", fact("nome", nome))]}
         if isinstance(tipo, list):
             tipo = tipo[0] if tipo else None
         if tipo:
@@ -1055,11 +1060,10 @@ def seal_step(step: Dict[str, Any], salt: str, dm=None) -> Dict[str, Any]:
             if text:
                 arg["testo"] = seal(salt, cf["facts"], text)
         else:
+            positive += cf["facts"]
             if cf.get("any"):
-                arg["una"] = True
-                positive += cf["key"]
-            else:
-                positive += cf["facts"]
+                # MICRO-PT108 · the right types, one of which must be there
+                arg["una"] = [fingerprint(salt, f) for f in cf["any"]]
             vs = []
             for (vname, vf) in cf["variants"]:
                 v: Dict[str, Any] = {"impronta": fingerprint(salt, vf)}
@@ -1205,16 +1209,13 @@ def check_sealed(doc: Dict[str, Any], conditions: List[Dict[str, Any]], selected
                     if t is not None:
                         res["text"] = t
         else:
-            if arg.get("una"):
-                # MICRO-PT105 · one of several facts (a node of one of the right types)
-                hit = next((h for h in imps if h in have), None)
-                ok = hit is not None
-                if ok:
-                    positive.append(fact("nome", have[hit].split(_SEP)[-1]))
-            else:
-                ok = bool(imps) and all(h in have for h in imps)
-                if ok:
-                    positive += [have[h] for h in imps]
+            ok = bool(imps) and all(h in have for h in imps)
+            una = arg.get("una")
+            if ok and isinstance(una, list):
+                # MICRO-PT105/PT108 · the unit is there: of one of the right types?
+                ok = any(str(u) in have for u in una)
+            if ok:
+                positive += [have[h] for h in imps]
             res["ok"] = ok
             if not ok:
                 v = next((v for v in arg.get("varianti") or [] if str(v.get("impronta")) in have), None)
