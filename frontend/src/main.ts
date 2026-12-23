@@ -1290,7 +1290,7 @@ import { documentDating, entityEpoch, epochBounds, topEpochOf } from "./doc-dati
 import { BADGE_RULES } from "./funnel";
 import { cleanRedundant, provIndexOf, provTitle, renderInheritedEpochs } from "./provenance-ui";
 import { datingWarnings, epochAttribution, provIndex, redundancyReport, resolveProvenance } from "./provenance";
-import { type Qualia, isActQuale, setRuntimeQualia, vocabularyFor } from "./vocab";
+import { type Qualia, expectedQualia, isActQuale, setRuntimeQualia, vocabularyFor } from "./vocab";
 import { versionBreakdown } from "./versions";
 import {
   hitGroupToggle,
@@ -20481,6 +20481,15 @@ function openQualiaPicker(nodeId: string, wx: number, wy: number): void {
   if (!store) return;
   const vocab = vocabularyFor(store.node(nodeId)?.node_type);
   if (!vocab) return;
+  // MICRO-PT104 · the unit the property is for (its has_property): the terms
+  // the vocabulary declares EXPECTED on that type (`expected_for`, qualia
+  // 1.6.37 — existence on a USD, a USV/n, a VSF and their series) come first,
+  // under their own heading and marked. The types are the vocabulary's, never
+  // a list here; nothing is refused when they are not chosen.
+  const ownerEdge = store.liveEdges().find((e) => e.target === nodeId && e.edge_type === "has_property");
+  const ownerType = ownerEdge ? store.node(ownerEdge.source)?.node_type : undefined;
+  const expected = expectedQualia(ownerType);
+  const expectedIds = new Set(expected.map((q) => q.id));
   hideVocabMenu();
   const menu = document.createElement("div");
   menu.className = "connect-menu vocab-menu";
@@ -20544,8 +20553,40 @@ function openQualiaPicker(nodeId: string, wx: number, wy: number): void {
     let lastCat = "",
       lastSub = "";
     let first: Qualia | null = null;
+    const itemFor = (q: Qualia): HTMLButtonElement => {
+      const b = document.createElement("button");
+      b.className = "cm-item";
+      b.textContent = q.name;
+      b.title = qualiaTooltip(q);
+      b.addEventListener("mouseenter", () => showDetail(q));
+      b.addEventListener("focus", () => showDetail(q));
+      b.addEventListener("click", () => pick(q));
+      return b;
+    };
+    const shownExpected = expected.filter((q) => vocab.some((v) => v.id === q.id) && match(q));
+    if (shownExpected.length && ownerType) {
+      const h = document.createElement("div");
+      h.className = "cm-sect cm-expected-sect";
+      h.dataset.vocabExpected = ownerType;
+      h.textContent = t("l.expectedFor", { type: datamodelTypeLabel(ownerType) });
+      h.title = t("l.expectedForHint");
+      listEl.appendChild(h);
+      for (const q of shownExpected) {
+        if (!first) first = q;
+        const b = itemFor(q);
+        b.classList.add("cm-expected");
+        b.dataset.vocabExpectedItem = q.id;
+        const mark = document.createElement("span");
+        mark.className = "cm-expected-mark";
+        mark.textContent = t("l.expectedMark");
+        b.appendChild(mark);
+        b.title = `${t("l.expectedForHint")}\n${b.title}`;
+        listEl.appendChild(b);
+      }
+    }
     for (const q of vocab) {
       if (!match(q)) continue;
+      if (expectedIds.has(q.id)) continue; // already on top, marked
       if (!first) first = q;
       if (q.category !== lastCat) {
         lastCat = q.category;
@@ -20566,14 +20607,7 @@ function openQualiaPicker(nodeId: string, wx: number, wy: number): void {
         if (q.subcategoryDescription) sh.title = q.subcategoryDescription;
         listEl.appendChild(sh);
       }
-      const b = document.createElement("button");
-      b.className = "cm-item";
-      b.textContent = q.name;
-      b.title = qualiaTooltip(q);
-      b.addEventListener("mouseenter", () => showDetail(q));
-      b.addEventListener("focus", () => showDetail(q));
-      b.addEventListener("click", () => pick(q));
-      listEl.appendChild(b);
+      listEl.appendChild(itemFor(q));
     }
     if (first) showDetail(first);
     else detail.textContent = t("l.noMatch");

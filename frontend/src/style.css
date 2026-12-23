@@ -2313,6 +2313,25 @@ body.sync-active #mode-indicator::before {
   color: var(--text-dim);
   margin: 3px 0 1px 6px;
 }
+/* MICRO-PT104 · the terms the vocabulary expects on the unit's type, on top */
+.cm-expected-sect {
+  color: var(--brand-ink);
+}
+.cm-item.cm-expected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 600;
+  border-left: 2px solid var(--brand-ink);
+}
+.cm-expected-mark {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--brand-ink);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
 .vocab-detail {
   margin-top: 6px;
   padding-top: 6px;

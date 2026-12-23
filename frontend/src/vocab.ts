@@ -41,6 +41,11 @@ export interface Qualia {
    *  time referred to, a computation's parameters — provenance only, never tied to
    *  a unit, never counted «to link»); absent = unit (a package's quale) */
   scope?: QualeScope;
+  /** qualia 1.6.37 (MICRO-PT104) · the node types on which the quale is
+   *  EXPECTED (`expected_for`, written as in the node datamodel: USD, USVn,
+   *  serVSF…; s3dgraphy.terms.expected_qualia). Declarative: the dialogue of
+   *  the properties puts these terms first, marked; nothing is refused. */
+  expectedFor?: string[];
 }
 export type QualeScope = "unit" | "act";
 
@@ -59,6 +64,7 @@ interface RawQ {
   schema?: Record<string, string>;
   natural_language_fields?: string[];
   scope?: string;
+  expected_for?: string[];
 }
 interface RawSub {
   name?: string;
@@ -104,6 +110,7 @@ for (const c of doc.qualia_categories ?? []) {
         ...(q.schema && typeof q.schema === "object" ? { schema: q.schema } : {}),
         ...(Array.isArray(q.natural_language_fields) ? { naturalLanguageFields: q.natural_language_fields } : {}),
         scope: q.scope === "act" ? "act" : "unit",
+        ...(Array.isArray(q.expected_for) ? { expectedFor: q.expected_for.map(String) } : {}),
       });
     }
   }
@@ -136,6 +143,14 @@ export function scopeOf(quale: unknown): QualeScope {
 }
 /** …is it of scope `act` (never tied to a unit)? */
 export const isActQuale = (quale: unknown): boolean => scopeOf(quale) === "act";
+
+/** MICRO-PT104 · the qualia the vocabulary declares EXPECTED on a unit of
+ *  `nodeType` (`expected_for`, as s3dgraphy.terms.expected_qualia), in the
+ *  order of the file. No list of types lives here: the vocabulary says it. */
+export function expectedQualia(nodeType: string | undefined): Qualia[] {
+  if (!nodeType) return [];
+  return qualiaList().filter((q) => q.expectedFor?.includes(nodeType));
+}
 
 /** The controlled vocabulary backing a node type, or null if it has none.
  *  Today only PropertyNode is vocabulary-backed (qualia). */

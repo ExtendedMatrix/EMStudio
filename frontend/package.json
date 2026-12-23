@@ -17,6 +17,7 @@
     "build:tiles3d": "EM_ENTRY=tiles3d vite build",
     "build:splat3d": "EM_ENTRY=splat3d vite build",
     "check:datamodel": "node scripts/check-datamodel.mjs",
+    "check:expected-qualia": "node scripts/check-expected-qualia.mjs",
     "check:emjson": "node scripts/check-emjson-conformance.mjs",
     "check:space-glyphs": "node scripts/check-space-glyphs.mjs",
     "check:pattern-time": "node scripts/check-pattern-time.mjs",

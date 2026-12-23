@@ -10,6 +10,15 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **The properties a unit is expected to have come first** (MICRO-PT104, 23
+  December 2026; E.D. «Sì a tutto»). s3Dgraphy's qualia 1.6.37 declare
+  `expected_for` on a quale — `existence` on USD, serUSD, USV/n, VSF, serUSVn
+  and serVSF alike — and the dialogue of the properties (**Property — pick a
+  vocabulary term**) reads it: for the unit the property is for, the expected
+  terms open the list under **Expected for <type>** / **Attese per <tipo>**, each
+  marked *expected*, and are not repeated below; a search keeps them on top when
+  they match. Nothing is refused when they are not chosen. No list of types in
+  TypeScript (`vocab.ts` `expectedQualia`, `check-expected-qualia`).
 - **The person's «yes» to a third party's service, the permission «models», the
   skeleton under GPL** (MICRO-PT101, 22 December 2026; E.D. «Concordo su tutto…
   Troverei meglio GNU GPL»). When the StratiGraph node answers 409 (a role covered

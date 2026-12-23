@@ -1,11 +1,11 @@
 {
-  "digest": "sha256:0333cc524e55a2f74e70ddaf101005c602fba11153f107236c1c6ca9642bf9ac",
+  "digest": "sha256:7e58a60dc56afe49f8f2e16541fed86767d3d9a0829fffeef60b7a28f8d7508c",
   "versions": {
     "nodes": "1.6.85",
     "node_registry": "1.6.85",
     "connections": "1.6.81",
     "visual_rules": "1.6.76",
-    "qualia": "1.6.36",
+    "qualia": "1.6.37",
     "translations": "1.42"
   },
   "digests": {
@@ -13,7 +13,7 @@
     "node_registry": "sha256:84774a25e4b2bb72f532f98d42a2dc88900e32d18906de9b6a21ff0c995064f9",
     "connections": "sha256:3deba16b0b22d52d746a3f61b0af4ee98e58ba9495d5ab4a1f06e1811e1d2952",
     "visual_rules": "sha256:8e43ca28d7ed3e72ee5010d604a91941432b7e6d609e9b4c01da8ab00cb5cb09",
-    "qualia": "sha256:b9248b31e78fcebafcbdf641152b666497f8756df414bfb9aaaa102f1204bc28",
+    "qualia": "sha256:f009dd90bfc0a0e0b193985fd773dc6c8ad24610d0f548fd8632285534d967e0",
     "translations": "sha256:5141904ffbdd0f7c0f8cd55a1a8c238d25738b4194af87d46f741a8d69bc66ae"
   },
   "files": {
