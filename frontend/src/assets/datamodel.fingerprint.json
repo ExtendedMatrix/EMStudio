@@ -1,20 +1,20 @@
 {
-  "digest": "sha256:4700d4489fcf0e1c011a23dc128670bb26c99dcbf9de53d74d6276e68ddc88a0",
+  "digest": "sha256:c824bdad2287fff2975300c14144dfcc36585e0e1efb96c2d8d263ae619d4be3",
   "versions": {
     "nodes": "1.6.83",
     "node_registry": "1.6.83",
     "connections": "1.6.80",
     "visual_rules": "1.6.75",
-    "qualia": "1.6.34",
-    "translations": "1.39"
+    "qualia": "1.6.35",
+    "translations": "1.40"
   },
   "digests": {
     "nodes": "sha256:fbb45ba655f49fb51a9787725d487523425dfec6c173f1dffa9776b80f5426a5",
     "node_registry": "sha256:8fa8f01f9f5529794e167902e33ecc96cf7862d79883319a2a1615d473951c07",
     "connections": "sha256:ceff9182da8e1ef1467301ef42c5b1d7cbdcff3542b6123e13a8c35bbfe8cabf",
     "visual_rules": "sha256:e6282496f8ccf5637720a91365d218ad9c4d68e985ac7f7652b32c9c75b28b6e",
-    "qualia": "sha256:a20882d54172ffec296ae9f219778969a289636e8e636bde8f6664c3fec083c5",
-    "translations": "sha256:bf564978216f9af2ff2908517af5cec81b09caa7c8ca8cd3c70a2ef526fe983f"
+    "qualia": "sha256:322bd13c10caa465ee3182214aba7668f1233916a0b4cf68d9dca6497abd8d5b",
+    "translations": "sha256:619aeea368570d9f43034f6e8e9a5f080c6e848b058ae2dfb75d4d8ec000f955"
   },
   "files": {
     "nodes": "s3Dgraphy_node_datamodel.json",

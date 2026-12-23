@@ -1,4 +1,5 @@
 // MICRO-PT99 (22 Dec 2026) — the list of the sources (source_list.xlsx) as a way in.
+// MICRO-PT102 (23 Dec 2026) — original id., Notes, Type as E.D. decided.
 //
 //   node scripts/check-source-list.mjs
 //
@@ -43,6 +44,17 @@ const lv = [Number(/^BRIDGE_LEVEL = (\d+)/m.exec(bridge)?.[1]), Number(/const BR
   Number(/^LEVEL = (\d+)/m.exec(read("tools/em_py.py"))?.[1])];
 ok(lv[0] >= 112 && lv[0] === lv[1] && lv[1] === lv[2], `bridge level ≥ 112, the same in bridge, page, em_py (${lv})`);
 
+// MICRO-PT102 (23 Dec 2026) · the columns decided by E.D.: the new fields have
+// their words, a Type without correspondence is listed and never guessed
+for (const k of ["slist.field.inventory_number", "slist.field.content_nature", "slist.field.document_type",
+  "slist.field.document_subtype", "slist.secUnmapped", "slist.unmappedVal", "slist.unmappedHow"]) {
+  const c = i18n.split(`"${k}":`).length - 1;
+  ok(c === 2, `${k}: EN and IT (${c})`);
+}
+ok(/unmapped_terms\?: \{ column: string; value: string; count: number; names: string\[\] \}\[\]/.test(main), "the plan's unmapped values are typed");
+ok(/details\(t\("slist\.secUnmapped"/.test(door), "the preview lists the values without a correspondence");
+ok(!/"3d_object"|"2d_object"|"engraving"|"Photo"/.test(door), "no correspondence written in TypeScript: the table is the mapping's");
+
 const BRIDGE = process.env.BRIDGE;
 if (!BRIDGE || !process.env.SL_DIR) {
   console.log(`– check-source-list: live part skipped (BRIDGE and SL_DIR not given)`);
@@ -59,12 +71,18 @@ wb.save(sys.argv[1])`, xlsx]);
     headers: { "Content-Type": "application/json", Origin: "http://localhost:5173" }, body: JSON.stringify(body) })).json();
   const plan = await post({ doc, path: xlsx, plan: true });
   ok(plan.ok && plan.counts.new === 2 && plan.skipped.length === 1 && plan.skipped[0].reason === "no_id", "the plan: 2 new, the row without its id skipped");
-  ok(plan.excluded.some((e) => e.column === "Type"), "the column Type said, not imported");
+  // MICRO-PT102 · Type enters through the mapping's table: 3D → the document's closed fields
+  ok(!plan.excluded.some((e) => e.column === "Type"), "the column Type is read through the mapping's table");
   const got = await post({ doc, path: xlsx });
   ok(got.ok && got.delta.nodes_added.filter((x) => x.node_type === "document").length === 2, "the import: two documents in the delta");
   ok(got.delta.nodes_added.some((x) => x.node_type === "dtc_process" && /source_list\.xlsx/.test(x.name)), "its DTC names the file");
+  const d01 = got.delta.nodes_added.find((x) => x.node_type === "document" && x.name === "D.01");
+  ok(d01?.data?.content_nature === "3d_object" && d01?.data?.document_subtype === "3d_model", "D.01 «3D» → 3d_object · 3d_model");
   const doc2 = { ...doc, graph: { ...doc.graph, nodes: got.delta.nodes_added } };
   const again = await post({ doc: doc2, path: xlsx, plan: true });
   ok(again.ok && again.counts.new === 0 && again.counts.same === 2 && again.counts.different === 0, "imported again: nothing changes");
+  // MICRO-PT102 · a graph born with File ▸ New has no header yet: the door reads it
+  const fresh = await post({ doc: { graph: { graph_id: "new", name: "untitled graph", nodes: [], edges: [] } }, path: xlsx, plan: true });
+  ok(fresh.ok && fresh.counts.new === 2, "a graph just made with File ▸ New (no header yet) is read, not refused");
 }
 console.log(`✓ check-source-list: ${n} checks passed`);

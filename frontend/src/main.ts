@@ -29332,7 +29332,9 @@ interface SlPlan {
   blank_rows: number;
   excluded: { column: string; count: number; examples: { name: string; value: string }[] }[];
   dosco: { folder: string; with_file: { name: string; files: string[] }[]; without_file: string[] } | null;
-  counts: { new: number; same: number; different: number; fills: number; conflicts: number; skipped: number };
+  /** MICRO-PT102 · the values of a table of correspondences (Type) with no entry in the mapping */
+  unmapped_terms?: { column: string; value: string; count: number; names: string[] }[];
+  counts: { new: number; same: number; different: number; fills: number; conflicts: number; skipped: number; unmapped_terms?: number };
   uploaded?: boolean;
 }
 
@@ -29447,6 +29449,18 @@ async function openSourceListDoor(src: { path?: string; file?: File }): Promise<
       sec.appendChild(line(t("slist.excludedCol", { col: x.column, n: String(x.count),
         ex: ex ? `${ex.name} «${ex.value.length > 60 ? `${ex.value.slice(0, 60)}…` : ex.value}»` : "" }), "res-note", ["slistExcluded", x.column]));
     }
+  }
+  // MICRO-PT102 · a value of «Type» with no correspondence in the mapping does
+  // not enter: listed by column, never guessed
+  const unmapped = plan.unmapped_terms ?? [];
+  for (const col of [...new Set(unmapped.map((u) => u.column))]) {
+    const rows = unmapped.filter((u) => u.column === col);
+    const sec = details(t("slist.secUnmapped", { col, n: String(rows.reduce((s, u) => s + u.count, 0)) }), "unmapped", true);
+    sec.dataset.slistUnmapped = rows.map((u) => u.value).join("|");
+    for (const u of rows)
+      sec.appendChild(line(t("slist.unmappedVal", { value: u.value, n: String(u.count), names: u.names.join(", ") }),
+        "res-note", ["slistUnmappedValue", u.value]));
+    sec.appendChild(line(t("slist.unmappedHow", { mapping: plan.mapping_display })));
   }
   // the DosCo beside the list: which documents have their file there
   const dz = plan.dosco;
@@ -30618,6 +30632,41 @@ function closeFile(fileId: string): void {
  * left on purpose. Closing is not deleting: a closed graph stays in its file,
  * written back as it was, and the EMtree lists it with «Riapri».
  */
+/** MICRO-PT102 · «Rename» of the graph's menu opened from a row of the
+ *  Outliner: the same inline field the EMtree opens, on the Outliner's row, and
+ *  the same write (`emtreeHandlers.onRename`: the graph's name, one step).
+ *  Enter or leaving the field writes, Esc keeps the name. False when the menu
+ *  was not opened from an Outliner row. */
+function renameGraphOnRow(slotId: string, anchor: HTMLElement): boolean {
+  const row = anchor.closest<HTMLElement>(".uo-row");
+  const label = row?.querySelector<HTMLElement>(".uo-label");
+  const slot = emtree.get(slotId);
+  if (!row || !label || !slot) return false;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "et-rename uo-rename";
+  input.dataset.uoRename = slotId;
+  input.value = slotName(slot);
+  label.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const commit = (keep: boolean): void => {
+    if (done) return;
+    done = true;
+    emtreeHandlers.onRename(slotId, keep ? input.value : slotName(slot));
+    refreshSurfaces("outliner");
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") commit(true);
+    else if (e.key === "Escape") commit(false);
+    e.stopPropagation();   // the app's single-letter shortcuts stay out of a name
+  });
+  for (const ev of ["pointerdown", "click", "dblclick"]) input.addEventListener(ev, (e) => e.stopPropagation());
+  input.addEventListener("blur", () => commit(true));
+  return true;
+}
+
 function openGraphMenu(slotId: string, anchor: HTMLElement): void {
   const slot = emtree.get(slotId);
   if (!slot) return;
@@ -30656,6 +30705,10 @@ function openGraphMenu(slotId: string, anchor: HTMLElement): void {
     menu.appendChild(d);
   };
   item(t("emtree.menuRename"), "", "rename", () => {
+    // MICRO-PT102 · opened from a row of the Outliner, the name is written ON
+    // that row (it sent the person to the EMtree instead); from the EMtree,
+    // on the EMtree's row, as before
+    if (renameGraphOnRow(slotId, anchor)) return;
     if (!renameGraphInTree(slotId)) toast(t("emtree.menuRenameWhere"));
   });
   sep();
@@ -54420,11 +54473,14 @@ async function changeGraphCode(): Promise<void> {
     validate: (v) => {
       const why = codeProblem(v);
       if (why) return t(why);
+      // MICRO-PT102 · the rule the proposal follows (`takenCodes`): two graphs
+      // of one file never share a code
+      if (otherStudyCodes().includes(v)) return t("code.taken");
       return v === old ? t("code.same") : null;
     } });
   if (!a.ok) return;
   const code = a.value;
-  if (codeProblem(code) || code === old) return;
+  if (codeProblem(code) || code === old || otherStudyCodes().includes(code)) return;
   // (a) the files, beside the em.json
   const plan = recodeUrls(urls, old, code);
   const moved: string[] = [], missing: string[] = [], taken: string[] = [];

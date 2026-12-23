@@ -790,6 +790,20 @@ export function renderStudyPanel(
   }
   codeIn.addEventListener("change", () => commit());
   panel.appendChild(codeIn);
+  // MICRO-PT102 · «Change…» BESIDE the field, as its tooltip says: since
+  // MICRO-PT92 the row at the top of the panel lives in the closed section of
+  // the file, and nobody found it — before or after «Confirm». The same
+  // command (the effects said first, the rules of the code, one step of undo)
+  if (hdto.studyCode && cb.onChangeCode) {
+    const row = el("div", "insp-code-row");
+    row.dataset.hdto = "code-change-row";
+    const btn = el("button", "insp-btn", t("code.change"));
+    btn.dataset.hdto = "code-change-here";
+    btn.title = t("code.words");
+    btn.addEventListener("click", () => cb.onChangeCode?.());
+    row.appendChild(btn);
+    panel.appendChild(row);
+  }
   if (hdto.studyCodeProposed) {
     codeIn.classList.add("insp-proposed");
     const row = el("div", "insp-proposal");

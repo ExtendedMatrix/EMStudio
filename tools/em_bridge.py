@@ -5736,7 +5736,16 @@ def make_handler(api):
             """The graph of ``doc`` (the one open in EMStudio) and the folder
             of its em.json (``doc_path``), "" in a browser without a path."""
             from s3dgraphy import api
-            graph, _w = api.load_emjson(body["doc"])
+            doc = body["doc"]
+            # MICRO-PT102 · a graph born with File ▸ New has no header yet (the
+            # page writes it on Save): it is an em.json all the same, so the
+            # doors (source list, DosCo, «Porta dentro…», GIS) read it instead
+            # of refusing «not an em.json document (format=None)»
+            if isinstance(doc, dict) and "graph" in doc and not (doc.get("header") or {}).get("format"):
+                from s3dgraphy.exporter.emjson_exporter import FORMAT_VERSION
+                doc = {**doc, "header": {**(doc.get("header") or {}),
+                                         "format": "em.json", "version": FORMAT_VERSION}}
+            graph, _w = api.load_emjson(doc)
             doc_path = str(body.get("doc_path") or "")
             return graph, (os.path.dirname(os.path.abspath(os.path.expanduser(doc_path))) if doc_path else "")
 
