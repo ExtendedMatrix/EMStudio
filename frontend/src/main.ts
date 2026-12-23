@@ -19045,7 +19045,8 @@ function edgeHiddenHere(edgeType: string): (() => void) | null {
   return () => {
     writeLeaves(win, v, new Set([...leavesOfWin(win, v), leaf]));
     if (filterPanelOpen()) renderCirclesPanel();
-    toast(t("l.filterShowing", { label: leafLabel(leaf) }));
+    // MICRO-PT107 · a connector is a connector, not «the new node»
+    toast(t("l.filterShowingEdge", { label: leafLabel(leaf) }));
   };
 }
 
@@ -38755,6 +38756,10 @@ function mountGraphCanvas(cv: HTMLCanvasElement, mini: HTMLCanvasElement,
       mini.classList.toggle("hidden", empty);
       if (empty) fillGraphEmpty(hint, win, mode);
       if (pt86PaintFacets(winId, cv, facetHost, facetEmptyHost, mode, !!here)) hint.classList.add("hidden");
+      // MICRO-PT107 · one invitation at a time: during a lesson neither the
+      // facet's box nor the empty canvas's «Nothing yet… · First unit» (which
+      // took its place when the box went) — the step's task is the invitation
+      if (trainingRun && trainingFront()) hint.classList.add("hidden");
       pt92PaintBands(winId, cv, bandHost, mode, !!here);
       pt93PaintFrameTools(winId, facetHost, frameToolsHost, mode);
       // MICRO-MF06 · EMBARGO · the overlay on a graph with no functional unit:
@@ -84469,6 +84474,42 @@ let trainingBefore: TrainingBefore | null = null;
 /** node id of the starting graph → its name in the file and the names shown */
 let trainingNames = new Map<string, { canon: string; shown: Set<string> }>();
 
+/**
+ * MICRO-PT107 (E.D., 23 Dec 2026: «SU102 → SU100 passa dietro SU101 e si legge
+ * come SU102 → SU101 → SU100. Dopo il gesto il disegno deve dire la verità») ·
+ * the Matrix's view layout is computed when a graph comes in front and when a
+ * layout is asked for — never by itself after a gesture (MICRO-GLIFI-OVERLAY-
+ * CONTINUITA p.4: «the place of a node is decided by the person»). So a
+ * relation drawn in a lesson left its units where the starting graph had them,
+ * side by side in one row, and the connector ran behind the unit between
+ * (E.D.'s SU102 had risen at 10:23 only because the trial study had come back
+ * in front, which recomputes it). In the trial study only, a relation drawn or
+ * taken away between two units recomposes the view at once (From-Sketch: the
+ * order of the hand is kept), and the drawing is framed again if a unit went
+ * out of the window. Outside lessons nothing changes.
+ */
+let trainingRelSig = "";
+let trainingRelSlot: string | null = null;
+/** frame the trial study's window once the Matrix has settled (0: nothing to do) */
+let trainingFitAt = 0;
+/** …only if a unit is out of the window (after a recomposition), else always (a new space) */
+let trainingFitIfOut = false;
+function trainingRelationsSig(st: DocumentStore): string {
+  const epoch = new Set(st.doc.graph.nodes.filter((n) => classOf(n.node_type) === "EpochNode").map((n) => n.id));
+  return st.doc.graph.edges
+    .filter((e) => !epoch.has(e.source) && !epoch.has(e.target) && !edgeRemoved(e))
+    .map((e) => `${e.source}>${e.target}:${e.edge_type}`).sort().join("|");
+}
+/** a unit of the scene in front is (partly) outside its window */
+function trainingSceneOut(): boolean {
+  const s = scene();
+  if (!s || !s.nodes.length) return false;
+  const vp = viewport();
+  const { w, h } = viewSize();
+  return s.nodes.some((n) => !n.collapsed && (n.x * vp.scale + vp.x < 0 || n.y * vp.scale + vp.y < 0
+    || (n.x + n.w) * vp.scale + vp.x > w || (n.y + n.h) * vp.scale + vp.y > h));
+}
+
 function trainingNow(): number { return performance.timeOrigin + performance.now(); }
 function trainingFront(): boolean { return !!trainingSlotId && emtree.active()?.id === trainingSlotId; }
 /** the graph window that shows the trial study */
@@ -84742,7 +84783,10 @@ function closeTraining(): void {
  *  graph in front (or its first), an empty canvas when the lesson has none */
 function trainingStartDoc(lesson: TR.PackLesson): EmDocument {
   const raw = lesson.partenza ? JSON.parse(JSON.stringify(lesson.partenza)) as Record<string, unknown> : null;
-  const name = `${lesson.id} · ${TR.txt(lesson.lezione.titolo, trainingLang())}`;
+  // MICRO-PT107 (E.D., 23 Dec 2026) · the title alone, «La tela: il tempo
+  // sale»: the lesson's code (L01-tela) is never shown — not in the head, not
+  // in the status bar, not in the Outliner
+  const name = TR.txt(lesson.lezione.titolo, trainingLang()) || lesson.id;
   let d: EmDocument;
   if (raw && raw.graphs && typeof raw.graphs === "object") {
     const gs = raw.graphs as Record<string, Record<string, unknown>>;
@@ -85015,7 +85059,31 @@ function trainingLoop(): void {
       // graph arriving, a name given back, the layout): not the person yet
       if (actSig !== trainingActSig) { trainingActSig = actSig; if (wall - trainingStepAt > TRAINING_SETTLE_MS) { trainingActedAt = wall; trainingInviteAt = 0; } else trainingStepRev = st.rev; }
     }
-    if (step && !run.finished && trainingSpaceKey !== key && trainingApplySpace(step)) trainingSpaceKey = key;
+    if (step && !run.finished && trainingSpaceKey !== key && trainingApplySpace(step)) {
+      trainingSpaceKey = key;
+      // MICRO-PT107 · a new space (the windows of the step): the drawing framed
+      // in it, all of it — it was framed before the panel took its width (L03
+      // opened with SU102 cut by the window's edge)
+      trainingFitAt = now + 150;
+      trainingFitIfOut = false;
+    }
+    // MICRO-PT107 · a relation drawn or taken away: the Matrix recomposes
+    if (st && trainingFront()) {
+      const rs = trainingRelationsSig(st);
+      if (trainingRelSlot !== trainingSlotId) { trainingRelSlot = trainingSlotId; trainingRelSig = rs; }
+      else if (rs !== trainingRelSig) {
+        trainingRelSig = rs;
+        if (view === "matrix") {
+          matrixViewSig = "";
+          matrixViewMaybeStale();
+          if (!trainingFitAt) { trainingFitAt = now + 150; trainingFitIfOut = true; }
+        }
+      }
+    }
+    if (trainingFitAt && now >= trainingFitAt && trainingFront() && !matrixViewQueued && matrixViewRunning === 0 && !slideRun) {
+      trainingFitAt = 0;
+      if (activeWin().id === trainingWin() && (!trainingFitIfOut || trainingSceneOut())) fit();
+    }
     // the place to begin pulses until the person begins; after a while of
     // nothing, the invitation once more
     const last = Math.max(trainingActedAt, trainingStepAt);
@@ -87908,7 +87976,11 @@ function pt86PaintFacets(winId: string, _cv: HTMLCanvasElement, host: HTMLElemen
   const bar = area?.querySelector<HTMLElement>(":scope > .tile-bar");
   if (bar && bar.nextElementSibling !== host) bar.after(host);
   const compact = (area?.clientWidth ?? 9999) < FACET_ROW_COMPACT_PX;
-  const k = `${getLocale()}:${g.graph_id}:${g.nodes.length}:${g.edges.length}:${active}:${pt86Dismissed.get(winId) === dk ? 1 : 0}:${compact ? 1 : 0}`;
+  // MICRO-PT107 (E.D., 23 Dec 2026, «un solo invito alla volta») · during a
+  // lesson the «… still empty · Create the first unit» box never competes with
+  // the step's task: the lesson is the only invitation on screen
+  const lessonHere = !!trainingRun && trainingFront();
+  const k = `${getLocale()}:${g.graph_id}:${g.nodes.length}:${g.edges.length}:${active}:${pt86Dismissed.get(winId) === dk ? 1 : 0}:${compact ? 1 : 0}:${lessonHere ? 1 : 0}`;
   if (host.style.top) host.style.top = "";
   if (host.dataset.k !== k) {
     host.dataset.k = k;
@@ -87921,7 +87993,7 @@ function pt86PaintFacets(winId: string, _cv: HTMLCanvasElement, host: HTMLElemen
     };
     renderFacetRow(host, fills, active, acts, compact);
     const f = fills.find((x) => x.id === active);
-    renderFacetEmpty(emptyHost, f && f.empty && pt86Dismissed.get(winId) !== dk ? f : undefined, acts);
+    renderFacetEmpty(emptyHost, f && f.empty && !lessonHere && pt86Dismissed.get(winId) !== dk ? f : undefined, acts);
   }
   const shown = !emptyHost.classList.contains("hidden");
   if (shown) {

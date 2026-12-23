@@ -221,6 +221,21 @@ console.log("\n1 · the engine: pointers, words, steps, progress, the panel");
   }
   eq(kinds, { gesto: { kind: "gesto", handIn: false, img: false }, rappresenta: { kind: "rappresenta", handIn: true, img: true }, domanda: { kind: "domanda", handIn: true, img: false } },
      "the three kinds of step: a gesture has no «Hand in» (the graph is read at every change), a representation shows its image");
+  {
+    // MICRO-PT107 · the figure right after the task; two gestures, ONE animation in sequence
+    TR.startLesson(run, 0);
+    run.step = 1;
+    const two = { ...run, pack: { ...run.pack, lezioni: run.pack.lezioni.map((l, i) => i ? l : { ...l, lezione: { ...l.lezione, passi: l.lezione.passi.map((p, j) => j === 1 ? { ...p, verifica: [{ nodo: { nome: "SU020" } }, ...p.verifica] } : p) } }) } };   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+    TR.renderPanel(host, two, hooks);
+    const stepBox = host.querySelector("[data-tr-step]");
+    const order = [...stepBox.children].map((c) => c.matches("[data-tr-task]") ? "task" : c.matches("[data-tr-figure]") ? "figure" : c.matches("[data-tr-anim]") ? "anim" : c.matches(".tr-acts") ? "acts" : null).filter(Boolean);
+    eq(order, ["task", "figure", "anim", "acts"], "MICRO-PT107 · in a step with a figure: the task, the figure right after it, the animation, Hand in — all in the step's box");
+    const cells = stepBox.querySelectorAll(".tr-anim-cell");
+    eq([cells.length, cells[0]?.classList.contains("tr-anim-seq"), cells[0]?.querySelectorAll("[data-tr-seq]").length, stepBox.classList.contains("tr-has-figure"), host.querySelectorAll("img.tr-img").length],
+       [1, true, 2, true, 1], "…two gestures: ONE animation that shows them in sequence (two parts), smaller with the figure; the figure once, not again below");
+    ok(/^1\/2 · /.test(cells[0]?.querySelector('[data-tr-seq="0"] figcaption')?.textContent ?? "") && /^2\/2 · /.test(cells[0]?.querySelector('[data-tr-seq="1"] figcaption')?.textContent ?? ""),
+       "…each part says which of the two it is");
+  }
   run.said = [{ kind: "arco", ok: false, text: "La freccia parte da SU020." }];
   TR.renderPanel(host, run, hooks);
   eq(host.querySelector('[data-tr-fix="arco"]')?.textContent, "La freccia parte da SU020.", "what was said is drawn under the step");
@@ -280,6 +295,21 @@ console.log("\n3a · the wiring");
   ok(/j\.code === "sha256_mismatch"/.test(main) && /openAddress: \(url, src, sha256\) => \{ void loadTrainingPackage\(sha256 \? \{ url, sha256 \} : \{ url \}, src\); \}/.test(main),
      "…a download from the catalogue carries its sha256, a mismatch is said in the page's words");
   ok(!/"training\.fix\.sealedWrong"/.test(i18n), "MICRO-PT105 · «The graph reads something else here» is gone");
+  {
+    // MICRO-PT107 · the retouches after PT105
+    const css = fs.readFileSync(path.join(SRC, "style.css"), "utf8");
+    ok(/renderFacetEmpty\(emptyHost, f && f\.empty && !lessonHere && /.test(main) && /const lessonHere = !!trainingRun && trainingFront\(\);/.test(main),
+       "MICRO-PT107 · during a lesson the «… still empty · Create the first unit» box is not shown: one invitation at a time");
+    ok(/if \(trainingRun && trainingFront\(\)\) hint\.classList\.add\("hidden"\);/.test(main), "…nor the empty canvas's «Nothing yet in this projection · First unit» that took its place");
+    ok(/const name = TR\.txt\(lesson\.lezione\.titolo, trainingLang\(\)\) \|\| lesson\.id;/.test(main) && !/const name = `\$\{lesson\.id\} · /.test(main),
+       "MICRO-PT107 · the trial study is named by the lesson's title alone: the lesson's code is not shown (head, status bar, Outliner)");
+    ok(/body\.training-on #ns-who-chip[^{]*\{ border-style: solid; border-color: var\(--border-strong\); \}/.test(css), "MICRO-PT107 · «Who signs?» stays neutral while a lesson is open");
+    ok((i18n.match(/"l\.filterShowingEdge":/g) ?? []).length >= 2 && /toast\(t\("l\.filterShowingEdge", \{ label: leafLabel\(leaf\) \}\)\)/.test(main),
+       "MICRO-PT107 · «Show» on a hidden connector says «the new connector was hidden», EN + IT");
+    ok(/const rs = trainingRelationsSig\(st\);[\s\S]{0,400}matrixViewSig = "";\s+matrixViewMaybeStale\(\);/.test(main),
+       "MICRO-PT107 · in the trial study a relation drawn or taken away recomposes the Matrix (the drawing tells the truth)");
+    ok(/trainingSpaceKey = key;[\s\S]{0,300}trainingFitAt = now \+ 150;/.test(main), "MICRO-PT107 · …and the drawing is framed in the step's space once it is arranged");
+  }
   for (const k of ["pt105.drawn", "pt105.handInNothing", "pt105.handInNoSelection", "pt105.closesSelf", "pt105.closesHandIn", "pt105.hiddenStep", "pt105.hiddenSealed", "pt105.edgeHidden", "pt105.show", "training.aiutoDefault", "pt95.trw.unreachable", "pt95.trw.downloadOff", "pt95.shaMismatch"]) {
     ok((i18n.match(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g")) ?? []).length === 2, `${k}: EN + IT`);
   }

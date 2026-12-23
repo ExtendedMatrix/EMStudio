@@ -14865,3 +14865,41 @@ input.pt92-proposed { border-color: #d9822b !important; }
 .doors-training-all { font-weight: 600; }
 .pt92-space-modes button { padding: 0 8px; }
 .pt92-inline { width: auto; display: inline-block; padding: 0 8px; margin-left: 4px; }
+
+/* MICRO-PT107 (E.D., 23 Dec 2026, «rumore») · during a lesson «Who signs?»
+   stays neutral: no dashed warning border, no warning initials, no waiting
+   colour. It does not blink (it never did) but it drew the eye away from the
+   step's task; the trial study needs no signature. Back as it was at close. */
+body.training-on #ns-who-chip,
+body.training-on #ns-who-chip[data-dot] { border-style: solid; border-color: var(--border-strong); }
+body.training-on #ns-who-chip .who-av { background: var(--bg-sunken, var(--bg-subtle)); color: var(--text-muted); outline: none; }
+body.training-on #ns-who-chip .who-dot { border-color: var(--text-faint); background: transparent; }
+body.training-on #ns-who-chip .who-place[data-waiting] { color: inherit; }
+
+/* MICRO-PT107 (E.D., 23 Dec 2026) · the figure right after the task, inside the
+   step, never taller than leaves task, figure and Hand in on one screen at
+   1200×770; two gestures are ONE smaller animation that shows them in turn
+   (each part a full 4 s cycle of its own drawing); still and side by side
+   under prefers-reduced-motion. */
+#training-panel .tr-step-now .tr-figure { display: block; width: 100%; max-height: 230px; object-fit: contain; margin: 4px 0 6px; background: #fff; }
+#training-panel .tr-has-figure .tr-anim { max-height: 58px; }
+#training-panel .tr-anim-seq .tr-anim { max-height: 64px; }
+#training-panel .tr-has-figure .tr-anim-seq .tr-anim { max-height: 54px; }
+#training-panel .tr-anim-seq { display: grid; }
+#training-panel .tr-anim-seq > .tr-seq-part { grid-area: 1 / 1; opacity: 0; }
+#training-panel .tr-seq-2 > .tr-seq-part[data-tr-seq="0"] { animation: tr-seq2-0 8s infinite; }
+#training-panel .tr-seq-2 > .tr-seq-part[data-tr-seq="1"] { animation: tr-seq2-1 8s infinite; }
+#training-panel .tr-seq-3 > .tr-seq-part[data-tr-seq="0"] { animation: tr-seq3-0 12s infinite; }
+#training-panel .tr-seq-3 > .tr-seq-part[data-tr-seq="1"] { animation: tr-seq3-1 12s infinite; }
+#training-panel .tr-seq-3 > .tr-seq-part[data-tr-seq="2"] { animation: tr-seq3-2 12s infinite; }
+#training-panel .tr-seq-3 > .tr-seq-part:nth-child(n+4) { display: none; }   /* four kinds of gesture exist; a step never asks all four */
+@keyframes tr-seq2-0 { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes tr-seq2-1 { 0%, 49.9% { opacity: 0; } 50%, 100% { opacity: 1; } }
+@keyframes tr-seq3-0 { 0%, 33.2% { opacity: 1; } 33.3%, 100% { opacity: 0; } }
+@keyframes tr-seq3-1 { 0%, 33.2% { opacity: 0; } 33.3%, 66.5% { opacity: 1; } 66.6%, 100% { opacity: 0; } }
+@keyframes tr-seq3-2 { 0%, 66.5% { opacity: 0; } 66.6%, 100% { opacity: 1; } }
+#training-panel .tr-anim-cell:not(.tr-anim-seq) > .tr-seq-part { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  #training-panel .tr-anim-seq { grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+  #training-panel .tr-anim-seq > .tr-seq-part { grid-area: auto; opacity: 1 !important; animation: none !important; }
+}

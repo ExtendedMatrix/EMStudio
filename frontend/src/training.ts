@@ -560,7 +560,8 @@ export function gestureSvg(kind: Gesture, ink: GestureInk = DEFAULT_INK, words: 
  *  MICRO-PT105 (E.D., 23 Dec 2026, «non è molto chiaro a destra cosa deve fare
  *  l'utente») · the TASK of the step comes first and dominates: one action,
  *  big, in the imperative; where you are (step 1 of 2) and what closes the
- *  step; a gesture's little animation; what was said. The rest — the
+ *  step; a gesture's little animation; what was said. MICRO-PT107 · the
+ *  figure of the step right under the task. The rest — the
  *  explanation, the lessons of the path, the steps done — steps back. */
 export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = false): void {
   const { t, lang } = h;
@@ -673,21 +674,41 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
     const task = el("p", "tr-task", taskOf(step, lang));
     task.dataset.trTask = "";
     box.appendChild(task);
+    // MICRO-PT107 (E.D., 23 Dec 2026: «il compito è disegnare la matrix del
+    // rilievo, e il rilievo resta fuori dallo schermo sotto due animazioni») ·
+    // the FIGURE comes right after the task, inside the step: task, figure and
+    // Hand in are seen together at 1200×770 without scrolling
+    if (step.immagine) {   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+      const src = lesson.immagini[step.immagine];   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+      if (src) {
+        const img = el("img", "tr-img tr-figure");
+        img.src = src;
+        img.alt = step.immagine;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+        img.dataset.trFigure = "";
+        box.appendChild(img);
+      } else box.appendChild(el("p", "tr-hint", t("training.imageMissing", { name: step.immagine })));   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+      box.classList.add("tr-has-figure");
+    }
     // what closes the step
     const closes = el("p", "tr-closes", t(asksOnChange(step) ? "pt105.closesSelf" : "pt105.closesHandIn"));
     closes.dataset.trCloses = asksOnChange(step) ? "self" : "handin";
     box.appendChild(closes);
     // the hand that does the gesture
+    // MICRO-PT107 · two gestures (or more): ONE animation that shows them in
+    // sequence, smaller — not one under the other (`.tr-anim-seq` in style.css)
     const gs = gesturesOf(step);
     if (gs.length) {
       const anim = el("div", "tr-anims");
       anim.dataset.trAnim = gs.join(" ");
-      for (const g of gs) {
-        const cell = el("figure", "tr-anim-cell");
-        cell.innerHTML = gestureSvg(g, h.ink, { a: "A", b: "B", menu: t(`pt105.menuWord.${g}`) });
-        cell.appendChild(el("figcaption", "", t(`pt105.gesture.${g}`)));
-        anim.appendChild(cell);
-      }
+      const cell = el("figure", "tr-anim-cell" + (gs.length > 1 ? ` tr-anim-seq tr-seq-${Math.min(gs.length, 3)}` : ""));
+      gs.forEach((g, i) => {
+        const part = el("div", "tr-seq-part");
+        part.dataset.trSeq = String(i);
+        part.innerHTML = gestureSvg(g, h.ink, { a: "A", b: "B", menu: t(`pt105.menuWord.${g}`) });
+        part.appendChild(el("figcaption", "", (gs.length > 1 ? `${i + 1}/${gs.length} · ` : "") + t(`pt105.gesture.${g}`)));
+        cell.appendChild(part);
+      });
+      anim.appendChild(cell);
       box.appendChild(anim);
     }
     if (h.hidden) {
@@ -729,15 +750,6 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
     const about = el("div", "tr-about");
     about.dataset.trAbout = "";
     if (step.compito) about.appendChild(el("p", "tr-text", txt(step.testo, lang)));   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
-    if (step.immagine) {   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
-      const src = lesson.immagini[step.immagine];   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
-      if (src) {
-        const img = el("img", "tr-img");
-        img.src = src;
-        img.alt = step.immagine;   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
-        about.appendChild(img);
-      } else about.appendChild(el("p", "tr-hint", t("training.imageMissing", { name: step.immagine })));   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
-    }
     if (about.childElementCount) body.appendChild(about);
   }
   // the steps done, small
