@@ -351,7 +351,8 @@
    "note": "This class comprises all persistent physical items of any size that are purposely created by human activity.",
    "promote": [
     "FunctionalUnitNodeGroup",
-    "UL"
+    "UL",
+    "finds_bag"
    ]
   },
   "crm:E25_Human-Made_Feature": {
@@ -760,7 +761,9 @@
    "family": "physical",
    "ontology": "crm",
    "note": "This class comprises aggregations of instances of E18 Physical Thing that are assembled and maintained (“curated” and “preserved,” in museological terminology) by one or more instances of E39 Actor over time for a specific purpose and audience, and according to a particular collection development plan.",
-   "promote": []
+   "promote": [
+    "finds_bag"
+   ]
   },
   "crm:E79_Part_Addition": {
    "code": "E79",

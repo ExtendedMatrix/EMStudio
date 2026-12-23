@@ -1,20 +1,20 @@
 {
-  "digest": "sha256:c824bdad2287fff2975300c14144dfcc36585e0e1efb96c2d8d263ae619d4be3",
+  "digest": "sha256:0333cc524e55a2f74e70ddaf101005c602fba11153f107236c1c6ca9642bf9ac",
   "versions": {
-    "nodes": "1.6.83",
-    "node_registry": "1.6.83",
-    "connections": "1.6.80",
-    "visual_rules": "1.6.75",
-    "qualia": "1.6.35",
-    "translations": "1.40"
+    "nodes": "1.6.85",
+    "node_registry": "1.6.85",
+    "connections": "1.6.81",
+    "visual_rules": "1.6.76",
+    "qualia": "1.6.36",
+    "translations": "1.42"
   },
   "digests": {
-    "nodes": "sha256:fbb45ba655f49fb51a9787725d487523425dfec6c173f1dffa9776b80f5426a5",
-    "node_registry": "sha256:8fa8f01f9f5529794e167902e33ecc96cf7862d79883319a2a1615d473951c07",
-    "connections": "sha256:ceff9182da8e1ef1467301ef42c5b1d7cbdcff3542b6123e13a8c35bbfe8cabf",
-    "visual_rules": "sha256:e6282496f8ccf5637720a91365d218ad9c4d68e985ac7f7652b32c9c75b28b6e",
-    "qualia": "sha256:322bd13c10caa465ee3182214aba7668f1233916a0b4cf68d9dca6497abd8d5b",
-    "translations": "sha256:619aeea368570d9f43034f6e8e9a5f080c6e848b058ae2dfb75d4d8ec000f955"
+    "nodes": "sha256:389d88e3a33d870d94e19bcfc479be5c8b1a414c6dbb6155fd36fad64a390248",
+    "node_registry": "sha256:84774a25e4b2bb72f532f98d42a2dc88900e32d18906de9b6a21ff0c995064f9",
+    "connections": "sha256:3deba16b0b22d52d746a3f61b0af4ee98e58ba9495d5ab4a1f06e1811e1d2952",
+    "visual_rules": "sha256:8e43ca28d7ed3e72ee5010d604a91941432b7e6d609e9b4c01da8ab00cb5cb09",
+    "qualia": "sha256:b9248b31e78fcebafcbdf641152b666497f8756df414bfb9aaaa102f1204bc28",
+    "translations": "sha256:5141904ffbdd0f7c0f8cd55a1a8c238d25738b4194af87d46f741a8d69bc66ae"
   },
   "files": {
     "nodes": "s3Dgraphy_node_datamodel.json",
@@ -24,6 +24,6 @@
     "qualia": "em_qualia_types.json",
     "translations": "datamodel_translations.json"
   },
-  "s3dgraphy": "1.6.0.dev232",
+  "s3dgraphy": "1.6.0.dev233",
   "_note": "written by scripts/sync-datamodels.sh; checked by scripts/check-datamodel.mjs. Never edit by hand."
 }
