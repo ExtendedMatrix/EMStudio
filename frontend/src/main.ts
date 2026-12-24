@@ -434,7 +434,7 @@ import { httpSource } from "./tiles3tz";
 import { attachDigestPath, bridgeTree, isArchiveName, openArchive, position, recognise, servedSource, treeOfDrop, unionTree,
   type Position, type Recognised, type TreeSource } from "./tileset-drop";
 import { nodeBlobReady, nodeBlobUrl, ownedByNode, setNodeRoad, type FetchFailure } from "./node-road";
-import { isRoomUrl, rebaseRoomUrl, storeAddress, storeUrlOf } from "./store-url";
+import { digestLocator, isRoomUrl, rebaseRoomUrl, storeAddress, storeUrlOf } from "./store-url";
 import { isRef3D, resolve3d } from "./embed3d";
 import { KEYMAP, filterKeymap, keysText } from "./keymap";
 import { ReadingFiles } from "./reading-files";
@@ -75502,7 +75502,13 @@ function viewerSourceOf(node: EmNode | null): string | null {
   const data = (node.data ?? {}) as Record<string, unknown>;
   for (const key of ["url", "filename", "path"] as const) {
     const value = data[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "string" && value.trim()) {
+      // MICRO-PT113 · a digest is not a path: in a room it is the file of the
+      // room's store (`…/asset/sha256:…`, read signed by `isNodeAsset`)
+      const dg = digestLocator(value);
+      if (dg) return storeAddress({ ...data, url: value.trim(), checksum: data.checksum ?? dg }, assetStoreBase(), sync.room) ?? value.trim();
+      return value.trim();
+    }
   }
   return null;
 }

@@ -28,6 +28,14 @@ export function normDigest(d: string | null | undefined): string | null {
   return /^[0-9a-f]{64}$/.test(hex) ? `sha256:${hex}` : null;
 }
 
+/** MICRO-PT113 · a locator that is only a digest — `sha256:<hex>` (the asset
+ *  layer's) or `asset/sha256:<hex>` (the photogrammetry's) — as its digest;
+ *  null for any other locator. */
+export function digestLocator(loc: string | null | undefined): string | null {
+  const m = /^(?:asset\/)?(sha256:[0-9a-f]{64})$/i.exec(String(loc ?? "").trim());
+  return m ? normDigest(m[1]) : null;
+}
+
 /** The store URL of a digest: `<base>sha256:<hex>` (the hex needs no escaping,
  *  the colon is legal in a path — the form EMtools writes). */
 export function storeUrlOf(base: string, digest: string): string {

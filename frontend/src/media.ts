@@ -359,8 +359,13 @@ function resourceItem(ix: MediaIx, id: string, doc: string | null): MediaItem | 
   const n = ix.byId.get(id);
   const d = dataOf(n);
   const loc = str(d.url ?? d.filename ?? d.path);
-  if (!n || !loc || /^sha256:/i.test(loc)) return null;
-  return { key: id, id, isNode: true, setId: null, path: null, name: str(n.name) || leaf(loc), locator: loc,
+  if (!n || !loc) return null;
+  // MICRO-PT113 · a resource addressed by its digest alone (`url: "sha256:…"`,
+  // the asset layer's form: StratiField's photographs and models) is a file of
+  // the room's store — kept, its locator the digest; the page reads it through
+  // the node's signed asset reading (main.ts `viewerSourceOf` → `storeAddress`)
+  const byDigest = /^(asset\/)?sha256:/i.test(loc);
+  return { key: id, id, isNode: true, setId: null, path: null, name: str(n.name) || (byDigest ? id : leaf(loc)), locator: loc,
            medium: mediaKindOf(typeKeyOf(n) || loc, str(d.media_type)), checksum: str(d.checksum) || null,
            sizeBytes: Number(d.size_bytes ?? NaN) || null, role: d.media_role ? str(d.media_role) : null, doc,
            folder: "", camera: "", date: "" };
