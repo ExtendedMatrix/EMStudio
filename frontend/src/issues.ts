@@ -24,6 +24,7 @@ import { composedPropertyName } from "./naming";
 import { documentDating, entityEpoch, epochBounds, topEpochOf } from "./doc-dating";
 import { epochsInTreeOrder } from "./outline";
 import { RULE_MISSING, RULE_UNCONTROLLED, vocabularyRows, type VocabSection } from "./vocab-terms";
+import { absentUnits } from "./absent-units";
 
 export type IssueSeverity = "warn" | "info";
 
@@ -77,6 +78,9 @@ export interface IssueFixers {
   edgeLabel?: (edgeType: string) => string;
   /** DEV29 B8 · an address corrected: every node that carries `from` gets `to` */
   setUrl?: { label: string; run: (from: string, to: string) => void };
+  /** MICRO-PT109 · «See them»: the photographs and models a unit absent from
+   *  the graph is named by (the media viewer on the absent id) */
+  showAbsent?: { label: string; run: (unitId: string) => void };
   /** DEV29 B8 · «Read a SHIFT.txt…»: declares the graph's CRS and shift */
   readShift?: { label: string; run: () => void };
   /** MICRO-GEOREF-GRAFO · a deprecated CRS or a ballpark operation, as PROJ said it
@@ -636,6 +640,19 @@ export function issues(src: IssueSources): Issue[] {
     const d = (n.data ?? {}) as Record<string, unknown>;
     if (d.missing === true || d.missing === "true")
       push({ node: n.id, sev: "warn", rule: "missing", txt: t("issues.missing", { n: name(n.id) }) });
+  }
+
+  // ── MICRO-PT109 §3 · units NAMED by edges and absent from the graph (StratiField's
+  //    series on US 42 in a room that holds only US 1): said, never invented —
+  //    the row lets the person see the files; creating the unit is their gesture
+  for (const a of absentUnits(doc.graph as never)) {
+    const parts: string[] = [];
+    if (a.photos.length) parts.push(t(a.photos.length === 1 ? "pt109.onePhoto" : "pt109.nPhotos", { n: String(a.photos.length) }));
+    if (a.models.length) parts.push(t(a.models.length === 1 ? "pt109.oneModel" : "pt109.nModels", { n: String(a.models.length) }));
+    if (a.others.length) parts.push(t(a.others.length === 1 ? "pt109.oneFile" : "pt109.nFiles", { n: String(a.others.length) }));
+    const what = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} ${t("pt109.and")} ${parts[parts.length - 1]}` : parts[0] ?? "";
+    push({ node: "", sev: "warn", rule: "absent", txt: t("pt109.absent", { u: a.id, what }),
+           ...(fx.showAbsent ? { fix: { kind: "button" as const, label: fx.showAbsent.label, run: () => fx.showAbsent!.run(a.id) } } : {}) });
   }
 
   // ── MICRO-LG11 · a unit WITHOUT a number: declared (node datamodel 1.6.55,

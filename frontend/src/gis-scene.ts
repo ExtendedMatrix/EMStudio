@@ -29,6 +29,7 @@ import { dirname, join, normalize } from "./paths";
 import type { GeoCtx, GeoDriver } from "./scene3d";
 import { nodeBytes, ownedByNode } from "./node-road";
 import { typeKeyOf } from "./file-type";
+import { digestLocator } from "./store-url";
 
 type V3 = [number, number, number];
 type Doc = { graph?: { nodes?: Array<Record<string, any>>; edges?: Array<Record<string, any>>; graph_id?: string } } | null;
@@ -172,7 +173,9 @@ export function storeExtOf(l: Pick<GisLayerRef, "typeKey" | "format">): string {
 /** the sha256 of a room's file: its checksum, else the one its store address names */
 export function storeHexOf(l: Pick<GisLayerRef, "checksum" | "url">): string {
   const m = /^(?:sha256:)?([0-9a-f]{64})$/i.exec((l.checksum ?? "").trim()) ?? /\/asset\/sha256:([0-9a-f]{64})/i.exec(l.url);
-  return m ? m[1].toLowerCase() : "";
+  if (m) return m[1].toLowerCase();
+  // MICRO-PT109 · the short forms (`sha256:…`, `asset/sha256:…`), through the one reader
+  return (digestLocator(l.url) ?? "").replace(/^sha256:/, "");
 }
 
 /** Features (in the scene's CRS) → the segments, points and labels to draw; `ground(X, Y)` for a vertex without a height. */

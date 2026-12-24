@@ -43,6 +43,8 @@ const KNOWN_EXT = new Set([
   "fbx", "las", "laz", "e57", "spz", "sog", "rad", "lcc2", "mtl", "blend",
 ]);
 
+import { isDigestOnly } from "./store-url";
+
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
 /** The extension a media type says, without the dot; "" when it says none we know. */
@@ -84,7 +86,8 @@ export function typeKeyOf(n: Typed | null | undefined): string {
   // 4 · the address itself (the rule of before)
   for (const k of ["url", "filename", "path"]) {
     const v = str(d[k]);
-    if (v && !/^sha256:/i.test(v)) return v;
+    // MICRO-PT109 · a digest (`sha256:…`, `asset/sha256:…`) has no extension: it says no type
+    if (v && !isDigestOnly(v)) return v;
   }
   return "";
 }

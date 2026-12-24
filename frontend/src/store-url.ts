@@ -96,7 +96,52 @@ export function storeAddress(
   // reference; none recorded, a remote url is one unless it is this room's store
   const reference = residency ? residency !== "resident"
     : !!url && isRemote(url) && !isRoomUrl(url, room);
-  const digest = normDigest(typeof res.checksum === "string" ? res.checksum : null);
+  // MICRO-PT109 · an address that is only a digest (`sha256:<hex>`, the asset
+  // layer's; `asset/sha256:<hex>`, the photogrammetry's) IS its checksum when
+  // none is written: it was a relative path looked for on the disk
+  const digest = normDigest(typeof res.checksum === "string" ? res.checksum : null) ?? digestLocator(url);
   if (digest && !reference) return storeUrlOf(base, digest);
   return url ? rebaseRoomUrl(url, base, room) : null;
+}
+
+/** MICRO-PT109 · is this locator only a digest (no path, no host)? Such a
+ *  locator names bytes of a room's store, never a file on this computer. */
+export function isDigestOnly(loc: string | null | undefined): boolean {
+  return /^(?:asset\/)?sha256:/i.test(String(loc ?? "").trim());
+}
+
+/** MICRO-PT109 · the store base of a room on a node: `<node>/v1/rooms/<room>/asset/`
+ *  (`node` the node's API root, as `connectToHub` is given it). */
+export function roomStoreBase(node: string | null | undefined, room: string | null | undefined): string | null {
+  const n = String(node ?? "").trim().replace(/\/+$/, "");
+  const r = String(room ?? "").trim();
+  return n && r ? `${n}/v1/rooms/${encodeURIComponent(r)}/asset/` : null;
+}
+
+/** MICRO-PT109 · a resource's locator, digest forms included (url, filename,
+ *  path: the Viewer's order). */
+export function locatorOf(data: Record<string, unknown> | null | undefined): string {
+  const d = data ?? {};
+  for (const k of ["url", "filename", "path"]) {
+    const v = d[k];
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return "";
+}
+
+/** MICRO-PT109 · why the bytes of a room's file did not come, from the node's
+ *  answer: the token is over (401), an embargo (403 that says it), the room
+ *  does not open them to this person (403), not in the store — withdrawn or
+ *  never arrived (404/410) — or the node did not answer (0). */
+export type AssetWhy = "expired" | "embargo" | "refused" | "missing" | "unreachable";
+export function assetWhy(status: number, detail = ""): AssetWhy {
+  if (status === 401) return "expired";
+  if (status === 403) return /embargo/i.test(detail) ? "embargo" : "refused";
+  if (status === 404 || status === 410) return "missing";
+  return status ? "missing" : "unreachable";
+}
+/** the date an embargo's refusal names («under embargo until 2027-06-30»), or "" */
+export function embargoUntil(detail: string): string {
+  const m = /embargo until ([^\s—,;]+)/i.exec(detail);
+  return m ? m[1] : "";
 }

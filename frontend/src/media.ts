@@ -17,6 +17,7 @@ import { resourceFiles, plainGraph, memberRows, type ResourceGraph, type MemberR
 import { unitImages, mediumOfLocator } from "./unit-images";
 import { basename, dirname } from "./paths";
 import { typeKeyOf } from "./file-type";
+import { isDigestOnly } from "./store-url";
 
 interface N { id: string; node_type?: string; name?: unknown; description?: unknown; data?: unknown }
 interface E { id?: string; source: string; target: string; edge_type?: string; attributes?: unknown }
@@ -364,7 +365,7 @@ function resourceItem(ix: MediaIx, id: string, doc: string | null): MediaItem | 
   // the asset layer's form: StratiField's photographs and models) is a file of
   // the room's store — kept, its locator the digest; the page reads it through
   // the node's signed asset reading (main.ts `viewerSourceOf` → `storeAddress`)
-  const byDigest = /^(asset\/)?sha256:/i.test(loc);
+  const byDigest = isDigestOnly(loc);
   return { key: id, id, isNode: true, setId: null, path: null, name: str(n.name) || (byDigest ? id : leaf(loc)), locator: loc,
            medium: mediaKindOf(typeKeyOf(n) || loc, str(d.media_type)), checksum: str(d.checksum) || null,
            sizeBytes: Number(d.size_bytes ?? NaN) || null, role: d.media_role ? str(d.media_role) : null, doc,
@@ -396,7 +397,7 @@ const STRAT_LIKE = (t: string) => !["resource", "resource_file", "document", "ex
 export function mediaOf(g: G | MediaIx, nodeId: string): MediaItem[] {
   const ix = "byId" in g ? g : mediaIndex(g);
   const n = ix.byId.get(nodeId);
-  if (!n) return [];
+  if (!n) return absentMedia(ix, nodeId);
   const nt = str(n.node_type);
   const out: MediaItem[] = [];
   if (nt === "document") {
@@ -434,6 +435,22 @@ export function mediaOf(g: G | MediaIx, nodeId: string): MediaItem[] {
   // the frontispiece first (its own role, or its set's), the order kept otherwise
   return uniq.map((x, i) => ({ x, i })).sort((a, b) => Number(b.x.role === FRONTISPIECE) - Number(a.x.role === FRONTISPIECE) || a.i - b.i)
     .map((p) => p.x);
+}
+
+/** MICRO-PT109 · the media of a unit NAMED by edges and absent from the graph
+ *  (StratiField's series on US 42 when the room holds only US 1): what its
+ *  `has_linked_resource` edges reach, so «US 42 is named by 24 photos and 1
+ *  model» lets the person see them. Nothing is invented: no node, no edge. */
+function absentMedia(ix: MediaIx, unitId: string): MediaItem[] {
+  const out: MediaItem[] = [];
+  const seen = new Set<string>();
+  for (const e of ix.g.edges) {
+    if (e.source !== unitId || e.edge_type !== "has_linked_resource" || attrsOf(e).removed) continue;
+    if (seen.has(e.target) || !ix.byId.has(e.target)) continue;
+    seen.add(e.target);
+    itemsOfResource(ix, e.target, out);
+  }
+  return out;
 }
 
 /** The groups a set item belongs to (logical groups drawing from its set). */

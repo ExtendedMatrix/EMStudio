@@ -24,6 +24,7 @@
  */
 
 import { typeKeyOf } from "./file-type";
+import { locatorOf } from "./store-url";
 
 export type UnitImageRoute = "direct" | "document" | "reading" | "illustrates";
 
@@ -55,14 +56,13 @@ const edgeRemoved = (e: E): boolean =>
 
 const IMAGE_RE = /\.(jpe?g|png|tiff?|webp|bmp|gif|heic)$/i;
 
-/** A node's locator (the Viewer's rule: url, filename, path). */
+/** A node's locator (the Viewer's rule: url, filename, path). MICRO-PT109 · a
+ *  locator that is only a digest (`sha256:…`, `asset/sha256:…`: StratiField's
+ *  photographs) is kept: it names a file of the room's store, read through
+ *  `store-url.ts storeAddress` — it was dropped here, and a unit's photographs
+ *  of the room were «0». Its type comes from the graph (`typeKeyOf`). */
 export function locatorOfNode(n: N | undefined): string {
-  const d = dataOf(n);
-  for (const k of ["url", "filename", "path"]) {
-    const v = d[k];
-    if (typeof v === "string" && v.trim() && !/^sha256:/i.test(v)) return v.trim();
-  }
-  return "";
+  return locatorOf(dataOf(n));
 }
 
 export function mediumOfLocator(loc: string): "image" | "pdf" | null {

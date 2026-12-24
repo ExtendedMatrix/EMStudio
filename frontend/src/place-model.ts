@@ -363,5 +363,14 @@ export function isMetric(g: G, id: string): boolean {
  *  or no measured one at all while one of its placements is declared. */
 export function notToScale(g: G, rmId: string): boolean {
   const t = g.nodes.find((n) => n.id === registrationIdOf(rmId) && alive(n));
-  return !!t && str(t.data?.scale_origin) === "arbitrary" && !isMetric(g, rmId);
+  if (t) return str(t.data?.scale_origin) === "arbitrary" && !isMetric(g, rmId);
+  // MICRO-PT109 · a placement written elsewhere (the server's, a D7's): the
+  // resource has registrations and none measured its scale — s3Dgraphy reads
+  // an undeclared scale as «I don't know», never as metric. A model with no
+  // registration at all (placed by hand, data.transform only) says nothing.
+  const res = g.edges.find((e) => e.source === rmId && e.edge_type === "has_linked_resource")?.target;
+  if (!res) return false;
+  const regs = g.edges.filter((e) => e.source === res && e.edge_type === "has_registration_transform"
+    && alive(g.nodes.find((n) => n.id === e.target)));
+  return regs.length > 0 && !isMetric(g, rmId);
 }

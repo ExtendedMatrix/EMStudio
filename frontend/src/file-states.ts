@@ -3,6 +3,7 @@
 // function EMtools and StratiField call, so the same files give the same state
 // in the three. The answers are kept per resource id until asked again
 // («Check files»): resolving touches the disk and, in a room, the node.
+import { isDigestOnly } from "./store-url";
 export interface FileState {
   id: string; name: string; state: string; path: string; sha256: string; note: string;
   node_type: string;
@@ -234,7 +235,7 @@ export function describeFile(g: GraphLike, id: string, f?: FileState): { file: s
   const n = g.nodes.find((x) => x.id === id);
   const d = dataOf(n);
   const where = [f?.path, d.url, d.filename, d.path, d.locator]
-    .map((v) => (typeof v === "string" ? v : "")).find((v) => v && !/^sha256:/i.test(v)) ?? "";
+    .map((v) => (typeof v === "string" ? v : "")).find((v) => v && !isDigestOnly(v)) ?? "";
   const name = String(n?.name ?? f?.name ?? "");
   const file = lastSegment(where) || (name && !/^Link to /.test(name) ? name : "") || name || id;
   const owner = ownerOf(g, id);
