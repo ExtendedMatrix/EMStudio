@@ -430,6 +430,9 @@ export interface Run {
   busy: boolean;
   /** the bridge did not answer: said in the panel, nothing pretends */
   bridgeDown: boolean;
+  /** MICRO-PT110 · what the panel says while the house of the checks does not
+   *  answer (the node on the web, a node before the contract); the bridge's words otherwise */
+  downText?: string;
   /** MICRO-PT105 · a step just held: its sign, shown a moment over the next one */
   flash?: { text: string; at: number } | null;
 }
@@ -588,7 +591,7 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
 
   const lesson = currentLesson(run);
   if (run.bridgeDown) {
-    const p = el("p", "tr-bridge", t("training.bridgeDown"));
+    const p = el("p", "tr-bridge", run.downText || t("training.bridgeDown"));
     p.dataset.trBridgeDown = "";
     host.appendChild(p);
   }
@@ -705,7 +708,7 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
         const part = el("div", "tr-seq-part");
         part.dataset.trSeq = String(i);
         part.innerHTML = gestureSvg(g, h.ink, { a: "A", b: "B", menu: t(`pt105.menuWord.${g}`) });
-        part.appendChild(el("figcaption", "", (gs.length > 1 ? `${i + 1}/${gs.length} · ` : "") + t(`pt105.gesture.${g}`)));
+        part.appendChild(el("figcaption", "", (gs.length > 1 ? `${i + 1}/${gs.length} · ` : "") + t(`pt105.gesture.${g}${coarsePointer() ? ".touch" : ""}`)));
         cell.appendChild(part);
       });
       anim.appendChild(cell);
@@ -807,4 +810,9 @@ export function placeGlow(layer: HTMLElement, rects: { x: number; y: number; w: 
     g.dataset.trPtr = r.ptr;
   });
   for (const g of have.slice(rects.length)) g.remove();
+}
+
+/** MICRO-PT110 · a finger, not a mouse (the iPad): the gestures said as taps */
+export function coarsePointer(): boolean {
+  try { return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches; } catch { return false; }
 }

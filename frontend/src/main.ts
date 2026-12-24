@@ -1564,6 +1564,7 @@ import {
 import { MENUS, currentPlatform, optionOn, setSlotRuns, type Row as MenuRow, type RunRow } from "./menu-table";
 import * as TR from "./training";
 import * as TRW from "./training-catalogue";
+import * as TD from "./training-door";
 import { askBringIn } from "./bring-in";
 // MICRO-PL17 (W14) · the plugins loaded from disk: their commands in the slots of phase 1
 import {
@@ -3873,6 +3874,8 @@ window.__EM_SCENE__ = () => {
   /** MICRO-PT61 · an edge written as a script would (the training's probes: a
    *  reversed arrow the maniglia does not draw) */
   addEdgeRaw: (source: string, target: string, type: string) => store?.addEdge(source, target, type),
+  /** MICRO-PT110 · an edge deleted as the person deletes it (the lessons' proofs) */
+  deleteEdge: (id: string) => { const e = store?.doc.graph.edges.find((x) => x.id === id); if (e) store?.deleteEdge(e); return !!e; },
   nodeName: (id: string) => store?.node(id)?.name ?? null,
   closeWin: (id: string) => { if (closeWindow(id)) renderTiles(); },
   data: (id: string) => JSON.parse(JSON.stringify(store?.node(id)?.data ?? null)),
@@ -3936,7 +3939,12 @@ window.__EM_SCENE__ = () => {
     blocked: trainingHandInBlocked(), hidden: trainingHidden()?.text ?? null,
     windows: paneIds(layoutOf()).map((id) => windowsOf().find((w) => w.id === id)?.type ?? id),
     pulse: !trainingGlow.classList.contains("tr-still"), kept: !!trainingBefore,
+    door: { last: trainingDoor.last, node: trainingDoor.nodeState },   // MICRO-PT110
   } : null,
+  /** MICRO-PT110 · the one door of the training: which house answered, the node's state */
+  trainingDoor: () => ({ last: trainingDoor.last, node: trainingDoor.nodeState, order: trainingDoor.order() }),
+  /** MICRO-PT110 · «Training paths» as the Doors open it */
+  trainingWindow: () => pt92OpenTrainingWindow(),
   /** MICRO-PT105 · whether an edge type is hidden in the window in front */
   trainingEdgeHidden: (edgeType: string) => !!edgeHiddenHere(edgeType),
   /** MICRO-PT105 · a leaf of the filter of the graph window in front switched (as the funnel does) */
@@ -3964,6 +3972,8 @@ window.__EM_SCENE__ = () => {
   trainingCloseAsking: () => trainingLeaveAsking().then((go) => { if (go) closeTraining(); return go; }),
   trainingUnsaved: () => trainingUnsaved(),
   trainingAttemptText: () => { const st = trainingStore(); return st ? st.toJSON() : null; },
+  /** MICRO-PT110 · the attempt as the check reads it (the names of the file, not the shown translations) */
+  trainingAttemptCanon: () => { const st = trainingStore(); return st ? JSON.stringify(trainingPayload(st)) : null; },
   /** MICRO-PT38 · where a node's maniglia is drawn in a window (page px): the
    *  anchor the renderer and `hitHandle` share (shape-geom.ts) */
   handleOf: (winId: string, id: string) => {
@@ -10538,6 +10548,9 @@ function wireStore(s: DocumentStore): void {
       opRefused(t("ops.notSent", { why: (e as Error).message }));
       return;
     }
+    // MICRO-PT110 · the trial study of a lesson is local: nothing of it leaves
+    // (not to a room, not to a peer such as Blender's sync)
+    if (trainingStoreIs(s)) return;
     if (inRoom) hubSendLocal(wireOps, String((s.doc.graph as Record<string, unknown>).graph_id ?? ""));
     else if (!sync.room) for (const w of wireOps) sync.sendOp(w);
   });
@@ -12405,7 +12418,8 @@ function loadDocument(
   // QOL1 · remember this open (path for desktop reopen, name otherwise).
   // MICRO-DOVE-CHI-MENU p.2 · a room's document is not a dropped file: the
   // room itself is the recent (`fetchRoomTitle`), reopened by entering it
-  const fromRoom = !path && !!sync.room && (sync.connected || sync.retrying);
+  // MICRO-PT110 · …nor is a lesson's starting graph, opened while a room is joined
+  const fromRoom = !path && !trainingOpening && !!sync.room && (sync.connected || sync.retrying);
   // MICRO-PT61 · a lesson's starting graph is not a recent: the trial study is apart from the user's projects
   if (!fromRoom && !trainingOpening) addRecent({ path, name: path ? baseName(path) : sourceName }, Date.now());
   // Does the INCOMING doc already carry node positions? Capture this BEFORE
@@ -79051,7 +79065,12 @@ function fitHeader(bar: HTMLElement): void {
     ? [...bar.querySelectorAll<HTMLElement>(":scope > .win-act")]
         .filter((v) => hdrRoleOf(v) !== "max" && !v.classList.contains("win-max") && !v.dataset.hdrFold).reverse()
     : [];
-  const folds = [...marks, ...verbs];
+  // MICRO-PT110 · during a lesson «Add» is the verb the steps point at: it
+  // leaves the bar last of all, after the search and the switches (measured: with the lesson's
+  // panel open the graph window's head folded it into «⋯» even at 1440 px, and
+  // on the iPad the glow of «palette:US» had nothing to light)
+  const keepAdd = document.body.classList.contains("training-on") ? verbs.find((v) => v.dataset.act === "add-menu") ?? null : null;
+  const folds = [...marks, ...verbs.filter((v) => v !== keepAdd)];
   // (a head with a «⋯» of its own — the Space's — lists them there: never two «⋯»)
   const showEmptyMore = (): void => {
     if (bar.querySelector('[data-hdr="more"]:not([data-hdr-more-empty])')) return;
@@ -79085,6 +79104,13 @@ function fitHeader(bar: HTMLElement): void {
     v.dataset.hdrFolded = "1";
     bar.dataset.hdrFit = "fold-late";
     if (!over()) return;
+  }
+  // MICRO-PT110 · during a lesson «Add» leaves the bar last of all
+  if (keepAdd) {
+    keepAdd.hidden = true;
+    keepAdd.dataset.hdrFolded = "1";
+    showEmptyMore();
+    bar.dataset.hdrFit = "fold-add";
   }
 }
 /** MICRO-SEG15 · what a tight head put away, as the items of its «⋯» («In the
@@ -81967,7 +81993,7 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
       dragMode = "pan";
       markCameraTouched(winId, view);
       canvas.classList.add("panning");
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* MICRO-PT110 · a pointer already gone (a touch the system cancelled, a synthetic one): the gesture goes on without capture */ }
       e.preventDefault();
       return;
     }
@@ -82022,7 +82048,7 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
       }
       dragMode = "marquee";
       marquee = { x0: hw.x, y0: hw.y, x1: hw.x, y1: hw.y };
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* MICRO-PT110 · a pointer already gone (a touch the system cancelled, a synthetic one): the gesture goes on without capture */ }
       return;
     }
     {
@@ -82120,7 +82146,7 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
     // MICRO-PT96 · the «▸» of a closed work comes first: a press there is a click (opened at the release)
     if (e.button === 0 && view === "matrix" && !inContext() && pt96FactsOf.has(s) && pt96ToggleHit(winId, s, w.x, w.y)) {
       dragMode = "none";
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* MICRO-PT110 · a pointer already gone (a touch the system cancelled, a synthetic one): the gesture goes on without capture */ }
       return;
     }
     // connect handle? The bullet shows on the hovered/selected node always, and
@@ -82143,7 +82169,7 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
       dragMode = "connect";
       beginConnect(handleNode.id);
       updateConnect(w.x, w.y);
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* MICRO-PT110 · a pointer already gone (a touch the system cancelled, a synthetic one): the gesture goes on without capture */ }
       return;
     }
     // MICRO-PT93 · a work frame's plate is drawn over the nodes: the press is
@@ -82151,7 +82177,7 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
     if (e.button === 0 && view === "matrix" && !inContext() && pt93HitAt(winId, s, w.x, w.y)) {
       dragMode = "marquee";
       marquee = { x0: w.x, y0: w.y, x1: w.x, y1: w.y };
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* MICRO-PT110 · a pointer already gone (a touch the system cancelled, a synthetic one): the gesture goes on without capture */ }
       return;
     }
     const hit = hitTest(s, w.x, w.y, hitTol());
@@ -82177,7 +82203,7 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
       // change (a drop used to hand its scene id to moveToGroup, which wrote an
       // edge from a node that does not exist). A press on it is a click.
       dragMode = "none";
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* MICRO-PT110 · a pointer already gone (a touch the system cancelled, a synthetic one): the gesture goes on without capture */ }
       return;
     }
     if (hit && (view === "matrix" || inContext())) {
@@ -82273,7 +82299,7 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
       dragMode = "marquee";
       marquee = { x0: w.x, y0: w.y, x1: w.x, y1: w.y };
     }
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* MICRO-PT110 · a pointer already gone (a touch the system cancelled, a synthetic one): the gesture goes on without capture */ }
   });
   canvas.addEventListener("pointermove", (e) => perfTime(dragMode === "none" ? "hover" : "dragMove", () => {
     const rect = canvas.getBoundingClientRect();
@@ -85102,6 +85128,10 @@ trainingFileInput.addEventListener("change", async () => {
 });
 
 function trainingLang(): TR.Lang { return TR.lessonLang(getLocale()); }
+/** MICRO-PT110 · a store of a lesson's trial study (local: nothing of it goes to a room or a peer) */
+function trainingStoreIs(s: DocumentStore): boolean {
+  return emtree.slots.some((x) => x.store === s && trainingSlots.has(x.id));
+}
 function trainingStore(): DocumentStore | null {
   return (trainingSlotId && emtree.get(trainingSlotId)?.store) || null;
 }
@@ -85113,7 +85143,12 @@ function trainingSelection(): string[] {
 
 function drawTraining(): void {
   const run = trainingRun;
+  const wasOn = document.body.classList.contains("training-on");
   document.body.classList.toggle("training-on", !!run && !trainingShut);
+  // MICRO-PT110 · the heads fitted again: during a lesson «Add» stays in the bar
+  if (wasOn !== document.body.classList.contains("training-on")) {
+    for (const a of winAreas.values()) { const b = a.querySelector<HTMLElement>(":scope > .tile-bar"); if (b) fitHeader(b); }
+  }
   document.body.classList.toggle("training-shut", !!run && trainingShut);
   if (!run) {
     trainingHost.hidden = true;
@@ -85424,18 +85459,15 @@ async function openTrainingDialog(): Promise<void> {
   if (url) await loadTrainingPackage({ url }, url);
 }
 
-async function loadTrainingPackage(body: ArrayBuffer | { url: string; sha256?: string }, source: string): Promise<void> {
+async function loadTrainingPackage(body: ArrayBuffer | { url: string; sha256?: string; id?: string }, source: string): Promise<void> {
   toast(t("training.reading"));
   try {
-    const bytes = body instanceof ArrayBuffer;
-    const r = await fetch(`${await bridgeUrl()}/training/open`, {
-      method: "POST", headers: { "Content-Type": bytes ? "application/zip" : "application/json" },
-      body: bytes ? body : JSON.stringify(body),
-    });
-    const j = await r.json() as { ok: boolean; error?: string; code?: string; got?: string; want?: string } & TR.Pack;
+    // MICRO-PT110 · through the one door: the bridge or the node, the same shapes
+    const { status, json: j } = await trainingDoor.post<{ ok: boolean; error?: string; code?: string; got?: string; want?: string } & TR.Pack>(
+      "/training/open", (h) => body instanceof ArrayBuffer ? { data: body, ctype: "application/zip" } : TD.openBodyOf(body)(h));
     // MICRO-PT95 · the download is not the package the catalogue names: said, not opened
     if (!j.ok && j.code === "sha256_mismatch") throw new Error(t("pt95.shaMismatch", { got: String(j.got ?? "").slice(0, 12), want: String(j.want ?? "").slice(0, 12) }));
-    if (!j.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+    if (!j.ok) throw new Error(j.error ?? `HTTP ${status}`);
     if (!(await trainingLeaveAsking())) return;   // MICRO-PT70 · another path takes the attempt too
     // MICRO-PT92 T1 · remembered: the left column of «Training paths»
     TRW.rememberPath({ id: j.percorso.percorso, title: (j.percorso.titolo ?? {}) as TRW.Txt2, lessons: j.lezioni.length, source,
@@ -85443,7 +85475,7 @@ async function loadTrainingPackage(body: ArrayBuffer | { url: string; sha256?: s
     pt92CloseTrainingWindow();
     startTrainingRun(j, source);
   } catch (e) {
-    const why = e instanceof TypeError ? t("training.bridgeDown") : (e instanceof Error ? e.message : String(e));
+    const why = e instanceof TD.DoorDown ? trainingDownWords(e) : e instanceof TypeError ? t("training.bridgeDown") : (e instanceof Error ? e.message : String(e));
     logWarn(t("training.readFailed", { why }));
     toast(t("training.readFailed", { why }));
   }
@@ -85526,7 +85558,31 @@ function trainingStartDoc(lesson: TR.PackLesson): EmDocument {
  * this computer has opened (left) and em-academy's catalogue (right: online
  * when it answers, else the list carried in `training-catalogue.ts`), each
  * opened or downloaded with one click through the bridge (`/training/open`).
+ *
+ * MICRO-PT110 · on the WEB one column: the paths the node serves
+ * (`{node}/v1/training/catalog`), «Start» / «Continue», opened by id from the
+ * node's store; the copy's date and a newer release online said in a line; a
+ * node before the contract said, the buttons off. On the desktop the right
+ * column comes from the node when the online catalogue does not answer.
  */
+const trainingDoor = new TD.TrainingDoor({
+  web: !isTauri(),
+  bridge: () => bridgeUrl(),
+  node: () => servingNode() || null,
+  // the bearer only to the session's node, in the header (never needed: reading is public)
+  headersFor: (url): Record<string, string> => (hubToken && trainingNodeIsSession(url) ? { Authorization: `Bearer ${hubToken}` } : {}),
+});
+function trainingNodeIsSession(url: string): boolean {
+  let origin: string;
+  try { origin = new URL(url).origin; } catch { return false; }
+  return [hubNodeUrl, getSettings().sync.hubUrl].some((n) => { try { return !!n && new URL(n).origin === origin; } catch { return false; } });
+}
+/** why a lesson cannot be opened or checked now, in the words of this page */
+function trainingDownWords(e: TD.DoorDown): string {
+  if (e.nodeOld) return t("pt110.trw.nodeOld");
+  return isTauri() ? t("training.bridgeDown") : t("pt110.nodeDown");
+}
+
 function pt92OpenTrainingWindow(): void {
   let o = document.getElementById("pt92-training") as HTMLElement | null;
   if (!o) {
@@ -85541,12 +85597,54 @@ function pt92OpenTrainingWindow(): void {
   box.className = "trw-box";
   o.classList.remove("hidden");
   const lang: "it" | "en" = TR.lessonLang(getLocale()) === "it" ? "it" : "en";
+  const shown = () => !o!.classList.contains("hidden");
+  const doneOf = () => { const p = TR.loadProgress(); return (id: string) => Object.keys(p[id] ?? {}).length; };
+  const startEntry = (p: TRW.CatalogueEntry) => { void loadTrainingPackage({ url: p.url, id: p.id, ...(p.sha256 ? { sha256: p.sha256 } : {}) }, p.url); };
+  if (!isTauri()) {
+    // MICRO-PT110 · the web: the paths that are there
+    const paintWeb = (state: TRW.WebState, paths: TRW.TrainingWebInput["paths"], takenAt?: string, why?: string): void => {
+      TRW.renderTrainingWeb(box, {
+        t: (k, v) => t(k, v), lang, known: TRW.knownPaths(), done: doneOf(), state, paths, takenAt, why,
+        start: startEntry,
+        openFile: () => trainingFileInput.click(),
+        site: () => openOutside(TRW.TRAINING_SITE),
+        close: () => pt92CloseTrainingWindow(),
+      });
+    };
+    paintWeb("asking", [...TRW.TRAINING_CATALOGUE]);
+    box.querySelector<HTMLElement>("[data-trw-close]")?.focus();
+    void (async () => {
+      const got = await trainingDoor.nodeCatalogue();
+      if (!shown()) return;
+      if (got.state !== "serves") {
+        const online = await TRW.fetchCatalogue();
+        if (shown()) paintWeb(got.state === "absent" ? "none" : got.state, online.paths, undefined, "why" in got ? got.why : undefined);
+        return;
+      }
+      const paths = got.cat.paths.map((p) => ({ ...p }));
+      const when = TD.copyDate(got.cat.taken_at, lang);
+      paintWeb("node", paths, when);
+      // a newer copy online, asked of the page too (the node may not know yet)
+      const online = await TRW.fetchCatalogue();
+      if (online.from !== "online" || !shown()) return;
+      let more = false;
+      for (const p of paths) {
+        const on = online.paths.find((x) => x.id === p.id);
+        if (on?.sha256 && p.sha256 && on.sha256 !== p.sha256 && !p.newer) { p.newer = { release: on.release, sha256: on.sha256 }; more = true; }
+      }
+      if (more) paintWeb("node", paths, when);
+    })();
+    return;
+  }
   const paint = (catalogue: TrainingCatalogueState): void => {
-    const p = TR.loadProgress();
     TRW.renderTrainingWindow(box, {
       t: (k, v) => t(k, v), lang, known: TRW.knownPaths(), catalogue,
-      done: (id) => Object.keys(p[id] ?? {}).length,
-      openAddress: (url, src, sha256) => { void loadTrainingPackage(sha256 ? { url, sha256 } : { url }, src); },
+      done: doneOf(),
+      openAddress: (url, src, sha256) => {
+        // MICRO-PT110 · an entry of the catalogue carries its id: the node can open it from its store
+        const e = catalogue.paths.find((p) => p.url === url);
+        void loadTrainingPackage({ url, ...(e ? { id: e.id } : {}), ...(sha256 ? { sha256 } : {}) }, src);
+      },
       openFile: () => trainingFileInput.click(),
       openDialog: () => { pt92CloseTrainingWindow(); void openTrainingDialog(); },
       site: () => openOutside(TRW.TRAINING_SITE),
@@ -85555,9 +85653,17 @@ function pt92OpenTrainingWindow(): void {
   };
   paint({ from: "asking", paths: [...TRW.TRAINING_CATALOGUE] });
   box.querySelector<HTMLElement>("[data-trw-close]")?.focus();
-  void TRW.fetchCatalogue().then((c) => { if (!o!.classList.contains("hidden")) paint(c); });
+  void TRW.fetchCatalogue().then(async (c) => {
+    if (!shown()) return;
+    if (c.from === "online") { paint(c); return; }
+    // MICRO-PT110 · no network: the node's copy, when a node is configured and has it
+    const got = await trainingDoor.nodeCatalogue();
+    if (!shown()) return;
+    if (got.state === "serves" && got.cat.paths.length) paint({ from: "node", paths: got.cat.paths, takenAt: TD.copyDate(got.cat.taken_at, lang) });
+    else paint(c);
+  });
 }
-type TrainingCatalogueState = TrainingCatalogueAnswer | { from: "asking"; paths: TRW.CatalogueEntry[] };
+type TrainingCatalogueState = TrainingCatalogueAnswer | { from: "asking"; paths: TRW.CatalogueEntry[] } | { from: "node"; paths: TRW.CatalogueEntry[]; takenAt?: string };
 type TrainingCatalogueAnswer = Awaited<ReturnType<typeof TRW.fetchCatalogue>>;
 function pt92CloseTrainingWindow(): void {
   document.getElementById("pt92-training")?.classList.add("hidden");
@@ -85611,14 +85717,13 @@ async function askTraining(at: "gesture" | "handin"): Promise<void> {
   const key = `${run.lesson}:${run.step}`;
   if (at === "handin") { run.busy = true; drawTraining(); }
   try {
-    const r = await fetch(`${await bridgeUrl()}/training/check`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ doc: trainingPayload(st), conditions: step.verifica, selected: trainingSelection(),   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
+    // MICRO-PT110 · the bridge or the node, through the one door: the same request
+    const data = JSON.stringify({ doc: trainingPayload(st), conditions: step.verifica, selected: trainingSelection(),   // ALLOW-IT: the keys of the lessons' format (lezione.yaml), not words on screen
         // MICRO-PT95 · a sealed step (format 2): the package's salt and the sealed «bravo»
-        ...(TR.isSealed(step) ? { sale: String(run.pack.manifest.sale ?? ""), bravo: step.bravo_chiuso ?? null } : {}) }),
-    });
-    const j = await r.json() as { ok: boolean; error?: string; results: TR.CondResult[]; bravo?: TR.Txt };
-    if (!j.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+        ...(TR.isSealed(step) ? { sale: String(run.pack.manifest.sale ?? ""), bravo: step.bravo_chiuso ?? null } : {}) });
+    const { status, json: j } = await trainingDoor.post<{ ok: boolean; error?: string; results: TR.CondResult[]; bravo?: TR.Txt }>(
+      "/training/check", () => ({ data, ctype: "application/json" }));
+    if (!j.ok) throw new Error(j.error ?? `HTTP ${status}`);
     run.bridgeDown = false;
     if (run !== trainingRun || my !== trainingAsk || key !== `${run.lesson}:${run.step}`) return;
     const out = TR.applyAnswer(run, j.results, trainingLang(), t, at, j.bravo, edgeLabel, trainingNow());
@@ -85629,8 +85734,11 @@ async function askTraining(at: "gesture" | "handin"): Promise<void> {
     }
     if (out === "finished") logInfo(`${t("training.kicker")} · ${run.pack.lezioni[run.lesson]?.id}: ${t("training.lessonDone")}`);
   } catch (e) {
-    if (e instanceof TypeError) run.bridgeDown = true;
-    else logWarn(`${t("training.kicker")}: ${e instanceof Error ? e.message : String(e)}`);
+    if (e instanceof TD.DoorDown || e instanceof TypeError) {
+      run.bridgeDown = true;
+      // MICRO-PT110 · on the web the lesson waits for the node, not for a bridge
+      run.downText = e instanceof TD.DoorDown ? trainingDownWords(e) : undefined;
+    } else logWarn(`${t("training.kicker")}: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     run.busy = false;
     if (run === trainingRun) drawTraining();
@@ -85678,7 +85786,12 @@ function trainingPointerRects(): { x: number; y: number; w: number; h: number; p
       // (an entry inside a family not open yet: the family's row, «Stratigraphy ▸»)
       const items = [...document.querySelectorAll(`.addm .addm-item[data-key="${CSS.escape(p.arg)}"]`)];
       if (!items.map((e) => pushEl(e, p.raw) || pushEl(e.closest(".addm-cat"), p.raw)).some(Boolean)) {
-        for (const b of document.querySelectorAll('button[data-act="add-menu"]')) pushEl(b, p.raw);
+        let lit = false;
+        for (const b of document.querySelectorAll('button[data-act="add-menu"]')) lit = pushEl(b, p.raw) || lit;
+        // MICRO-PT110 · «Add» folded into the window's «⋯» (a narrow head): the «⋯» is lit
+        if (!lit) for (const b of document.querySelectorAll('button[data-act="add-menu"][data-hdr-folded]')) {
+          pushEl(b.closest(".tile-bar")?.querySelector('[data-hdr="more"]:not([hidden])') ?? null, p.raw);
+        }
       }
     } else if (p.family === "connettore") {
       // the edge's button in the open menu; the maniglia of the nodes the step

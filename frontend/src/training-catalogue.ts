@@ -144,7 +144,8 @@ export interface TrainingWindowInput {
   known: KnownPath[];
   /** lessons done on this computer, by path */
   done: (pathId: string) => number;
-  catalogue: { from: "online" | "unreachable" | "asking"; paths: CatalogueEntry[]; why?: string };
+  /** MICRO-PT110 · `node`: the online catalogue did not answer, the node's copy did (`takenAt`) */
+  catalogue: { from: "online" | "unreachable" | "asking" | "node"; paths: CatalogueEntry[]; why?: string; takenAt?: string };
   /** an address to open; `sha256` = the catalogue's, checked by the bridge */
   openAddress: (url: string, source: string, sha256?: string) => void;
   openFile: () => void;
@@ -212,9 +213,11 @@ export function renderTrainingWindow(host: HTMLElement, a: TrainingWindowInput):
   const right = el("section", "trw-col");
   right.dataset.trwCol = "catalogue";
   right.appendChild(el("h3", "trw-col-title", a.t("pt92.trw.catalogue")));
-  const off = a.catalogue.from !== "online";
+  const off = a.catalogue.from !== "online" && a.catalogue.from !== "node";
   const src = el("p", "trw-src", a.catalogue.from === "asking" ? a.t("pt92.trw.asking")
-    : a.catalogue.from === "online" ? a.t("pt92.trw.fromOnline") : a.t("pt95.trw.unreachable", { why: a.catalogue.why || "—" }));
+    : a.catalogue.from === "online" ? a.t("pt92.trw.fromOnline")
+    : a.catalogue.from === "node" ? a.t("pt110.trw.desktopFromNode", { date: a.catalogue.takenAt || "—" })
+    : a.t("pt95.trw.unreachable", { why: a.catalogue.why || "—" }));
   src.dataset.trwFrom = a.catalogue.from;
   right.appendChild(src);
   const knownIds = new Set(a.known.map((k) => k.id));
@@ -241,4 +244,106 @@ export function renderTrainingWindow(host: HTMLElement, a: TrainingWindowInput):
   right.appendChild(site);
   cols.append(left, right);
   host.appendChild(cols);
+}
+
+/**
+ * MICRO-PT110 · THE WEB'S WINDOW: one column, the paths that ARE there (the
+ * node's copy), each with its title, its lessons, its progress in this browser
+ * and ONE button, «Start» or «Continue». No «Download», no «computer», no
+ * «From a file…» in front: opening a package of one's own is a small line at
+ * the bottom. A discreet line says where the paths come from and of when the
+ * copy is; a node before the contract is said in one line, and the buttons do
+ * not pretend.
+ */
+export type WebState = "asking" | "node" | "old" | "none" | "unreachable";
+export interface TrainingWebInput {
+  t: (k: string, v?: Record<string, string | number>) => string;
+  lang: "it" | "en";
+  known: KnownPath[];
+  done: (pathId: string) => number;
+  state: WebState;
+  /** the node's paths (state `node`), else the ones this version knows */
+  paths: Array<CatalogueEntry & { newer?: { release?: string; sha256?: string } }>;
+  /** the copy's date, already in words */
+  takenAt?: string;
+  why?: string;
+  start: (p: CatalogueEntry) => void;
+  openFile: () => void;
+  site: () => void;
+  close: () => void;
+}
+
+export function renderTrainingWeb(host: HTMLElement, a: TrainingWebInput): void {
+  host.textContent = "";
+  host.dataset.trainingWindow = "1";
+  host.dataset.trwWeb = "1";
+  const head = el("div", "trw-head");
+  head.appendChild(el("h2", "trw-title", a.t("pt92.trw.title")));
+  const x = el("button", "trw-close", "×");
+  x.type = "button";
+  x.title = a.t("pt92.trw.close");
+  x.dataset.trwClose = "1";
+  x.addEventListener("click", () => a.close());
+  head.appendChild(x);
+  host.appendChild(head);
+  const col = el("section", "trw-col trw-web");
+  col.dataset.trwCol = "web";
+  const live = a.state === "node";
+  const line = el("p", "trw-src", a.state === "asking" ? a.t("pt110.trw.asking")
+    : live ? a.t("pt110.trw.fromNode", { date: a.takenAt || "—" })
+    : a.state === "old" ? a.t("pt110.trw.nodeOld")
+    : a.state === "none" ? a.t("pt110.trw.noNode")
+    : a.t("pt110.trw.nodeDown", { why: a.why || "—" }));
+  line.dataset.trwFrom = a.state;
+  col.appendChild(line);
+  const newer = a.paths.filter((p) => p.newer);
+  if (live && newer.length) {
+    const n = el("p", "trw-src trw-newer", a.t("pt110.trw.newer", { release: newer.map((p) => p.newer?.release || "—").join(", ") }));
+    n.dataset.trwNewer = newer.map((p) => p.id).join(",");
+    col.appendChild(n);
+  }
+  const knownById = new Map(a.known.map((k) => [k.id, k]));
+  for (const p of a.paths) {
+    const row = el("div", "trw-row");
+    row.dataset.trwPath = p.id;
+    row.appendChild(el("div", "trw-name", titleIn(p.title, a.lang, p.id)));
+    const n = p.lessons ?? knownById.get(p.id)?.lessons ?? 0;
+    const done = Math.min(a.done(p.id), n || Infinity);
+    const bits = [n ? a.t("pt92.trw.lessons", { n }) : "", n ? a.t("pt92.trw.progress", { done, n }) : ""];
+    row.appendChild(el("div", "trw-meta", bits.filter(Boolean).join(" · ")));
+    const go = el("button", "insp-btn trw-go trw-start", a.t(done > 0 || knownById.has(p.id) ? "pt110.trw.continue" : "pt110.trw.start"));
+    go.type = "button";
+    go.dataset.trwStart = p.id;
+    go.disabled = !live;
+    if (!live) go.title = a.t(a.state === "asking" ? "pt110.trw.asking" : "pt110.trw.startOff");
+    go.addEventListener("click", () => { if (!go.disabled) a.start(p); });
+    row.appendChild(go);
+    col.appendChild(row);
+  }
+  // the paths opened here from a package of one's own: asked again from their file
+  for (const k of a.known) {
+    if (a.paths.some((p) => p.id === k.id) || isAddress(k.source)) continue;
+    const row = el("div", "trw-row");
+    row.dataset.trwKnown = k.id;
+    row.appendChild(el("div", "trw-name", titleIn(k.title, a.lang, k.id)));
+    row.appendChild(el("div", "trw-meta", a.t("pt92.trw.progress", { done: Math.min(a.done(k.id), k.lessons), n: k.lessons })));
+    const go = el("button", "insp-btn trw-go", a.t("pt92.trw.openFile"));
+    go.type = "button";
+    go.dataset.trwOpen = k.id;
+    go.addEventListener("click", () => a.openFile());
+    row.appendChild(go);
+    col.appendChild(row);
+  }
+  const foot = el("div", "trw-web-foot");
+  const own = el("button", "trw-own", a.t("pt110.trw.ownPackage"));
+  own.type = "button";
+  own.dataset.trwOwnFile = "1";
+  own.addEventListener("click", () => a.openFile());
+  const site = el("a", "trw-site", a.t("pt92.trw.site"));
+  site.href = TRAINING_SITE;
+  site.dataset.trwSite = "1";
+  site.addEventListener("click", (e) => { e.preventDefault(); a.site(); });
+  foot.append(own, site);
+  col.appendChild(foot);
+  host.appendChild(col);
 }

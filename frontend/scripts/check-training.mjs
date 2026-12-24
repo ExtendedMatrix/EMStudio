@@ -292,7 +292,8 @@ console.log("\n3a · the wiring");
   ok(/TR\.isSealed\(step\) \? \{ sale: String\(run\.pack\.manifest\.sale \?\? ""\), bravo: step\.bravo_chiuso \?\? null \}/.test(main),
      "MICRO-PT95 · a sealed step sends the package's salt and its sealed «bravo» to /training/check");
   ok(/TR\.applyAnswer\(run, j\.results, trainingLang\(\), t, at, j\.bravo, edgeLabel, trainingNow\(\)\)/.test(main), "…and says the «bravo» the bridge opened (MICRO-PT105: what was drawn in the menus' words)");
-  ok(/j\.code === "sha256_mismatch"/.test(main) && /openAddress: \(url, src, sha256\) => \{ void loadTrainingPackage\(sha256 \? \{ url, sha256 \} : \{ url \}, src\); \}/.test(main),
+  // MICRO-PT110 · the entry carries its id too (the node opens it from its store), through the one door
+  ok(/j\.code === "sha256_mismatch"/.test(main) && /void loadTrainingPackage\(\{ url, \.\.\.\(e \? \{ id: e\.id \} : \{\}\), \.\.\.\(sha256 \? \{ sha256 \} : \{\}\) \}, src\);/.test(main),
      "…a download from the catalogue carries its sha256, a mismatch is said in the page's words");
   ok(!/"training\.fix\.sealedWrong"/.test(i18n), "MICRO-PT105 · «The graph reads something else here» is gone");
   {
