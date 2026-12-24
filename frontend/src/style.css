@@ -14920,3 +14920,8 @@ body.training-on #ns-who-chip .who-place[data-waiting] { color: inherit; }
   #training-panel .tr-anim-seq { grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
   #training-panel .tr-anim-seq > .tr-seq-part { grid-area: auto; opacity: 1 !important; animation: none !important; }
 }
+
+/* MICRO-PT109 · files of a room that cannot be read here: said, not broken frames */
+.ims-unread { font-size: 11px; color: var(--warn, #b26b00); margin: 2px 0 4px; line-height: 1.3; }
+.ims-thumb[data-unreadable] { outline: 1px dashed var(--warn, #b26b00); outline-offset: -2px; }
+.mv-unread { font-size: 12px; color: var(--warn, #b26b00); margin-top: 8px; text-align: center; max-width: 36em; }

@@ -437,7 +437,7 @@ import { httpSource } from "./tiles3tz";
 import { attachDigestPath, bridgeTree, isArchiveName, openArchive, position, recognise, servedSource, treeOfDrop, unionTree,
   type Position, type Recognised, type TreeSource } from "./tileset-drop";
 import { nodeBlobReady, nodeBlobUrl, ownedByNode, setNodeRoad, type FetchFailure } from "./node-road";
-import { digestLocator, isRoomUrl, rebaseRoomUrl, storeAddress, storeUrlOf } from "./store-url";
+import { assetWhy, digestLocator, embargoUntil as embargoUntilOf, isDigestOnly, isRoomUrl, rebaseRoomUrl, roomStoreBase, storeAddress, storeUrlOf, type AssetWhy } from "./store-url";
 import { isRef3D, resolve3d } from "./embed3d";
 import { KEYMAP, filterKeymap, keysText } from "./keymap";
 import { ReadingFiles } from "./reading-files";
@@ -3707,6 +3707,23 @@ window.__EM_SCENE__ = () => {
   sheetLabel: (fid: string) => { const d = sheetDef().def; const f = d?.visual.fields.find((x) => x.id === fid); return f && d ? sheetLabelIn(f.labels, sheetLanguage(d, getLocale())) : null; },
   /** MICRO-FOTO-DOCUMENTI-BBOX · the unit thumbnails asked, and where they came from */
   thumbStats: () => ({ ...unitThumbStats, queued: unitThumbQueue.length, busy: unitThumbBusy }),
+  /** MICRO-PT109 · the room's files as the page reads them: the thumbnails made
+   *  small (bytes in, bytes out), the room each document in front asks, the
+   *  epoch the Space opens on, the strip's unreadable marks */
+  /** MICRO-PT109 · a point of view given to every Space window (as a person's orbit would) */
+  pt109Cam: (c: { pos: number[]; target: number[] }) => { for (const h of sceneHandles.values()) h.setCamera(c as never); },
+  pt109: () => {
+    const sp = currentSpace();
+    return { thumbs: { ...nodeThumbStats }, base: readBaseOf(store), room: readRoomOf(store),
+      spaceEpoch: sp ? spaceEpochOf(sp) : null,
+      scene: [...sceneItemsNow.entries()].map(([w, items]) => ({ win: w, cam: sceneHandles.get(w)?.camera() ?? null,
+        items: items.map((i) => ({ kind: i.kind, id: i.id, label: (i as { label?: string }).label ?? "", state: (i as { state?: string }).state ?? "" })) })),
+      strip: [...document.querySelectorAll<HTMLElement>(".insp-media-strip")].filter((x) => x.offsetParent !== null).map((x) => ({
+        items: Number(x.dataset.mediaStrip ?? 0), unreadable: Number(x.dataset.unreadableN ?? 0), why: x.dataset.unreadableWhy ?? "",
+        line: x.querySelector(".ims-unread")?.textContent ?? "", count: x.querySelector(".ims-count")?.textContent ?? "",
+        thumbs: [...x.querySelectorAll<HTMLElement>(".ims-thumb")].map((f) => ({ key: f.dataset.msItem ?? "", why: f.dataset.unreadable ?? "",
+          src: (f.querySelector("img") as HTMLImageElement | null)?.src?.slice(0, 5) ?? "" })) })) };
+  },
   // MICRO-B-DOCUMENTI-MEDIA · the strip, the image viewer, the media of a node
   openMediaViewer: (id: string, focus?: string) => openMediaViewer(id, focus)?.id ?? null,
   mediaStats: () => ({ ...mediaStats }),
@@ -6736,9 +6753,11 @@ function loadMediaThumb(pic: HTMLImageElement, fig: HTMLElement, st: DocumentSto
     // thousands of files must not make the thumbnails of what it passed by
     if (!seenInScroller(fig)) { mediaDeferred.set(fig, () => loadMediaThumb(pic, fig, st, it)); return; }
     unitThumbStats.asked++;
-    const src = it.locator;
+    // MICRO-PT109 · a listed file addressed by its digest: the room's store (the one road)
+    const src = isDigestOnly(it.locator) ? (storeAddress({ url: it.locator, checksum: it.checksum }, readBaseOf(st), readRoomOf(st)) ?? it.locator) : it.locator;
+    let refused: AssetRefused | null = null;
     if (isNodeAsset(src)) {
-      try { pic.src = await nodeAssetBlobUrl(src); unitThumbStats.file++; } catch { /* the glyph below */ }
+      try { pic.src = await nodeAssetThumbUrl(src); unitThumbStats.file++; } catch (e) { refused = e instanceof AssetRefused ? e : new AssetRefused("unreachable"); }
       if (pic.src) return;
     } else if (viewerIsFetchable(src)) { pic.src = src; unitThumbStats.file++; return; }
     const path = studyLocalPath(src) ?? src;
@@ -6758,6 +6777,8 @@ function loadMediaThumb(pic: HTMLImageElement, fig: HTMLElement, st: DocumentSto
     g.className = "insp-ui-glyph";
     g.textContent = it.medium === "pdf" ? "PDF" : "▧";
     fig.prepend(g);
+    if (refused) markUnreadable(fig, refused.why, { until: refused.until });
+    else if (isDigestOnly(src)) markUnreadable(fig, "inRoom", { room: roomNameOfNode(null) });
   });
 }
 
@@ -6800,13 +6821,19 @@ function loadUnitThumb(pic: HTMLImageElement, fig: HTMLElement, st: DocumentStor
     const src = f && f.path && (f.state === "on_disk" || f.state === "both") ? f.path : viewerSourceOf(node);
     if (!src) { glyph(); return; }
     if (isNodeAsset(src) && img.medium !== "pdf") {
-      try { pic.src = await nodeAssetBlobUrl(src); unitThumbStats.file++; } catch { glyph(); }
+      // MICRO-PT109 · drawn small, the full bytes let go; a refusal said by its cause
+      try { pic.src = await nodeAssetThumbUrl(src); unitThumbStats.file++; }
+      catch (e) { glyph(); const r = e instanceof AssetRefused ? e : null; markUnreadable(fig, r?.why ?? "unreachable", { until: r?.until }); }
       return;
     }
     if (viewerIsFetchable(src)) { if (img.medium === "pdf") glyph(); else { unitThumbStats.file++; pic.src = src; } return; }
+    // MICRO-PT109 · a file of a room's store and no room to ask (offline, a copy
+    // of the document): the copy this computer has of those bytes (the cache
+    // shared with EM Tools, by its sha256), else it is said where the file is
+    const digestOnly = isDigestOnly(src);
     const path = studyLocalPath(src) ?? src;
     try {
-      const sha = img.checksum ? img.checksum.replace(/^sha256:/i, "") : "";
+      const sha = (img.checksum || digestLocator(src) || "").replace(/^sha256:/i, "");
       const res = await fetch(`${await bridgeUrl()}/fs/thumb?path=${encodeURIComponent(path)}${sha ? `&sha256=${sha}` : ""}`);
       if (res.ok) {
         unitThumbStats[res.headers.get("X-EM-Thumb") === "cached" ? "cached" : "made"]++;
@@ -6814,6 +6841,7 @@ function loadUnitThumb(pic: HTMLImageElement, fig: HTMLElement, st: DocumentStor
         return;
       }
     } catch { /* no bridge, or an old one: the file itself */ }
+    if (digestOnly) { glyph(); markUnreadable(fig, "inRoom", { room: roomNameOfNode(node) }); return; }
     if (img.medium === "pdf") { glyph(); return; }
     try { pic.src = await bridgeBlobUrl(await fsUrlFor(path)); unitThumbStats.file++; } catch { glyph(); }
   };
@@ -6850,7 +6878,8 @@ const mediaStats = { items: 0, cells: 0, drawMs: 0, chunks: 0 };
 /** Open the viewer on a node's media (the strip's click): the service Viewer,
  *  or one born UNDER the Inspector. `focus` opens one item at once. */
 function openMediaViewer(nodeId: string, focus?: string): Win | null {
-  if (!store || !store.node(nodeId)) return null;
+  // MICRO-PT109 · also a unit NAMED by edges and absent from the graph: what it names
+  if (!store || (!store.node(nodeId) && !mediaOf(store.doc.graph as never, nodeId).length)) return null;
   let w = windowsOf().find((x) => x.type === "viewer" && typeof winCurrent(x, "media.on") === "string")
     ?? docForRequests();
   if (!w) {
@@ -6913,7 +6942,9 @@ function renderMediaViewer(win: Win, stage: HTMLElement, caption: HTMLElement, b
   const title = document.createElement("span");
   title.className = "vw-title";
   title.dataset.mvTitle = subject;
-  title.textContent = cite(ix, subject);
+  // MICRO-PT109 · a unit named and absent says so in the title
+  title.textContent = st.node(subject) ? cite(ix, subject) : t("pt109.absentTitle", { u: subject });
+  if (!st.node(subject)) title.dataset.mvAbsent = "1";
   bar.append(back, title);
   // a catalogue says its state and its counts (live when open)
   if (st.node(subject)?.node_type === "document" && isCatalogue(ix, subject)) {
@@ -7166,9 +7197,29 @@ function mediaSingle(win: Win, stage: HTMLElement, st: DocumentStore, list: Medi
   void (async () => {
     const src = it.isNode ? (viewerSourceOf(st.node(it.id) ?? null) ?? it.locator) : it.locator;
     if (isNodeAsset(src)) {
-      try { pic.src = await nodeAssetBlobUrl(src); return; } catch { loadMediaThumb(pic, box, st, it); return; }
+      try { pic.src = await nodeAssetBlobUrl(src); return; }
+      catch (e) {
+        // MICRO-PT109 · the cause said under the glyph, not a broken frame
+        const r = e instanceof AssetRefused ? e : new AssetRefused("unreachable");
+        loadMediaThumb(pic, box, st, it);
+        box.dataset.unreadable = r.why;
+        const say = document.createElement("div");
+        say.className = "mv-unread";
+        say.textContent = unreadablePhrase(r.why, { until: r.until });
+        box.appendChild(say);
+        return;
+      }
     }
     if (viewerIsFetchable(src)) { pic.src = src; return; }
+    if (isDigestOnly(src)) {
+      loadMediaThumb(pic, box, st, it);
+      box.dataset.unreadable = "inRoom";
+      const say = document.createElement("div");
+      say.className = "mv-unread";
+      say.textContent = unreadablePhrase("inRoom", { room: roomNameOfNode(it.isNode ? st.node(it.id) ?? null : null) });
+      box.appendChild(say);
+      return;
+    }
     try { pic.src = await bridgeBlobUrl(await fsUrlFor(studyLocalPath(src) ?? src)); }
     catch { loadMediaThumb(pic, box, st, it); }
   })();
@@ -33109,6 +33160,8 @@ function issueFixers(st: DocumentStore): IssueFixers {
   const done = (msg: string, ids: string[]) => { logInfo(msg, ids); toastUndo(msg, st); };
   return {
     edgeLabel: (e) => edgeLabel(e),
+    // MICRO-PT109 · a unit named and absent: its photographs and models, seen
+    showAbsent: { label: t("pt109.seeThem"), run: (unitId) => { openMediaViewer(unitId); } },
     // DEV29 B8 · a double slash corrected on every node that carries it
     setUrl: {
       label: t("issues.doubleSlashFix", { f: "" }),
@@ -37934,9 +37987,9 @@ setSitePicker(() => openSitePickerOnGraph());
  *  refuses an `<img>`/`<object>` without Origin), a web url as it is. */
 async function narrativePartUrl(part: ViewerPart): Promise<string | null> {
   const n = store?.node(part.id);
-  const base = assetStoreBase();
+  const base = readBaseOf(store);
   if (base && n) {
-    const at = storeAddress((n.data ?? null) as Record<string, unknown> | null, base, sync.room);
+    const at = storeAddress((n.data ?? null) as Record<string, unknown> | null, base, readRoomOf(store));
     if (at) return ownedByNode(at) ? nodeBlobUrl(at) : at;
   }
   const src = part.locator;
@@ -40986,6 +41039,35 @@ function assetStoreBase(): string | null {
   const hub = getSettings().sync.hubUrl.replace(/\/+$/, "");
   return room && hub ? `${hub}/v1/rooms/${encodeURIComponent(room)}/asset/` : null;
 }
+/** MICRO-PT109 · THE ROOM OF THE DOCUMENT IN FRONT. With two rooms open (the
+ *  one joined, one READ from the node, a snapshot of another), a file of each
+ *  is asked of ITS room — the last room joined (`sync.room`) answered for all.
+ *  A document that is no room's (a file of the disk) keeps the rule of before:
+ *  the room joined, if any (`assetStoreBase`). */
+function roomOfStore(st: DocumentStore | null): { node: string; room: string } | null {
+  if (!st) return null;
+  const slot = emtree.slots.find((x) => x.store === st);
+  const f = slot ? emtree.fileOf(slot) : null;
+  if (f?.nodeRead) return { node: f.nodeRead.node, room: f.nodeRead.room };
+  if (f?.room) return { node: (getSettings().sync.hubUrl || hubNodeUrl).replace(/\/+$/, ""), room: f.room.id };
+  return null;
+}
+function readBaseOf(st: DocumentStore | null = store): string | null {
+  const forced = new URLSearchParams(location.search).get("store");
+  if (forced) return forced.replace(/\/*$/, "/");
+  const r = roomOfStore(st);
+  return r ? roomStoreBase(r.node, r.room) : assetStoreBase();
+}
+function readRoomOf(st: DocumentStore | null = store): string | null {
+  return roomOfStore(st)?.room ?? sync.room;
+}
+/** the document a node object belongs to (the one in front first) */
+function storeHolding(node: EmNode): DocumentStore | null {
+  if (store && store.node(node.id) === node) return store;
+  for (const sl of emtree.slots) if (sl.store.node(node.id) === node) return sl.store;
+  if (store?.node(node.id)) return store;
+  return emtree.slots.find((sl) => sl.store.node(node.id))?.store ?? store;
+}
 function docModelOf(d: EmNode): DocModel | null {
   const st = storeOfNode(d.id) ?? store;
   if (!st) return null;
@@ -41046,11 +41128,11 @@ function docMediaUrl(d: EmNode): string | null {
   // MICRO-STORE-PERCORSO · in a room a resource with a checksum is read from
   // the room's store by its digest, whatever host its url names; the medium is
   // still read from the locator as written (`viewerSourceOf`)
-  const store0 = assetStoreBase();
+  const store0 = readBaseOf(st);
   if (store0 && st) {
     const holder = own ? d : st.liveEdges().filter((e) => e.source === d.id && e.edge_type === "has_linked_resource")
       .map((e) => st.node(e.target) ?? null).find((n) => viewerSourceOf(n) === src) ?? null;
-    const at = storeAddress((holder?.data ?? null) as Record<string, unknown> | null, store0, sync.room);
+    const at = storeAddress((holder?.data ?? null) as Record<string, unknown> | null, store0, readRoomOf(st));
     if (at && at !== src) return at;
   }
   return docSrcUrl(src);
@@ -42254,13 +42336,17 @@ function spaceFileUrl(res: { url: string; checksum: string; residency?: string }
   // MICRO-STORE-PERCORSO · in a room the checksum decides, BEFORE the url: a
   // resident resource is read from the room's store by its digest whatever
   // host its url names (`storeAddress`); a reference keeps its url
-  const store0 = assetStoreBase();
+  // MICRO-PT109 · the room of the document in front (`readBaseOf`)
+  const store0 = readBaseOf(store);
   if (store0 && res) {
-    const at = storeAddress({ url: u, checksum: res.checksum, residency: res.residency }, store0, sync.room);
+    const at = storeAddress({ url: u, checksum: res.checksum, residency: res.residency }, store0, readRoomOf(store));
     if (at) return at;
   }
   if (!u) return undefined;
   if (/^(https?|blob|data):/i.test(u)) return u;
+  // MICRO-PT109 · a digest with no room to ask is no path beside the em.json:
+  // not handed to a loader (it would be counted «not found»)
+  if (isDigestOnly(u)) return undefined;
   // a document not opened from the disk has no folder: its locators are what
   // they always were (relative to the page, as the test data are)
   if (!currentFilePath) return u;
@@ -42493,6 +42579,14 @@ function spaceEpochOf(sp: Space): string | null {
   if (sp.epochs[0]?.id.startsWith(HZ_LANE)) {
     const full = sp.epochs.find((e) => { const s = sp.summary(e.id); return !!s && (s.rms.length > 0 || s.withProxy.length > 0); });
     if (full) return full.id;
+  }
+  // MICRO-PT109 · nothing chosen and the newest epoch has nothing in space: the
+  // newest that HAS a model (a room opened from a link whose model is in an
+  // older epoch shows it without a gesture)
+  const s0 = sp.epochs[0] ? sp.summary(sp.epochs[0].id) : null;
+  if (sp.epochs.length > 1 && s0 && !s0.rms.length && !s0.withProxy.length) {
+    const withModel = sp.epochs.find((e) => (sp.summary(e.id)?.rms.length ?? 0) > 0);
+    if (withModel) return withModel.id;
   }
   return sp.epochs[0]?.id ?? null;
 }
@@ -75992,8 +76086,13 @@ function viewerSourceOf(node: EmNode | null): string | null {
     if (typeof value === "string" && value.trim()) {
       // MICRO-PT113 · a digest is not a path: in a room it is the file of the
       // room's store (`…/asset/sha256:…`, read signed by `isNodeAsset`)
+      // MICRO-PT109 · …of the room of the document that holds the node (two
+      // rooms open, each asks its own), not of the last room joined
       const dg = digestLocator(value);
-      if (dg) return storeAddress({ ...data, url: value.trim(), checksum: data.checksum ?? dg }, assetStoreBase(), sync.room) ?? value.trim();
+      if (dg) {
+        const st = storeHolding(node);
+        return storeAddress({ ...data, url: value.trim(), checksum: data.checksum ?? dg }, readBaseOf(st), readRoomOf(st)) ?? value.trim();
+      }
       return value.trim();
     }
   }
@@ -76011,8 +76110,35 @@ function viewerIsFetchable(src: string): boolean {
  *  another tool uploaded (pyArchInit's photos, a GeoJSON plan) came back 401.
  *  Only that node: the bearer never travels to another host. */
 function isNodeAsset(src: string): boolean {
-  if (!hubNodeUrl || !/\/v1\/rooms\/[^/]+\/asset\/sha256:[0-9a-f]{64}(?:[?#]|$)/i.test(src)) return false;
-  try { return new URL(src).origin === new URL(hubNodeUrl).origin; } catch { return false; }
+  if (!/\/v1\/rooms\/[^/]+\/asset\/sha256:[0-9a-f]{64}(?:[?#]|$)/i.test(src)) return false;
+  // MICRO-PT109 · the session's node: the one whose room is joined, or the one
+  // the session signed in to (a room READ from it is on the same node) — and
+  // only that one: the bearer never goes to another host
+  let origin: string;
+  try { origin = new URL(src).origin; } catch { return false; }
+  for (const n of [hubNodeUrl, getSettings().sync.hubUrl]) {
+    if (!n) continue;
+    try { if (new URL(n).origin === origin) return true; } catch { /* not a URL */ }
+  }
+  return false;
+}
+
+/** MICRO-PT109 · why a file of the room did not come, said in the node's own
+ *  terms (`store-url.ts assetWhy`): its status, the embargo's date. */
+class AssetRefused extends Error {
+  constructor(readonly why: AssetWhy, readonly until = "", readonly status = 0) { super(`asset: ${why}${status ? ` (HTTP ${status})` : ""}`); }
+}
+async function assetRefusalOf(r: Response): Promise<AssetRefused> {
+  let detail = "";
+  try { const j = await r.clone().json() as { detail?: unknown }; detail = typeof j?.detail === "string" ? j.detail : ""; }
+  catch { try { detail = await r.text(); } catch { /* no body */ } }
+  return new AssetRefused(assetWhy(r.status, detail), embargoUntilOf(detail), r.status);
+}
+async function nodeAssetFetch(src: string): Promise<Blob> {
+  let r: Response;
+  try { r = await nodeAuthFetch(src); } catch { throw new AssetRefused("unreachable"); }
+  if (!r.ok) throw await assetRefusalOf(r);
+  return await r.blob();
 }
 
 const nodeAssetUrls = new Map<string, Promise<string>>();
@@ -76020,14 +76146,97 @@ const nodeAssetUrls = new Map<string, Promise<string>>();
 function nodeAssetBlobUrl(src: string): Promise<string> {
   let p = nodeAssetUrls.get(src);
   if (!p) {
-    p = nodeAuthFetch(src).then(async (r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return URL.createObjectURL(await r.blob());
-    });
+    p = nodeAssetFetch(src).then((b) => URL.createObjectURL(b));
     p.catch(() => nodeAssetUrls.delete(src));
     nodeAssetUrls.set(src, p);
   }
   return p;
+}
+
+/** MICRO-PT109 · a THUMBNAIL of a node asset: the photograph fetched signed,
+ *  drawn small (256 px) and the full bytes let go at once — 24 photographs of
+ *  an iPad (several MB each, 12 Mpx decoded) must not stay in the page for a
+ *  strip of thumbnails. The node has no thumbnail door (said in the PT109
+ *  report for the server's chat): when it has one, it is asked here. */
+const nodeThumbUrls = new Map<string, Promise<string>>();
+const nodeThumbStats = { made: 0, bytesIn: 0, bytesOut: 0, pxIn: 0, pxOut: 0 };
+function nodeAssetThumbUrl(src: string, px = 256): Promise<string> {
+  const key = `${px}\u0000${src}`;
+  let p = nodeThumbUrls.get(key);
+  if (!p) {
+    p = (async () => {
+      const full = await nodeAssetFetch(src);
+      const small = await shrinkPicture(full, px);
+      nodeThumbStats.made++; nodeThumbStats.bytesIn += full.size; nodeThumbStats.bytesOut += small.blob.size;
+      nodeThumbStats.pxIn += small.pxIn; nodeThumbStats.pxOut += small.pxOut;
+      return URL.createObjectURL(small.blob);
+    })();
+    p.catch(() => nodeThumbUrls.delete(key));
+    nodeThumbUrls.set(key, p);
+  }
+  return p;
+}
+/** the picture drawn at most `px` on its long side: what a thumbnail keeps
+ *  decoded in the page (pixels in and out, for the measure) */
+async function shrinkPicture(blob: Blob, px: number): Promise<{ blob: Blob; pxIn: number; pxOut: number }> {
+  if (typeof createImageBitmap !== "function") return { blob, pxIn: 0, pxOut: 0 };
+  let bmp: ImageBitmap | null = null;
+  try {
+    bmp = await createImageBitmap(blob);
+    const pxIn = bmp.width * bmp.height;
+    const k = Math.min(1, px / Math.max(bmp.width, bmp.height, 1));
+    if (k >= 1) return { blob, pxIn, pxOut: pxIn };
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bmp.width * k));
+    c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext("2d")?.drawImage(bmp, 0, 0, c.width, c.height);
+    const out = await new Promise<Blob | null>((done) => c.toBlob(done, "image/jpeg", 0.82));
+    const pxOut = c.width * c.height;
+    c.width = 0; c.height = 0;
+    return { blob: out ?? blob, pxIn, pxOut: out ? pxOut : pxIn };
+  } catch {
+    return { blob, pxIn: 0, pxOut: 0 };
+  } finally {
+    bmp?.close();
+  }
+}
+
+/** MICRO-PT109 · the phrase of a file that cannot be read here: one per cause,
+ *  never a broken frame. `room` names the room the file is in, when known. */
+function unreadablePhrase(why: AssetWhy | "inRoom", o: { until?: string; room?: string | null } = {}): string {
+  if (why === "embargo") return o.until ? t("pt109.why.embargoUntil", { until: o.until }) : t("pt109.why.embargo");
+  if (why === "inRoom") return o.room ? t("pt109.why.inRoomNamed", { room: o.room }) : t("pt109.why.inRoom");
+  return t(`pt109.why.${why}`);
+}
+/** …said on a thumbnail (its title, its mark), and counted in its strip:
+ *  «24 media · 24 not readable here» instead of a strip of broken frames */
+function markUnreadable(fig: HTMLElement, why: AssetWhy | "inRoom", o: { until?: string; room?: string | null } = {}): void {
+  const say = unreadablePhrase(why, o);
+  fig.dataset.unreadable = why;
+  fig.title = fig.title ? `${say}\n${fig.title}` : say;
+  const strip = fig.closest<HTMLElement>(".insp-media-strip");
+  if (!strip) return;
+  const n = Number(strip.dataset.unreadableN ?? "0") + 1;
+  strip.dataset.unreadableN = String(n);
+  const whys = new Set((strip.dataset.unreadableWhy ?? "").split(" ").filter(Boolean));
+  whys.add(why);
+  strip.dataset.unreadableWhy = [...whys].join(" ");
+  let line = strip.querySelector<HTMLElement>(".ims-unread");
+  if (!line) {
+    line = document.createElement("div");
+    line.className = "ims-unread";
+    strip.querySelector(".ims-head")?.after(line);
+  }
+  line.textContent = t("pt109.unreadable", { n: fmtN(n), why: whys.size === 1 ? say : t("pt109.why.several") });
+}
+
+/** MICRO-PT109 · the room a node's file lives in, said by name when the
+ *  document in front knows it (a room's snapshot, a room in reading). */
+function roomNameOfNode(node: EmNode | null): string | null {
+  const st = node ? storeHolding(node) : store;
+  const slot = st ? emtree.slots.find((x) => x.store === st) : null;
+  const f = slot ? emtree.fileOf(slot) : null;
+  return f?.nodeRead?.room ?? f?.room?.title ?? f?.room?.id ?? null;
 }
 
 /**
@@ -76926,7 +77135,7 @@ function renderNodeViewer(win: Win, stage: HTMLElement, caption: HTMLElement, ba
   const st = store;
   // MICRO-B-DOCUMENTI-MEDIA §4 · the image viewer a strip opened
   const mediaOn = winCurrent(win, "media.on");
-  if (typeof mediaOn === "string" && st.node(mediaOn)) { renderMediaViewer(win, stage, caption, bar, mediaOn); return true; }
+  if (typeof mediaOn === "string" && (st.node(mediaOn) || mediaOf(st.doc.graph as never, mediaOn).length)) { renderMediaViewer(win, stage, caption, bar, mediaOn); return true; }
   askResident();
   const nodeId = viewerNodeOf(win);
   const target = viewerTargetOf(st.doc.graph, nodeId);
@@ -77628,9 +77837,9 @@ function vwPoseMarks(s: VwScene): SceneMark[] {
  *  the bridge's, a web url as it is — the Doc's rule (`docSrcUrl`, `storeAddress`). */
 function vwPartUrl(part: ViewerPart): string | null {
   const n = store?.node(part.id);
-  const store0 = assetStoreBase();
+  const store0 = readBaseOf(store);
   if (store0 && n) {
-    const at = storeAddress((n.data ?? null) as Record<string, unknown> | null, store0, sync.room);
+    const at = storeAddress((n.data ?? null) as Record<string, unknown> | null, store0, readRoomOf(store));
     if (at) return at;
   }
   return docSrcUrl(part.locator);
