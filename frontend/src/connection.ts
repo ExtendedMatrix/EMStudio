@@ -470,6 +470,9 @@ export interface ConnectionGestures {
   /** …«Find the synchronised app»: the known ports on this computer; returns
    *  the address found, or null */
   findApp?(): Promise<string | null>;
+  /** MICRO-SC1 · «Send this study to Blender»: the study open here offered to
+   *  the paired app (`study_offer`); absent when there is nothing to send */
+  sendStudy?(): void;
   /** …the room's other door («Open this room in…»), «Share this room…» */
   openOther?(): void;
   shareRoom?(): void;
@@ -670,6 +673,13 @@ export function renderWhereSection(host: HTMLElement, s: ConnectionState, g: Con
     }
   }
   const appActs = el("div", "conn-acts");
+  if (s.mode === "sidecar" && !s.waiting && g.sendStudy) {
+    const send = btn(t("conn.sendStudy", { tool }), "conn-btn primary");
+    send.dataset.act = "send-study";
+    send.title = t("conn.sendStudyTitle", { tool });
+    send.addEventListener("click", () => g.sendStudy!());
+    appActs.appendChild(send);
+  }
   if (g.findApp) {
     const find = btn(t("conn.findApp"));
     find.dataset.act = "find-app";

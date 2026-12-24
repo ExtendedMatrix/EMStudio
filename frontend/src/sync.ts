@@ -247,6 +247,10 @@ export interface SyncCallbacks {
   /** MICRO-PX8 · Blender wrote proxy files and says which (`proxies_sent`):
    *  `{graph_id, emjson, folder, items: [{unit_id, unit_name, url, checksum, size_bytes}]}` */
   onProxiesSent?: (payload: Record<string, unknown>) => void;
+  /** MICRO-SC1 · Blender answered a `study_offer` of ours (`study_offer_result`):
+   *  accepted with its numbers, or refused with the reason. The answer to
+   *  something this end asked: never gated. */
+  onStudyOfferResult?: (payload: Record<string, unknown>) => void;
   onCommandResult?: (result: {
     cmd_id: string; ok: boolean;
     delta?: { nodes?: unknown[]; edges?: unknown[] };
@@ -536,6 +540,9 @@ export class SyncClient {
         // MICRO-PX8 · it would CHANGE THIS DOCUMENT: the gate of an operation
         if (!this.acceptsOps) return;
         this.cb?.onProxiesSent?.(payload as Record<string, unknown>);
+      } else if (type === "study_offer_result") {
+        // MICRO-SC1 · the answer to OUR offer of the study: not gated
+        this.cb?.onStudyOfferResult?.(payload as Record<string, unknown>);
       } else if (type === "presence") {
         // P4.3 · awareness, never gated by the sync direction: knowing who is in
         // the room is not an echo of anybody's work.
@@ -653,6 +660,20 @@ export class SyncClient {
     if (!this.connected) return false;
     try {
       this.ws!.send(JSON.stringify(msg));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** MICRO-SC1 · offer the study open here to the paired host (`study_offer`):
+   *  `{path, graph_id, graph_code, reason}`. Only in a sidecar pairing (a room
+   *  is not a Blender on this computer); false when not sent. */
+  sendStudyOffer(payload: { path: string; graph_id: string; graph_code: string;
+                            reason: "auto" | "asked" }): boolean {
+    if (!this.connected || this.inRoom || !this.ws) return false;
+    try {
+      this.ws.send(JSON.stringify(envelope("study_offer", payload as unknown as Record<string, unknown>)));
       return true;
     } catch {
       return false;

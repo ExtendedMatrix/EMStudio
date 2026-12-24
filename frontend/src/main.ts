@@ -1215,6 +1215,7 @@ import { type Access, type ConnectionGestures, type ConnectionState, type NodeAp
   type OrphanAsset, type RoomInfo } from "./connection";
 import { stateBadge, stateSign } from "./state-symbols";
 import * as alignment from "./alignment";
+import * as studyOffer from "./study-offer";
 import { buildCommand, type CommandVerb } from "./commands";
 import { addMembers, addResource, fileCounts, foldFiles, makeBlendLocator, materializeMember, memberRows, membersBase, movePointers, packagingLabel, parseBlendLocator, refreshMembersDigest, removeMembers, replaceFile, resourceFiles, resourceLabel, rowsDigest, storeGraph, type MemberRow } from "./resources";
 import { documentSets } from "./doc-sets";
@@ -2426,6 +2427,123 @@ function snapshotUnavailableSentence(why: { reason?: string; message?: string; g
   }
   return t("sync.snapshotUnavailable", { tool, why: why.message || why.reason || "?" });
 }
+
+// ── MICRO-SC1 · «Send this study to Blender» ────────────────────────────────
+// In «With an app» EMStudio leads and EM Tools follows (E.D., 23 Dec 2026): the
+// study open here is OFFERED to the paired Blender (`study_offer`), which opens
+// the saved em.json with its importer and answers `study_offer_result`. The
+// pure rules are `study-offer.ts`; here the wiring and the words.
+const autoOffer = new studyOffer.AutoOfferMemory();
+/** an offer to a host that sent no descriptor, waited for (an old EM Tools is silent) */
+let offerSilenceTimer: number | null = null;
+/** the old-tool sentence, said once per connection when the offer is automatic */
+let offerOldToolSaid = false;
+/** the study open here, as an offer needs it — the active graph's file */
+function studyForOffer(): studyOffer.OpenStudy | null {
+  const slot = emtree.active();
+  if (!slot) return null;
+  // a graph that came FROM Blender is Blender's already: nothing to send back
+  if (slot.originSuffix === t("sync.fromBlender")) return null;
+  const graph = slot.store.doc.graph as Record<string, unknown>;
+  const graphId = String(graph.graph_id ?? "");
+  if (!graphId) return null;
+  const file = emtree.fileOf(slot);
+  const study = (slot.store.doc.graph.nodes ?? []).find((n) => ((n.data ?? {}) as Record<string, unknown>).hdto_role === "study");
+  const code = String(((study?.data ?? {}) as Record<string, unknown>).code ?? graph.graph_code ?? graph.code ?? "");
+  return { path: file?.path ?? null, dirty: file ? emtree.fileDirty(file.id) : true,
+           name: file?.name ?? slotLabel(slot), graphId, graphCode: code };
+}
+/** does the host receive studies? (its descriptor's `vendor.receives`) */
+function hostReceivesStudies(): studyOffer.Receives {
+  return studyOffer.hostReceivesStudies(hostInfo.connector);
+}
+/** the command can be offered: paired with an app (not a room), connected, a study here */
+function canSendStudy(): boolean {
+  return sync.connected && !sync.inRoom && studyForOffer() !== null;
+}
+/** the bar's message with a command in it («… : Send this one») */
+function sayWithCommand(sentence: string, label: string, run: () => void, act: string): void {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "link info-cmd";
+  b.dataset.act = act;
+  b.textContent = label;
+  b.addEventListener("click", run);
+  info.replaceChildren(document.createTextNode(sentence + " "), b);
+}
+/**
+ * Offer the study open here to the paired host. `auto`: Blender answered
+ * `no_graph_loaded` (once per connection and study, `autoOffer`); `asked`: the
+ * person pressed «Send this study to Blender». Rule 5: an unsaved study is
+ * saved first (Blender reads the file); rule 6: an EM Tools that does not
+ * receive studies is told to update.
+ */
+function offerStudy(reason: studyOffer.OfferReason): void {
+  const tool = hostToolName();
+  const study = studyForOffer();
+  const plan = studyOffer.planOffer(study, reason, hostReceivesStudies());
+  if (plan.kind === "no-study") {
+    if (reason === "asked") info.textContent = t("sync.offerNoStudy", { tool });
+    return;
+  }
+  if (plan.kind === "old-tool") {
+    if (reason === "auto" && offerOldToolSaid) return;
+    offerOldToolSaid = true;
+    const said = t("sync.offerOldTool", { tool });
+    logWarn(said);
+    toast(said);
+    return;
+  }
+  if (plan.kind === "save-first") {
+    const said = t("sync.offerSaveFirst", { tool, name: plan.name });
+    logInfo(said);
+    info.textContent = said;
+    const file = emtree.activeFile();
+    toastAsk(said, [{ label: t("sync.offerSaveAndSend"), run: () => {
+      if (file?.path) void saveFile(file).then((ok) => { if (ok) offerStudy(reason === "auto" ? "asked" : reason); });
+      else click("btn-save");   // Save As: the person sends again once it has a file
+    } }]);
+    return;
+  }
+  if (!sync.sendStudyOffer(plan.payload)) {
+    info.textContent = t("sync.offerNotConnected", { tool });
+    return;
+  }
+  logInfo(t("sync.offerSentLog", { tool, path: plan.payload.path, why: reason }));
+  if (reason === "auto") toast(t("sync.offerSentAuto", { tool }));
+  else info.textContent = t("sync.offerSending", { tool });
+  if (offerSilenceTimer !== null) window.clearTimeout(offerSilenceTimer);
+  offerSilenceTimer = null;
+  if (hostReceivesStudies() === "unknown") {
+    // a host with no descriptor: an old EM Tools answers an unknown type with
+    // silence — said after a while instead of waiting for ever
+    offerSilenceTimer = window.setTimeout(() => {
+      offerSilenceTimer = null;
+      const said = t("sync.offerOldTool", { tool });
+      logWarn(said);
+      toast(said);
+    }, studyOffer.SILENT_HOST_MS);
+  }
+}
+/** Blender answered our offer: the numbers, or the refusal with its reason. */
+function takeStudyOfferResult(raw: Record<string, unknown>): void {
+  if (offerSilenceTimer !== null) { window.clearTimeout(offerSilenceTimer); offerSilenceTimer = null; }
+  const r = studyOffer.readResult(raw);
+  const line = studyOffer.resultLine(r, hostToolName());
+  const said = t(line.key, line.params);
+  if (!r.accepted) {
+    logWarn(said);
+    toast(said);
+    info.textContent = said;
+    return;
+  }
+  // the snapshot asked at connect leaves by itself: nothing is asked again
+  logInfo(said);
+  if (line.compose) {
+    sayWithCommand(said, t("gcomp.menu"), () => click("btn-compose-graph"), "compose-graph");
+    logInfo(t("sync.offerOnlyInRoom", { n: line.params.room }));
+  } else info.textContent = said;
+}
 let roomTitleOf: { room: string; title: string } | null = null;
 /** a room's socket dropped and is asked again (zone 1 goes amber) */
 let hubReconnecting = false;
@@ -2737,6 +2855,8 @@ function connectionGestures(): ConnectionGestures {
       else void probeOtherNodes();
     },
     findApp: () => findSyncApp(),
+    // MICRO-SC1 · «Send this study to Blender»: only paired, with a study here
+    sendStudy: canSendStudy() ? () => { closeWhoMenu(); offerStudy("asked"); } : undefined,
     openOther: document.getElementById("btn-open-other")?.classList.contains("hidden") ? undefined
       : away(() => document.getElementById("btn-open-other")?.click()),
     shareRoom: document.getElementById("btn-share-room")?.classList.contains("hidden") ? undefined
@@ -26276,10 +26396,24 @@ btnSync.addEventListener("click", () => {
     onProxiesSent: (p) => { void takeProxiesFromBlender(p); },
     onSnapshotUnavailable: (why) => {
       hostNotice = snapshotUnavailableSentence(why);
+      // MICRO-SC1 · Blender has no study and one is open here: the sentence
+      // says so with the command, and a SAVED study is offered by itself (once
+      // per connection and study); the sentence of today only with no study here
+      const here = why.reason === "no_graph_loaded" ? studyForOffer() : null;
+      if (here) {
+        const tool = hostToolName();
+        hostNotice = t("sync.noStudyOpenSend", { tool });
+        logWarn(hostNotice);
+        sayWithCommand(t("sync.noStudyOpen", { tool }), t("sync.sendThisOne"), () => offerStudy("asked"), "send-study");
+        renderStatusLine();
+        if (here.path && autoOffer.shouldOffer(here.path)) offerStudy("auto");
+        return;
+      }
       logWarn(hostNotice);
       info.textContent = hostNotice;
       renderStatusLine();
     },
+    onStudyOfferResult: (p) => takeStudyOfferResult(p),
     onHostInfo: (info2) => {
       // the host told us what it is editing (tool / file / database) → show it
       hostInfo = { ...hostInfo, ...info2 };
@@ -26325,6 +26459,9 @@ btnSync.addEventListener("click", () => {
       if (state === "open") {
         if (sidecarWaiting) logInfo(t("sync.hostBack"));
         sidecarWaiting = false;
+        // MICRO-SC1 · a new pairing: the automatic offer may happen once more
+        autoOffer.newConnection();
+        offerOldToolSaid = false;
       }
       // MICRO-INSPECTOR-SEZIONI p.2 · the Inspector's blocked command reads the
       // connection: redrawn when it changes (it kept «Not connected» until the

@@ -10,6 +10,21 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **Send this study to Blender** (MICRO-SC1, 25 December 2026; E.D., 23 Dec,
+  00:07: in «With an app» EMStudio leads and EM Tools follows). When Blender ·
+  EMtools answers that it has no graph loaded and a SAVED study is open here,
+  EMStudio offers it (`study_offer`, `{path, graph_id, graph_code, reason}`)
+  once per connection and per study, with the toast «Study sent to Blender ·
+  EMtools»; the bar says «Blender · EMtools has no study open: Send this one»
+  with the command, and the **Synchronised apps** box of «Where I work» has
+  **Send this study to Blender · EMtools**. An unsaved study is saved first
+  («Save and send»); the answer (`study_offer_result`) is said with its numbers
+  (graphs, proxies brought and missing, models on disk and only in the room,
+  with «Compose a .blend from the graph…» when some are only in the room) or,
+  refused, with Blender's reason as a toast and in the Log. An EM Tools that
+  does not declare `study_offer` among what it receives is told «this EM Tools
+  does not receive studies yet: update it». The old road (load in Blender → it
+  arrives here) stays. `study-offer.ts`, `check-study-offer` (88).
 - **The properties a unit is expected to have come first** (MICRO-PT104, 23
   December 2026; E.D. «Sì a tutto»). s3Dgraphy's qualia 1.6.37 declare
   `expected_for` on a quale — `existence` on USD, serUSD, USV/n, VSF, serUSVn
