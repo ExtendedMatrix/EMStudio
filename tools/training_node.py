@@ -127,7 +127,7 @@ def make_handler(store: dict, prefix: str, dist: str | None, old: bool):
                 pid = p[len("/v1/training/"):-len(".emtraining")]
                 got = package_bytes(store, pid)
                 if not got:
-                    return self._json({"ok": False, "error": f"no path «{pid}» here", "code": "unknown_id"}, 404)
+                    return self._json({"ok": False, "error": f"no path «{pid}» here", "code": "unknown_id", "engine": em_training.ENGINE_VERSION}, 404)
                 b = got[0]
                 self.send_response(200)
                 self.send_header("Content-Type", "application/zip")
