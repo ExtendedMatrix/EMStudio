@@ -21,6 +21,18 @@ bridge does two things for it, and only these:
 s3Dgraphy says whether a condition is TRUE; the words said to the student
 («bravo», «correggi») are the lesson's, in the page's language. Nothing here
 writes the graph.
+
+MICRO-PT110 (E.D., 25 Dec 2026) · ONE ENGINE, TWO HOUSES. The same file runs
+in the desktop's bridge and in the StratiGraph node (``/v1/training/*``, taken
+as it is by an alignment script, as the phrasebook is): it imports nothing of
+the bridge — Python's standard library and s3Dgraphy only. :func:`answer` is
+the whole contract, ``(path, body) → (status, JSON)``, the same shapes for
+both; the house gives it, when it has them, a way to download an address
+(``fetch``, the bridge) and a way to find a package by its id (``resolve``,
+the node's store, or the online catalogue). A node passes no ``fetch``: it
+opens only the packages of its own store, never an address it is given.
+Its version is :data:`ENGINE_VERSION`; the shapes are fixed by
+``frontend/testdata/training-contract.json`` (``tools/training_contract.py``).
 """
 from __future__ import annotations
 
@@ -35,6 +47,13 @@ import re
 import unicodedata
 import zipfile
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+#: MICRO-PT110 · the version of this engine (the bridge and the node say it in
+#: every answer of /training/open and /training/check, ``engine``): a change
+#: of the shapes raises the major, a condition read better the minor
+ENGINE_VERSION = "1.1.0"
+#: the catalogue an app reads (em-training's, public: MICRO-PT95)
+CATALOGUE_URL = "https://raw.githubusercontent.com/ExtendedMatrix/em-training/main/catalogo.json"
 
 #: the seven conditions the engine knows (specification §5); a lesson that
 #: names another is refused when the package is read, not at the student's
@@ -557,8 +576,9 @@ def fetch_package(url: str, opener=None) -> bytes:
         raise PackageError("an address http:// or https:// is wanted")
     req = urllib.request.Request(url, headers={"User-Agent": "EMStudio-training"})
     if opener is None:
-        import em_net
-        opener = em_net.urlopen
+        # MICRO-PT110 · Python's own: the bridge hands its em_net.urlopen
+        # (its certificates) through ``answer(fetch=…)``; nothing of the bridge here
+        opener = urllib.request.urlopen
     with opener(req, timeout=60) as res:
         data = res.read(MAX_PACKAGE + 1)
     if len(data) > MAX_PACKAGE:
@@ -1245,35 +1265,103 @@ def check_sealed(doc: Dict[str, Any], conditions: List[Dict[str, Any]], selected
 
 # ── the routes ───────────────────────────────────────────────────────────────
 
-def route(handler, path: str, raw: bytes) -> None:
-    """``POST /training/open``: the body is the package's bytes (a zip), or
-    JSON ``{url, sha256?}`` (the download checked against the catalogue's
-    sha256). ``POST /training/check``: ``{doc, conditions, selected}``, and for
-    a sealed step of format 2 also ``{sale, bravo}`` (MICRO-PT95)."""
+def entry_of(catalogue: Any, pid: str) -> Optional[Dict[str, Any]]:
+    """MICRO-PT110 · a path of a catalogue (``{paths: [{id, url, sha256…}]}``,
+    em-training's ``catalogo.json`` or the node's ``/v1/training/catalog``) by its id."""
+    paths = catalogue.get("paths") if isinstance(catalogue, dict) else None
+    for p in paths if isinstance(paths, list) else []:
+        if isinstance(p, dict) and str(p.get("id") or "") == pid:
+            return p
+    return None
+
+
+class NotServed(PackageError):
+    """MICRO-PT110 · an open this house does not do: an address on a node (it
+    opens only its own store's packages), an id it does not know."""
+
+    def __init__(self, msg: str, code: str, status: int):
+        super().__init__(msg)
+        self.code, self.status = code, status
+
+
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
+
+
+def _open_body(raw: bytes, fetch, resolve) -> bytes:
+    if raw[:2] == b"PK":
+        return raw
+    body = json.loads(raw.decode("utf-8") or "{}")
+    if not isinstance(body, dict):
+        raise PackageError("the body of /training/open is a package (zip) or {id} or {url, sha256}")
+    pid = str(body.get("id") or "").strip()
+    if pid:
+        if not _ID.match(pid):
+            raise NotServed(f"«{pid[:40]}» is not the id of a path", "unknown_id", 404)
+        if resolve is None:
+            raise NotServed("this house does not open a path by its id", "id_not_served", 404)
+        got = resolve(pid)
+        if got is None:
+            raise NotServed(f"no path «{pid}» here", "unknown_id", 404)
+        data, want = got
+        # the sha256 the page knows (its catalogue's) and the store's: both checked
+        check_sha256(data, want, pid)
+        check_sha256(data, body.get("sha256"), pid)
+        return data
+    url = str(body.get("url") or "")
+    if fetch is None:
+        raise NotServed("this node opens only the paths of its own store: ask by {id}", "url_not_served", 403)
+    data = fetch(url)
+    check_sha256(data, body.get("sha256"), url)   # MICRO-PT95
+    return data
+
+
+def answer(path: str, raw: bytes, fetch=None, resolve=None) -> Tuple[int, Dict[str, Any]]:
+    """MICRO-PT110 · THE CONTRACT, for the bridge and the node alike.
+
+    ``POST …/training/open``: the body is the package's bytes (a zip), or JSON
+    ``{id, sha256?}`` (a path of this house's catalogue: ``resolve(id)`` gives
+    ``(bytes, sha256)`` or None), or ``{url, sha256?}`` (only where ``fetch(url)
+    → bytes`` is given: the bridge; a node answers 403 ``url_not_served``).
+    ``POST …/training/check``: ``{doc, conditions, selected}``, and for a
+    sealed step of format 2 also ``{sale, bravo}`` (MICRO-PT95). The answers
+    carry ``engine`` (:data:`ENGINE_VERSION`). Errors: 422 (not a package,
+    ``code: sha256_mismatch``), 403/404 (``code``: ``url_not_served``,
+    ``id_not_served``, ``unknown_id``), 400 (anything else, said)."""
     try:
-        if path == "/training/open":
-            if raw[:2] == b"PK":
-                data = raw
-            else:
-                body = json.loads(raw.decode("utf-8") or "{}")
-                url = str(body.get("url") or "")
-                data = fetch_package(url)
-                check_sha256(data, body.get("sha256"), url)   # MICRO-PT95
-            handler._json(read_package(data))
-        elif path == "/training/check":
+        if path.endswith("/training/open"):
+            out = read_package(_open_body(raw, fetch, resolve))
+        elif path.endswith("/training/check"):
             body = json.loads(raw.decode("utf-8") or "{}")
             conds = body.get("conditions") or []
             if body.get("sale") and conds and all(is_sealed(c) for c in conds):
                 # MICRO-PT95 · a step of format 2: fingerprints and sealed texts
-                handler._json(check_sealed(body.get("doc") or {}, conds, body.get("selected") or [],
-                                           str(body["sale"]), body.get("bravo")))
+                out = check_sealed(body.get("doc") or {}, conds, body.get("selected") or [],
+                                   str(body["sale"]), body.get("bravo"))
             else:
-                handler._json(check(body.get("doc") or {}, conds, body.get("selected") or []))
+                out = check(body.get("doc") or {}, conds, body.get("selected") or [])
         else:
-            handler._json({"ok": False, "error": "unknown training route"}, 404)
+            return 404, {"ok": False, "error": "unknown training route", "engine": ENGINE_VERSION}
+        out["engine"] = ENGINE_VERSION
+        return 200, out
     except ShaMismatch as exc:
-        handler._json({"ok": False, "error": str(exc), "code": "sha256_mismatch", "got": exc.got, "want": exc.want}, 422)
+        return 422, {"ok": False, "error": str(exc), "code": "sha256_mismatch", "got": exc.got, "want": exc.want, "engine": ENGINE_VERSION}
+    except NotServed as exc:
+        return exc.status, {"ok": False, "error": str(exc), "code": exc.code, "engine": ENGINE_VERSION}
     except PackageError as exc:
-        handler._json({"ok": False, "error": str(exc)}, 422)
+        return 422, {"ok": False, "error": str(exc), "engine": ENGINE_VERSION}
     except Exception as exc:  # pragma: no cover — said to the page, not swallowed
-        handler._json({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, 400)
+        return 400, {"ok": False, "error": f"{type(exc).__name__}: {exc}", "engine": ENGINE_VERSION}
+
+
+def route(handler, path: str, raw: bytes, fetch=None, resolve=None) -> None:
+    """The bridge's way in (``handler._json``): :func:`answer`, as it is."""
+    status, out = answer(path, raw, fetch=fetch, resolve=resolve)
+    handler._json(out, status)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    import sys
+    if sys.argv[1:] == ["--version"]:
+        print(ENGINE_VERSION)
+    else:
+        print("em_training.py — the engine of EMStudio's training (MICRO-PT61/PT95/PT110); --version")
