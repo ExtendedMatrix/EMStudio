@@ -144,6 +144,19 @@ console.log("\n1 · the one door and the window of the web");
      "the desktop keeps its two columns; without the network the catalogue is the node's, downloadable");
 }
 
+// ── 1b · the list of the node's store and the vocabularies on the web ─────────
+{
+  const sc = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/scorta.json"), "utf8"));
+  const by = Object.fromEntries(sc.items.map((i) => [i.id, i]));
+  ok(by.training?.state === "built" && by.vocabularies?.state === "built" && sc.items.every((i) => i.id && i.kind && "travels" in i && i.state),
+     "docs/scorta.json: every resource with id, kind, travels, state; training and vocabularies built");
+  ok(!/em-academy\.git|github\.com\/[^"]*em-academy/.test(JSON.stringify(sc)) && (by.vocabularies.tiers ?? []).join() === "A,B",
+     "…nothing of em-academy to fetch, vocabularies of tiers A and B only");
+  const main = fs.readFileSync(path.join(SRC, "main.ts"), "utf8");
+  ok((main.match(/nodeBase: \(\) => servingNode\(\) \|\| null/g) ?? []).length === 3,
+     "the vocabularies' read routes ask the node that served the page when the bridge does not answer (configured or not)");
+}
+
 // ── 2 · the bridge and the node, the same answers ─────────────────────────────
 const have = fs.existsSync(PY) && fs.existsSync(PACKAGE);
 const procs = [];

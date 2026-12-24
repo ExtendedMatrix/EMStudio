@@ -50978,7 +50978,7 @@ const vocabHost: VocabHost = {
   }),
   openExternal: (url) => { if (isTauri()) void openInSystemBrowser(url); else window.open(url, "_blank", "noopener"); },
   log: (m) => logInfo(m),
-  nodeBase: () => getSettings().sync.hubUrl.trim() || null,
+  nodeBase: () => servingNode() || null,   // MICRO-PT110 · on the web the node that served the page, configured or not
   dialog: async (o) => (await openDialog({ title: o.title, body: o.body, ok: o.ok, kind: o.kind })).ok,
   catalogUrl: () => VOCAB_CENTRAL_CATALOG,
   nodeCatalogUrl: () => {
@@ -51043,7 +51043,7 @@ function paintColoursSettings(): void {
 // reads the folders and never installs on its own. ──
 const extState = new ExtensionsState({
   bridge: () => bridgeUrl(),
-  nodeBase: () => getSettings().sync.hubUrl.trim() || null,
+  nodeBase: () => servingNode() || null,   // MICRO-PT110 · on the web the node that served the page, configured or not
   lang: () => getLocale(),
   overlayChanged: (ov) => applyExtOverlay(ov),
   changed: () => { extWindow.repaint(true); void refreshPlugins(); },
@@ -51119,7 +51119,7 @@ const extWindowHost: ExtWindowHost = {
 /** MICRO-PL27 (X7) · what the node says of its plugins for the room this page is in
  *  (s3dgraphy extensions.node behind the node's routes; signed with the session's token) */
 const nodePlugState = new NodePluginsState({
-  nodeBase: () => getSettings().sync.hubUrl.trim() || null,
+  nodeBase: () => servingNode() || null,   // MICRO-PT110 · on the web the node that served the page, configured or not
   room: () => (sync.connected || hubReconnecting ? sync.room : null) ?? null,
   fetch: (url, init) => nodeAuthFetch(url, init),
   lang: () => getLocale(),
