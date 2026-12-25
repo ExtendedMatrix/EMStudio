@@ -226,16 +226,13 @@ const digest = (s) => K.contentDigest({ graphs: { [s.graph_id]: s },
   // the SAME fixture as s3Dgraphy/tests/fixtures/crdt-parity-edge-attrs.json
   const fixture = JSON.parse(readFileSync(
     new URL("../testdata/crdt-parity-edge-attrs.json", import.meta.url), "utf8"));
-  // MICRO-PT117 · the shared fixture still signs with the dev stack's iD (its
-  // copy in s3Dgraphy is regenerated there first): read from the fixture's op
-  const SHARED_FIXTURE_AUTHOR = fixture.ops.find((o) => o.op === "add_edge" && o.id === "US5__has_property__P1")?.author;
   const s = structuredClone(fixture.section);
   C.applyOps(s, fixture.ops);
   const byId = Object.fromEntries(s.edges.map((e) => [e.id, e]));
   eq(byId["USV7__has_property__P1"].attributes.inherited, true,
      "an add_edge carries `inherited` to the other side");
   eq(byId["US5__has_property__P1"].attributes,
-     { created_at: "2026-08-13T10:00:00Z", created_by: SHARED_FIXTURE_AUTHOR },
+     { created_at: "2026-08-13T10:00:00Z", created_by: ANNA },
      "…and the clock keys an op sends (created_at, removed) are not the op's to set");
   eq(digest(s), fixture.expected_digest,
      "declared edge attributes land on the digest s3Dgraphy computes");

@@ -11259,7 +11259,7 @@ test("COR6.reader", "MICRO-COR04 E6 · uno studio aperto dal Catalog (?study=): 
   const toastDisk = await p.evaluate(() => document.getElementById("toast")?.textContent ?? "");
   await ctx.close();
   const want = `http://localhost:${PORT}/em/read/?study=${encodeURIComponent(study)}&narrative=${encodeURIComponent(narr ?? "")}`;
-  return { pass: asked.length >= 1 && !/study=/.test(search) && !!narr && url === want && /Catalog/.test(toastDisk) && !errors.length,
+  return { pass: asked.length >= 1 && !/study=/.test(search) && !!narr && url === want && /catalogo del nodo/.test(toastDisk) && !errors.length,
     detail: { asked, search, narr, toast, url, want, toastDisk, errors } };
 });
 
@@ -12743,7 +12743,7 @@ test("AR7.optimize", "Ottimizza (MICRO-OTTIMIZZA-1): le varianti accese (il View
   await p.click('.files-tab-optimize [data-opt="experience"]');
   await p.waitForTimeout(500);
   const exp = await p.evaluate(() => ({ engine: document.querySelector(".files-tab-optimize .files-engine")?.dataset.engine ?? "",
-    notYet: [...document.querySelectorAll(".files-tab-optimize .files-warn")].some((x) => /accendi «Blender»/.test(x.textContent)),
+    notYet: [...document.querySelectorAll(".files-tab-optimize .files-warn")].some((x) => /accendi «Usa Blender per ciò che solo Blender fa bene»/.test(x.textContent)),
     options: [...document.querySelectorAll('[data-action="files-opt-engine"] option')].map((o) => o.value) }));
   await p.selectOption('[data-action="files-opt-engine"]', "gltfpack");
   await p.waitForTimeout(800);

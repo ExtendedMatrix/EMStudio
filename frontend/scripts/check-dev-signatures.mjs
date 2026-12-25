@@ -202,11 +202,6 @@ console.log("4 · no file of the repository carries the dev stack's iDs");
     "frontend/scripts/check-bucket-door-live.mjs": "logs in to the live dev stack as its `dev` user, whose iD stratigraph-server's dev-stack seeds",
     "frontend/scripts/check-bucket-dtc-live.mjs": "the same: the live dev stack's `dev` user",
     "frontend/scripts/check-bucket-ingest-live.mjs": "the same: the live dev stack's `dev` user",
-    "frontend/testdata/crdt-parity.json": "byte for byte s3Dgraphy/tests/fixtures/crdt-parity.json, digests by s3dgraphy: regenerated there first",
-    "frontend/testdata/crdt-parity-fields.json": "the same, s3Dgraphy/tests/fixtures/crdt-parity-fields.json",
-    "frontend/testdata/crdt-parity-edge-attrs.json": "the same, s3Dgraphy/tests/fixtures/crdt-parity-edge-attrs.json",
-    "frontend/testdata/crdt-parity-tie.json": "the same, s3Dgraphy/tests/fixtures/crdt-parity-tie.json",
-    "frontend/testdata/crdt-parity-ms.json": "the same, s3Dgraphy/tests/fixtures/crdt-parity-ms.json",
   };
   const ids = [DEV, idOf("Editor Uno"), idOf("Editor Due")];
   let out = "";
