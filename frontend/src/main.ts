@@ -3961,6 +3961,8 @@ window.__EM_SCENE__ = () => {
   /** MICRO-PT112 · Help ▸ Shortcuts, for the checks */
   showShortcuts: () => showShortcuts(),
   /** MICRO-PT112 · the focused graph window's camera and canvas, and the gesture in flight */
+  /** MICRO-PT115 §2 · the Matrix that recomposes: this graph arranged by hand? */
+  pt115Compose: () => ({ ...composeProbe(), running: matrixViewRunning, queued: matrixViewQueued }),
   pt112: () => {
     const cv = graphWindows.get(activeWin().id)?.cv;
     const r = cv?.getBoundingClientRect();
@@ -10338,6 +10340,67 @@ function layoutRevision(l: EmDocument["layout"] | undefined): number {
   if (!id) { id = layoutIdNext++; layoutIds.set(l, id); }
   return id;
 }
+/**
+ * MICRO-PT115 §2 (E.D., 24 Dec 2026, PT107 question 1: «anche negli studi veri,
+ * finché nessuno ha spostato un nodo a mano») · THE MATRIX RECOMPOSES BY ITSELF
+ * while a graph has never been arranged by hand: a unit or a relation between
+ * units added, taken away, undone recomputes the view layout (From-Sketch, as
+ * the lessons' trial study does since PT107). From the first node moved by hand
+ * in the Matrix (a drop, an arrow-key nudge) the rule of p.4 holds again for
+ * that graph: «the place of a node is decided by the person». A file that came
+ * with a saved layout of its units counts as arranged by hand; a graph this
+ * page did not open as a file (a room's, a hub's) too. Never in a room (the
+ * others' drawing does not move under their eyes), never in the trial study
+ * (the training has its own, PT107), off in the Preferences. The view layout
+ * is not the document: nothing is written, so the change's own undo is the
+ * only one, and the recomposition follows it back. One line, the first time.
+ */
+interface ComposeState { hand: boolean; sig: string | null }
+const composeStates = new WeakMap<DocumentStore, ComposeState>();
+let composeSaid = false;
+function composeOf(st: DocumentStore): ComposeState {
+  let c = composeStates.get(st);
+  if (!c) { c = { hand: true, sig: null }; composeStates.set(st, c); }
+  return c;
+}
+/** a file opened: arranged by hand when its layout places any of its units */
+function composeBorn(st: DocumentStore, handLaid: boolean): void {
+  composeStates.set(st, { hand: handLaid, sig: null });
+}
+/** a node moved by hand in the Matrix: this graph's places are the person's */
+function composeHandMoved(): void {
+  if (store) composeOf(store).hand = true;
+}
+/** the units and the relations among them (no epoch: lanes are not units) */
+function composeSigOf(st: DocumentStore): string {
+  const epoch = new Set<string>();
+  const units: string[] = [];
+  for (const n of st.liveNodes()) {
+    if (classOf(n.node_type) === "EpochNode") epoch.add(n.id);
+    else units.push(n.id);
+  }
+  const rel = st.liveEdges().filter((e) => !epoch.has(e.source) && !epoch.has(e.target))
+    .map((e) => `${e.source}>${e.target}:${e.edge_type}`);
+  return `${units.sort().join(",")}|${rel.sort().join("|")}`;
+}
+function composeMaybe(): void {
+  const st = store;
+  if (!st || view !== "matrix") return;
+  const c = composeOf(st);
+  if (c.hand || getSettings().interaction.autoCompose === false || sync.room || trainingFront()) { c.sig = null; return; }
+  const sig = composeSigOf(st);
+  if (c.sig === null || sig === c.sig) { c.sig = sig; return; }
+  c.sig = sig;
+  matrixViewSig = "";
+  matrixViewMaybeStale();
+  if (!composeSaid) { composeSaid = true; logInfo(t("pt115.composed")); toast(t("pt115.composed")); }
+}
+/** for the checks */
+function composeProbe(): { hand: boolean; sig: boolean; said: boolean } {
+  const c = store ? composeOf(store) : null;
+  return { hand: !!c?.hand, sig: c?.sig != null, said: composeSaid };
+}
+
 /** queue ONE recomputation when the view layout is stale (flushChange, a load) */
 function matrixViewMaybeStale(): void {
   if (!store || matrixViewQueued || matrixViewSigNow() === matrixViewSig) return;
@@ -10633,6 +10696,7 @@ function flushChange(): void {
     followEpochChanges();         // MICRO-CORSIA-GRUPPI p.1 · a new epoch, its lane
     ensureScenes();
     shareGroupSpaces();           // MICRO-CORSIA-GRUPPI p.2 · …and the groups' positions, to the room
+    composeMaybe();               // MICRO-PT115 §2 · …recomposed while nobody arranged it by hand
     matrixViewMaybeStale();       // MICRO-PULIZIA p.5 · the Matrix's own layout
     if (filterPanelOpen()) renderCirclesPanel(); // refresh circle counts
     updateInfo();             // (the issues: the canvas draws their «!»)
@@ -12658,6 +12722,11 @@ function loadDocument(
   const hadStoredPositions =
     Object.keys(d.layout?.positions ?? {}).some((id) => ownIds.has(id));
   const loaded = new DocumentStore(d);
+  // MICRO-PT115 §2 · a file whose layout places its units was arranged by hand
+  {
+    const pos = d.layout?.positions ?? {};
+    composeBorn(loaded, d.graph.nodes.some((n) => isStratigraphicType(n.node_type) && !!pos[String(n.id)]));
+  }
   // an epoch's written dates get their temporal ParadataNodeGroup — ensured now,
   // silently (before the change/op listeners are wired) so it neither pushes to
   // a sync host nor lands on the undo stack.
@@ -19426,6 +19495,7 @@ function commitNodeDrag(wx: number, wy: number, alt: boolean, shift = false): vo
   const st = store;
   const s = scene();
   if (!st || !s || !dragMoving || !dragNodeId) return;
+  if (view === "matrix") composeHandMoved();   // MICRO-PT115 §2
   const drop = liveDropTarget(wx, wy, alt, shift);
   const reassign = dropChanges(drop) ? drop : null;
   const dropped = new Map<string, { x: number; y: number }>();
@@ -19558,6 +19628,7 @@ function nudgeSelection(dxPx: number, dyPx: number): boolean {
     const s = scene();
     const moving = ids.filter((id) => s?.byId.has(id));
     if (!moving.length) return false;
+    composeHandMoved();   // MICRO-PT115 §2
     slideSuppressed++;
     try {
       st.batch(() => {
@@ -29344,6 +29415,7 @@ function openSettings(section?: string): void {
   setEdgeTips.checked = s.interaction.edgeTooltips;
   { const el = document.getElementById("set-dtc-hover-card") as HTMLInputElement | null; if (el) el.checked = !!s.interaction.dtcHoverCard; }
   { const el = document.getElementById("set-drop-as-order") as HTMLInputElement | null; if (el) el.checked = s.interaction.dropAsOrder !== false; }
+  { const el = document.getElementById("set-auto-compose") as HTMLInputElement | null; if (el) el.checked = s.interaction.autoCompose !== false; }
   { const el = document.getElementById("set-system-paradata") as HTMLInputElement | null; if (el) el.checked = !!s.interaction.systemParadata; }
   setStrictDocNames.checked = s.interaction.strictDocumentNames;
   { const el = document.getElementById("set-blender-graph") as HTMLSelectElement | null; if (el) el.value = s.sync.blenderGraph === "mirror" ? "mirror" : "file"; }
@@ -30097,6 +30169,7 @@ settingsModal.addEventListener("click", (e) => {
       edgeTooltips: setEdgeTips.checked,
       dtcHoverCard: !!(document.getElementById("set-dtc-hover-card") as HTMLInputElement | null)?.checked,
       dropAsOrder: (document.getElementById("set-drop-as-order") as HTMLInputElement | null)?.checked ?? true,
+      autoCompose: (document.getElementById("set-auto-compose") as HTMLInputElement | null)?.checked ?? true,
       systemParadata: !!(document.getElementById("set-system-paradata") as HTMLInputElement | null)?.checked,
       strictDocumentNames: setStrictDocNames.checked,
       lotGapMinutes: Number((document.getElementById("set-lot-gap") as HTMLInputElement)?.value) || 30,

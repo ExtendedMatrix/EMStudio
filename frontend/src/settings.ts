@@ -95,6 +95,12 @@ export interface InteractionSettings {
    *  of MICRO-R), so the next «Disponi» keeps it beside that node. Off = the
    *  drop's delta written as it is (the behaviour before). On by default. */
   dropAsOrder: boolean;
+  /** MICRO-PT115 §2 (E.D., 24 Dec 2026, PT107 question 1) · the Matrix of a
+   *  graph nobody has arranged by hand recomposes by itself when its units or
+   *  their relations change; from the first node moved by hand (or a file that
+   *  came with a saved layout) «the place of a node is decided by the person».
+   *  Never in a room. On by default. */
+  autoCompose?: boolean;
   /** MICRO-UX2 p.22–24 (E.D., dev.163) · the Outliner lists the paradata groups
    *  of the graph itself and of the epochs (machinery: the graph's rights, an
    *  epoch's bounds). OFF by default: a unit's own group is always listed. */
@@ -312,7 +318,7 @@ const DEFAULTS: Settings = {
   developer: { showNodeIds: false },
   interaction: { edgeTooltips: true, strictDocumentNames: true,
                  lotGapMinutes: 30, lotMinPhotos: 5, zoomToSelection: true, dtcHoverCard: false,
-                 dropAsOrder: true },
+                 dropAsOrder: true, autoCompose: true },
   ai: { provider: "claude", model: "", baseUrl: "" },
   // No default host on purpose: a wrong one would look like a broken viewer.
   // The Heriverse deployment guide mounts the wapp at /a/heriverse.
