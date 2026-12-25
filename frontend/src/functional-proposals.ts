@@ -28,6 +28,7 @@
  * `primary_function`, `has_author` the AI author, as for the drafts).
  */
 import { esc } from "./functional-matrix";
+import { tn } from "./i18n";
 
 export type ProposalSource = "activity" | "ai";
 export interface Proposal {
@@ -427,7 +428,7 @@ export function renderFunctionalProposalsInto(body: HTMLElement, _winId: string)
   const cnt = document.createElement("span");
   cnt.className = "fcount fp-count";
   cnt.dataset.fpCount = String(shown.length);
-  cnt.textContent = t("table.rows", { n: String(shown.length) });
+  cnt.textContent = tn("table.rows", shown.length, undefined, t);
   bar.append(seg, q, cnt);
   body.appendChild(bar);
   const list = document.createElement("div");

@@ -253,9 +253,15 @@ export function openFacingText(ui: TranslationUi, nodeId: string, field: string,
                edition: editionOf(store.doc, existing)?.id ?? "", review: d.review_requested === true };
     }
     const o = originalLanguage(store.doc, node).lang;
-    const lang = opts.lang ?? [ui.displayLang(), ui.locale(), "en", "it"].find((l) => l && !sameLanguage(l, o)) ?? "";
+    const lang = opts.lang && !sameLanguage(opts.lang, o) ? opts.lang : proposeLang(o);
     return { lang, text: "", method: "manual", edition: "", review: false };
   };
+  // MICRO-PT119 · the language proposed for a translation: the reader's, else
+  // English, else Italian — never the original's (an Italian interface on an
+  // Italian original proposed nothing, and «Add the translation» said nothing)
+  function proposeLang(orig: string | null | undefined): string {
+    return [ui.displayLang(), ui.locale(), "en", "it"].find((l) => l && !sameLanguage(l, orig ?? undefined)) ?? "";
+  }
   let draft = first();
   let current = tid ? store.node(tid) : undefined;
 
@@ -309,7 +315,7 @@ export function openFacingText(ui: TranslationUi, nodeId: string, field: string,
       declareNodeLanguage(st, nodeId, v || null);
       ui.done(v ? t("tr.langDeclared", { n: String(n.name ?? nodeId), lang: langLabel(ui, v) })
                 : t("tr.langWithdrawn", { n: String(n.name ?? nodeId) }), [nodeId]);
-      if (draft.lang && v && sameLanguage(draft.lang, v)) draft.lang = "";
+      if (!current && v && (!draft.lang || sameLanguage(draft.lang, v))) draft.lang = proposeLang(v);   // MICRO-PT119 · another one, not none
       render();
     });
     lh.appendChild(origSel);
@@ -473,6 +479,15 @@ export function openFacingText(ui: TranslationUi, nodeId: string, field: string,
     save.type = "button";
     save.dataset.ffSave = "1";
     save.addEventListener("click", () => saveDraft());
+    // MICRO-PT119 · without the translation's language there is nothing to
+    // save: said here, on the button and beside it, not after the click
+    if (!current && !draft.lang) {
+      save.disabled = true;
+      save.title = t("tr.needLang");
+      const why = el("span", "ff-d ff-need-lang", t("tr.needLang"));
+      why.dataset.ffNeedLang = "1";
+      acts.insertBefore(why, cl);
+    }
     acts.appendChild(save);
     card.appendChild(acts);
     card.focus();
@@ -529,7 +544,7 @@ export function openFacingText(ui: TranslationUi, nodeId: string, field: string,
           ui.done(t("tr.updated", { n: String(n?.name ?? nodeId), lang: draft.lang }), [nodeId, current.id]);
         }
       } else {
-        if (!draft.lang) throw new TranslationError("lang", "no language");
+        if (!draft.lang) { void tell(t("tr.needLang")); return; }
         // asked BEFORE the batch: a refusal must not leave the translator's
         // AuthorNode behind
         checkTranslation(st.doc, nodeId, field, draft.lang, draft.text, {

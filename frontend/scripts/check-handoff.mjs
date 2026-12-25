@@ -194,8 +194,33 @@ console.log("\n2c · a link may name the NODE to land on");
 const main = readFileSync(join(SRC, "main.ts"), "utf8");
 ok(/pendingHandoffNode = handoff\.node/.test(main),
    "E4 · the node of the link is kept until its document is open");
-ok(/loadContainerDocument\(doc, roomFileName\(room\)[\s\S]{0,200}landOnHandoffNode\(\)/.test(main),
-   "…and landed on when the room's snapshot is loaded");
+// MICRO-PT119 · the BEHAVIOUR, not the distance between two lines (PT111 wrapped
+// the load in `seat(() => …)` and put three calls between: red with the code
+// right): in the block that loads the room's snapshot, after the load and in
+// the same block, the node of the link is landed on
+function enclosingBlock(src, at) {
+  let depth = 0, open = -1;
+  for (let i = at; i >= 0; i--) {
+    const c = src[i];
+    if (c === "}") depth++;
+    else if (c === "{") { if (depth === 0) { open = i; break; } depth--; }
+  }
+  if (open < 0) return null;
+  depth = 0;
+  for (let i = open; i < src.length; i++) {
+    const c = src[i];
+    if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return [open, i];
+  }
+  return null;
+}
+{
+  const at = main.search(/loadContainerDocument\(doc, roomFileName\(room\)/);
+  const blk = at >= 0 ? enclosingBlock(main, at) : null;
+  const after = blk ? main.slice(at, blk[1]) : "";
+  ok(at >= 0 && !!blk && /\blandOnHandoffNode\(\)/.test(after),
+     "…and landed on when the room's snapshot is loaded (the same block, after the load)");
+}
 ok(/function landOnHandoffNode[\s\S]{0,1600}activateSlot\(slot\.id\);\s*select\(id\);[\s\S]{0,60}centerWhenDrawn\(id\)/.test(main),
    "…its graph made active, the node selected (Inspector) and centred once drawn");
 ok(/if \(nodeId && nodeId !== handoffLanded\) handoffLanded = null/.test(main),

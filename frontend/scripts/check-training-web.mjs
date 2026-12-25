@@ -133,7 +133,7 @@ console.log("\n1 · the one door and the window of the web");
   eq([started, files], ["vr2dch-2027", 1], "…«Start» opens the path, the line asks for a file");
   web("node", { done: 2 });
   eq([hostEl.querySelector('[data-trw-start="vr2dch-2027"]').textContent, hostEl.querySelector('[data-trw-path="vr2dch-2027"] .trw-meta').textContent],
-     ["pt110.trw.continue", 'pt92.trw.lessons{"n":4} · pt92.trw.progress{"done":2,"n":4}'], "two lessons done in this browser: «Continue», 2 of 4");
+     ["pt110.trw.continue", 'pt92.trw.progress.other{"done":2,"n":"4"}'], "two lessons done in this browser: «Continue», 2 of 4 (MICRO-PT119: one count, not «4 lessons · 2 of 4 lessons»)");
   web("old");
   ok(hostEl.querySelector('[data-trw-from="old"]')?.textContent === "pt110.trw.nodeOld" && hostEl.querySelector('[data-trw-start="vr2dch-2027"]').disabled,
      "a node before the contract: one line, and the button does not pretend");

@@ -7257,15 +7257,21 @@ function renderMediaViewer(win: Win, stage: HTMLElement, caption: HTMLElement, b
     lab.append(box, ` ${t("vw.onlyUnit", { u: name(unit), n: String(all.filter((x) => itemIsOf(mine!, x)).length) })}`);
     bar.appendChild(lab);
   }
+  // MICRO-PT119 · the photos first: the gestures are ONE row (it scrolls
+  // sideways, it never takes the column's height), and only those that make
+  // sense now — no «Assign to US1 (0)» with nothing chosen
+  const actsRow = document.createElement("div");
+  actsRow.className = "mv-acts";
   const act = (key: string, label: string, enabled: boolean, run: () => void | Promise<void>) => {
+    if (!enabled) return;
     const b = document.createElement("button");
     b.type = "button";
     b.className = "tv-act";
     b.dataset.mvAct = key;
     b.textContent = label;
-    b.disabled = !enabled;
     b.addEventListener("click", () => { if (refuseReadOnly()) return; void run(); });
-    bar.appendChild(b);
+    if (!actsRow.isConnected) bar.appendChild(actsRow);
+    actsRow.appendChild(b);
   };
   if (unit) {
     const toAdd = chosen.filter((x) => !itemIsOf(mine!, x) && x.medium !== "3d");
@@ -22136,8 +22142,8 @@ function openQualiaPicker(nodeId: string, wx: number, wy: number): void {
   // which authority it maps onto.
   const showDetail = (q: Qualia): void => {
     const bits: string[] = [];
-    if (q.rationale) bits.push(`<b>Why</b> ${q.rationale}`);
-    if (q.example) bits.push(`<b>e.g.</b> ${q.example}`);
+    if (q.rationale) bits.push(`<b>${escapeHtml(t("l.detailWhy"))}</b> ${q.rationale}`);
+    if (q.example) bits.push(`<b>${escapeHtml(t("l.detailEg"))}</b> ${q.example}`);
     if (!bits.length && q.description) bits.push(q.description);
     if (!bits.length) {
       bits.push(`<i>${escapeHtml(q.categoryLabel)} → ${escapeHtml(q.subcategoryLabel)}</i>`);
@@ -30449,8 +30455,11 @@ function paintPublishFlow(box: HTMLElement): void {
   if (!store) need(what, "document", t("pubflow.needDocument"));
   else {
     const name = storyFileName() || String(store.doc.graph?.name ?? "") || t("pubflow.untitled");
-    const units = store.liveNodes().length;
-    what.appendChild(el("p", "pub-line", t("pubflow.whatLine", { name, n: String(units) })));
+    // MICRO-PT119 · the stratigraphic units, not every node (2544 nodes, 116 units in Templu Mare)
+    const units = store.liveNodes().filter((n) => isStratigraphicType(n.node_type)).length;
+    const line = el("p", "pub-line", tn("pubflow.whatLine", units, { name }));
+    line.dataset.pubUnits = String(units);
+    what.appendChild(line);
     // MICRO-UX2 p.35 (E.D., dev.163, the flow open over a model's Inspector: «è
     // un atto della stanza, non so se ha senso qui») · it is the room's act and
     // nothing of the Inspector opens it (only «Publish…» of the name strip): the
@@ -34550,7 +34559,8 @@ document.getElementById("set-language")?.addEventListener("change", (event) => {
 let smState = initialStratiMinerState();
 
 function refreshStratiMiner(): void {
-  renderStratiMiner(stratiminerEl, smState, smHandlers, { native: isTauri() });
+  // MICRO-PT119 · the model of Settings, said in the panel (empty: the bridge's default for the extraction)
+  renderStratiMiner(stratiminerEl, smState, smHandlers, { native: isTauri(), model: getSettings().ai.model.trim() });
 }
 
 // ── THE MAPPING EDITOR · StratiMiner's twin ─────────────────────────────────
@@ -36067,10 +36077,10 @@ const smHandlers: StratiMinerHandlers = {
           folder: smState.folder.trim(),
           language: smState.language.trim(),
           provider: getSettings().ai.provider,
-          // No `model`: the bridge picks the per-task default, which for
-          // extraction is a frontier model rather than the prose default.
-          // Settings' model is the narrative one; sending it here would quietly
-          // downgrade the harder task.
+          // MICRO-PT119 (E.D.) · the model chosen in Settings is the one used —
+          // the panel says which; empty, the bridge takes the per-task default
+          // (a frontier model for the extraction, llm_provider.TASK_MODELS)
+          ...(getSettings().ai.model.trim() ? { model: getSettings().ai.model.trim() } : {}),
       });
       if (!res.ok) {
         const msg = await smBridgeError(res);
@@ -70566,7 +70576,21 @@ function assetDocKey(): string {
  *  ``tilesFull``: «Misura tutto» — every tile of the tilesets, no sample
  *  (MICRO-ASSETS-3TZ). */
 let assetAskSeq = 0;
-async function askAssetList(tilesFull = false): Promise<void> {
+/** MICRO-PT119 · the asking in flight, by what it asks (the file, the graph's
+ *  revision, the whole tiles or not) */
+let assetAskInFlight: { key: string; p: Promise<void> } | null = null;
+/** MICRO-PT119 · asked again while the SAME asking is in flight (a window made
+ *  bigger re-mounts the view, a burst of events asks again): it joins it, it
+ *  does not start again from «Reading the graph». A changed graph asks anew. */
+function askAssetList(tilesFull = false): Promise<void> {
+  if (!store) return Promise.resolve();
+  const key = `${assetDocKey()}|${store.rev}|${tilesFull ? 1 : 0}`;
+  if (assetUi.asking && assetAskInFlight?.key === key) return assetAskInFlight.p;
+  const p = askAssetListNow(tilesFull).finally(() => { if (assetAskInFlight?.p === p) assetAskInFlight = null; });
+  assetAskInFlight = { key, p };
+  return p;
+}
+async function askAssetListNow(tilesFull = false): Promise<void> {
   if (!store) return;
   // MICRO-UX4 p.50 · an answer to an older asking (the graph has changed since:
   // a bond accepted on the card) never repaints over a newer one

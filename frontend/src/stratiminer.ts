@@ -176,7 +176,7 @@ function esc(s: string): string {
  */
 export function renderStratiMiner(host: HTMLElement, state: StratiMinerState,
                                   handlers: StratiMinerHandlers,
-                                  opts: { native: boolean }): void {
+                                  opts: { native: boolean; model?: string }): void {
   const busy = state.busy !== "";
   const canExtract = state.folder.trim() !== "" && !busy;
   const canPrompt = state.folder.trim() !== "" && !busy;
@@ -228,6 +228,7 @@ export function renderStratiMiner(host: HTMLElement, state: StratiMinerState,
             <button id="sm-extract" ${canExtract ? "" : "disabled"}>
               ${esc(state.busy === "extract" ? t("sm.extracting") : t("sm.extract"))}
             </button>
+            <span class="sm-hint sm-model" data-sm-model="${esc(opts.model ?? "")}">${esc(opts.model ? t("sm.modelUsed", { model: opts.model }) : t("sm.modelDefault"))}</span>
             <span class="sm-hint">${t("sm.extractHint")}</span>
           </div>
           <div class="sm-path">

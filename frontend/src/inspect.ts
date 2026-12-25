@@ -14,8 +14,9 @@
  * the glyphs and the gestures are handed in.
  */
 import type { FacetFill } from "./facet-row";
-import { facetsHere, heritageCode, heritageEntities } from "./facet-row";
+import { facetWordOf, facetsHere, heritageCode, heritageEntities } from "./facet-row";
 import { nodeFamilyOf } from "./filters";
+import { tn } from "./i18n";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -114,7 +115,7 @@ export function renderInspect(root: HTMLElement, graphs: InspectGraph[], candida
   root.classList.add("inspect");
   root.dataset.inspect = String(graphs.length);
   const head = el("div", "inspect-head");
-  head.appendChild(el("b", "", a.t("inspect.title", { n: graphs.length })));
+  head.appendChild(el("b", "", tn("inspect.title", graphs.length, undefined, a.t)));
   if (a.guide) {
     const g = el("button", "insp-btn inspect-guide", a.t("inspect.guide")) as HTMLButtonElement;
     g.type = "button";
@@ -168,7 +169,7 @@ export function renderInspect(root: HTMLElement, graphs: InspectGraph[], candida
       inner.style.width = `${Math.round(f.fill * 100)}%`;
       bar.appendChild(inner);
       s.appendChild(bar);
-      s.appendChild(el("span", "facet-word", a.t(f.word, f.vars)));
+      s.appendChild(el("span", "facet-word", facetWordOf(f, a.t)));
       fr.appendChild(s);
     }
     card.appendChild(fr);

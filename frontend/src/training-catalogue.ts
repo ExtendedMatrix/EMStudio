@@ -33,6 +33,7 @@
  * catalogue does not answer the window says it in one line and its «Download»
  * buttons do not pretend: they are off.
  */
+import { tn } from "./i18n";
 
 export type Txt2 = { it?: string; en?: string };
 export interface CatalogueEntry {
@@ -189,7 +190,7 @@ export function renderTrainingWindow(host: HTMLElement, a: TrainingWindowInput):
     row.dataset.trwKnown = k.id;
     const name = el("div", "trw-name", titleIn(k.title, a.lang, k.id));
     const done = Math.min(a.done(k.id), k.lessons);
-    const meta = el("div", "trw-meta", [a.t("pt92.trw.progress", { done, n: k.lessons }), k.when].join(" · "));
+    const meta = el("div", "trw-meta", [tn("pt92.trw.progress", k.lessons, { done }, a.t), k.when].join(" · "));
     const go = el("button", "insp-btn trw-go", isAddress(k.source) ? a.t("pt92.trw.open") : a.t("pt92.trw.openFile"));
     go.type = "button";
     go.title = k.source;
@@ -225,7 +226,7 @@ export function renderTrainingWindow(host: HTMLElement, a: TrainingWindowInput):
     const row = el("div", "trw-row");
     row.dataset.trwPath = p.id;
     row.appendChild(el("div", "trw-name", titleIn(p.title, a.lang, p.id)));
-    const bits = [p.id, p.em ? `EM ${p.em}` : "", p.lessons ? a.t("pt92.trw.lessons", { n: p.lessons }) : "", knownIds.has(p.id) ? a.t("pt92.trw.already") : ""];
+    const bits = [p.id, p.em ? `EM ${p.em}` : "", p.lessons ? tn("pt92.trw.lessons", p.lessons, undefined, a.t) : "", knownIds.has(p.id) ? a.t("pt92.trw.already") : ""];
     row.appendChild(el("div", "trw-meta", bits.filter(Boolean).join(" · ")));
     const dl = el("button", "insp-btn trw-go", a.t("pt92.trw.download"));
     dl.type = "button";
@@ -309,7 +310,8 @@ export function renderTrainingWeb(host: HTMLElement, a: TrainingWebInput): void 
     row.appendChild(el("div", "trw-name", titleIn(p.title, a.lang, p.id)));
     const n = p.lessons ?? knownById.get(p.id)?.lessons ?? 0;
     const done = Math.min(a.done(p.id), n || Infinity);
-    const bits = [n ? a.t("pt92.trw.lessons", { n }) : "", n ? a.t("pt92.trw.progress", { done, n }) : ""];
+    // MICRO-PT119 · one count, not two («4 lessons · 0 of 4 lessons»): the lessons until one is done, then the progress
+    const bits = [n ? (done > 0 ? tn("pt92.trw.progress", n, { done }, a.t) : tn("pt92.trw.lessons", n, undefined, a.t)) : ""];
     row.appendChild(el("div", "trw-meta", bits.filter(Boolean).join(" · ")));
     const go = el("button", "insp-btn trw-go trw-start", a.t(done > 0 || knownById.has(p.id) ? "pt110.trw.continue" : "pt110.trw.start"));
     go.type = "button";
@@ -326,7 +328,7 @@ export function renderTrainingWeb(host: HTMLElement, a: TrainingWebInput): void 
     const row = el("div", "trw-row");
     row.dataset.trwKnown = k.id;
     row.appendChild(el("div", "trw-name", titleIn(k.title, a.lang, k.id)));
-    row.appendChild(el("div", "trw-meta", a.t("pt92.trw.progress", { done: Math.min(a.done(k.id), k.lessons), n: k.lessons })));
+    row.appendChild(el("div", "trw-meta", tn("pt92.trw.progress", k.lessons, { done: Math.min(a.done(k.id), k.lessons) }, a.t)));
     const go = el("button", "insp-btn trw-go", a.t("pt92.trw.openFile"));
     go.type = "button";
     go.dataset.trwOpen = k.id;

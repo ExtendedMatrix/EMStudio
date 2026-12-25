@@ -28,6 +28,7 @@
  */
 import type { FacetId, GestureId } from "./em-path";
 import { LAB, featureOn } from "./features";
+import { tn } from "./i18n";
 import { edgeFamilyOf, nodeFamilyOf } from "./filters";
 import { ancestorsOf, classOf } from "./rules";
 import { worksOf } from "./work-facet";
@@ -39,6 +40,11 @@ interface NodeLike { id: string; node_type?: string; name?: unknown; data?: unkn
 interface EdgeLike { source: string; target: string; edge_type?: string; [k: string]: unknown }
 interface DocLike { graph?: { nodes?: NodeLike[]; edges?: EdgeLike[] } }
 
+/** MICRO-PT119 · the word beside a facet's bar, its plural from the count («1 unit», «2 units») */
+export function facetWordOf(f: Pick<FacetFill, "word" | "vars" | "count">, tr: (k: string, v?: Record<string, string | number>) => string): string {
+  return f.count !== undefined ? tn(f.word, f.count, f.vars, tr) : tr(f.word, f.vars);
+}
+
 export interface FacetFill {
   id: FacetId;
   /** 0…1, the bar */
@@ -46,6 +52,8 @@ export interface FacetFill {
   /** the word or number beside the bar: an i18n key and its values */
   word: string;
   vars?: Record<string, string | number>;
+  /** MICRO-PT119 · a count: `word` is then a family of plurals (`.one` / `.other`) */
+  count?: number;
   /** nothing of this facet is in the graph */
   empty: boolean;
   /** when empty (or wanting): the one line of what is missing, and its gesture */
@@ -103,13 +111,13 @@ function matrixFill(doc: DocLike): FacetFill {
   }
   const fill = 0.5 * (dated.size / units.length) + 0.5 * (units.length === 1 ? (dated.size ? 1 : 0) : chained.size / units.length);
   const wanting = dated.size < units.length ? "facet.miss.matrixEpochs" : null;
-  return { id: "matrix", fill, word: "facet.word.units", vars: { n: units.length }, empty: false,
+  return { id: "matrix", fill, word: "facet.word.units", vars: { n: units.length }, count: units.length, empty: false,
            missing: wanting, missingVars: wanting ? { n: units.length - dated.size } : undefined, gesture: null };
 }
 
 function graphFill(doc: DocLike): FacetFill {
   const n = nodesOf(doc).length;
-  return { id: "graph", fill: n ? 1 : 0, word: n ? "facet.word.nodes" : "facet.word.empty", vars: { n },
+  return { id: "graph", fill: n ? 1 : 0, word: n ? "facet.word.nodes" : "facet.word.empty", vars: { n }, ...(n ? { count: n } : {}),
            empty: !n, missing: n ? null : "facet.miss.graph", gesture: n ? null : "open-graph" };
 }
 
@@ -218,7 +226,7 @@ export function renderFacetRow(host: HTMLElement, fills: FacetFill[], active: Fa
     sel.dataset.facetSelect = active ?? "";
     for (const f of fills) {
       const def = facetsHere().find((x) => x.id === f.id);
-      const o = new Option(`${a.t(def?.label ?? f.id)} · ${a.t(f.word, f.vars)}${f.empty && f.gesture ? ` — ${a.t(`fgo.${f.gesture}`)}` : ""}`, f.id);
+      const o = new Option(`${a.t(def?.label ?? f.id)} · ${facetWordOf(f, a.t)}${f.empty && f.gesture ? ` — ${a.t(`fgo.${f.gesture}`)}` : ""}`, f.id);
       o.dataset.facet = f.id;
       if (f.empty) o.dataset.empty = "1";
       if (f.id === active) o.selected = true;
@@ -236,7 +244,7 @@ export function renderFacetRow(host: HTMLElement, fills: FacetFill[], active: Fa
     b.dataset.fill = f.fill.toFixed(2);
     b.setAttribute("aria-pressed", f.id === active ? "true" : "false");
     const def = facetsHere().find((x) => x.id === f.id);
-    const word = a.t(f.word, f.vars);
+    const word = facetWordOf(f, a.t);
     b.title = `${a.t(def?.label ?? f.id)} · ${word}${f.missing ? `\n${a.t(f.missing, f.missingVars)}` : ""}${f.empty && f.gesture ? `\n→ ${a.t(`fgo.${f.gesture}`)}` : ""}`;
     if (f.empty && f.gesture) b.dataset.facetFills = f.gesture;
     b.appendChild(el("span", "facet-name", a.t(def?.label ?? f.id)));

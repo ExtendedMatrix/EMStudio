@@ -1017,6 +1017,10 @@ body.sync-active #mode-indicator::before {
   font-size: 12px;
   line-height: 1.4;
 }
+/* MICRO-PT119 · a row the form hides stays hidden: `display: grid` below won
+   over the attribute (the AI provider's «Server address», «Models offered»
+   showed with Claude) */
+.settings-sect [hidden] { display: none !important; }
 .settings-sect label {
   display: grid;
   grid-template-columns: 88px 1fr;
@@ -2324,6 +2328,16 @@ html, body { overscroll-behavior: none; }
 .vocab-menu {
   width: 264px;
   max-height: 360px;
+}
+/* MICRO-PT119 · the list gives way, the box under it stays whole: a flex item
+   does not shrink below its content without `min-height: 0`, so the list
+   pushed the «Why» out of the menu's height */
+.vocab-menu .cm-list {
+  flex: 1 1 auto;
+  min-height: 72px;
+}
+.vocab-menu .vocab-detail {
+  flex: 0 0 auto;
 }
 .cm-subsect {
   font-size: 10px;
@@ -9268,8 +9282,12 @@ button.cw-lab:hover { text-decoration: underline; }
 .insp-placed { margin: 6px 0; font-size: 0.8rem; }
 .insp-placed .pm-history { margin-top: 6px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: 4px; }
 .insp-placed .pm-history-head { opacity: .75; margin-bottom: 2px; }
-.insp-placed .pm-history-row { display: flex; align-items: center; gap: 6px; justify-content: space-between; padding: 2px 0; }
-.insp-placed .pm-history-row > span { min-width: 0; overflow-wrap: anywhere; }
+/* MICRO-PT119 · the words keep their width (they went to the line letter by
+   letter, «writte / n / elsewh / ere», on an iPad): the text above, the button
+   under it when the column is too narrow for both */
+.insp-placed .pm-history-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; justify-content: space-between; padding: 2px 0; }
+.insp-placed .pm-history-row > span { flex: 1 1 11em; min-width: 0; overflow-wrap: break-word; }
+.insp-placed .pm-history-row > .tv-act { margin-left: auto; }
 .insp-placed .pm-history-row .tv-act { flex: none; }
 .insp-placed .pm-history-more { opacity: .65; }
 .scn-wallbar-hint { opacity: 0.85; }
@@ -9549,6 +9567,9 @@ input.storage-path:focus { border-color: var(--accent); background: var(--bg-pan
 .insp-review-ok { color: var(--ok); }
 .insp-review-wait { color: var(--warn); }
 
+/* MICRO-PT119 · a dialog opened FROM the facing text (a refusal, «other
+   language…») comes above it: under the veil it was never seen */
+body:has(.ff-veil) .app-dialog { z-index: 9100; }
 .ff-veil { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center;
   background: color-mix(in srgb, #000 38%, transparent); }
 .ff-card { box-sizing: border-box; width: min(920px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto;
@@ -10404,6 +10425,10 @@ tr.tt-hidden { display: none; }
    comes from, the items, what is seen, the version forced, the tools), the
    document's scene with its marks, the document's own reader */
 .viewer-bar.vw-bar { flex-wrap: wrap; row-gap: 4px; }
+/* MICRO-PT119 · the media viewer's gestures: one row that scrolls, never a
+   column of six buttons over the photos (the narrow sector under the Inspector) */
+.vw-bar .mv-acts { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; max-width: 100%; flex: 1 1 100%; min-width: 0; scrollbar-width: thin; }
+.vw-bar .mv-acts > .tv-act { flex: 0 0 auto; white-space: nowrap; }
 .vw-keep { padding: 1px 6px; opacity: 0.55; }
 .vw-keep.on { opacity: 1; background: var(--accent-soft, #fdf2c4); }
 .vw-title { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
@@ -12520,7 +12545,11 @@ button.uo-col { cursor: pointer; }
 .door-dosco .door-dosco-all input[type="text"] { width: 9em; }
 /* MICRO-PT99 · the list of the sources: its preview scrolls, the table of the
    differences keeps inside the card (long citations wrap, cut at 240 characters) */
-.door-body.slist-body { max-width: 760px; max-height: 64vh; overflow: auto; }
+/* MICRO-PT119 · the list of the sources is a table of five columns: the card
+   takes the room it needs (it was the dialogs' 430px, and «In the graph / In
+   the sheet» went to the line word by word) */
+.app-dialog[data-app-dialog="source-list"] .modal-card { width: min(920px, 94vw); max-width: min(920px, 94vw); }
+.door-body.slist-body { max-width: none; max-height: 64vh; overflow: auto; }
 .slist-body .slist-table { table-layout: fixed; }
 .slist-body .slist-table th:nth-child(1) { width: 6.5em; }
 .slist-body .slist-table th:nth-child(2) { width: 7em; }

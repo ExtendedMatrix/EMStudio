@@ -59,7 +59,7 @@ import {
   type FacetRow,
   type FacetSelection,
 } from "./facets";
-import { t } from "./i18n";
+import { t, tn } from "./i18n";
 import { commitField, confirmOnMultiEnter, multiHint, type MultiScope } from "./multi-edit";
 import { describeFile, filesOfDocument } from "./file-states";
 import { docFilesHtml } from "./file-states-ui";
@@ -259,7 +259,7 @@ function syncColumnFilters(host: EmDataHost): void {
   let hidden = 0;
   for (const tb of host.body.querySelectorAll<HTMLTableElement>("table[data-tt='1']"))
     hidden += Number(tb.dataset.ttTotal ?? 0) - Number(tb.dataset.ttShown ?? 0);
-  if (count) count.textContent = t("table.rows", { n: String(Math.max(0, base - hidden)) });
+  if (count) count.textContent = tn("table.rows", Math.max(0, base - hidden));
 }
 
 /** Unregister a host — ownership is explicit (WIN-FIX1). */
@@ -534,7 +534,7 @@ function filterBarHtml(host: EmDataHost, st: TableState, defs: FacetDef[],
     btns + toks +
     `<button class="fclear" type="button" data-fclear="1"${any ? "" : " hidden"}>${escapeHtml(t("table.clear"))}</button>` +
     `<span class="fgrow"></span>` +
-    `<span class="fcount">${escapeHtml(t("table.rows", { n: String(count) }))}</span>` +
+    `<span class="fcount">${escapeHtml(tn("table.rows", Number(count)))}</span>` +
     `</div>`;
 }
 

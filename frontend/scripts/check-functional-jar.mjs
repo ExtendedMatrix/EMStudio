@@ -537,7 +537,10 @@ try {
       await H(r.page, ([d, p]) => window.__EM_DRAG__.openAt(d, p), [doc, REAL]);
       await r.page.waitForFunction(() => window.__EM_DRAG__.allNodes().some((n) => n.name === "SU003"), null, { timeout: 120000 });
     }
-    await r.page.click('[data-ws="functional"]');
+    // MICRO-PT119 · the road of today: no tab «Palinsesto» on the bar (PT92 P1),
+    // the desk opens from its «+» model, as in part 3
+    await r.page.waitForFunction(() => !!window.__EM_PT92__?.palimpsest, null, { timeout: 30000 });
+    ok(!!(await H(r.page, () => window.__EM_PT92__.palimpsest())), "the real case: the palimpsest's desk opens from the «+» model (PT92)");
     await waitHits(r.page, { scope: ".tile-fmbody", kind: "unit" }, { timeout: 90000 });
     const a = (await H(r.page, () => window.__EM_DRAG__.functionalMatrix())).answer;
     const id = Object.fromEntries(a.units.map((u) => [u.name, u.id]));
