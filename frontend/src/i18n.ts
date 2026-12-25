@@ -23050,7 +23050,7 @@ const IT: Dict = {
   "mc.scopeFileHint": "Ciò che scrivi qui cambia solo questo file.",
   "mc.fromProvenance": "dalla provenienza «{p}»",
   "mc.byPoints": "La cornice è «a punti»: i punti di controllo collocano il modello (controllo), la carta non dichiara la collocazione.",
-  "mc.left": "Ancora da chiedere: {n} campi. Puoi far entrare lo stesso; la carta si corregge poi nell'Inspector.",
+  "mc.left": "Ancora da chiedere: {n} campi. Puoi far entrare lo stesso; la carta si corregge poi nell'Ispettore.",
   "mc.complete": "La carta è completa.",
   "mc.leftList": "da chiedere: {list}",
   "mc.field.made_by": "Fatto da",

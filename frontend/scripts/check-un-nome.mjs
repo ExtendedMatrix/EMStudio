@@ -138,6 +138,11 @@ const prefixes = [...new Set([...corpus.matchAll(/[`"']([a-zA-Z][\w.-]*\.)(?:\$\
 const plural = (k) => k.replace(/\.(one|other|few|many|two|zero)$/, "");
 const unnamed = Object.keys(EN).filter((k) => !literal.has(k) && !literal.has(plural(k)) && !prefixes.some((p) => k.startsWith(p))
   && !/^cmds\.syn\./.test(k));
+// MICRO-PT123 p.11 · «Ispettore» in Italian, the identity card's texts (`mc.*`) included:
+// mc.left still said «nell'Inspector» after PT117 (check-ispettore caught it, this check did not)
+eq(hits(IT, /\binspector\b/i), [], "no Italian value says «Inspector» (the window is «Ispettore»)");
+ok(Object.entries(IT).filter(([k]) => k.startsWith("mc.")).length > 20, "the identity card's Italian texts are read (mc.*)");
+ok(/nell'Ispettore\./.test(IT["mc.left"]), "mc.left: «la carta si corregge poi nell'Ispettore»");
 console.log(`check-un-nome: ${unnamed.length} English keys no source names (literal or composed) — candidates, to look at one by one before removing:`);
 console.log("  " + unnamed.slice(0, 40).join(" · ") + (unnamed.length > 40 ? ` · … (${unnamed.length - 40} more)` : ""));
 console.log(`check-un-nome: ${checks} checks passed`);
