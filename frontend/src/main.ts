@@ -370,10 +370,14 @@ import { horizontalsOf, layerKey, layersOfValues, mountLayerSpace, verticalsOf, 
 import { STUDY_ONLY, studyOnlyNodes } from "./study-only";
 import { dataToThree, epsgOf, fmtCoord, frameOffset, georefSummary, gridToScene, isIdentity4, localToCrs, mul4, parseShiftTxt, translation } from "./georef";
 import {
-  actFor, documentNode, documentsOf, effective, entering, frameData, newIngress, stampParameters,
+  actFor, cardItems as ingressCardItems, documentNode, documentsOf, effective, entering, frameData, newIngress, stampParameters,
   type IngressAsset, type IngressState, type PointsFit, type V3 as IngressV3,
 } from "./ingress";
-import { closeIngress, ingressIsOpen, openIngress } from "./ingress-ui";
+import { closeIngress, ingressIsOpen, openIngress, redrawIngress } from "./ingress-ui";
+import { applyCardDelta, cardForAsset, cardLine, correctionCard, placementEditable, provenanceOfCard, type CardStore } from "./ingress-card";
+import { buildModelCardDelta, modelCardOf, readModelCard, type CardGraph as ModelCardGraph, type ModelCard } from "./model-card";
+import { drawCardForm } from "./model-card-ui";
+import { registrationInForce } from "./in-force";
 import { proposalNow, proposeConversion, renderGeorefSection, renderSitePinProposal, type GeorefDeps } from "./georef-panel";
 import { cardModelsOf, chooseGraph, geoObjectOf, modelStateWords, renderGeorefCard, renderGeorefInspector, renderGeorefProvRow, renderObjectGeoref,
   type CardModel, type GeorefCardDeps, type GeorefGraph } from "./georef-card";
@@ -4688,6 +4692,9 @@ window.__EM_SCENE__ = () => {
   collectState: () => collectLast,
   /** MICRO-INGRESSO-ASSET-1 · «Fai entrare» on paths, and the procedure's state */
   ingress: (list: string[]) => ingressFromPaths(list),
+  // MICRO «la carta d'identità» · the card of a model read back (model_card_of, in the page)
+  mcCard: (id: string) => (store ? modelCardOf(store.doc.graph as unknown as ModelCardGraph, id) : null),
+  mcRedraw: () => redrawIngress(),
   ingressState: () => lastIngress,
   /** SPAZIO · `api.measure` of an extractor's place, and of a region */
   measure: (x: string) => {
@@ -6274,6 +6281,7 @@ function renderInspectorInto(host: HTMLElement): void {
     renderCatalogueLine(host, owning, selectedId);       // …and a catalogue's state
     renderPlacedLine(host, owning, selectedId);          // MICRO-PT113 · a model placed by hand: its scale, «Back to a document»
     renderPlacementState(host, owning, selectedId);      // MICRO-PT114 · scale, levelling, orientation, position; «Control points…»
+    renderModelCardPanel(host, owning, selectedId);     // MICRO «la carta d'identità» · who, when, with what, what it represents
     renderAltLabels(host, owning, selectedId);           // A1 · its other labels
     renderChainSection(host, chainUi(owning), selectedId); // CATENA
     renderPoseSection(host, owning, selectedId);         // MICRO-PL10 · a landmark pose: placed, missing
@@ -8414,6 +8422,149 @@ function renderPlacementState(host: HTMLElement, st: DocumentStore, id: string):
   }
   const after = host.querySelector(".insp-placed") ?? host.querySelector(".insp-media-strip") ?? host.querySelector(".insp-head");
   if (after) after.after(box); else host.appendChild(box);
+}
+
+/** MICRO «la carta d'identità del modello» · the Inspector of a model: its
+ *  identity card (s3Dgraphy model_card_of, in the page) beside the four chips,
+ *  and «Correct the card…» — a NEW act (one undo step, signed): the steps take
+ *  the new values, the edges the card no longer says go, the nodes stay; a
+ *  changed placement is a new registration, the old stays as provenance. */
+function renderModelCardPanel(host: HTMLElement, st: DocumentStore, id: string): void {
+  const n = st.node(id);
+  if (!n) return;
+  const nt = String(n.node_type);
+  if (!(nt === "resource" || nt === "document" || nt.startsWith("representation_model"))) return;
+  const m = gcpModelOf(st, id);
+  if (!m) return;
+  const g = st.doc.graph as unknown as ModelCardGraph;
+  const card = modelCardOf(g, m.resourceId);
+  if (!card) return;
+  const box = document.createElement("div");
+  box.className = "insp-model-card";
+  box.dataset.modelCard = m.resourceId;
+  box.appendChild(Object.assign(document.createElement("div"), { className: "mc-head", textContent: t("mc.title") }));
+  const units = new Map(cardUnits().map((u) => [u.id, u.name]));
+  const rows: Array<[string, string]> = [
+    ["made_by", [card.made_by?.name, card.made_by?.orcid].filter(Boolean).join(" · ")],
+    ["date", card.date ?? ""],
+    ["method", card.method ? t(`mc.method.${card.method}`) : ""],
+    ["device", [card.device?.make, card.device?.model, card.device?.serial ? `#${card.device.serial}` : ""].filter(Boolean).join(" ")],
+    ["app", [card.app?.name, card.app?.version].filter(Boolean).join(" ")],
+    ["software", [card.software?.name, card.software?.version].filter(Boolean).join(" ")],
+    ["represents", card.represents.map((u) => units.get(u) ?? st.node(u)?.name ?? u).join(", ")],
+  ];
+  // what the file said of itself, kept on the registration in force (s3Dgraphy raw_values)
+  const h = card.file_hints;
+  const raw = [card.unit ?? "", h.heading != null ? t("mc.raw.heading", { v: String(h.heading) }) : "",
+    h.latitude != null && h.longitude != null ? t("mc.raw.gps", { lat: String(h.latitude), lon: String(h.longitude) }) : "",
+    h.altitude != null ? t("mc.raw.altitude", { v: String(h.altitude) }) : ""].filter(Boolean).join(" · ");
+  if (raw) rows.push(["raw", raw]);
+  const dl = document.createElement("dl");
+  dl.className = "mc-read";
+  for (const [f, v] of rows) {
+    const dt = document.createElement("dt"); dt.textContent = t(`mc.field.${f}`);
+    const dd = document.createElement("dd"); dd.textContent = v || t("mc.src.ask"); dd.dataset.cardField = f;
+    if (!v) dd.classList.add("mc-missing");
+    // where the value came from: read from the file, declared (s3Dgraphy field_sources), or only in the graph
+    const src = f === "raw" ? (card.sources.unit === "ask" ? "file" : card.sources.unit) : card.sources[f];
+    if (v && src && src !== "ask") {
+      dd.dataset.cardSource = src;
+      dd.appendChild(Object.assign(document.createElement("span"), { className: "mc-src", textContent: t(`mc.src.${src}`) }));
+    }
+    dl.append(dt, dd);
+  }
+  box.appendChild(dl);
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "tv-act"; b.dataset.cardCorrect = m.resourceId; b.textContent = t("mc.correct"); b.title = t("mc.correctTitle");
+  b.addEventListener("click", () => openCardCorrection(m.resourceId, m.name));
+  box.appendChild(b);
+  const after = host.querySelector(".insp-placement") ?? host.querySelector(".insp-placed") ?? host.querySelector(".insp-head");
+  if (after) after.after(box); else host.appendChild(box);
+}
+
+/** the checksum of a model's resource: implicit, or its entry file's */
+function modelChecksum(st: DocumentStore, resId: string): string {
+  const d = (st.node(resId)?.data ?? {}) as Record<string, unknown>;
+  if (d.checksum) return String(d.checksum);
+  for (const e of st.doc.graph.edges) if (e.source === resId && e.edge_type === "has_file") {
+    const c = (st.node(e.target)?.data ?? {}) as Record<string, unknown>;
+    if (c.checksum) return String(c.checksum);
+  }
+  return "";
+}
+
+/** «Correct the card…»: the card read back, in the form; Save writes it as a
+ *  new act (ONE undo step) */
+function openCardCorrection(resId: string, name: string): HTMLElement | null {
+  const st = store;
+  if (!st) return null;
+  if (refuseReadOnly()) return null;
+  const g = st.doc.graph as unknown as ModelCardGraph;
+  const read = modelCardOf(g, resId);
+  if (!read) return null;
+  const work: ModelCard = JSON.parse(JSON.stringify(read)) as ModelCard;
+  const inForce = registrationInForce(st.doc.graph as unknown as PlaceGraph, resId);
+  const placementMay = placementEditable(g, inForce);
+  document.querySelector(".modal[data-card-correction]")?.remove();
+  const modal = document.createElement("div");
+  modal.className = "modal";
+  modal.dataset.cardCorrection = resId;
+  const box = document.createElement("div");
+  box.className = "modal-card mc-modal";
+  modal.appendChild(box);
+  const close = (): void => { modal.remove(); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (e: KeyboardEvent): void => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+  const draw = (): void => {
+    box.textContent = "";
+    const head = document.createElement("div"); head.className = "modal-head";
+    head.appendChild(Object.assign(document.createElement("span"), { textContent: t("mc.correctHead", { name }) }));
+    const body = document.createElement("div"); body.className = "modal-body";
+    body.appendChild(Object.assign(document.createElement("p"), { className: "settings-hint", textContent: t("mc.correctHint") }));
+    drawCardForm(body, {
+      get: (f) => ({ value: f.startsWith("placement.") ? work.placement[f.slice(10)] ?? null : (work as unknown as Record<string, unknown>)[f] ?? null,
+        source: work.sources[f] ?? "ask" }),
+      set: (f, v) => {
+        if (f.startsWith("placement.")) { if (v) work.placement[f.slice(10)] = v as never; else delete work.placement[f.slice(10)]; }
+        else (work as unknown as Record<string, unknown>)[f] = f === "represents" ? (v ?? []) : v;
+        work.sources[f] = "declared";
+      },
+      units: () => cardUnits(),
+      placementLocked: placementMay ? null : t("mc.placedElsewhere"),
+      changed: () => draw(),
+      t: (k, v) => t(k, v as never),
+    });
+    const foot = document.createElement("div"); foot.className = "modal-foot";
+    const cancel = Object.assign(document.createElement("button"), { textContent: t("mc.cancel") });
+    cancel.dataset.a = "cancel"; cancel.onclick = close;
+    const save = Object.assign(document.createElement("button"), { textContent: t("mc.save"), className: "primary" });
+    save.dataset.a = "save";
+    save.onclick = () => { if (saveCardCorrection(st, resId, name, read, work, placementMay)) close(); };
+    foot.append(cancel, save);
+    box.append(head, body, foot);
+  };
+  draw();
+  modal.addEventListener("pointerdown", (e) => { if (e.target === modal) close(); });
+  document.addEventListener("keydown", onKey, true);
+  document.body.appendChild(modal);
+  return modal;
+}
+
+/** the correction written: s3Dgraphy's delta of the corrected card, applied as
+ *  a correction (ingress-card.ts applyCardDelta), one undo step */
+function saveCardCorrection(st: DocumentStore, resId: string, name: string, read: ModelCard, typed: ModelCard, placementMay: boolean): boolean {
+  if (JSON.stringify({ ...read, sources: {} }) === JSON.stringify({ ...typed, sources: {} })) { toast(t("mc.nothingChanged")); return true; }
+  const card = correctionCard(read, typed, placementMay);
+  const out = buildModelCardDelta(card, { checksum: modelChecksum(st, resId), node_id: resId, author: cardAuthor(), at: new Date().toISOString(),
+    graph: st.doc.graph as unknown as ModelCardGraph });
+  if (!out.ok) { toast(t("mc.lineRefused", { name, why: out.message })); return false; }
+  st.batch(() => { applyCardDelta(cardStore(st), out, { correct: true, previous: read }); });
+  // s3Dgraphy writes no registration when nothing is measured: the one in force stays — said
+  if (Object.keys(card.placement).length && !out.transform_id) toast(t("mc.correctNothingMeasured", { name }));
+  const line = t("mc.corrected", { name, card: cardLine(typed, { method: (m) => t(`mc.method.${m}`) }) || "—" });
+  toastUndo(line, st);
+  logInfo(line, [resId]);
+  refreshInspector();
+  return true;
 }
 
 /** The Inspector of a placed model: «not to scale», the placement in force
@@ -76661,9 +76812,86 @@ async function openIngressOn(assets: IngressAsset[], folder: string, masters: Re
     licenses: () => ["CC-BY-4.0", "CC-BY-SA-4.0", "CC-BY-NC-4.0", "CC-BY-NC-SA-4.0", "CC0-1.0", STUDY_ONLY],
     enter: (s) => runIngress(s),
     hasGraph: () => !!store,
+    units: () => cardUnits(),
     onClose: () => { renderStorage(); },
   });
+  void readIngressCards(state);
 }
+
+/** MICRO «la carta d'identità» · the units a model may represent: the
+ *  stratigraphic nodes of the study (the datamodel's class hierarchy) */
+function cardUnits(): Array<{ id: string; name: string }> {
+  return (store?.doc.graph.nodes ?? []).filter((n) => !isRemoved(n) && isStratigraphicType(n.node_type))
+    .map((n) => ({ id: n.id, name: String(n.name ?? n.id) }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+
+/** the bytes a card needs, read through the bridge with a Range: a glb's
+ *  header and JSON chunk, a ply's header; a usdz whole (its directory is at
+ *  the end) up to 256 MB. Null: not one of the three, or not readable. */
+const CARD_FORMAT = /\.(glb|ply|usdz)$/i;
+async function cardBytes(path: string, size: number): Promise<Uint8Array | null> {
+  if (!CARD_FORMAT.test(path)) return null;
+  const url = await fsFileUrl(path);
+  const range = async (a: number, b: number): Promise<Uint8Array> => {
+    const r = await fetch(url, { headers: { Range: `bytes=${a}-${b}` } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const buf = new Uint8Array(await r.arrayBuffer());
+    return r.status === 206 ? buf : buf.subarray(a, b + 1);
+  };
+  if (/\.glb$/i.test(path)) {
+    const head = await range(0, 19);
+    if (head.length < 20) return head;
+    const n = new DataView(head.buffer, head.byteOffset, 20).getUint32(12, true);
+    return n > 64 * 1024 * 1024 ? head : await range(0, 19 + n);
+  }
+  if (/\.ply$/i.test(path)) return await range(0, 16383);
+  if (size > 256 * 1024 * 1024) return null;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+/** what each file of the ingress says about itself (s3Dgraphy read_model_card,
+ *  in the page): read once the dialog is open, then drawn again. When every
+ *  file that says something proposes the same provenance (a phone's LiDAR app,
+ *  Metashape, RealityScan), the lot's provenance follows — a proposal. */
+async function readIngressCards(s: IngressState): Promise<void> {
+  const files = s.assets.filter((a) => a.type === "file" && CARD_FORMAT.test(a.name));
+  if (!files.length) return;
+  s.card.reading = true;
+  redrawIngress();
+  for (const a of files) {
+    try {
+      const raw = await cardBytes(a.path, a.size);
+      if (raw) s.card.fromFile[a.path] = await readModelCard(raw, a.name);
+    } catch { if (!s.card.unread.includes(a.path)) s.card.unread.push(a.path); }
+    if (lastIngress !== s) return;
+  }
+  s.card.reading = false;
+  const proposed = [...new Set(Object.values(s.card.fromFile).map(provenanceOfCard).filter((p): p is NonNullable<typeof p> => !!p))];
+  if (proposed.length === 1 && proposed[0] !== s.doc.provenance) {
+    s.doc.provenance = proposed[0];
+    if (proposed[0] === "lidar") s.frame.scale = false;
+  }
+  redrawIngress();
+}
+
+/** the DocumentStore as the card's delta needs it (ingress-card.ts CardStore) */
+function cardStore(st: DocumentStore): CardStore {
+  return {
+    node: (id) => { const n = st.node(id); return n && !isRemoved(n) ? n as unknown as ReturnType<CardStore["node"]> : null; },
+    edges: () => st.doc.graph.edges.filter((e) => !(e as { removed?: unknown }).removed)
+      .map((e) => ({ source: e.source, target: e.target, edge_type: String(e.edge_type ?? "") })),
+    addNode: (n) => { st.addNode(n as unknown as EmNode); },
+    addEdge: (a, b, ty, id) => { st.addEdge(a, b, ty, undefined, id); },
+    setField: (id, f, v) => { if (v === null || v === undefined) st.clearField(id, f); else st.setField(id, f, v); },
+    removeEdge: (a, b, ty) => { const e = st.doc.graph.edges.find((x) => x.source === a && x.target === b && x.edge_type === ty); if (e) st.deleteEdge(e); },
+  };
+}
+
+/** who an act of the card is stamped by: the ORCID iD signed in, else null */
+const cardAuthor = (): string | null => signingIdentity()?.orcid || null;
 
 /** the last procedure opened (the probes read it) */
 let lastIngress: IngressState | null = null;
@@ -76787,6 +77015,8 @@ async function runIngress(s: IngressState): Promise<{ ok: boolean; lines: string
   // 3 · the graph: documents, resources, frame, registration, rights — one undo step
   const madeDocs: string[] = [];
   const blendExports: Array<{ blend: string; object: string }> = [];
+  const cardLines: string[] = [];
+  const cardAt = new Date().toISOString();
   st.batch(() => {
     const regId = registration ? String(registration.nodes[0].id) : "";
     if (registration) {
@@ -76854,9 +77084,27 @@ async function runIngress(s: IngressState): Promise<{ ok: boolean; lines: string
         else if (e.frameMode === "points" && regId) st.addEdge(resId, regId, "has_registration_transform");
         if (licenseId) st.addEdge(resId, licenseId, "has_license");
         if (embargoId) st.addEdge(resId, embargoId, "has_embargo");
+        // MICRO «la carta d'identità» · the model's card, by s3Dgraphy's own
+        // function (model-card.ts), on the resource the stamp made
+        const r = a.type === "file" ? stamped.get(a.path) : undefined;
+        const item = ingressCardItems(s).find((x) => x.path === a.path);
+        if (r && item) {
+          const card = cardForAsset(s.card, item);
+          const out = buildModelCardDelta(card, { checksum: r.digest || String(((st.node(resId)?.data ?? {}) as Record<string, unknown>).checksum ?? ""),
+            node_id: resId, filename: a.name, media_type: r.media ?? null, author: cardAuthor(), at: cardAt,
+            graph: st.doc.graph as unknown as ModelCardGraph });
+          if (!out.ok) cardLines.push(t("mc.lineRefused", { name: a.name, why: out.message }));
+          else {
+            applyCardDelta(cardStore(st), out);
+            cardLines.push(t("mc.lineWritten", { name: a.name, card: cardLine(card, { method: (m) => t(`mc.method.${m}`) }) || "—" }));
+            // nothing measured: s3Dgraphy writes no registration — said, not hidden
+            if (Object.values(card.placement).some((p) => p?.origin) && !out.transform_id) cardLines.push(t("mc.lineNothingMeasured", { name: a.name }));
+          }
+        }
       }
     }
   });
+  lines.push(...cardLines);
   if (madeDocs.length) lines.unshift(tn("ingress.lineDocs", madeDocs.length, { names: madeDocs.join(", ") }));
   // 4 · a .blend's objects: «Esporta come master» is EM Tools' and it changes
   // the graph, so only the Blender that has the .blend OPEN does it (a

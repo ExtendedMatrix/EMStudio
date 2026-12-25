@@ -34,6 +34,8 @@
  * `check-ingress.mjs` reads this module.
  */
 
+import { newCardChoice, type CardChoice, type CardItem } from "./ingress-card";
+
 export type IngressStep = "choose" | "frame" | "document" | "stamp" | "after";
 /** V2 · the frame first, then the document */
 export const STEPS: readonly IngressStep[] = ["choose", "frame", "document", "stamp", "after"];
@@ -153,6 +155,9 @@ export interface IngressState {
   stamp: StampChoice;
   after: After;
   overrides: Record<string, AssetOverride>;
+  /** MICRO «la carta d'identità» · the model's identity card: what each file
+   *  says, what the lot declares, what one file changes (ingress-card.ts) */
+  card: CardChoice;
 }
 
 export interface IngressContext {
@@ -211,8 +216,13 @@ export function newIngress(assets: IngressAsset[], ctx: IngressContext): Ingress
     },
     after: "nothing",
     overrides: {},
+    card: newCardChoice(),
   };
 }
+
+/** the files of the lot that carry a card (a file with bytes: not a folder, not a .blend's object) */
+export const cardItems = (s: IngressState): CardItem[] => entering(s).filter((a) => a.type === "file")
+  .map((a) => { const e = effective(s, a); return { path: a.path, provenance: e.provenance, byPoints: e.frameMode === "points" }; });
 
 /** «muro_nord-2026.obj» → «muro nord 2026» (doc-form's `descriptionFromFile`) */
 export function descriptionOf(filename: string): string {

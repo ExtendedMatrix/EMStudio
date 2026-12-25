@@ -14,8 +14,11 @@ import {
   AFTERS, FRAME_MODES, MASTER_KINDS, PROVENANCES, STEPS,
   documentsOf, effective, entering, frameMissing, nextPointId, pairs, readyToEnter,
   residualText, scaleAllowed, summary,
+  cardItems,
   type ControlPoint, type IngressState, type PointsFit, type V3,
 } from "./ingress";
+import { cardForAsset, cardLine, declare, lotView, stillToAsk, undeclare } from "./ingress-card";
+import { drawCardForm } from "./model-card-ui";
 
 export interface IngressViewer { dispose(): void; setMarkers?(m: Array<{ id: string; label: string; vertices: V3[]; selected?: boolean }>): void }
 
@@ -38,6 +41,8 @@ export interface IngressDeps {
   enter(state: IngressState): Promise<{ ok: boolean; lines: string[] }>;
   /** the graph has no open document: the dialog says it and does not enter */
   hasGraph(): boolean;
+  /** the units a model may represent (the card's «what it represents») */
+  units?(): Array<{ id: string; name: string }>;
   onClose(): void;
 }
 
@@ -49,6 +54,10 @@ let viewerStage: HTMLElement | null = null;
 let viewerUrl = "";
 
 export function ingressIsOpen(): boolean { return !!openBox; }
+
+let redraw: (() => void) | null = null;
+/** the dialog drawn again (the files' cards read after it opened) */
+export function redrawIngress(): void { if (openBox) redraw?.(); }
 
 export function closeIngress(): void {
   openViewer?.dispose();
@@ -125,7 +134,9 @@ export function openIngress(s: IngressState, deps: IngressDeps): HTMLElement {
   let markerFile = "";
   let fileNote = "";
 
-  function close(): void { closeIngress(); deps.onClose(); }
+  function close(): void { closeIngress(); redraw = null; deps.onClose(); }
+  /** the card's scope: "" = the whole lot, else one file's path */
+  let cardScope = "";
 
   const taken = (): string[] => deps.takenNames();
 
@@ -561,6 +572,53 @@ export function openIngress(s: IngressState, deps: IngressDeps): HTMLElement {
       tx.onchange = () => { d.provenanceText = tx.value; draw(); };
       body.appendChild(field(t("ingress.doc.provenanceText"), tx));
     }
+    drawCard(body);
+  }
+
+  // ── the identity card (MICRO «la carta d'identità del modello») ────────────
+  function drawCard(body: HTMLElement): void {
+    const items = cardItems(s);
+    const sec = el("section", "ingress-card");
+    sec.dataset.ingressCard = cardScope || "lot";
+    sec.appendChild(el("h4", "", t("mc.title")));
+    if (!items.length) { sec.appendChild(el("p", "ingress-note", t("mc.noFile"))); body.appendChild(sec); return; }
+    if (s.card.reading) sec.appendChild(el("p", "ingress-note", t("mc.reading")));
+    const unread = items.filter((it) => s.card.unread.includes(it.path)).length;
+    if (unread) sec.appendChild(el("p", "ingress-note", tn("mc.unread", unread)));
+    if (!items.some((it) => it.path === cardScope)) cardScope = "";
+    if (items.length > 1) {
+      const sl = el("select");
+      sl.dataset.field = "card-scope";
+      const all = el("option", "", t("mc.scopeLot", { n: String(items.length) })); all.value = ""; sl.appendChild(all);
+      for (const it of items) { const o = el("option", "", basename(it.path)); o.value = it.path; sl.appendChild(o); }
+      sl.value = cardScope;
+      sl.onchange = () => { cardScope = sl.value; draw(); };
+      const l = el("label", "ingress-field", t("mc.scope"));
+      l.appendChild(sl);
+      sec.appendChild(l);
+      sec.appendChild(el("p", "ingress-note", cardScope ? t("mc.scopeFileHint") : t("mc.scopeLotHint")));
+    }
+    const it = items.find((x) => x.path === cardScope) ?? null;
+    const byPoints = (it ? [it] : items).some((x) => x.byPoints);
+    drawCardForm(sec, {
+      get: (f) => {
+        if (!it) return lotView(s.card, items, f);
+        const c = cardForAsset(s.card, it);
+        const v = f.startsWith("placement.") ? c.placement[f.slice(10)] ?? null : (c as unknown as Record<string, unknown>)[f];
+        return { value: v ?? null, source: c.sources[f] ?? "ask" };
+      },
+      set: (f, v) => declare(s.card, f, v, it?.path),
+      reset: (f) => undeclare(s.card, f, it?.path),
+      units: () => deps.units?.() ?? [],
+      methodFrom: t("mc.fromProvenance", { p: t(`ingress.provenance.${it ? it.provenance : s.doc.provenance}`) }),
+      placementLocked: byPoints ? t("mc.byPoints") : null,
+      changed: () => draw(),
+      t: (k, v) => t(k, v as never),
+    });
+    const left = (it ? [it] : items).map((x) => stillToAsk(cardForAsset(s.card, x)).length);
+    const most = Math.max(...left);
+    sec.appendChild(el("p", "ingress-note mc-left", most ? t("mc.left", { n: String(most) }) : t("mc.complete")));
+    body.appendChild(sec);
   }
 
   // ── 4 · Stamp ──────────────────────────────────────────────────────────────
@@ -634,6 +692,21 @@ export function openIngress(s: IngressState, deps: IngressDeps): HTMLElement {
       table.appendChild(tr);
     }
     body.appendChild(table);
+    // the identity card of each model, in a line, and what is still to be asked
+    const items = cardItems(s);
+    if (items.length) {
+      body.appendChild(el("h4", "", t("mc.title")));
+      const ul = el("ul", "ingress-cards");
+      for (const it of items.slice(0, 12)) {
+        const c = cardForAsset(s.card, it);
+        const left = stillToAsk(c);
+        const li = el("li", "", `${basename(it.path)} — ${cardLine(c, { method: (m) => t(`mc.method.${m}`) }) || "—"}`
+          + (left.length ? ` · ${t("mc.leftList", { list: left.map((f) => t(`mc.field.${f}`)).join(", ") })}` : ""));
+        li.dataset.cardOf = it.path;
+        ul.appendChild(li);
+      }
+      body.appendChild(ul);
+    }
     body.appendChild(chainPicture());
     const fm = frameMissing(s.frame);
     if (fm) body.appendChild(el("p", "ingress-why", t(fm)));
@@ -655,6 +728,7 @@ export function openIngress(s: IngressState, deps: IngressDeps): HTMLElement {
     if (openBox) draw();
   }
 
+  redraw = draw;
   draw();
   queueMicrotask(() => box.querySelector<HTMLElement>(".ingress-step.on button")?.focus());
   return veil;
