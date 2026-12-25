@@ -57,6 +57,13 @@ const NOISE = [
   // its own, with no stack. Only for a URL that is NOT the app: one of the
   // app's own files failing to load is a failure, and is reported.
   (text, url) => text === "Failed to load resource: net::ERR_CONNECTION_REFUSED" && !!url && !url.startsWith(APP),
+  // MICRO-PT110 made the page served under `/em/studio/` ask the node that
+  // served it (`servingNode`: `<origin>/em/v1/…`) when the bridge does not
+  // answer; `vite preview` serves the page there but is not a node, so its
+  // node routes answer 404. Only the node's API (`/em/v1/`), never the app's
+  // own files (`/em/studio/…`), which stay a failure (MICRO-PT111).
+  (text, url) => /^Failed to load resource: the server responded with a status of 404/.test(text)
+    && !!url && !!APP && url.startsWith(new URL("/em/v1/", APP).href),
 ];
 
 const require_pw = async () => {
