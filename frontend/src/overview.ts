@@ -54,7 +54,7 @@ export function buildOverview(
   root.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;   // a right-click is not a move of the view
     dragging = true;
-    root.setPointerCapture(e.pointerId);
+    try { root.setPointerCapture(e.pointerId); } catch { /* MICRO-PT112 · a pointer already gone: the drag goes on without capture */ }
     const r = root.getBoundingClientRect();
     const w = toWorld(e.clientX - r.left, e.clientY - r.top);
     onMove(w.x, w.y);

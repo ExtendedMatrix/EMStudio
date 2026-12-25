@@ -2996,6 +2996,7 @@ function armView(wrap: HTMLElement, winId: string): void {
   wrap.addEventListener("gesturestart", (e) => { e.preventDefault(); gs = 1; });
   wrap.addEventListener("gesturechange", (e) => {
     e.preventDefault();
+    if (fingers.size >= 2) return;   // MICRO-PT112 · the fingers' pinch is zoomed below (WebKit sends both)
     const g = e as Event & { scale?: number; clientX?: number; clientY?: number };
     const sc = typeof g.scale === "number" && g.scale > 0 ? g.scale : 1;
     const r = wrap.getBoundingClientRect();
@@ -3005,6 +3006,57 @@ function armView(wrap: HTMLElement, winId: string): void {
     setFmView(winId, { k, x: px - (px - v.x) * (k / v.k), y: py - (py - v.y) * (k / v.k) });
     gs = sc;
   });
+  // MICRO-PT112 · the fingers, as on the graph's canvas: one finger on the
+  // empty drawing moves the view, two move it anywhere and the pinch zooms
+  // between them (a press on a circle, a brace, a handle stays the drawing's)
+  const fingers = new Map<number, { x: number; y: number }>();
+  let prev: [{ x: number; y: number }, { x: number; y: number }] | null = null;
+  let slid = false;
+  const pairNow = (): [{ x: number; y: number }, { x: number; y: number }] | null => {
+    const v = [...fingers.values()];
+    return v.length >= 2 ? [v[0], v[1]] : null;
+  };
+  wrap.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType !== "touch") return;
+    fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (fingers.size === 1 && pickAt(wrap, ev.clientX, ev.clientY)?.top) { fingers.delete(ev.pointerId); return; }
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    try { wrap.setPointerCapture(ev.pointerId); } catch { /* a pointer already gone */ }
+    if (fingers.size === 1) slid = false;
+    prev = pairNow();
+  }, true);
+  wrap.addEventListener("pointermove", (ev) => {
+    const was = fingers.get(ev.pointerId);
+    if (ev.pointerType !== "touch" || !was) return;
+    ev.stopImmediatePropagation();
+    fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    slid = true;
+    const v = fmView(winId);
+    const now = pairNow();
+    if (now && prev) {
+      const r = wrap.getBoundingClientRect();
+      const m0 = { x: (prev[0].x + prev[1].x) / 2, y: (prev[0].y + prev[1].y) / 2 };
+      const m1 = { x: (now[0].x + now[1].x) / 2, y: (now[0].y + now[1].y) / 2 };
+      const d0 = Math.hypot(prev[0].x - prev[1].x, prev[0].y - prev[1].y), d1 = Math.hypot(now[0].x - now[1].x, now[0].y - now[1].y);
+      const k = d0 > 1 && d1 > 1 ? Math.max(ENGINE_MIN_K, Math.min(ENGINE_MAX_K, v.k * (d1 / d0))) : v.k;
+      const px = m1.x - r.left, py = m1.y - r.top;
+      const x = v.x + m1.x - m0.x, y = v.y + m1.y - m0.y;
+      setFmView(winId, { k, x: px - (px - x) * (k / v.k), y: py - (py - y) * (k / v.k) });
+      prev = now;
+    } else if (fingers.size === 1) {
+      setFmView(winId, { x: v.x + ev.clientX - was.x, y: v.y + ev.clientY - was.y });
+      prev = null;
+    }
+  }, true);
+  const lift = (ev: PointerEvent): void => {
+    if (!fingers.delete(ev.pointerId)) return;
+    ev.stopImmediatePropagation();
+    prev = pairNow();
+    if (!fingers.size && slid) { dragJustEnded = true; setTimeout(() => { dragJustEnded = false; }, 0); }
+  };
+  wrap.addEventListener("pointerup", lift, true);
+  wrap.addEventListener("pointercancel", lift, true);
   wrap.addEventListener("pointerdown", (ev) => {
     const pan = ev.button === 1 || (ev.button === 0 && spaceDown);
     if (!pan) return;

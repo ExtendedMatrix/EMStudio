@@ -6055,9 +6055,37 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       // WebKit (Safari, the desktop's WKWebView) gives a pinch as gestures
       let gestureScale = 1;
       const onGestureStart = (e: Event) => { e.preventDefault(); gestureScale = 1; };
+      // MICRO-PT112 · the fingers in the Space, coherent with the map's: one
+      // finger turns and two slide (OrbitControls' touches; its dolly is off,
+      // the wheel is ours), and the pinch zooms HERE, toward the point between
+      // the fingers, as the wheel and the trackpad's pinch do
+      const fingers3 = new Map<number, { x: number; y: number }>();
+      let pinch3 = 0;
+      const pair3 = (): [{ x: number; y: number }, { x: number; y: number }] | null => {
+        const v = [...fingers3.values()];
+        return v.length >= 2 ? [v[0], v[1]] : null;
+      };
+      const pinchDist3 = (): number => { const p = pair3(); return p ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0; };
+      const touchDown3 = (e: PointerEvent) => {
+        if (e.pointerType !== "touch") return;
+        fingers3.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        pinch3 = pinchDist3();
+      };
+      const touchMove3 = (e: PointerEvent) => {
+        if (e.pointerType !== "touch" || !fingers3.has(e.pointerId)) return;
+        fingers3.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const p = pair3();
+        if (!p || geo?.ownsPointer()) return;
+        const d = pinchDist3();
+        if (pinch3 > 1 && d > 1 && Math.abs(d - pinch3) > 0.5)
+          zoomAt((p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2, Math.min(1.5, Math.max(1 / 1.5, pinch3 / d)));
+        pinch3 = d;
+      };
+      const touchUp3 = (e: PointerEvent) => { if (fingers3.delete(e.pointerId)) pinch3 = pinchDist3(); };
       const onGestureChange = (e: Event) => {
         if (geo?.ownsPointer()) return;   // MICRO-GEOGLOBO · the globe's hands
         e.preventDefault();
+        if (fingers3.size >= 2) return;   // MICRO-PT112 · the fingers' pinch is zoomed above (WebKit sends both)
         const g = e as Event & { scale?: number; clientX?: number; clientY?: number };
         const sc = typeof g.scale === "number" && g.scale > 0 ? g.scale : 1;
         const r = renderer.domElement.getBoundingClientRect();
@@ -6175,6 +6203,10 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
       renderer.domElement.addEventListener("gesturestart", onGestureStart);
       renderer.domElement.addEventListener("gesturechange", onGestureChange);
+      renderer.domElement.addEventListener("pointerdown", touchDown3, true);
+      renderer.domElement.addEventListener("pointermove", touchMove3, true);
+      renderer.domElement.addEventListener("pointerup", touchUp3, true);
+      renderer.domElement.addEventListener("pointercancel", touchUp3, true);
       document.addEventListener("keydown", onKey, true);
       document.addEventListener("pointermove", modalMove, true);
       const onKeyUp = (e: KeyboardEvent) => { if (modal && e.key === "Control") { modal.ctrl = false; modalApply(); } };

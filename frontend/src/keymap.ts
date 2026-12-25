@@ -14,6 +14,8 @@ export interface KeyRow {
   /** the keys as drawn (⌘ ⇧ ⌥ ⌃, words for gestures come from i18n `keyname.*`) */
   keys: string;
   scope: KeyScope;
+  /** MICRO-PT112 · the same thing with the fingers (an i18n `@touch.*` key), when there is one */
+  touch?: string;
 }
 
 export const KEYMAP: KeyRow[] = [
@@ -41,35 +43,36 @@ export const KEYMAP: KeyRow[] = [
   { id: "back", keys: "⌘[ · ⌥←", scope: "graph" },
   { id: "zoomIn", keys: "+ · =", scope: "graph" },
   { id: "zoomOut", keys: "−", scope: "graph" },
-  { id: "pan", keys: "@gesture.spaceDrag", scope: "graph" },
-  { id: "panMiddle", keys: "@gesture.middleDrag", scope: "graph" },
-  { id: "wheel", keys: "@gesture.wheel", scope: "graph" },
-  { id: "click", keys: "@gesture.click", scope: "graph" },
+  { id: "pan", keys: "@gesture.spaceDrag", scope: "graph", touch: "@touch.pan" },
+  { id: "panMiddle", keys: "@gesture.middleDrag", scope: "graph", touch: "@touch.pinchPan" },
+  { id: "wheel", keys: "@gesture.wheel", scope: "graph", touch: "@touch.pinch" },
+  { id: "click", keys: "@gesture.click", scope: "graph", touch: "@touch.tap" },
   { id: "multi", keys: "@gesture.multiClick", scope: "graph" },
-  { id: "marquee", keys: "@gesture.dragEmpty", scope: "graph" },
-  { id: "dblGroup", keys: "@gesture.dblclick", scope: "graph" },
-  { id: "connect", keys: "@gesture.dragHandle", scope: "graph" },
+  { id: "moveNode", keys: "@gesture.dragNode", scope: "graph", touch: "@touch.dragSelected" },
+  { id: "marquee", keys: "@gesture.dragEmpty", scope: "graph", touch: "@touch.longDrag" },
+  { id: "dblGroup", keys: "@gesture.dblclick", scope: "graph", touch: "@touch.doubleTap" },
+  { id: "connect", keys: "@gesture.dragHandle", scope: "graph", touch: "@touch.dragHandle" },
   { id: "connectMenu", keys: "@gesture.shiftRelease", scope: "graph" },
   { id: "detach", keys: "@gesture.shiftDrag", scope: "graph" },
   { id: "laneOnly", keys: "@gesture.altDrop", scope: "graph" },
   { id: "dragEsc", keys: "@gesture.escDrag", scope: "graph" },
-  { id: "rclick", keys: "@gesture.rclick", scope: "graph" },
+  { id: "rclick", keys: "@gesture.rclick", scope: "graph", touch: "@touch.longPress" },
   { id: "laneMenu", keys: "@gesture.rclickLane", scope: "graph" },
-  { id: "longPress", keys: "@gesture.longPress", scope: "graph" },
+  { id: "longPress", keys: "@gesture.longPress", scope: "graph", touch: "@touch.longPress" },
   { id: "layoutFresh", keys: "@gesture.altLayout", scope: "graph" },
   // MICRO-SPAZIO-3D · the Space, with the 3D in focus (E.D., 11 Oct 2026). On
   // Windows and Linux ⌘ is Ctrl; on a Mac Ctrl + click is the right click
-  { id: "s3pick", keys: "@gesture.s3Click", scope: "space" },
+  { id: "s3pick", keys: "@gesture.s3Click", scope: "space", touch: "@touch.tap" },
   { id: "s3pickRm", keys: "@gesture.s3AltClick", scope: "space" },
   { id: "s3menu", keys: "@gesture.s3RightClick", scope: "space" },
-  { id: "s3dbl", keys: "@gesture.dblclick", scope: "space" },
+  { id: "s3dbl", keys: "@gesture.dblclick", scope: "space", touch: "@touch.doubleTap" },
   { id: "s3box", keys: "⇧B", scope: "space" },
   { id: "s3cursor", keys: "@gesture.s3ShiftRight", scope: "space" },
   { id: "s3cursorReset", keys: "⇧C", scope: "space" },
-  { id: "s3wheel", keys: "@gesture.s3Wheel", scope: "space" },
+  { id: "s3wheel", keys: "@gesture.s3Wheel", scope: "space", touch: "@touch.pinch" },
   // MICRO-SPAZIO-3D-2 · the mouse and the trackpad as Blender's (`dragIntent`)
-  { id: "s3orbit", keys: "@gesture.s3Orbit", scope: "space" },
-  { id: "s3pan", keys: "@gesture.s3Pan", scope: "space" },
+  { id: "s3orbit", keys: "@gesture.s3Orbit", scope: "space", touch: "@touch.oneFinger" },
+  { id: "s3pan", keys: "@gesture.s3Pan", scope: "space", touch: "@touch.twoFingers" },
   { id: "s3rightDrag", keys: "@gesture.s3RightDrag", scope: "space" },
   { id: "s3zoomDrag", keys: "@gesture.s3ZoomDrag", scope: "space" },
   { id: "s3boxSel", keys: "@gesture.s3BoxSel", scope: "space" },
@@ -109,8 +112,8 @@ export const KEYMAP: KeyRow[] = [
   { id: "polyFirst", keys: "@gesture.firstVertex", scope: "trace" },
   { id: "bubbleArrows", keys: "↑ ↓ · Enter", scope: "trace" },
   // windows and spaces
-  { id: "corner", keys: "@gesture.dragCorner", scope: "window" },
-  { id: "divider", keys: "@gesture.dragDivider", scope: "window" },
+  { id: "corner", keys: "@gesture.dragCorner", scope: "window", touch: "@touch.dragCorner" },
+  { id: "divider", keys: "@gesture.dragDivider", scope: "window", touch: "@touch.dragDivider" },
   { id: "headerDbl", keys: "@gesture.dblBar", scope: "window" },
   { id: "tabDbl", keys: "@gesture.dblTab", scope: "window" },
   { id: "tabMenu", keys: "@gesture.rclickTab", scope: "window" },
@@ -134,6 +137,11 @@ export const KEYMAP: KeyRow[] = [
 /** The keys as a person reads them: `@gesture.*` is a word, in their language. */
 export function keysText(r: KeyRow, t: (k: string) => string): string {
   return r.keys.startsWith("@") ? t(r.keys.slice(1)) : r.keys;
+}
+
+/** MICRO-PT112 · the fingers' column: the words in their language, or a dash */
+export function touchText(r: KeyRow, t: (k: string) => string): string {
+  return r.touch ? (r.touch.startsWith("@") ? t(r.touch.slice(1)) : r.touch) : "—";
 }
 
 /** The rows whose keys or words contain every word of `q` (case-insensitive). */

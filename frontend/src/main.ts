@@ -439,7 +439,8 @@ import { attachDigestPath, bridgeTree, isArchiveName, openArchive, position, rec
 import { nodeBlobReady, nodeBlobUrl, ownedByNode, setNodeRoad, type FetchFailure } from "./node-road";
 import { assetWhy, digestLocator, embargoUntil as embargoUntilOf, isDigestOnly, isRoomUrl, rebaseRoomUrl, roomStoreBase, storeAddress, storeUrlOf, type AssetWhy } from "./store-url";
 import { isRef3D, resolve3d } from "./embed3d";
-import { KEYMAP, filterKeymap, keysText } from "./keymap";
+import { KEYMAP, filterKeymap, keysText, touchText } from "./keymap";
+import { classifyPress, pinchStep, TapCounter, nearestTarget, HIT_TOL_TOUCH_PX, TOUCH_HINT_KEY, touchHintDue, type Pt } from "./touch-hands";
 import { ReadingFiles } from "./reading-files";
 import * as aiv from "./ai-validation";
 import * as addrs from "./addresses";
@@ -3957,6 +3958,18 @@ window.__EM_SCENE__ = () => {
     return hitTest(s, w.x, w.y, hitTol())?.id ?? null;
   },
   canUndo: () => !!store?.canUndo,
+  /** MICRO-PT112 · Help ▸ Shortcuts, for the checks */
+  showShortcuts: () => showShortcuts(),
+  /** MICRO-PT112 · the focused graph window's camera and canvas, and the gesture in flight */
+  pt112: () => {
+    const cv = graphWindows.get(activeWin().id)?.cv;
+    const r = cv?.getBoundingClientRect();
+    const vp = viewport();
+    return { win: activeWin().id, vp: { x: vp.x, y: vp.y, scale: vp.scale },
+             rect: r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null,
+             dragMode, marquee: !!marquee, connect: !!connect, context: contextStack.length,
+             touchAction: cv ? getComputedStyle(cv).touchAction : null };
+  },
   undo: () => store?.undo(),
   redo: () => store?.redo(),
   /** MICRO-CORSIA-GRUPPI · a node's place in the Matrix's view layout (and in the archive) */
@@ -5359,6 +5372,15 @@ function requestDraw(): void {
   });
 }
 
+/** MICRO-PT112 · a frame of a finger's gesture (pan, pinch): one paint per frame */
+function gestureFrame(_cv: HTMLCanvasElement): void {
+  requestDraw();
+}
+/** …and the paint at its end */
+function gestureEnd(_cv: HTMLCanvasElement): void {
+  draw();
+}
+
 /**
  * MICRO-OVERLAY-PER-FINESTRA p.2 · the frame the next paint waits for, from a
  * window that is SEEN. A hidden or minimised page gets no animation frames
@@ -5787,7 +5809,9 @@ function select(nodeId: string | null): void {
 }
 
 /** TOCCARE · the node hit tolerance in WORLD units: HIT_TOL_PX on screen. */
-const hitTol = (): number => HIT_TOL_PX / viewport().scale;
+// MICRO-PT112 · …and a fingertip's, while a finger is the pointer (a mouse's press puts it back)
+let touchPointer = false;
+const hitTol = (): number => (touchPointer ? HIT_TOL_TOUCH_PX : HIT_TOL_PX) / viewport().scale;
 
 /** Index (into the current scene's edges) of the connector under a world point,
  *  within a scale-aware grab tolerance; -1 if none. Uses the SAME edgeVisible +
@@ -35970,17 +35994,28 @@ function showShortcuts(): void {
   q.setAttribute("aria-label", t("shortcuts.search"));
   const table = document.createElement("table");
   table.className = "shortcuts-table";
-  const label = (r: (typeof KEYMAP)[number]): string => `${keysText(r, t)} ${t(`keys.${r.id}`)}`;
+  // MICRO-PT112 · the fingers' column too, searchable with the rest
+  const label = (r: (typeof KEYMAP)[number]): string => `${keysText(r, t)} ${t(`keys.${r.id}`)} ${r.touch ? touchText(r, t) : ""}`;
   const paint = (): void => {
     table.textContent = "";
     const rows = filterKeymap(KEYMAP, q.value, label);
+    {
+      const tr = document.createElement("tr");
+      tr.className = "shortcuts-cols";
+      for (const k of ["shortcuts.colKeys", "shortcuts.colWhat", "shortcuts.colTouch"]) {
+        const th = document.createElement("th");
+        th.textContent = t(k);
+        tr.appendChild(th);
+      }
+      table.appendChild(tr);
+    }
     let scope = "";
     for (const r of rows) {
       if (r.scope !== scope) {
         scope = r.scope;
         const tr = document.createElement("tr");
         const th = document.createElement("th");
-        th.colSpan = 2;
+        th.colSpan = 3;
         th.textContent = t(`keys.scope.${scope}`);
         tr.appendChild(th);
         table.appendChild(tr);
@@ -35992,13 +36027,16 @@ function showShortcuts(): void {
       tk.textContent = keysText(r, t);
       const tl = document.createElement("td");
       tl.textContent = t(`keys.${r.id}`);
-      tr.append(tk, tl);
+      const tt = document.createElement("td");
+      tt.className = "shortcuts-touch";
+      tt.textContent = touchText(r, t);
+      tr.append(tk, tl, tt);
       table.appendChild(tr);
     }
     if (!rows.length) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
-      td.colSpan = 2;
+      td.colSpan = 3;
       td.textContent = t("strip.noResults");
       tr.appendChild(td);
       table.appendChild(tr);
@@ -82389,6 +82427,7 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
         y: e.clientY,
         timer: window.setTimeout(() => {
           longPress = null;
+          touchHeld = true;   // MICRO-PT112 · the finger that stays is the handle's, not a pan
           dragMode = "none";
           select(nodeId);
           refreshInspector();
@@ -82410,6 +82449,8 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
         dragMode = "none"; // the press became a menu, not a pan
         canvas.classList.remove("panning");
         openAddMenu(win, x, y);
+        // MICRO-PT112 · …and if the finger then drags, the selection rectangle
+        if (fingers.size === 1) { touchHeld = true; touchLongEmpty = { x, y }; }
       }, 500),
     };
   });
@@ -82420,6 +82461,319 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
   canvas.addEventListener("pointerup", endLongPress);
   canvas.addEventListener("pointercancel", endLongPress);
   canvas.addEventListener("pointercancel", () => { if (rightPress) { rightPress = null; dragMode = "none"; } });
+  // ── MICRO-PT112 · THE FINGERS (touch-hands.ts) ─────────────────────────────
+  // One finger on the empty canvas (or on a node not selected) moves the view,
+  // two fingers move it anywhere and the pinch zooms between them; a node
+  // already selected, a chip, a «+», a handle keep the canvas's own gesture (the
+  // mouse's). Everything here runs in the CAPTURE phase, before the handlers
+  // below, and only for `pointerType === "touch"`: the mouse, the trackpad and
+  // the Pencil go on to them untouched.
+  const fingers = new Map<number, Pt>();
+  /** a gesture of two fingers (or more) under way, until the last one is up */
+  let fingersGesture = false;
+  let pairPrev: { ids: [number, number]; pts: [Pt, Pt] } | null = null;
+  let soloPrev: { id: number; pt: Pt } | null = null;
+  /** the one finger down: where it pressed, what it is going to be */
+  let oneFinger: { id: number; x0: number; y0: number; panning: boolean; last: Pt; press: "native" | "pan" } | null = null;
+  /** a small target found NEAR the finger: its events are handed on moved there */
+  let snap: { id: number; dx: number; dy: number } | null = null;
+  let relaying = false;
+  let touchHeld = false;
+  let touchLongEmpty: { x: number; y: number } | null = null;
+  let lastTouchAt = -1e9;
+  let synthDbl = false;
+  const taps = new TapCounter();
+  /** the chips, the «+» and the handles a fingertip takes within 22 px (screen coordinates in the canvas) */
+  const smallTargetAt = (lx: number, ly: number): boolean => {
+    if (insertBoundaryAt(lx, ly, true) != null || hitDateInvite(lx, ly) || hitPdTag(lx, ly)) return true;
+    if (view !== "dtc" && (hitRmChip(lx, ly) || hitAddPhase(lx, ly))) return true;
+    if (hitWarnBadge(lx, ly) || hitInstanceBadge(lx, ly) || hitPdChip(lx, ly) || hitAdornmentBadge(lx, ly) || hitPdDecorator(lx, ly)) return true;
+    const s = scene();
+    if (!s) return false;
+    const vp = viewport();
+    const w = vp.toWorld(lx, ly);
+    if (hitGroupToggle(s, w.x, w.y)) return true;
+    if (view === "matrix" && !inContext() && pt96FactsOf.has(s) && pt96ToggleHit(winId, s, w.x, w.y)) return true;
+    const fn = selectedId ? s.byId.get(selectedId) : null;
+    if (fn && !fn.collapsed && hitHandle(fn, w.x, w.y, vp.scale)) return true;
+    if (vp.scale > 0.5) for (const n of s.nodes) if (!n.collapsed && hitHandle(n, w.x, w.y, vp.scale)) return true;
+    return false;
+  };
+  /** hand an event on, moved by (dx, dy): the handlers below see the target the finger meant */
+  const relay = (e: PointerEvent, dx: number, dy: number): void => {
+    e.stopImmediatePropagation();
+    const ev = new PointerEvent(e.type, {
+      bubbles: true, cancelable: true, composed: true,
+      pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary,
+      clientX: e.clientX + dx, clientY: e.clientY + dy, screenX: e.screenX + dx, screenY: e.screenY + dy,
+      button: e.button, buttons: e.buttons, width: e.width, height: e.height, pressure: e.pressure,
+      shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey,
+    });
+    relaying = true;
+    try { canvas.dispatchEvent(ev); } finally { relaying = false; }
+  };
+  const clearPendings = (): void => {
+    insertPending = null; pdTagPending = null; addPhasePending = null; rmChipPending = null;
+    dateInvitePending = null; bandSelectPending = null; adornmentPending = null; pdDecoratorPending = null;
+    instanceBadgePending = null; pdChipPending = null; warnBadgePending = null;
+  };
+  /** what a single finger was doing is dropped, and nothing is written: no node
+   *  moved, no edge, no step in Undo (a second finger came, or the system took the touch) */
+  const abortOne = (): void => {
+    endLongPress();
+    if ((dragMode === "node" || dragMode === "graphnode") && !cancelDrag()) {
+      dragMode = "none";
+      endNodeDrag();
+      dragNodeId = null;
+      dragMemberIds = null;
+      graphDragBefore = null;
+      graphDragMembers = null;
+    }
+    graphLiquid = false;
+    dragDetachPending = false;
+    dragDetachSet = [];
+    if (connect) {
+      connect = null;
+      setCanvasCursor("connecting", false);
+      showHandleHint();
+    }
+    if (FM_ON) fmDropHover(null);
+    marquee = null;
+    rightPress = null;
+    clearPendings();
+    if (touchLongEmpty) closeAddMenu();
+    touchLongEmpty = null;
+    dragMode = "none";
+    moved = false;
+    canvas.classList.remove("panning");
+    requestDraw();
+  };
+  /** one finger becomes a pan: the canvas's gesture under it (a marquee, a node
+   *  not yet moved — the gate had not opened) is forgotten */
+  const toPan = (): void => {
+    endLongPress();
+    if (dragMode === "node" || dragMode === "graphnode") {
+      endNodeDrag();
+      dragNodeId = null;
+      dragMemberIds = null;
+      graphDragBefore = null;
+      graphDragMembers = null;
+      graphLiquid = false;
+    }
+    dragDetachPending = false;
+    dragDetachSet = [];
+    marquee = null;
+    clearPendings();
+    dragMode = "pan";
+    moved = true;
+    markCameraTouched(winId, view);
+    canvas.classList.add("panning");
+    tooltip.classList.add("hidden");
+  };
+  const rebase = (): void => {
+    const es = [...fingers.entries()];
+    pairPrev = es.length >= 2 ? { ids: [es[0][0], es[1][0]], pts: [es[0][1], es[1][1]] } : null;
+    soloPrev = es.length === 1 ? { id: es[0][0], pt: es[0][1] } : null;
+  };
+  const stepFingers = (): void => {
+    const es = [...fingers.entries()];
+    const vp = viewport();
+    if (es.length >= 2 && pairPrev && es[0][0] === pairPrev.ids[0] && es[1][0] === pairPrev.ids[1]) {
+      const r = canvas.getBoundingClientRect();
+      const st = pinchStep(pairPrev.pts, [es[0][1], es[1][1]]);
+      vp.x += st.dx;
+      vp.y += st.dy;
+      vp.zoomAt(st.cx - r.left, st.cy - r.top, st.factor);
+      pairPrev.pts = [es[0][1], es[1][1]];
+    } else if (es.length === 1 && soloPrev && soloPrev.id === es[0][0]) {
+      vp.x += es[0][1].x - soloPrev.pt.x;
+      vp.y += es[0][1].y - soloPrev.pt.y;
+      soloPrev.pt = es[0][1];
+    } else {
+      rebase();
+      return;
+    }
+    tooltip.classList.add("hidden");
+    gestureFrame(canvas);
+  };
+  const touchHint = (): void => {
+    let ls: Storage | null = null;
+    try { ls = window.localStorage; } catch { /* a private page */ }
+    if (!touchHintDue(ls)) return;
+    try { ls?.setItem(TOUCH_HINT_KEY, "1"); } catch { /* full or refused: it is said once this session anyway */ }
+    toast(t("touch.hint"));
+  };
+  canvas.addEventListener("pointerdown", (e) => {
+    if (relaying) return;
+    if (e.pointerType !== "touch") {
+      touchPointer = false;
+      return;
+    }
+    touchPointer = true;
+    lastTouchAt = performance.now();
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* a pointer already gone */ }
+    if (fingers.size === 1 && !fingersGesture) {
+      touchHint();
+      touchHeld = false;
+      touchLongEmpty = null;
+      const rect = canvas.getBoundingClientRect();
+      const lx = e.clientX - rect.left, ly = e.clientY - rect.top;
+      const s = scene();
+      const w = viewport().toWorld(lx, ly);
+      const hit = s && !hzWin(winId) ? hitTest(s, w.x, w.y, hitTol()) : null;
+      const grp = hit ? s?.groupsById?.get(hit.id) : undefined;
+      // a node, or a group's title bar (the toggle sits in it): what is under the finger is meant
+      const exact = !!hit && (!grp || grp.folded || w.y <= grp.y + grp.headerH);
+      // a small target under the finger, or near it when the finger is on the empty or in a group's body
+      const off = hzWin(winId) ? null : exact ? (smallTargetAt(lx, ly) ? { x: 0, y: 0 } : null) : nearestTarget(lx, ly, smallTargetAt);
+      const selected = !!hit && (selectedIds.has(hit.id) || (!!hit.instanceOf && selectedIds.has(hit.instanceOf)));
+      const press = classifyPress({ smallTarget: !!off, onNode: !!hit, nodeSelected: selected });
+      oneFinger = { id: e.pointerId, x0: e.clientX, y0: e.clientY, panning: false, last: { x: e.clientX, y: e.clientY }, press };
+      snap = null;
+      if (off && (off.x || off.y)) {
+        snap = { id: e.pointerId, dx: off.x, dy: off.y };
+        relay(e, off.x, off.y);
+      }
+      return;   // the canvas's own gesture starts below, as a mouse's would
+    }
+    // a second finger (or a third): the view's, and whatever the first was
+    // doing is dropped without writing anything
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    if (!fingersGesture) {
+      abortOne();
+      fingersGesture = true;
+      oneFinger = null;
+      snap = null;
+      taps.reset();
+      dragMode = "pan";
+      markCameraTouched(winId, view);
+      canvas.classList.add("panning");
+    }
+    rebase();
+  }, { capture: true });
+  canvas.addEventListener("pointermove", (e) => {
+    if (relaying || e.pointerType !== "touch" || !fingers.has(e.pointerId)) return;
+    lastTouchAt = performance.now();
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingersGesture) {
+      e.stopImmediatePropagation();
+      stepFingers();
+      return;
+    }
+    const of = oneFinger;
+    if (!of || of.id !== e.pointerId) return;
+    if (of.panning) {
+      e.stopImmediatePropagation();
+      const vp = viewport();
+      vp.x += e.clientX - of.last.x;
+      vp.y += e.clientY - of.last.y;
+      of.last = { x: e.clientX, y: e.clientY };
+      gestureFrame(canvas);
+      return;
+    }
+    const far = Math.hypot(e.clientX - of.x0, e.clientY - of.y0) >= DRAG_START_PX;
+    if (far && touchLongEmpty) {
+      // the long press on the empty canvas, then a drag: the selection rectangle
+      // from where the finger pressed («Add», opened by the press, goes)
+      closeAddMenu();
+      const r = canvas.getBoundingClientRect();
+      const w0 = viewport().toWorld(touchLongEmpty.x - r.left, touchLongEmpty.y - r.top);
+      touchLongEmpty = null;
+      dragMode = "marquee";
+      marquee = { x0: w0.x, y0: w0.y, x1: w0.x, y1: w0.y };
+      lastX = of.x0;
+      lastY = of.y0;
+      of.press = "native";
+      return;   // the marquee's own handler takes this move
+    }
+    if (far && of.press === "pan" && !touchHeld && dragMode !== "connect") {
+      e.stopImmediatePropagation();
+      toPan();
+      of.panning = true;
+      // the drawing catches up with the finger: what was under it stays under it
+      const vp = viewport();
+      vp.x += e.clientX - of.x0;
+      vp.y += e.clientY - of.y0;
+      of.last = { x: e.clientX, y: e.clientY };
+      gestureFrame(canvas);
+      return;
+    }
+    if (snap && snap.id === e.pointerId) relay(e, snap.dx, snap.dy);
+  }, { capture: true });
+  const fingerUp = (e: PointerEvent): void => {
+    if (relaying || e.pointerType !== "touch" || !fingers.has(e.pointerId)) return;
+    lastTouchAt = performance.now();
+    fingers.delete(e.pointerId);
+    if (fingersGesture) {
+      e.stopImmediatePropagation();
+      if (!fingers.size) {
+        fingersGesture = false;
+        pairPrev = soloPrev = null;
+        dragMode = "none";
+        moved = false;
+        canvas.classList.remove("panning");
+        gestureEnd(canvas);
+      } else rebase();   // the fingers left carry on from where they are: the view does not jump
+      return;
+    }
+    const of = oneFinger;
+    oneFinger = null;
+    if (e.type === "pointercancel" || e.type === "lostpointercapture") {
+      // the system took the touch (a palm, a swipe from the edge): nothing written
+      e.stopImmediatePropagation();
+      snap = null;
+      abortOne();
+      taps.reset();
+      return;
+    }
+    if (of?.panning) {
+      e.stopImmediatePropagation();
+      snap = null;
+      dragMode = "none";
+      moved = false;
+      canvas.classList.remove("panning");
+      taps.reset();
+      gestureEnd(canvas);
+      return;
+    }
+    const isTap = !!of && !moved && !touchHeld && Math.hypot(e.clientX - of.x0, e.clientY - of.y0) < DRAG_START_PX;
+    touchLongEmpty = null;
+    if (snap && snap.id === e.pointerId) {
+      const sn = snap;
+      snap = null;
+      relay(e, sn.dx, sn.dy);
+    }
+    // two taps are the double click (iPadOS gives none on a canvas it does not zoom)
+    if (isTap && taps.tap(performance.now(), e.clientX, e.clientY)) {
+      const x = e.clientX, y = e.clientY;
+      setTimeout(() => {
+        synthDbl = true;
+        try { canvas.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: x, clientY: y, detail: 2 })); }
+        finally { synthDbl = false; }
+      }, 0);
+    } else if (!isTap) taps.reset();
+  };
+  canvas.addEventListener("pointerup", fingerUp, { capture: true });
+  canvas.addEventListener("pointercancel", fingerUp, { capture: true });
+  canvas.addEventListener("lostpointercapture", (e) => { if (fingers.has(e.pointerId)) fingerUp(e); });
+  // the browser's own double click and long-press menu, after a touch, are the
+  // ones made here already (the two taps, «Add» at 500 ms)
+  for (const type of ["dblclick", "contextmenu"] as const)
+    canvas.addEventListener(type, (e) => {
+      if (synthDbl || performance.now() - lastTouchAt > 800 || (e as MouseEvent & { pointerType?: string }).pointerType === "mouse") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, { capture: true });
+  // WebKit hands a two-finger pinch on the screen as gesture events too: the
+  // fingers above have it already (a trackpad's pinch has no fingers here)
+  for (const type of ["gesturestart", "gesturechange", "gestureend"] as const)
+    canvas.addEventListener(type, (e) => {
+      if (!fingers.size) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, { capture: true });
   canvas.addEventListener("pointerdown", (e) => {
     claim();
     finishSlide(); // TOCCARE · grab the node where it is going, not mid-glide

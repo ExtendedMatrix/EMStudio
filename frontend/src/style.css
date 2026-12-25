@@ -1100,6 +1100,16 @@ body.sync-active #mode-indicator::before {
 .tile-area > canvas.panning {
   cursor: grabbing;
 }
+/* MICRO-PT112 · the fingers on a graph canvas and on its minimap are the app's:
+   Safari does not scroll, zoom or go back while one works there, and a long
+   press does not lift a callout or select the page */
+.tile-area > canvas {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+html, body { overscroll-behavior: none; }
 /* header dropdown menus (File / Export) */
 .dropdown {
   position: relative;
@@ -8315,6 +8325,9 @@ body.gesturing-resize * {
 .shortcuts-table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .shortcuts-table td { padding: 5px 10px; border-bottom: 1px solid var(--border); }
 .shortcuts-key { white-space: nowrap; font-family: var(--font-mono); font-weight: 600; }
+/* MICRO-PT112 · the fingers' column, and the head of the three */
+.shortcuts-touch { color: var(--text-muted); font-size: 12px; }
+.shortcuts-cols th { font-size: 11px; font-weight: 600; text-align: left; color: var(--text-faint); padding: 2px 10px; }
 /* SHIFT-A fase 6b · a glyph drawn inline from `2d_glyphs` (menus, outliner, search) */
 .glyph-inline { display: inline-flex; align-items: center; justify-content: center; }
 .glyph-inline > svg { width: 100%; height: 100%; display: block; }
