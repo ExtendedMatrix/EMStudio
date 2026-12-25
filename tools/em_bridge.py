@@ -11466,7 +11466,10 @@ def make_handler(api):
                         self._json(payload)
                         return
                     if kind == "s3_uri":
-                        url = self._presign_s3(value)
+                        # MICRO-PT123 p.7 · the signed link of an s3:// address only
+                        # when the page asks for it (Settings ▸ Advanced ▸ the old view
+                        # of the object store, off): the node's address replaces it
+                        url = self._presign_s3(value) if body.get("old_store") else None
                         if url:
                             payload["url"] = url
                         else:

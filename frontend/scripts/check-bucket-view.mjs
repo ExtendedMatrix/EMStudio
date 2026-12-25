@@ -4,6 +4,13 @@
 // (moto's server, from s3Dgraphy's venv): folders, pages, a search, «not
 // configured» and «does not answer» said, never a 500.
 //
+// MICRO-PT123 p.7 (rewritten) · the old view is now BEHIND A SWITCH: the Archive's
+// tabs are «Disco · Nella stanza · Tutti i miei» (read from the node), the view of
+// the bucket is the last mode and only with Settings ▸ Advanced ▸ «the old view of
+// the object store» (off by default); the bridge signs an s3:// address only when
+// the page asks for it (`old_store`); the words on screen of the new views never
+// say «bucket».
+//
 //   node scripts/check-bucket-view.mjs
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
@@ -83,5 +90,32 @@ print(json.dumps({"top": [top["folders"], [o["name"] for o in top["objects"]]], 
     eq(r.secret, false, "no secret in any answer");
     live = "moto";
   }
+}
+
+// ── MICRO-PT123 p.7 · the switch, the words, the bridge ──────────────────────
+{
+  const mem = new Map();
+  globalThis.localStorage ??= { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  globalThis.navigator ??= { language: "en", platform: "MacIntel", userAgent: "node" };
+  const w = await esbuild.build({ stdin: { contents: `export { STORAGE_MODES, FILES_TABS, winModes, setModeGate } from "./workspace"; export { dictionaryOf } from "./i18n";`, resolveDir: SRC, loader: "ts" },
+    bundle: true, format: "esm", write: false, logLevel: "silent", define: { __EM_LAB__: "false" } });
+  const W = await import("data:text/javascript;base64," + Buffer.from(w.outputFiles[0].text).toString("base64"));
+  eq([...W.FILES_TABS], ["filesystem", "s3", "mine"], "the three tabs of Files: Disk, In the room, All mine");
+  eq(W.STORAGE_MODES.at(-1), "bucket", "the old view is the last mode");
+  const main = fs.readFileSync(`${SRC}main.ts`, "utf8");
+  eq(/setModeGate\(\(type, m\) => !\(type === "storage" && m === "bucket"\) \|\| oldStoreOn\(\)\)/.test(main), true, "main.ts: the old view only with its switch");
+  eq(/const oldStoreOn = \(\): boolean => \{ try \{ return localStorage.getItem\(OLD_STORE_KEY\) === "1"/.test(main), true, "…off unless set to 1 (off by default)");
+  W.setModeGate((type, m) => !(type === "storage" && m === "bucket"));
+  eq(W.winModes("storage").includes("bucket"), false, "switch off: not offered");
+  const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  eq(/id="set-old-store" type="checkbox"/.test(html) && !/id="set-old-store"[^>]*checked/.test(html), true, "Settings ▸ Advanced: the switch, unchecked");
+  for (const L of ["en", "it"]) {
+    const D = W.dictionaryOf(L);
+    const said = Object.entries(D).filter(([k]) => /^nf\./.test(k) || ["mode.mine", "mode.s3", "mode.bucket", "files.tabs", "settings.oldStore", "settings.oldStoreHint"].includes(k))
+      .filter(([, v]) => /bucket/i.test(v)).map(([k]) => k);
+    eq(said, [], `${L}: no «bucket» in the words on screen of the node's files`);
+  }
+  const bridge = fs.readFileSync(new URL("../../tools/em_bridge.py", import.meta.url), "utf8");
+  eq(/url = self\._presign_s3\(value\) if body\.get\("old_store"\) else None/.test(bridge), true, "the bridge signs an s3:// address only when asked (old_store)");
 }
 console.log(`check-bucket-view: ${checks} checks passed (bridge on a fake S3: ${live})`);
