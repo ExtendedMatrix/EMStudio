@@ -57,7 +57,7 @@ const people = [
   { display: "Emanuel Demetrescu", me: true },
   { display: "Bruno Fanini", state: "quiet" },
   { display: "Ana Pop" },
-  { display: "0000-0002-1825-0097", display_from: "id" },
+  { display: "0000-0000-0000-001X", display_from: "id" },
   { display: "Dorin Ionescu" },
 ];
 const room = W.placeModel({ mode: "hub", room: "r1", roomTitle: "Sarmizegetusa" }, people);

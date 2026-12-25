@@ -5522,7 +5522,7 @@ if (K_NODE) test("TK2.live", "T-K2 dal vivo · stanza «cantiere-demo» di dev: 
   const truth = kGet("/rooms/cantiere-demo/members", dev.tok);
   const want = [[truth.owner, "owner"], ...truth.members.map((m) => [m.orcid, m.role])];
   return { pass: dev.own === "yours" && /· yours$/.test(dev.head) && JSON.stringify(dev.rows) === JSON.stringify(want) && dev.invite && dev.onNode
-      && viewer.own === "theirs" && /of 0000-0002-1825-0097/.test(viewer.head) && !viewer.invite && !viewer.rows.length && viewer.leave
+      && viewer.own === "theirs" && /of 0000-0000-0000-001X/.test(viewer.head) && !viewer.invite && !viewer.rows.length && viewer.leave
       && !dev.errors.length && !viewer.errors.length,
     detail: { dev: { ...dev, tok: undefined }, viewer: { ...viewer, tok: undefined }, want } };
 });
@@ -6216,7 +6216,7 @@ const tauriDesktop = () => (() => {
     for (const l of listeners) if (l.event === "deep-link://new-url") callbacks.get(l.handler)?.({ event: l.event, id: 1, payload: [url] });
   };
 });
-const ORCID_ID = "0000-0002-1825-0097";
+const ORCID_ID = "0000-0000-0000-001X";
 /** a key that plays ORCID: it signs id_tokens, and its public half is served as ORCID's JWKS */
 const fakeOrcid = async () => {
   const subtle = globalThis.crypto.subtle;
@@ -6272,7 +6272,7 @@ test("E1.orcid", "E1 · «Sign in with ORCID» sul desktop: ORCID si apre nel BR
   return { pass: before.ways.orcid?.ready === "true" && opened.length === 1 && url?.origin === "https://orcid.org"
       && q("client_id") === "APP-DBYSPGP676HKN8OE" && q("redirect_uri") === "https://extendedmatrix.org/orcid/callback/"
       && q("response_type") === "id_token" && waiting.paste === "orcid" && href1 === href0
-      && after?.state === "verified" && /0000-0002-1825-0097/.test(after?.stateText ?? "") && /orcid\.org/.test(after?.stateText ?? "") && !errors.length,
+      && after?.state === "verified" && /0000-0000-0000-001X/.test(after?.stateText ?? "") && /orcid\.org/.test(after?.stateText ?? "") && !errors.length,
     detail: { before: before.ways.orcid, opened, waiting: waiting.paste, after, chip, href0, href1, errors } };
 });
 
@@ -6308,7 +6308,7 @@ test("E1.paste", "E1 · il ripiego: se lo schema non si apre, la pagina mostra l
   const after = await idPanel(p);
   await p.screenshot({ path: SHOT("e1-incolla") }).catch(() => {});
   await ctx.close();
-  return { pass: /nonce/.test(log1) && after.state === "verified" && /0000-0002-1825-0097/.test(after.stateText) && !errors.length,
+  return { pass: /nonce/.test(log1) && after.state === "verified" && /0000-0000-0000-001X/.test(after.stateText) && !errors.length,
     detail: { refused, log1, after, errors } };
 });
 
@@ -6331,7 +6331,7 @@ const fakeNode = (seen) => ({ pattern: "https://nodo.test/**", handler: async (r
   }
   if (u.endsWith("/v1/whoami")) {
     seen.whoamiAuth = r.request().headers().authorization ?? null;
-    return r.fulfill({ status: 200, headers: h, json: { orcid: ORCID_ID, name: "Dev", enforcing: true, auth_mode: "node_password", attested_by: "Nodo di prova" } });
+    return r.fulfill({ status: 200, headers: h, json: { orcid: ORCID_ID, name: "Test editor A", enforcing: true, auth_mode: "node_password", attested_by: "Nodo di prova" } });
   }
   return r.fulfill({ status: 404, headers: h, body: "" });
 } });
@@ -6375,7 +6375,7 @@ test("E2.nodepw", "E2+E3 · dal desktop, «iD and the node's password»: il nodo
       && url?.searchParams.get("login_hint") === ORCID_ID && url?.searchParams.get("code_challenge_method") === "S256"
       && waiting.paste === "node"
       && seen.exchange?.redirect_uri === "org.extendedmatrix.emstudio:/oidc-return" && seen.whoamiAuth === "Bearer AT-nodo"
-      && /attested by the node Nodo di prova/.test(after.chip) && /Attested by the node Nodo di prova: Dev \(0000-0002-1825-0097\)/.test(after.set) && !errors.length,
+      && /attested by the node Nodo di prova/.test(after.chip) && /Attested by the node Nodo di prova: Test editor A \(0000-0000-0000-001X\)/.test(after.set) && !errors.length,
     detail: { before, opened, waiting: waiting.paste, exchange: seen.exchange && { ...seen.exchange, code_verifier: "…" }, whoami: seen.whoamiAuth, panelAfterReturn: seen.panelAfterReturn, after, errors } };
 });
 
@@ -6494,7 +6494,7 @@ if (process.env.LIVE_NODE) test("E2.live", "E2 dal vivo · il nodo del dev stack
   const u = opened[0] ? new URL(opened[0]) : null;
   return { pass: !!u && u.searchParams.get("redirect_uri") === "org.extendedmatrix.emstudio:/oidc-return"
       && /^org\.extendedmatrix\.emstudio:\/oidc-return\?.*code=/.test(location ?? "")
-      && /attested by the node/.test(chip) && /0000-0002-1825-0097/.test(set) && !errors.length,
+      && /attested by the node/.test(chip) && /0000-0000-0000-001X/.test(set) && !errors.length,
     detail: { ways: before.ways, opened: u && u.origin + u.pathname, location: location && location.replace(/code=[^&]+/, "code=…"), chip, set, log, errors } };
 });
 
@@ -6767,7 +6767,7 @@ if (K_NODE) test("TZ.room", "T-Z + T-B2 dal vivo · in stanza: quattro zone, zon
   await ctx.close();
   const roomFiles = (fs) => fs.filter((f) => f.room?.id === "cantiere-demo");
   return { pass: barOk(bar) && /^Room Cantiere · demo \(due container\) · em\.localhost$/.test(bar.zones[0].text)
-      && /^Dev User(⬢)? · ★ owner$/.test(bar.zones[3].text)
+      && /^Test editor A(⬢)? · ★ owner$/.test(bar.zones[3].text)
       && roomFiles(files1).length === 1 && roomFiles(files2).length === 1
       && tails.some((x) => /in the room Cantiere · demo \(due container\) on em\.localhost:8443/.test(x)) && !tails.some((x) => /browser/.test(x))
       && !errors.length,
@@ -6809,8 +6809,8 @@ if (K_NODE) test("TR1.live", "T-R1 dal vivo · il pannello Connessione chiede GE
 //   LIVE_NODE=https://em.localhost:8443/em TEMPLU=<em.json> PORT=5173 \
 //   BRIDGE=http://localhost:8768 node scripts/check-interactions.mjs TP2
 // (the em.json's dataset under the bridge's --fs-root; read, never written)
-const DEV_ID = () => JSON.stringify({ current: "0000-0002-1825-0097",
-  known: [{ orcid: "0000-0002-1825-0097", name: "Dev", surname: "User", verified: false }] });
+const DEV_ID = () => JSON.stringify({ current: "0000-0000-0000-001X",
+  known: [{ orcid: "0000-0000-0000-001X", name: "Test", surname: "editor A", verified: false }] });
 /** open `doc` at `path`, sign in as dev, «Bring into a room…» named `name`: the
  *  page with the dialog showing the engine's plan */
 async function bringPage(doc, path, name, { w = 1600, h = 1000 } = {}) {
@@ -7332,8 +7332,8 @@ test("DC3.where", "DOVE-CHI-MENU p.3 · niente «Mode» in alto; ⇧⌘L apre «
 });
 
 test("DC4.who", "DOVE-CHI-MENU p.4 · «Chi sei» a destra della barra: dichiarato = bordo tratteggiato, verificato = pieno, accreditato = pieno + segno del nodo; il tooltip dice nome · iD, lo stato e la legenda; il pannello ha UN pulsante «Verifica con ORCID», niente «Sign in to the node»", async () => {
-  const ID = "0000-0003-1111-1112";
-  const base = { orcid: ID, name: "Editor", surname: "Uno" };
+  const ID = "0000-0000-0000-001X";
+  const base = { orcid: ID, name: "Test", surname: "editor A" };
   const seen = {};
   for (const [k, me] of Object.entries({ declared: { ...base, verified: false },
     verified: { ...base, verified: true, verifiedBy: "orcid.org", authMode: "orcid" },
@@ -7357,7 +7357,7 @@ test("DC4.who", "DOVE-CHI-MENU p.4 · «Chi sei» a destra della barra: dichiara
   const verifyButtons = seen.panel.buttons.filter((b) => /Verifica con ORCID|Conferma con ORCID|Confirm with ORCID/.test(b));
   return { pass: d.state === "declared" && d.border === "dashed" && !d.mark && v.state === "verified" && v.border === "solid" && !v.mark
       && a.state === "accredited" && a.border === "solid" && a.mark && d.last === "who" && !d.footerChip
-      && d.title.startsWith(`Editor Uno · ${ID}`) && /tratteggiato/.test(d.title) && /pieno/.test(d.title)
+      && d.title.startsWith(`Test editor A · ${ID}`) && /tratteggiato/.test(d.title) && /pieno/.test(d.title)
       && verifyButtons.length === 1 && !seen.panel.buttons.some((b) => /Log in to the node|Accedi al nodo|Sign in to the node|Entra nel nodo/.test(b))
       && !d.errors && !v.errors && !a.errors,
     detail: { seen } };
@@ -11585,7 +11585,7 @@ test("COR8.pack", "MICRO-COR08 · «Impacchetta in .3tz» dove non risponde il s
 test("SEG3.pair", "MICRO-SEG03 · Files senza studio: la coppia RealityScan (X/ con X.json accanto, e la cartella che la contiene) mostra «Pack this tileset into a .3tz»; il clic scrive X.3tz accanto — gli stessi byte di 3DSC — e X.3tz.stamp.json accanto (genitore la cartella), il messaggio dice dove, nessun grafo toccato", async () => {
   const { dir } = await tsdBench("seg3");
   const root = FS_ROOT ?? (await rootPath());
-  const ID = "0000-0002-1825-0097";
+  const ID = "0000-0000-0000-001X";
   const { p, ctx, errors } = await open({ doc: null, locale: "en",
     init: { "emstudio.identities": JSON.stringify({ current: ID, known: [{ orcid: ID, name: "Josiah", surname: "Carberry", verified: false }] }) } });
   const noStudyBefore = await p.evaluate(() => window.__EM_DRAG__.docJson() === "null");
@@ -11651,7 +11651,7 @@ test("SEG3.study", "MICRO-SEG03 p.2–3 · con uno studio aperto, la strada dell
   // a second pair beside the first: the folder now holds two
   execFileSync("cp", ["-cR", `${dir}/disco_rs`, `${dir}/altro_rs`]);
   writeFileSync(`${dir}/altro_rs.json`, readFileSync(`${dir}/disco_rs.json`, "utf8").replaceAll("disco_rs/", "altro_rs/"));
-  const ID = "0000-0002-1825-0097";
+  const ID = "0000-0000-0000-001X";
   const { p, ctx, errors } = await open({ doc: "catena", locale: "en",
     init: { "emstudio.identities": JSON.stringify({ current: ID, known: [{ orcid: ID, name: "Josiah", surname: "Carberry", verified: false }] }) } });
   const viaJson = await p.evaluate((f) => window.__EM_DRAG__.packTileset(f), `${dir}/disco_rs.json`);
@@ -13080,7 +13080,7 @@ test("AR12.blender", "MICRO-OTTIMIZZA-3 · Blender come seconda via, dietro il s
   const { pr, at } = await abProject(root, "ab12");
   // MICRO-TESTATA-CLOUD · a version made is signed: the queue waits for an author
   const { p, ctx, errors } = await open({ doc: null, ws: "assets", w: 1900, h: 1000,
-    init: { "emstudio.identities": JSON.stringify({ current: "0000-0002-1825-0097", known: [{ orcid: "0000-0002-1825-0097", name: "Josiah", surname: "Carberry", verified: false }] }) } });
+    init: { "emstudio.identities": JSON.stringify({ current: "0000-0000-0000-001X", known: [{ orcid: "0000-0000-0000-001X", name: "Josiah", surname: "Carberry", verified: false }] }) } });
   await p.evaluate(([d, path]) => window.__EM_DRAG__.openAt(d, path), [fixture("catena"), at]);
   await p.waitForTimeout(2500);
   await p.locator(`.files-pl[data-place="${pr}/RB"]`).first().click();

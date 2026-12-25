@@ -179,10 +179,10 @@ eq(M.promotionTargets("crm:E57_Material"), [], "a material has no EM type: it st
 
 // ── MICRO-PT73 · one person, one node ───────────────────────────────────────
 {
-  const ANNA = "0000-0002-1825-0097", BRUNO = "0000-0001-5109-3700";
+  const ANNA = "0000-0000-0000-001X", BRUNO = "0000-0001-5109-3700";
   eq(M.normalizeIdentifier(`https://orcid.org/${ANNA}`), `orcid:${ANNA}`, "PT73 · an ORCID in its URL form");
   eq(M.normalizeIdentifier(ANNA), `orcid:${ANNA}`, "PT73 · a bare ORCID");
-  eq(M.normalizeIdentifier(`isni:${ANNA}`), "isni:0000000218250097", "PT73 · an ISNI is not an ORCID");
+  eq(M.normalizeIdentifier(`isni:${ANNA}`), "isni:000000000000001X", "PT73 · an ISNI is not an ORCID");
   eq(M.normalizeIdentifier("https://www.wikidata.org/wiki/q42"), "wikidata:Q42", "PT73 · a Wikidata item");
   eq(M.normalizeIdentifier("https://viaf.org/viaf/12345"), "viaf:12345", "PT73 · a VIAF");
   const mk = (extra = []) => ({ version: "1", layout: {}, graph: { graph_id: "g", name: "g", data: {}, nodes: [

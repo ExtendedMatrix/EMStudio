@@ -30,7 +30,7 @@ const t = (key, vars) => vars
 const { document } = parseHTML("<!doctype html><html><body><div id=h></div></body></html>");
 const host = document.getElementById("h");
 
-const ORCID = "0000-0002-1825-0097";
+const ORCID = "0000-0000-0000-001X";
 let state = H.reducePresence(H.emptyPresence(), { type: "host_info", connection_id: "c1" });
 state = H.reducePresence(state, { type: "presence",
   members: [
@@ -58,7 +58,7 @@ const idName = bruno.querySelector(".roster-name");
 ok(idName.classList.contains("is-id"), "an id name is marked as such");
 eq(idName.querySelector(".roster-noname").textContent, "roster.noName",
    "…under the words «no name»");
-eq(idName.querySelector("code.roster-id").textContent, "…1825-0097",
+eq(idName.querySelector("code.roster-id").textContent, "…0000-001X",
    "…monospaced and shortened");
 ok(idName.querySelector("code.roster-id").title.includes(ORCID), "…whole on hover");
 ok(!bruno.querySelector(".roster-display"), "…and never in the slot of a person's name");

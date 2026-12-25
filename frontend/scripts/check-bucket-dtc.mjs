@@ -94,7 +94,7 @@ console.log("· what reaches the stamp");
     when: { madeAt: "2015-07-03" },
     transformation: { technique: "close-range photogrammetry", software: "Metashape 2.1.3" },
     rights: { license: "CC-BY-4.0", embargoUntil: "2027-01-01", embargoReason: "tesi" },
-    who: { author: "Ada Rossi", authorOrcid: "0000-0002-1825-0097" },
+    who: { author: "Ada Rossi", authorOrcid: "0000-0000-0000-001X" },
   }));
   eq(cap.kind, "photo");
   eq(cap.at, "2015-07-03T00:00:00Z", "a capture's act is dated by the capture");
@@ -103,7 +103,7 @@ console.log("· what reaches the stamp");
   eq(cap.facts.campaign, "Aiano 2015");
   eq(cap.facts.source_note, "scatola 4");
   eq(cap.declared, { license: "CC-BY-4.0", embargo: "2027-01-01", reason: "tesi",
-                     author: "0000-0002-1825-0097", author_name: "Ada Rossi" });
+                     author: "0000-0000-0000-001X", author_name: "Ada Rossi" });
 
   // COUNTEREXAMPLE · a retrieval did not make the bytes: no technique, no
   // software, no campaign, and its act is dated by the deposit
@@ -121,7 +121,7 @@ console.log("· what reaches the stamp");
   const DEPOSIT = {
     resourceId: "res:abc", digest: "sha256:" + "a".repeat(64), name: "scatto-01.jpg",
     mediaType: "image/jpeg", sizeBytes: 9012, room: ROOM,
-    operator: { id: "https://orcid.org/0000-0002-1825-0097" },
+    operator: { id: "https://orcid.org/0000-0000-0000-001X" },
     at: "2026-11-27T10:00:00Z", tool: "EMStudio 1.6",
   };
   // COUNTEREXAMPLE · without options the act is the poor ingestion it always was
@@ -383,7 +383,7 @@ try {
     const item = (n) => ({
       resourceId: `res:${n}`, digest: "sha256:" + String(n).repeat(64).slice(0, 64),
       name: `f${n}.jpg`, mediaType: "image/jpeg", sizeBytes: 10, room: ROOM,
-      operator: { id: "https://orcid.org/0000-0002-1825-0097" },
+      operator: { id: "https://orcid.org/0000-0000-0000-001X" },
       at: "2026-11-27T10:00:00Z", tool: "EMStudio check",
     });
 
@@ -403,7 +403,7 @@ try {
     eq(s1.declared?.embargo_until, "2027-01-01", "…and the embargo");
     ok(s1.declared?.as_of && s1.declared.as_of !== s1.by.at,
        `…as of the day it was SAID, not the day of the photograph (${s1.declared?.as_of})`);
-    ok(String(s1.declared?.by?.id ?? JSON.stringify(s1.declared?.by ?? "")).includes("0000-0002-1825-0097"),
+    ok(String(s1.declared?.by?.id ?? JSON.stringify(s1.declared?.by ?? "")).includes("0000-0000-0000-001X"),
        `…signed by whoever deposited (${JSON.stringify(s1.declared)})`);
 
     const fetched = await emit(G.ingestionAct([item(2)], { room: ROOM }, B.ingestionOptions(dtc({

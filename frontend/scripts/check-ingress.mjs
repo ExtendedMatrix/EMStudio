@@ -25,7 +25,7 @@ const eq = (a, b, what) => { checks++; assert.deepEqual(a, b, what); };
 
 const obj = (name, dir = "/p/TempluMare/RB/LOD0") => ({ path: `${dir}/${name}`, name, size: 1000, mtime: 1, type: "file" });
 const ctx = (over = {}) => ({ nextDocName: "D.41", takenNames: ["D.01", "D.12", "D.38", "D.40", "US402"], today: "2026-10-31",
-  operator: { id: "https://orcid.org/0000-0002-1825-0097", label: "E. D." }, graphFrame: null, shiftFile: null, ...over });
+  operator: { id: "https://orcid.org/0000-0000-0000-001X", label: "E. D." }, graphFrame: null, shiftFile: null, ...over });
 
 // 1 · the steps, V2
 eq([...I.STEPS], ["choose", "frame", "document", "stamp", "after"], "the five steps, the frame before the document");

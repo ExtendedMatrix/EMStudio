@@ -34,6 +34,8 @@
  * knowing it exists.
  */
 
+import { isTestOrcid } from "./test-identities";
+
 export interface Identity {
   /** the ORCID iD, canonical form `0000-0000-0000-000X` — this IS the identity */
   orcid: string;
@@ -144,7 +146,7 @@ export function normalizeOrcid(input: string): string {
  *
  * Found by measuring, 5 September 2026: declared `0000-0002-5065-7970` «Emanuel
  * Demetrescu», signed in against the dev node, and the node confirmed
- * `0000-0002-1825-0097` «Dev User». The chip read «Emanuel Demetrescu ·
+ * the dev user's test iD «Dev User». The chip read «Emanuel Demetrescu ·
  * em.localhost:8443» — the declared name presented as confirmed by a node that
  * had confirmed somebody else. The same species as a tick beside a name nobody
  * checked, one rung further up.
@@ -242,6 +244,21 @@ export function currentIdentity(): Identity | null {
   const { current, known } = readStore();
   if (!current) return null;
   return known.find((i) => i.orcid === current) ?? null;
+}
+
+/**
+ * MICRO-PT117 (E.D., 25 Dec 2026: «Nessun Dev User») · WHO MAY SIGN INTO A FILE
+ * right now: the current identity, unless it is a test iD of the dev stack
+ * (`TEST_ORCIDS`: «Dev User», the test editors, the former Editor Uno / Due) —
+ * then nobody. The one source of the person written into a document: the
+ * AuthorNode found or created for a signature, the author / responsible of a
+ * study, an extractor, a validation, a DTC stamp, a package. The chip, the
+ * room's door and the node's login keep reading `currentIdentity()`: who you
+ * are is said; it is only not written.
+ */
+export function signingIdentity(): Identity | null {
+  const me = currentIdentity();
+  return me && isTestOrcid(me.orcid) ? null : me;
 }
 
 /**

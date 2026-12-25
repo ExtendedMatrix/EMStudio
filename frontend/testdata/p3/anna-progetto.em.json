@@ -14,9 +14,9 @@
      "name": "US-porta-1",
      "description": "saggio 1",
      "data": {
-      "created_by": "0000-0002-1825-0097",
+      "created_by": "0000-0000-0000-001X",
       "created_at": "2026-08-13T09:00:00Z",
-      "modified_by": "0000-0002-1825-0097",
+      "modified_by": "0000-0000-0000-001X",
       "modified_at": "2026-08-13T09:00:00Z"
      }
     },
@@ -26,9 +26,9 @@
      "name": "Muro di confine",
      "description": "muro, letto da Anna",
      "data": {
-      "created_by": "0000-0002-1825-0097",
+      "created_by": "0000-0000-0000-001X",
       "created_at": "2026-08-13T10:00:00Z",
-      "modified_by": "0000-0002-1825-0097",
+      "modified_by": "0000-0000-0000-001X",
       "modified_at": "2026-08-13T10:00:00Z"
      }
     }

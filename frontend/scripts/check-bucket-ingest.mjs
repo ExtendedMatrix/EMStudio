@@ -82,8 +82,8 @@ await test("A · priority: master not elsewhere, then unique data, then versions
 });
 await test("A · the node's word from a HEAD: present, elsewhere, absent, unknown", () => {
   const h = (o) => (k) => o[k] ?? null;
-  assert.deepEqual(K.nodeWordFromHead(200, "r1", h({ "X-EM-Home-Room": "r1", "X-EM-Author": "0000-0002-1825-0097" })),
-    { state: "present", home: "r1", author: "0000-0002-1825-0097" });
+  assert.deepEqual(K.nodeWordFromHead(200, "r1", h({ "X-EM-Home-Room": "r1", "X-EM-Author": "0000-0000-0000-001X" })),
+    { state: "present", home: "r1", author: "0000-0000-0000-001X" });
   assert.equal(K.nodeWordFromHead(200, "r1", h({ "X-EM-Home-Room": "r2" })).state, "elsewhere");
   assert.equal(K.nodeWordFromHead(404, "r1", h({})).state, "absent");
   assert.equal(K.nodeWordFromHead(401, "r1", h({})).state, "unknown");

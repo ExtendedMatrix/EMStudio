@@ -275,7 +275,7 @@ try {
   const logs = [];
   const page = {
     base: async () => B, token: async () => TOKEN, doc: () => JSON.parse(st.toJSON()), revision: () => st.rev,
-    author: () => "0000-0002-1825-0097", lang: () => "it", declared: () => [], selection: () => ["us2"],
+    author: () => "0000-0000-0000-001X", lang: () => "it", declared: () => [], selection: () => ["us2"],
     applyStep: (step) => { M.applyDelta(st, step.delta, { renameCopies: true }); return st.rev; },
     log: (level, message, ids) => logs.push({ level, message, ids }), t: (k, v) => `${k}${v ? JSON.stringify(v) : ""}`,
     host: { select() {}, view: () => true, notify() {}, command: () => true, camera: () => null, setCamera() {}, frame() {}, pick: async () => null },
@@ -289,7 +289,7 @@ try {
   const dtc = st.doc.graph.nodes.find((n) => n.node_type === "dtc_process");
   const pp = dtc?.data?.parameters ?? {};
   eq([dtc?.name, pp.plugin, pp.command, pp.verified, pp.source, dtc?.data?.software?.[0]?.name, dtc?.data?.created_by],
-     ["Segnato dal plugin", "plug-check", "mark", false, "disk", "plug-check/plug_check_mod", "0000-0002-1825-0097"],
+     ["Segnato dal plugin", "plug-check", "mark", false, "disk", "plug-check/plug_check_mod", "0000-0000-0000-001X"],
      "the act's DTC names the plugin, its command, unverified, from disk; the author is the page's");
   eq(logs.at(-1)?.message, 'py.step{"label":"Segnato dal plugin"}', "the Log line with the label");
   st.undo();

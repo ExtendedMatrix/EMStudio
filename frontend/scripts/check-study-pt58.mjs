@@ -70,6 +70,11 @@ const M = await load("model.ts");
 const S = await load("study-panel.ts");
 const SU = await load("study-setup.ts");
 const TI = await load("test-identities.ts");
+// MICRO-PT117 · the dev stack's iDs are built here from test-identities.ts, the
+// one place that keeps them (to recognise them): no file of the repository
+// carries them as text (check-dev-signatures)
+const idOf = (name) => [...TI.TEST_ORCIDS].find(([, n]) => n === name)[0];
+const DEV_ID = idOf("Dev User"), UNO_ID = idOf("Editor Uno"), DUE_ID = idOf("Editor Due");
 const t = (k, v) => (v ? `${k}${JSON.stringify(v)}` : k);
 
 // ── 1 · sections and search ──────────────────────────────────────────────────
@@ -254,9 +259,9 @@ console.log("\n3 · the explanations stand behind a «?»");
 // ── 4 · health icons, test iDs, contribution ─────────────────────────────────
 console.log("\n4 · the health as icons; the test identities; the contribution");
 {
-  ok(TI.isTestOrcid("0000-0002-1825-0097") && TI.isTestOrcid("https://orcid.org/0000-0003-1111-1112") && !TI.isTestOrcid("0000-0002-5065-7970"),
+  ok(TI.isTestOrcid(`${DEV_ID}`) && TI.isTestOrcid(`https://orcid.org/${UNO_ID}`) && !TI.isTestOrcid("0000-0002-5065-7970"),
      "«Dev User», «Editor Uno» are the dev stack's test iDs; E.D.'s is not");
-  const ED = "0000-0002-5065-7970", DEV = "0000-0002-1825-0097";
+  const ED = "0000-0002-5065-7970", DEV = `${DEV_ID}`;
   const doc = { graph: { graph_id: "g", nodes: [
     { id: "u1", node_type: "US", name: "US1", data: { created_by: ED, created_at: "2026-10-03T10:00:00Z" } },
     { id: "u2", node_type: "US", name: "US2", data: { created_by: DEV, created_at: "2026-10-24T06:23:02Z", modified_by: ED, modified_at: "2026-12-02T06:18:21Z" } },
@@ -296,7 +301,7 @@ console.log("\n4 · the health as icons; the test identities; the contribution")
   ok(icon && icon.querySelector("svg") && icon.getAttribute("aria-label") === "«chronology»", "the health: the rule is an ICON, its name its label");
   ok(!/«chronology»/.test(host.querySelector('[data-desk-health="chronology"]').textContent), "…no word of the rule on the chip (in the tooltip)");
   ok(/«chronology»/.test(host.querySelector('[data-desk-health="chronology"]').getAttribute("title")), "…the tooltip names it");
-  ok(!host.querySelector('[data-desk-writer="0000-0002-1825-0097"]') && host.querySelector("[data-desk-test-writers]"), "Dev User is not a chip; one muted line says the test iDs");
+  ok(!host.querySelector('[data-desk-writer=`${DEV_ID}`]') && host.querySelector("[data-desk-test-writers]"), "Dev User is not a chip; one muted line says the test iDs");
   host.querySelector('[data-desk-contrib-bar="0000-0002-5065-7970"]').dispatchEvent(new window.Event("click"));
   eq(sel, ["u1", "u2", "u3"], "a bar of the contribution selects that author's nodes");
   ok(host.querySelector("[data-desk-contrib-months]"), "…and the months are drawn when the stamps carry dates");

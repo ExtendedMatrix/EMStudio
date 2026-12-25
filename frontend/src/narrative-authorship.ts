@@ -26,6 +26,7 @@
 import { t } from "./i18n";
 import type { DocumentStore } from "./model";
 import { editChapters } from "./narrative-edit";
+import { isTestOrcid } from "./test-identities";
 import type { EditableBlock, EditableChapter } from "./narrative-edit";
 import type { EmDocument, EmNode } from "./types";
 
@@ -344,6 +345,10 @@ export interface SignerIdentity {
  * it, and that somebody is the person at the keyboard, not a pick from a list.
  */
 export function authorForIdentity(store: DocumentStore, me: SignerIdentity): string {
+  // MICRO-PT117 · a test iD of the dev stack («Dev User») never becomes nor
+  // reuses an AuthorNode: the callers sign through `signingIdentity()`, which
+  // gives nobody for it — reaching here with one is a bug, refused loudly
+  if (isTestOrcid(me.orcid)) throw new Error(`test identity ${me.orcid}: not an author`);
   const found = store.doc.graph.nodes.find((n) => n.node_type === AUTHOR_TYPE
     && String(((n.data ?? {}) as Record<string, unknown>).orcid ?? "") === me.orcid);
   if (found) return found.id;

@@ -13219,7 +13219,9 @@ const EN: Dict = {
   "desk.contribMonthsAria": "The same, month by month",
   "desk.contribBarTitle": "{name}: {created} nodes born by their hand, {changed} changed · {edges} edges signed. Click to select them.",
   "desk.contribLegend": "Full: nodes born by that hand · light: nodes changed · edges signed in the graph: {edges}.",
-  "who.testHand": "You are in this room as «{name}», a test identity of the development stack: the edits made here will carry that iD.",
+  "who.testHand": "You are in this room as «{name}», a test identity of the development stack: the room's copy carries that iD while you work, a file saved from here does not (the edits keep their date, with no hand).",
+  "who.testNoSign": "«{name}» ({orcid}) is a test identity of the development stack — nobody: it signs nothing into a file (no author, no responsible, no stamp). Log in with your own ORCID, from the chip at the bottom left, to sign.",
+  "who.devSignDropped": "{file}: {n} signatures of a test identity of the development stack made in this session were not written into the file — the edits keep their date, with no hand.",
   "who.testSigned": "{file} carries {n} signatures of test identities of the development stack: {who}. They are not people: if you wrote those nodes, they are signed by an identity that is not yours.",
   // MICRO-PT61 · the training of EMStudio: the engine of the lessons
   "training.menu": "Open a training path…",
@@ -26475,7 +26477,9 @@ const IT: Dict = {
   "desk.contribMonthsAria": "Lo stesso, mese per mese",
   "desk.contribBarTitle": "{name}: {created} nodi nati per sua mano, {changed} modificati · {edges} archi firmati. Un clic li seleziona.",
   "desk.contribLegend": "Pieno: nodi nati per quella mano · chiaro: nodi modificati · archi firmati nel grafo: {edges}.",
-  "who.testHand": "Sei in questa stanza come «{name}», un'identità di prova della pila di sviluppo: le modifiche fatte qui porteranno quell'iD.",
+  "who.testHand": "Sei in questa stanza come «{name}», un'identità di prova della pila di sviluppo: la copia della stanza porta quell'iD mentre lavori, un file salvato da qui no (le modifiche tengono la data, senza mano).",
+  "who.testNoSign": "«{name}» ({orcid}) è un'identità di prova della pila di sviluppo — nessuno: non firma in un file (né autore, né responsabile, né timbro). Accedi con il tuo ORCID, dal chip in basso a sinistra, per firmare.",
+  "who.devSignDropped": "{file}: {n} firme di un'identità di prova della pila di sviluppo fatte in questa sessione non sono state scritte nel file — le modifiche tengono la data, senza mano.",
   "who.testSigned": "{file} porta {n} firme di identità di prova della pila di sviluppo: {who}. Non sono persone: se quei nodi li hai scritti tu, sono firmati da un'identità che non è la tua.",
   // MICRO-PT61 · il training di EMStudio: il motore delle lezioni
   "training.menu": "Apri percorso di training…",

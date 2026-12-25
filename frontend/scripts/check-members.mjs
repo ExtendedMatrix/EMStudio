@@ -99,7 +99,7 @@ const eq = (got, want, what) => {
 };
 
 const ACCESS = { base: "https://node.example/em", room: "cantiere", token: "T" };
-const ANNA = "0000-0002-1825-0097";
+const ANNA = "0000-0000-0000-001X";
 const BRUNO = "0000-0001-5109-3700";
 
 // ── 1 · THE HALF THAT STAYS · joining is a POST /v1/join, with an identity ──

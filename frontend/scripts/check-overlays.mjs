@@ -144,7 +144,7 @@ ok(O.overlayShown(null, "warning"), "no state → drawn (a renderer without over
 // ── memory: per person, per view; a reload reads it; the default is not written ─
 {
   mem.clear();
-  const ED = "0000-0002-1825-0097";
+  const ED = "0000-0000-0000-001X";
   O.saveOverlays(ED, "matrix", { master: true, off: ["author", "license"] });
   O.saveOverlays(ED, "soloing", { master: false, off: [] });
   O.saveOverlays(null, "graph", { master: true, off: ["genre"] });

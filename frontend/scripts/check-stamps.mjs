@@ -667,7 +667,7 @@ console.log("\n· I2 — l'ingestione è un atto, e si timbra");
 const DEPOSITO = {
   resourceId: "res:abc", digest: "sha256:" + "a".repeat(64),
   name: "scatto-01.jpg", mediaType: "image/jpeg", sizeBytes: 9012,
-  room: "em.localhost/aiano", operator: { id: "https://orcid.org/0000-0002-1825-0097" },
+  room: "em.localhost/aiano", operator: { id: "https://orcid.org/0000-0000-0000-001X" },
   at: "2026-09-15T10:00:00Z", tool: "EMStudio 1.6",
 };
 

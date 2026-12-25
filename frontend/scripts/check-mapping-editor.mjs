@@ -458,7 +458,7 @@ function xmlState(overrides = {}) {
     edited.choices.colore = { ...st.choices.colore, property_name: "color", dirty: true };
     edited.choices.quad_par = { ...st.choices.quad_par, notes: M.notesClosed(st.choices.quad_par.notes, 0, new Date("2026-12-19")), notesDirty: true };
     edited.choices.attivita = { role: "property", property_name: "activity", loadedRole: "excluded", dirty: true };
-    edited.notes = M.notesWith(st.notes, M.makeNote({ ...st, noteAuthor: { name: "E.D.", orcid: "0000-0002-1825-0097" } },
+    edited.notes = M.notesWith(st.notes, M.makeNote({ ...st, noteAuthor: { name: "E.D.", orcid: "0000-0000-0000-001X" } },
                                                     "checked with Enzo", "certain", {}, new Date("2026-12-19")));
     edited.notesDirty = true;
     const out = M.buildMapping(edited);
@@ -468,7 +468,7 @@ function xmlState(overrides = {}) {
     eq(out.column_mappings.quad_par.notes[0].closed, "2026-12-19", "PT68 · a note closed carries its date");
     eq(out.column_mappings.attivita, { property_name: "activity" }, "PT68 · an excluded column mapped again joins the columns");
     ok(!("attivita" in out.excluded_columns), "PT68 · …and leaves the excluded ones");
-    eq(out.notes.at(-1), { text: "checked with Enzo", status: "certain", author: "E.D.", orcid: "0000-0002-1825-0097",
+    eq(out.notes.at(-1), { text: "checked with Enzo", status: "certain", author: "E.D.", orcid: "0000-0000-0000-001X",
                            date: "2026-12-19", transient: true }, "PT68 · a file note with its author, ORCID and date");
     eq(out.epoch_mappings, pya.epoch_mappings, "PT68 · what the editor does not show goes back as it came (epoch_mappings)");
     eq(out.footprint_layers, pya.footprint_layers, "PT68 · …footprint_layers");

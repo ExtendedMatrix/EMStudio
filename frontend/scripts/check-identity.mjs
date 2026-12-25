@@ -48,7 +48,7 @@ const reset = () => mem.clear();
 {
   // real, published iDs (their check digits are the point of the exercise)
   for (const id of [
-    "0000-0002-1825-0097",   // ORCID's own example
+    "0000-0000-0000-001X",   // ORCID's own example
     "0000-0001-5109-3700",
     "0000-0002-1694-233X",   // check digit X
   ]) {
@@ -65,13 +65,13 @@ const reset = () => mem.clear();
   eq(I.orcidProblem(""), "empty", "empty reports as empty");
   eq(I.orcidProblem("0000-0002"), "shape", "a short iD reports as shape");
   eq(I.orcidProblem("0000-0002-1825-0079"), "checksum", "a bad check digit reports as checksum");
-  eq(I.orcidProblem("0000-0002-1825-0097"), null, "a good iD has no problem");
+  eq(I.orcidProblem("0000-0000-0000-001X"), null, "a good iD has no problem");
 
   // what a human actually pastes
-  eq(I.normalizeOrcid("https://orcid.org/0000-0002-1825-0097"), "0000-0002-1825-0097", "a pasted URL normalises");
-  eq(I.normalizeOrcid("0000 0002 1825 0097"), "0000-0002-1825-0097", "spaces normalise");
+  eq(I.normalizeOrcid("https://orcid.org/0000-0000-0000-001X"), "0000-0000-0000-001X", "a pasted URL normalises");
+  eq(I.normalizeOrcid("0000 0000 0000 001X"), "0000-0000-0000-001X", "spaces normalise");
   eq(I.normalizeOrcid("0000-0002-1694-233x"), "0000-0002-1694-233X", "a lower-case x normalises");
-  ok(I.isValidOrcid("https://orcid.org/0000-0002-1825-0097"), "…and the pasted URL validates");
+  ok(I.isValidOrcid("https://orcid.org/0000-0000-0000-001X"), "…and the pasted URL validates");
 }
 
 // ── declaring, offline ──────────────────────────────────────────────────────
@@ -83,29 +83,29 @@ const reset = () => mem.clear();
   eq(bad, { ok: false, problem: "checksum" }, "a bad checksum never becomes an identity");
   eq(I.currentIdentity(), null, "…and nothing was stored");
 
-  const res = I.declareIdentity("0000-0002-1825-0097", { name: "Josiah", surname: "Carberry" });
+  const res = I.declareIdentity("0000-0000-0000-001X", { name: "Josiah", surname: "Carberry" });
   ok(res.ok, "a valid iD is accepted");
   eq(res.identity.verified, false, "a declared identity is NOT verified");
-  eq(I.currentIdentity().orcid, "0000-0002-1825-0097", "and becomes the current author");
+  eq(I.currentIdentity().orcid, "0000-0000-0000-001X", "and becomes the current author");
   eq(I.currentIdentity().name, "Josiah", "the optional name is kept");
 }
 
 // ── the shared field laptop: adding someone must not erase anyone ───────────
 {
   reset();
-  I.declareIdentity("0000-0002-1825-0097", { name: "Josiah" });
+  I.declareIdentity("0000-0000-0000-001X", { name: "Josiah" });
   I.declareIdentity("0000-0001-5109-3700", { name: "Second" });
 
   eq(I.currentIdentity().orcid, "0000-0001-5109-3700", "the newcomer is now the author");
   eq(I.knownIdentities().length, 2, "…and the first person is still known");
 
-  I.useIdentity("0000-0002-1825-0097");
+  I.useIdentity("0000-0000-0000-001X");
   eq(I.currentIdentity().name, "Josiah", "switching back finds the first identity intact");
 
   eq(I.useIdentity("0000-0002-1694-233X"), null, "switching to an unknown iD does nothing");
-  eq(I.currentIdentity().orcid, "0000-0002-1825-0097", "…and leaves the current one alone");
+  eq(I.currentIdentity().orcid, "0000-0000-0000-001X", "…and leaves the current one alone");
 
-  I.forgetIdentity("0000-0002-1825-0097");
+  I.forgetIdentity("0000-0000-0000-001X");
   eq(I.knownIdentities().length, 1, "forgetting removes one");
   eq(I.currentIdentity().orcid, "0000-0001-5109-3700", "and the pointer moves to who is left");
 }
@@ -115,8 +115,8 @@ const reset = () => mem.clear();
   reset();
   eq(I.publishGate(), { allowed: false, reason: "no-identity" }, "nobody declared → cannot publish");
 
-  I.declareIdentity("0000-0002-1825-0097");
-  eq(I.publishGate(), { allowed: false, reason: "not-verified", orcid: "0000-0002-1825-0097" },
+  I.declareIdentity("0000-0000-0000-001X");
+  eq(I.publishGate(), { allowed: false, reason: "not-verified", orcid: "0000-0000-0000-001X" },
      "declared but unverified → cannot publish, and the message can name the iD");
 
   // storage tampering must not open the gate
@@ -130,11 +130,11 @@ const reset = () => mem.clear();
 // ── verification through the seam ───────────────────────────────────────────
 {
   reset();
-  I.declareIdentity("0000-0002-1825-0097");
+  I.declareIdentity("0000-0000-0000-001X");
 
   // the iD matches → verified, and publishing unlocks
   const good = await I.verifyCurrentIdentity(
-    new I.MockIdentityProvider({ orcid: "0000-0002-1825-0097", name: "Josiah Carberry" }));
+    new I.MockIdentityProvider({ orcid: "0000-0000-0000-001X", name: "Josiah Carberry" }));
   eq(good.status, "verified", "a matching iD verifies");
   eq(I.currentIdentity().verified, true, "the stored identity is now verified");
   ok(typeof I.currentIdentity().verifiedAt === "string", "…and remembers when");
@@ -142,11 +142,11 @@ const reset = () => mem.clear();
 
   // a DIFFERENT iD → never promoted silently
   reset();
-  I.declareIdentity("0000-0002-1825-0097");
+  I.declareIdentity("0000-0000-0000-001X");
   const other = await I.verifyCurrentIdentity(
     new I.MockIdentityProvider({ orcid: "0000-0001-5109-3700" }));
   eq(other.status, "mismatch", "a different iD reports a mismatch");
-  eq(other.declared, "0000-0002-1825-0097", "…naming what was declared");
+  eq(other.declared, "0000-0000-0000-001X", "…naming what was declared");
   eq(other.verified, "0000-0001-5109-3700", "…and what was verified");
   eq(I.currentIdentity().verified, false, "the declared identity is NOT promoted");
   eq(I.publishGate().allowed, false, "and publishing stays closed until a human chooses");
@@ -159,7 +159,7 @@ const reset = () => mem.clear();
 
   // the provider failing is not a verification
   reset();
-  I.declareIdentity("0000-0002-1825-0097");
+  I.declareIdentity("0000-0000-0000-001X");
   const failed = await I.verifyCurrentIdentity(
     new I.MockIdentityProvider(new Error("no network")));
   eq(failed.status, "failed", "a provider error reports as failed");
@@ -168,13 +168,13 @@ const reset = () => mem.clear();
   // no identity at all
   reset();
   const none = await I.verifyCurrentIdentity(
-    new I.MockIdentityProvider({ orcid: "0000-0002-1825-0097" }));
+    new I.MockIdentityProvider({ orcid: "0000-0000-0000-001X" }));
   eq(none.status, "no-identity", "verifying with nobody declared reports it");
 }
 
 // ── the seam hands back no token, by construction ───────────────────────────
 {
-  const result = await new I.MockIdentityProvider({ orcid: "0000-0002-1825-0097" }).verify();
+  const result = await new I.MockIdentityProvider({ orcid: "0000-0000-0000-001X" }).verify();
   eq(Object.keys(result).sort(), ["orcid"], "a verification result carries the CLAIM, never a token");
 }
 
@@ -182,7 +182,7 @@ const reset = () => mem.clear();
 //
 // Measured in Chrome, 5 September 2026, and the reason this function exists:
 // declared `0000-0002-5065-7970` «Emanuel Demetrescu», signed in against the dev
-// node, and the node confirmed `0000-0002-1825-0097` «Dev User» — because the dev
+// node, and the node confirmed the dev user's iD (a test identity) — because the dev
 // realm's seeded user carries a sample iD, not his. The chip read «Emanuel
 // Demetrescu · em.localhost:8443»: the declared name presented as confirmed by a
 // node that had confirmed somebody else. Same species as a tick beside a name
@@ -194,7 +194,7 @@ const reset = () => mem.clear();
 // every deployment that does not put ORCID in the token.
 {
   const A = "0000-0002-5065-7970";           // the signature E.D. declares
-  const B = "0000-0002-1825-0097";           // what the dev realm actually says
+  const B = "0000-0000-0000-001X";           // what the dev realm actually says
 
   eq(I.sameSignature(A, A), true, "the same iD is a confirmation of the signature");
   eq(I.sameSignature(A, B), false,
@@ -235,7 +235,7 @@ const reset = () => mem.clear();
 // once — an attested iD passes when the node says it is accredited, because the
 // accreditation was online.
 {
-  const A = "0000-0002-1825-0097";
+  const A = "0000-0000-0000-001X";
   const B = "0000-0001-5109-3700";
 
   // declared: the mode says so (dev28, s3Dgraphy `declared`), no publication

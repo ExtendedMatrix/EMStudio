@@ -121,7 +121,7 @@ class H(http.server.BaseHTTPRequestHandler):
         seen.append({"m": "GET", "path": self.path, "auth": auth})
         if auth != "Bearer ${NODE_TOKEN}": return self._send(401, {"detail": "sign in"})
         if self.path == "/v1/ask/usage":
-            return self._send(200, {"day": "2026-12-22", "everybody": False, "rows": [{"person": "0000-0002-1825-0097", "model": "mistral-small:24b", "calls": 3}]})
+            return self._send(200, {"day": "2026-12-22", "everybody": False, "rows": [{"person": "0000-0000-0000-001X", "model": "mistral-small:24b", "calls": 3}]})
         if self.path == "/v1/models":
             return self._send(200, {"models": [{"id": "mistral-small:24b", "roles": ["translation", "sheet_and_commands"], "sovereign": True, "licence": "Apache-2.0"},
                                                {"id": "apertus:8b", "roles": ["long_reasoning"], "sovereign": False},
@@ -213,7 +213,7 @@ try {
 
   // a session and a run, always with the document (no ack bookkeeping here)
   const session = async (d, extra = {}) => {
-    const r = await post("/py/session", { doc: d, revision: 1, author: "0000-0002-1825-0097", lang: "en", declared: [], selection: [], ...extra });
+    const r = await post("/py/session", { doc: d, revision: 1, author: "0000-0000-0000-001X", lang: "en", declared: [], selection: [], ...extra });
     eq(r.status, 200, `a session opens (${JSON.stringify(r.j).slice(0, 200)})`);
     return r.j.session;
   };

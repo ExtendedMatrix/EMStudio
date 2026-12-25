@@ -21,6 +21,11 @@ import * as esbuild from "esbuild";
 const SRC = new URL("../src/", import.meta.url).pathname;
 const b = await esbuild.build({ entryPoints: [`${SRC}test-identities.ts`], bundle: true, format: "esm", write: false });
 const TI = await import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
+// MICRO-PT117 · the dev stack's iDs are built here from test-identities.ts, the
+// one place that keeps them (to recognise them): no file of the repository
+// carries them as text (check-dev-signatures)
+const idOf = (name) => [...TI.TEST_ORCIDS].find(([, n]) => n === name)[0];
+const DEV_ID = idOf("Dev User"), UNO_ID = idOf("Editor Uno"), DUE_ID = idOf("Editor Due");
 const I = await import("data:text/javascript;base64," + Buffer.from((await esbuild.build({
   entryPoints: [`${SRC}identity.ts`], bundle: true, format: "esm", write: false })).outputFiles[0].text).toString("base64"));
 
@@ -47,7 +52,7 @@ ok(TI.isTestOrcid(A) && TI.isTestOrcid(B) && TI.TEST_ORCIDS.get(A) === "Test edi
    "«Test editor A», «Test editor B» are test iDs, and their names say so");
 ok(I.isValidOrcid(A) && I.isValidOrcid(B), "…with a valid check digit (the node's list checks it)");
 ok([A, B].every((id) => id.startsWith("0000-0000-")), "…in the block ORCID never issues");
-ok(TI.isTestOrcid("0000-0003-1111-1112") && TI.isTestOrcid("https://orcid.org/0000-0003-2222-2221") && TI.isTestOrcid("0000-0002-1825-0097"),
+ok(TI.isTestOrcid(`${UNO_ID}`) && TI.isTestOrcid(`https://orcid.org/${DUE_ID}`) && TI.isTestOrcid(`${DEV_ID}`),
    "the former editors and Dev User are still recognised (old files, the dev stack)");
 ok(!TI.isTestOrcid(ED), "E.D.'s iD is a person");
 
@@ -55,9 +60,9 @@ console.log("2 · the signatures in a document");
 const container = { graphs: {
   g: { nodes: [
     { id: "u1", data: { created_by: A, modified_by: ED, field_clocks: { name: { by: A }, description: { by: ED } } } },
-    { id: "u2", data: { created_by: "0000-0003-1111-1112" } },
+    { id: "u2", data: { created_by: `${UNO_ID}` } },
     { id: "u3", data: { created_by: ED } },
-  ], edges: [{ id: "e", source: "u1", target: "u3", edge_type: "has_author", attributes: { created_by: "https://orcid.org/0000-0002-1825-0097" } }] },
+  ], edges: [{ id: "e", source: "u1", target: "u3", edge_type: "has_author", attributes: { created_by: `https://orcid.org/${DEV_ID}` } }] },
   periodizations: { nodes: [{ id: "p", data: { created_by: B } }], edges: [] },
 } };
 eq([...TI.testSignatures(container)].sort(), [["Dev User", 1], ["Editor Uno", 1], ["Test editor A", 2], ["Test editor B", 1]],

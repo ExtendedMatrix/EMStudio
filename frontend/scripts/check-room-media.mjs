@@ -107,7 +107,7 @@ hexd = sys.argv[1]
 ref = "sha256:" + hexd
 run = em.build_photogrammetry_delta(input_resources=["scatto-001"], output_model=em.produced_model(ref, url="asset/" + ref,
       media_type="model/gltf-binary", residency="resident", name="US 42 · NodeODM model"),
-      author="0000-0002-1825-0097", mode="local", acquisition="ACQ42", subject="US42", at="2026-12-23T18:50:00Z")
+      author="0000-0000-0000-001X", mode="local", acquisition="ACQ42", subject="US42", at="2026-12-23T18:50:00Z")
 d = dict(run) if not hasattr(run, "get") else run
 nodes = d.get("nodes") or (d.get("delta") or {}).get("nodes") or []
 edges = d.get("edges") or (d.get("delta") or {}).get("edges") or []

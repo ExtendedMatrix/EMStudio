@@ -245,13 +245,13 @@ ok(lab_py.includes("**area_proposals(graph, lang)") && !bridge.includes("propose
   let release;
   const gate = new Promise((r) => { release = r; });
   const h2 = document.createElement("div");
-  const d2 = { ...dash, writers: [{ who: "0000-0002-1825-0097", nodes: ["u1"] }, { who: "0000-0001", nodes: ["u2"] }, { who: "local-user", nodes: ["u1"] }] };
+  const d2 = { ...dash, writers: [{ who: "0000-0000-0000-001X", nodes: ["u1"] }, { who: "0000-0001", nodes: ["u2"] }, { who: "local-user", nodes: ["u1"] }] };
   D.renderDashboard(h2, d2, { t, select: () => {}, openIssues: () => {}, ruleLabel: (r) => r, openGraph: () => {},
     whoName: (w) => (w === "0000-0001" ? "Mario Rossi" : w),
-    whoResolve: (w) => { asked.push(w); return gate.then(() => (w === "0000-0002-1825-0097" ? "Josiah Carberry" : null)); } });
-  const chip = h2.querySelector('[data-desk-writer="0000-0002-1825-0097"]');
-  ok(chip.textContent.startsWith("0000-0002-1825-0097"), "first the iD: the page does not wait");
-  eq(asked, ["0000-0002-1825-0097"], "only a bare ORCID is asked (not a name the graph has, not a local user)");
+    whoResolve: (w) => { asked.push(w); return gate.then(() => (w === "0000-0000-0000-001X" ? "Josiah Carberry" : null)); } });
+  const chip = h2.querySelector('[data-desk-writer="0000-0000-0000-001X"]');
+  ok(chip.textContent.startsWith("0000-0000-0000-001X"), "first the iD: the page does not wait");
+  eq(asked, ["0000-0000-0000-001X"], "only a bare ORCID is asked (not a name the graph has, not a local user)");
   release();
   await gate; await new Promise((r) => setTimeout(r, 0));
   ok(chip.textContent.startsWith("Josiah Carberry") && chip.dataset.deskWriterName === "Josiah Carberry", "then its name");
@@ -305,7 +305,7 @@ ok(lab_py.includes("**area_proposals(graph, lang)") && !bridge.includes("propose
     if (fs.existsSync(PY)) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pt51-orcid-"));
       fs.mkdirSync(path.join(dir, "auth"));
-      fs.writeFileSync(path.join(dir, "auth", "orcid_names.json"), JSON.stringify({ "0000-0002-1825-0097": { name: "Josiah Carberry", source: "pub.orcid.org" } }));
+      fs.writeFileSync(path.join(dir, "auth", "orcid_names.json"), JSON.stringify({ "0000-0000-0000-001X": { name: "Josiah Carberry", source: "pub.orcid.org" } }));
       const code = String.raw`
 import json, socket, sys, urllib.request
 sys.argv = ["x"]
@@ -319,7 +319,7 @@ socket.create_connection = _no_net
 import em_bridge as b
 from s3dgraphy.authorities import people
 out = {"switch": b._online_access()}
-out["cached"] = b._orcid_name_for("0000-0002-1825-0097")
+out["cached"] = b._orcid_name_for("0000-0000-0000-001X")
 out["bare"] = b._orcid_name_for("0000-0001-5109-3700")
 out["calls_off"] = list(calls)
 from s3dgraphy import extensions as E
@@ -346,7 +346,7 @@ print(json.dumps(out))`;
       fs.rmSync(dir, { recursive: true, force: true });
     } else console.log("  (s3Dgraphy .venv not found: the bridge's ORCID run skipped)");
   }
-  eq(Number(/^BRIDGE_LEVEL = (\d+)/m.exec(br)?.[1]), 114, "bridge level 114 (MICRO-PT68; pin moved by MICRO-PT78, MICRO-PT83, MICRO-PT92, MICRO-PT94, MICRO-PT95, MICRO-PT96, MICRO-PT98, MICRO-PT105 — it had stayed at 109 since PT99)");
+  eq(Number(/^BRIDGE_LEVEL = (\d+)/m.exec(br)?.[1]), 116, "bridge level 116 (MICRO-PT68; pin moved by MICRO-PT117, MICRO-PT78, MICRO-PT83, MICRO-PT92, MICRO-PT94, MICRO-PT95, MICRO-PT96, MICRO-PT98, MICRO-PT105 — it had stayed at 109 since PT99)");
   for (const k of ["desk.langPickTitle", "desk.langNone", "desk.writerOrcid", "bib.dataset", "bib.kindDataset", "bib.entryHintKind"])
     ok(!inLab(k) && [...i18n.matchAll(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g"))].length === 2, `«${k}» EN and IT, the community's`);
 }

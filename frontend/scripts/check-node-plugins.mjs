@@ -255,13 +255,13 @@ hosts = ["server"]
   in = ["menu.tools@1"]
 ''')
 X.install(d, trust=True)
-N.set_room("scavo-1", "conta-us", True, by="0000-0002-1825-0097")
+N.set_room("scavo-1", "conta-us", True, by="0000-0000-0000-001X")
 g = Graph(graph_id="g"); g.add_node(StratigraphicUnit("US1", "US1")); g.add_node(StratigraphicUnit("US2", "US2"))
 doc = build_emjson(g)
 desc = N.describe("scavo-1", lang="it")
-r1 = N.run("scavo-1", "conta-us", "count", document=doc, author="0000-0002-1825-0097", lang="it")
-r2 = N.run("scavo-1", "conta-us", "mark", {"unit": "US2"}, document=doc, author="0000-0002-1825-0097", lang="it")
-applied = [x.ok for x in N.apply_to_section(doc["graph"], r2, author="0000-0002-1825-0097")]
+r1 = N.run("scavo-1", "conta-us", "count", document=doc, author="0000-0000-0000-001X", lang="it")
+r2 = N.run("scavo-1", "conta-us", "mark", {"unit": "US2"}, document=doc, author="0000-0000-0000-001X", lang="it")
+applied = [x.ok for x in N.apply_to_section(doc["graph"], r2, author="0000-0000-0000-001X")]
 us2 = [n.get("description") for n in doc["graph"]["nodes"] if n["id"] == "US2"]
 r3 = N.run("scavo-1", "conta-us", "mark", {"unit": "US2"}, document=doc, author="x", can_write=False, lang="it")
 print(json.dumps({"describe": desc, "r1": r1, "r2": {k: r2.get(k) for k in ("ok", "value")}, "deltas": len(r2.get("deltas") or []),

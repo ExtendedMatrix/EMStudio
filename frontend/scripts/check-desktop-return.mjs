@@ -54,7 +54,7 @@ eq(R.readReturn(`id_token=${T}&state=s1`), { kind: "orcid", hash: `#id_token=${T
 eq(R.readReturn("code=C0DE&state=s2"), { kind: "node", search: "?code=C0DE&state=s2" }, "pasted: a node's bare parameters");
 eq(R.readReturn("stratigraph://open?server=https%3A%2F%2Fx&room=r"), null, "a handoff link is not a sign-in answer");
 eq(R.readReturn("org.extendedmatrix.emstudio:/other#id_token=x"), null, "our scheme on another path is nothing");
-eq(R.readReturn("0000-0002-1825-0097"), null, "an iD is not an answer");
+eq(R.readReturn("0000-0000-0000-001X"), null, "an iD is not an answer");
 eq(R.readReturn(""), null, "nothing is nothing");
 ok(R.isAppReturn("ORG.EXTENDEDMATRIX.EMSTUDIO:/oidc-return?code=1") && !R.isAppReturn("stratigraph://open"), "isAppReturn: ours (any case), not the handoff");
 
@@ -75,10 +75,10 @@ globalThis.fetch = async (url, init) => {
 };
 const issued = {};
 {
-  const url = new URL(await O.authorizeUrl(CONFIG, { returnTo: "tauri://localhost/", loginHint: "0000-0002-1825-0097", redirectUri: R.NODE_DESKTOP_RETURN }));
+  const url = new URL(await O.authorizeUrl(CONFIG, { returnTo: "tauri://localhost/", loginHint: "0000-0000-0000-001X", redirectUri: R.NODE_DESKTOP_RETURN }));
   issued.challenge = url.searchParams.get("code_challenge");
   eq([url.searchParams.get("redirect_uri"), url.searchParams.get("code_challenge_method"), url.searchParams.get("login_hint")],
-     [R.NODE_DESKTOP_RETURN, "S256", "0000-0002-1825-0097"], "the realm is asked to return to the app's scheme (PKCE S256, the iD as user name)");
+     [R.NODE_DESKTOP_RETURN, "S256", "0000-0000-0000-001X"], "the realm is asked to return to the app's scheme (PKCE S256, the iD as user name)");
   const state = url.searchParams.get("state");
   const r = await O.completeSignIn(CONFIG, `?state=${state}&session_state=x&code=C0DE`);
   eq([r.ok, r.token, r.refresh_token, r.id_token], [true, "AT", "RT", "IDT"],

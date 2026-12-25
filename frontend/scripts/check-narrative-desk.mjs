@@ -203,7 +203,7 @@ const is3d = (n) => /\.(glb|gltf)$/i.test(String(n.data?.filename ?? n.data?.url
   eq(aiWarnings().length, 1, "verifica · il paragrafo AI è negli avvisi (regola ai)");
   eq(AU.verifyAs(st, "NR1", 1, 0, null), "needs-identity", "verifica · senza identità non firma: si apre l'identità");
   ok(!chaptersOf(st)[1].blocks[0].validated_by && !st.canUndo, "verifica · …e non scrive niente");
-  const me = { orcid: "0000-0002-1825-0097", label: "Josiah Carberry" };
+  const me = { orcid: "0000-0000-0000-0036", label: "Josiah Carberry" };
   eq(AU.verifyAs(st, "NR1", 1, 0, me), "verified", "verifica · con l'identità firma");
   const by = chaptersOf(st)[1].blocks[0].validated_by;
   eq([st.node(by)?.node_type, st.node(by)?.data?.orcid], ["author", me.orcid], "verifica · il firmatario è l'AuthorNode con l'ORCID dell'identità");

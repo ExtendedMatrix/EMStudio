@@ -35,7 +35,7 @@ import { allowedEdgeTypes, isStratigraphicType } from "./rules";
 import { chronologySignature } from "./chron-bridge";
 import { addReading } from "./paradata-chain";
 import { initialName } from "./naming";
-import { currentIdentity } from "./identity";
+import { signingIdentity } from "./identity";
 
 export const OBL_PROPERTY = "obliteration";
 /** the property of MICRO-LG4/LG5, migrated by s3Dgraphy on load */
@@ -310,7 +310,7 @@ export function declareObliteration(store: DocumentStore, owner: string, dec: Ob
         description: note } as EmNode);
       store.addEdge(pid, extractorId, "has_data_provenance");
     }
-    const me = currentIdentity();
+    const me = signingIdentity();
     if (extractorId && me) {
       const author = store.doc.graph.nodes.find((n) => (n.node_type === "author")
         && String(((n.data ?? {}) as Record<string, unknown>).orcid ?? "") === me.orcid);
@@ -677,7 +677,7 @@ function declareForm(store: DocumentStore, owner: string, from: OblWindow | null
   srcBox.append(src, newName);
   form.appendChild(field(t("oblit.form.source"), srcBox));
 
-  const me = currentIdentity();
+  const me = signingIdentity();
   const today = new Date().toISOString().slice(0, 10);
   const note = input("note", me ? `${[me.name, me.surname].filter(Boolean).join(" ") || me.orcid}, ${today}` : today, t("oblit.form.note"));
   form.appendChild(field(t("oblit.form.note"), note));

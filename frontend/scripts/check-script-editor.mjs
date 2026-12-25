@@ -142,7 +142,7 @@ try {
   let selection = [];
   const page = {
     base: async () => B, token: async () => TOKEN,
-    doc: () => JSON.parse(st.toJSON()), revision: () => st.rev, author: () => "0000-0002-1825-0097",
+    doc: () => JSON.parse(st.toJSON()), revision: () => st.rev, author: () => "0000-0000-0000-001X",
     lang: () => "en", declared: () => [], selection: () => selection,
     applyStep: (step) => { M.applyDelta(st, step.delta, { renameCopies: true }); return st.rev; },
     log() {}, t: (k) => k,

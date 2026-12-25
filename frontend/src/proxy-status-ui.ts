@@ -39,7 +39,7 @@ import type { DocumentStore } from "./model";
 import type { EmDocument, EmNode } from "./types";
 import { allowedEdgeTypes, isStratigraphicType } from "./rules";
 import { addReading } from "./paradata-chain";
-import { currentIdentity } from "./identity";
+import { signingIdentity } from "./identity";
 
 export const PXS_PROPERTY = "proxy_status";
 // MICRO-PX1c · "to_refine": the unit HAS a proxy, a semantic shape drawn without a
@@ -150,7 +150,7 @@ export function proxyStatusOf(doc: EmDocument, unit: string, ix: Ix = new Ix(doc
 // ── writing (one undo step each) ────────────────────────────────────────────
 
 function authorOfMe(store: DocumentStore): string | null {
-  const me = currentIdentity();
+  const me = signingIdentity();
   if (!me) return null;
   const a = store.doc.graph.nodes.find((n) => n.node_type === "author"
     && String(((n.data ?? {}) as Record<string, unknown>).orcid ?? "") === me.orcid);
@@ -623,7 +623,7 @@ function declareForm(store: DocumentStore, unit: string, st: PxsStatus): HTMLEle
   ph.value = st.placeholder;
   ph.placeholder = t("pxs.form.placeholderHint");
   form.appendChild(field(t("pxs.form.placeholder"), ph));
-  const me = currentIdentity();
+  const me = signingIdentity();
   const today = new Date().toISOString().slice(0, 10);
   const note = document.createElement("input");
   note.className = "insp-input";

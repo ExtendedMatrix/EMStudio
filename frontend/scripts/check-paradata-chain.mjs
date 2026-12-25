@@ -305,7 +305,7 @@ print(json.dumps(api.validate(g)["info"]))`;
   if (libRows) eq(libRows, [x], "s3Dgraphy's api.unvalidated_ai lists the same node");
   eq(aiv.verifyNodesAs(st, [x], null), "needs-identity", "Verify without an identity writes nothing");
   ok(!st.node(x).data.validated_by, "…validated_by stays absent");
-  const ME = { orcid: "0000-0002-1825-0097", label: "Emanuel Demetrescu", verified: true };
+  const ME = { orcid: "0000-0000-0000-0036", label: "Emanuel Demetrescu", verified: true };
   const before = undoDepth(st);
   eq(aiv.verifyNodesAs(st, [x], ME, "2026-10-05T01:00:00Z").verified, [x], "Verify with the identity");
   const v = st.node(x).data;
@@ -359,7 +359,7 @@ print(json.dumps(api.validate(g)["info"]))`;
       Object.assign(draft, { origin: true, originDeclared: true, campaign: "CE26",
         kind: M.dtcKindsFor("acquisition")[0]?.kind ?? "", at: "2026-03-14T09:00:00Z",
         description: "prospetto nord di USM101, campagna 2026",
-        operator: { id: "https://orcid.org/0000-0002-1825-0097", label: "Emanuel Demetrescu" } });
+        operator: { id: "https://orcid.org/0000-0000-0000-0036", label: "Emanuel Demetrescu" } });
       eq(M.readyToStamp(draft), null, "the group draft is ready (origin declared, kind, date)");
       const res = await M.emitDraft(draft, { graph_id: "catena" });
       if (res.written.length !== 3) console.log(JSON.stringify(res).slice(0, 1500));

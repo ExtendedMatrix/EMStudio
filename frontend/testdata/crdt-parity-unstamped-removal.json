@@ -10,7 +10,7 @@
         "name": "US1",
         "data": {
           "created_at": "2026-12-15T09:00:00Z",
-          "created_by": "0000-0002-1825-0097"
+          "created_by": "0000-0000-0000-001X"
         }
       },
       {
@@ -20,11 +20,11 @@
         "description": "muro",
         "data": {
           "created_at": "2026-12-15T09:00:00Z",
-          "created_by": "0000-0002-1825-0097",
+          "created_by": "0000-0000-0000-001X",
           "field_clocks": {
             "description": {
               "ts": "2026-12-15T09:30:00.000Z",
-              "by": "0000-0002-1825-0097"
+              "by": "0000-0000-0000-001X"
             }
           }
         }
@@ -38,7 +38,7 @@
         "target": "US1",
         "attributes": {
           "created_at": "2026-12-15T09:00:00Z",
-          "created_by": "0000-0002-1825-0097"
+          "created_by": "0000-0000-0000-001X"
         }
       }
     ]
@@ -54,7 +54,7 @@
     {
       "op": "remove_node",
       "id": "US2",
-      "author": "0000-0002-1825-0097"
+      "author": "0000-0000-0000-001X"
     }
   ],
   "expected_applied": [false, false],

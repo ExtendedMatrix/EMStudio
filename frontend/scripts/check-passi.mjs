@@ -123,7 +123,7 @@ eq(T.licenseTermOf("https://creativecommons.org/licenses/by-nd/4.0/"), null, "BY
 // 5 · a name
 eq(PN.composeName("Emanuel Demetrescu", "Demetrescu"), "Emanuel Demetrescu", "the surname not twice");
 eq(PN.composeName("Emanuel", "Demetrescu"), "Emanuel Demetrescu", "name + surname");
-eq(PN.composeName("Dev User", "nosurname"), "Dev User", "a sentinel is no surname");
+eq(PN.composeName("Test editor A", "nosurname"), "Test editor A", "a sentinel is no surname");
 eq(PN.composeName("Ana", "Anastasiu"), "Ana Anastasiu", "a surname that only begins like the name is still added");
 
 // the v10: the measures, and the parity with s3Dgraphy

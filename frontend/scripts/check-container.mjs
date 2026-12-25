@@ -200,8 +200,8 @@ const shelfSection = (resourceId = "res0") => ({
 }
 
 // ── P3 · the merge is DATED and the conflicts are VISIBLE ───────────────────
-const ANNA = "0000-0002-1825-0097";
-const BRUNO = "0000-0001-5109-3700";
+const ANNA = "0000-0000-0000-0028";   // Test editor B
+const BRUNO = "0000-0000-0000-001X";  // Test editor A: the smaller iD, as before
 const unit = (id, description, by, at) => ({
   id, node_type: "US", name: id, description,
   data: { created_by: by, created_at: at, modified_by: by, modified_at: at },

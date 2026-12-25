@@ -15,7 +15,7 @@ import { renderProxyStatus } from "./proxy-status-ui";
 import type { AuthorityCandidate, EmEdge, EmNode } from "./types";
 import { qualiaList } from "./vocab";
 import { getSettings } from "./settings";
-import { currentIdentity, orcidProblem } from "./identity";
+import { orcidProblem, signingIdentity } from "./identity";
 import { acquisitionMembers, derivationChain, resourceUsages } from "./ingest";
 import { renderResourcePanel } from "./resource-panel";
 import { renderFamily } from "./rm-family-ui";
@@ -1617,7 +1617,7 @@ export function renderInspector(
     // chi sta alla tastiera. Un campo solo non saprebbe dire «questa foto è di
     // Bruno, e lo affermo io» — che è la frase normale per tutto ciò che si
     // cataloga dopo. Protocollo: `s3Dgraphy/docs/asset-dtc-protocol.md`.
-    const me = currentIdentity();
+    const me = signingIdentity();
     panel.appendChild(el("label", "insp-field-label", t("insp.author")));
     const authorName = document.createElement("input");
     authorName.className = "insp-name-input";

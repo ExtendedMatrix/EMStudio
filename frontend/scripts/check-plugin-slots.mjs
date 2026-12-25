@@ -402,7 +402,7 @@ try {
     graph: { graph_id: "pl25", nodes: [{ id: "us1", node_type: "US", name: "US1", description: "una" }, { id: "us22", node_type: "US", name: "US22", description: "" }], edges: [] } });
   const page = {
     base: async () => B, token: async () => TOKEN, doc: () => JSON.parse(st.toJSON()), revision: () => st.rev,
-    author: () => "0000-0002-1825-0097", lang: () => "it", declared: () => [], selection: () => ["us22"],
+    author: () => "0000-0000-0000-001X", lang: () => "it", declared: () => [], selection: () => ["us22"],
     applyStep: (step) => { M.applyDelta(st, step.delta, { renameCopies: true }); return st.rev; },
     log: () => {}, t: (k, v) => `${k}${v ? JSON.stringify(v) : ""}`,
     host: { select() {}, view: () => true, notify() {}, command: () => true, camera: () => null, setCamera() {}, frame() {}, pick: async () => null },

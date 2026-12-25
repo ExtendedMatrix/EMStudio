@@ -328,7 +328,7 @@ console.log("\n6e · THE MIDDLE RUNG HAS TO BE EARNED");
   ok(/nodeConfirmsTheSignature\(\) === false/.test(rung),
      "a node that confirmed SOMEBODY ELSE has not confirmed you: neither rung "
      + "above Firma is reached. Measured on E.D.'s screen — declared "
-     + "0000-0002-5065-7970, the node said 0000-0002-1825-0097, and the chip "
+     + "0000-0002-5065-7970, the node said 0000-0000-0000-001X, and the chip "
      + "showed the DECLARED name as confirmed. A tick nobody earned, one rung up.");
   ok(/ident\.otherPerson/.test(main),
      "…and it is SAID, not silently dropped: a mute degradation is the failure "

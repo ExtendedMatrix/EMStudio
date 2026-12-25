@@ -184,7 +184,7 @@ try {
     token: async () => TOKEN,
     doc: () => JSON.parse(st.toJSON()),
     revision: () => st.rev,
-    author: () => "0000-0002-1825-0097",
+    author: () => "0000-0000-0000-001X",
     lang: () => "it",
     declared: () => [],
     selection: () => selection,
@@ -224,7 +224,7 @@ try {
   ok(st.doc.graph.edges.some((e) => e.source === "us1" && e.target === "us2" && e.edge_type === "is_after"), "the edge is in the page's document");
   const dtc = st.doc.graph.nodes.find((n) => n.node_type === "dtc_process");
   eq([dtc?.name, dtc?.data?.parameters?.code, dtc?.data?.software?.[0]?.name, dtc?.data?.created_by],
-     ["Collega US1 a US2", code, "emstudio.console", "0000-0002-1825-0097"], "the act's DTC process: label, the code that ran, the console, the author");
+     ["Collega US1 a US2", code, "emstudio.console", "0000-0000-0000-001X"], "the act's DTC process: label, the code that ran, the console, the author");
   eq(out.steps[0].process?.type, "crmdig:D7", "the process on the step (crmdig:D7)");
   eq(logs.at(-1), { level: "info", message: 'py.step{"label":"Collega US1 a US2"}', ids: ["us1", "us2"] }, "a Log line with the label and the nodes");
   eq(asked.splice(0), [["notify", "fatto", "info"], ["select", ["us1"]]], "em.app: notify and select done in order");

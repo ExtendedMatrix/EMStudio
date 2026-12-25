@@ -159,7 +159,7 @@ const triples = (edges) =>
   // the relay stamps `ts` and `author` (stratigraph-server app/ws.py: setdefault)
   let i = 0;
   const stamped = sent.map((o) => ({ ...o, ts: `2026-09-27T12:00:0${i++}Z`,
-                                     author: "0000-0002-1825-0097" }));
+                                     author: "0000-0000-0000-001X" }));
   for (const op of stamped) {
     ok(C.applyOp(relay, op).applied, `relay applies ${op.op} ${op.id}`);
     ok(C.applyOp(peer, op).applied, `peer applies ${op.op} ${op.id}`);

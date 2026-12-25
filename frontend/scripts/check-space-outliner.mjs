@@ -69,7 +69,7 @@ eq(O.opensFor(tree, "rm:RM_tiles", new Set(["rms:E2"])), ["rms:E2"], "a model: i
 eq(O.opensFor(tree, "proxy:NOPE", new Set()), [], "a row not in the tree: nothing");
 eq(O.opensFor(tree, "version:RM_cella:v0", new Set()), ["rm:RM_cella"], "a version: its model opened (closed by default)");
 // the preferences
-const ED = "0000-0002-1825-0097";
+const ED = "0000-0000-0000-001X";
 eq(O.loadSpacePrefs(ED), O.DEFAULT_PREFS, "nobody wrote anything: the default");
 O.saveSpacePrefs(ED, { ...O.DEFAULT_PREFS, hidden: ["proxy:US10"], locked: ["rm:RM_tiles"], width: 320, shown: false, toggled: ["epoch:E1"], nShown: true, nWidth: 300 });
 eq(O.loadSpacePrefs(ED), { shown: false, width: 320, toggled: ["epoch:E1"], hidden: ["proxy:US10"], locked: ["rm:RM_tiles"], nShown: true, nWidth: 300, snapAlign: false, collapsed: [], versionModes: {} }, "E.D.'s, read back (MICRO-SPAZIO-3D-2: the N panel too; -3: the snap's alignment)");

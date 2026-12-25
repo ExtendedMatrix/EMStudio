@@ -29,7 +29,7 @@ ITALIAN = ("Questa sarà invece la composizione del diastilo: quando possiamo in
            "nell'intercolumnio lo spessore di tre colonne.")
 ENGLISH = ("The diastyle will be composed in this way: when we can put the thickness of "
            "three columns into the intercolumniation.")
-ORCID = "0000-0002-1825-0097"
+ORCID = "0000-0000-0000-0036"
 AT = "2026-10-01T22:00:00Z"
 
 DOC = {"graphs": {"g1": {"graph_id": "g1", "name": "Vitruvio", "data": {}, "nodes": [

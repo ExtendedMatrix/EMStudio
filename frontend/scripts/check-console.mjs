@@ -457,7 +457,7 @@ try {
   const logs = [];
   const page = {
     base: async () => B, token: async () => TOKEN,
-    doc: () => JSON.parse(st.toJSON()), revision: () => st.rev, author: () => "0000-0002-1825-0097",
+    doc: () => JSON.parse(st.toJSON()), revision: () => st.rev, author: () => "0000-0000-0000-001X",
     lang: () => "it", declared: () => [], selection: () => [],
     applyStep: (step) => { M.applyDelta(st, step.delta, { renameCopies: true }); return st.rev; },
     log: (level, message, ids) => logs.push({ level, message, ids }), t: tt,

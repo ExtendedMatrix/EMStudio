@@ -71,7 +71,7 @@ const G = Object.fromEntries(golden.steps.map((s) => [s.step, s.value]));
 const LATIN = "Diastyli autem haec erit compositio, cum trium columnarum crassitudinem intercolumnio interponere possumus.";
 const ITALIAN = "Questa sarà invece la composizione del diastilo: quando possiamo interporre nell'intercolumnio lo spessore di tre colonne.";
 const ENGLISH = "The diastyle will be composed in this way: when we can put the thickness of three columns into the intercolumniation.";
-const ORCID = "0000-0002-1825-0097";
+const ORCID = "0000-0000-0000-0036";
 const AT = "2026-10-01T22:00:00Z";
 const scenario = () => ({ graph: { graph_id: "g1", name: "Vitruvio", data: {}, nodes: [
   { id: "d04", node_type: "document", name: "D.04", description: LATIN, data: { lang: "la" } },

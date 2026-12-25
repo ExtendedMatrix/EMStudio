@@ -41,7 +41,7 @@ export function knownBadges(badges: HubBadge[]): { badge: HubBadge; glyph: strin
   return out;
 }
 
-/** `0000-0002-1825-0097` → `…1825-0097`: enough to tell two apart at a glance,
+/** `0000-0000-0000-001X` → `…0000-001X`: enough to tell two apart at a glance,
  *  the whole one on hover. Short identifiers stay whole. */
 export function shortId(id: string): string {
   return id.length > 12 ? `…${id.slice(-9)}` : id;

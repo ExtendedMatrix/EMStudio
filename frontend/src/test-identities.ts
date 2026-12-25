@@ -32,6 +32,16 @@
  * 18 Dec 2026). The checks of EMStudio use them; the dev stack's list
  * (stratigraph-server `dev-stack/accredited.yaml`, the realm) moves to them in
  * its own step.
+ *
+ * MICRO-PT117 (E.D., 25 Dec 2026: «Nessun Dev User») · they are never written
+ * into a file: `identity.ts signingIdentity()` gives nobody for them (no
+ * AuthorNode found or created, no author, responsible, stamp, package), and
+ * the file's border (`dev-signatures.ts`) leaves out the signatures they make
+ * in a room. This file is the ONE place in the repository that carries their
+ * iDs as text (`check-dev-signatures`, a closed list); the checks build them
+ * from here, and use «Test editor A / B» elsewhere — or, where a person must
+ * sign, `0000-0000-0000-0036`, a valid iD of the same block nobody holds and
+ * which is not a test identity.
  */
 export const TEST_ORCIDS: ReadonlyMap<string, string> = new Map([
   ["0000-0002-1825-0097", "Dev User"],

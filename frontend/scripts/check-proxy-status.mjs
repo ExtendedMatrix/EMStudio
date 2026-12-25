@@ -161,8 +161,8 @@ async function open(lang) {
       localStorage.clear();
       localStorage.setItem("emstudio.locale", l);
       localStorage.setItem("emstudio.settings", JSON.stringify({ ai: { provider: "echo", model: "" } }));
-      localStorage.setItem("emstudio.identities", JSON.stringify({ current: "0000-0002-1825-0097",
-        known: [{ orcid: "0000-0002-1825-0097", name: "Test", surname: "Author", verified: true }] }));
+      localStorage.setItem("emstudio.identities", JSON.stringify({ current: "0000-0000-0000-001X",
+        known: [{ orcid: "0000-0000-0000-001X", name: "Test", surname: "Author", verified: true }] }));
       sessionStorage.setItem("pxs-probe", "1");
     }
   }, [lang]);

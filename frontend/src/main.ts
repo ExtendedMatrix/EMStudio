@@ -111,6 +111,7 @@ import {
 } from "./shelf-table";
 import {
   currentIdentity,
+  signingIdentity,
   declareIdentity,
   orcidProblem,
   forgetIdentity,
@@ -1556,6 +1557,7 @@ import { renderStudyPanel } from "./study-panel";
 import { renderShelfRepositories, renderStudySetup } from "./study-setup";
 import { filterStudy, loadClosed, saveClosed, sectionize } from "./study-sections";
 import { isFixturePath, isTestOrcid, TEST_ORCIDS, testSignatures } from "./test-identities";
+import { withoutNewTestSignatures } from "./dev-signatures";
 import { WINDOW_ICON_PATHS } from "./window-icons";
 import { perfCount, perfRelease, perfSettled, perfTime, perfTimeAsync } from "./perf";
 import {
@@ -7996,7 +7998,7 @@ function commitPlacing(): void {
   }
   const scaleOrigin = scaleOriginOf(p.scaleWay, !!p.fit);
   const at = new Date().toISOString();
-  const author = currentIdentity()?.orcid || null;
+  const author = signingIdentity()?.orcid || null;
   // MICRO-PT116 · every placement a NEW transform (the history kept, the last in force)
   const delta = placementDelta({ placeable: p.placeable, rmId: p.rmId, placement: p.placement, scaleOrigin, epochId: p.epochId,
     rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at,
@@ -8275,7 +8277,7 @@ function gcpSave(s: DeskState, fit: DeskFit | null): boolean {
   const survey = gcpSurveyNode(st, s);
   const surveyId = survey?.id ?? d.surveyId ?? s.survey?.resourceId ?? null;
   const at = new Date().toISOString();
-  const author = currentIdentity()?.orcid || null;
+  const author = signingIdentity()?.orcid || null;
   if (fit && fit.ok) {
     const tid = st.newId(), gid = st.newId();
     const rn = registrationNodes(fit.fit, chosen, { crs, transformId: tid, gcpId: gid, name: t("gcp.regName", { name: d.name }), gcpName: t("gcp.setName", { name: d.name }) });
@@ -8486,7 +8488,7 @@ function goBackToPlacement(rmId: string, fromId: string): void {
   if (!st || refuseReadOnly()) return;
   const g = st.doc.graph as unknown as PlaceGraph;
   const at = new Date().toISOString();
-  const d = goBackDelta(g, rmId, fromId, { author: currentIdentity()?.orcid || null, at, frame: gcpStudyFrame(st) });
+  const d = goBackDelta(g, rmId, fromId, { author: signingIdentity()?.orcid || null, at, frame: gcpStudyFrame(st) });
   if (!d) return;
   const when = String(st.node(fromId)?.data?.created_at ?? "").slice(0, 10) || fromId;
   st.batch(() => {
@@ -13781,10 +13783,14 @@ function fileSlots(file: OpenFile | null): GraphSlot[] {
  */
 function fileContainer(file: OpenFile | null, opts: { bump?: boolean } = {}): ReturnType<typeof buildContainer> {
   const kept = fileSlots(file);
-  const graphs = kept.map((slot) => ({
-    id: String((slot.store.doc.graph as Record<string, unknown>).graph_id ?? slot.id),
-    doc: JSON.parse(slot.store.toJSON()) as EmDocument,
-  }));
+  // MICRO-PT117 · the file's border: a NEW signature of a test identity of the
+  // dev stack is not written (the room keeps it, the file does not)
+  let devDropped = 0;
+  const graphs = kept.map((slot) => {
+    const clean = withoutNewTestSignatures(JSON.parse(slot.store.toJSON()) as EmDocument, slot.store.testSignatureBaseline);
+    devDropped += clean.dropped;
+    return { id: String((slot.store.doc.graph as Record<string, unknown>).graph_id ?? slot.id), doc: clean.doc };
+  });
   // the closed graphs of this file, as they were on disk (F4: with their layout)
   const open = new Set(graphs.map((g) => g.id));
   let retainedShelf: Record<string, unknown> | null = null;
@@ -13830,6 +13836,7 @@ function fileContainer(file: OpenFile | null, opts: { bump?: boolean } = {}): Re
       ? String((activeSlot.store.doc.graph as Record<string, unknown>).graph_id ?? activeSlot.id)
       : null,
   });
+  if (devDropped) devSignaturesDropped.set(container, devDropped);
   if (opts.bump === false) return container;
   // P3 · a save that CHANGES THE CONTENT is a new version of the file. The digest
   // decides, so ⌘S on an unchanged file does not invent a revision.
@@ -13858,6 +13865,7 @@ function markFileSaved(file: OpenFile, doc: ReturnType<typeof buildContainer>): 
   file.dirty = false;
   file.onDisk = {};
   warnTestSignatures(file, doc);   // MICRO-PT63
+  sayDevSignaturesDropped(file, doc);   // MICRO-PT117
   for (const [gid, section] of Object.entries(doc.graphs)) {
     if (!isShelfSection(section) && !isCorpusSection(section) && !periodizationsMember(section)) file.onDisk[gid] = section;
   }
@@ -13883,6 +13891,21 @@ function warnTestSignatures(file: OpenFile, doc: unknown): void {
   toast(say);
 }
 const testSignaturesSaid = new Map<string, number>();
+
+/** MICRO-PT117 · one graph's text as a FILE gets it (an export through the
+ *  bridge): `toJSON()` with the new test signatures left out */
+function fileText(st: DocumentStore): string {
+  const clean = withoutNewTestSignatures(st.toPayload(), st.testSignatureBaseline);
+  return clean.dropped ? JSON.stringify(clean.doc, null, 1) : st.toJSON();
+}
+
+/** MICRO-PT117 · how many new test signatures a built file left out (by the
+ *  container `fileContainer` built), said once per save by `markFileSaved` */
+const devSignaturesDropped = new WeakMap<object, number>();
+function sayDevSignaturesDropped(file: OpenFile, doc: object): void {
+  const n = devSignaturesDropped.get(doc) ?? 0;
+  if (n) logWarn(t("who.devSignDropped", { file: file.name, n: String(n) }));
+}
 
 /** The active graph's file as Save would write it, WITHOUT settling a version:
  *  MICRO-CONTENTS-3 A9 · reading the document is not saving it. The probes read
@@ -26985,7 +27008,7 @@ async function exportNarrative(format: string, opts: { force?: boolean } = {}): 
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ doc: withFigureCaptions(withBakedQueries(JSON.parse(store.toJSON()), chosen), chosen),
+        body: JSON.stringify({ doc: withFigureCaptions(withBakedQueries(JSON.parse(fileText(store)), chosen), chosen),
                                narrative_id: chosen,
                                figures,
                                // COLLEGARE · only when the dialog's «Esporta
@@ -27059,7 +27082,7 @@ document.getElementById("btn-ttl")!.addEventListener("click", async () => {
     const res = await fetch(`${await bridgeUrl()}/export-ttl`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: store.toJSON(),
+      body: fileText(store),   // MICRO-PT117 · the file's border
     });
     if (!res.ok) {
       let msg = `bridge error ${res.status}`;
@@ -28355,7 +28378,7 @@ let nodeIdentityLost: string | null = null;
  *
  * Found by measuring, on E.D.'s own screen (5 September, incognito): declared
  * `0000-0002-5065-7970` «Emanuel Demetrescu», signed in, and the node confirmed
- * `0000-0002-1825-0097` «Dev User» — the dev realm's user. The chip showed
+ * the test iD «Dev User» — the dev realm's user. The chip showed
  * «Emanuel Demetrescu · em.localhost:8443», i.e. presented the DECLARED name as
  * confirmed by a node that had confirmed a different person. That is the same
  * species as a tick beside a name nobody checked, one rung higher up: an
@@ -34661,7 +34684,7 @@ async function pt68Open(ref: { path?: string; name?: string }, quiet = false): P
     ...ref, source_columns: meState.fields.map((f) => f.name) });
   meState.busy = "";
   if (answer && answer.mapping && typeof answer.mapping === "object") {
-    const me = currentIdentity();
+    const me = signingIdentity();
     meState = openMapping(meState, answer.mapping as Record<string, unknown>,
                           String(answer.path ?? ref.path ?? ref.name ?? ""), meState.propertyType);
     meState.noteAuthor = me ? { name: [me.name, me.surname].filter(Boolean).join(" ") || undefined,
@@ -35385,7 +35408,7 @@ const pt83Paint = (st: Pt83Studio): void => st.win.repaint(true);
 async function openMappingStudio(fill?: { path?: string; example?: string; table?: string; win?: "a" | "b" }): Promise<void> {
   const st = pt83Studio(fill?.win ?? "a");
   st.win.open();
-  const me = currentIdentity();
+  const me = signingIdentity();
   st.s.author = me ? { name: [me.name, me.surname].filter(Boolean).join(" ") || undefined, orcid: me.orcid } : undefined;
   if (fill?.path) await pt83OpenFile(st, fill.path);
   if (fill?.example) await pt83AddExample(st, fill.example, fill.table);
@@ -38089,7 +38112,7 @@ function renderCoverageInto(host: HTMLElement, narrativeId: string): void {
 // (`data.orcid`) — found, or created in the same undo step as the signature.
 // No identity → the Identity panel opens: a signature has somebody behind it.
 function identityRef(): { orcid: string; label: string } | null {
-  const me = currentIdentity();
+  const me = signingIdentity();
   if (!me) return null;
   return { orcid: me.orcid, label: composeName(me.name, me.surname) || me.orcid };
 }
@@ -38484,16 +38507,36 @@ function resumeIdentityThen(): void {
 }
 
 function requireIdentity(): boolean {
-  if (currentIdentity()) return true;
-  toast(t("ninsp.needIdentity"));
+  if (signingIdentity()) return true;
+  // MICRO-PT117 · a test identity of the dev stack is somebody on the chip and
+  // nobody in a file: why, and what to do (log in with one's own ORCID)
+  if (!sayTestIdentity(true)) toast(t("ninsp.needIdentity"));
   openIdentityPanel();
   return false;
 }
 
+/**
+ * MICRO-PT117 · the current identity is a test iD (`TEST_ORCIDS`): it is never
+ * written into a file — no AuthorNode found or created, no author, responsible,
+ * stamp or package. Said in the Log every time something would have signed and
+ * in a toast once a session (or always, `loud`, when the person asked to sign).
+ * True when it was a test identity.
+ */
+function sayTestIdentity(loud = false): boolean {
+  const me = currentIdentity();
+  if (!me || !isTestOrcid(me.orcid)) return false;
+  const say = t("who.testNoSign", { name: TEST_ORCIDS.get(me.orcid) ?? me.orcid, orcid: me.orcid });
+  if (loud || !testIdentitySaid) toast(say);
+  if (!testIdentitySaid) logWarn(say);
+  testIdentitySaid = true;
+  return true;
+}
+let testIdentitySaid = false;
+
 function identityForSigning(): nauth.SignerIdentity | null {
   const me = identityRef();
-  return me ? { ...me, verified: !!currentIdentity()?.verified,
-                auth: signatureAuth(currentIdentity()) } : null;
+  if (!me) { sayTestIdentity(); return null; }
+  return { ...me, verified: !!currentIdentity()?.verified, auth: signatureAuth(currentIdentity()) };
 }
 
 function verifyBlock(narrativeId: string, c: number, b: number): void {
@@ -61681,7 +61724,7 @@ function filesStampTab(win: Win, listing: FsListing): HTMLElement {
     table.appendChild(tr);
   };
   const kindLabel = pre ? dtcKindsFor(pre.origin ? "acquisition" : "process").find((k) => k.kind === pre.kind)?.label ?? pre.kind : "";
-  const me = currentIdentity();
+  const me = signingIdentity();
   const who = me ? composeName(me.name, me.surname) : "";
   for (const e of todo)
     row(e.name, pre ? [kindLabel, who, pre.instrument].filter(Boolean).join(" · ") : t("files.prevAsked"),
@@ -63614,7 +63657,7 @@ function registerTileset(o: TsOut, params: Record<string, unknown>, toolVersion:
 async function registerTilesetNow(o: TsOut, params: Record<string, unknown>, toolVersion: string,
                                sources: string[] | null = null): Promise<string | null> {
   if (!store?.doc) return t("files.optNoGraph");
-  const me = currentIdentity();
+  const me = signingIdentity();
   const rel = (abs: string) => {
     const dir = currentFilePath ? paths.dirname(currentFilePath) : "";
     return dir && paths.isInside(dir, abs) ? paths.relativeTo(currentFilePath!, abs) : abs;
@@ -63714,7 +63757,7 @@ async function stampDerivedWhy(source: string | string[], out: { path: string; s
             bareInput?: { resource_id: string; digest: string };
             /** MICRO-SEG03 · false: the stamp only, the Chain (the corpus) not touched — no study open */
             land?: boolean } = {}): Promise<string | null> {
-  const me = currentIdentity();
+  const me = signingIdentity();
   if (!me?.orcid) return t("files.stampWhy.author");
   // MICRO-OTTIMIZZA-3 p.3 · one step with N inputs (the parts of a survey's
   // ONE tileset): each stamped source an input, each other one declared
@@ -63780,7 +63823,7 @@ async function registerVersionNow(o: OptOut, pre: Pick<OptimizePreset, "lod" | "
                                how: { technique: string; tool: string; software: { name: string; version: string }[] } | null = null,
                                masterId = "", primitives?: Record<string, number>): Promise<string | null> {
   if (!store?.doc) return t("files.optNoGraph");
-  const me = currentIdentity();
+  const me = signingIdentity();
   const rel = (abs: string) => {
     const dir = currentFilePath ? paths.dirname(currentFilePath) : "";
     return dir && paths.isInside(dir, abs) ? paths.relativeTo(currentFilePath!, abs) : abs;
@@ -65082,11 +65125,11 @@ function openDraft(outputs: FsEntry[], listing: FsListing): void {
     if (!stampDraft.origin) stampDraft.kind = proposed.kind;
   }
   // L'OPERATORE È CHI STA LAVORANDO, e non un default inventato:
-  // `currentIdentity()` è l'identità che questa sessione ha dichiarato
+  // `signingIdentity()` è l'identità che questa sessione ha dichiarato (mai una di prova, MICRO-PT117)
   // (`identity.ts`, claim-now/verify-later). Resta modificabile, e assente resta
   // assente — un ORCID inventato metterebbe il nome di qualcuno su un atto che
   // non ha compiuto.
-  const me = currentIdentity();
+  const me = signingIdentity();
   if (me?.orcid) {
     stampDraft.operator = {
       id: `https://orcid.org/${me.orcid}`,
@@ -67537,7 +67580,7 @@ function ingestDelivery(): HTMLElement {
   box.appendChild(ing("h3", "insp-sect", t("assets.delivery")));
 
   // ── the DEPOSITOR · a line, never a box ───────────────────────────────────
-  const me = currentIdentity();
+  const me = signingIdentity();
   const who = me
     ? composeName(me.name, me.surname) || me.orcid
     : "";
@@ -68464,7 +68507,7 @@ async function stampOne(item: IngestItem, base: string, room: string,
                         dtc: BucketDtc = deliveryDtc()):
     Promise<void> {
   item.stamped = false;
-  const me = currentIdentity();
+  const me = signingIdentity();
   if (!me?.orcid) {
     // Non dovrebbe accadere — il pannello non si apre senza identità — ma se
     // accadesse, timbrare a nome di nessuno sarebbe peggio del non timbrare.
@@ -75616,7 +75659,7 @@ async function gisContours(demId: string, interval: number): Promise<string | nu
   const st = store;
   if (!st || refuseReadOnly()) return null;
   if (!currentFilePath) return t("gis.needSaved");
-  const who = currentIdentity()?.orcid ?? "";
+  const who = signingIdentity()?.orcid ?? "";
   const j = await postGraph<{ resource_id?: string; lines?: number; levels?: number[]; path?: string; stamp?: string | null; warnings?: string[]; delta?: GraphDelta }>(
     "/graph/gis-contours", { doc: st.doc, doc_path: currentFilePath, dem_id: demId, interval, ...(who ? { author: who } : {}) });
   if (!j.ok || !j.delta) return t("gis.failed", { why: String(j.error ?? j.status) });
@@ -76063,7 +76106,7 @@ async function stampPhotogrammetryChain(psx: string): Promise<void> {
     list.appendChild(li);
   }
   body.appendChild(list);
-  const me = currentIdentity();
+  const me = signingIdentity();
   const ans = await openDialog({ title: t("master.chainTitle", { chunk: plan.chunk?.label ?? "" }), body,
     kind: "photogrammetry-chain", ok: t("master.chainWrite", { n: String(steps.length) }) });
   if (!ans.ok) return;
@@ -76525,7 +76568,7 @@ async function openIngressOn(assets: IngressAsset[], folder: string, masters: Re
   const epsg = geo ? epsgOf(geo) : null;
   const num = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const shiftFile = await ingressShiftFile(folder);
-  const me = currentIdentity();
+  const me = signingIdentity();
   const urls = new Map<string, string>();
   for (const a of assets) if (a.type === "file" && INGRESS_MODEL.test(a.name)) {
     try { urls.set(a.path, await fsUrlFor(a.path)); } catch { /* no bridge: no 3D view */ }
@@ -86795,7 +86838,7 @@ function trainingAttemptName(): string {
 async function saveTrainingAttempt(): Promise<boolean> {
   const st = trainingStore();
   if (!st) return false;
-  const doc = JSON.parse(st.toJSON()) as EmDocument;
+  const doc = withoutNewTestSignatures(JSON.parse(st.toJSON()) as EmDocument, st.testSignatureBaseline).doc;   // MICRO-PT117
   const h = ((doc as { header?: Record<string, unknown> }).header ?? {}) as Record<string, unknown>;
   if (h.format !== "em.json") (doc as { header?: unknown }).header = { ...h, format: "em.json", version: EMJSON_FORMAT_VERSION };
   const gid = String((doc.graph as unknown as Record<string, unknown>).graph_id ?? trainingSlotId ?? "attempt");
@@ -88195,7 +88238,7 @@ registerScriptForm("exportSvg", async (v) => {
 registerScriptForm("exportTtl", async (v) => {
   if (!v.path) { document.getElementById("btn-ttl")?.click(); return null; }
   if (!store) throw new Error(t("toast.openADocument"));
-  const res = await fetch(`${await bridgeUrl()}/export-ttl`, { method: "POST", headers: { "Content-Type": "application/json" }, body: store.toJSON() });
+  const res = await fetch(`${await bridgeUrl()}/export-ttl`, { method: "POST", headers: { "Content-Type": "application/json" }, body: fileText(store) });
   if (!res.ok) throw new Error(t("io.exportFailed", { fmt: "Turtle", msg: `bridge ${res.status}` }));
   await scriptWriteText(v.path as string, await res.text());
   return v.path;

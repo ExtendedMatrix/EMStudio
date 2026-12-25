@@ -29,8 +29,8 @@ const eq = (got, want, what) => {
   checks++;
 };
 
-const ANNA = "0000-0002-1825-0097";
-const BRUNO = "0000-0001-5109-3700";
+const ANNA = "0000-0000-0000-0028";   // Test editor B
+const BRUNO = "0000-0000-0000-001X";  // Test editor A: the smaller iD, as before
 const T1 = "2026-08-13T10:00:00Z";
 const T2 = "2026-08-13T11:00:00Z";
 const T3 = "2026-08-13T12:00:00Z";
@@ -226,13 +226,16 @@ const digest = (s) => K.contentDigest({ graphs: { [s.graph_id]: s },
   // the SAME fixture as s3Dgraphy/tests/fixtures/crdt-parity-edge-attrs.json
   const fixture = JSON.parse(readFileSync(
     new URL("../testdata/crdt-parity-edge-attrs.json", import.meta.url), "utf8"));
+  // MICRO-PT117 · the shared fixture still signs with the dev stack's iD (its
+  // copy in s3Dgraphy is regenerated there first): read from the fixture's op
+  const SHARED_FIXTURE_AUTHOR = fixture.ops.find((o) => o.op === "add_edge" && o.id === "US5__has_property__P1")?.author;
   const s = structuredClone(fixture.section);
   C.applyOps(s, fixture.ops);
   const byId = Object.fromEntries(s.edges.map((e) => [e.id, e]));
   eq(byId["USV7__has_property__P1"].attributes.inherited, true,
      "an add_edge carries `inherited` to the other side");
   eq(byId["US5__has_property__P1"].attributes,
-     { created_at: "2026-08-13T10:00:00Z", created_by: "0000-0002-1825-0097" },
+     { created_at: "2026-08-13T10:00:00Z", created_by: SHARED_FIXTURE_AUTHOR },
      "…and the clock keys an op sends (created_at, removed) are not the op's to set");
   eq(digest(s), fixture.expected_digest,
      "declared edge attributes land on the digest s3Dgraphy computes");
@@ -336,8 +339,8 @@ const digest = (s) => K.contentDigest({ graphs: { [s.graph_id]: s },
     eq(same, 200, `pareggio · ${name}: …and in 200 shuffled orders`);
   }
 
-  const P = "0000-0001-5109-3700";      // the smaller iD
-  const Q = "0000-0002-1825-0097";
+  const P = "0000-0000-0000-001X";      // the smaller iD (Test editor A)
+  const Q = "0000-0000-0000-0028";      // Test editor B
   const base = () => section(node("US6", { created_at: T1, created_by: P,
     field_clocks: { name: { ts: "2026-10-12T07:00:00.000Z", by: P } } }));
   const rename = (value, ts = "2026-10-12T07:12:47.455Z", author = Q) =>
@@ -413,7 +416,7 @@ const digest = (s) => K.contentDigest({ graphs: { [s.graph_id]: s },
   // the same removals, stamped, land as before
   const s = structuredClone(fixture.section);
   const T = "2026-12-15T10:00:00.000Z";
-  const re = C.applyOp(s, { ...fixture.ops[0], ts: T, author: "0000-0002-1825-0097" });
+  const re = C.applyOp(s, { ...fixture.ops[0], ts: T, author: "0000-0000-0000-001X" });
   eq([re.applied, re.reason], [true, "removed"], "timbrata · a stamped remove_edge applies");
   eq(C.liveEdges(s).length, 0, "timbrata · …and the relation is gone from the view");
   const rn = C.applyOp(s, { ...fixture.ops[1], ts: T });
@@ -459,7 +462,7 @@ const digest = (s) => K.contentDigest({ graphs: { [s.graph_id]: s },
 // ── MICRO-PT78 · two promotions, two EM types: the signal (twin of s3Dgraphy
 //    crdt.type_conflicts and test_pt73 test_3e_*) ───────────────────────────
 {
-  const ANNA = "0000-0002-1825-0097", BRUNO = "0000-0001-5109-3700", CARLA = "0000-0003-1415-9269";
+  const ANNA = "0000-0000-0000-0028", BRUNO = "0000-0000-0000-001X", CARLA = "0000-0003-1415-9269";
   const prom = (ts, by, type) => ({ op: "add_node", id: "p1", node: { id: "p1", node_type: type },
                                     ts, author: by, [C.PROMOTED_FROM]: "crm:E21_Person" });
   const a = prom("2026-12-19T11:00:00Z", ANNA, "author");

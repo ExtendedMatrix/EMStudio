@@ -297,7 +297,7 @@ const BODY = {
             { id: "cloud", kind: "collaborative-cloud", label: "the cloud",
               status: "not_configured", count: 0, detail: "not here yet" }],
   twins: [{ key: "https://x/1", label: "Villa di Aiano HDT", source: "catalog",
-            studies: 4, custodians: [{ name: "Rossi", orcid: "0000-0002-1825-0097" }],
+            studies: 4, custodians: [{ name: "Rossi", orcid: "0000-0000-0000-001X" }],
             custodians_from: "study-authors", provisional: false }],
 };
 {

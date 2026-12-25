@@ -4,6 +4,7 @@
 // NOTE: this is the phase-4 in-frontend editing model; it migrates behind
 // em-core (WASM / Tauri IPC) when the core editing API lands.
 import { isTestOrcid } from "./test-identities";
+import { testSignatureKeys } from "./dev-signatures";
 import { migrateRmAddresses } from "./rm-family";
 import type {
   AuthorityRef,
@@ -446,8 +447,14 @@ export class DocumentStore {
   /** MICRO-RS1 · what the load-time reading of the RMs' addresses did */
   rmAddressMigration: { hats: number; duplicates: number; moved: number } = { hats: 0, duplicates: 0, moved: 0 };
 
+  /** MICRO-PT117 · the test-identity signatures the document carried when it
+   *  entered this store (`dev-signatures.ts`): the ones the file's border keeps
+   *  (E.D.'s open question); any other is new, and stays out of the file. */
+  readonly testSignatureBaseline: ReadonlySet<string>;
+
   constructor(doc: EmDocument) {
     this.doc = doc;
+    this.testSignatureBaseline = testSignatureKeys(doc);
     migrateLegacyNodeTypes(doc);
     migrateLegacyGraphScope(doc);
     // MICRO-RS1 (E.D., 4 Dec 2026) · an RM carries no address of its own: an

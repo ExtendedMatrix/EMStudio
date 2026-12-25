@@ -161,6 +161,28 @@ reports and grouped by stage, at the end of the file («Before 16 October
   `removed`. Checks: `check-crdt.mjs` (86), `check-delete-wire.mjs` (63).
 
 ### Changed
+- **No «Dev User» in a file** (MICRO-PT117, 25 December 2026; E.D. «Nessun
+  Dev User»). The identities of the development stack (`TEST_ORCIDS`: «Dev
+  User» `…1825-0097`, the test editors, the former Editor Uno / Due) are
+  somebody on the chip and nobody in a file: `signingIdentity()` (identity.ts)
+  gives nobody for them, so they never create nor reuse an AuthorNode and never
+  become the author or responsible of an extractor, a validation, a DTC stamp,
+  a placement or a package — who tries reads why and what to do (log in with
+  one's own ORCID). In a room the relay's protocol is unchanged (the store keeps
+  the hand); at the file's border — Save, Save as, the autosave, «Export a
+  copy», the Turtle and narrative exports, a training attempt — a NEW test
+  signature is not written: the edit keeps its date, with no hand, said once
+  per save in the Log (`dev-signatures.ts`). The ones a file already carries
+  are kept for now (E.D.'s open question, one constant:
+  `KEEP_TEST_SIGNATURES_ALREADY_IN_THE_FILE`). The testdata and the checks
+  carry «Test editor A / B»; the five `crdt-parity*` shared with s3Dgraphy wait
+  for their regeneration there. `check-dev-signatures` (39).
+- **«Log in» for the node, «Ispettore» in Italian** (MICRO-PT117, 25 December
+  2026). English Log in / Log out (verb), login (noun), Italian Accedi / Esci,
+  accesso, for the node, ORCID and user and password — «Enter» / «entra» stay
+  with the rooms only; 87 English and 50 Italian values, and the bridge's
+  sentences (level 116). The Italian says «Ispettore» for the window (40
+  values). `check-login-verb` (20), `check-ispettore` (4).
 - **three.js r187** (MICRO-PX7 A, 27 November 2026): `three` 0.185.1 →
   0.187.0 and `@types/three` 0.185.4 → 0.187.0, exact versions;
   `3d-tiles-renderer` 0.5.3 and `3d-tiles-renderer-3tz` unchanged. The step

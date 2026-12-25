@@ -38,7 +38,7 @@ async function token(claims, key = orcidKey.privateKey) {
   return `${h}.${p}.${b64u(sig)}`;
 }
 const CFG = { clientId: "APP-TESTCLIENT0000001", base: "https://orcid.org" };
-const ID = "0000-0002-1825-0097";
+const ID = "0000-0000-0000-001X";
 const NOW = 1_790_000_000;
 
 /** start a round trip, then come back with a token built from what was asked */
