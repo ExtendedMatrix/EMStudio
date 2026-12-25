@@ -647,6 +647,9 @@ import { HEADER_KEY as PT86_HEADER, PROFILE_MATERIALS as PT86_PROFILE_MATERIALS,
          firstGesture as pt86First, isEmPathName, materialEvidence, newStudyPath, parseEmPath, readStudyPath, studyPathValue,
          withMaterial as pt86WithMaterial, type DoorId as Pt86Door, type FacetId as Pt86Facet, type GestureId as Pt86Gesture,
          type MaterialId as Pt86Material, type StudyPath as Pt86Path } from "./em-path";
+import { graphmlByName, greysUnknownExtensions, localLocators, sniffOpenKind } from "./open-kind";
+import { importWithRetry, isMissingPiece } from "./piece-retry";
+import { openLoadCard, type LoadCard, type LoadCardTexts } from "./load-card";
 import { FACET_ROW_COMPACT_PX, facetFills, facetsHere, renderFacetEmpty, renderFacetRow } from "./facet-row";
 import { renderDoors, renderHave, type ProfileChip as Pt86Profile, type RecentStudy as Pt86Recent } from "./doors-screen";
 import { heritageCandidates, inspectDocUrl, renderInspect, type Candidate as Pt86Candidate, type InspectGraph as Pt86Graph } from "./inspect";
@@ -1335,6 +1338,7 @@ import {
   emDataFilter,
   hasEmDataFacets,
   clearEmDataFilters,
+  emdataRowFor,
 } from "./emdata";
 import { addQualiaClaim, addRow, deleteRow } from "./em-data";
 import * as SP from "./sheet-print";
@@ -5277,7 +5281,68 @@ function paintGraphWindow(p: GraphPaint): void {
  * there is one pointer (see `wireGraphCanvas`), so it belongs to one window, and
  * naming that window is a fact rather than a second drawing path.
  */
+/**
+ * MICRO-PT111 · WHILE A DOCUMENT IS SEATED, THE WINDOWS WAIT.
+ *
+ * Measured on the Basilica (2993 nodes): an open repainted every window and the
+ * chrome twice — once when its graph became a slot (`loadDocument`), once when
+ * the file made it active — and drew the canvas at each step, ~1.1 s of the
+ * 2.4 s the page stood still, for windows hidden under the open's card. Inside
+ * `seat(…)` those repaints are only noted; `seatPaid()` does each one once,
+ * after the page has breathed. What is drawn at the end is the same: the same
+ * calls, on the same state, once.
+ */
+// `var`: read by `draw()` & co., which may run before this line is evaluated
+// (a `let` there is the dev.36 ReferenceError); undefined reads as «not seating»
+// eslint-disable-next-line no-var
+var seating = 0;
+// eslint-disable-next-line no-var
+var seatOwed = { repaint: false, headers: false, surfaces: false, draw: false };
+// eslint-disable-next-line no-var
+var seatScenesFor: DocumentStore | null = null;
+/** the repaints wait from the seat to `seatRelease` (the frames the open's card
+ *  takes between the phases): what the load's own promises draw in between
+ *  (the sizes re-asserted, the view chosen) is noted too, and paid once */
+// eslint-disable-next-line no-var
+var seatHold = 0;
+/** while the owed repaint runs: the windows' bars (and the tables and the
+ *  canvas they redraw) a frame later — the two halves are each a short task */
+// eslint-disable-next-line no-var
+var seatHeadersLater = false;
+function seatRelease(): void {
+  seatHold = Math.max(0, seatHold - 1);
+  seatPaid();
+}
+function seat<T>(fn: () => T): T {
+  seating++;
+  try { return fn(); } finally {
+    seating--;
+    if (!seating && seatScenesFor) {
+      const owed = seatScenesFor;
+      seatScenesFor = null;
+      if (store === owed) buildScenes();
+    }
+  }
+}
+function seatPaid(): void {
+  if (seating || seatHold) return;
+  const o = { ...seatOwed };
+  seatOwed.repaint = seatOwed.headers = seatOwed.surfaces = seatOwed.draw = false;
+  if (o.repaint) {
+    seatHeadersLater = true;
+    try { repaintForDocument(); } finally { seatHeadersLater = false; }
+    o.headers = o.headers || seatOwed.headers;
+    seatOwed.headers = false;
+  }
+  if (o.headers) onNextFrame("seat-headers", () => renderAreaHeaders());
+  else if (o.draw || o.repaint) draw();
+  // the surfaces `repaintForDocument` leaves out (the graph's, the tables'): a
+  // frame later, so the page breathes between the two halves
+  if (o.surfaces) onNextFrame("seat-surfaces", () => (o.repaint ? refreshSurfaces("graph") : refreshSurfaces()));
+}
+
 function draw(): void {
+  if (seating || seatHold) { seatOwed.draw = true; return; }   // MICRO-PT111
   perfTime("draw", drawNow);
   perfSettled("paint"); // «release → settled» ends at a PAINT (see perf.ts)
 }
@@ -5523,6 +5588,7 @@ function showInTables(nodeId: string, from: PickFrom | null): void {
   let moved = false;
   const said: string[] = [];
   const nm = String(store?.node(nodeId)?.name || nodeId);
+  emdataRowFor(nodeId);   // MICRO-PT111 · a row still waiting in a long sheet
   for (const w of windowsOf()) {
     if (w.type !== "table" || !winAreas.has(w.id) || from?.win === w.id) continue;
     const area = document.querySelector(`.tile-area[data-win="${CSS.escape(w.id)}"]`);
@@ -5802,6 +5868,8 @@ function multiScopeFor(st: DocumentStore, active: string, log = true): MultiScop
 }
 function markTableSelection(): void {
   const act = selectedId;
+  // MICRO-PT111 · a long sheet keeps rows waiting: the selection's is written first
+  if (act) emdataRowFor(act);
   // MICRO-VIEWER-UNICO p.6 · per AREA: with two or three Tabulars each goes to
   // its own row (until today only the first row of the page was scrolled), the
   // rows of the computed views (`data-id`: Chron, Issues) and the cards too
@@ -10311,7 +10379,7 @@ async function refreshMatrixViewLayout(): Promise<void> {
 let matrixViewRunning = 0;
 async function refreshMatrixViewLayoutRun(sig: string, doc: EmDocument): Promise<void> {
   try {
-    const { computeLayout, laneFromSources } = await import("./emcore");
+    const { computeLayout, laneFromSources } = await loadEmcore();
     const { v, drawn, subGraph } = matrixViewInput(doc);
     // MICRO-Q p.2 · what em-core is given, for a probe that measures the layout
     lastViewInput = { graph: subGraph, layout: doc.layout ?? null };
@@ -10823,7 +10891,16 @@ function showDocument(target: GraphSlot | null, opts: { rebuildOnly?: boolean } 
       phasesCollapsed.add(epoch);
     }
     recomputeHiddenFromCircles(); // derive hidden types for this document
-    buildScenes();
+    // MICRO-PT111 · a graph seated as a slot while its file opens is activated
+    // again by the file at the end of the seat: its scenes are built once, then
+    // (and by `seat` itself when nothing activated it again)
+    if (seating && opts.rebuildOnly) {
+      seatScenesFor = target.store;
+      scenes.matrix = scenes.graph = scenes.dtc = scenes.multigraph = null;
+    } else {
+      seatScenesFor = null;
+      buildScenes();
+    }
     matrixViewSig = "";           // MICRO-PULIZIA p.5 · this document's view layout
     matrixViewMaybeStale();
   } else {
@@ -10895,6 +10972,7 @@ function forgetDocumentState(): void {
  * (a sheet's row count), the EMTree.
  */
 function repaintForDocument(): void {
+  if (seating || seatHold) { seatOwed.repaint = true; return; }   // MICRO-PT111 · once, at the end of the open
   dropHint.classList.add("hidden");   // AUDIT N6 · each empty window says it now
   updateInfo();                       // the issues (and the pill) and the info line
   if (!store) {
@@ -10918,7 +10996,9 @@ function repaintForDocument(): void {
   // window is not showing.)
   renderStudyWindow();
   renderViewer();
-  renderEmData();
+  // MICRO-PT111 · `renderAreaHeaders` below redraws the tables when a Tabular
+  // is open (measured: the Basilica's sheet drawn twice per repaint, 175 ms each on WebKit)
+  if (!windowsOf().some((w) => w.type === "table")) renderEmData();
   renderStorage();
   refreshSurfaces(undefined, ["graph", "table"]);
   renderAreaHeaders();
@@ -11894,7 +11974,7 @@ function hzSceneOfWin(winId: string): HzScene {
     hzLayouts.set(lkey, "pending");
     void (async () => {
       try {
-        const { computeLayout } = await import("./emcore");
+        const { computeLayout } = await loadEmcore();
         const l = await perfTimeAsync("runLayout", () => computeLayout(lg as EmDocument["graph"],
           { positions: {}, folded_groups: proj.folded } as unknown as EmDocument["layout"]));
         // a «PD» tablet sits on its unit (refreshMatrixViewLayout)
@@ -12782,20 +12862,191 @@ async function confirmOpenOverUnsaved(incoming: string): Promise<boolean> {
   return askConfirm(t("open.overUnsaved", { name: slotLabel(slot), file: incoming }));
 }
 
-async function loadFile(file: File): Promise<void> {
-  // MICRO-PT86 · a path file (.empath.json) opens «What do you have already?»
-  if (isEmPathName(file.name)) { pt86OpenPathText(await file.text(), file.name); return; }
-  if (!(await confirmOpenOverUnsaved(file.name))) return;
-  const head = await file.slice(0, 2048).text();
-  if (isGraphmlFile(file.name, head)) { await importGraphmlText(await file.text(), file.name); return; }
-  if (!(await confirmLeaveSidecar("Opening a file"))) return;
+/**
+ * MICRO-PT111 · OPENING A FILE CHOSEN IN THE BROWSER (Open…, a drop, «Open
+ * replacing»): it says itself at once and never fails in silence.
+ *
+ * E.D., 23 Dec 2026, iPad: the Basilica (4.7 MB) «non reagisce» — the page stood
+ * still ~9 s with nothing on screen, and a read refused by iPadOS would have
+ * been said nowhere (the read was outside the `try`). Now:
+ *   · the questions first (unsaved changes, the Sidecar), then the CARD — the
+ *     name, the weight, the phase — painted before the work (`load-card.ts`);
+ *   · the read waits as long as it takes, and after `READ_PATIENCE_MS` says so
+ *     and offers Cancel;
+ *   · the kind comes from the content (`open-kind.ts`: an iPad lets every file
+ *     be chosen), a wrong file is said by name;
+ *   · the graph is seated with the windows waiting (`seat`) and they are
+ *     repainted once, after a breath (`seatPaid`);
+ *   · every error ends in the card (what to do) and in the Log.
+ * One open at a time: a second file chosen while one opens is said and left.
+ */
+const READ_PATIENCE_MS = 8000;
+let openingFile: string | null = null;
+
+function loadCardTexts(): LoadCardTexts {
+  return {
+    phase: { read: t("open.phase.read"), graph: t("open.phase.graph"), draw: t("open.phase.draw") },
+    slow: (n) => t("open.slowRead", { n: String(n) }),
+    cancel: t("open.cancel"),
+    ok: t("open.ok"),
+    title: t("open.cardTitle"),
+  };
+}
+
+/** the file's text, or a refusal that says what the system did not give */
+async function readChosenFile(file: File): Promise<string> {
   try {
-    const t = await file.text();
-    // Every open goes through the container door: a project opens as its graphs,
-    // and a legacy single-graph file as a container-of-one.
-    loadContainerDocument(JSON.parse(t), file.name);
+    return typeof file.text === "function" ? await file.text()
+      : await new Promise<string>((res, rej) => {
+        const r = new FileReader();
+        r.onload = () => res(String(r.result ?? ""));
+        r.onerror = () => rej(r.error ?? new Error("FileReader"));
+        r.readAsText(file);
+      });
   } catch (e) {
-    info.textContent = `parse error: ${e}`;
+    throw new OpenRefusal(t("open.readFailed", { name: file.name, why: errText(e) }));
+  }
+}
+class OpenRefusal extends Error {}
+const errText = (e: unknown): string => (e instanceof Error ? (e.name && e.name !== "Error" ? `${e.name}: ` : "") + e.message : String(e));
+
+/** MICRO-PT111 · on the web a file picked has no folder: the files its graphs
+ *  address beside it (proxies, photos, models) cannot be reached — said once,
+ *  as the desktop says its «N files not found» */
+function sayWebNeighbours(name: string): void {
+  if (isTauri()) return;
+  const file = emtree.files[emtree.files.length - 1];
+  if (!file || file.path) return;
+  const n = emtree.slotsOf(file.id).reduce((k, sl) => k + localLocators(sl.store.liveNodes()), 0);
+  if (!n) return;
+  const msg = t("open.webNeighbours", { n: String(n), name });
+  logWarn(msg);
+  toastAsk(msg, [{ label: t("open.webNeighboursOk"), run: () => {} }], 12000);
+}
+
+/** MICRO-PT111 · em-core's bridge, imported lazily — and asked again once when
+ *  the page's server did not give it (piece-retry.ts) */
+function loadEmcore(): Promise<typeof import("./emcore")> {
+  return importWithRetry(() => import("./emcore"), (e) => logWarn(t("piece.retry", { why: errText(e) })));
+}
+/** …and a piece that did not arrive anyway is said, once a minute, not lost in
+ *  the console: the page cannot go on without it, a reload can */
+let pieceSaidAt = 0;
+function sayMissingPiece(e: unknown): void {
+  if (!isMissingPiece(e)) return;
+  const msg = t("piece.missing", { why: errText(e) });
+  logError(msg);
+  if (Date.now() - pieceSaidAt < 60_000) return;
+  pieceSaidAt = Date.now();
+  toastAsk(msg, [{ label: t("piece.reload"), run: () => location.reload() }], 30000);
+}
+window.addEventListener("unhandledrejection", (ev) => sayMissingPiece(ev.reason));
+window.addEventListener("vite:preloadError", (ev) => sayMissingPiece((ev as Event & { payload?: unknown }).payload));
+
+async function loadFile(file: File): Promise<void> {
+  if (openingFile) {
+    const msg = t("open.busy", { name: openingFile, next: file.name });
+    toast(msg);
+    logWarn(msg);
+    return;
+  }
+  openingFile = file.name;
+  let card: LoadCard | null = null;
+  try {
+    const pathByName = isEmPathName(file.name);
+    // the questions first: they need only the name
+    if (!pathByName && !(await confirmOpenOverUnsaved(file.name))) return;
+    if (!pathByName && !graphmlByName(file.name) && !(await confirmLeaveSidecar("Opening a file"))) return;
+    card = openLoadCard(file.name, formatBytes(file.size), loadCardTexts());
+    await card.painted();
+    const text = await card.wait(readChosenFile(file), READ_PATIENCE_MS);
+    if (text === null) { logInfo(t("open.cancelled", { name: file.name })); return; }
+    const kind = sniffOpenKind(file.name, text.slice(0, 2048));
+    if (kind === "empty") throw new OpenRefusal(t("open.empty", { name: file.name }));
+    if (kind === "other") throw new OpenRefusal(t("open.notOurs", { name: file.name }));
+    // MICRO-PT86 · a path file opens «What do you have already?»
+    if (kind === "empath") { card.close(); card = null; pt86OpenPathText(text, file.name); return; }
+    if (kind === "graphml") { card.close(); card = null; await importGraphmlText(text, file.name); return; }
+    await seatEmJsonText(card, text, file.name, null, file.size);
+    card.close();
+    card = null;
+    // MICRO-PT111 · on the web the files beside it are not reachable: said once
+    sayWebNeighbours(file.name);
+  } catch (e) {
+    await sayOpenFailed(card, file.name, e);
+    card = null;
+  } finally {
+    card?.close();
+    openingFile = null;
+  }
+}
+
+/** an open that failed: in the card (what to do) when there is one, the Log and the info line always */
+async function sayOpenFailed(card: LoadCard | null, name: string, e: unknown): Promise<void> {
+  const msg = e instanceof OpenRefusal ? e.message : t("open.failed", { name, why: errText(e) });
+  logError(msg);
+  info.textContent = msg;
+  if (card) await card.fail(msg); else toast(msg);
+}
+
+/**
+ * MICRO-PT111 · the em.json's text → a document in the workspace, in phases the
+ * card shows: the graph (the parse, then the seat with the windows waiting),
+ * the drawing (the windows repainted once, `seatRelease`). Throws an
+ * `OpenRefusal` that says what was wrong; the card stays the caller's.
+ */
+async function seatEmJsonText(card: LoadCard, text: string, name: string, path: string | null, bytes: number): Promise<void> {
+  card.phase("graph");
+  await card.painted();
+  let doc: unknown;
+  try { doc = JSON.parse(text); } catch (e) {
+    throw new OpenRefusal(t("open.badJson", { name, why: errText(e) }));
+  }
+  await card.painted();          // the parse and the seat: two tasks, not one
+  const before = emtree.files.length;
+  const t0 = performance.now();
+  seatHold++;
+  let held = true;
+  try {
+    seat(() => loadContainerDocument(doc, name, path));
+    if (emtree.files.length === before) {
+      // the door refused it and said why on the info line and in the Log
+      throw new OpenRefusal(t("open.notEm", { name, why: info.textContent ?? "" }));
+    }
+    card.phase("draw");
+    await card.painted();
+    held = false;
+    seatRelease();
+    await card.painted();
+  } finally {
+    if (held) seatRelease();   // whatever was owed before the error
+  }
+  logInfo(t("open.opened", { name, size: formatBytes(bytes), s: ((performance.now() - t0) / 1000).toFixed(1) }));
+}
+
+/** MICRO-PT111 · the desktop's doors (Open…, a recent, the Storage, a proof)
+ *  have the text already: the same card from the graph on. The questions
+ *  (unsaved changes, the Sidecar) are the caller's, asked before. */
+async function openEmJsonText(text: string, name: string, path: string | null): Promise<boolean> {
+  if (openingFile) {
+    const msg = t("open.busy", { name: openingFile, next: name });
+    toast(msg);
+    logWarn(msg);
+    return false;
+  }
+  openingFile = name;
+  let card: LoadCard | null = openLoadCard(name, formatBytes(text.length), loadCardTexts());
+  try {
+    await card.painted();
+    await seatEmJsonText(card, text, name, path, text.length);
+    return true;
+  } catch (e) {
+    await sayOpenFailed(card, name, e);
+    card = null;
+    return false;
+  } finally {
+    card?.close();
+    openingFile = null;
   }
 }
 
@@ -14906,8 +15157,37 @@ function roomFileName(room: string): string {
   return roomRef(room).title || room;
 }
 
+/** MICRO-PT111 · entering a room says itself too: the card waits for the
+ *  room's snapshot (Cancel leaves the room), closes when it is seated. Not on a
+ *  reconnection: the room's graphs are already on screen. */
+let roomCard: LoadCard | null = null;
+let roomCardArrived: (() => void) | null = null;
+function openRoomCard(room: string): void {
+  roomCard?.close();
+  roomCard = null;
+  if (emtree.files.some((f) => f.room?.id === room)) return;
+  const c = openLoadCard(roomFileName(room), t("open.roomWeight"),
+    { ...loadCardTexts(), slow: (n) => t("open.slowRoom", { n: String(n) }) });
+  roomCard = c;
+  void c.wait(new Promise<void>((res) => { roomCardArrived = res; }), READ_PATIENCE_MS).then((v) => {
+    if (v !== null || roomCard !== c) return;
+    roomCard = null;
+    c.close();
+    logInfo(t("open.roomCancelled", { room: roomFileName(room) }));
+    leaveHostDocuments();
+  }, () => { /* never rejects */ });
+}
+function closeRoomCard(): void {
+  const done = roomCardArrived;
+  roomCardArrived = null;
+  done?.();
+  roomCard?.close();
+  roomCard = null;
+}
+
 function connectToHub(url: string, room: string, token: string | null): void {
   hubNodeUrl = url;
+  openRoomCard(room);
   sync.connectHub({ url, room, token, since: hubBase }, {
     // In a room a peer's selection is AWARENESS: it marks their node, it does
     // not move mine. (`onSelect` stays for the sidecar mirror, where following
@@ -14935,7 +15215,12 @@ function connectToHub(url: string, room: string, token: string | null): void {
       // MICRO-STANZA-POSIZIONI · the room's Matrix positions land on the
       // door's layout, not instead of it (`takeRoomMatrix`)
       takeRoomMatrix(doc as unknown as Record<string, unknown>);
-      loadContainerDocument(doc, roomFileName(room), null, { room: roomRef(room) });
+      // MICRO-PT111 · the windows repainted once for the room's graphs, not
+      // at every step of the seat (the order of the room's messages is kept:
+      // this stays synchronous)
+      seat(() => loadContainerDocument(doc, roomFileName(room), null, { room: roomRef(room) }));
+      seatPaid();
+      closeRoomCard();
       seatRoomMatrix();
       info.textContent = t("hub.joined", { room });
       // E4 · a link with `&node=` lands on its unit once the room is here
@@ -15094,6 +15379,7 @@ function connectToHub(url: string, room: string, token: string | null): void {
         hubReconnecting = true;
       } else if (state === "closed") {
         setRoomAuthor(null);   // out of the room: the hand is this computer's again
+        closeRoomCard();       // MICRO-PT111 · left before the snapshot came
       }
       setModeIndicator(state === "open" || sync.inRoom ? "hub" : "standalone");
       if (state === "open") info.textContent = t("hub.connected", { room });
@@ -15536,7 +15822,7 @@ async function saveFile(file: OpenFile): Promise<boolean> {
   const doc = fileContainer(file);
   browserDownload(JSON.stringify(doc, null, 1), downloadNameFor(file));
   markFileSaved(file, doc);
-  toast(t("save.downloadedToast", { file: downloadNameFor(file) }));
+  sayWebSave(file);
   updateToolbar();
   refreshEMTree();
   return true;
@@ -15607,7 +15893,7 @@ async function saveFileAs(file: OpenFile, defaultPath: string | null = null): Pr
   const text = JSON.stringify(doc, null, 1);
   browserDownload(text, downloadNameFor(file));
   markFileSaved(file, doc);
-  toast(t("save.downloadedToast", { file: downloadNameFor(file) }));
+  sayWebSave(file);
   updateToolbar();
   refreshEMTree();
   return true;
@@ -15736,8 +16022,21 @@ function browserDownload(text: string, filename: string): void {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = filename;
+  // MICRO-PT111 · in the page, and the address kept a minute: Safari on iPadOS
+  // asks «Download?» and reads the blob AFTER the click — revoked at once, the
+  // download could find nothing
+  a.style.display = "none";
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(a.href);
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
+/** MICRO-PT111 · a Save on the web: a COPY downloaded, never the original
+ *  written — said so, with where an iPad puts it (Files ▸ Downloads) */
+function sayWebSave(file: OpenFile | null): void {
+  const msg = t("save.downloadedWeb", { file: downloadNameFor(file) });
+  toast(msg);
+  logInfo(msg);
 }
 
 /** MICRO-DOVE-CHI-MENU p.1 · the document File ▸ Close closes: the active
@@ -15811,7 +16110,7 @@ async function openRecentFile(r: RecentFile): Promise<void> {
   // the same door as the browser: a container `{graphs:{…}}` (what s3Dgraphy
   // writes) and a single graph (a container-of-one) both open.
   try {
-    loadContainerDocument(JSON.parse(res.text), baseName(res.path), res.path);
+    await openEmJsonText(res.text, baseName(res.path), res.path);   // MICRO-PT111 · the card
   } catch (e) {
     toast(t("recent.unreadable", { name: r.name, why: e instanceof Error ? e.message : String(e) }));
   }
@@ -15828,7 +16127,7 @@ async function openPathFromDesktop(path: string): Promise<void> {
     if (!(await confirmOpenOverUnsaved(baseName(res.path)))) return;
     if (isGraphmlFile(res.path, res.text)) { await importGraphmlText(res.text, baseName(res.path), res.path); return; }
     if (!(await confirmLeaveSidecar("Opening a file"))) return;
-    loadContainerDocument(JSON.parse(res.text), baseName(res.path), res.path);
+    await openEmJsonText(res.text, baseName(res.path), res.path);   // MICRO-PT111 · the card
   } catch (e) {
     const msg = `open failed: ${baseName(path)}: ${e instanceof Error ? e.message : e}`;
     info.textContent = msg;
@@ -15862,7 +16161,7 @@ async function openDocument(): Promise<void> {
       // through the container reader, like the browser's <input type=file>:
       // calling `loadDocument` here refused every `{graphs:{…}}` file with
       // «missing graph.nodes» (reported 28 Sep 2026 on dev.10–dev.12).
-      loadContainerDocument(JSON.parse(res.text), baseName(res.path), res.path);
+      await openEmJsonText(res.text, baseName(res.path), res.path);   // MICRO-PT111 · the card
     } catch (e) {
       info.textContent = `open failed: ${e instanceof Error ? e.message : e}`;
     }
@@ -15885,7 +16184,7 @@ async function openReplacing(): Promise<void> {
       if (!(await closeEverythingAsking())) return;
       if (isGraphmlFile(res.path, res.text)) { await importGraphmlText(res.text, baseName(res.path), res.path); return; }
       if (!(await confirmLeaveSidecar("Opening a file"))) return;
-      loadContainerDocument(JSON.parse(res.text), baseName(res.path), res.path);
+      await openEmJsonText(res.text, baseName(res.path), res.path);   // MICRO-PT111 · the card
     } catch (e) {
       info.textContent = `open failed: ${e instanceof Error ? e.message : e}`;
     }
@@ -15893,7 +16192,7 @@ async function openReplacing(): Promise<void> {
   }
   const input = document.createElement("input");
   input.type = "file";
-  input.accept = ".json,.em.json,.emj,.graphml,.xml";
+  if (!greysUnknownExtensions(navigator)) input.accept = ".json,.em.json,.emj,.graphml,.xml";   // MICRO-PT111
   input.addEventListener("change", async () => {
     const f = input.files?.[0];
     if (!f) return;
@@ -16073,7 +16372,7 @@ async function reassertSizes(target: DocumentStore | null = store): Promise<{ ch
   try {
     // lazily imported like the other two em-core call sites: the WASM is fetched
     // on first use, and opening a document must not wait for it
-    const { computeLayout } = await import("./emcore");
+    const { computeLayout } = await loadEmcore();
     const fixed = await computeLayout(st.doc.graph, sketch, { sizesOnly: true });
     const changed = Object.entries(fixed.positions ?? {}).filter(([id, rect]) => {
       const before = sketch.positions?.[id];
@@ -19842,7 +20141,7 @@ interface AddSpec {
 async function typeBox(node: EmNode): Promise<{ w: number; h: number }> {
   const fallback = { w: isGroupType(node.node_type) ? 120 : 90, h: 30 };
   try {
-    const { computeLayout } = await import("./emcore");
+    const { computeLayout } = await loadEmcore();
     const out = await computeLayout(
       { nodes: [node], edges: [] } as unknown as EmDocument["graph"],
       { positions: { [node.id]: { x: 0, y: 0, ...fallback } } },
@@ -21973,10 +22272,17 @@ document
 document
   .getElementById("btn-open")!
   .addEventListener("click", () => void (optionOn("openReplaceBox") ? openReplacing() : openDocument()));
+// MICRO-PT111 · the input is emptied when the open has finished with the file
+// (so the same file can be chosen again), not while it is still being read
 fileInput.addEventListener("change", () => {
-  if (fileInput.files?.[0]) loadFile(fileInput.files[0]);
-  fileInput.value = "";
+  const f = fileInput.files?.[0];
+  if (!f) { fileInput.value = ""; return; }
+  void loadFile(f).finally(() => { fileInput.value = ""; });
 });
+// MICRO-PT111 · iPadOS greys out in its picker every extension it does not know
+// (`.graphml`, measured 23 Dec 2026): there every file can be chosen, and the
+// content says what it is (`sniffOpenKind`)
+if (greysUnknownExtensions(navigator)) fileInput.removeAttribute("accept");
 document
   .getElementById("btn-save")!
   .addEventListener("click", () => void saveDocument());
@@ -39562,7 +39868,7 @@ async function foOpenProof(path: string): Promise<void> {
     const text = await (await fsBridgeFetch(`/fs/file?path=${encodeURIComponent(path)}`)).text();
     if (!(await confirmOpenOverUnsaved(baseName(path)))) return;
     if (!(await confirmLeaveSidecar("Opening a file"))) return;
-    loadContainerDocument(JSON.parse(text), baseName(path), path);
+    await openEmJsonText(text, baseName(path), path);   // MICRO-PT111 · the card
   } catch (e) {
     toast(t("fo.empty.proofFailed", { name: baseName(path), why: e instanceof Error ? e.message : String(e) }));
   }
@@ -42361,7 +42667,7 @@ async function restructureEpochs(change: (s: DocumentStore) => void, msg: string
   change(trial);
   let layout: EmDocument["layout"] | null = null;
   try {
-    const { computeLayout } = await import("./emcore");
+    const { computeLayout } = await loadEmcore();
     layout = await computeLayout(trial.doc.graph, trial.doc.layout);
   } catch (err) {
     logInfo(`chronology: layout not recomputed (${String((err as Error).message ?? err)})`);
@@ -65405,11 +65711,7 @@ async function openFromStorage(path: string): Promise<void> {
   }
   if (isGraphmlFile(path, text)) { await importGraphmlText(text, baseName(path), path); return; }
   if (!(await confirmLeaveSidecar("Opening a file"))) return;
-  try {
-    loadContainerDocument(JSON.parse(text), baseName(path), path);
-  } catch (e) {
-    info.textContent = `parse error: ${e}`;
-  }
+  await openEmJsonText(text, baseName(path), path);   // MICRO-PT111 · the card says its errors
 }
 
 /** CAMPAGNA (difetto 10) · the Storage STARTS from the folder of the em.json
@@ -78850,6 +79152,7 @@ function refreshFloatingTool(id: string): void {
  */
 
 function refreshTileSurfaces(): void {
+  if (seating || seatHold) { seatOwed.surfaces = true; return; }   // MICRO-PT111
   refreshSurfaces();
 }
 
@@ -80781,6 +81084,7 @@ function headHeightOf(area: HTMLElement): number {
  * area. Same builder, same contents, one dimmed.
  */
 function renderAreaHeaders(): void {
+  if (seating || seatHold || seatHeadersLater) { seatOwed.headers = true; return; }   // MICRO-PT111
   // `#window-header` is gone with `#canvas-wrap`: every area has a `.tile-bar`,
   // built here by the one builder, and there is no privileged one to do first.
   // (every area, the detached windows' too: `winAreas`, not this document)
@@ -80858,6 +81162,7 @@ function detachedBarTail(win: Win): HTMLElement {
 /** Kept as the name every caller already uses. The header IS rebuilt now rather
  *  than mutated in place — there is no longer a fixed set of ids to poke. */
 function updateWindowHeader(): void {
+  if (seating || seatHold || seatHeadersLater) { seatOwed.headers = true; return; }   // MICRO-PT111
   renderAreaHeaders();
 }
 
@@ -81598,7 +81903,7 @@ async function runLayout(fresh: boolean, target: DocumentStore | null = store,
   // TOCCARE · a layout is the explicit «Riordina» (and what structural edits
   // ask for): the remembered re-stack is recomputed from the new positions
   if (st === store) reflowMatrix();
-  const { computeLayout } = await import("./emcore");
+  const { computeLayout } = await loadEmcore();
   const freed = releaseGroups ? new Set(pinnedGroups(st)) : new Set<string>();
   const prev0 = st.doc.layout;
   const prev = freed.size && prev0 ? { ...prev0, pinned: (prev0.pinned ?? []).filter((id) => !freed.has(id)) } : prev0;
@@ -81824,7 +82129,7 @@ async function reflowNodes(ids: string[], unpin: string[] = []): Promise<void> {
     : undefined;
   reflowMatrix();
   try {
-    const { computeLayout } = await import("./emcore");
+    const { computeLayout } = await loadEmcore();
     const layout = await perfTimeAsync("runLayout", () =>
       computeLayout(store!.doc.graph, { ...prev, positions, ...(spaces ? { group_spaces: spaces } : {}) }),
     );
@@ -89871,7 +90176,7 @@ function pt96Layout(plan: Pt96Plan): EmLayout | null {
     const t0 = performance.now();
     let layout: EmLayout | null = null;
     try {
-      const { computeLayout } = await import("./emcore");
+      const { computeLayout } = await loadEmcore();
       const ids = new Set(input.nodes.map((n) => n.id));
       const collapse = plan.works.map((cw) => {
         const b = pt96Box(cw.name, cw.crowned, PT96_MIN_W, PT96_H);

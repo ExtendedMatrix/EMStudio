@@ -700,6 +700,13 @@ table.emdata-table tr.emdata-vol td.emdata-ro {
   color: var(--text-faint);
   font-size: 13px;
 }
+/* MICRO-PT111 · a long sheet: the rows still waiting, said under the last one */
+.emdata-more {
+  padding: 10px 16px 14px;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.emdata-more button { margin-left: 8px; }
 .emdata-claimform {
   display: flex;
   gap: 6px;
@@ -14948,3 +14955,43 @@ body.training-on #ns-who-chip .who-place[data-waiting] { color: inherit; }
 .ims-unread { font-size: 11px; color: var(--warn, #b26b00); margin: 2px 0 4px; line-height: 1.3; }
 .ims-thumb[data-unreadable] { outline: 1px dashed var(--warn, #b26b00); outline-offset: -2px; }
 .mv-unread { font-size: 12px; color: var(--warn, #b26b00); margin-top: 8px; text-align: center; max-width: 36em; }
+
+/* MICRO-PT111 · the open says itself at once: a card in the middle with the
+   file's name, its weight and the phase, painted before the work starts */
+.load-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 28, 40, 0.18);
+}
+.load-card {
+  min-width: min(340px, 92vw);
+  max-width: min(460px, 92vw);
+  padding: 16px 20px 14px;
+  background: var(--bg-panel);
+  color: var(--text);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  font-size: 13px;
+}
+.load-card-head { display: flex; gap: 10px; align-items: baseline; margin-bottom: 8px; }
+.load-card-name { overflow-wrap: anywhere; }
+.load-card-weight { color: var(--text-faint); white-space: nowrap; }
+.load-card-phases { margin: 0; padding: 0; list-style: none; display: flex; gap: 14px; }
+.load-card-phases li { color: var(--text-faint); }
+.load-card-phases li.done { color: var(--text); }
+.load-card-phases li.done::before { content: "✓ "; }
+.load-card-phases li.now { color: var(--text); font-weight: 600; }
+.load-card-phases li.now::before { content: "● "; animation: load-card-pulse 1s ease-in-out infinite alternate; }
+@keyframes load-card-pulse { from { opacity: 0.35; } to { opacity: 1; } }
+.load-card-note { margin: 10px 0 0; line-height: 1.45; }
+.load-card.failed .load-card-note { color: var(--text); }
+.load-card.failed { border-top: 3px solid var(--danger, #c0392b); }
+.load-card-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.load-card-foot:empty { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .load-card-phases li.now::before { animation: none; }
+}
