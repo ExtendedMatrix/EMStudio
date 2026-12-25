@@ -1,7 +1,7 @@
 /**
  * MICRO «l'import di un modello chiede la sua carta d'identità» (E.D., 25 Dec
  * 2026) · THE IDENTITY CARD OF A MODEL, in the page — s3Dgraphy
- * 1.6.0.dev242 `s3dgraphy.model_card` repeated word for word, so the page
+ * 1.6.0.dev243 `s3dgraphy.model_card` repeated word for word, so the page
  * (with no bridge, on the web, on an iPad) reads a file and writes its card
  * exactly as s3Dgraphy does:
  *
@@ -29,7 +29,7 @@
  * int — said, not hidden).
  */
 import { uuid5 } from "./commands";
-import { PLACEMENT_COMPONENTS, placementOriginsOf, registrationInForce } from "./in-force";
+import { PLACEMENT_COMPONENTS, birthStamp, isPlaced, placementOriginsOf, registrationInForce, registrationsOn } from "./in-force";
 
 // ── Python's spellings ───────────────────────────────────────────────────────
 
@@ -160,11 +160,14 @@ export const FROM_FILE = "file", TO_ASK = "ask", DECLARED = "declared", FROM_GRA
 export type Source = "file" | "ask" | "declared" | "graph";
 export const FIELDS = ["made_by", "date", "method", "device", "app", "software", "unit", "represents",
   ...COMPONENTS.map((c) => `placement.${c}`)] as const;
-/** the fields whose source is kept on the model's resource (`data.field_sources`); the placement and the unit on the registration */
-export const RESOURCE_FIELDS = ["made_by", "date", "method", "device", "app", "software", "represents"] as const;
+/** the fields whose source is kept on the model's resource (`data.field_sources`), the unit with them since node
+ *  datamodel 1.6.91 (the unit is a property of the file); the placement's on the registration */
+export const RESOURCE_FIELDS = ["made_by", "date", "method", "device", "app", "software", "unit", "represents"] as const;
+/** the fields whose source is kept on the registration */
+export const PLACEMENT_FIELDS = ["scale", "levelling", "orientation", "position"].map((c) => `placement.${c}`);
 /** the sources the graph keeps (`ask` is the absence of the field, `graph` a reading) */
 export const STORED_SOURCES = [FROM_FILE, DECLARED] as const;
-/** the raw values of a file the registration keeps (`data.raw_values`), with the unit */
+/** the raw values of a file the registration keeps (`data.raw_values`); the unit is on the resource since 1.6.91 */
 export const RAW_KEYS = ["heading", "latitude", "longitude", "altitude"] as const;
 export const MEDIA_TYPES: Record<string, string> = { glb: "model/gltf-binary", usdz: "model/vnd.usdz+zip", ply: "application/ply" };
 
@@ -200,10 +203,16 @@ export interface ModelCard {
   file_hints: Record<string, number>;
   format: string | null;
   sources: Record<string, string>;
+  /** READ BACK only (`model_card_of`): placed by the placement in force? false = «to be placed»; null on a card not read from a graph */
+  placed: boolean | null;
+  /** READ BACK only: the measured placement a later one WITHDREW (`placement_withdrawn_of`), else null */
+  withdrawn: Withdrawn | null;
 }
+/** s3Dgraphy `placement_withdrawn_of`: the withdrawn transform, the act in force, who, when, why */
+export interface Withdrawn { placement: string; act: string; by: string | null; at: string | null; why: string | null }
 
 export const emptyCard = (): ModelCard => ({ made_by: null, date: null, method: null, device: null, app: null, software: null,
-  process_kind: null, unit: null, represents: [], placement: {}, file_hints: {}, format: null, sources: {} });
+  process_kind: null, unit: null, represents: [], placement: {}, file_hints: {}, format: null, sources: {}, placed: null, withdrawn: null });
 
 /** Python `_text` */
 function text(v: Py): string | null {
@@ -239,6 +248,8 @@ export function cardFromDict(raw: unknown): ModelCard {
     file_hints: { ...(isDict(r.file_hints) ? r.file_hints as Record<string, number> : {}) },
     format: text(r.format),
     sources: { ...(isDict(r.sources) ? r.sources as Record<string, string> : {}) },
+    placed: typeof r.placed === "boolean" ? r.placed : null,
+    withdrawn: isDict(r.withdrawn) ? { ...r.withdrawn } as unknown as Withdrawn : null,
   };
 }
 
@@ -489,10 +500,12 @@ export interface ModelCardDelta {
   device_id: string | null;
   author_id: string | null;
   transform_id: string | null;
+  /** the placement in force this delta WITHDRAWS (nothing measured any more) */
+  withdrawn_id: string | null;
   warnings: string[];
 }
 
-interface GN { id: string; node_type?: string; name?: unknown; data?: Record<string, unknown> | null; removed?: unknown }
+interface GN { id: string; node_type?: string; name?: unknown; description?: unknown; data?: Record<string, unknown> | null; removed?: unknown; created_at?: unknown; created_by?: unknown }
 interface GE { source: string; target: string; edge_type: string }
 export interface CardGraph { nodes: GN[]; edges: GE[] }
 
@@ -557,6 +570,8 @@ export interface CardDeltaOptions {
   author?: string | null;
   at?: string | null;
   graph?: CardGraph | null;
+  /** why a withdrawal (its description) */
+  reason?: string | null;
 }
 
 function valueOf(card: ModelCard, f: string): unknown {
@@ -579,9 +594,10 @@ export function storedSources(card: ModelCard, fields: readonly string[]): Recor
 export function buildModelCardDelta(cardIn: ModelCard | Record<string, unknown>, o: CardDeltaOptions): ModelCardDelta {
   const card = cardFromDict(cardIn);
   const checksum = pyStrip(pyStr(o.checksum ?? ""));
-  const author = o.author ?? null, at = o.at ?? null, graph = o.graph ?? null;
+  const author = o.author ?? null, graph = o.graph ?? null;
+  let at = o.at ?? null;
   const no = (message: string): ModelCardDelta => ({ ok: false, message, delta: { nodes: [], edges: [] }, model_id: null,
-    acquisition_id: null, process_id: null, device_id: null, author_id: null, transform_id: null, warnings: [] });
+    acquisition_id: null, process_id: null, device_id: null, author_id: null, transform_id: null, withdrawn_id: null, warnings: [] });
   if (!checksum || o.checksum == null)
     return no("the model has no checksum: a resource pointing at bytes nobody can verify is what the asset layer exists to prevent");
   const method = card.method;
@@ -603,19 +619,36 @@ export function buildModelCardDelta(cardIn: ModelCard | Record<string, unknown>,
   if (graph) for (const unit of card.represents)
     if (!findNode(graph, unit)) return no(`${pyRepr(unit)} is not a node of this graph: the model cannot represent it`);
 
+  // the model id, and whether its placement in force is withdrawn: a withdrawal needs a birth stamp (it is
+  // what puts it in force), so `at` is now when not given
+  const modelId = o.node_id ? pyStr(o.node_id) : `model.${checksum.split(":").pop()!.slice(0, 12)}`;
+  let transformId: string | null = null, withdrawnId: string | null = null;
+  const origins: Record<string, unknown> = {};
+  for (const c of COMPONENTS) origins[c] = card.placement[c]?.origin ?? null;
+  // only a MEASURED component (a prior) writes a registration, as the photogrammetric landing
+  const measured = Object.values(origins).some((v) => v !== null && v !== "arbitrary");
+  let inForce: GN | undefined;
+  if (graph && findNode(graph, modelId)) {
+    const tid = registrationInForce(graph, modelId);
+    inForce = tid ? graph.nodes.find((n) => n.id === tid) : undefined;
+  }
+  const withdrawing = !measured && !!inForce && measures(graph!, inForce.id);
+  if (withdrawing && !at) at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+
   const stamp = { created_by: author, created_at: at };
   const notes: string[] = [];
   const nodes: DeltaNode[] = [];
   const edges: DeltaEdge[] = [];
 
   // the model
-  const modelId = o.node_id ? pyStr(o.node_id) : `model.${checksum.split(":").pop()!.slice(0, 12)}`;
   const filename = o.filename ?? null;
   const stem = filename && filename.includes(".") ? filename.slice(0, filename.lastIndexOf(".")) : filename;
   const modelName = text(o.name) || text(stem) || `model ${modelId}`;
   nodes.push({ id: modelId, node_type: "resource", name: modelName,
     data: { url: o.url || checksum, checksum, residency: o.residency || "resident",
       media_type: o.media_type || MEDIA_TYPES[card.format || ""] || null, resource_type: "3d_model", dtc_kind: "mesh", ...stamp } });
+  // the unit is a property of the file: on the resource, with or without a registration (node datamodel 1.6.91)
+  if (card.unit) nodes[nodes.length - 1].data.unit = card.unit;
   const resourceSources = storedSources(card, RESOURCE_FIELDS);
   if (Object.keys(resourceSources).length) nodes[nodes.length - 1].data.field_sources = resourceSources;
 
@@ -685,19 +718,45 @@ export function buildModelCardDelta(cardIn: ModelCard | Record<string, unknown>,
   }
 
   // the placement
-  let transformId: string | null = null;
-  const origins: Record<string, unknown> = {};
-  for (const c of COMPONENTS) origins[c] = card.placement[c]?.origin ?? null;
-  // only a MEASURED component (a prior) writes a registration, as the photogrammetric landing
-  const measured = Object.values(origins).some((v) => v !== null && v !== "arbitrary");
-  if (Object.values(origins).some((v) => truthy(v as Py)) && !measured)
-    notes.push("nothing is measured (every component said is arbitrary): no registration is written");
-  if (measured) {
+  const saidAny = Object.values(origins).some((v) => truthy(v as Py));
+  if (!measured && !withdrawing) {
+    if (inForce && saidAny)
+      notes.push("nothing is measured (every component said is arbitrary): no registration is written; "
+        + `the placement in force ${inForce.id} measures nothing already`);
+    else if (saidAny)
+      notes.push("nothing is measured (every component said is arbitrary): no registration is written"
+        + (graph ? "" : " (without the graph, a placement in force cannot be withdrawn)"));
+  }
+  if (measured || withdrawing) {
     const sensors: Record<string, unknown> = {};
     for (const [c, s] of Object.entries(card.placement)) if (truthy(s?.sensor as Py)) sensors[c] = s!.sensor;
     const sortedRepr = (m: Record<string, unknown>): string =>
       `[${Object.keys(m).sort().map((k) => `(${pyRepr(k)}, ${pyRepr(m[k])})`).join(", ")}]`;
-    transformId = stableId("registration", "model-card", modelId, sortedRepr(origins), sortedRepr(sensors));
+    let rtName: string, rtDescription: string;
+    if (withdrawing) {
+      withdrawnId = inForce!.id;
+      transformId = stableId("registration", "model-card", modelId, "withdraws", withdrawnId);
+      const oldStamp = pyBirthStamp(inForce!);
+      const newStamp = pyBirthStamp({ data: { created_at: at } });
+      if (newStamp === null)
+        return no(`the withdrawal needs an ISO 8601 instant, not ${pyRepr(at)}: its birth stamp is what puts it in force`);
+      if (oldStamp !== null && newStamp <= oldStamp)
+        return no(`the withdrawal (${pyStr(at)}) is not later than the placement it withdraws (${withdrawnId}): it would not be in force`);
+      const why = text(o.reason) || "the identity card was corrected: nothing is measured";
+      const oldName = text(inForce!.name as Py);
+      rtName = "Placement withdrawn (identity card)";
+      rtDescription = `withdraws the placement ${withdrawnId}` + (oldName ? ` (${oldName})` : "")
+        + `: ${why}. Nothing is measured; the withdrawn placement stays as provenance.`;
+      notes.push(`nothing is measured: the placement in force ${withdrawnId} is withdrawn (it stays as provenance); the model is to be placed`);
+    } else {
+      transformId = stableId("registration", "model-card", modelId, sortedRepr(origins), sortedRepr(sensors));
+      // the same placement said again AFTER another one (a withdrawal, a correction) is a new act: the old node
+      // with this id is provenance and keeps its birth stamp, so it could not be in force again
+      if (graph && graph.nodes.some((n) => n.id === transformId) && inForce && inForce.id !== transformId)
+        transformId = stableId(transformId, "after", inForce.id);
+      rtName = "Registration (identity card)";
+      rtDescription = "the file's own frame, as the identity card declares it";
+    }
     // RegistrationTransformNode's own rules, in its order
     const data: Record<string, unknown> = {};
     for (const c of COMPONENTS) {
@@ -719,13 +778,11 @@ export function buildModelCardDelta(cardIn: ModelCard | Record<string, unknown>,
     Object.assign(data, { rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0], scale: 1, crs: null, rms: null, residuals: {} }, stamp);
     // the raw values read from the file, beside the origins they make true, and the sources of the placement
     const raw: Record<string, unknown> = {};
-    if (card.unit) raw.unit = card.unit;
     for (const k of RAW_KEYS) if (number(card.file_hints[k] as Py) !== null) raw[k] = card.file_hints[k];
     if (Object.keys(raw).length) data.raw_values = raw;
-    const placeSources = storedSources(card, [...COMPONENTS.map((c) => `placement.${c}`), "unit"]);
+    const placeSources = storedSources(card, PLACEMENT_FIELDS);
     if (Object.keys(placeSources).length) data.field_sources = placeSources;
-    nodes.push({ id: transformId, name: "Registration (identity card)",
-      description: "the file's own frame, as the identity card declares it", data, node_type: "registration_transform" });
+    nodes.push({ id: transformId, name: rtName, description: rtDescription, data, node_type: "registration_transform" });
     edges.push(edge(modelId, transformId, EDGE_HAS_TRANSFORM));
   }
 
@@ -733,13 +790,13 @@ export function buildModelCardDelta(cardIn: ModelCard | Record<string, unknown>,
   for (const unit of [...new Set(card.represents)]) edges.push(edge(unit, modelId, EDGE_LINKED_RESOURCE));
   if (!card.represents.length) notes.push("the model represents no unit yet");
 
-  const said = [acquisitionId ? "a capture" : null, processId ? "a process" : null, transformId ? "a placement" : null,
+  const said = [acquisitionId ? "a capture" : null, processId ? "a process" : null, withdrawnId ? "a placement withdrawn" : transformId ? "a placement" : null,
     card.represents.length ? `${card.represents.length} units` : null].filter(Boolean).join(", ");
   return {
     ok: true, message: `${modelName} (${modelId}): ${said}`,
     delta: { nodes, edges, ...(author ? { author } : {}) },
     model_id: modelId, acquisition_id: acquisitionId, process_id: processId, device_id: deviceId, author_id: authorId,
-    transform_id: transformId, warnings: notes,
+    transform_id: transformId, withdrawn_id: withdrawnId, warnings: notes,
   };
 }
 
@@ -814,10 +871,26 @@ export function modelCardOf(g: CardGraph, modelId: string): ModelCard | null {
   const tid = registrationInForce(g, modelId);
   const t = tid ? findNode(g, tid) : undefined;
   let td: Record<string, unknown> = {};
+  // the unit: the resource's; else, in a graph written by dev242, the registration's raw values (the one in
+  // force, else the latest saying one)
+  let unitSource: unknown = null;
+  card.unit = text(md.unit as Py);
+  if (card.unit) unitSource = isDict(md.field_sources as Py) ? (md.field_sources as Record<string, unknown>).unit : null;
+  else {
+    const older = registrationsOn(g, modelId).filter((r) => r !== tid).map((r) => findNode(g, r)).filter((r): r is GN => !!r);
+    for (const r of [...(t ? [t] : []), ...older.reverse()]) {
+      const rd = dataOf(r);
+      const raw = isDict(rd.raw_values as Py) ? rd.raw_values as Record<string, Py> : {};
+      if (text(raw.unit)) {
+        card.unit = text(raw.unit);
+        unitSource = isDict(rd.field_sources as Py) ? (rd.field_sources as Record<string, unknown>).unit : null;
+        break;
+      }
+    }
+  }
   if (t) {
     td = dataOf(t);
     const raw = isDict(td.raw_values as Py) ? td.raw_values as Record<string, Py> : {};
-    card.unit = text(raw.unit);
     card.file_hints = {};
     for (const k of RAW_KEYS) { const v = number(raw[k]); if (v !== null) card.file_hints[k] = v; }
     for (const [component, origin] of Object.entries(placementOriginsOf(g, t.id))) {
@@ -835,13 +908,52 @@ export function modelCardOf(g: CardGraph, modelId: string): ModelCard | null {
   for (const holder of [md, td]) {
     const said = holder.field_sources;
     if (isDict(said as Py)) for (const [k, v] of Object.entries(said as Record<string, unknown>))
-      if ((STORED_SOURCES as readonly unknown[]).includes(v)) kept[String(k)] = String(v);
+      if ((STORED_SOURCES as readonly unknown[]).includes(v) && k !== "unit") kept[String(k)] = String(v);
   }
+  if ((STORED_SOURCES as readonly unknown[]).includes(unitSource)) kept.unit = String(unitSource);
   const values: Record<string, unknown> = { made_by: card.made_by, date: card.date, method: card.method, device: card.device,
     app: card.app, software: card.software, unit: card.unit, represents: card.represents };
   for (const c of COMPONENTS) values[`placement.${c}`] = card.placement[c] ?? null;
   card.sources = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, truthy(v as Py) ? (kept[k] ?? FROM_GRAPH) : TO_ASK]));
+  card.placed = isPlaced(g, modelId);
+  card.withdrawn = placementWithdrawnOf(g, modelId);
   return card;
+}
+
+/** does this placement measure at least one component (`control` or `prior`, declared or deduced)? */
+function measures(g: CardGraph, transformId: string): boolean {
+  return Object.values(placementOriginsOf(g, transformId)).some((o) => o === "control" || o === "prior");
+}
+
+/** s3Dgraphy `_birth_stamp`, on an ISO 8601 text as Python's `datetime.fromisoformat` reads it (a trailing Z, a
+ *  naive one taken as UTC); the attribute when `data` has none; null otherwise */
+function pyBirthStamp(n: { data?: Record<string, unknown> | null; created_at?: unknown }): number | null {
+  const raw = (n.data ?? {}).created_at || n.created_at;
+  if (!raw) return null;
+  return birthStamp({ id: "", data: { created_at: pyStr(raw as Py) } });
+}
+
+/** s3Dgraphy `placement_withdrawn_of`: the measured placement of a model that was WITHDRAWN, or null — the
+ *  placement in force (the last added) measures nothing and an older one measured at least one component.
+ *  `{placement, act, by, at, why}`. Read-only. */
+export function placementWithdrawnOf(g: CardGraph, modelId: string): Withdrawn | null {
+  const byId = new Map(g.nodes.map((n) => [n.id, n]));
+  const ranked = registrationsOn(g, modelId).map((id, i) => {
+    const s = pyBirthStamp(byId.get(id)!);
+    return { key: [s !== null ? 1 : 0, s ?? -Infinity, i] as [number, number, number], id };
+  });
+  if (!ranked.length) return null;
+  ranked.sort((a, b) => a.key[0] - b.key[0] || (a.key[1] === b.key[1] ? 0 : a.key[1] < b.key[1] ? -1 : 1) || a.key[2] - b.key[2]);
+  const act = byId.get(ranked[ranked.length - 1].id)!;
+  if (measures(g, act.id)) return null;
+  for (const older of ranked.slice(0, -1).reverse()) {
+    if (!measures(g, older.id)) continue;
+    const d = dataOf(act);
+    const pick = (v: unknown, w: unknown): string | null => (truthy(v as Py) ? v : truthy(w as Py) ? w : null) as string | null;
+    return { placement: older.id, act: act.id, by: pick(d.created_by, act.created_by), at: pick(d.created_at, act.created_at),
+      why: text(act.description as Py) };
+  }
+  return null;
 }
 
 /** a card's values without the PyFloat marks (what a probe or a JSON reads) */

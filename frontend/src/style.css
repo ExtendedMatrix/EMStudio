@@ -15133,6 +15133,14 @@ body.training-on #ns-who-chip .who-place[data-waiting] { color: inherit; }
 .mc-read dt { color: var(--text-muted, inherit); }
 .mc-read dd { margin: 0; overflow-wrap: anywhere; }
 .mc-read dd.mc-missing { font-style: italic; color: var(--warn-ink); }
+/* MICRO «la carta ritira la collocazione»: the withdrawal, and the placements kept as provenance */
+.insp-model-card .mc-withdrawn { margin: 0 0 6px; padding: 4px 6px; font-size: 12px; border-left: 3px solid var(--warn-ink); overflow-wrap: anywhere; }
+.insp-model-card .mc-history { margin: 0 0 6px; font-size: 11px; }
+.insp-model-card .mc-history .pm-history-head { font-weight: 600; margin-bottom: 2px; }
+.insp-model-card .mc-history .pm-history-row { padding: 1px 0; overflow-wrap: anywhere; color: var(--text-muted, inherit); }
+.insp-model-card .mc-history .pm-history-row[data-reg-state="withdrawn"] { text-decoration: line-through; }
+.insp-model-card .mc-history .pm-history-row[data-reg-state="withdrawal"],
+.insp-model-card .mc-history .pm-history-row[data-reg-state="inForce"] { color: inherit; font-weight: 600; }
 .mc-read .mc-src { margin-left: 6px; font-size: 10px; color: var(--text-muted, inherit); opacity: .8; }
 .mc-modal { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; }
 .mc-modal .modal-body { overflow: auto; }

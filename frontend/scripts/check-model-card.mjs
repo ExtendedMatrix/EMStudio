@@ -1,5 +1,5 @@
 // MICRO «l'import di un modello chiede la sua carta d'identità» · executable
-// check of src/model-card.ts — s3Dgraphy's model_card (1.6.0.dev242) in the
+// check of src/model-card.ts — s3Dgraphy's model_card (1.6.0.dev243) in the
 // page, PARITY WORD FOR WORD on the same inputs:
 //   · read_model_card: glb (asset, extras, scenes, nodes, copyright, floats
 //     written 2.0, a heading with a decimal comma, out of range), ply (header
@@ -15,7 +15,13 @@
 //   · model_card_of: graphs made of those deltas (Python parse_emjson and the
 //     page read the SAME em.json), a second placement in force, a document and
 //     an RM between the model and its units, a model of the photogrammetric
-//     landing (build_photogrammetry_delta).
+//     landing (build_photogrammetry_delta);
+//   · 1.6.0.dev243 (MICRO «la carta ritira la collocazione»): a correction to
+//     «arbitrary» and to «I don't know» WITHDRAWS the measured placement in
+//     force (who, when, why; the old one untouched), said once, refused when
+//     not later, warned without the graph; placing again as before is a new
+//     act («after»); the unit on the resource, with no registration too; a
+//     dev242 graph (the unit in raw_values) read, and read after a withdrawal.
 //
 //   node scripts/check-model-card.mjs
 import * as esbuild from "esbuild";
@@ -111,7 +117,26 @@ const ROOM = {
 };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "model-card-"));
-fs.writeFileSync(path.join(tmp, "page.json"), JSON.stringify({ CARDS, ROOM }));
+// 1.6.0.dev243 · the cards of the withdrawal sequence (model.W), and a graph written by dev242
+const FOUR = { scale: { origin: "prior", sensor: "lidar" }, levelling: { origin: "prior", sensor: "imu_gravity" },
+  orientation: { origin: "prior", sensor: "compass" }, position: { origin: "prior", sensor: "gnss" } };
+const SEQ = {
+  placed: { method: "lidar", unit: "m", placement: FOUR, sources: { unit: "file", "placement.scale": "file" } },
+  arbitrary: { method: "lidar", unit: "m", placement: { scale: { origin: "arbitrary" }, levelling: { origin: "arbitrary" },
+    orientation: { origin: "arbitrary" }, position: { origin: "arbitrary" } } },
+  dontKnow: { method: "lidar" },
+  scaleOnly: { method: "lidar", placement: { scale: { origin: "prior", sensor: "lidar" }, position: { origin: "arbitrary" } } },
+  unitOnly: { unit: "cm", sources: { unit: "file" } },
+};
+const DEV242 = {
+  nodes: [{ id: "model.W", node_type: "resource", name: "old scan", data: { url: "sha256:" + "aa".repeat(32), checksum: "sha256:" + "aa".repeat(32),
+      residency: "resident", resource_type: "3d_model", dtc_kind: "mesh", created_at: "2026-12-20T10:00:00Z" } },
+    { id: "RT.old", node_type: "registration_transform", name: "Registration (identity card)", data: { scale_origin: "prior", scale_sensor: "lidar",
+      rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0], scale: 1, crs: null, rms: null, residuals: {},
+      raw_values: { unit: "cm", heading: 12.5 }, field_sources: { unit: "file", "placement.scale": "declared" }, created_at: "2026-12-20T10:00:00Z" } }],
+  edges: [{ id: "model.W__has_registration_transform__RT.old", source: "model.W", target: "RT.old", edge_type: "has_registration_transform" }],
+};
+fs.writeFileSync(path.join(tmp, "page.json"), JSON.stringify({ CARDS, ROOM, SEQ, DEV242 }));
 fs.writeFileSync(path.join(tmp, "make.py"), String.raw`
 import base64, json, struct, sys, zipfile
 from io import BytesIO
@@ -216,6 +241,37 @@ for key, doc in graphs.items():
     c = model_card_of(g, mid)
     out["back"][key] = {"model": mid, "card": c.as_dict() if c else None}
 out["back_missing"] = model_card_of(parse_emjson(graphs["bare"])[0], "nobody")
+
+# 1.6.0.dev243 · the withdrawal, the unit on the resource
+def merge(nodes, edges, d):
+    have = {n["id"] for n in nodes}; hide = {e["id"] for e in edges}
+    return nodes + [n for n in d["nodes"] if n["id"] not in have], edges + [e for e in d["edges"] if e["id"] not in hide]
+seq = {"steps": {}, "cards": {}}
+def step(key, card, at, nodes, edges, graph=True, **kw):
+    g = parse_emjson(em(nodes, edges))[0] if graph else None
+    r = build_model_card_delta(card, checksum="sha256:" + "aa" * 32, node_id="model.W", author="0000-0000-0000-0036", at=at, graph=g, **kw).as_dict()
+    seq["steps"][key] = r
+    return r
+def read(key, nodes, edges, mid="model.W"):
+    c = model_card_of(parse_emjson(em(nodes, edges))[0], mid)
+    seq["cards"][key] = c.as_dict() if c else None
+S = page["SEQ"]
+n0, e0 = list(page["ROOM"]["nodes"]), []
+r = step("placed", S["placed"], "2026-12-25T10:00:00Z", n0, e0); n1, e1 = merge(n0, e0, r["delta"]); read("placed", n1, e1)
+r = step("arbitrary", S["arbitrary"], "2026-12-26T10:00:00Z", n1, e1); n2, e2 = merge(n1, e1, r["delta"]); read("withdrawn", n2, e2)
+step("again", S["arbitrary"], "2026-12-27T10:00:00Z", n2, e2)
+r = step("placeAgain", S["placed"], "2026-12-28T10:00:00Z", n2, e2); n3, e3 = merge(n2, e2, r["delta"]); read("placedAgain", n3, e3)
+r = step("dontKnow", S["dontKnow"], "2026-12-29T10:00:00Z", n3, e3); n4, e4 = merge(n3, e3, r["delta"]); read("dontKnow", n4, e4)
+step("notLater", S["arbitrary"], "2026-12-25T09:00:00Z", n1, e1)
+step("badAt", S["arbitrary"], "yesterday", n1, e1)
+step("noGraph", S["arbitrary"], "2026-12-26T10:00:00Z", n1, e1, graph=False)
+step("reason", S["arbitrary"], "2026-12-26T10:00:00Z", n1, e1, reason="the scan was of the wrong room")
+step("stillMeasured", S["scaleOnly"], "2026-12-26T10:00:00Z", n1, e1)
+r = step("unitOnly", S["unitOnly"], "2026-12-25T10:00:00Z", n0, e0); nu, eu = merge(n0, e0, r["delta"]); read("unitOnly", nu, eu)
+D = page["DEV242"]
+read("dev242", n0 + D["nodes"], D["edges"])
+r = step("dev242withdraw", S["arbitrary"], "2026-12-26T10:00:00Z", n0 + D["nodes"], D["edges"]); nd, ed = merge(n0 + D["nodes"], D["edges"], r["delta"]); read("dev242withdrawn", nd, ed)
+out["seq"] = seq
 json.dump(out, open(sys.argv[1] + "/py.json", "w"))
 `);
 try {
@@ -246,10 +302,11 @@ ok(!py.build.sensorNotPrior.ok && /sensor/.test(py.build.sensorNotPrior.message)
 {
   const ff = py.build.fromFile.delta.nodes;
   const rt = ff.find((n) => n.node_type === "registration_transform"), res = ff.find((n) => n.id === py.build.fromFile.model_id);
-  eq(rt.data.raw_values, { unit: "cm", heading: 187.5, latitude: 41.89, longitude: 12.49, altitude: 30 }, "…the raw values on the registration");
-  eq(rt.data.field_sources, { "placement.scale": "file", "placement.levelling": "file", "placement.orientation": "file", "placement.position": "declared", unit: "file" },
+  eq(rt.data.raw_values, { heading: 187.5, latitude: 41.89, longitude: 12.49, altitude: 30 }, "…the raw values on the registration, no unit (dev243)");
+  eq(rt.data.field_sources, { "placement.scale": "file", "placement.levelling": "file", "placement.orientation": "file", "placement.position": "declared" },
     "…the placement's sources on the registration (a value nobody read is declared)");
-  eq(res.data.field_sources, { made_by: "file", date: "declared", method: "file", device: "file", app: "file", represents: "declared" }, "…the card's sources on the model");
+  eq(res.data.field_sources, { made_by: "file", date: "declared", method: "file", device: "file", app: "file", unit: "file", represents: "declared" }, "…the card's sources on the model, the unit's with them");
+  eq(res.data.unit, "cm", "…the unit on the model's resource (a property of the file)");
 }
 ok(py.build.reuseAuthor.author_id === "AUTH-1" && !py.build.reuseAuthor.delta.nodes.some((n) => n.node_type === "dtc_device"), "…the graph's author (same iD) and device reused, not doubled");
 
@@ -267,5 +324,64 @@ eq(py.back.via.card.represents, ["US1", "US2"], "…units through a document and
 if (py.pm_error) console.log(`– the photogrammetric landing not built on the Python side: ${py.pm_error}`);
 else ok("landing" in py.back, "…a model of the photogrammetric landing read back");
 eq(M.modelCardOf(py.graphs.bare.graphs.g, "nobody"), py.back_missing, "PARITY · model_card_of of a node that is not there");
+
+// 4 · 1.6.0.dev243 · the withdrawal, step by step: the page builds on its OWN deltas, Python on its own
+{
+  const merge = (g, d) => {
+    const have = new Set(g.nodes.map((n) => n.id)), hide = new Set(g.edges.map((e) => e.id));
+    return { nodes: [...g.nodes, ...d.nodes.filter((n) => !have.has(n.id))], edges: [...g.edges, ...d.edges.filter((e) => !hide.has(e.id))] };
+  };
+  const step = (key, card, at, g, o = {}) => {
+    const r = M.buildModelCardDelta(card, { checksum: "sha256:" + "aa".repeat(32), node_id: "model.W", author: "0000-0000-0000-0036", at,
+      graph: o.noGraph ? null : g, ...(o.reason ? { reason: o.reason } : {}) });
+    eq(r, py.seq.steps[key], `PARITY · build_model_card_delta(withdrawal: ${key})`);
+    return r;
+  };
+  const read = (key, g, mid = "model.W") => { const c = M.modelCardOf(g, mid); eq(c && M.plainCard(c), py.seq.cards[key], `PARITY · model_card_of(withdrawal: ${key})`); return c; };
+  const g0 = { nodes: [...ROOM.nodes], edges: [] };
+  const placed = step("placed", SEQ.placed, "2026-12-25T10:00:00Z", g0);
+  const g1 = merge(g0, placed.delta); read("placed", g1);
+  const w = step("arbitrary", SEQ.arbitrary, "2026-12-26T10:00:00Z", g1);
+  const g2 = merge(g1, w.delta); const c2 = read("withdrawn", g2);
+  const again = step("again", SEQ.arbitrary, "2026-12-27T10:00:00Z", g2);
+  const pa = step("placeAgain", SEQ.placed, "2026-12-28T10:00:00Z", g2);
+  const g3 = merge(g2, pa.delta); const c3 = read("placedAgain", g3);
+  const dk = step("dontKnow", SEQ.dontKnow, "2026-12-29T10:00:00Z", g3);
+  const g4 = merge(g3, dk.delta); const c4 = read("dontKnow", g4);
+  const notLater = step("notLater", SEQ.arbitrary, "2026-12-25T09:00:00Z", g1);
+  const badAt = step("badAt", SEQ.arbitrary, "yesterday", g1);
+  const noGraph = step("noGraph", SEQ.arbitrary, "2026-12-26T10:00:00Z", g1, { noGraph: true });
+  const why = step("reason", SEQ.arbitrary, "2026-12-26T10:00:00Z", g1, { reason: "the scan was of the wrong room" });
+  const still = step("stillMeasured", SEQ.scaleOnly, "2026-12-26T10:00:00Z", g1);
+  const uo = step("unitOnly", SEQ.unitOnly, "2026-12-25T10:00:00Z", g0);
+  const cu = read("unitOnly", merge(g0, uo.delta));
+  const gd = { nodes: [...ROOM.nodes, ...DEV242.nodes], edges: [...DEV242.edges] };
+  const cd = read("dev242", gd);
+  const dw = step("dev242withdraw", SEQ.arbitrary, "2026-12-26T10:00:00Z", gd);
+  const cdw = read("dev242withdrawn", merge(gd, dw.delta));
+
+  const act = w.delta.nodes.find((n) => n.id === w.transform_id);
+  ok(w.withdrawn_id === placed.transform_id && act && act.data.created_at === "2026-12-26T10:00:00Z" && act.data.created_by === "0000-0000-0000-0036"
+    && /withdraws the placement/.test(act.description) && !Object.keys(act.data).some((k) => k.endsWith("_sensor"))
+    && w.delta.edges.some((e) => e.source === "model.W" && e.target === act.id && e.edge_type === "has_registration_transform"),
+    "…«arbitrary» withdraws: a new registration, who, when, why, no sensor, from the model");
+  ok(!w.delta.nodes.some((n) => n.id === placed.transform_id), "…the withdrawn placement is not touched (provenance)");
+  ok(c2.placed === false && c2.withdrawn && c2.withdrawn.placement === placed.transform_id && c2.withdrawn.act === w.transform_id
+    && c2.withdrawn.at === "2026-12-26T10:00:00Z" && c2.unit === "m", "…read back: to be placed, the withdrawal, the unit kept");
+  ok(!again.withdrawn_id && !again.transform_id && again.warnings.some((w2) => /measures nothing already/.test(w2)), "…said again: nothing written");
+  ok(pa.transform_id !== placed.transform_id && c3.placed === true && !c3.withdrawn, "…placing again as before: a new act, in force");
+  ok(dk.withdrawn_id === pa.transform_id && c4.placed === false && Object.keys(c4.placement).length === 0, "…«I don't know» withdraws too, and the card asks");
+  ok(!notLater.ok && /not later/.test(notLater.message) && !badAt.ok && /ISO 8601/.test(badAt.message), "…a withdrawal not later, or with no instant, refused");
+  ok(!noGraph.withdrawn_id && noGraph.warnings.some((w2) => /without the graph/.test(w2)), "…without the graph: no withdrawal, said");
+  ok(/wrong room/.test(why.delta.nodes.find((n) => n.id === why.transform_id).description), "…the reason in the description");
+  ok(!still.withdrawn_id && still.transform_id, "…a correction still measured does not withdraw");
+  ok(!uo.transform_id && uo.delta.nodes[0].data.unit === "cm" && cu.unit === "cm" && cu.sources.unit === "file", "…the unit with no registration, kept and read back");
+  ok(cd.unit === "cm" && cd.sources.unit === "file" && cdw.unit === "cm" && cdw.placed === false && cdw.withdrawn?.placement === "RT.old",
+    "…a dev242 graph: the unit from the raw values, and still after a withdrawal");
+  const mw = M.buildModelCardDelta(SEQ.arbitrary, { checksum: "sha256:" + "aa".repeat(32), node_id: "model.W", graph: g1 });
+  ok(mw.ok && mw.withdrawn_id && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(mw.delta.nodes.find((n) => n.id === mw.transform_id).data.created_at),
+    "…a withdrawal with no instant is stamped now (seconds, Z), as Python");
+  ok(M.placementWithdrawnOf(g2, "model.W")?.placement === placed.transform_id && M.placementWithdrawnOf(g3, "model.W") === null, "…placementWithdrawnOf");
+}
 
 console.log(`model-card: ${checks} checks passed`);

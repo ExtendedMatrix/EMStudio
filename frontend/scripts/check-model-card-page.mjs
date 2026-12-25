@@ -16,7 +16,13 @@
 //   · the Inspector of a model: the card beside the four chips; «Correct the
 //     card…»: a new maker, a date, a unit, the orientation by compass — one
 //     undo step, the old maker node stays (unlinked), a NEW registration in
-//     force, the old one kept; undo gives the old card back.
+//     force, the old one kept; undo gives the old card back;
+//   · s3Dgraphy 1.6.0.dev243 (MICRO «la carta ritira la collocazione»): the
+//     unit on the model's resource; a correction of the date alone writes no
+//     placement; a correction to «arbitrary» everywhere WITHDRAWS the measured
+//     placement: the chips arbitrary and «to be placed», who/when/why in the
+//     card, the withdrawn registration visible in the history, s3Dgraphy reads
+//     the same withdrawal from the saved document; one undo gives it back.
 //   · screenshots (.claude/wip/reports/model-card/).
 //
 //   npm run build && node scripts/check-model-card-page.mjs
@@ -184,10 +190,11 @@ print(json.dumps({m: api.model_card_of(g, m).as_dict() for m in sys.argv[2:]}))`
   const mine = Object.fromEntries(models.map((m) => [m.id, MC.plainCard(MC.modelCardOf(gOf(JSON.parse(fs.readFileSync(saved, "utf8"))), m.id))]));
   const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((q) => [q, x[q]])) : x));
   ok(canon(py) === canon(mine), `${E.name} · s3Dgraphy reads the saved document: model_card_of answers what the page answers, for the three models`);
-  // s3Dgraphy 1.6.0.dev242: where each field came from and the raw values, kept in the graph
+  // s3Dgraphy 1.6.0.dev242/243: where each field came from and the raw values, kept in the graph; the unit on the resource
   ok(card.sources.made_by === "file" && card.sources.app === "file" && card.sources.represents === "declared" && card.sources["placement.position"] === "declared"
     && card.sources["placement.scale"] === "file", `${E.name} · the sources kept: maker and app read from the file, units and position declared`);
-  ok(card.unit === "m" && card.file_hints.heading === 187.5 && card.file_hints.latitude === 41.89, `${E.name} · the raw values kept on the registration: unit m, north 187.5°, the GNSS`);
+  ok(card.unit === "m" && card.file_hints.heading === 187.5 && card.file_hints.latitude === 41.89, `${E.name} · the raw values kept on the registration (north 187.5°, the GNSS), the unit m`);
+  ok(nord.data.unit === "m" && !g1.nodes.some((n) => n.node_type === "registration_transform" && n.data?.raw_values?.unit), `${E.name} · the unit on the model's resource, not in the raw values (dev243)`);
   ok(py[nord.id].sources.made_by === "file", `${E.name} · …and s3Dgraphy reads them back the same`);
   // ONE undo takes it all (documents, resources, cards)
   await page.evaluate(() => window.__EM_DRAG__.undo());
@@ -238,6 +245,51 @@ print(json.dumps({m: api.model_card_of(g, m).as_dict() for m in sys.argv[2:]}))`
   await page.evaluate(() => window.__EM_DRAG__.undo());
   const c3 = await page.evaluate((id) => window.__EM_DRAG__.mcCard(id), nord.id);
   ok(c3.made_by.name === "Ada Rossi" && c3.represents.join() === "US1" && c3.placement.orientation.sensor === "compass", `${E.name} · ONE undo: the card as it was`);
+
+  // 4 · dev243: the date alone does not touch the placement; «arbitrary» everywhere withdraws it
+  const correct = async (fn) => {
+    await page.click(`[data-card-correct="${nord.id}"]`);
+    await page.waitForSelector(M);
+    await fn();
+    await page.click(`${M} [data-a=save]`);
+    await page.waitForSelector(M, { state: "detached" });
+  };
+  const g3 = await graph();
+  await correct(async () => { const d = page.locator(`${M} input[data-card="date"]`); await d.fill("2026-12-18"); await d.dispatchEvent("change"); });
+  const g4 = await graph();
+  ok(regsOf(g4).length === regsOf(g3).length && !(await page.evaluate((id) => window.__EM_DRAG__.mcCard(id), nord.id)).withdrawn,
+    `${E.name} · the date alone corrected: no placement written, none withdrawn`);
+  await correct(async () => { for (const c of ["scale", "levelling", "orientation", "position"]) await page.selectOption(`${M} select[data-card="placement.${c}"]`, "arbitrary"); });
+  const g5 = await graph();
+  const c5 = await page.evaluate((id) => window.__EM_DRAG__.mcCard(id), nord.id);
+  ok(regsOf(g5).length === regsOf(g4).length + 1 && c5.placed === false && c5.withdrawn && regsOf(g4).includes(c5.withdrawn.placement),
+    `${E.name} · «arbitrary» everywhere: the measured placement WITHDRAWN by a new registration (${regsOf(g4).length} → ${regsOf(g5).length})`);
+  const act5 = g5.nodes.find((n) => n.id === c5.withdrawn.act);
+  const old5 = g5.nodes.find((n) => n.id === c5.withdrawn.placement);
+  ok(act5.data.created_at && /withdraws the placement/.test(act5.description) && old5 && old5.data.scale_origin === "prior" && c5.unit === "m",
+    `${E.name} · …who and when on the act, why in its description; the withdrawn one untouched; the unit kept`);
+  await page.waitForSelector(`[data-model-card="${nord.id}"] [data-card-withdrawn]`, { timeout: 10000 });
+  const chips = await page.$$eval(".insp-placement [data-comp]", (els) => els.map((e) => e.dataset.origin));
+  ok(chips.length === 4 && chips.every((o) => o === "arbitrary") && /to be placed/.test(await page.$eval(".insp-placement .gcp-placed", (e) => e.textContent)),
+    `${E.name} · the four chips arbitrary, and «to be placed»`);
+  ok(/Placement withdrawn by/.test(await page.$eval(`[data-model-card="${nord.id}"] [data-card-withdrawn]`, (e) => e.textContent)), `${E.name} · the card says who withdrew it, when, why`);
+  const hist = await page.$$eval(`[data-card-history="${nord.id}"] [data-reg]`, (els) => els.map((e) => [e.dataset.reg, e.dataset.regState]));
+  ok(hist.some(([id, st]) => id === c5.withdrawn.placement && st === "withdrawn") && hist.some(([id, st]) => id === c5.withdrawn.act && st === "withdrawal"),
+    `${E.name} · the withdrawn registration stays visible in the history (${hist.map((h) => h[1]).join(", ")})`);
+  await page.screenshot({ path: path.join(SHOTS, `${E.shot}-5-withdrawn.png`) });
+  const saved5 = path.join(dir, `withdrawn-${E.shot}.em.json`);
+  fs.writeFileSync(saved5, await page.evaluate(() => window.__EM_DRAG__.docJson()));
+  const py5 = JSON.parse(execFileSync(PY, ["-c", `
+import json, sys
+from s3dgraphy import api
+from s3dgraphy.photogrammetry import is_placed
+g, _ = api.load_emjson_file(sys.argv[1])
+print(json.dumps({"card": api.model_card_of(g, sys.argv[2]).as_dict(), "withdrawn": api.placement_withdrawn_of(g, sys.argv[2]), "placed": is_placed(g, sys.argv[2])}))`, saved5, nord.id], { env: { ...process.env, PYTHONPATH: `${S3D}src` } }).toString());
+  ok(canon(py5.card) === canon(MC.plainCard(MC.modelCardOf(gOf(JSON.parse(fs.readFileSync(saved5, "utf8"))), nord.id))) && py5.placed === false
+    && py5.withdrawn?.placement === c5.withdrawn.placement, `${E.name} · s3Dgraphy reads the same withdrawal from the saved document`);
+  await page.evaluate(() => window.__EM_DRAG__.undo());
+  const c6 = await page.evaluate((id) => window.__EM_DRAG__.mcCard(id), nord.id);
+  ok(!c6.withdrawn && c6.placement.scale?.origin === "prior" && regsOf(await graph()).length === regsOf(g4).length, `${E.name} · ONE undo: the measured placement in force again, the withdrawal gone`);
   await browser.close();
 }
 

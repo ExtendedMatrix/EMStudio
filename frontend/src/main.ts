@@ -374,10 +374,10 @@ import {
   type IngressAsset, type IngressState, type PointsFit, type V3 as IngressV3,
 } from "./ingress";
 import { closeIngress, ingressIsOpen, openIngress, redrawIngress } from "./ingress-ui";
-import { applyCardDelta, cardForAsset, cardLine, correctionCard, placementEditable, provenanceOfCard, type CardStore } from "./ingress-card";
-import { buildModelCardDelta, modelCardOf, readModelCard, type CardGraph as ModelCardGraph, type ModelCard } from "./model-card";
+import { applyCardDelta, cardForAsset, cardGraph, cardLine, correctionCard, correctionSaysPlacement, placementEditable, provenanceOfCard, type CardStore } from "./ingress-card";
+import { buildModelCardDelta, modelCardOf, placementWithdrawnOf, readModelCard, type CardGraph as ModelCardGraph, type ModelCard, type Withdrawn } from "./model-card";
 import { drawCardForm } from "./model-card-ui";
-import { registrationInForce } from "./in-force";
+import { registrationInForce, registrationsOn } from "./in-force";
 import { proposalNow, proposeConversion, renderGeorefSection, renderSitePinProposal, type GeorefDeps } from "./georef-panel";
 import { cardModelsOf, chooseGraph, geoObjectOf, modelStateWords, renderGeorefCard, renderGeorefInspector, renderGeorefProvRow, renderObjectGeoref,
   type CardModel, type GeorefCardDeps, type GeorefGraph } from "./georef-card";
@@ -8399,8 +8399,11 @@ function renderPlacementState(host: HTMLElement, st: DocumentStore, id: string):
     }
     const pl = document.createElement("span");
     pl.className = `gcp-placed${s.placed ? " on" : ""}`;
-    pl.textContent = s.placed ? t("gcp.placed") : t("gcp.notPlaced");
-    pl.title = t("gcp.placedTitle");
+    // a measured placement WITHDRAWN (s3Dgraphy placement_withdrawn_of): «to be placed», and who, when, why
+    const wd = !s.placed ? placementWithdrawnOf(g as unknown as ModelCardGraph, s.resourceId) : null;
+    pl.textContent = s.placed ? t("gcp.placed") : wd ? t("gcp.toPlace") : t("gcp.notPlaced");
+    pl.title = wd ? withdrawnWords(wd) : t("gcp.placedTitle");
+    if (wd) { pl.classList.add("gcp-withdrawn"); pl.dataset.withdrawn = wd.placement; line.dataset.toPlace = "1"; }
     line.appendChild(pl);
     if (s.rms != null) { const r = document.createElement("span"); r.className = "gcp-note"; r.textContent = t("gcp.res", { r: residualOf(s.rms) }); line.appendChild(r); }
     box.appendChild(line);
@@ -8470,12 +8473,49 @@ function renderModelCardPanel(host: HTMLElement, st: DocumentStore, id: string):
     dl.append(dt, dd);
   }
   box.appendChild(dl);
+  // a withdrawn placement: «to be placed», who, when, why — and the placements, newest first, the withdrawn kept
+  if (card.withdrawn) {
+    const w = document.createElement("div");
+    w.className = "mc-withdrawn";
+    w.dataset.cardWithdrawn = card.withdrawn.placement;
+    w.textContent = withdrawnWords(card.withdrawn);
+    box.appendChild(w);
+  }
+  const regs = registrationsOn(g as unknown as PlaceGraph, m.resourceId);
+  if (regs.length > 1 || card.withdrawn) {
+    const inForce = registrationInForce(g as unknown as PlaceGraph, m.resourceId);
+    const hist = document.createElement("div");
+    hist.className = "mc-history";
+    hist.dataset.cardHistory = m.resourceId;
+    hist.appendChild(Object.assign(document.createElement("div"), { className: "pm-history-head", textContent: t("mc.history") }));
+    const rows = regs.map((id) => ({ id, node: st.node(id) })).sort((x, y) =>
+      String(y.node?.data?.created_at ?? "").localeCompare(String(x.node?.data?.created_at ?? "")));
+    for (const r of rows.slice(0, 5)) {
+      const d = (r.node?.data ?? {}) as Record<string, unknown>;
+      const state = r.id === inForce ? (card.withdrawn?.act === r.id ? "mc.hist.withdrawal" : "mc.hist.inForce")
+        : card.withdrawn?.placement === r.id ? "mc.hist.withdrawn" : "mc.hist.earlier";
+      const row = document.createElement("div");
+      row.className = "pm-history-row";
+      row.dataset.reg = r.id; row.dataset.regState = state.slice(8);
+      row.textContent = [t(state), String(r.node?.name ?? r.id), String(d.created_at ?? "").slice(0, 16).replace("T", " "),
+        String(d.created_by ?? "") || "—"].filter(Boolean).join(" · ");
+      hist.appendChild(row);
+    }
+    if (rows.length > 5) hist.appendChild(Object.assign(document.createElement("div"), { className: "pm-history-more",
+      textContent: t("pm.histMore", { n: String(rows.length - 5) }) }));
+    box.appendChild(hist);
+  }
   const b = document.createElement("button");
   b.type = "button"; b.className = "tv-act"; b.dataset.cardCorrect = m.resourceId; b.textContent = t("mc.correct"); b.title = t("mc.correctTitle");
   b.addEventListener("click", () => openCardCorrection(m.resourceId, m.name));
   box.appendChild(b);
   const after = host.querySelector(".insp-placement") ?? host.querySelector(".insp-placed") ?? host.querySelector(".insp-head");
   if (after) after.after(box); else host.appendChild(box);
+}
+
+/** a withdrawal in words: by whom, when, why (s3Dgraphy placement_withdrawn_of) */
+function withdrawnWords(w: Withdrawn): string {
+  return t("mc.withdrawn", { by: w.by || "—", at: (w.at ?? "").slice(0, 16).replace("T", " ") || "—", why: w.why || "—" });
 }
 
 /** the checksum of a model's resource: implicit, or its entry file's */
@@ -8550,15 +8590,19 @@ function openCardCorrection(resId: string, name: string): HTMLElement | null {
 function saveCardCorrection(st: DocumentStore, resId: string, name: string, read: ModelCard, typed: ModelCard, placementMay: boolean): boolean {
   if (JSON.stringify({ ...read, sources: {} }) === JSON.stringify({ ...typed, sources: {} })) { toast(t("mc.nothingChanged")); return true; }
   const card = correctionCard(read, typed, placementMay);
+  const says = correctionSaysPlacement(read, typed, placementMay);
   const out = buildModelCardDelta(card, { checksum: modelChecksum(st, resId), node_id: resId, author: cardAuthor(), at: new Date().toISOString(),
-    graph: st.doc.graph as unknown as ModelCardGraph });
+    graph: cardGraph(st.doc.graph as unknown as ModelCardGraph, resId, says) });
   if (!out.ok) { toast(t("mc.lineRefused", { name, why: out.message })); return false; }
   st.batch(() => { applyCardDelta(cardStore(st), out, { correct: true, previous: read }); });
-  // s3Dgraphy writes no registration when nothing is measured: the one in force stays — said
-  if (Object.keys(card.placement).length && !out.transform_id) toast(t("mc.correctNothingMeasured", { name }));
-  const line = t("mc.corrected", { name, card: cardLine(typed, { method: (m) => t(`mc.method.${m}`) }) || "—" });
+  // nothing measured on a measured placement: s3Dgraphy's card WITHDRAWS it (a new registration, in force,
+  // measuring nothing; the withdrawn one stays as provenance) — said
+  // (said in the same line as the undo: a toast of its own would be covered by it)
+  const placementWords = out.withdrawn_id ? t("mc.correctWithdrawn", { name })
+    : says && !out.transform_id ? t("mc.correctNothingMeasured", { name }) : "";
+  const line = [t("mc.corrected", { name, card: cardLine(typed, { method: (m) => t(`mc.method.${m}`) }) || "—" }), placementWords].filter(Boolean).join(" ");
   toastUndo(line, st);
-  logInfo(line, [resId]);
+  logInfo(line, [resId, out.withdrawn_id ?? "", out.withdrawn_id ? out.transform_id ?? "" : ""].filter(Boolean));
   refreshInspector();
   return true;
 }
@@ -77088,7 +77132,7 @@ async function runIngress(s: IngressState): Promise<{ ok: boolean; lines: string
           const card = cardForAsset(s.card, item);
           const out = buildModelCardDelta(card, { checksum: r.digest || String(((st.node(resId)?.data ?? {}) as Record<string, unknown>).checksum ?? ""),
             node_id: resId, filename: a.name, media_type: r.media ?? null, author: cardAuthor(), at: cardAt,
-            graph: st.doc.graph as unknown as ModelCardGraph });
+            graph: cardGraph(st.doc.graph as unknown as ModelCardGraph, resId, false) });
           if (!out.ok) cardLines.push(t("mc.lineRefused", { name: a.name, why: out.message }));
           else {
             applyCardDelta(cardStore(st), out);

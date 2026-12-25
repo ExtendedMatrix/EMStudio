@@ -287,9 +287,10 @@ export function applyCardDelta(st: CardStore, r: ModelCardDelta, o: { correct?: 
     }
     // the model's resource: where each field of the corrected card came from (s3Dgraphy `field_sources`)
     // (the stamp made the resource before the card: so at the ingress too, not only in a correction)
-    if (n.id === r.model_id) {
-      const was = (have.data ?? {}).field_sources, now = (n.data ?? {}).field_sources;
-      if (!same(was, now)) st.setField(n.id, "data.field_sources", now ?? null);
+    // and the unit of the file's coordinates, a property of the file (s3Dgraphy 1.6.0.dev243, node datamodel 1.6.91)
+    if (n.id === r.model_id) for (const k of ["field_sources", "unit"]) {
+      const was = (have.data ?? {})[k], now = (n.data ?? {})[k];
+      if (!same(was, now)) st.setField(n.id, `data.${k}`, now ?? null);
     }
   }
   const edgeKey = (s: string, t: string, ty: string): string => `${s}|${ty}|${t}`;
@@ -337,6 +338,19 @@ export function placementEditable(g: CardGraph, transformInForce: string | null)
     && Array.isArray(t) && t.every((v) => Number(v) === 0) && Number(d.scale ?? 1) === 1 && !d.crs;
   return identity;
 }
+
+/** the graph a card is checked against. A correction that SAYS a placement (it changed, and may) is given the
+ *  whole graph, the model with it: if it measures nothing and the placement in force measures something,
+ *  s3Dgraphy's card WITHDRAWS that one (1.6.0.dev243). A card that says nothing of the placement — the ingress,
+ *  a correction of other fields, a placement made elsewhere — is given the graph without the model (as
+ *  StratiField's import), so its silence («I don't know») never withdraws anything. */
+export function cardGraph(g: CardGraph, modelId: string, saysPlacement: boolean): CardGraph {
+  return saysPlacement ? g : { nodes: g.nodes.filter((n) => n.id !== modelId), edges: g.edges };
+}
+
+/** does a correction say the placement? It changed against the card read back, and it may be written */
+export const correctionSaysPlacement = (read: ModelCard, typed: ModelCard, placementMay: boolean): boolean =>
+  placementMay && !same(read.placement, typed.placement);
 
 /** the card of a correction: what changed against the card read back — the
  *  placement only when it changed (and may), every other field as typed */
