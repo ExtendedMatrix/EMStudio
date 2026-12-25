@@ -16,6 +16,8 @@
 //     register's EMBARGO block (read from src/features.ts — publishing a
 //     function, moving it out of the block, takes it out of the guard by itself);
 //   · the i18n key of each one's title (`feat.<name>.title`);
+//   · (MICRO-PT119) every TEXT of the lab: a key i18n.ts keeps only inside
+//     its LAB_TEXTS blocks, named in the bundle's code or dictionary;
 //   · the embargo's own words: the key of its switch (`emstudio.embargo`), its
 //     section's key (`settings.embargo`), the desktop's sentinel
 //     (`em-embargo:desktop`, main.rs `--features lab`), and the module of the
@@ -58,6 +60,48 @@ export function markers(src) {
   out.push({ marker: "em-embargo:desktop", what: "the desktop's sentinel (main.rs, --features lab)", in: "binary" });
   out.push({ marker: "em_py_lab", what: "the lab's em.app APIs (tools/em_py_lab.py, in the sidecar)", in: "binary" });
   return out;
+}
+
+/** MICRO-PT119 · THE LAB'S TEXTS, FOUND BY THEMSELVES. Every key i18n.ts keeps
+ *  ONLY inside a `...(LAB_TEXTS ? { … } : {})` block (in no dictionary's open
+ *  part) is a text of the lab: the community bundle must not name it — neither
+ *  its entry (the dictionary) nor a `t("…")` that reaches it (code not folded
+ *  away by `LAB` / `WORKS_ON` / `featureOn`). Moving a text into a LAB_TEXTS
+ *  block is enough to put it under the guard; nothing is listed here. */
+export function labOnlyKeys(src = fs.readFileSync(path.join(FE, "src/i18n.ts"), "utf8")) {
+  const lab = new Set(), open = new Set();
+  let inDict = false, inLab = false;
+  for (const l of src.split("\n")) {
+    if (/^const [A-Z]{2}: Dict = \{/.test(l)) { inDict = true; inLab = false; continue; }
+    if (!inDict) continue;
+    if (/\.\.\.\(LAB_TEXTS \? \{/.test(l)) { inLab = true; continue; }
+    if (inLab && /^  \} : \{\}\),/.test(l)) { inLab = false; continue; }
+    if (/^\};/.test(l)) { inDict = false; continue; }
+    const m = l.match(/^\s*"([^"]+)":\s/);
+    if (m) (inLab ? lab : open).add(m[1]);
+  }
+  return [...lab].filter((k) => !open.has(k)).sort();
+}
+
+/** the quoted names a bundle carries (a key is a whole string literal: "k", 'k' or `k`) */
+function quotedNames(text) {
+  const out = new Set();
+  for (const m of text.matchAll(/["'`]([A-Za-z][A-Za-z0-9_.\-]{2,})["'`]/g)) out.add(m[1]);
+  return out;
+}
+
+/** Where a lab-only key is named in the bundle: [{marker, what, file}] (only
+ *  the bundle's text files: the dictionary and the code are there) */
+export function scanLabKeys(paths, keys = labOnlyKeys()) {
+  const found = [];
+  for (const root of paths) {
+    for (const f of filesUnder(root)) {
+      if (!/\.(html|m?js)$/.test(f)) continue;
+      const names = quotedNames(fs.readFileSync(f, "utf8"));
+      for (const k of keys) if (names.has(k)) found.push({ marker: k, what: "a text of the lab (a key only in i18n.ts's LAB_TEXTS)", file: f });
+    }
+  }
+  return found;
 }
 
 function* filesUnder(p) {
@@ -113,6 +157,16 @@ if (isMain) {
     console.log(`✓ embargo guard (--expect): all ${list.length} markers in ${files} file(s)`);
     process.exit(0);
   }
+  // MICRO-PT119 · the community also names no text of the lab
+  const labKeys = labOnlyKeys();
+  const labHits = scanLabKeys(paths, labKeys);
+  if (labHits.length) {
+    // one line per file: how many, and the first ones (a lab build names them all)
+    const byFile = new Map();
+    for (const h of labHits) (byFile.get(h.file) ?? byFile.set(h.file, []).get(h.file)).push(h.marker);
+    for (const [file, ks] of byFile) found.push({ marker: `${ks.length} text(s) of the lab: ${ks.slice(0, 12).join(", ")}${ks.length > 12 ? ", …" : ""}`,
+      what: "keys i18n.ts keeps only in its LAB_TEXTS blocks", file });
+  }
   if (found.length) {
     console.error(`✗ EMBARGO: the community build contains ${found.length} marker(s) of the functions under embargo — the release stops here.\n`
       + found.map((f) => `    ${f.marker} — ${f.what}\n      in ${f.file}`).join("\n")
@@ -121,5 +175,5 @@ if (isMain) {
       + `  with EM_LAB=1 or a desktop built with --features lab. To PUBLISH a function, change its state in the register.`);
     process.exit(1);
   }
-  console.log(`✓ embargo guard: none of the ${list.length} markers in ${files} file(s) — the community build holds no function under embargo`);
+  console.log(`✓ embargo guard: none of the ${list.length} markers and none of the ${labKeys.length} texts of the lab in ${files} file(s) — the community build holds no function under embargo`);
 }

@@ -37,6 +37,7 @@
  * does the round trips and hands the answers back in `state`.
  */
 
+import { LAB } from "./features";
 import { t } from "./i18n";
 
 // ── what the library told us ────────────────────────────────────────────────
@@ -469,6 +470,7 @@ export interface SpotPreview {
 
 /** the spot mapping in the text, or why it is not one ("" = none written) */
 export function spotMapping(sp: SpotState | undefined): { mapping: Record<string, unknown> | null; error: string } {
+  if (!LAB) return { mapping: null, error: "" };   // MICRO-PT119 · the lab's
   const text = sp?.text?.trim() ?? "";
   if (!text) return { mapping: null, error: "" };
   try {
@@ -2517,13 +2519,13 @@ function mappingBox(state: MappingEditorState, h: MappingEditorHandlers,
   const row = document.createElement("div");
   row.className = "me-radios";
   for (const k of mappingKindsOf(state)) {
-    row.appendChild(radio("me-mapping", k, k === kind, t(k === "spot" ? "pt16.me.kind" : `me.mapping.${k}`), busy,
+    row.appendChild(radio("me-mapping", k, k === kind, t(LAB && k === "spot" ? "pt16.me.kind" : `me.mapping.${k}`), busy,
                           () => h.setMappingKind(k)));
   }
   section.appendChild(row);
   const hint = document.createElement("p");
   hint.className = "me-muted";
-  hint.textContent = kind === "spot" ? t("pt16.me.kindWhy") : t(`me.mapping.${kind}Why`);
+  hint.textContent = LAB && kind === "spot" ? t("pt16.me.kindWhy") : t(`me.mapping.${kind}Why`);
   if (kind === "file" || kind === "registry") {
     const ref = document.createElement("div");
     ref.className = "me-row";
@@ -2686,6 +2688,7 @@ function landingBox(state: MappingEditorState, h: MappingEditorHandlers,
 // ── MICRO-PT16 · the spot heights ───────────────────────────────────────────
 
 function spotBox(state: MappingEditorState, h: MappingEditorHandlers, busy: boolean): HTMLElement {
+  if (!LAB) return document.createElement("div");   // MICRO-PT119 · the spot heights are the lab's, with their texts
   const section = box("pt16.me.head");
   section.dataset.box = "spot";
   const sp = state.spot ?? { text: "", epochs: {}, graphEpochs: [], crs: "" };

@@ -313,7 +313,8 @@ const WC96 = await load("work-closed.ts");
   eq([I.t("pt93.openDesk"), I.t("pt93.tabProposals"), I.t("pt93.framesCloseAll")], ["Apri la scrivania del palinsesto", "Proposte", "Chiudi tutti"], "words · IT: the desk's action, the tab, the frames' row");
   IC.setLocale("en");
   eq([IC.t("pt93.tabProposals"), IC.t("pt93.openDesk")], ["pt93.tabProposals", "pt93.openDesk"], "words · the Proposals' and the desk's words are the lab's only");
-  ok(IC.t("pt93.frames") !== "pt93.frames", "…the frames' are everybody's (both builds)");
+  // MICRO-PT119 · the works are under embargo (PT106): their frames' and closed works' words are the lab's too
+  eq([IC.t("pt93.frames"), IC.t("pt96.closedSays"), IC.t("pt92.crownNone")], ["pt93.frames", "pt96.closedSays", "pt92.crownNone"], "…the frames', the closed works' and the crown's are the lab's only (MICRO-PT119)");
 }
 {
   const I = await load("i18n.ts");

@@ -34,12 +34,17 @@ import {
   type ContainerJson, type Json, type Section, isShelfSection, memberGraphIds, newShelfSection, shelfKey,
 } from "./graph-moves";
 import { ancestorsOf } from "./rules";
+import { LAB } from "./features";
 import { uuid5 } from "./commands";
 import { readTransform, transformData } from "./transform3d";
 
 export const GRAPH_KIND_KEY = "em_kind";
 export const GRAPH_KINDS = ["element", "site", "landscape"] as const;
 export type GraphKind = typeof GRAPH_KINDS[number];
+/** MICRO-PT119 · the kinds a menu OFFERS: «landscape» is the lab's (features.ts,
+ *  under embargo with the Landscape matrix). A graph that already declares it
+ *  keeps it — read, saved and exported as it is: only the offer and the label differ. */
+export const GRAPH_KINDS_OFFERED: readonly GraphKind[] = LAB ? GRAPH_KINDS : ["element", "site"];
 export const SUBSTUDY_EDGE = "includes_study";
 export const EXTERNAL_LINKS_KEY = "external_links";
 const ELEMENT_EDGES = new Set(["equals"]);

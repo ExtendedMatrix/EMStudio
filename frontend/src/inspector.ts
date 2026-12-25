@@ -1,3 +1,4 @@
+import { LAB } from "./features";
 import { BASE_ROLES } from "./media";
 import { composeName } from "./person-name";
 import { numField } from "./num-field";
@@ -634,8 +635,8 @@ export function renderInspector(
   // word (`typeLabel.<class>`); the technical name stays in the chip's title.
   {
     const cls = classOf(node.node_type);
-    const word = cls ? t(`typeLabel.${cls}`, undefined, "") : "";
-    if (word) {
+    const word = LAB && cls ? t(`typeLabel.${cls}`, undefined, "") : "";   // MICRO-PT119 · the lab's word (and «no scale») only there
+    if (LAB && word) {
       const sc = String(((node.data ?? {}) as Record<string, unknown>).scale ?? "").trim();
       const scale = sc ? t(`fm.scale.${sc}`, undefined, sc) : t("setup.noScale");
       chip.lastChild!.textContent = `${word} · ${scale}`;

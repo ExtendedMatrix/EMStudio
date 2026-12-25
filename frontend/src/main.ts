@@ -32918,7 +32918,7 @@ async function extractSelectionToGraph(ids?: string[]): Promise<void> {
   const nameIn = document.createElement("input");
   nameIn.type = "text"; nameIn.value = name; nameIn.dataset.gm = "name";
   const kindSel = pt57Select([{ value: "", label: t("gm.kindNone") },
-    ...SS.GRAPH_KINDS.map((k) => ({ value: k, label: t(`gm.kind.${k}`) }))], kind, "kind");
+    ...SS.GRAPH_KINDS_OFFERED.map((k) => ({ value: k, label: t(`gm.kind.${k}`) }))], kind, "kind");
   const repaint = (): void => { const pv = GM.preview(c, run); pt57SummaryInto(sum, pv.after, pv.summary, file); };
   nameIn.addEventListener("input", () => { name = nameIn.value.trim() || t("gm.extractDefault"); repaint(); });
   kindSel.addEventListener("change", () => { kind = kindSel.value; });
@@ -33019,7 +33019,7 @@ async function promoteEpochsAsking(ids?: string[]): Promise<void> {
 /** MICRO-PT57 · the Multigraph names what a graph is: «Blocco 2 · elemento» */
 function pt57MultigraphLabel(sl: GraphSlot): string {
   const kind = SS.graphKind(sl.store.doc.graph as unknown as GM.Section);
-  return kind ? `${slotLabel(sl)} · ${t(`gm.kind.${kind}`)}` : slotLabel(sl);
+  return kind && SS.GRAPH_KINDS_OFFERED.includes(kind) ? `${slotLabel(sl)} · ${t(`gm.kind.${kind}`)}` : slotLabel(sl);
 }
 
 /** an epoch's scope for the Inspector: only in a file of several graphs */
@@ -33272,7 +33272,7 @@ function substudiesInto(box: HTMLElement): void {
     const scope = SS.epochScope(c, g.graph_id);
     const inst = SS.elementInstances(c, g.graph_id);
     const bits = [
-      g.kind ? t(`gm.kind.${g.kind}`) : "",
+      g.kind && (SS.GRAPH_KINDS_OFFERED as readonly string[]).includes(g.kind) ? t(`gm.kind.${g.kind}`) : "",   // MICRO-PT119 · a kind not offered here: kept, not named
       g.role ? t(`gm.role.${g.role}`, { name: g.study?.name ?? "—" }) : t("gm.role.none"),
       t("gm.setupEpochs", { s: String(scope.shared.length), l: String(scope.local.length) }),
       inst.length ? t("gm.setupInstances", { n: String(inst.length), where: inst.map((i) => pt57GraphName(c, i.graph_id, file)).join(", ") }) : "",
@@ -86369,7 +86369,7 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (refuseReadOnly()) return;
     // MICRO-PT96 · a closed work's line is not an edge of the graph: its relations are listed, nothing deleted
-    if (pt96IsLine(selectedEdge)) { toast(t("pt96.lineNoDelete")); return; }
+    if (WORKS_ON && pt96IsLine(selectedEdge)) { toast(t("pt96.lineNoDelete")); return; }
     const edge = selectedEdge;
     selectedEdge = null; // clear before the store's onChange re-render
     (storeOfEdge(edge) ?? store).deleteEdge(edge);
@@ -90902,6 +90902,7 @@ function pt92Lives(st: DocumentStore): Map<string, { epochs: string[]; members: 
 }
 /** F4 · paints the bands of a window looking through Work (hidden otherwise) */
 function pt92PaintBands(winId: string, cv: HTMLCanvasElement, host: HTMLElement, mode: ViewKind, inContext: boolean): void {
+  if (!WORKS_ON) { host.classList.add("hidden"); return; }   // MICRO-PT119 · the works' texts are the lab's
   const show = !!store && mode === "graph" && !inContext && pt88WorkWins.has(winId) && !pt92BandOff.has(winId);
   host.classList.toggle("hidden", !show);
   if (!show || !store) return;
@@ -91023,9 +91024,10 @@ function pt93SceneCut(winId: string, mode: ViewKind, sc: Scene): Scene {
 }
 /** the head of a frame under a world point of a window's scene */
 function pt93HitAt(winId: string, s: Scene, wx: number, wy: number): ReturnType<typeof pt93FrameAt> {
+  if (!WORKS_ON) return null;   // MICRO-PT119
   const fr = pt93FramesFor(winId, pt93BaseOf.get(s) ?? s);
   const vp = viewportFor(winId, "matrix");
-  return fr ? pt93FrameAt(fr, wx, wy, vp.scale, (n) => t("pt93.framesMembers", { n: String(n) }), pt93MinX(vp)) : null;
+  return fr ? pt93FrameAt(fr, wx, wy, vp.scale, pt93MembersText, pt93MinX(vp)) : null;
 }
 function pt93OnHead(winId: string, h: NonNullable<ReturnType<typeof pt93FrameAt>>): void {
   if (h.part === "toggle") pt93Toggle(winId, h.frame.work);
@@ -91053,14 +91055,17 @@ function pt93All(winId: string, close: boolean): void {
 function pt93MinX(vp: { x: number; scale: number }): number {
   return (170 - vp.x) / Math.max(vp.scale, 0.02);
 }
+/** MICRO-PT119 · «{n} members» under a work's frame: the lab's text, a number in the community */
+const pt93MembersText = (n: number): string => WORKS_ON ? t("pt93.framesMembers", { n: String(n) }) : String(n);
 function pt93Ink(): Parameters<typeof drawWorkFrames>[3] {
   const th = canvasTheme();
   return { ink: th.labelInk, muted: th.labelMuted, bg: th.canvasBg, font: (wt, sz) => canvasFont(wt, sz),
-           membersText: (n) => t("pt93.framesMembers", { n: String(n) }) };
+           membersText: pt93MembersText };
 }
 /** the frames' row of a Matrix: in the flow, under «Guarda come» (the
  *  Work facet's commands in the sketch: «Apri tutti · Chiudi tutti») */
 function pt93PaintFrameTools(winId: string, facetHost: HTMLElement, host: HTMLElement, mode: ViewKind): void {
+  if (!WORKS_ON) { host.classList.add("hidden"); return; }   // MICRO-PT119
   const st = store;
   const show = !!st && !facetHost.classList.contains("hidden") && pt93FramesEligible(winId, mode) && worksOfFacet(st.doc).length > 0;
   host.classList.toggle("hidden", !show);
@@ -91168,6 +91173,7 @@ function pt96LayoutKey(plan: Pt96Plan): string {
   return `${matrixViewSig}|${plan.works.map((w) => `${w.work}:${w.takes.length}`).join(",")}|${[...plan.keep].sort().join(",")}`;
 }
 function pt96Layout(plan: Pt96Plan): EmLayout | null {
+  if (!WORKS_ON) return null;   // MICRO-PT119
   const st = store;
   if (!st || !matrixViewLayout || !lastViewInput) return null;
   const key = pt96LayoutKey(plan);
@@ -91352,6 +91358,7 @@ function pt96WorkOf(id: string | null | undefined): Pt96Work | null {
 /** the Inspector of a closed work's LINE: its real relations, each with the
  *  member it belongs to (decision 2) */
 function pt96LineInspector(host: HTMLElement, edge: EmEdge): boolean {
+  if (!WORKS_ON) return false;   // MICRO-PT119
   let l: Pt96Line | undefined;
   for (const w of windowsOf()) {
     const sc = w.type === "graph" ? sceneOfWin(w.id, "matrix") : null;
@@ -91399,6 +91406,7 @@ function pt96LineInspector(host: HTMLElement, edge: EmEdge): boolean {
  *  BETWEEN (decision 4: asked, added only when confirmed, one undoable step,
  *  only when the datamodel admits its type) */
 function pt96InspectorInto(host: HTMLElement, id: string): void {
+  if (!WORKS_ON) return;   // MICRO-PT119
   const st = store;
   if (!FM_ON || !st) return;
   const plan = pt96Plan();
@@ -91452,6 +91460,7 @@ function pt96InspectorInto(host: HTMLElement, id: string): void {
 }
 /** the unit in between made a member: asked, then ONE step («Annulla» in the toast) */
 async function pt96AddMember(unit: string, work: string): Promise<boolean> {
+  if (!WORKS_ON) return false;   // MICRO-PT119
   const st = store;
   if (!FM_ON || !st || refuseReadOnly()) return false;
   if (!jarCanBeMember(st.node(unit)?.node_type)) { toast(t("pt96.betweenRefused", { type: datamodelTypeLabel(String(st.node(unit)?.node_type ?? "")), work: String(st.node(work)?.name ?? work) })); return false; }
@@ -91468,6 +91477,7 @@ async function pt96AddMember(unit: string, work: string): Promise<boolean> {
  *  list one can search, and at the bottom «Open <work> and choose there».
  *  Never an edge written on the work in place of the unit. */
 async function pt96ChooseUnit(work: string): Promise<string | null> {
+  if (!WORKS_ON) return null;   // MICRO-PT119
   const st = store;
   const ans = pt93Lives();
   if (!st || !ans) return null;
@@ -91553,6 +91563,7 @@ function pt96SameWork(name: string, members: readonly string[]): string | null {
 }
 /** the duplicate refused: said, and the work that exists selected */
 function pt96RefuseDuplicate(id: string): void {
+  if (!WORKS_ON) return;   // MICRO-PT119
   toast(t("pt96.duplicate", { name: String(store?.node(id)?.name ?? id) }));
   logInfo(t("pt96.duplicate", { name: String(store?.node(id)?.name ?? id) }), [id]);
   select(id);
@@ -91626,7 +91637,7 @@ function pt92FacetPanelInto(body: HTMLElement, st: DocumentStore): void {
       const w = t(`fam.n.${k}`);
       row(w === `fam.n.${k}` ? k : w, ids, "", k);
     }
-  } else if (f === "work") {
+  } else if (WORKS_ON && f === "work") {
     const works = worksOfFacet(st.doc);
     const lives = pt92Lives(st);
     const crowned = new Set((pt92CrownedWorks(st) ?? []).map((w) => w.id));
@@ -91638,7 +91649,7 @@ function pt92FacetPanelInto(body: HTMLElement, st: DocumentStore): void {
         span.length ? `${span[span.length - 1]}${span.length > 1 ? ` → ${span[0]}` : ""}${life?.from === "proposed" ? ` · ${t("pt92.lifeProposed")}` : ""}` : t("pt92.lifeNone"), w.id);
     }
     if (!works.length) list.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("facet.miss.work") }));
-  } else if (f === "hdt") {
+  } else if (WORKS_ON && f === "hdt") {   // MICRO-PT119 · the crowned works: the lab only (the community: the line below)
     const cr = pt92CrownedWorks(st) ?? [];
     for (const w of cr) row(`♛ ${w.name}`, [w.id], "", w.id);
     if (!cr.length) list.appendChild(Object.assign(document.createElement("div"), { className: "insp-hint", textContent: t("pt92.crownNone") }));
@@ -91742,6 +91753,7 @@ function pt92Order(body: HTMLElement): void {
  *  MICRO-PT93 · «Apri la scrivania del palinsesto»: the one made is
  *  remembered by its id (a rename keeps it); before PT93 by its name */
 function pt92OpenPalimpsest(): string | null {
+  if (!LAB) return null;   // MICRO-PT119 · the palimpsest's desk and its name are the lab's
   const name = t("ws.functional");
   let kept = "";
   try { kept = localStorage.getItem(PT93_DESK_KEY) ?? ""; } catch { /* storage refused */ }
@@ -91922,7 +91934,7 @@ document.getElementById("btn-inspect")?.addEventListener("click", () => pt86Open
         box: { x: f.x, y: f.y, w: f.w, h: f.h },
         ...((p) => ({ plate: { ...px(p.x, p.y), w: p.w * vp.scale, h: p.h * vp.scale, text: p.text },
                       toggle: px(p.x + 10 / vp.scale, p.y + p.h / 2), head: px(p.x + Math.min(p.w * 0.6, 60 / vp.scale), p.y + p.h / 2) }))(
-          pt93PlateOf(f, vp.scale, (n) => t("pt93.framesMembers", { n: String(n) }), pt93MinX(vp))) })),
+          pt93PlateOf(f, vp.scale, pt93MembersText, pt93MinX(vp))) })),
     };
   },
   toggle: (work: string, winId?: string) => { const w = winId ? winById(winId) : windowsOf().find((x) => x.type === "graph" && !isChainWin(x) && graphModeOf(x.id) === "matrix"); if (w) pt93Toggle(w.id, work); },

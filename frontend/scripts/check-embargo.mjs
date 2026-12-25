@@ -194,6 +194,25 @@ eq(g.status, 1, "--expect on the community: the markers are missing");
     g = guard(leak);
     eq([g.status, g.stderr.includes(m)], [1, true], `one marker slipped into a community copy (${m}) is refused`);
   }
+  // MICRO-PT119 · the lab's TEXTS are found by themselves: a key kept only in
+  // LAB_TEXTS, slipped into a community copy, is refused; the works' texts,
+  // the kind «landscape» and the private repositories' names are not there
+  {
+    const leak = path.join(tmp, "leak-labtext");
+    fs.mkdirSync(leak);
+    fs.writeFileSync(path.join(leak, "index.html"), html.replace("</body>", `<script>var x=t("pt92.crownNone")</script></body>`));
+    g = guard(leak);
+    eq([g.status, g.stderr.includes("pt92.crownNone")], [1, true], "a text of the lab (pt92.crownNone) slipped into a community copy is refused, found by itself");
+    for (const k of ["pt92.crownNone", "pt92.thing", "pt93.frames", "pt96.closedSays", "gm.kind.landscape"])
+      ok(!html.includes(`"${k}"`), `the community bundle does not name ${k}`);
+    ok(!/No crowned work yet|Asking em-training|em-academy · path/.test(html), "the community shows no crowned work and no private repository's name");
+    const ssSrc = fs.readFileSync(path.join(FE, "src/substudies.ts"), "utf8"), mainSrc = fs.readFileSync(path.join(FE, "src/main.ts"), "utf8");
+    ok(/GRAPH_KINDS_OFFERED: readonly GraphKind\[\] = LAB \? GRAPH_KINDS : \["element", "site"\]/.test(ssSrc)
+       && /SS\.GRAPH_KINDS_OFFERED\.map\(\(k\) => \(\{ value: k, label: t\(`gm\.kind\.\$\{k\}`\)/.test(mainSrc)
+       && !/SS\.GRAPH_KINDS\.map/.test(mainSrc), "the kinds of a member graph: the community offers element and site (a landscape already in a file is kept)");
+    const lh = fs.readFileSync(lab, "utf8");
+    ok(lh.includes('"pt92.crownNone"') && lh.includes('"gm.kind.landscape"'), "the lab keeps them");
+  }
   // a binary: the bytes are searched as bytes (a .app is a folder)
   const app = path.join(tmp, "Fake.app/Contents/MacOS");
   fs.mkdirSync(app, { recursive: true });
@@ -253,8 +272,13 @@ ok(/"build:lab": "tsc --noEmit && EM_PROFILE=lab vite build"/.test(read("fronten
   const multi = words.filter((w) => /[\s-]/.test(w));
   const single = words.filter((w) => !/[\s-]/.test(w));
   const reMulti = new RegExp(multi.map(esc).join("|"), "i");
-  const reSingle = single.length ? new RegExp(single.map((w) => `\\b${esc(w)}\\b`).join("|")) : null;
+  // MICRO-PT119 · …and the NAME, not the verb at the head of a sentence
+  // («Works with or without an application.», em-app.rst): a capital «Works»
+  // followed by what a verb takes (with, without, on, offline…) is the verb
+  const VERB_NEXT = "with|without|on|in|for|as|when|if|offline|online|only|also|best|like|out|through|everywhere|both|the same|again|fine|here|there|from|by|too|well|even";
+  const reSingle = single.length ? new RegExp(single.map((w) => `\\b${esc(w)}\\b(?!\\s+(?:${VERB_NEXT})\\b)`).join("|")) : null;
   const re = { test: (t) => reMulti.test(t) || (reSingle ? reSingle.test(t) : false) };
+  ok(!re.test("Works with or without an application.") && re.test("the «Works» view"), "«Works» the verb is not the name (MICRO-PT119)");
   ok(single.every((w) => w === "Works") && multi.length === words.length - single.length, `the one-word names are known: ${JSON.stringify(single)}`);
   ok(names.length === entries.length * 2, `the names of the five, EN + IT, read from i18n.ts (${names.length})`);
   ok(!re.test(read("docs/DEVELOPMENT.md")), "the developer guide explains the mechanism without naming them");

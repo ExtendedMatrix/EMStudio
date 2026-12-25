@@ -34,6 +34,7 @@
 import { t } from "./i18n";
 import type { HdtoChain } from "./hdto";
 import { helpGlyph } from "./help-glyph";
+import { WORKS_ON } from "./works-embargo";
 
 export interface SetupInput {
   chain: HdtoChain;
@@ -72,11 +73,11 @@ export function renderStudySetup(root: HTMLElement, input: SetupInput): HTMLElem
   // asset» is gone from the form (the crown says it)
   // MICRO-PT106 · without the works (the community: `crown` absent) the head
   // does not speak of a crowned work
-  const head = el("h3", "insp-sect", t(input.crown ? "pt92.thing" : "pt106.thing"));
+  const head = el("h3", "insp-sect", t(WORKS_ON && input.crown ? "pt92.thing" : "pt106.thing"));
   head.dataset.studySect = "setup-hdt";
-  head.append(" ", helpGlyph(t(input.crown ? "pt92.thingHint" : "pt106.thingHint"), "setup-hdt"));
+  head.append(" ", helpGlyph(t(WORKS_ON && input.crown ? "pt92.thingHint" : "pt106.thingHint"), "setup-hdt"));
   box.appendChild(head);
-  if (input.crown) {
+  if (WORKS_ON && input.crown) {   // MICRO-PT119 · the works' texts are the lab's: folded out of the community
     const c = input.crown;
     const line = el("div", "setup-crown");
     line.dataset.setupCrown = c.crowned === null ? "unknown" : String(c.crowned.length);

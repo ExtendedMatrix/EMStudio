@@ -32,6 +32,7 @@
  * caller hands in what needs the store or the scene (the warnings, the 3D
  * coverage of the Space, the other graphs) and binds every gesture.
  */
+import { LAB } from "./features";
 import type { EmDocument, EmEdge, EmNode } from "./types";
 import { helpGlyph } from "./help-glyph";
 import { isTestOrcid, TEST_ORCIDS } from "./test-identities";
@@ -396,7 +397,7 @@ export function renderDashboard(root: HTMLElement, d: Dashboard, a: DeskActions)
 
   // the consistency
   const cons: Array<Node | string> = [n(d.units, "units"), ` ${t("desk.units")} · `, n(d.epochs, "epochs"), ` ${t("desk.epochs")} · `];
-  if (d.works) cons.push(n(d.works, "works"), ` ${t("desk.works")} · `);
+  if (LAB && d.works) cons.push(n(d.works, "works"), ` ${t("desk.works")} · `);   // MICRO-PT119 · the works: the lab's words
   cons.push(n(d.documents, "documents"), ` ${t("desk.documents")}`);
   row("consistency", ...cons);
 
@@ -491,7 +492,7 @@ export function renderDashboard(root: HTMLElement, d: Dashboard, a: DeskActions)
   if (d.completeness) {
     const kr = row("complete");
     kr.classList.add("desk-row-wide");
-    const words = d.completeness.some((b) => b.key === "work")
+    const words = LAB && d.completeness.some((b) => b.key === "work")
       ? `${t("desk.completeHelp")}\n\n${t("desk.completeHelpWork")}` : t("desk.completeHelp");
     kr.querySelector(".desk-k")!.append(" ", helpGlyph(words, "desk-complete"));
     kr.querySelector(".desk-v")!.appendChild(completenessChart(d.completeness, a, t));
@@ -510,7 +511,7 @@ export function renderDashboard(root: HTMLElement, d: Dashboard, a: DeskActions)
   }
 
   // the HDT of the graph (the lab)
-  if (d.hdt) {
+  if (LAB && d.hdt) {   // MICRO-PT119 · folded out of the community with its texts
     const hr2 = row("hdt");
     const v = hr2.querySelector(".desk-v")!;
     if (!d.hdt.length) v.appendChild(el("span", "insp-hint", t("desk.hdtNone")));

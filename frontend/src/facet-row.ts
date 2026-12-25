@@ -120,7 +120,7 @@ function hdtFill(doc: DocLike): FacetFill {
   // work: the crown, s3Dgraphy heritage.crowned_works) fills the facet too
   const valued = new Set(edgesOf(doc).filter((e) => e.edge_type === "values"
     && isA(nodesOf(doc).find((n) => n.id === e.source)?.node_type, "HeritageValuationNode")).map((e) => e.target));
-  if (!he.length && !twins.length && valued.size) {
+  if (WORKS_ON && !he.length && !twins.length && valued.size) {   // MICRO-PT119 · «crowned»: the lab's word
     return { id: "hdt", fill: 1, word: "pt92.word.crowned", vars: { n: valued.size }, empty: false, missing: null, gesture: null };
   }
   if (!he.length && !twins.length) {

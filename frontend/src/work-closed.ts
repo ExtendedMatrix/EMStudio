@@ -28,6 +28,7 @@
  * Nothing here is written in a document.
  */
 import type { WorkLife, WorkLives } from "./work-bands";
+import { WORKS_ON } from "./works-embargo";
 
 export interface EdgeLike { id?: string; source: string; target: string; edge_type: string }
 export interface NodeLike { id: string; node_type: string; name?: string | null }
@@ -288,6 +289,7 @@ export function closedPlan(w: WorkLives | null | undefined, closed: ReadonlySet<
 
 /** the count under a closed work's name: «54 units, 24 parts» */
 export function countText(cw: Pick<ClosedWork, "units" | "parts">, t: (k: string, v?: Record<string, string>) => string): string {
+  if (!WORKS_ON) return String(cw.units.length);   // MICRO-PT119 · the works' texts are the lab's
   const u = t("pt96.units", { n: String(cw.units.length) });
   return cw.parts.length ? `${u}, ${t("pt96.parts", { n: String(cw.parts.length) })}` : u;
 }

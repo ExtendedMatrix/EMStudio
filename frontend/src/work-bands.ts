@@ -20,6 +20,7 @@
  * Pure DOM from the answer; the caller binds the clicks.
  */
 
+import { WORKS_ON } from "./works-embargo";
 import { CROWN_GAP_PX, CROWN_GOLD, CROWN_WIDTH_PX, workBorder } from "./work-style";
 export interface WorkLane { id: string; name: string; start: number | null; end: number | null; colour?: string }
 export interface WorkLife {
@@ -94,6 +95,7 @@ const COL = 170, GAP = 14, LABEL = 132, MIN_ROW = 96, HEAD = 26, CHIP = 20;
 /** The bands, drawn into `host` (emptied). */
 export function renderWorkBands(host: HTMLElement, w: WorkLives, a: BandActions): HTMLElement {
   host.textContent = "";
+  if (!WORKS_ON) return host;   // MICRO-PT119 · the works' texts are the lab's
   host.classList.add("wb-host");
   const order = bandOrder(w);
   host.dataset.workBands = String(order.length);
