@@ -1021,15 +1021,27 @@ body.sync-active #mode-indicator::before {
    over the attribute (the AI provider's «Server address», «Models offered»
    showed with Claude) */
 .settings-sect [hidden] { display: none !important; }
+/* MICRO-PT122 · the field's column is the room left, never the width of the
+   longest option: «Blender's graph» pushed its select past the window's right
+   edge (`1fr` is `minmax(auto, 1fr)`, and a select's auto is its widest option) */
 .settings-sect label {
   display: grid;
-  grid-template-columns: 88px 1fr;
+  grid-template-columns: 88px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   margin-bottom: 9px;
 }
+/* MICRO-PT122 · a choice whose options are sentences: the name above, the
+   select the section's whole width (its options read whole, EN and IT) */
+.settings-sect label.settings-stacked {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin-top: 6px;
+}
 .settings-sect input,
 .settings-sect select {
+  min-width: 0;
+  max-width: 100%;
   padding: 5px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
