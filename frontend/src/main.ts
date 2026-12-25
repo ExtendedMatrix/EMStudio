@@ -392,7 +392,7 @@ import { farFromExpected, ghostsOf, missingOf, nextPoint, packageToolsOf, pointL
          type PackageTool, type SetPoint } from "./space-pose";
 import { blenderToThree, eulerFromUp, leftSelects, threeToBlender, type AlignedView, type CamState, type Pose, type V3 } from "./space-nav";
 import { carryXf, coordDecimals, deg, IDENTITY, isIdentity, poseToXf, rad, readTransform, transformData, withPivot, xfToPose, type Xf } from "./transform3d";
-import { applyPlacement, dataToThree as pmToThree, drawable3d, fitPairs, IDENTITY_PLACEMENT, levelByThree, notToScale, placeableOf, placedOf, placementDelta, placementToXf, proposeEpoch,
+import { applyPlacement, currentStateEpoch, dataToThree as pmToThree, drawable3d, fitPairs, IDENTITY_PLACEMENT, levelByThree, notToScale, placeableOf, placedOf, placementDelta, placementToXf, proposeEpoch,
   goBackDelta, nextRegistrationIdOf, registrationsOf, rescale, scaleByTwoPoints, scaleOriginOf, threeToData, toLocal, unplaceIds, xfToPlacement,
   type EpochProposal, type G as PlaceGraph, type PairFit, type Placeable, type Placement, type ScaleWay } from "./place-model";
 import { clusterOf, normaliseCrs, photogrammetryRequest, photosOfSeries, placementStateOf, registrationNodes, PLACEMENT_COMPONENTS,
@@ -1205,7 +1205,7 @@ import {
   setValidated,
   t,
 } from "./i18n";
-import { dictionaryOf, setRuntimeStrings, tAll, tn } from "./i18n";
+import { dictionaryOf, setRuntimeStrings, tAll, tLang, tn } from "./i18n";
 import { type CommandEntry, commandEntries, isSearchKey, searchCommands } from "./command-search";
 import type { Locale } from "./i18n";
 import type {
@@ -7809,6 +7809,14 @@ interface Placing {
   gcp?: GcpWrite | null;
 }
 let placing: Placing | null = null;
+/** MICRO-PT116 · the epoch step's choice «create the current state» (no id yet: born at «Place») */
+const PM_CREATE_EPOCH = "\u0000create-current-state";
+/** the «current state» to create, named in the graph's language (the study's working language, else the app's) */
+function pmCurrentState(p: Placing): { name: string; start: number; end: number } | null {
+  const c = p.proposal.create;
+  if (!c || !store) return null;
+  return currentStateEpoch(c.year, tLang(trx.workingLanguage(store.doc) ?? getLocale(), "pm.currentStateName"));
+}
 /** the drag of a model to place (the Inspector's media, its button, a document) */
 const PLACE_MIME = "application/x-em-place";
 const placeKey = (p: Placing | null = placing): string => (p ? `rm:place:${p.placeable.resourceId}` : "");
@@ -7839,13 +7847,15 @@ function startPlacing(subject: string, o: { at?: { x: number; y: number } | null
   const hit = o.at && h ? h.surfaceAt(o.at.x, o.at.y) : null;
   const at = threeToData(hit?.point ?? h?.cursor() ?? [0, 0, 0]);
   const before = o.replace && rmNode ? placedOf(g, rmNode)?.placement ?? null : null;
-  const proposal = proposeEpoch(g, p.resourceId, p.documentId);
+  // MICRO-PT116 · «current state»: one already in the graph (its name in any language), else created from the date, confirmed
+  const proposal = proposeEpoch(g, p.resourceId, p.documentId, tAll("pm.currentStateName"));
+  const rmEpoch = rmNode ? st.doc.graph.edges.find((e) => e.source === rmNode && e.edge_type === "has_first_epoch")?.target ?? null : null;
   placing = {
     winId, placeable: p, rmId: rmNode && o.replace ? rmNode : st.newId(), replacing: !!(o.replace && rmNode),
     placement: before ?? { ...IDENTITY_PLACEMENT, t: at }, step: "scale", scaleWay: null, factor: null,
     scalePts: [], levelPts: [], pairs: [], fit: null, armed: null,
-    epochId: (rmNode ? st.doc.graph.edges.find((e) => e.source === rmNode && e.edge_type === "has_first_epoch")?.target : null) ?? proposal.epochId,
-    proposal, epochConfirmed: proposal.covers || !!rmNode, url, settled: !!before, dropAt: at,
+    epochId: rmEpoch ?? (proposal.create ? PM_CREATE_EPOCH : proposal.epochId),
+    proposal, epochConfirmed: proposal.covers || !!rmEpoch || (!!rmNode && !proposal.create && !proposal.current), url, settled: !!before, dropAt: at,
   };
   if (p.absentUnits.length) logInfo(t("pm.absent", { units: p.absentUnits.join(", "), name: p.name }));
   logInfo(t("pm.started", { name: p.name }), [p.resourceId]);
@@ -7972,6 +7982,18 @@ function commitPlacing(): void {
   if (!p || !st) return;
   if (refuseReadOnly()) return;
   if (p.epochId && !p.epochConfirmed) { toast(t("pm.confirmEpoch")); p.step = "epoch"; refreshSurfaces("scene"); return; }
+  // MICRO-PT116 · «current state» created now, confirmed: the epoch and the placement are ONE undo
+  if (p.epochId === PM_CREATE_EPOCH) {
+    const c = pmCurrentState(p);
+    if (!c) { p.epochId = null; toast(t("pm.epochUnknownDate")); p.step = "epoch"; refreshSurfaces("scene"); return; }
+    st.batch(() => {
+      const ep = st.addEpochAt(0, c.name, c.start, c.end);
+      p.epochId = ep.id;
+      logInfo(t("pm.epochCreated", { e: c.name, y: String(c.start) }), [ep.id]);
+      commitPlacing();
+    });
+    return;
+  }
   const scaleOrigin = scaleOriginOf(p.scaleWay, !!p.fit);
   const at = new Date().toISOString();
   const author = currentIdentity()?.orcid || null;
@@ -8586,13 +8608,18 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
     const sel = mk("select", "pm-epoch");
     sel.dataset.pm = "epoch";
     const none = mk("option", "", t("pm.noEpoch")); none.value = ""; sel.appendChild(none);
+    const cs = pmCurrentState(p);
+    if (cs) { const o = mk("option", "", t("pm.epochCreateOpt", { e: cs.name, y: String(cs.start) })); o.value = PM_CREATE_EPOCH; if (p.epochId === PM_CREATE_EPOCH) o.selected = true; sel.appendChild(o); }
     for (const e of epochChoices()) { const o = mk("option", "", e.name); o.value = e.id; if (e.id === p.epochId) o.selected = true; sel.appendChild(o); }
     sel.addEventListener("change", () => { p.epochId = sel.value || null; p.epochConfirmed = true; drawPlaceBars(); });
     r.appendChild(sel);
     const pr = p.proposal;
     const ename = (id: string | null) => (id ? String(st?.node(id)?.name ?? id) : "—");
+    const yy = pr.year != null ? String(pr.year) : "—";
     r.appendChild(mk("span", "pm-note", pr.covers ? t(`pm.epochCovers.${pr.from ?? "shots"}`, { y: String(pr.year), e: ename(pr.epochId) })
-      : pr.epochId ? t("pm.epochCurrent", { e: ename(pr.epochId), y: pr.year != null ? String(pr.year) : "—" }) : t("pm.epochNone")));
+      : pr.current && pr.epochId ? t("pm.epochCurrent", { e: ename(pr.epochId), y: yy })
+      : cs ? t("pm.epochCreate", { e: cs.name, y: String(cs.start) })
+      : pr.year == null ? t("pm.epochUnknownDate") : t("pm.epochNone")));
     if (p.epochId && !p.epochConfirmed) r.appendChild(btn(t("pm.confirm"), "epoch-confirm", () => { p.epochConfirmed = true; drawPlaceBars(); }, true));
     body.appendChild(r);
   }

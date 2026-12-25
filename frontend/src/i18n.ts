@@ -9879,7 +9879,12 @@ const EN: Dict = {
   "pm.epochCovers.shots": "covers the shots of {y}: {e}",
   "pm.epochCovers.acquired": "covers the acquisition of {y}: {e}",
   "pm.epochCovers.created": "covers the making of {y}: {e}",
-  "pm.epochCurrent": "no epoch covers {y}: «{e}» proposed as the current state — confirm it",
+  "pm.epochCurrent": "no epoch covers {y}: «{e}», the current state already in the graph, proposed — confirm it",
+  "pm.currentStateName": "Current state",
+  "pm.epochCreate": "no epoch covers {y}: «{e}» will be created from the date of the acquisition ({y}) — confirm it",
+  "pm.epochCreateOpt": "+ Create «{e}» ({y})",
+  "pm.epochUnknownDate": "the date of the shots is not known: no epoch proposed and none created — choose one, or none",
+  "pm.epochCreated": "epoch «{e}» created ({y}), in the same undo as the placement",
   "pm.epochNone": "the graph has no epochs",
   "pm.confirm": "Confirm",
   "pm.confirmEpoch": "Confirm the epoch first (it is a proposal)",
@@ -23135,7 +23140,12 @@ const IT: Dict = {
   "pm.epochCovers.shots": "copre gli scatti del {y}: {e}",
   "pm.epochCovers.acquired": "copre l'acquisizione del {y}: {e}",
   "pm.epochCovers.created": "copre la realizzazione del {y}: {e}",
-  "pm.epochCurrent": "nessuna epoca copre il {y}: «{e}» proposta come stato attuale — confermala",
+  "pm.epochCurrent": "nessuna epoca copre il {y}: proposta «{e}», lo stato attuale già nel grafo — confermala",
+  "pm.currentStateName": "Stato attuale",
+  "pm.epochCreate": "nessuna epoca copre il {y}: sarà creata «{e}» dalla data d'acquisizione ({y}) — confermala",
+  "pm.epochCreateOpt": "+ Crea «{e}» ({y})",
+  "pm.epochUnknownDate": "la data degli scatti non si conosce: nessuna epoca proposta e nessuna creata — scegline una, o nessuna",
+  "pm.epochCreated": "epoca «{e}» creata ({y}), nello stesso Annulla della collocazione",
   "pm.epochNone": "il grafo non ha epoche",
   "pm.confirm": "Conferma",
   "pm.confirmEpoch": "Prima conferma l'epoca (è una proposta)",
@@ -30524,6 +30534,13 @@ export function setRuntimeStrings(byLang: Record<string, Record<string, string>>
 /** MICRO-TIL001 · a whole dictionary, read only — for the checks that compare
  *  two languages (`check-menu-lang.mjs`: an English menu item identical to the
  *  Italian is a word nobody translated) */
+/** MICRO-PT116 · one key in a language given by its tag (a study's working
+ *  language, `it` / `it-IT`): its dictionary, else English */
+export function tLang(tag: string | null | undefined, key: string): string {
+  const code = String(tag ?? "").toLowerCase().split(/[-_]/)[0] as Locale;
+  return DICTS[code]?.[key] ?? EN[key] ?? key;
+}
+
 export function dictionaryOf(code: Locale): Readonly<Record<string, string>> {
   return DICTS[code] ?? {};
 }

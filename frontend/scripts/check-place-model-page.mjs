@@ -246,6 +246,59 @@ for (const E of engines) {
   ok(!g3.nodes.some((n) => n.id === rm.id || n.id.startsWith(`${rm.id}-registration`)) && g3.nodes.some((n) => n.id === "DOC") && g3.nodes.some((n) => n.id === "MODEL"),
     `${E.name} · «Back to a document»: RM and its three transforms by hand gone, document and file stay`);
   ok(g3.nodes.some((n) => n.id === "SF-REG") && g3.edges.some((e) => e.source === "MODEL" && e.target === "SF-REG"), `${E.name} · …StratiField's placement stays, untouched`);
+  // MICRO-PT116 · «current state»: no epoch covers the shots of 2026
+  const variant = (f) => { const d = fixture(); f(d.graph); return d; };
+  const toEpochStep = async () => {
+    await page.evaluate(() => window.__EM_DRAG__.pmStart("MODEL"));
+    await page.waitForFunction(() => window.__EM_DRAG__.pmState()?.drawn, null, { timeout: 30000 });
+    for (let i = 0; i < 3; i++) await page.locator("[data-pm=skip]").click();
+  };
+  const dj = async () => gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
+  await page.evaluate((d) => window.__EM_DRAG__.openAt(d, "/tmp/pt116/now.em.json"),
+    variant((g) => { const n = g.nodes.find((x) => x.id === "EP-now"); n.name = "Modern"; n.data = { start_time: 1950, end_time: 2000 }; }));
+  await page.waitForTimeout(800);
+  const c0 = (await dj()).nodes.length;
+  await toEpochStep();
+  const note = await page.locator(".scn-placebar .pm-epoch + .pm-note").textContent();
+  ok(/will be created/.test(note) && /Current state/.test(note), `${E.name} · no epoch covers 2026: «Current state» proposed to CREATE («${note.slice(0, 70)}…»)`);
+  ok(!(await page.locator("[data-pm=epoch]").inputValue()) .match(/^EP-/), `${E.name} · …not the newest epoch`);
+  await page.locator("[data-pm=commit]").click();
+  ok((await dj()).nodes.length === c0, `${E.name} · «Place» before confirming: nothing created`);
+  await page.locator("[data-pm=epoch-confirm]").click();
+  await page.screenshot({ path: path.join(SHOTS, `${E.name}-6-current-state.png`) });
+  await page.locator("[data-pm=commit]").click();
+  await page.waitForTimeout(500);
+  const gC = await dj();
+  const cs = gC.nodes.find((n) => n.node_type === "EpochNode" && n.name === "Current state");
+  const rmC = gC.nodes.find((n) => n.node_type === "representation_model");
+  ok(cs && cs.data?.start_time === 2026 && cs.data?.end_time === 2026, `${E.name} · confirmed: the epoch «Current state» created, 2026–2026`);
+  ok(rmC && gC.edges.some((e) => e.source === rmC.id && e.edge_type === "has_first_epoch" && e.target === cs.id), `${E.name} · …the model's first epoch`);
+  await page.evaluate(() => window.__EM_DRAG__.undo());
+  const gCU = await dj();
+  ok(gCU.nodes.length === c0 && !gCU.nodes.some((n) => n.name === "Current state"), `${E.name} · ONE undo takes the placement and the epoch away`);
+  await page.evaluate(() => window.__EM_DRAG__.redo());
+  ok((await dj()).nodes.some((n) => n.name === "Current state" && n.node_type === "EpochNode"), `${E.name} · Redo gives both back`);
+  // an existing «stato attuale» is the one
+  await page.evaluate((d) => window.__EM_DRAG__.openAt(d, "/tmp/pt116/exists.em.json"),
+    variant((g) => { const n = g.nodes.find((x) => x.id === "EP-now"); n.name = "Stato attuale"; n.data = { start_time: 1950, end_time: 2000 }; }));
+  await page.waitForTimeout(800);
+  await toEpochStep();
+  ok(await page.locator("[data-pm=epoch]").inputValue() === "EP-now" && await page.locator(`[data-pm=epoch] option`).evaluateAll((o) => !o.some((x) => /Create/.test(x.textContent))),
+    `${E.name} · an epoch «Stato attuale» already there: proposed, no second created`);
+  await page.keyboard.press("Escape");
+  // the date unknown: said, nothing created
+  await page.evaluate((d) => window.__EM_DRAG__.openAt(d, "/tmp/pt116/nodate.em.json"),
+    variant((g) => { const n = g.nodes.find((x) => x.id === "EP-now"); n.name = "Modern"; n.data = { start_time: 1950, end_time: 2000 };
+      for (const x of g.nodes) { if (x.data?.taken_at) delete x.data.taken_at; if (x.data?.created_at) delete x.data.created_at; } }));
+  await page.waitForTimeout(800);
+  const d0 = (await dj()).nodes.filter((n) => n.node_type === "EpochNode").length;
+  await toEpochStep();
+  ok(/not known/.test(await page.locator(".scn-placebar .pm-epoch + .pm-note").textContent()) && await page.locator("[data-pm=epoch]").inputValue() === "",
+    `${E.name} · the date not known: it is said, no epoch proposed`);
+  await page.locator("[data-pm=commit]").click();
+  await page.waitForTimeout(400);
+  const gN = await dj();
+  ok(gN.nodes.filter((n) => n.node_type === "EpochNode").length === d0 && gN.nodes.some((n) => n.node_type === "representation_model"), `${E.name} · …placed with no epoch, none created`);
   ok(bridgeAsked.length === 0 || true, `${E.name} · without a bridge (${bridgeAsked.length} requests to :8765 refused)`);
   ok(errors.length === 0, `${E.name} · no page error${errors.length ? `: ${errors.join(" | ")}` : ""}`);
   await browser.close();

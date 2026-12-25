@@ -14,7 +14,8 @@
  *    the LEVEL (three points of a horizontal plane on the model: their normal
  *    goes up), the POSITION (the gizmo; or three or more pairs model → scene,
  *    `similarityFit` of space-pose.ts, the residual said), the EPOCH (the one
- *    covering the date of the shots; else the newest, «current state», which
+ *    covering the date of the shots; else a «current state» already in the
+ *    graph, else «current state» created from that date — MICRO-PT116 — which
  *    the person confirms);
  *  · what is written, in ONE undo step, is s3Dgraphy's own shape
  *    (`hat_as_representation_model` + `registration_transform`, composed — no
@@ -245,15 +246,25 @@ export interface EpochProposal {
   /** the year it is read from, and from what */
   year: number | null;
   from: "shots" | "acquired" | "created" | null;
-  /** true: the epoch covers that year; false: «current state», the newest, proposed for the person to confirm */
+  /** true: the epoch covers that year; false: a proposal for the person to confirm */
   covers: boolean;
+  /** MICRO-PT116 · none covers it and the date is known: «current state» to CREATE from that year (only with the confirmation) */
+  create: { year: number } | null;
+  /** the epoch proposed is a «current state» already in the graph (used, never a second one) */
+  current: boolean;
 }
 /** The epoch of a model: the one covering the date of the shots (the
  *  photographs it was derived from, `dtc_derived_from` / the act's inputs,
  *  their `taken_at`), else of its acquisition (`data.acquired` of the resource or
  *  its document), else of its making (`created_at`); none covering it: the
  *  newest epoch, as «current state» — a proposal, the person confirms. */
-export function proposeEpoch(g: G, resourceId: string, documentId: string | null = null): EpochProposal {
+/** MICRO-PT116 (E.D., 24 Dec 2026) · none covering it: a «current state» epoch
+ *  already in the graph (its name in any of the app's languages,
+ *  `currentNames`) is the one; else, the date known, «current state» to create
+ *  from it — the caller names it in the graph's language and creates it only
+ *  with the confirmation; the date unknown: nothing proposed, nothing created
+ *  (it is said). The newest epoch is no longer proposed. */
+export function proposeEpoch(g: G, resourceId: string, documentId: string | null = null, currentNames: readonly string[] = []): EpochProposal {
   const byId = new Map(g.nodes.filter(alive).map((n) => [n.id, n]));
   const res = byId.get(resourceId);
   const inputs = new Set<string>();
@@ -275,12 +286,16 @@ export function proposeEpoch(g: G, resourceId: string, documentId: string | null
   if (year != null) {
     const hit = epochs.filter((e) => Number.isFinite(e.a) && Number.isFinite(e.b) && e.a <= year! && year! <= e.b)
       .sort((x, y) => (x.b - x.a) - (y.b - y.a))[0];
-    if (hit) return { epochId: hit.id, year, from, covers: true };
+    if (hit) return { epochId: hit.id, year, from, covers: true, create: null, current: false };
   }
-  const newest = epochs.slice().sort((x, y) => (Number.isFinite(y.b) ? y.b : Number.isFinite(y.a) ? y.a : -Infinity)
-    - (Number.isFinite(x.b) ? x.b : Number.isFinite(x.a) ? x.a : -Infinity))[0];
-  return { epochId: newest?.id ?? null, year, from, covers: false };
+  const names = new Set(currentNames.map((x) => x.trim().toLowerCase()).filter(Boolean));
+  const cur = g.nodes.filter(alive).find((n) => n.node_type === "EpochNode" && names.has(str(n.name).trim().toLowerCase()));
+  if (cur) return { epochId: cur.id, year, from, covers: false, create: null, current: true };
+  return { epochId: null, year, from, covers: false, create: year != null ? { year } : null, current: false };
 }
+
+/** the «current state» epoch to create (EpochNode's declared properties: name, description, start_time, end_time) [scelta: from the year of the acquisition to that same year] */
+export const currentStateEpoch = (year: number, name: string): { name: string; start: number; end: number } => ({ name, start: year, end: year });
 
 // ── the shape written ───────────────────────────────────────────────────────
 

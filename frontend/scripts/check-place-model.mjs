@@ -33,6 +33,8 @@ const b = await esbuild.build({
 });
 const M = await import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
 const b4 = await esbuild.build({ stdin: { contents: `export { placementOriginsOf } from "./gcp-desk";`, resolveDir: SRC, loader: "ts" }, bundle: true, format: "esm", write: false, logLevel: "silent" });
+const bI = await esbuild.build({ stdin: { contents: `export { tAll, tLang } from "./i18n";`, resolveDir: SRC, loader: "ts" }, bundle: true, format: "esm", write: false, logLevel: "silent", define: { __EM_LAB__: "false" } });
+const I = await import("data:text/javascript;base64," + Buffer.from(bI.outputFiles[0].text).toString("base64"));
 const G4 = await import("data:text/javascript;base64," + Buffer.from(b4.outputFiles[0].text).toString("base64"));
 
 let checks = 0;
@@ -161,10 +163,24 @@ ok(media.some((x) => x.id === "MODEL" && x.medium === "3d") && media.filter((x) 
 const ep = M.proposeEpoch(g, "MODEL", "DOC");
 eq([ep.epochId, ep.year, ep.from, ep.covers], ["EP-now", 2026, "shots", true], "the epoch covering the shots (taken_at of the D7's inputs)");
 {
+  // MICRO-PT116 · «current state»: created from the date, never the newest proposed
+  const names = I.tAll("pm.currentStateName");
   const g2 = fixture();
-  for (const n of g2.nodes) if (n.id === "EP-now") n.data = { start_time: 1950, end_time: 2000 };
-  const e2 = M.proposeEpoch(g2, "MODEL", "DOC");
-  eq([e2.epochId, e2.covers], ["EP-now", false], "no epoch covers 2026: the newest proposed as «current state», for the person to confirm");
+  for (const n of g2.nodes) if (n.id === "EP-now") { n.data = { start_time: 1950, end_time: 2000 }; n.name = "Modern"; }
+  const e2 = M.proposeEpoch(g2, "MODEL", "DOC", names);
+  eq([e2.epochId, e2.covers, e2.create, e2.current], [null, false, { year: 2026 }, false], "no epoch covers 2026: «current state» to CREATE from the date of the shots, not the newest");
+  eq(M.currentStateEpoch(2026, I.tLang("it", "pm.currentStateName")), { name: "Stato attuale", start: 2026, end: 2026 }, "…named in the graph's language (it), its span the year of the acquisition");
+  eq(I.tLang("en-GB", "pm.currentStateName"), "Current state", "…(en)");
+  const g3 = fixture();
+  for (const n of g3.nodes) if (n.id === "EP-now") { n.data = { start_time: 1950, end_time: 2000 }; n.name = "stato attuale"; }
+  const e3 = M.proposeEpoch(g3, "MODEL", "DOC", names);
+  eq([e3.epochId, e3.create, e3.current], ["EP-now", null, true], "a «current state» already in the graph (any language, any case) is the one: never a second");
+  const g4 = fixture();
+  for (const n of g4.nodes) if (n.id === "EP-now") { n.data = { start_time: 1950, end_time: 2000 }; n.name = "Modern"; }
+  for (const n of g4.nodes) if (n.data?.taken_at) delete n.data.taken_at;
+  for (const n of g4.nodes) if (n.data?.created_at) delete n.data.created_at;
+  const e4 = M.proposeEpoch(g4, "MODEL", "DOC", names);
+  eq([e4.epochId, e4.year, e4.create], [null, null, null], "the date not known: nothing proposed, nothing to create");
 }
 
 // ── 4 · the shape written ───────────────────────────────────────────────────
