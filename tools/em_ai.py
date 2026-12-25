@@ -80,7 +80,8 @@ WORDS: Dict[str, Dict[str, str]] = {
                        "mai — dopo «Manda» esegui di nuovo (il sì vale per questa sessione, questo servizio e "
                        "questo studio), o scegli un ruolo coperto da un modello sovrano"},
     # MICRO-PT101 · decision 2: the permission «models»
-    "no_models": {"en": "em.ai.{what}: the plugin «{plugin}» did not declare the permission «models» (may send "
+    # MICRO-PT119 · ONE code for this fact, the library's (s3dgraphy em.ai: no_models_permission)
+    "no_models_permission": {"en": "em.ai.{what}: the plugin «{plugin}» did not declare the permission «models» (may send "
                         "text to the language models) — its author adds it to [code.permissions] and the trust "
                         "is asked again",
                   "it": "em.ai.{what}: il plugin «{plugin}» non ha dichiarato il permesso «models» (può mandare "
@@ -185,7 +186,7 @@ def require_models(what: str) -> None:
         code = (getattr(plugin, "meta", None) or {}).get("code") or {}
         ok = isinstance(code.get("permissions"), dict) and "models" in code["permissions"]
     if not ok:
-        raise AIError("no_models", what=what, plugin=plugin.id)
+        raise AIError("no_models_permission", what=what, plugin=plugin.id)
 
 
 def record_consent(answer: str, request: Dict[str, Any], called_by: str = "",
@@ -805,25 +806,13 @@ class AIProxy:
             return "<em.ai: not given by this host>"
 
 
-def ensure_models_permission() -> None:
-    """MICRO-PT101 · an s3Dgraphy older than em 1.3 does not know the
-    permission ``models`` and would refuse a manifest that declares it (the
-    skeleton does): add it to the closed set this process reads, with its
-    words. Nothing when the library already has it."""
-    try:
-        from s3dgraphy.profiles import package as PKG
-    except Exception:                                # noqa: BLE001
-        return
-    if "models" not in PKG.PERMISSIONS:
-        PKG.PERMISSIONS = tuple(PKG.PERMISSIONS) + ("models",)
-    words_ = getattr(PKG, "PERMISSION_WORDS", None)
-    if isinstance(words_, dict) and "models" not in words_:
-        words_["models"] = {"en": "may send text to the language models",
-                            "it": "può mandare testo ai modelli linguistici"}
-
-
 def install(em: Any) -> None:
-    """Give ``em`` its ``ai`` when this s3Dgraphy does not declare it."""
-    ensure_models_permission()
+    """Give ``em`` its ``ai`` when this s3Dgraphy does not declare it.
+
+    MICRO-PT119 · the permission ``models`` is the library's own
+    (``s3dgraphy.profiles.package.PERMISSIONS``, since em 1.3): this module no
+    longer writes it into the library at run time (``ensure_models_permission``
+    did, for an older s3Dgraphy — today a no-op that rewrote a constant of
+    somebody else's). An older library refuses such a manifest and says why."""
     if not hasattr(em, "ai"):
         em.ai = AIProxy()

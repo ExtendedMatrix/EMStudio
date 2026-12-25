@@ -93,12 +93,6 @@ from typing import Any, Dict, List, Tuple
 
 def _E():
     from s3dgraphy import extensions
-    try:
-        # MICRO-PT101 · the permission «models» for an s3Dgraphy older than em 1.3
-        import em_ai
-        em_ai.ensure_models_permission()
-    except Exception:                                # noqa: BLE001
-        pass
     return extensions
 
 

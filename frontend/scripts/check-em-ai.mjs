@@ -296,7 +296,14 @@ print(json.dumps({"env": os.environ.get("ANTHROPIC_API_KEY"), "repr": repr(em.ai
   ok(/^<em\.ai of emstudio · local>$/.test(v.repr), `repr(em.ai) says where, nothing else: ${v.repr}`);
 
   // ── 3 · a fake node ──────────────────────────────────────────────────────
-  eq((await post("/set-llm-node", { base_url: NODE, token: NODE_TOKEN }, false)).j.token, true, "the node handed to the bridge (as the page does)");
+  // MICRO-PT119 · a bridge with the secret takes the node only with it (the page sends it, aiHeaders)
+  { const r0 = await post("/set-llm-node", { base_url: "http://127.0.0.1:1", token: "x" }, false);
+    eq([r0.status, r0.j.code], [401, "bad_secret"], "PT119 · without the bridge's secret the node is not changed (401)"); }
+  { const r0 = await post("/set-llm-endpoint", { base_url: "http://127.0.0.1:1/v1" }, false);
+    eq(r0.status, 401, "PT119 · …nor the model's address"); }
+  { const r0 = await post("/set-llm-key", { key: "sk-not-a-key" }, false);
+    eq(r0.status, 401, "PT119 · …nor the key"); }
+  eq((await post("/set-llm-node", { base_url: NODE, token: NODE_TOKEN })).j.token, true, "the node handed to the bridge (as the page does, with the secret)");
   sid = await session(embargoDoc, { ai: { provider: "echo", model: "" }, room: "saggio-iii" });
   out = await run(sid, embargoDoc, `import json
 r = em.ai.ask("strato bruno", role="long_reasoning", context={"unit": "US9"})
@@ -481,7 +488,7 @@ def go(slots):
   ok(allowed.includes("US") && allowed.includes("USVs") && allowed.includes("SF") && seen.body.role === "sheet_and_commands",
      `…the types offered come from the datamodel (${allowed.length}), asked by role`);
   // offline (no node, no room): a STEP, through echo
-  await post("/set-llm-node", {}, false);
+  await post("/set-llm-node", {});   // (with the secret, as the page: MICRO-PT119)
   const sid2 = await session(doc(), { ai: { provider: "echo", model: "" } });
   rev += 1;
   r = await post("/py/invoke", { session: sid2, revision: rev, doc: doc(), plugin: "stratiminer-skeleton",
@@ -493,7 +500,7 @@ def go(slots):
   ok(/^local:/.test(r.j.result?.value?.call_ref ?? ""), "…with a local receipt");
 
   // ── 5 · MICRO-PT101 · the person's «yes» ─────────────────────────────────
-  eq((await post("/set-llm-node", { base_url: NODE, token: NODE_TOKEN }, false)).j.token, true, "PT101: the node handed again");
+  eq((await post("/set-llm-node", { base_url: NODE, token: NODE_TOKEN })).j.token, true, "PT101: the node handed again");
   const askExt = (model = "claude-sonnet") => `import json
 try:
     r = em.ai.ask("strato bruno", model="${"${model}"}")
@@ -584,8 +591,8 @@ print(json.dumps({"consent": r.get("consent"), "answer": r["answer"]}))`, { cons
   r = await post("/propose-translation", { ...tr, model: "gpt-ext", ai_consent: { given: [QR2], study: "saggio-iii", material: ["d1"] } }, true);
   eq([r.status, r.j.consent?.service?.model], [409, "gpt-ext"], "…and it does not pass to another service");
   // k) on this machine: the warning said BEFORE the first call of the session, once
-  await post("/set-llm-node", {}, false);
-  await post("/set-llm-endpoint", { base_url: `${NODE}/v1` }, false);
+  await post("/set-llm-node", {});
+  await post("/set-llm-endpoint", { base_url: `${NODE}/v1` });
   const sidL = await session(doc(), { ai: { provider: "openai-compatible", model: "local-model" } });
   out = await run(sidL, doc(), `r1 = em.ai.ask("uno")
 print("ANSWER", r1["answer"])
