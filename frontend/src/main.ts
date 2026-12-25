@@ -395,6 +395,9 @@ import { carryXf, coordDecimals, deg, IDENTITY, isIdentity, poseToXf, rad, readT
 import { applyPlacement, dataToThree as pmToThree, drawable3d, fitPairs, IDENTITY_PLACEMENT, levelByThree, notToScale, placeableOf, placedOf, placementDelta, placementToXf, proposeEpoch,
   registrationIdOf, rescale, scaleByTwoPoints, scaleOriginOf, threeToData, toLocal, unplaceIds, xfToPlacement,
   type EpochProposal, type G as PlaceGraph, type PairFit, type Placeable, type Placement, type ScaleWay } from "./place-model";
+import { clusterOf, normaliseCrs, photogrammetryRequest, photosOfSeries, placementStateOf, registrationNodes, PLACEMENT_COMPONENTS,
+  type DeskFit, type GcpPoint, type PlacementState } from "./gcp-desk";
+import { openGcpDesk, type DeskHandle, type DeskState } from "./gcp-desk-ui";
 import { renderTransformForm, type TransformFormTexts } from "./transform-ui";
 import { NumGroup, numField } from "./num-field";
 import { checkForUpdates, RELEASES_PAGE, type UpdateCheck } from "./updates";
@@ -4487,6 +4490,23 @@ window.__EM_SCENE__ = () => {
   pmClickScene: (world: V3) => { const p = placing; if (!p) return false;
     return placeClick(p.winId, { point: pmToThree(world), normal: null, key: "proxy:somewhere" }); },
   pmPose: (pose: Pose) => placingFromPose(pose),
+  // MICRO-PT114 · the desk of the control points, for the checks: open it on a
+  // model, its handle, a click on the model given by its point (the model's own
+  // frame; the scene's raycast is the hand's), the state of a placement, the
+  // engine's verdict
+  pt114: {
+    open: (id: string) => !!openGcpDeskFor(id),
+    desk: () => gcpDesk?.handle ?? null,
+    clickModel: (local: V3) => {
+      const d = gcpDesk; if (!d) return false;
+      const drawn = gcpDrawnPlacement(d.resourceId); if (!drawn) return false;
+      return gcpPickClick({ point: pmToThree(applyPlacement(drawn.placement, local)), normal: null, key: drawn.key });
+    },
+    state: (id: string) => store ? placementStateOf(store.doc.graph as unknown as PlaceGraph, id) : null,
+    verdict: () => gcpDesk ? gcpVerdict(gcpDesk.handle.state()) : null,
+    placing: () => placing ? { resourceId: placing.placeable.resourceId, step: placing.step, gcp: !!placing.gcp, epochConfirmed: placing.epochConfirmed } : null,
+    commitPlacing: () => commitPlacing(),
+  },
   // MICRO-PT57 · sub-studies and the gestures between graphs, for the probes
   pt57: {
     /** the active file as it would be written (TEXT: JSON.parse it) */
@@ -6251,6 +6271,7 @@ function renderInspectorInto(host: HTMLElement): void {
     renderDocKindLine(host, owning, selectedId);         // MICRO-UX2 p.08 · what kind of document it is (above the strip)
     renderCatalogueLine(host, owning, selectedId);       // …and a catalogue's state
     renderPlacedLine(host, owning, selectedId);          // MICRO-PT113 · a model placed by hand: its scale, «Back to a document»
+    renderPlacementState(host, owning, selectedId);      // MICRO-PT114 · scale, levelling, orientation, position; «Control points…»
     renderAltLabels(host, owning, selectedId);           // A1 · its other labels
     renderChainSection(host, chainUi(owning), selectedId); // CATENA
     renderPoseSection(host, owning, selectedId);         // MICRO-PL10 · a landmark pose: placed, missing
@@ -7783,6 +7804,9 @@ interface Placing {
   /** the model's box laid on the point it was dropped at, once loaded */
   settled: boolean;
   dropAt: V3;
+  /** MICRO-PT114 · a registration by control points from the desk: written with
+   *  the RM instead of the transform by hand (one undo, with the RM) */
+  gcp?: GcpWrite | null;
 }
 let placing: Placing | null = null;
 /** the drag of a model to place (the Inspector's media, its button, a document) */
@@ -7867,6 +7891,8 @@ function placingFromPose(pose: Pose): void {
   if (!placing) return;
   placing.placement = xfToPlacement(poseToXf(pose, null));
   placing.fit = null;
+  // MICRO-PT114 · moved by hand after the control points: the registration no longer says where it is
+  if (placing.gcp) { placing.gcp = null; logInfo(t("gcp.movedByHand")); }
   refreshSurfaces("scene");
 }
 
@@ -7952,6 +7978,32 @@ function commitPlacing(): void {
   const delta = placementDelta({ placeable: p.placeable, rmId: p.rmId, placement: p.placement, scaleOrigin, epochId: p.epochId,
     rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at });
   const [rm, rgt] = delta.nodes;
+  // MICRO-PT114 · placed by control points: the registration of the desk (a NEW
+  // transform, its control set, the survey's file) instead of the one by hand
+  if (p.gcp) {
+    delta.edges = delta.edges.filter((e) => !(e.edge_type === "has_registration_transform" && e.target === rgt.id));
+    const g = p.gcp;
+    st.batch(() => {
+      if (p.replacing && st.node(p.rmId)) {
+        st.setField(p.rmId, "data.transform", (rm.data as Record<string, unknown>).transform);
+        for (const e of st.doc.graph.edges.filter((x) => x.source === p.rmId && x.edge_type === "has_first_epoch" && x.target !== p.epochId))
+          st.deleteEdge(e);
+      } else st.addNode(rm as unknown as EmNode);
+      writeGcp(st, g, p.placeable.resourceId);
+      for (const e of delta.edges)
+        if (!st.doc.graph.edges.some((x) => x.source === e.source && x.target === e.target && x.edge_type === e.edge_type))
+          st.addEdge(e.source, e.target, e.edge_type, undefined, e.id);
+    });
+    const words = t("gcp.saved", { name: p.placeable.name, rms: g.rmsWords });
+    logInfo(words, [p.rmId, g.transformId]);
+    placing = null;
+    if (p.epochId && currentSpace()) spaceEpochId = p.epochId;
+    toastUndo(words, st);
+    select(p.rmId);
+    refreshInspector();
+    refreshSurfaces("scene");
+    return;
+  }
   st.batch(() => {
     if (p.replacing && st.node(p.rmId)) {
       st.setField(p.rmId, "data.transform", (rm.data as Record<string, unknown>).transform);
@@ -7996,6 +8048,336 @@ function unplaceModel(rmId: string): void {
   select(null);
   refreshInspector();
   refreshSurfaces("scene");
+}
+
+// ── MICRO-PT114 · the ground control points at the desk ─────────────────────
+// (E.D., 23–24 Dec 2026) A survey's file and its points; the GCPs chosen; each
+// clicked with precision on the photographs of the series and on the model in
+// the Space; the registration computed with its residuals, point by point and
+// in total, a point excluded and the fit again; the four components written
+// (control for those solved). Until «Save» nothing is in the graph; «Save» is
+// one undo. When the calculation is the engine's (points seen on the
+// photographs only), the node is asked if there is one, else it is said.
+// Pure: gcp-desk.ts; the panel: gcp-desk-ui.ts.
+
+interface GcpWrite {
+  transformId: string;
+  nodes: Array<{ id: string; node_type: string; name: string; description: string; data: Record<string, unknown> }>;
+  edges: Array<{ source: string; target: string; edge_type: string }>;
+  survey: EmNode | null;
+  rmsWords: string;
+}
+let gcpDesk: { handle: DeskHandle; subject: string; resourceId: string; name: string; units: string[]; documentId: string | null; setId: string | null; surveyId: string | null } | null = null;
+
+/** the study's frame: its CRS and its shift (the GeoPositionNode) */
+function gcpStudyFrame(st: DocumentStore): { crs: string | null; shift: V3 } {
+  const d = (st.geoPositionNode()?.data ?? {}) as Record<string, unknown>;
+  const epsg = Number(d.epsg ?? 0);
+  return { crs: epsg ? `EPSG:${epsg}` : null, shift: [Number(d.shift_x ?? 0) || 0, Number(d.shift_y ?? 0) || 0, Number(d.shift_z ?? 0) || 0] };
+}
+
+/** the model a desk is opened on: a model, its document, its RM, or a control set of it */
+function gcpModelOf(st: DocumentStore, subject: string): { resourceId: string; name: string; units: string[]; documentId: string | null; rmId: string | null } | null {
+  const g = st.doc.graph as unknown as PlaceGraph;
+  let id = subject;
+  if (st.node(subject)?.node_type === "gcp_set") {
+    const tr = g.edges.find((e) => e.edge_type === "has_gcp_set" && e.target === subject)?.source;
+    const res = tr ? g.edges.find((e) => e.edge_type === "has_registration_transform" && e.target === tr)?.source : null;
+    if (!res) return null;
+    id = res;
+  }
+  const v = placeableOf(g, id);
+  if (!v.ok) return null;
+  const p = v.placeable;
+  return { resourceId: p.resourceId, name: p.name, units: [...p.units, ...p.absentUnits], documentId: p.documentId, rmId: p.existingRm };
+}
+
+/** the control set already in the graph for a model (its last registration's, or the one asked) */
+function gcpSetOf(st: DocumentStore, resourceId: string, asked: string | null): { id: string; points: GcpPoint[]; crs: string | null; survey: string | null } | null {
+  const g = st.doc.graph;
+  let sid = asked && st.node(asked)?.node_type === "gcp_set" ? asked : null;
+  if (!sid) {
+    const trs = g.edges.filter((e) => e.edge_type === "has_registration_transform" && e.source === resourceId).map((e) => e.target);
+    for (const tr of trs) { const s = g.edges.find((e) => e.edge_type === "has_gcp_set" && e.source === tr)?.target; if (s && st.node(s)) sid = s; }
+  }
+  if (!sid) return null;
+  const d = (st.node(sid)?.data ?? {}) as { points?: GcpPoint[]; crs?: string | null };
+  const survey = g.edges.find((e) => e.edge_type === "has_linked_resource" && e.source === sid)?.target ?? null;
+  return { id: sid, points: JSON.parse(JSON.stringify(d.points ?? [])) as GcpPoint[], crs: d.crs ?? null, survey };
+}
+
+/** «Control points…»: the desk on a model */
+function openGcpDeskFor(subject: string): DeskHandle | null {
+  const st = store;
+  if (!st) { toast(t("toast.openADocument")); return null; }
+  const m = gcpModelOf(st, subject);
+  if (!m) { toast(t("gcp.noModel")); return null; }
+  gcpDesk?.handle.close();
+  const g = st.doc.graph as unknown as PlaceGraph;
+  const ex = gcpSetOf(st, m.resourceId, st.node(subject)?.node_type === "gcp_set" ? subject : null);
+  const frame = gcpStudyFrame(st);
+  const photos = photosOfSeries(g, m.resourceId);
+  const handle = openGcpDesk({
+    t: (k, v) => t(k, v as never),
+    modelName: m.name,
+    state: placementStateOf(g, m.rmId ?? m.resourceId),
+    photos,
+    photoUrl: gcpPhotoUrl,
+    initial: ex ? { points: ex.points, chosen: ex.points.map((p) => p.id), crs: ex.crs ?? "" } : { crs: frame.crs ?? "" },
+    modelPickable: gcpModelPickable,
+    pickModel: () => { /* the next click on the model in the Space is the point's (gcpPickClick) */ },
+    cancelPick: () => { refreshSurfaces("scene"); },
+    save: gcpSave,
+    askNode: gcpAskNode,
+    nodeVerdict: (s) => gcpNodeWords(gcpVerdict(s)),
+    closed: () => { gcpDesk = null; refreshSurfaces("scene"); },
+  });
+  gcpDesk = { handle, subject, resourceId: m.resourceId, name: m.name, units: m.units, documentId: m.documentId, setId: ex?.id ?? null, surveyId: ex?.survey ?? null };
+  logInfo(t("gcp.opened", { name: m.name, n: photos.length }), [m.resourceId]);
+  return handle;
+}
+
+/** a photograph of the series as the page can draw it: the room's store
+ *  (signed), an address the browser fetches, else the bridge — on the web
+ *  without a bridge it is said */
+async function gcpPhotoUrl(id: string): Promise<{ url: string } | { why: string }> {
+  const n = store?.node(id) ?? null;
+  const name = String(n?.name ?? id);
+  const src = viewerSourceOf(n);
+  if (!src) return { why: t("gcp.photoNoFile", { name }) };
+  if (isNodeAsset(src)) {
+    try { return { url: await nodeAssetBlobUrl(src) }; } catch { return { why: t("gcp.photoRefused", { name }) }; }
+  }
+  if (viewerIsFetchable(src)) return { url: src };
+  try { return { url: await fsPicture(studyLocalPath(src) ?? src, false) }; }
+  catch { return { why: t("gcp.photoNoBridge", { name }) }; }
+}
+
+/** the model where its points are clicked: the one being placed, an RM in
+ *  the Space; a model still a document is opened see-through (the placing) */
+function gcpModelPickable(): string | null {
+  const d = gcpDesk, st = store;
+  if (!d || !st) return t("gcp.noModel");
+  if (placing && placing.placeable.resourceId === d.resourceId) return null;
+  const rm = gcpModelOf(st, d.subject)?.rmId ?? null;
+  if (rm) {
+    const win = windowsOf().find((w) => w.type === "scene");
+    if (!win || !sceneHandles.get(win.id)?.boxOf(`rm:${rm}`)) openRmInSpace(rm);
+    return null;
+  }
+  if (sync.room && hubReadOnly()) return readOnlyWhy();
+  startPlacing(d.resourceId);
+  return placing && placing.placeable.resourceId === d.resourceId ? null : t("gcp.noModel");
+}
+
+/** the placement a model is drawn with now (the one being placed, else its RM's) */
+function gcpDrawnPlacement(resourceId: string): { key: string; placement: Placement } | null {
+  const st = store;
+  if (!st) return null;
+  if (placing && placing.placeable.resourceId === resourceId) return { key: placeKey(placing), placement: placing.placement };
+  const rm = placeableOf(st.doc.graph as unknown as PlaceGraph, resourceId);
+  const rmId = rm.ok ? rm.placeable.existingRm : null;
+  if (!rmId) return null;
+  const xf = readTransform((st.node(rmId)?.data ?? null) as Record<string, unknown> | null);
+  return { key: `rm:${rmId}`, placement: xf ? xfToPlacement(xf) : IDENTITY_PLACEMENT };
+}
+
+/** a click in the Space while the desk asks for a point on the model */
+function gcpPickClick(hit: ToolHit | null): boolean {
+  const d = gcpDesk;
+  const pid = d?.handle.picking();
+  if (!d || !pid) return false;
+  const drawn = gcpDrawnPlacement(d.resourceId);
+  if (!hit || !drawn || hit.key !== drawn.key) { toast(t("gcp.onModel")); return true; }
+  const l = toLocal(drawn.placement, threeToData(hit.point));
+  d.handle.setLocal(pid, l.map((c) => Math.round(c * 1e6) / 1e6) as V3);
+  logInfo(t("gcp.picked", { id: pid }));
+  refreshSurfaces("scene");
+  return true;
+}
+
+/** the desk's points on the model, marked in the Space */
+function gcpMarks(winId: string): SceneMark[] {
+  const d = gcpDesk;
+  if (!d) return [];
+  const drawn = gcpDrawnPlacement(d.resourceId);
+  if (!drawn) return [];
+  const s = d.handle.state();
+  const fit = d.handle.fit();
+  void winId;
+  return s.points.filter((p) => p.local && s.chosen.includes(p.id)).map((p) => ({
+    id: `gcp:${p.id}`, kind: "point" as const, vertices: [pmToThree(applyPlacement(drawn.placement, p.local!))],
+    label: [p.id, fit?.ok && fit.fit.residuals[p.id] != null ? t("gcp.res", { r: residualOf(fit.fit.residuals[p.id]) }) : "",
+      p.excluded ? t("gcp.excludedShort") : ""].filter(Boolean).join(" · "),
+    draft: true }));
+}
+/** a component's chip: «Scale: control points», a prior's sensor in brackets */
+function chipWords(c: string, o: string | null, sensor: string | undefined): string {
+  const base = t("gcp.comp." + c) + ": " + t("gcp.origin." + (o ?? "none"));
+  return sensor ? base + " (" + t("gcp.sensor." + sensor) + ")" : base;
+}
+const residualOf = (m: number): string => (Math.abs(m) < 1 ? `${(m * 1000).toFixed(1)} mm` : `${m.toFixed(3)} m`);
+
+/** the survey's file as a resource of the graph (new when the desk read it) */
+function gcpSurveyNode(st: DocumentStore, s: DeskState): EmNode | null {
+  if (!s.survey || s.survey.resourceId || gcpDesk?.surveyId) return null;
+  const name = s.survey.name;
+  return { id: st.newId(), node_type: "resource", name, description: t("gcp.surveyDesc"),
+    data: { filename: name, media_type: /\.csv$/i.test(name) ? "text/csv" : "text/plain" } } as unknown as EmNode;
+}
+
+/** what the desk's control set writes: the transform, the set, the survey's file, their edges, inside the caller's batch */
+function writeGcp(st: DocumentStore, g: GcpWrite, resourceId: string): void {
+  if (g.survey && !st.node(g.survey.id)) st.addNode(g.survey);
+  for (const n of g.nodes) st.addNode(n as unknown as EmNode);
+  const add = (s: string, tg: string, ty: string) => {
+    if (!st.doc.graph.edges.some((x) => x.source === s && x.target === tg && x.edge_type === ty)) st.addEdge(s, tg, ty, undefined, `${s}__${ty}__${tg}`);
+  };
+  for (const e of g.edges) add(e.source, e.target, e.edge_type);
+  add(resourceId, g.transformId, "has_registration_transform");
+}
+
+/** «Save»: ONE undo step. With a fit: a NEW registration (its control set, the
+ *  survey's file), the model drawn by it; without: the control set alone (the
+ *  observations on the photographs, for the engine) */
+function gcpSave(s: DeskState, fit: DeskFit | null): boolean {
+  const st = store, d = gcpDesk;
+  if (!st || !d) return false;
+  if (refuseReadOnly()) return false;
+  const chosen = s.points.filter((p) => s.chosen.includes(p.id));
+  if (!chosen.some((p) => p.local || p.observations.length)) { toast(t("gcp.nothingToSave")); return false; }
+  const crs = normaliseCrs(s.crs);
+  const frame = gcpStudyFrame(st);
+  const survey = gcpSurveyNode(st, s);
+  const surveyId = survey?.id ?? d.surveyId ?? s.survey?.resourceId ?? null;
+  const at = new Date().toISOString();
+  const author = currentIdentity()?.orcid || null;
+  if (fit && fit.ok) {
+    const tid = st.newId(), gid = st.newId();
+    const rn = registrationNodes(fit.fit, chosen, { crs, transformId: tid, gcpId: gid, name: t("gcp.regName", { name: d.name }), gcpName: t("gcp.setName", { name: d.name }) });
+    Object.assign(rn.nodes[0].data, { created_by: author, created_at: at });
+    // the drawing: the survey's frame into the study's (its shift, when the CRS is the study's or a local grid)
+    const sameFrame = !crs || !frame.crs || crs === frame.crs;
+    if (!sameFrame) logInfo(t("gcp.crsDiffers", { set: crs ?? "—", study: frame.crs ?? "—" }));
+    const sh = crs && sameFrame ? frame.shift : [0, 0, 0];
+    const P: Placement = { s: fit.fit.scale, R: fit.fit.rotation as Placement["R"], t: [fit.fit.translation[0] - sh[0], fit.fit.translation[1] - sh[1], fit.fit.translation[2] - sh[2]] };
+    const gw: GcpWrite = { transformId: tid, nodes: rn.nodes, survey,
+      edges: [...rn.edges, ...(surveyId ? [{ source: gid, target: surveyId, edge_type: "has_linked_resource" }] : [])],
+      rmsWords: residualOf(fit.fit.rms) };
+    if (placing && placing.placeable.resourceId === d.resourceId) {
+      placing.gcp = gw; placing.placement = P; placing.fit = null; placing.scaleWay = null; placing.step = "epoch";
+      commitPlacing();
+      if (placing) { toast(t("gcp.savedWait")); refreshSurfaces("scene"); }
+      return true;
+    }
+    const rm = gcpModelOf(st, d.subject)?.rmId ?? null;
+    if (!rm) { toast(t("gcp.noModel")); return false; }
+    st.batch(() => {
+      writeGcp(st, gw, d.resourceId);
+      st.setField(rm, "data.transform", transformData(placementToXf(P)));
+    });
+    const words = t("gcp.saved", { name: d.name, rms: gw.rmsWords });
+    logInfo(words, [rm, tid]);
+    toastUndo(words, st);
+    refreshInspector();
+    refreshSurfaces("scene");
+    return true;
+  }
+  if (chosen.some((p) => p.local) && fit && !fit.ok && !chosen.some((p) => p.observations.length)) { toast(t("gcp.fitRefusedSave")); return false; }
+  // the set alone: the points seen on the photographs, prepared for the engine
+  const clean = chosen.map((p) => { const q: GcpPoint = { id: p.id, world: p.world, observations: p.observations }; if (p.local) q.local = p.local; if (p.excluded) q.excluded = true; return q; });
+  const gid = d.setId ?? st.newId();
+  st.batch(() => {
+    if (survey) st.addNode(survey);
+    if (st.node(gid)) st.updateNode(gid, { data: { ...(st.node(gid)!.data ?? {}), points: clean, crs } });
+    else st.addNode({ id: gid, node_type: "gcp_set", name: t("gcp.setName", { name: d.name }), description: "", data: { points: clean, crs } } as unknown as EmNode);
+    if (surveyId && !st.doc.graph.edges.some((x) => x.source === gid && x.target === surveyId && x.edge_type === "has_linked_resource"))
+      st.addEdge(gid, surveyId, "has_linked_resource", undefined, `${gid}__has_linked_resource__${surveyId}`);
+  });
+  d.setId = gid;
+  if (survey) d.surveyId = survey.id;
+  const words = t("gcp.savedSet", { name: d.name, n: clean.filter((p) => p.observations.length).length });
+  logInfo(words, [gid]);
+  toastUndo(words, st);
+  refreshInspector();
+  return true;
+}
+
+/** the engine's road, as the node would answer it before a job */
+function gcpVerdict(s: DeskState): ReturnType<typeof photogrammetryRequest> {
+  const st = store, d = gcpDesk;
+  const room = st ? roomOfStore(st) : null;
+  const g = st?.doc.graph as unknown as PlaceGraph | undefined;
+  return photogrammetryRequest({ room: room?.room ?? null, cluster: d && g ? clusterOf(g, d.resourceId, d.units) : null, subject: d?.units ?? [],
+    crs: s.crs, points: s.points.filter((p) => s.chosen.includes(p.id)), setId: d?.setId ?? undefined, name: d ? t("gcp.setName", { name: d.name }) : undefined });
+}
+function gcpNodeWords(v: ReturnType<typeof photogrammetryRequest>): string | null {
+  if (v.ok) return null;
+  return t(`gcp.node.${v.why}`, { n: v.seen });
+}
+/** «Ask the node»: POST /v1/photogrammetry, mode absolute, with the points seen on the photographs */
+async function gcpAskNode(s: DeskState): Promise<string> {
+  const v = gcpVerdict(s);
+  if (!v.ok) return gcpNodeWords(v) ?? "";
+  const room = store ? roomOfStore(store) : null;
+  if (!room) return t("gcp.node.room", { n: 0 });
+  let r: Response;
+  try {
+    r = await nodeAuthFetch(`${room.node.replace(/\/+$/, "")}/v1/photogrammetry`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v.body) });
+  } catch { return t("gcp.node.unreachable"); }
+  const j = await r.json().catch(() => ({})) as { job_id?: string; detail?: unknown };
+  if (r.status === 202 || r.ok) { const w = t("gcp.node.asked", { job: String(j.job_id ?? "?") }); logInfo(w); return w; }
+  if (r.status === 404 && !j.detail) return t("gcp.node.noPort");
+  if (r.status === 503) return t("gcp.node.noEngine");
+  return t("gcp.node.failed", { why: typeof j.detail === "string" ? j.detail : `HTTP ${r.status}` });
+}
+
+/** The Inspector of a model (and of a control set): scale, levelling,
+ *  orientation, position — where each comes from — and «Control points…» */
+function renderPlacementState(host: HTMLElement, st: DocumentStore, id: string): void {
+  const n = st.node(id);
+  if (!n) return;
+  const nt = String(n.node_type);
+  const g = st.doc.graph as unknown as PlaceGraph;
+  const isSet = nt === "gcp_set";
+  const m = gcpModelOf(st, id);
+  if (!isSet && !(m && (nt === "resource" || nt === "document" || nt.startsWith("representation_model")))) return;
+  const box = document.createElement("div");
+  box.className = "insp-placement";
+  box.dataset.placementOf = id;
+  if (m) {
+    const s: PlacementState = placementStateOf(g, m.rmId ?? m.resourceId);
+    const line = document.createElement("div");
+    line.className = "gcp-state";
+    for (const c of PLACEMENT_COMPONENTS) {
+      const o = s.origins[c];
+      const chip = document.createElement("span");
+      chip.className = `gcp-chip gcp-${o ?? "none"}`;
+      chip.dataset.comp = c; chip.dataset.origin = o ?? "none";
+      chip.textContent = chipWords(c, o, s.sensors[c]);
+      line.appendChild(chip);
+    }
+    const pl = document.createElement("span");
+    pl.className = `gcp-placed${s.placed ? " on" : ""}`;
+    pl.textContent = s.placed ? t("gcp.placed") : t("gcp.notPlaced");
+    pl.title = t("gcp.placedTitle");
+    line.appendChild(pl);
+    if (s.rms != null) { const r = document.createElement("span"); r.className = "gcp-note"; r.textContent = t("gcp.res", { r: residualOf(s.rms) }); line.appendChild(r); }
+    box.appendChild(line);
+  } else box.appendChild(Object.assign(document.createElement("div"), { className: "gcp-note", textContent: t("gcp.setAlone") }));
+  if (isSet) {
+    const pts = ((n.data ?? {}) as { points?: GcpPoint[] }).points ?? [];
+    box.appendChild(Object.assign(document.createElement("div"), { className: "gcp-note",
+      textContent: t("gcp.setLine", { n: pts.length, seen: pts.filter((p) => p.observations?.length).length, model: pts.filter((p) => p.local).length }) }));
+  }
+  if (m) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "tv-act"; b.dataset.gcpOpen = id; b.textContent = t("gcp.button"); b.title = t("gcp.buttonTitle");
+    b.addEventListener("click", () => openGcpDeskFor(id));
+    box.appendChild(b);
+  }
+  const after = host.querySelector(".insp-placed") ?? host.querySelector(".insp-media-strip") ?? host.querySelector(".insp-head");
+  if (after) after.after(box); else host.appendChild(box);
 }
 
 /** The Inspector of a model placed by hand: «not to scale», who placed it, «Place again», «Back to a document». */
@@ -8054,6 +8436,7 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
   const so = scaleOriginOf(p.scaleWay, !!p.fit);
   head.appendChild(mk("span", `pm-scale${so === "arbitrary" || !so ? " pm-nts" : ""}`, so === "arbitrary" ? t("pm.notToScale") : t(`pm.origin.${so ?? "none"}`)));
   if (p.placeable.absentUnits.length) head.appendChild(mk("span", "pm-absent", t("pm.absentShort", { units: p.placeable.absentUnits.join(", ") })));
+  if (p.gcp) head.appendChild(mk("span", "pm-gcp", t("gcp.inPlacing", { rms: p.gcp.rmsWords })));
   el.appendChild(head);
   const steps = mk("div", "pm-steps");
   (["scale", "level", "position", "epoch"] as const).forEach((s, i) => {
@@ -52442,6 +52825,8 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     // MICRO-GEO13 · a layer's tool armed: the click on a plane of the stack is its.
     // MICRO-SEG19 · the toolbar's 3D cursor: a click on a surface puts the cursor there
     onTool: (hit, dbl) => {
+      // MICRO-PT114 · the desk of the control points asks for a point on the model
+      if (!dbl && gcpPickClick(hit)) return true;
       // MICRO-PT113 · a step of the placing asks for points: this click is its
       if (!dbl && placeClick(win.id, hit)) return true;
       // MICRO-PT7 · «Metti il punto del pattern» armed: this click is its
@@ -52597,7 +52982,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     onPickSketch: (id) => setSpaceSel(id ? { keys: [`sketch:${id}`], active: `sketch:${id}` } : EMPTY_SEL),
     onMenu: (m) => sceneMenu(win, handle, m),
     // MICRO-SERVSF-FINE-ISTANZE p.3 · the instances of the unit selected, a dashed line; a point picks that instance
-    marks: () => [...placeMarks(win.id), ...instanceMarks(win.id), ...extractorMarks(win.id), ...(SITE_ON ? siteMarks(win.id) : []), ...wallMarks(win.id), ...elevMarks(win.id), ...boxMarks(win.id), ...surfMarks(win.id), ...alignMarks(win.id)],   // EXPERIMENTAL: the site's footprint
+    marks: () => [...placeMarks(win.id), ...gcpMarks(win.id), ...instanceMarks(win.id), ...extractorMarks(win.id), ...(SITE_ON ? siteMarks(win.id) : []), ...wallMarks(win.id), ...elevMarks(win.id), ...boxMarks(win.id), ...surfMarks(win.id), ...alignMarks(win.id)],   // EXPERIMENTAL: the site's footprint
     // MICRO-PX1b · «Muro da pianta»: the see-through solid, the elastic side, the handles of a wall
     preview: () => wallPreview(win.id) ?? elevPreview(win.id) ?? boxPreview(win.id),
     hoverAnchor: () => wallHoverAnchor(win.id) ?? alignHoverAnchor(win.id),

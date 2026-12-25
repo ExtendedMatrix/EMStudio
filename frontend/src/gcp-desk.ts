@@ -53,7 +53,7 @@ export class GcpError extends Error {}
 const HEADER_X = /^(x|e|east|easting|est)$/i;
 const HEADER_Y = /^(y|n|north|northing|nord)$/i;
 const HEADER_Z = /^(z|h|q|height|elev|elevation|quota|alt|altitude)$/i;
-const HEADER_ID = /^(id|name|nome|label|point|punto|pt|marker|code|codice|#)$/i;
+const HEADER_ID = /^(id|name|nome|label|point|punto|pt|marker|code|codice|#)$/i;   // ALLOW-IT: the Italian headers of a survey file, as s3Dgraphy reads them
 
 /** Python's float(): a number written as Python reads it, else null. */
 function pyFloat(s: string): number | null {
@@ -103,7 +103,7 @@ export function parsePoints(text: string): Parsed {
     } else if (f.length >= 4 && nums.slice(1, 4).every((x) => x != null)) { xyz = nums.slice(1, 4); pid = f[0]; }
     else if (f.length >= 3 && nums.slice(0, 3).every((x) => x != null)) { xyz = nums.slice(0, 3); pid = ""; }
     else { skipped.push({ line: n, why: "not a point (no three numbers)" }); continue; }
-    if (xyz.some((x) => x == null)) { skipped.push({ line: n, why: "a coordinate is not a number" }); continue; }
+    if (xyz.some((x) => x == null)) { skipped.push({ line: n, why: "a coordinate is not a number" }); continue; }   // ALLOW-IT: s3Dgraphy's English sentence
     pid = (pid || `P${n}`).trim();
     if (seen.has(pid)) { skipped.push({ line: n, why: `the name ${pid} again (line ${seen.get(pid)} kept)` }); continue; }
     seen.set(pid, n);
@@ -269,7 +269,7 @@ export interface Fit {
 const pointOf = (p: unknown): V3 => {
   if (!Array.isArray(p) || p.length !== 3) throw new RegistrationError(`a point is [x, y, z], not ${JSON.stringify(p)}`);
   const out = p.map(Number) as V3;
-  if (!out.every(Number.isFinite)) throw new RegistrationError(`a point has a coordinate that is not a number: ${JSON.stringify(p)}`);
+  if (!out.every(Number.isFinite)) throw new RegistrationError(`a point has a coordinate that is not a number: ${JSON.stringify(p)}`);   // ALLOW-IT: s3Dgraphy's English sentence
   return out;
 };
 
@@ -348,6 +348,27 @@ export function fitDesk(points: readonly GcpPoint[], o: { scale?: boolean } = {}
     const m = (e as Error).message;
     return { ok: false, why: /one line/.test(m) ? "line" : /scale/.test(m) ? "scale" : "other", n, message: m };
   }
+}
+
+/** The points to doubt: each used point left out in turn, the fit of the
+ *  others, and its distance from where that fit puts it — a point is doubted
+ *  when it lands more than `k` times the others' RMS away (and more than `floor`
+ *  metres). Needs four used points (three remain). A wrong point pulls the
+ *  common fit towards itself, so its residual there is not the test. */
+export function suspects(points: readonly GcpPoint[], o: { scale?: boolean; k?: number; floor?: number } = {}): Record<string, number> {
+  const k = o.k ?? 3, floor = o.floor ?? 0.01;
+  const used = points.filter((p) => p.local && !p.excluded);
+  const out: Record<string, number> = {};
+  if (used.length < MINIMUM_POINTS + 1) return out;
+  for (const p of used) {
+    const rest = used.filter((q) => q !== p);
+    let f: Fit;
+    try { f = fitPoints(rest.map((q) => q.local!), rest.map((q) => q.world), { scale: !!o.scale, ids: rest.map((q) => q.id) }); } catch { continue; }
+    const d = applyFit(f, p.local!);
+    const off = Math.hypot(d[0] - p.world[0], d[1] - p.world[1], d[2] - p.world[2]);
+    if (off > floor && off > k * Math.max(f.rms, 1e-9)) out[p.id] = off;
+  }
+  return out;
 }
 
 // ── the nodes (s3Dgraphy registration_nodes) ────────────────────────────────
