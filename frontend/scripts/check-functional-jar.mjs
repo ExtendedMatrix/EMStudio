@@ -589,7 +589,12 @@ try {
       await waitHits(r.page, unitQ(portico), { timeout: 30000 });
       ok(true, "«Open all»: the portico drawn inside the temple's braces");
       // the portico in sight: the panel scrolled (an SVG panel) or panned (on the engine) to it
-      await H(r.page, (u) => { const h = (window.__EM_DRAG__.fmFind({ scope: ".tile-fmbody", kind: "unit", id: u }) ?? [])[0];
+      // MICRO-PT122 · the scene of today draws the portico twice in Works: an
+      // APPEARANCE in H3 (its life touches that horizon, drawn first in H2) and
+      // the work itself; the view centred the first hit (the appearance) while
+      // the drop aimed at the work, left below the area's edge — the point fell
+      // on the areas' separator (SPAN.win-sep). Centre the hit the drop takes.
+      await H(r.page, (u) => { const hs = window.__EM_DRAG__.fmFind({ scope: ".tile-fmbody", kind: "unit", id: u }) ?? []; const h = hs.find((x) => !x.appearance) ?? hs[0];
         // MICRO-PT49 · the area that draws it (a Landscape Matrix area may come first)
         const w = [...document.querySelectorAll(".tile-fmbody .fm-scroll")].find((x) => { const win = x.closest(".tile-area")?.dataset.win;
           return !!win && (window.__EM_DRAG__.fmFind({ scope: `.tile-area[data-win="${win}"]`, kind: "unit", id: u }) ?? []).length > 0; }); if (!h || !w) return;
@@ -597,6 +602,7 @@ try {
         if (w.classList.contains("fm-canvas") && w.dataset.fmWin && window.__EM_DRAG__.pt10View) { const v = window.__EM_DRAG__.pt10View(w.dataset.fmWin); window.__EM_DRAG__.pt10SetView(w.dataset.fmWin, { x: v.x - dx, y: v.y - dy }); }
         else w.scrollBy(dx, dy); }, portico);
       await r.page.waitForTimeout(300);
+      await shot(r.page, "jar-3a-portico");
       const box2 = await hitBox(r.page, unitQ(portico));
       // MICRO-PT49 · a nested work may be a bubble (PT1): its drop point is its centre
       const kind2 = (await find(r.page, unitQ(portico))).find((x) => !x.appearance)?.kind;
@@ -610,7 +616,10 @@ try {
       await r.page.mouse.up();
       await r.page.waitForFunction(([m, u]) => window.__EM_DRAG__.hasEdge(m, u, "is_in_functional_unit"), [free, portico], { timeout: 20000 });
       ok(true, "Templu Mare: a real drag from the Matrix into the portico's braces → the membership");
-      await r.page.waitForFunction(() => window.__EM_DRAG__.jar().last?.check, null, { timeout: 30000 });
+      // MICRO-PT122 · the bridge's answer on the real case (Templu Mare with the
+      // landscape of Sarmizegetusa open) came 34 s after the drop (measured
+      // 25 Dec 2026): 30 s was the scene of yesterday
+      await r.page.waitForFunction(() => window.__EM_DRAG__.jar().last?.check, null, { timeout: 120000 });
       const chk = (await H(r.page, () => window.__EM_DRAG__.jar().last)).check;
       ok(chk.status === "ok", `…checked by the bridge (${JSON.stringify(chk)}; ${await toastText(r.page)})`);
       await H(r.page, () => window.__EM_DRAG__.undo());
