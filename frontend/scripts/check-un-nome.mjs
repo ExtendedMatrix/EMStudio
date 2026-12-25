@@ -110,6 +110,9 @@ eq([EN["mi.import"], IT["mi.import"], EN["impmap.menu"], IT["impmap.menu"]], ["I
 eq(Object.keys(IT).filter((k) => k.startsWith("mi.") && k !== "mi.openInEditor" && /\bmapping\b/i.test(IT[k])), [], "…in Italian mi.* says «mappatura» (the editor of mapping, ms.*, keeps its name)");
 eq([IT["mi.proposed"], IT["mi.chooseMapping"]], ["proposta", "Scegli la mappatura."], "…with the agreements");
 ok(!hits(EN, /Import with a mapping/).length && !hits(IT, /Importa con un mapping/).length, "…the old name is gone");
+// MICRO-PT120 · who.authorEdit in Italian names the real tab of Settings, with ▸ (done by PT118, held here)
+eq(IT["who.authorEdit"], `Modifica in Impostazioni ▸ ${IT["settings.tab.identity"]}`, "who.authorEdit (it): Impostazioni ▸ Identità, the tab's own label");
+ok(!/Identity|›/.test(IT["who.authorEdit"]), "…no English «Identity», no ›");
 eq([EN["vw.tool.elevation"], IT["vw.tool.elevation"]], ["Height of a point", "Quota di un punto"], "the viewer's tool is not the survey's spot height");
 const fill = (d) => (k, v = {}) => (d[k] ?? k).replace(/\{(\w+)\}/g, (_, n) => v[n] ?? `{${n}}`);
 for (const [lang, d, o] of [["en", EN, IT], ["it", IT, EN]]) {

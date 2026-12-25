@@ -23,7 +23,8 @@
 // (one epoch inside another, one that overhangs its neighbour by 20 years).
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, realpathSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, copyFileSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { EXPERIMENTAL_ON, withExperimental } from "./experimental-env.mjs";
 
@@ -34,6 +35,11 @@ const BRIDGE = process.env.BRIDGE ?? "http://localhost:8768";
 const CHR = process.env.CHR ??
   `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
 const FS_ROOT = process.env.FS_ROOT ?? null; // the bridge's fs-root, to reset the folders
+// MICRO-PT120 · where a case writes when FS_ROOT is not set (check-interactions
+// run by hand, not by suite-bench): a temporary folder, never `null/` in the
+// tree (PT118 found frontend/null/tabelle/… left by the B1 copy)
+let scratchRoot = null;
+const writeRoot = () => FS_ROOT ?? (scratchRoot ??= realpathSync(mkdtempSync(`${tmpdir()}/em-interactions-`)));
 // MICRO-SUITE-VERDE (24 Oct) · the studies a case opens are given by the bench
 // (`scripts/suite-bench.mjs` clones them each run and sets these variables), or
 // by hand; never read from a copy a past session left in /tmp. Unset, the path
@@ -1607,7 +1613,7 @@ test("S2.trace", "punto, linea e polilinea tracciati: i vertici in data.coords, 
 
 /** the 7-ott em.json in the bridge's folder, with its readings/ (copied fresh) */
 function lettureFolder() {
-  const dir = `${FS_ROOT}/letture`;
+  const dir = `${writeRoot()}/letture`;
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(`${dir}/readings`, { recursive: true });
   for (const f of readdirSync(`${TD}letture-7ott/readings`)) copyFileSync(`${TD}letture-7ott/readings/${f}`, `${dir}/readings/${f}`);
@@ -3134,7 +3140,7 @@ test("S4.graph", "Stratigrafia · un doppio clic su un documento nel Matrix lo a
 });
 
 // ── MICRO-UN-POSTO · parte 1 · importare con una mappatura: una porta sola ───
-const TAB = () => `${FS_ROOT}/tabelle`;
+const TAB = () => `${writeRoot()}/tabelle`;
 /** the editor as the door leaves it: who filled it, and its three questions */
 const doorState = (p) => p.evaluate(() => {
   const ed = document.getElementById("mapping-editor");
@@ -4865,7 +4871,7 @@ const tauriHook = (savePath) => (() => {
 });
 
 test("W01.docimage", "U1 · il documento D.02 (url «/DosCo/D.02.jpg») si vede nella Doc: il percorso si legge nella cartella dello studio, e l'immagine arriva come blob (l'<img> diretto il /fs lo rifiuta)", async () => {
-  const dir = `${FS_ROOT}/dev30/u1`;
+  const dir = `${writeRoot()}/dev30/u1`;
   mkdirSync(`${dir}/DosCo`, { recursive: true });
   writeFileSync(`${dir}/DosCo/D.02.jpg`, PNG1);
   const { p, ctx, errors } = await open({ doc: "catena", locale: "en", ws: "provenance" });
