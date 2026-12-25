@@ -6,7 +6,7 @@
  * Nov 2026: «mi aspettavo la console come finestra e non come pannello
  * flottante») · a WINDOW TYPE of the shell (`console`), as Blender's Python
  * Console is an editor of an area: any area of any workspace, the type chosen
- * from the head's selector; Tools ▸ Python console opens one or brings it
+ * from the head's selector; Window ▸ Python console opens one or brings it
  * forward. Its sister is the Script Editor (`script-editor.ts`), whose «Run
  * Script» runs in the same session and writes here.
  *
@@ -815,7 +815,7 @@ export function mountConsole(doc: Document, host: ConsoleHost, state: ConsoleSta
   // keys typed in the transcript or on the buttons stay in the console too
   root.addEventListener("keydown", (ev) => ev.stopPropagation());
 
-  // a window of the shell takes the keys only when asked (Tools ▸ Python
+  // a window of the shell takes the keys only when asked (Window ▸ Python
   // console): a workspace opening does not steal them from the canvas
   const focus = (): void => { if (!state.search) input.focus(); else searchIn.focus(); };
   setTimeout(() => { scrollDown(); if (opts.focus !== false) focus(); }, 0);

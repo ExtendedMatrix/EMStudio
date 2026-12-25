@@ -101,9 +101,9 @@ for (const platform of ["web", "mac", "win", "linux"]) {
   eq(at(en, "revealDoc"), "Status bar · a click on the file's name", "Open the project folder → the status bar's file name");
   eq(at(en, "reorderProject"), "File ▸ External data", "Arrange the project's folders… → File ▸ External data");
   eq(at(it, "uniformSpellings"), "Modifica ▸ Riordina il grafo", "…Modifica ▸ Riordina il grafo");
-  eq(at(en, "colours"), "Preferences ▸ Colours · the Space's Colours ▾", "Colours… → Preferences");
-  eq(at(en, "vocabularies"), "Preferences ▸ Vocabularies · the Inspector's values", "Vocabularies… → Preferences");
-  eq(at(en, "extensions"), "Preferences ▸ Extensions", "Extensions… → Preferences");
+  eq(at(en, "colours"), "Settings ▸ Colours · the Space's Colours ▾", "Colours… → Settings");
+  eq(at(en, "vocabularies"), "Settings ▸ Vocabularies · the Inspector's values", "Vocabularies… → Settings");
+  eq(at(en, "extensions"), "Settings ▸ Extensions", "Extensions… → Settings");
   eq(at(en, "georef"), "File", "Georeferencing… → File");
   eq(at(en, "console"), "Window", "Python console… → Window");
   eq(at(it, "console"), "Finestra", "…Finestra");
@@ -154,7 +154,7 @@ for (const platform of ["web", "mac", "win", "linux"]) {
 // ── 3 · the plugins' commands come in by themselves ─────────────────────────
 {
   M.setSlotRuns("menu.file.import@1", [{ kind: "run", id: "plugin:geofisica/read_gpr", text: "GPR stack (folder)…", badge: "dev" }]);
-  const es = catalog("web", "en", [{ id: "plugin:geofisica/slice", label: "Slice the GPR stack…", where: "Extension «Geofisica» · Preferences ▸ Extensions", syn: ["Geofisica"] }]);
+  const es = catalog("web", "en", [{ id: "plugin:geofisica/slice", label: "Slice the GPR stack…", where: "Extension «Geofisica» · Settings ▸ Extensions", syn: ["Geofisica"] }]);
   const gpr = M.searchCommands(es, "gpr", 10).map((e) => e.id);
   ok(gpr.includes("plugin:geofisica/read_gpr"), "a plugin's row of File ▸ Import is found");
   eq(es.find((e) => e.id === "plugin:geofisica/read_gpr")?.where, "File ▸ Import", "…and says where it is");

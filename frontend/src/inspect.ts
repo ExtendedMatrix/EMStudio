@@ -23,7 +23,7 @@ interface NodeLike { id: string; node_type?: string; name?: unknown; data?: unkn
 interface EdgeLike { source: string; target: string; edge_type?: string; [k: string]: unknown }
 interface DocLike { graph?: { graph_id?: string; name?: unknown; nodes?: NodeLike[]; edges?: EdgeLike[] } }
 
-export type GraphOrigin = "file" | "mapper" | "room" | "cloud" | "new";
+export type GraphOrigin = "file" | "mapper" | "room" | "new";
 
 export interface InspectGraph {
   id: string;

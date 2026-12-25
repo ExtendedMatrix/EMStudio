@@ -12044,7 +12044,9 @@ function loadContainerDocument(
     const sayStudies = (): void => {
       const n = emtree.slotsOf(file.id).length;
       if (n < 2) return;
-      const panel = t("panel.multigraph");
+      // MICRO-PT118 · the click opens the Outliner (openEMTree: the files and
+      // their graphs are its roots): name it, not a «Multigraph panel»
+      const panel = t("win.outliner");
       toastAsk(t("container.studies", { n: String(n), panel }),
         [{ label: t("container.studiesOpen", { panel }), run: () => openEMTree() }], 12000);
     };
@@ -13401,19 +13403,19 @@ function confirmLeaveSidecar(action: string): Promise<boolean> {
     modal.className = "modal";
     const card = document.createElement("div");
     card.className = "modal-card";
+    // MICRO-PT118 · in the dictionary, with the chip's words (On this computer ·
+    // With an app · In a room): no «Sidecar» / «Standalone» on screen
+    const tool = syncToolLabel();
     card.innerHTML =
-      `<div class="modal-head"><span>Leave Sidecar mode?</span></div>` +
+      `<div class="modal-head"><span>${escapeHtml(t("leave.title", { tool }))}</span></div>` +
       `<div class="modal-body">` +
-      `<p>EMStudio is in <b>Sidecar</b> (sync) mode with <b>${syncToolLabel()}</b>. ` +
-      `${action} disconnects and switches to a <b>Standalone</b> document.</p>` +
-      `<p class="settings-hint">The synced graph lives in the host, not here — ` +
-      `disconnecting does not save it. You can ask the host to write its ` +
-      `<code>.em.json</code> first.</p>` +
+      `<p>${escapeHtml(t("leave.body", { tool, action }))}</p>` +
+      `<p class="settings-hint">${escapeHtml(t("leave.hint", { tool }))}</p>` +
       `</div>` +
       `<div class="modal-foot">` +
-      `<button data-a="cancel">Cancel</button>` +
-      `<button data-a="leave">Disconnect &amp; continue</button>` +
-      `<button data-a="save" class="primary">Ask host to save &amp; continue</button>` +
+      `<button data-a="cancel">${escapeHtml(t("leave.cancel"))}</button>` +
+      `<button data-a="leave">${escapeHtml(t("leave.disconnect"))}</button>` +
+      `<button data-a="save" class="primary">${escapeHtml(t("leave.askSave", { tool }))}</button>` +
       `</div>`;
     modal.appendChild(card);
     const finish = (proceed: boolean, save: boolean): void => {
@@ -13559,7 +13561,7 @@ async function loadFile(file: File): Promise<void> {
     const pathByName = isEmPathName(file.name);
     // the questions first: they need only the name
     if (!pathByName && !(await confirmOpenOverUnsaved(file.name))) return;
-    if (!pathByName && !graphmlByName(file.name) && !(await confirmLeaveSidecar("Opening a file"))) return;
+    if (!pathByName && !graphmlByName(file.name) && !(await confirmLeaveSidecar(t("leave.act.open")))) return;
     card = openLoadCard(file.name, formatBytes(file.size), loadCardTexts());
     await card.painted();
     const text = await card.wait(readChosenFile(file), READ_PATIENCE_MS);
@@ -16730,7 +16732,7 @@ async function openRecentFile(r: RecentFile): Promise<void> {
     toast(t("recent.desktopOnly"));
     return;
   }
-  if (!(await confirmLeaveSidecar("Opening a file"))) return;
+  if (!(await confirmLeaveSidecar(t("leave.act.open")))) return;
   // the same door as the browser: a container `{graphs:{…}}` (what s3Dgraphy
   // writes) and a single graph (a container-of-one) both open.
   try {
@@ -16750,7 +16752,7 @@ async function openPathFromDesktop(path: string): Promise<void> {
     if (!res) return;
     if (!(await confirmOpenOverUnsaved(baseName(res.path)))) return;
     if (isGraphmlFile(res.path, res.text)) { await importGraphmlText(res.text, baseName(res.path), res.path); return; }
-    if (!(await confirmLeaveSidecar("Opening a file"))) return;
+    if (!(await confirmLeaveSidecar(t("leave.act.open")))) return;
     await openEmJsonText(res.text, baseName(res.path), res.path);   // MICRO-PT111 · the card
   } catch (e) {
     const msg = `open failed: ${baseName(path)}: ${e instanceof Error ? e.message : e}`;
@@ -16781,7 +16783,7 @@ async function openDocument(): Promise<void> {
       if (isEmPathName(res.path)) { pt86OpenPathText(res.text, baseName(res.path)); return; }
       if (!(await confirmOpenOverUnsaved(baseName(res.path)))) return;
       if (isGraphmlFile(res.path, res.text)) { await importGraphmlText(res.text, baseName(res.path), res.path); return; }
-      if (!(await confirmLeaveSidecar("Opening a file"))) return;
+      if (!(await confirmLeaveSidecar(t("leave.act.open")))) return;
       // through the container reader, like the browser's <input type=file>:
       // calling `loadDocument` here refused every `{graphs:{…}}` file with
       // «missing graph.nodes» (reported 28 Sep 2026 on dev.10–dev.12).
@@ -16807,7 +16809,7 @@ async function openReplacing(): Promise<void> {
       if (!res) return;
       if (!(await closeEverythingAsking())) return;
       if (isGraphmlFile(res.path, res.text)) { await importGraphmlText(res.text, baseName(res.path), res.path); return; }
-      if (!(await confirmLeaveSidecar("Opening a file"))) return;
+      if (!(await confirmLeaveSidecar(t("leave.act.open")))) return;
       await openEmJsonText(res.text, baseName(res.path), res.path);   // MICRO-PT111 · the card
     } catch (e) {
       info.textContent = `open failed: ${e instanceof Error ? e.message : e}`;
@@ -22072,9 +22074,9 @@ function escapeHtml(text: string): string {
  *  admitted units or values, and the authority it maps onto. */
 function qualiaFacts(q: Qualia): string[] {
   const out: string[] = [];
-  if (q.dataType) out.push(`type: ${q.dataType}`);
-  if (q.units?.length) out.push(`units: ${q.units.join(", ")}`);
-  if (q.values?.length) out.push(`values: ${q.values.join(", ")}`);
+  if (q.dataType) out.push(t("l.fact.type", { v: q.dataType }));
+  if (q.units?.length) out.push(t("l.fact.units", { v: q.units.join(", ") }));
+  if (q.values?.length) out.push(t("l.fact.values", { v: q.values.join(", ") }));
   const cidoc = q.mappings?.["cidoc_crm"];
   if (cidoc) out.push(`CIDOC ${cidoc}`);
   return out;
@@ -22118,7 +22120,7 @@ function openQualiaPicker(nodeId: string, wx: number, wy: number): void {
   const search = document.createElement("input");
   search.className = "cm-search";
   search.type = "search";
-  search.placeholder = "Search qualia…";
+  search.placeholder = t("l.searchQualia");
   menu.appendChild(search);
   const listEl = document.createElement("div");
   listEl.className = "cm-list";
@@ -22890,7 +22892,7 @@ document
     // In Sidecar (sync) mode the graph is the host's; a New document must
     // leave sync (optionally asking the host to save first) and return to
     // Standalone, mirroring the online build.
-    if (!(await confirmLeaveSidecar("Starting a new document"))) return;
+    if (!(await confirmLeaveSidecar(t("leave.act.new")))) return;
     newDocument();
   });
 // MICRO-TIL003 · Open… with its box «Replace the open files» ticked is the
@@ -27122,7 +27124,7 @@ document.getElementById("btn-ttl")!.addEventListener("click", async () => {
 // then on Save writes that file; nothing in EMStudio exports a GraphML.
 async function importGraphmlText(text: string, srcName: string, srcPath: string | null = null,
                                  opts: { keep?: boolean } = {}): Promise<void> {
-  if (!(await confirmLeaveSidecar("Importing GraphML"))) return;
+  if (!(await confirmLeaveSidecar(t("leave.act.graphml")))) return;
   toast(t("io.importing", { fmt: "GraphML" }));
   try {
     const res = await fetch(`${await bridgeUrl()}/import-graphml`, {
@@ -35896,7 +35898,8 @@ const miHandlers: ImportHandlers = {
 // StratiMiner was a tab of the Inspector, and it never belonged there: every
 // other tab DESCRIBES the graph you have open, and StratiMiner exists to MAKE
 // one. It is a tool, not a view — you reach for it, it does its job, and it goes
-// away. So it lives under Tools ▸ and opens as a panel floating over whatever
+// away. So it is a floating tool (Bring in… ▸, F3; there is no Tools menu since
+// SEG29) and opens as a panel floating over whatever
 // arrangement you had, which is exactly the relationship: it does not want an
 // area, because it is not going to stay.
 //
@@ -35977,7 +35980,7 @@ document.getElementById("tool-float-bar")?.addEventListener("mousedown", (e) => 
 /** Open StratiMiner, document or no document.
  *
  * It exists to MAKE the graph, so gating it behind having one would put the tool
- * behind the problem it solves. Reached from Tools ▸ and from the empty-state
+ * behind the problem it solves. Reached from «Bring in…», F3 and the empty-state
  * hint — the two moments you would want it. */
 function openStratiMiner(): void {
   openFloatingTool("stratiminer", t("tab.stratiminer"));
@@ -40529,7 +40532,7 @@ async function foOpenProof(path: string): Promise<void> {
   try {
     const text = await (await fsBridgeFetch(`/fs/file?path=${encodeURIComponent(path)}`)).text();
     if (!(await confirmOpenOverUnsaved(baseName(path)))) return;
-    if (!(await confirmLeaveSidecar("Opening a file"))) return;
+    if (!(await confirmLeaveSidecar(t("leave.act.open")))) return;
     await openEmJsonText(text, baseName(path), path);   // MICRO-PT111 · the card
   } catch (e) {
     toast(t("fo.empty.proofFailed", { name: baseName(path), why: e instanceof Error ? e.message : String(e) }));
@@ -52336,7 +52339,7 @@ const extWindow = {
   },
   open(): void { openExtensionsWindow(); },
 };
-/** Tools ▸ Extensions… stays: a shortcut to Preferences ▸ Extensions (MICRO-SEG08) */
+/** the extensions' window is Settings ▸ Extensions (MICRO-SEG08; the Tools menu went in SEG29) */
 function openExtensionsWindow(): void {
   openSettings("settings-sect-extensions");
 }
@@ -66374,7 +66377,7 @@ async function openFromStorage(path: string): Promise<void> {
     return;
   }
   if (isGraphmlFile(path, text)) { await importGraphmlText(text, baseName(path), path); return; }
-  if (!(await confirmLeaveSidecar("Opening a file"))) return;
+  if (!(await confirmLeaveSidecar(t("leave.act.open")))) return;
   await openEmJsonText(text, baseName(path), path);   // MICRO-PT111 · the card says its errors
 }
 
@@ -81915,7 +81918,7 @@ const WIN_ICON_COMPACT = `<svg class="wico" viewBox="0 0 16 16" width="16" heigh
 const WINDOW_MENUS: Record<WindowType, WinMenu[]> = {
   // MICRO-PULIZIA p.4 · what is left in the graph's «⋯»: the Graph's layout
   // algorithm. «Recompute layout» and «Compact the properties» are icons on the
-  // bar, «Uniform spellings…» is in Tools; in the Matrix (and the DTC, the
+  // bar, «Uniform spellings…» is in Edit; in the Matrix (and the DTC, the
   // Graphs paradata) the menu is empty and is not drawn.
   graph: [
     // MICRO-V (E.D., 18 Nov 2026) · the Matrix's «⋯»: «Disponi» and, beside it,
@@ -81925,12 +81928,14 @@ const WINDOW_MENUS: Record<WindowType, WinMenu[]> = {
     // icon twice; both are on the icon's arrow now (`layout-menu`), and the
     // Matrix's «⋯» is empty and not shown — nothing twice in one head
     {
-      label: "Layout",
+      // MICRO-PT118 · the group and its three algorithms through the dictionary
+      // (a getter: the registry is a module constant, the language can change)
+      get label() { return t("toolbar.layout"); },
       items: (win) => {
         if (winMode(win) !== "graph") return [];
         return (["layered", "radial", "force"] as GraphAlgorithm[]).map(
           (a) => ({
-            label: a[0].toUpperCase() + a.slice(1),
+            label: t(`gview.algo.${a}`),
             run: () => {
               const sel = document.getElementById("graph-layout") as HTMLSelectElement;
               sel.value = a;
@@ -88144,14 +88149,14 @@ async function runScriptCommand(id: string, slots: Record<string, unknown>): Pro
 }
 
 // the forms of the File menu (and the rest of the table)
-registerScriptForm("new", async () => { if (!(await confirmLeaveSidecar("Starting a new document"))) return false; newDocument(); return true; });
+registerScriptForm("new", async () => { if (!(await confirmLeaveSidecar(t("leave.act.new")))) return false; newDocument(); return true; });
 const scriptOpen = async (v: Record<string, unknown>): Promise<unknown> => {
   const path = v.path as string | null;
   if (!path) { await (v.replace ? openReplacing() : openDocument()); return null; }
   const text = await scriptReadText(path);
   if (v.replace ? !(await closeEverythingAsking()) : !(await confirmOpenOverUnsaved(baseName(path)))) return false;
   if (isGraphmlFile(path, text)) { await importGraphmlText(text, baseName(path), path, { keep: false }); return path; }
-  if (!(await confirmLeaveSidecar("Opening a file"))) return false;
+  if (!(await confirmLeaveSidecar(t("leave.act.open")))) return false;
   loadContainerDocument(JSON.parse(text), baseName(path), path);
   return path;
 };
@@ -88655,7 +88660,7 @@ async function refreshPlugins(): Promise<void> {
   }
 }
 
-/** The run rows of the menus, from the plugins' commands (and the Tools ▸ Plugin sub-menu). */
+/** The run rows of the menus, from the plugins' commands (Settings ▸ Extensions ▸ Commands of the plugins). */
 function registerPluginRows(): void {
   const ps = plugins();
   const lang = getLocale();
@@ -90486,9 +90491,12 @@ function pt86OpenDoors(): void {
       const mats = PT86_PROFILE_MATERIALS.filter((m) => m.profile === p.id).map((m) => m.id);
       pt86OpenHave("bring-in-data", mats.length ? mats : ["tabular"], null);
     },
+    // MICRO-PT118 · where the profiles come from, and the page that installs them
     moreProfiles: () => {
       toast(t("doors.moreProfilesNote"));
       logInfo(t("doors.moreProfilesNote"));
+      pt86CloseDoors();
+      openSettings("settings-sect-extensions");
     },
     openPath: () => pt86PickPathFile(),
     training: () => { pt86CloseDoors(); pt92OpenTrainingWindow(); },

@@ -888,7 +888,10 @@ export function workspaceLabel(
   w: WorkspacePreset,
   t: (k: string) => string,
 ): string {
-  return builtinLabels()[w.id] ?? w.label ?? (w.labelKey ? t(w.labelKey) : w.id);
+  // MICRO-PT118 · a workspace saved by an older version may carry the labelKey of
+  // a built-in that is gone (ws.studio, ws.annotator…, keys removed): its id, not the raw key
+  const said = w.labelKey ? t(w.labelKey) : "";
+  return builtinLabels()[w.id] ?? w.label ?? (said && said !== w.labelKey ? said : w.id);
 }
 
 /** AUDIT N9 · a BUILT-IN space can be renamed too (its label is otherwise the

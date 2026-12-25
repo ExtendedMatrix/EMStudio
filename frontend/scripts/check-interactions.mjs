@@ -4531,7 +4531,7 @@ test("R5.toast", "il «+ fase» premuto e rilasciato FUORI dalla tela non resta 
     detail: { btn, before, afterRelease, afterClick, afterPlus, toast, errors } };
 });
 
-test("R5.statusbar", "in Standalone la barra di stato dice «Standalone · nessun nodo», e il dettaglio sta nel tooltip", async () => {
+test("R5.statusbar", "sul computer la barra di stato dice «Sul computer · nessun nodo» (MICRO-PT118: le parole del chip), e il dettaglio sta nel tooltip", async () => {
   const { p, ctx, errors } = await open({ doc: "catena" });
   await workspace(p, "assets");
   const root = await rootPath();
@@ -4546,7 +4546,7 @@ test("R5.statusbar", "in Standalone la barra di stato dice «Standalone · nessu
   const bar = await p.evaluate(() => { const i = document.getElementById("info"); return { text: i?.textContent ?? "", title: i?.title ?? "" }; });
   await p.screenshot({ path: SHOT("r5-barra-standalone") }).catch(() => {});
   await ctx.close();
-  return { pass: bar.text === "Standalone · nessun nodo" && /Modo ▸ Hub/.test(bar.title) && /foto1\.jpg/.test(bar.title) && !errors.length,
+  return { pass: bar.text === "Sul computer · nessun nodo" && /Impostazioni ▸ Connessioni ▸ Nodi StratiGraph/.test(bar.title) && /foto1\.jpg/.test(bar.title) && !errors.length,
     detail: { bar, errors } };
 });
 
@@ -7663,7 +7663,7 @@ test("PU4.header", "PULIZIA p.4 · testata del grafo: Ricalcola layout è un'ico
     // the Graph's «⋯», the algorithm
     && !matrix.more && JSON.stringify(matrix.caretItems) === JSON.stringify(["Disponi", "Disponi riducendo gli incroci (Alt+clic)"])
     && /Alt\+clic/.test(lay.aria)
-    && graph.more && ["Layered", "Radial", "Force"].every((a) => graph.items.some((i) => i.endsWith(a)))
+    && graph.more && ["A livelli", "Radiale", "A forze"].every((a) => graph.items.some((i) => i.endsWith(a)))   // MICRO-PT118: in the dictionary
     && tools.includes("btn-tool-uniform") && !!fit0 && zoomed !== fit0 && fitC === fit0 && !errors.length;
   return { pass, detail: { matrix, graphMore: graph.more, fit0, zoomed, fitC, tools, errors } };
 });
@@ -8840,7 +8840,7 @@ test("WM5.collect", "WINDOWS-MODELLI p.5 · File ▸ «Raccogli le risorse…» 
   });
   await p.screenshot({ path: SHOT("wm5-collect") }).catch(() => {});
   await ctx.close();
-  const pass = inMenu && /^Raccogli le risorse — nella cartella dello studio, [^/\\]+$/.test(w.title) && /^46 fuori · 0 scelti · 0 file, 0 B da copiare/.test(w.tally ?? "") && w.go === null
+  const pass = inMenu && /^Raccogli i file che stanno fuori — nella cartella dello studio, [^/\\]+$/.test(w.title) && /^46 fuori · 0 scelti · 0 file, 0 B da copiare/.test(w.tally ?? "") && w.go === null
     && w.hint === "Niente scelto: spunta i file da raccogliere." && JSON.stringify(w.kinds) === JSON.stringify([["onedrive", 44], ["smb", 2]]) && w.disabled
     && w.why.length === 2 && w.why.some((x) => /non sa dov'è la sua cartella di OneDrive\. Indicala in Impostazioni ▸ Generale ▸ File su questo computer/.test(x)) && w.why.some((x) => /condivisione di rete/.test(x))
     && w.roots.length === 2 && !errors.length;

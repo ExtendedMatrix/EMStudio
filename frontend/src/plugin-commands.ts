@@ -293,7 +293,7 @@ export function fillSlots(c: Pick<PluginCommand, "slots">, ctx: { selection: str
   return out;
 }
 
-/** the commands of a slot grouped by plugin, in the plugins' order (Tools ▸ Plugin ▸ …) */
+/** the commands of a slot grouped by plugin, in the plugins' order (Settings ▸ Extensions ▸ Commands of the plugins) */
 export function byPlugin(state: PluginState, slot: SlotName): Array<{ plugin: PluginInfo; commands: PluginCommand[] }> {
   const out: Array<{ plugin: PluginInfo; commands: PluginCommand[] }> = [];
   for (const p of state.plugins) {

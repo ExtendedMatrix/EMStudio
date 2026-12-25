@@ -86,7 +86,7 @@
       </div>
       <!-- sync stays in the DOM (hidden) so its existing handler is reused;
            the Mode menu drives connect/disconnect. -->
-      <button id="btn-sync" class="hidden" title="Connect to Blender/EMtools for live selection sync" data-i18n="toolbar.sync">Sync</button>
+      <button id="btn-sync" class="hidden" title="Connect to Blender/EM Tools for live selection sync" data-i18n="toolbar.sync">Sync</button>
       <!-- MICRO-PULIZIA p.1 · the unsaved-changes dot moved beside the name, in the name strip -->
       <span class="tb-sep"></span>
       <!-- HDR1 · WORKSPACE TABS — the master header's only switcher, and the one
@@ -107,9 +107,9 @@
         class="hidden"
         title="Graph-view layout algorithm (Graph view only)"
       >
-        <option value="layered">Layered</option>
-        <option value="radial">Radial</option>
-        <option value="force">Force</option>
+        <option value="layered" data-i18n="gview.algo.layered">Layered</option>
+        <option value="radial" data-i18n="gview.algo.radial">Radial</option>
+        <option value="force" data-i18n="gview.algo.force">Force</option>
       </select>
       <button id="btn-layout" class="hidden" title="Recompute the swimlane layout (em-core, same engine as the CLI)" data-i18n="toolbar.layout">Layout</button>
       <input type="file" id="file-input" accept=".json,.em.json,.emj,.graphml" hidden />
@@ -386,7 +386,7 @@
          brings it back. -->
     <div id="conflict-panel" class="hidden" role="dialog" aria-label="Conflitti"></div>
     <!-- WIN7 · the floating one-shot tool. A tool is not an editor: it is opened
-         from Tools ▸, it does one job, and it goes away — so it floats over the
+         from a menu or F3, it does one job, and it goes away — so it floats over the
          arrangement instead of taking an area from it. The panel it shows is
          MOVED in from `#side` and moved back on close, the same re-parenting the
          window surfaces use: one implementation of StratiMiner, wherever it is
@@ -615,9 +615,7 @@
           </section>
           <section data-settings-tab="viewers" class="settings-sect">
             <h4 data-i18n="settings.viewer">3D viewer</h4>
-            <p class="settings-hint" data-i18n="settings.viewerHint">
-              Where the 3D lives.
-            </p>
+            <p class="settings-hint" data-i18n="settings.viewerHint">The ATON server of the 3D blocks. EMStudio draws 3D by itself (the Space and the viewer, Settings ▸ Viewers ▸ Big 3D assets); this address is for the scenes and resources the graph declares on ATON — Heriverse is the ATON web app that reads this same graph. Only the server's address is needed: the reference (a scene or resource id) is in the graph. Left empty, a 3D block says so instead of staying silent.</p>
             <label
               ><span data-i18n="settings.atonServer">ATON server</span>
               <input
@@ -696,10 +694,10 @@
             <!-- MICRO-ME4 · the tilesets in a thread of their own (off by default) -->
             <label class="settings-check">
               <input id="set-space-worker" type="checkbox" />
-              <span data-i18n="settings.spaceWorker">Draw the tilesets in a thread of their own (experimental)</span>
+              <span data-i18n="settings.spaceWorker">Draw the Space in a thread of its own</span>
             </label>
             <p class="settings-hint">
-              <span data-i18n="settings.spaceWorkerHint">The tiles are downloaded, decoded and drawn outside the interface: the graph and the tables stay fluid while a large tileset loads. It applies to the tilesets opened after the change.</span>
+              <span data-i18n="settings.spaceWorkerHint">The Space — its tilesets, models, proxies, sketches and grid — is drawn outside the interface, and the tiles are downloaded and decoded there: the graph and the tables stay fluid while a large tileset loads. With the globe or Gaussian splats the interface draws the Space as before (the tilesets stay outside). On by default on a Mac (the desktop app and Safari), off elsewhere until you tick it. It applies to the Spaces opened after the change.</span>
               <span id="set-space-worker-hint"></span>
             </p>
             <p class="settings-hint">
@@ -802,11 +800,7 @@
           </section>
           <section data-settings-tab="connections" class="settings-sect" id="settings-sect-sync">
             <h4 data-i18n="settings.appsTitle">Synchronised apps</h4>
-            <p class="settings-hint" data-i18n="settings.blenderHint">
-              Live sync with a tool on this machine or your network (ADR-002):
-              the chosen tool is the host and runs the WebSocket server;
-              EMStudio is the client.
-            </p>
+            <p class="settings-hint" data-i18n="settings.blenderHint">Live sync with a tool on this machine or your network: the chosen tool (Blender with EM Tools) keeps the connection open, and EMStudio connects to it.</p>
             <label
               ><span data-i18n="settings.syncWith">Sync with</span>
               <select id="set-sync-tool"></select>
@@ -893,9 +887,7 @@
           <section data-settings-tab="advanced" class="settings-sect" id="settings-sect-ai">
             <h4 data-i18n="settings.aiProvider">AI provider</h4>
             <p class="settings-why" id="set-ai-why" hidden></p>
-            <p class="settings-hint" data-i18n="settings.aiHint">
-              Who writes the narrative drafts.
-            </p>
+            <p class="settings-hint" data-i18n="settings.aiHint">Who answers when EMStudio asks an AI: the narrative drafts, the facing text of a translation, the reading proposed for a document, the AI scouting of the proxies and em.ai in the Python console use this provider and this model; StratiMiner uses this provider with its own model for the extraction. The key is never saved by this window: in the desktop app it goes into the system keychain; on the web it stays in the memory of the service that generates, for this session only. Either way that service reads it at the moment of the call. It never enters the em.json, the browser's storage, the logs, or this window after saving — and there is no way to read it back from here.</p>
             <label
               ><span data-i18n="settings.aiProviderLabel">Provider</span>
               <select id="set-ai-provider"></select>

@@ -359,7 +359,7 @@ export function isExcludedModel(model: string): boolean {
  *  listed — the two «(soon)» rows are gone until they work. */
 export const SYNC_TOOLS: { value: string; label: string; enabled: boolean }[] =
   [
-    { value: "blender", label: "Blender · EMtools", enabled: true },
+    { value: "blender", label: "Blender · EM Tools", enabled: true },
   ];
 
 function clone(s: Settings): Settings {

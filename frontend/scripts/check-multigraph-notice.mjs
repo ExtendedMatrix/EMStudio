@@ -90,8 +90,8 @@ try {
   eq(slots.map((s) => s.name), ["Scavo archeologico", "Scavo archeologico II", "Saggio B"], "every member is a slot, «Scavo archeologico|II» too");
   eq(slots.findIndex((s) => s.active), 1, "the active one is active_graph_id («Scavo archeologico|II»)");
   let t = await toastOf(page);
-  ok(t.shown && t.text.startsWith("This file contains 3 studies: you will find them in the Multigraph panel"), `en: the notice — «${t.text}»`);
-  eq(t.buttons, ["Open Multigraph"], "en: one button, Open Multigraph");
+  ok(t.shown && t.text.startsWith("This file contains 3 studies: you will find them in the Outliner panel"), `en: the notice — «${t.text}»`);
+  eq(t.buttons, ["Open Outliner"], "en: one button, Open Outliner (MICRO-PT118: the window it opens)");
   const log = await page.evaluate(() => window.__EM_DRAG__.logTail(30).join("\n"));
   ok(/3 graphs open — the active one is «Scavo archeologico II»/.test(log), "the long sentence (which one is active) stays in the Log");
   const before = await page.evaluate(() => ({ n: window.__EM_DRAG__.wins().filter((w) => w.type === "emtree" || w.type === "outliner").length,
@@ -109,8 +109,8 @@ try {
   // ── 3 graphs, Italian ──
   page = await openWith(three, "/tmp/tre.em.json", "it");
   t = await toastOf(page);
-  ok(t.shown && t.text.startsWith("Questo file contiene 3 studi: li trovi nel pannello Multigrafo"), `it: the notice — «${t.text}»`);
-  eq(t.buttons, ["Apri Multigrafo"], "it: one button, Apri Multigrafo");
+  ok(t.shown && t.text.startsWith("Questo file contiene 3 studi: li trovi nel pannello Outliner"), `it: the notice — «${t.text}»`);
+  eq(t.buttons, ["Apri Outliner"], "it: one button, Apri Outliner");
   await page.context().close();
 
   // ── G5's question comes first; the notice after it, counting what is left ──
@@ -121,7 +121,7 @@ try {
   await page.waitForTimeout(500);
   t = await toastOf(page);
   ok(t.shown && t.text.startsWith("This file contains 2 studies:"), `after «Remove it» the notice counts 2 studies («${t.text}»)`);
-  eq(t.buttons, ["Open Multigraph"], "…with its button");
+  eq(t.buttons, ["Open Outliner"], "…with its button");
   await page.context().close();
 
   // ── one graph: nothing said ──
@@ -129,7 +129,7 @@ try {
     page = await openWith(doc, "/tmp/uno.em.json", "en");
     t = await toastOf(page);
     eq((await page.evaluate(() => window.__EM_DRAG__.slots())).length, 1, `${what}: one slot`);
-    ok(!/studies/.test(t.text) && !t.buttons.includes("Open Multigraph"), `${what}: no notice («${t.shown ? t.text : ""}»)`);
+    ok(!/studies/.test(t.text) && !t.buttons.includes("Open Outliner"), `${what}: no notice («${t.shown ? t.text : ""}»)`);
     await page.context().close();
   }
   eq(errors, [], "no page error");

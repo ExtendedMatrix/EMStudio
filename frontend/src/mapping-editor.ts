@@ -6,7 +6,9 @@
  * shape into a **mapping file** that importers then apply, dynamically or baked.
  * One makes a graph, the other makes an instrument. Both are one-shot tools that
  * exist to produce an artefact and get out of the way — which is why this is a
- * floating tool under Tools ▸ and not a window you arrange a project around.
+ * floating tool («Read with a mapping»: the EMtree's auxiliary files and StratiMiner
+ * open it; File ▸ Import ▸ Table with a mapping… opens its small sister since PT83)
+ * and not a window you arrange a project around.
  *
  * The gesture: drop in a source (a table or an XML) → see every field with three
  * of its values → say for each what it MEANS → say how the fields connect →

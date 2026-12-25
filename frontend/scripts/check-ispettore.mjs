@@ -25,7 +25,8 @@ const IT = M.dictionaryOf("it"), EN = M.dictionaryOf("en");
 
 const bad = Object.entries(IT).filter(([, v]) => /\binspector\b/i.test(v)).map(([k, v]) => `${k}: ${v}`);
 ok(bad.length === 0, `«Ispettore» in Italian:\n  ${bad.join("\n  ")}`);
-ok(Object.values(IT).filter((v) => /\b[Ii]spettore\b/.test(v)).length >= 70, "the Italian says «Ispettore» (70 values at least)");
+// 70 at PT117; MICRO-PT118 removed two dead keys that said it (ws.studioHint, win.defaultLayout)
+ok(Object.values(IT).filter((v) => /\b[Ii]spettore\b/.test(v)).length >= 68, "the Italian says «Ispettore» (68 values at least)");
 ok(/Ispettore/.test(IT["feat.endTransformed.desc"]) && /nell'Ispettore ▸ Finisce in/.test(IT["feat.endTransformed.desc"]),
    "«in Inspector ▸» became «nell'Ispettore ▸», with its preposition");
 ok(Object.values(EN).some((v) => /\bInspector\b/.test(v)), "the English keeps «Inspector»");

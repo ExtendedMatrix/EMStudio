@@ -234,7 +234,7 @@ export function nodeStyle(nodeType?: string): NodeStyle {
 // Edge types missing from the datamodel get quiet structural defaults;
 // is_after is the stratigraphic sequence and stays prominent.
 const EDGE_FALLBACK: Record<string, EdgeStyle> = {
-  is_after: { color: "#2b2b2b", dash: [], width: 1.6, label: "Is After" },
+  is_after: { color: "#2b2b2b", dash: [], width: 1.6, label: "Is after" },
   is_in_paradata_nodegroup: {
     color: "#c9a86a",
     dash: [3, 3],
