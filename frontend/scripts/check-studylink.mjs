@@ -387,7 +387,7 @@ console.log("\n6f · THE ZERO RUNG: a refusal names the gesture you HAVE");
   for (const key of ["study.restricted", "members.joinNeedsIdentity"]) {
     const found = i18n.match(new RegExp(`"${key}": "([^"]*)"`));
     ok(found, `${key} exists`);
-    ok(!Sorg.prosa(found[1], "sign in"),
+    ok(!Sorg.prosa(found[1], "sign in") && !Sorg.prosa(found[1], "log in"),
        `${key} states the FACT and leaves the instruction to the rung — it used `
        + "to end «Sign in and open it again», which on a clean profile named a "
        + "step the chip was not offering");

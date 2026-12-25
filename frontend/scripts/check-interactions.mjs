@@ -5493,7 +5493,7 @@ if (K_NODE) test("TK1.live", "T-K1 dal vivo · nodo del dev stack, utente dev in
   const secs = Math.round((Date.now() - t0) / 1000);
   await ctx.close();
   return { pass: /em\.localhost:8443/.test(first) && /node reachable/.test(first)
-      && /em\.localhost/.test(inRoom) && /^Room Cantiere · demo \(due container\) · em\.localhost \|/.test(inRoom) && !/not signed in/.test(inRoom)
+      && /em\.localhost/.test(inRoom) && /^Room Cantiere · demo \(due container\) · em\.localhost \|/.test(inRoom) && !/not (?:signed|logged) in/.test(inRoom)
       && /node not reachable/.test(off) && secs <= 30 && !errors.length,
     detail: { first, inRoom, off, secs, errors } };
 });
@@ -7358,7 +7358,7 @@ test("DC4.who", "DOVE-CHI-MENU p.4 · «Chi sei» a destra della barra: dichiara
   return { pass: d.state === "declared" && d.border === "dashed" && !d.mark && v.state === "verified" && v.border === "solid" && !v.mark
       && a.state === "accredited" && a.border === "solid" && a.mark && d.last === "who" && !d.footerChip
       && d.title.startsWith(`Editor Uno · ${ID}`) && /tratteggiato/.test(d.title) && /pieno/.test(d.title)
-      && verifyButtons.length === 1 && !seen.panel.buttons.some((b) => /Sign in to the node|Entra nel nodo/.test(b))
+      && verifyButtons.length === 1 && !seen.panel.buttons.some((b) => /Log in to the node|Accedi al nodo|Sign in to the node|Entra nel nodo/.test(b))
       && !d.errors && !v.errors && !a.errors,
     detail: { seen } };
 });

@@ -101,7 +101,7 @@ WORDS: Dict[str, Dict[str, str]] = {
                     "it": "nessun job «{job}» su questa macchina: aprilo con em.ai.job(…)"},
     "job_bad": {"en": "em.ai.job: a name and a ceiling (max_calls or max_tokens greater than 0) are needed",
                 "it": "em.ai.job: servono un nome e un tetto (max_calls o max_tokens maggiore di 0)"},
-    "no_node": {"en": "em.ai.{what}: EMStudio is not connected to a StratiGraph node (or not signed in)",
+    "no_node": {"en": "em.ai.{what}: EMStudio is not connected to a StratiGraph node (or not logged in)",
                 "it": "em.ai.{what}: EMStudio non è collegato a un nodo StratiGraph (o l'accesso non è fatto)"},
     "no_room": {"en": "em.ai.deposit: this session is not bound to a room of the node: open the document "
                       "from its room, then deposit",

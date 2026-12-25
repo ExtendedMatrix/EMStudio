@@ -63,7 +63,7 @@ C.setLocale("it");
 eq(C.t("pair.needs", { steps: W.needKeys(["node", "login"]).map((k) => C.t(k)).join(" → ") }), "serve: scegli un nodo → accedi",
    "the sentence, in Italian: «serve: scegli un nodo → accedi»");
 C.setLocale("en");
-eq(C.t("pair.needs", { steps: W.needKeys(["author", "node", "login"]).map((k) => C.t(k)).join(" → ") }), "needs: say who signs → choose a node → sign in",
+eq(C.t("pair.needs", { steps: W.needKeys(["author", "node", "login"]).map((k) => C.t(k)).join(" → ") }), "needs: say who signs → choose a node → log in",
    "…and in English");
 // the SignOp gate of MICRO-TESTATA-CLOUD stays coherent with the pair
 for (const op of ["publish", "roomCreate", "roomBring"]) {

@@ -137,7 +137,7 @@ print(json.dumps({"out": out, "nosign": nosign, "none": none, "raw": json.dumps(
   ok(r.seen.some((s) => s.path === "/node/v1/models" && s.auth === "Bearer tok-person"), "node: the person's token as a Bearer");
   ok(!r.raw.includes("tok-person"), "node: the token is never in the answer");
   eq([r.nosign.ok, r.nosign.code, r.nosign.status], [false, "refused", 401], "node: not signed in → refused (401)");
-  ok(/sign-in/.test(r.nosign.error) && /by hand/.test(r.nosign.error), "node: the 401 said with its sentence");
+  ok(/login/.test(r.nosign.error) && /by hand/.test(r.nosign.error), "node: the 401 said with its sentence");
   eq([r.none.ok, r.none.code], [false, "no-node"], "node: no node connected → said");
 }
 

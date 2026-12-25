@@ -628,7 +628,7 @@ def _list_error(exc: BaseException, address: str, url: str) -> Dict[str, Any]:
         if code in (401, 403):
             return {"code": "refused", "status": code,
                     "error": f"{address} refused the list ({code}): it wants a "
-                             "key or a sign-in. Write the model by hand meanwhile."}
+                             "key or a login. Write the model by hand meanwhile."}
         if code == 404:
             return {"code": "no-list", "status": code,
                     "error": f"{address} has no list of models at {url} (404). "
@@ -847,7 +847,7 @@ class NodeProvider(LLMProvider):
                            "connect one (Settings ▸ Connections) or choose "
                            "another provider.", status=501)
         if not _node_token():
-            raise LLMError(f"not signed in to {self.base_url}: sign in to ask "
+            raise LLMError(f"not logged in to {self.base_url}: log in to ask "
                            "its models.", status=501)
         if self.choice and not self.choice.startswith("role:") \
                 and is_excluded_model(self.choice):
@@ -880,8 +880,8 @@ class NodeProvider(LLMProvider):
                 warning = detail.get("warning") if isinstance(detail.get("warning"), dict) else None
                 detail = detail.get("message") or ""
             if exc.code == 401:
-                raise LLMError(f"{self.base_url} did not accept the sign-in "
-                               "(401): sign in again.", status=502) from None
+                raise LLMError(f"{self.base_url} did not accept the login "
+                               "(401): log in again.", status=502) from None
             # 409 is the node's question before a call that leaves the
             # ecosystem: its sentence, as it is, and its pieces
             raise LLMError(str(detail or f"{self.base_url}/v1/ask answered "
@@ -948,7 +948,7 @@ def _node_call(method: str, path: str, body: Any = None, *, data: Optional[bytes
     if not base:
         raise LLMError("EMStudio is not connected to a StratiGraph node.", status=501)
     if not _node_token():
-        raise LLMError(f"not signed in to {base}: sign in first.", status=501)
+        raise LLMError(f"not logged in to {base}: log in first.", status=501)
     if data is None and body is not None:
         data = json.dumps(body).encode("utf-8")
     headers = {"accept": "application/json", "authorization": f"Bearer {_node_token()}"}
@@ -970,7 +970,7 @@ def _node_call(method: str, path: str, body: Any = None, *, data: Optional[bytes
             warning = detail.get("warning") if isinstance(detail.get("warning"), dict) else None
             detail = detail.get("message") or detail.get("sentence") or ""
         if exc.code == 401:
-            raise LLMError(f"{base} did not accept the sign-in (401): sign in again.",
+            raise LLMError(f"{base} did not accept the login (401): log in again.",
                            status=502) from None
         raise LLMError(str(detail or f"{base}{path} answered {exc.code}"),
                        status=exc.code if exc.code in (400, 403, 404, 409, 413, 422, 429, 503) else 502,
