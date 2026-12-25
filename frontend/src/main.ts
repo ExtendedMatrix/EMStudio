@@ -1919,6 +1919,15 @@ const touchedViews = new Set<string>();
  *  because re-framing a camera aimed at a rectangle it no longer has is the
  *  difference between a live area and an empty-looking one. */
 const framedSizes = new Map<string, string>();
+/** MICRO-PT122 · the Matrix views the app framed while the view layout was
+ *  still on its way (`matrixUnsettled`). The first frame was the archival
+ *  layout's — on epochs48 the 35 implicit paradata groups still among the
+ *  boxes (129 against 94), the drawing 43 % taller (7 254 against 5 084):
+ *  the phases' bands thinner than their labels, so 0 labels where the settled frame shows 22. When the view
+ *  layout lands, a camera nobody touched is framed again, ONCE: an edit later
+ *  never moves it. Which of the two came first was a race (the first paint
+ *  against em-core's run), so two openings of one graph framed differently. */
+const framedUnsettled = new Set<string>();
 
 /** Record that this window's camera is now the user's, not the app's. */
 function markCameraTouched(winId: string, v: ViewKind): void {
@@ -1941,6 +1950,7 @@ function viewportFor(winId: string, v: ViewKind): Viewport {
 function resetWindowCameras(): void {
   winViewports.clear();
   framedViews.clear();
+  framedUnsettled.clear();
   touchedViews.clear();
   framedSizes.clear();
 }
@@ -4455,7 +4465,7 @@ window.__EM_SCENE__ = () => {
   },
   matrixSettled: () => ({
     view: !!matrixViewLayout,
-    pending: matrixViewQueued || matrixViewRunning > 0 || (!!store && matrixViewSig !== matrixViewSigNow()),
+    pending: matrixUnsettled(),
     sliding: !!slideRun,
   }),
   matrixGeom: () => {
@@ -5130,6 +5140,7 @@ function paintGraphWindow(p: GraphPaint): void {
     framedSizes.set(key, size);
     framedNow = true;
   }
+  if (framedNow && p.mode === "matrix" && (matrixUnsettled() || !matrixViewLayout)) framedUnsettled.add(key);
   const selectedEdgeIdx = selectedEdge
     ? s.edges.findIndex((se) => sameEdge(se.edge, selectedEdge!))
     : -1;
@@ -10736,7 +10747,7 @@ function startSlide(before: SlideSnap | null): void {
     for (const sc of new Set(run.items.map((i) => i.s))) invalidateRoutes(sc);
     draw();
     if (t < 1) frameHost().requestAnimationFrame(step);
-    else slideRun = null;
+    else { slideRun = null; releaseProvisionalFrames(); }   // MICRO-PT122
   };
   frameHost().requestAnimationFrame(step);
 }
@@ -11173,6 +11184,26 @@ async function refreshMatrixViewLayout(): Promise<void> {
   } finally {
     matrixViewRunning--;
   }
+  releaseProvisionalFrames();
+}
+/** MICRO-PT122 · the view layout has landed and the scene has slid to it: the
+ *  frames made before, on a camera nobody touched since, are made again on the
+ *  settled scene (once). Called when a run ends and when a slide ends — the
+ *  slide (SLIDE_MS) moves the boxes from the old places, so its first frame
+ *  still has the old bounds */
+function releaseProvisionalFrames(): void {
+  if (!framedUnsettled.size || matrixUnsettled() || !matrixViewLayout || slideRun) return;
+  let again = false;
+  for (const key of framedUnsettled) if (!touchedViews.has(key) && framedViews.delete(key)) again = true;
+  framedUnsettled.clear();
+  if (again) draw();
+}
+/** MICRO-PT122 · the Matrix's view layout is still on its way (queued, running,
+ *  or stale). A frame made before the FIRST view layout of a document is
+ *  provisional too (`!matrixViewLayout`): the first paint may come before any
+ *  run is queued — the archival layout's scene, framed */
+function matrixUnsettled(): boolean {
+  return matrixViewQueued || matrixViewRunning > 0 || (!!store && matrixViewSig !== matrixViewSigNow());
 }
 let matrixViewRunning = 0;
 async function refreshMatrixViewLayoutRun(sig: string, doc: EmDocument): Promise<void> {
@@ -13487,6 +13518,12 @@ function loadDocument(
   // A room's document is not a file: every person entering would send the same
   // edit (measured: GL6.room, two clients, two operations nobody asked for) — there
   // it is said, not written; the file is corrected where it is opened as a file
+  // MICRO-PT122 · the graph as the file brought it, before the open completes
+  // it: a file without positions is laid out on THIS. The study born below
+  // (PT92 S1) takes two fresh UUIDs, and em-core's arrangement follows its
+  // input to the id — measured on epochs48: every opening laid the units out
+  // differently (lanes 5 084 or 7 254 high), and the first frame with them
+  const asFiled = { ...loaded.doc.graph, nodes: [...loaded.doc.graph.nodes], edges: [...loaded.doc.graph.edges] };
   const completedAtOpen: string[] = [];
   if (loaded.geoOutsideGraphParadata()) {
     const g = loaded.geoPositionNode();
@@ -13567,7 +13604,7 @@ function loadDocument(
     });
   } else {
     logInfo("no stored positions — computing a fresh layout via em-core");
-    void runLayout(true, loaded, false, true)
+    void runLayout(true, loaded, false, true, false, false, asFiled)
       .then(() => {
         applyRoomMatrix(loaded, true);  // MICRO-STANZA-POSIZIONI · a room's positions, on it
         if (store !== loaded) return;   // laid out in its own store; the front is another graph's
@@ -82902,7 +82939,10 @@ async function runLayout(fresh: boolean, target: DocumentStore | null = store,
                          /** MICRO-Q p.1 · «Riordina tutto»: the groups the hand fixed are freed */
                          releaseGroups = false,
                          /** MICRO-V · «Disponi riducendo gli incroci» (D, this run only) */
-                         reduceCrossings = false): Promise<ReducedCrossings | null> {
+                         reduceCrossings = false,
+                         /** MICRO-PT122 · the graph as the FILE brought it (`initial`): what the
+                          *  open completed (a study born with fresh ids, PT92 S1) is not laid out */
+                         graphAsFiled?: EmDocument["graph"]): Promise<ReducedCrossings | null> {
   // F4 · the store asked for, held across the awaits (see `reassertSizes`)
   const st = target;
   if (!st) return null;
@@ -82922,7 +82962,7 @@ async function runLayout(fresh: boolean, target: DocumentStore | null = store,
     ? { pinned: prev?.pinned, anchors: prev?.anchors }
     : prev;
   const layout = await perfTimeAsync("runLayout", () =>
-    computeLayout(st.doc.graph, sketch),
+    computeLayout(graphAsFiled ?? st.doc.graph, sketch),
   );
   // MICRO-V · «Disponi riducendo gli incroci»: the crossings are reduced on
   // what is SEEN — the view's graph laid out on this new archive with D — and

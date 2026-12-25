@@ -2580,8 +2580,12 @@ function drawLaneChips(ctx: CanvasRenderingContext2D, scene: Pick<Scene, "lanes"
     const laneLabelOf = new Map(scene.lanes.map((l) => [l.id, l.label]));
     // MICRO-MATRIX-FASI p.1 · a lane's RM chip is part of its head: no phase
     // label over it either
+    // MICRO-PT122 · …nor over another phase's label: two phases that start at
+    // the same height (a phase and its first sub-phase, or two bands stuck at
+    // the top of the view) put their chips one over the other (epochs48
+    // zoomed: overBand 1). The labels already placed are obstacles too.
     const clash = (x: number, y: number, w: number, h: number) =>
-      [...laneChipHits, ...rmChipHits].find((r) => x < r.x + r.w && r.x < x + w && y < r.y + r.h && r.y < y + h) ?? null;
+      [...laneChipHits, ...rmChipHits, ...bandLabelHits].find((r) => x < r.x + r.w && r.x < x + w && y < r.y + r.h && r.y < y + h) ?? null;
     for (const sb of scene.subBands) {
       const sy = sb.y * vp.scale + vp.y;
       const sh = sb.height * vp.scale;
@@ -2618,8 +2622,8 @@ function drawLaneChips(ctx: CanvasRenderingContext2D, scene: Pick<Scene, "lanes"
         const w = ctx.measureText(label).width;
         let x = RAIL + 14 + (sb.depth ?? 0) * 16;
         const y = sy + (sh - 10) / 2;
-        const c = clash(x, y, w, 10);
-        if (c) x = c.x + c.w + 6;
+        // beside whatever it would cover, until nothing is under it
+        for (let c = clash(x, y, w, 10), k = 0; c && k < 16; c = clash(x, y, w, 10), k++) x = c.x + c.w + 6;
         ctx.fillStyle = canvasTheme().labelMuted;
         ctx.textBaseline = "top";
         ctx.fillText(label, x, y);
@@ -2645,12 +2649,16 @@ function drawLaneChips(ctx: CanvasRenderingContext2D, scene: Pick<Scene, "lanes"
       const warnSpace = hasWarn ? WARN_W + 4 : 0;
       const chipW = 7 + 5 + Math.max(nameW, boundsW) + warnSpace + tagSpace + 8;
       const chipH = hasBounds ? 30 : 17;
-      const hit = clash(chipX, ty - 1, chipW, chipH);
       // MICRO-TIL001 · a phase at the top of its epoch put its chip BESIDE the
       // epoch's («XX sec» · «2015» read as two siblings): it goes UNDER it,
-      // indented — the nesting reads — when the band has the room; else beside
-      if (hit && laneChipHits.includes(hit as typeof laneChipHits[number]) && hit.y + hit.h + 3 + chipH <= sy + sh - 2) ty = hit.y + hit.h + 4;
-      else if (hit) chipX = hit.x + hit.w + 6;
+      // indented — the nesting reads — when the band has the room; else beside.
+      // MICRO-PT122 · the same under another phase's label (a parent phase and
+      // its first sub-phase); and again until nothing is under the chip
+      for (let hit = clash(chipX, ty - 1, chipW, chipH), k = 0; hit && k < 16; hit = clash(chipX, ty - 1, chipW, chipH), k++) {
+        const stack = laneChipHits.includes(hit as typeof laneChipHits[number]) || bandLabelHits.includes(hit as typeof bandLabelHits[number]);
+        if (stack && hit.y + hit.h + 3 + chipH <= sy + sh - 2) ty = hit.y + hit.h + 4;
+        else chipX = hit.x + hit.w + 6;
+      }
       const selectedBand = sb.phaseId === state.selectedId;
       // same rule as the lane chip: a coloured phase fills its own colour and
       // takes labelOn for the ink; the residual band (the epoch) has no colour
