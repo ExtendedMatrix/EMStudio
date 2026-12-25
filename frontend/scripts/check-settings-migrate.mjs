@@ -58,8 +58,11 @@ eq(fresh.getSettings().sync.nodes, [], "a new profile: no node");
 // the markup
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const tabs = [...html.matchAll(/data-settings-tab="([a-z]+)"/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i);
-eq(tabs, ["general", "identity", "viewers", "connections", "extensions", "addons", "advanced"],
-   "the tabs, by topic (MICRO-SEG08: Extensions and Third-party tools a group of their own, before Advanced)");
+// MICRO-PT123 p.10 · today's order: Colours and Vocabularies (the «look» group) after Connections
+eq(tabs, ["general", "identity", "viewers", "connections", "colours", "vocabularies", "extensions", "addons", "advanced"],
+   "the tabs, by topic (MICRO-SEG08: Extensions and Third-party tools a group of their own, before Advanced; Colours and Vocabularies the «look» group)");
+ok(/data-settings-tab="colours" data-settings-group="look"/.test(html) && /data-settings-tab="vocabularies" data-settings-group="look"/.test(html),
+   "Colours and Vocabularies: one group");
 ok(/data-settings-tab="extensions" data-settings-group="ext"/.test(html) && /data-settings-tab="addons" data-settings-group="ext"/.test(html),
    "Extensions and Third-party tools: one group, between thin lines");
 ok(!/data-settings-tab="sync"/.test(html), "«Sync» is gone");
