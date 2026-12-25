@@ -21,6 +21,7 @@ import { modelsRows, modelsTableHtml, type ModelsCtx } from "./models-sheet";
 import { listMayMove, listStep, ROW_KEYS } from "./list-keys";
 import { LEDGER_SHEETS, ledgerIds, ledgerTableHtml, type LedgerCtx, type LedgerSheet } from "./ledger-sheets";
 import { setColumnFilter } from "./table-tools";
+import { restIndexOf, sliceRows, SLICE_CHUNK, type RowSlices } from "./row-slices";
 import type { Space } from "./space";
 import type { DocumentStore } from "./model";
 import type { Win } from "./workspace";
@@ -179,6 +180,9 @@ export function addEmDataHost(host: EmDataHost): void {
   // MICRO-PANNELLI-OVERLAY-TABULAR p.2 · a column filter typed in a table of
   // this window: the head row's «Clear filters» and its count follow it
   host.body.addEventListener("tt:change", () => syncColumnFilters(host));
+  // MICRO-PT111 · a sort or a column filter works on every row: the ones still
+  // waiting come in first (table-tools asks, synchronously, before it applies)
+  host.body.addEventListener("tt:need-all", () => addAllSlices(host.body));
   // MICRO-PANNELLI-OVERLAY-TABULAR p.4 · ↑ ↓ pick the row before / after, as a
   // click: the body takes the keyboard when a row is clicked (tabIndex −1), and
   // only the Tabular that has it moves
@@ -204,9 +208,14 @@ function rowKeys(host: EmDataHost, e: KeyboardEvent): void {
   const el = e.target as HTMLElement;
   // a cell being written keeps its arrows; the column filters keep theirs
   if (el !== host.body && (!listMayMove(el as HTMLInputElement) || el.closest(".tt-filters, .tt-filter, .emdata-claimform-slot"))) return;
-  const rows = pickableRows(host.body);
+  let rows = pickableRows(host.body);
   const sel = rows.findIndex((tr) => tr.classList.contains("tv-sel-act"));
   const at = sel >= 0 ? sel : rows.findIndex((tr) => tr.classList.contains("emdata-current"));
+  // MICRO-PT111 · ↓ on the last rows written: the next slice first
+  if (e.key === "ArrowDown" && at >= rows.length - 2 && hasSlices(host.body)) {
+    addSlice(slicesOf.get(host.body)!, SLICE_CHUNK);
+    rows = pickableRows(host.body);
+  }
   const to = listStep(e.key, at, rows.length, ROW_KEYS);
   if (to === null) return;
   e.preventDefault();
@@ -641,6 +650,102 @@ function labelOfFor(sheet: TableView, ctx: ViewCtx, ix: ReturnType<typeof indexO
   };
 }
 
+// ── MICRO-PT111 · the rows that wait ───────────────────────────────────────
+interface Slices {
+  tbody: HTMLTableSectionElement;
+  /** the head as the renderer wrote it (the cell editors read their column's
+   *  name in it, before table-tools dresses it) */
+  head: HTMLTableSectionElement | null;
+  rest: string[];
+  next: number;
+  total: number;
+  more: HTMLElement | null;
+  io: IntersectionObserver | null;
+  wire: (part: HTMLElement) => void;
+}
+const slicesOf = new WeakMap<HTMLElement, Slices>();
+
+function moreHtml(shown: number, total: number): string {
+  return `<div class="emdata-more" data-more="1" role="status">` +
+    `<span>${escapeHtml(t("table.slices", { n: String(shown), total: String(total) }))}</span> ` +
+    `<button type="button" data-more-all="1">${escapeHtml(t("table.slicesAll", { total: String(total) }))}</button></div>`;
+}
+function hasSlices(body: HTMLElement): boolean {
+  const s = slicesOf.get(body);
+  return !!s && s.next < s.rest.length;
+}
+function forgetSlices(body: HTMLElement): void {
+  const s = slicesOf.get(body);
+  if (!s) return;
+  s.io?.disconnect();
+  slicesOf.delete(body);
+}
+function holdSlices(host: EmDataHost, sl: RowSlices, wire: (part: HTMLElement) => void): void {
+  const body = host.body;
+  const tbody = body.querySelectorAll<HTMLTableSectionElement>("tbody")[sl.tbodyIndex];
+  const more = body.querySelector<HTMLElement>(":scope > .emdata-more, .emdata-more");
+  if (!tbody) return;
+  const head = tbody.closest("table")?.tHead?.cloneNode(true) as HTMLTableSectionElement | undefined;
+  const s: Slices = { tbody, head: head ?? null, rest: sl.rest, next: 0, total: sl.total, more, io: null, wire };
+  slicesOf.set(body, s);
+  more?.querySelector<HTMLButtonElement>("[data-more-all]")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    addAllSlices(body);
+  });
+  // the end of the rows near the window's bottom: the next slice
+  if (more && typeof IntersectionObserver !== "undefined") {
+    s.io = new IntersectionObserver((entries) => {
+      if (!entries.some((en) => en.isIntersecting) || slicesOf.get(body) !== s) return;
+      addSlice(s, SLICE_CHUNK);
+      // still in sight after the slice: asked again (an observer says only changes)
+      if (s.io && s.more?.isConnected) { s.io.unobserve(s.more); s.io.observe(s.more); }
+    }, { root: body, rootMargin: "0px 0px 600px 0px" });
+    s.io.observe(more);
+  }
+}
+/** add `n` more of the waiting rows (wired before they enter the page) */
+function addSlice(s: Slices, n: number): void {
+  if (s.next >= s.rest.length || !s.tbody.isConnected) return;
+  const upTo = Math.min(s.rest.length, s.next + n);
+  const table = s.tbody.closest("table")!;
+  const tmp = document.createElement("table");
+  tmp.className = table.className;
+  tmp.innerHTML = `<tbody>${s.rest.slice(s.next, upTo).join("")}</tbody>`;
+  if (s.head) tmp.prepend(s.head.cloneNode(true));
+  s.wire(tmp);
+  const rows = [...tmp.tBodies[0].rows];
+  s.tbody.append(...rows);
+  s.next = upTo;
+  // table-tools takes them into its order and its filters
+  table.dispatchEvent(new CustomEvent("tt:rows"));
+  if (s.next >= s.rest.length) {
+    s.io?.disconnect();
+    s.io = null;
+    s.more?.remove();
+    s.more = null;
+  } else {
+    const span = s.more?.querySelector("span");
+    if (span) span.textContent = t("table.slices", { n: String(s.total - (s.rest.length - s.next)), total: String(s.total) });
+  }
+}
+function addAllSlices(body: HTMLElement): void {
+  const s = slicesOf.get(body);
+  if (s) addSlice(s, s.rest.length);
+}
+/**
+ * MICRO-PT111 · the row of `id` written in every table that keeps it waiting —
+ * before a lookup by `data-row` / `data-id` (the selection's mark, «Zoom to
+ * selection», the focus in the tables). Rows up to it, by whole slices.
+ */
+export function emdataRowFor(id: string): void {
+  for (const h of hosts) {
+    const s = slicesOf.get(h.body);
+    if (!s || s.next >= s.rest.length) continue;
+    const i = restIndexOf(s.rest.slice(s.next), id, escapeAttr);
+    if (i >= 0) addSlice(s, Math.ceil((i + 1) / SLICE_CHUNK) * SLICE_CHUNK);
+  }
+}
+
 // ── drawing ─────────────────────────────────────────────────────────────────
 function renderEmDataInto(host: EmDataHost): void {
   const body = host.body;
@@ -648,6 +753,9 @@ function renderEmDataInto(host: EmDataHost): void {
   if (body.scrollTop) host.place?.remember(body.scrollTop);
   const keepScroll = (): void => {
     if (!wasAt) return;
+    // MICRO-PT111 · the reading position further down than the rows written
+    const sl = slicesOf.get(body);
+    while (sl && sl.next < sl.rest.length && body.scrollHeight < wasAt + body.clientHeight) addSlice(sl, SLICE_CHUNK);
     body.scrollTop = wasAt;
     if (body.scrollTop !== wasAt) requestAnimationFrame(() => { body.scrollTop = wasAt; });
     host.place?.remember(wasAt);
@@ -760,11 +868,18 @@ function renderEmDataInto(host: EmDataHost): void {
   // the count lives in the filter bar, next to what it counts
   if (countEl) countEl.textContent = "";
 
+  // MICRO-PT111 · a long sheet arrives in slices (row-slices.ts): the first
+  // rows now, the others when they are needed
+  forgetSlices(body);
+  const sl = sliceRows(content);
+  if (sl) content = sl.html + moreHtml(sl.total - sl.rest.length, sl.total);
   if (barEl) {
     barEl.innerHTML = filterBarHtml(host, st, defs, count);
     body.innerHTML = content;
   } else body.innerHTML = filterBarHtml(host, st, defs, count) + content;
-  wireBody(host, store, st);
+  const memo: { sheetRows?: Set<string> } = {};
+  wireBody(host, store, st, undefined, memo);
+  if (sl) holdSlices(host, sl, (part) => wireBody(host, store, st, part, memo));
   syncColumnFilters(host);
   if (hadFocus) {
     const f = (barEl ?? body).querySelector<HTMLInputElement>(".fq");
@@ -1090,7 +1205,16 @@ function issuesTableHtml(rows: ViewCtx["issues"], ctx: ViewCtx, ix: ReturnType<t
 }
 
 // ── wiring ──────────────────────────────────────────────────────────────────
-function wireBody(host: EmDataHost, store: DocumentStore, st: TableState): void {
+/** `part`: MICRO-PT111 · the rows of a slice added later (`addSlice`), wired
+ *  before they enter the page — the bar, the tabs and the hint are the
+ *  first drawing's, and the sheet's rows (`memo`) are read once per drawing */
+function wireBody(host: EmDataHost, store: DocumentStore, st: TableState,
+                  part?: HTMLElement, memo: { sheetRows?: Set<string> } = {}): void {
+  const scope: HTMLElement = part ?? host.body;
+  if (!part) wireBar(host, st);
+  wireRows(host, store, st, scope, !part, memo);
+}
+function wireBar(host: EmDataHost, st: TableState): void {
   const body = host.body;
   const win = host.win;
   // the filter row: in the window's bar, or at the top of the body
@@ -1126,12 +1250,17 @@ function wireBody(host: EmDataHost, store: DocumentStore, st: TableState): void 
     closePop();
     renderEmData();
   });
+}
+function wireRows(host: EmDataHost, store: DocumentStore, st: TableState, scope: HTMLElement,
+                  whole: boolean, memo: { sheetRows?: Set<string> }): void {
+  const body = host.body;
+  const win = host.win;
   // a node named anywhere in a view (a card, a link, a computed row) is a pick
-  body.querySelectorAll<HTMLElement>("[data-go]").forEach((el) =>
+  scope.querySelectorAll<HTMLElement>("[data-go]").forEach((el) =>
     el.addEventListener("click", (e) => { e.stopPropagation(); onRowPicked(el.dataset.go!); }));
   // MICRO-VIEWER-UNICO p.6 · a combiner's «n interpretations»: the Interpretations
   // sheet of THIS window, filtered on that combiner (the column filter, as by hand)
-  body.querySelectorAll<HTMLElement>("[data-ledger-show]").forEach((el) =>
+  scope.querySelectorAll<HTMLElement>("[data-ledger-show]").forEach((el) =>
     el.addEventListener("click", (e) => {
       e.stopPropagation();
       const name = el.dataset.ledgerShow!;
@@ -1143,21 +1272,21 @@ function wireBody(host: EmDataHost, store: DocumentStore, st: TableState): void 
       });
       at(10);
     }));
-  body.querySelectorAll<HTMLElement>("[data-show-matrix]").forEach((el) =>
+  scope.querySelectorAll<HTMLElement>("[data-show-matrix]").forEach((el) =>
     el.addEventListener("click", (e) => { e.stopPropagation(); onShowInMatrix(el.dataset.showMatrix!); }));
   // MICRO-SPAZIO-COMPATTO p.8 / p.10 · the models' eye, «solo con proxy»
-  if (body.querySelector("[data-mdl-eye], [data-only-proxy]")) {
+  if (scope.querySelector("[data-mdl-eye], [data-only-proxy]")) {
     const mctx = getSpace()?.ctx;
-    body.querySelectorAll<HTMLElement>("[data-mdl-eye]").forEach((el) =>
+    scope.querySelectorAll<HTMLElement>("[data-mdl-eye]").forEach((el) =>
       el.addEventListener("click", (e) => { e.stopPropagation(); mctx?.toggleEye?.(el.dataset.mdlEye!); }));
-    body.querySelectorAll<HTMLInputElement>("[data-only-proxy]").forEach((el) => {
+    scope.querySelectorAll<HTMLInputElement>("[data-only-proxy]").forEach((el) => {
       el.addEventListener("click", (e) => e.stopPropagation());
       el.addEventListener("change", () => mctx?.setOnlyWithProxy?.(el.checked));
     });
   }
-  body.querySelectorAll<HTMLElement>("[data-open-doc]").forEach((el) =>
+  scope.querySelectorAll<HTMLElement>("[data-open-doc]").forEach((el) =>
     el.addEventListener("click", (e) => { e.stopPropagation(); onOpenDoc(el.dataset.openDoc!, el); }));
-  body.querySelectorAll<HTMLElement>("[data-id]").forEach((el) =>
+  scope.querySelectorAll<HTMLElement>("[data-id]").forEach((el) =>
     el.addEventListener("click", (e) => {
       if (el.matches("tr.tv-issue") && !el.dataset.verified && (e.metaKey || e.ctrlKey || e.shiftKey)
           && !(e.target as HTMLElement).closest("button, a, input, select")) {
@@ -1171,39 +1300,39 @@ function wireBody(host: EmDataHost, store: DocumentStore, st: TableState): void 
     }));
   // MICRO-PT11 · the Review's tabs above the warnings
   {
-    const outer = st.sheet === "Issues" ? issuesOuter?.(win) ?? null : null;
+    const outer = whole && st.sheet === "Issues" ? issuesOuter?.(win) ?? null : null;
     if (outer) wireOuterTabs(body, outer);
   }
-  body.querySelectorAll<HTMLButtonElement>("[data-issues-tab]").forEach((b) =>
+  scope.querySelectorAll<HTMLButtonElement>("[data-issues-tab]").forEach((b) =>
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       if (win) setWinCurrent(win, "table.issuesTab", b.dataset.issuesTab === "done" ? "done" : null);
       renderEmData();
     }));
-  body.querySelectorAll<HTMLAnchorElement>("a[data-orcid]").forEach((a) =>
+  scope.querySelectorAll<HTMLAnchorElement>("a[data-orcid]").forEach((a) =>
     a.addEventListener("click", (e) => e.stopPropagation()));
-  body.querySelectorAll<HTMLButtonElement>("[data-issue-act]").forEach((b) =>
+  scope.querySelectorAll<HTMLButtonElement>("[data-issue-act]").forEach((b) =>
     b.addEventListener("click", (e) => { e.stopPropagation(); runIssueAction(b.dataset.issueAct!); }));
   // CAMPAGNA · the Fix column: its controls are not a pick of the row
-  body.querySelectorAll<HTMLElement>(".wfix").forEach((el) => {
+  scope.querySelectorAll<HTMLElement>(".wfix").forEach((el) => {
     el.addEventListener("click", (e) => e.stopPropagation());
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
   });
-  body.querySelectorAll<HTMLSelectElement>("select[data-issue-fix]").forEach((sel) =>
+  scope.querySelectorAll<HTMLSelectElement>("select[data-issue-fix]").forEach((sel) =>
     sel.addEventListener("change", () => { if (sel.value) runIssueFix(sel.dataset.issueFix!, sel.value); }));
-  body.querySelectorAll<HTMLButtonElement>("[data-issue-fixbtn]").forEach((b) =>
+  scope.querySelectorAll<HTMLButtonElement>("[data-issue-fixbtn]").forEach((b) =>
     b.addEventListener("click", () => {
       const id = b.dataset.issueFixbtn!;
       const input = body.querySelector<HTMLInputElement>(`input[data-issue-fixin="${CSS.escape(id)}"]`);
       runIssueFix(id, input ? input.value : "");
     }));
-  body.querySelectorAll<HTMLInputElement>("input[data-issue-fixin]").forEach((inp) =>
+  scope.querySelectorAll<HTMLInputElement>("input[data-issue-fixin]").forEach((inp) =>
     inp.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "Enter") { e.preventDefault(); runIssueFix(inp.dataset.issueFixin!, inp.value); }
     }));
   // W2 · open / close a group of the same sentence
-  body.querySelectorAll<HTMLButtonElement>("[data-issue-group]").forEach((b) =>
+  scope.querySelectorAll<HTMLButtonElement>("[data-issue-group]").forEach((b) =>
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       const key = b.dataset.issueGroup!;
@@ -1212,7 +1341,7 @@ function wireBody(host: EmDataHost, store: DocumentStore, st: TableState): void 
     }));
   // MICRO-RITOCCHI-CHIARI p.2b · pick rows by hand (a box, a group's box, all
   // the rows on screen; ⌘/Shift-click on a row), then a verb over them
-  body.querySelectorAll<HTMLInputElement>("[data-issue-pick], [data-issue-pick-many]").forEach((cb) => {
+  scope.querySelectorAll<HTMLInputElement>("[data-issue-pick], [data-issue-pick-many]").forEach((cb) => {
     cb.addEventListener("click", (e) => e.stopPropagation());
     cb.addEventListener("change", () => {
       const ids = cb.dataset.issuePick ? [cb.dataset.issuePick] : (cb.dataset.issuePickMany ?? "").split(" ").filter(Boolean);
@@ -1220,14 +1349,14 @@ function wireBody(host: EmDataHost, store: DocumentStore, st: TableState): void 
       renderEmData();
     });
   });
-  body.querySelectorAll<HTMLButtonElement>("[data-issues-verb]").forEach((b) =>
+  scope.querySelectorAll<HTMLButtonElement>("[data-issues-verb]").forEach((b) =>
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       const verb = b.dataset.issuesVerb!;
       if (verb === "clear") { pickedIssueNodes.clear(); renderEmData(); return; }
       runIssuesPicked(verb, [...pickedIssueNodes]);
     }));
-  body.querySelectorAll<HTMLButtonElement>("[data-issue-bulk]").forEach((b) =>
+  scope.querySelectorAll<HTMLButtonElement>("[data-issue-bulk]").forEach((b) =>
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       runIssueBulk(b.dataset.issueBulk!, (b.dataset.nodes ?? "").split(" ").filter(Boolean));
@@ -1237,15 +1366,17 @@ function wireBody(host: EmDataHost, store: DocumentStore, st: TableState): void 
   const sheet = st.sheet as SheetKey;
   // MICRO-CRONO-MULTIPLA p.2 · with ⌘/Alt the cell's edit goes to every selected
   // node that is a row of this sheet (the others are skipped and counted)
-  const edits = body.querySelectorAll<HTMLElement>("[data-edit]");
-  const sheetRows = edits.length ? new Set(buildTable(store, sheet, volatileProvider).rows.map((r) => r.id)) : new Set<string>();
+  const edits = scope.querySelectorAll<HTMLElement>("[data-edit]");
+  const sheetRows = edits.length
+    ? (memo.sheetRows ??= new Set(buildTable(store, sheet, volatileProvider).rows.map((r) => r.id)))
+    : new Set<string>();
   const isRow = (n: { id: string }): boolean => sheetRows.has(n.id);
   const scopeOf = (rowId: string): MultiScope => {
     const sel = getSelection().filter((id) => !!store.node(id));
     return { store, active: rowId, selection: sel.includes(rowId) ? sel : [rowId],
              log: (msg, ids) => onMultiLog?.(msg, ids, store) };
   };
-  if (edits.length) {
+  if (edits.length && whole) {
     const active = getSelection().find((id) => sheetRows.has(id));
     const h = active ? multiHint(scopeOf(active), isRow) : null;
     if (h) { h.classList.add("emdata-multi-hint"); body.prepend(h); }
@@ -1274,7 +1405,7 @@ function wireBody(host: EmDataHost, store: DocumentStore, st: TableState): void 
     body.querySelectorAll("tr.emdata-current").forEach((r) => r.classList.remove("emdata-current"));
     if (rowId) body.querySelector(`tr[data-row="${CSS.escape(rowId)}"]`)?.classList.add("emdata-current");
   };
-  body.querySelectorAll<HTMLTableRowElement>("tr[data-row]").forEach((tr) => {
+  scope.querySelectorAll<HTMLTableRowElement>("tr[data-row]").forEach((tr) => {
     tr.addEventListener("mousedown", () => markCurrent(tr.getAttribute("data-row")));
     tr.addEventListener("contextmenu", (e) => {
       const id = tr.getAttribute("data-row");
@@ -1285,12 +1416,12 @@ function wireBody(host: EmDataHost, store: DocumentStore, st: TableState): void 
   });
   // MICRO-VIEWER-UNICO p.6 · the three read-only sheets: a click on a row (not
   // on one of its buttons) selects its node — the Viewer and the Inspector follow
-  body.querySelectorAll<HTMLTableRowElement>("table.ledger-table tr[data-row]").forEach((tr) =>
+  scope.querySelectorAll<HTMLTableRowElement>("table.ledger-table tr[data-row]").forEach((tr) =>
     tr.addEventListener("click", (e) => {
       if ((e.target as HTMLElement).closest("button, a, input, select")) return;
       onRowPicked(tr.dataset.row!);
     }));
-  body.querySelectorAll<HTMLButtonElement>("[data-pick]").forEach((btn) => {
+  scope.querySelectorAll<HTMLButtonElement>("[data-pick]").forEach((btn) => {
     const rowId = btn.getAttribute("data-pick")!;
     btn.addEventListener("mousedown", (e) => {
       e.preventDefault();
@@ -1301,7 +1432,7 @@ function wireBody(host: EmDataHost, store: DocumentStore, st: TableState): void 
     });
     btn.addEventListener("click", (e) => e.preventDefault());
   });
-  body.querySelectorAll<HTMLButtonElement>("[data-del]").forEach((btn) => {
+  scope.querySelectorAll<HTMLButtonElement>("[data-del]").forEach((btn) => {
     btn.onclick = () => {
       const id = btn.getAttribute("data-del")!;
       const name = String(store.node(id)?.name || id);

@@ -121,10 +121,18 @@ export function enhanceTable(table: HTMLTableElement, labels: TableToolsLabels):
   table.dataset.tt = "1";
   const key = tableKeyOf(table);
   const cols = heads.reduce((n, c) => n + (c.colSpan || 1), 0);
-  const groups = rowGroups(table, cols);
-  groups.forEach((g, i) => { for (const tr of g) tr.dataset.ttOrder = String(i); });
   const state: TableState = readAll()[key] ?? {};
   state.filters ??= {};
+  // MICRO-PT111 · a long table may hold only its first rows (row-slices.ts):
+  // a sort or a filter is about every row, so the others are asked for first —
+  // the holder answers synchronously, `tt:rows` after
+  const needAll = (): void => { table.dispatchEvent(new CustomEvent("tt:need-all", { bubbles: true })); };
+  const active = (): boolean => !!state.sort || Object.values(state.filters ?? {}).some((v) => !!v && !!v.trim());
+  if (active()) needAll();
+  /** rows still waiting (their holder marks the table) */
+  const needMore = (): boolean => !!table.parentElement?.querySelector(":scope > .emdata-more, .emdata-more");
+  let groups = rowGroups(table, cols);
+  groups.forEach((g, i) => { for (const tr of g) tr.dataset.ttOrder = String(i); });
   const labelOf = (th: HTMLTableCellElement): string => th.dataset.ttLabel ?? (th.textContent ?? "").trim();
   const sortable = heads.map((th) => !!labelOf(th));
   // MICRO-SPAZIO-COMPATTO p.7 · in the Tabular ONE head row: each heading IS its
@@ -164,6 +172,7 @@ export function enhanceTable(table: HTMLTableElement, labels: TableToolsLabels):
       // ascending → descending → the table's own order
       state.sort = cur === 0 ? { col: label, dir: 1 } : cur === 1 ? { col: label, dir: -1 } : undefined;
       writeState(key, state);
+      if (state.sort) needAll();
       apply();
     });
   });
@@ -186,14 +195,24 @@ export function enhanceTable(table: HTMLTableElement, labels: TableToolsLabels):
         sel.appendChild(new Option(compact ? label : labels.any, ""));
         for (const v of distinct) sel.appendChild(new Option(v, v));
         sel.value = distinct.includes(state.filters![label] ?? "") ? state.filters![label] : "";
-        sel.addEventListener("change", () => { state.filters![label] = sel.value; writeState(key, state); apply(); });
+        sel.addEventListener("change", () => { state.filters![label] = sel.value; writeState(key, state); if (sel.value) needAll(); apply(); });
+        // MICRO-PT111 · the choices of every row, not of the first ones written
+        const fill = (): void => {
+          if (!needMore()) return;
+          needAll();
+          const have = new Set([...sel.options].map((o) => o.value));
+          for (const v of [...new Set(values(ci).filter(Boolean))].sort(compareValues))
+            if (!have.has(v)) sel.appendChild(new Option(v, v));
+        };
+        sel.addEventListener("pointerdown", fill);
+        sel.addEventListener("focus", fill);
         ctl = sel;
       } else {
         const inp = document.createElement("input");
         inp.type = "search";
         inp.placeholder = compact ? label : labels.filter;
         inp.value = state.filters![label] ?? "";
-        inp.addEventListener("input", () => { state.filters![label] = inp.value; writeState(key, state); apply(); });
+        inp.addEventListener("input", () => { state.filters![label] = inp.value; writeState(key, state); if (inp.value.trim()) needAll(); apply(); });
         ctl = inp;
       }
       ctl.className = "tt-filter";
@@ -337,6 +356,20 @@ export function enhanceTable(table: HTMLTableElement, labels: TableToolsLabels):
     table.dataset.ttTotal = String(groups.length);
     table.dispatchEvent(new CustomEvent("tt:change", { bubbles: true, detail: { any, shown, total: groups.length } }));
   }
+  // MICRO-PT111 · rows added after the first ones (row-slices.ts): into the
+  // order, after the others, and under the filters and the sort already set
+  table.addEventListener("tt:rows", () => {
+    const known = new Set(groups.map((g) => g[0]));
+    let n = groups.length;
+    const fresh = rowGroups(table, cols).filter((g) => !known.has(g[0]));
+    for (const g of fresh) { for (const tr of g) tr.dataset.ttOrder = String(n); n++; }
+    groups = [...groups, ...fresh];
+    if (active()) { apply(); return; }
+    // no sort, no filter: they are already in their place, only counted
+    table.dataset.ttShown = String(groups.length);
+    table.dataset.ttTotal = String(groups.length);
+    table.dispatchEvent(new CustomEvent("tt:change", { bubbles: true, detail: { any: false, shown: groups.length, total: groups.length } }));
+  });
   apply();
 }
 
