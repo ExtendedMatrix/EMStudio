@@ -3818,7 +3818,7 @@ window.__EM_SCENE__ = () => {
              lang: now.lang, fields, counts: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.length])),
              unread: now.reading.unread.map((u) => u.qualia) };
   },
-  sheetEdit: (fid: string, value: string) => sheetEdit(fid, value),
+  sheetEdit: (fid: string, value: string, opts?: { placeKind?: string }) => sheetEdit(fid, value, opts),
   // MICRO-K · the term of the definition; the door with files (no picker)
   sheetConcept: (fid: string, value: string) => sheetConcept(fid, value),
   portaDentro: (files: DoorFile[]) => portaDentro(files),
@@ -54893,7 +54893,7 @@ function sheetReadingNow(): { def: CompiledDef; lang: string; unitId: string; re
 function renderSheetInto(body: HTMLElement, _win: Win): void {
   const cb = {
     t: (k: string, p?: Record<string, string | number>) => t(k, p),
-    onEdit: (fid: string, value: string) => sheetEdit(fid, value),
+    onEdit: (fid: string, value: string, opts?: { placeKind?: string }) => sheetEdit(fid, value, opts),
     onRefAdd: (fid: string, text: string) => sheetRefAdd(fid, text),
     onRefRemove: (fid: string, edge: EmEdge) => sheetRefRemove(fid, edge),
     onPick: (id: string) => select(id),
@@ -54963,11 +54963,11 @@ function applySheetPlan(plan: SheetPlan): boolean {
   return true;
 }
 
-function sheetEdit(fid: string, value: string): boolean {
+function sheetEdit(fid: string, value: string, opts?: { placeKind?: string }): boolean {
   const now = sheetReadingNow();
   if (!now || !store) return false;
   const g = { nodes: store.liveNodes(), edges: store.liveEdges() };
-  return applySheetPlan(planSheetEdit(now.def, g, now.unitId, fid, value, now.lang));
+  return applySheetPlan(planSheetEdit(now.def, g, now.unitId, fid, value, now.lang, opts));
 }
 
 /** The cycles of the graph through either end of a new relation, as the

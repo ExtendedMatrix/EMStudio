@@ -108,6 +108,70 @@ print(json.dumps(out))`;
   eq(S.layoutFields(S.sheetLayout(def, "it")).length, def.visual.fields.length, "every field has exactly one box");
 } else console.log("  (stratigraph-templates not next door: parity skipped)");
 
+// ── PT115 · IDENTIFICATIVO … DI RIFERIMENTO: a place where works are not offered
+{
+  const Mo1 = await load("model.ts");
+  const FID = "identificativo_riferimento";
+  const mk = (extra = { nodes: [], edges: [] }) => new Mo1.DocumentStore({ header: { id: "pt115", name: "pt115" },
+    graph: { id: "g", name: "g", nodes: [{ id: "u1", node_type: "US", name: "SU1", description: "", data: {} }, ...extra.nodes], edges: extra.edges } });
+  const G1 = (st1) => ({ nodes: st1.liveNodes(), edges: st1.liveEdges() });
+  const ap = (st1, plan) => S.applyPlan(st1, plan, () => null);
+  const box = (st1) => S.readUnit(def, G1(st1), "u1", "it").fields.get(FID);
+  const toLoc = (st1) => st1.liveEdges().filter((e) => e.source === "u1" && e.edge_type === "is_in_location").map((e) => st1.node(e.target));
+  // the community (works not offered)
+  S.setWorksAsPlaces(true);
+  eq(S.referencePlaceKinds(def).map((k) => [k.id, k.where]), [["saggio", { kind: "study", level: "saggio" }], ["functional", { kind: "functional" }]],
+     "the kinds of place: the trench (SAGGIO's discriminant) and the functional plane (AMBIENTE's kind, no level)");
+  let st1 = mk();
+  let r1 = box(st1);
+  eq([r1.state, r1.place.current, r1.place.kinds.map((k) => k.id), r1.readonly ?? null], ["empty", "functional", ["saggio", "functional"], null], "community, empty: a place box, functional by default");
+  eq(r1.place.kinds[0].label, "saggio", "the trench said by em-place-level");
+  let plan = S.planEdit(def, G1(st1), "u1", FID, "Edificio A", "it");
+  ok(!plan.acts.some((a) => a.op === "addNode" && a.node.node_type === "FunctionalUnitNodeGroup"), "community: no FunctionalUnitNodeGroup");
+  ok(!plan.acts.some((a) => a.op === "addEdge" && a.edgeType === "is_in_functional_unit"), "community: no is_in_functional_unit");
+  ok(ap(st1, plan), "community: written");
+  eq(toLoc(st1).map((n) => [n.node_type, n.name, n.data.kind, n.data.level ?? null, n.data.scheda.field]), [["LocationNodeGroup", "Edificio A", "functional", null, FID]],
+     "community: a LocationNodeGroup {functional} by is_in_location, marked by the box");
+  r1 = box(st1);
+  eq([r1.text, r1.state, r1.place.current], ["Edificio A", "filled", "functional"], "community: read back");
+  eq(S.readUnit(def, G1(st1), "u1", "it").fields.get("ambiente").text, "", "AMBIENTE does not take it (a functional place without its level)");
+  // the kind changed: the same name, a trench
+  plan = S.planEdit(def, G1(st1), "u1", FID, "Edificio A", "it", { placeKind: "saggio" });
+  ok(ap(st1, plan), "the kind changed on the same text");
+  eq(toLoc(st1).map((n) => [n.name, n.data.kind, n.data.level]), [["Edificio A", "study", "saggio"]], "now a trench, the old edge gone");
+  eq(box(st1).place.current, "saggio", "read back as a trench");
+  eq(st1.liveNodes().filter((n) => n.node_type === "FunctionalUnitNodeGroup").length, 0, "still no work in the graph");
+  // emptied: the edge goes, the pointer is cleared
+  ok(ap(st1, S.planEdit(def, G1(st1), "u1", FID, "", "it")), "emptied");
+  eq([toLoc(st1).length, box(st1).text], [0, ""], "emptied: no edge, an empty box");
+  // undo brings it back in one step
+  st1.undo();
+  eq(box(st1).text, "Edificio A", "one undo: the place back");
+  // the same name of the same kind is that place, never a second one
+  st1 = mk({ nodes: [{ id: "L1", node_type: "LocationNodeGroup", name: "Tomba 3", description: "", data: { kind: "functional" } }], edges: [] });
+  plan = S.planEdit(def, G1(st1), "u1", FID, "tomba 3", "it");
+  ok(!plan.acts.some((a) => a.op === "addNode"), "an existing functional place of that name is reused");
+  ok(ap(st1, plan), "written");
+  eq(toLoc(st1).map((n) => n.id), ["L1"], "the edge to it");
+  // a graph that already has the work: shown, read only, not converted
+  const withWork = { nodes: [{ id: "W1", node_type: "FunctionalUnitNodeGroup", name: "Edificio B", description: "", data: {} }],
+                     edges: [{ id: "e1", source: "u1", target: "W1", edge_type: "is_in_functional_unit" }] };
+  st1 = mk(withWork);
+  r1 = box(st1);
+  eq([r1.text, !!r1.readonly, r1.how.key, r1.place ?? null], ["Edificio B", true, "sheet.how.workKept", null], "community, a work already there: its text, read only");
+  plan = S.planEdit(def, G1(st1), "u1", FID, "Altro", "it");
+  eq([plan.acts.length, plan.refused?.key], [0, "sheet.ro.workKept"], "community: the work is not converted");
+  // the lab (works offered): unchanged
+  S.setWorksAsPlaces(false);
+  r1 = box(st1);
+  eq([r1.text, r1.readonly ?? null, r1.place ?? null], ["Edificio B", null, null], "lab: the work read as before");
+  st1 = mk();
+  plan = S.planEdit(def, G1(st1), "u1", FID, "Edificio A", "it");
+  ok(plan.acts.some((a) => a.op === "addNode" && a.node.node_type === "FunctionalUnitNodeGroup"), "lab: a FunctionalUnitNodeGroup, as before");
+  ok(plan.acts.some((a) => a.op === "addEdge" && a.edgeType === "is_in_functional_unit"), "lab: is_in_functional_unit, as before");
+  S.setWorksAsPlaces(true);
+}
+
 // ── 3…6 · the v10
 const V10 = process.env.V10 ?? "/tmp/sk/T/EM/TempluMare_v10.em.json";
 if (!fs.existsSync(V10)) { console.log(`  (no v10 at ${V10}: §3–§6 skipped)`); console.log(`sheet: ${checks} checks passed`); process.exit(0); }

@@ -44,6 +44,7 @@ import {
   allowedEdgeTypes, canonicalEdgeType, classOf, edgeSpellings, isContinuityType,
   isStratigraphicType, isSymmetricEdgeType, relationKey,
 } from "./rules";
+import { WORKS_ON, WORK_TYPES } from "./works-embargo";
 
 // ─────────────────────────────────────────────────────────── the definitions
 
@@ -370,6 +371,10 @@ export interface FieldReading {
   chain?: Array<{ id: string; name: string; node_type: string }>;
   /** a remark on the box that corrects nothing (DESCRIZIONE ≈ DEFINIZIONE) */
   remark?: { key: string; p?: Record<string, string> };
+  /** MICRO-PT115 §1: a box whose recipe makes a WORK, written as a PLACE in a
+   *  build that does not offer the works — the kinds of place it may be, and
+   *  the one its node is (or the one a new value will take) */
+  place?: { current: string; kinds: Array<{ id: string; label?: string; key?: string }> };
 }
 
 export interface UnitReading {
@@ -542,6 +547,137 @@ function rivals(def: CompiledDef, edgeType: string, nodeType: string | undefined
   return n;
 }
 
+// ─────────────────────────── MICRO-PT115 §1 · a work's box, written as a place
+
+/**
+ * «IDENTIFICATIVO DEL SAGGIO STRATIGRAFICO/DELL'EDIFICIO/DELLA STRUTTURA/DELLA
+ * DEPOSIZIONE FUNERARIA DI RIFERIMENTO» (ICCD US 2021): its recipe makes a
+ * FunctionalUnitNodeGroup — a WORK, under embargo in the community build
+ * (works-embargo.ts, MICRO-PT106). Where the works are not offered, a box whose
+ * recipe makes a work (its node type is one of the visual rules' patterns, as
+ * works-embargo reads them) writes a PLACE instead, in the shape of the
+ * definition's own functional place box (AMBIENTE / UNITÀ FUNZIONALE:
+ * LocationNodeGroup by is_in_location), the kind of place chosen among those
+ * the datamodel has: the trench (kind study, level saggio — the SAGGIO box's
+ * discriminant) or the functional plane (kind functional, no level:
+ * em-place-level has no edificio / struttura / deposizione funeraria, so the
+ * nearest is the kind alone — reported, nothing invented). The node is this
+ * box's by its mark and by the unit's pointer (`scheda_links.<field>`).
+ *
+ * A graph that already HAS the work keeps it: the box shows its text, read
+ * only, and nothing converts it. The lab (works offered) is untouched.
+ */
+let worksAsPlaces = !WORKS_ON;
+/** for the checks: as a build that offers the works (false) or not (true) */
+export function setWorksAsPlaces(on: boolean): void { worksAsPlaces = on; }
+
+function workAsPlace(entry: RecipeEntry): boolean {
+  return worksAsPlaces && entry.verdict === "node" && WORK_TYPES.includes(str(entry.node?.node_type));
+}
+
+/** the definition's functional place box (AMBIENTE): the shape a work's box takes */
+function placeModel(def: CompiledDef): RecipeEntry | null {
+  return Object.values(def.recipe.fields).find((e) => e.verdict === "node" && e.where?.kind === "functional" && !!mainEdge(e)) ?? null;
+}
+
+export interface PlaceKind { id: string; where: Record<string, string> }
+/** The kinds of place a work's box offers, read from the definition's own place
+ *  boxes: the trench (the box at level `saggio`), then the functional plane
+ *  (AMBIENTE's kind, without its level). */
+export function referencePlaceKinds(def: CompiledDef): PlaceKind[] {
+  const model = placeModel(def);
+  if (!model) return [];
+  const nt = model.node?.node_type;
+  const out: PlaceKind[] = [];
+  const trench = Object.values(def.recipe.fields).find((e) => e.node?.node_type === nt && e.where?.level === "saggio");
+  if (trench?.where) out.push({ id: "saggio", where: { ...trench.where } });
+  out.push({ id: "functional", where: { kind: str(model.where!.kind) } });
+  return out;
+}
+/** the kind a new value takes when nobody chose: the functional plane (the
+ *  trench has its own box, SAGGIO) */
+const DEFAULT_PLACE_KIND = "functional";
+
+/** the kind of a place node among `kinds` — exactly its discriminant (kind and
+ *  level as the kind says them; a functional place WITH a level is AMBIENTE's,
+ *  not this box's); "" when none */
+function placeKindOf(kinds: PlaceKind[], n: EmNode): string {
+  const d = dataOf(n);
+  return kinds.find((k) => str(d.kind) === str(k.where.kind) && str(d.level) === str(k.where.level ?? ""))?.id ?? "";
+}
+
+function readPlaceRef(def: CompiledDef, ix: ReturnType<typeof index>, unitId: string, fid: string, entry: RecipeEntry,
+                      r: FieldReading, pointed: string[] | null, lang: string): void {
+  const kinds = referencePlaceKinds(def);
+  const kindList = kinds.map((k) => k.id === "saggio"
+    ? { id: k.id, label: schemeKeyLabel("em-place-level", "saggio", lang) }
+    : { id: k.id, key: "sheet.place.functional" });
+  // 1 · the work already there: its text, kept, read only
+  const wEdge = mainEdge(entry);
+  const wType = str(entry.node?.node_type);
+  const works = (ix.out.get(unitId) ?? []).filter((e) => edgeSpellings(str(wEdge?.edge_type)).has(str(e.edge_type)))
+    .map((e) => ix.byId.get(e.target)).filter((n): n is EmNode => !!n && n.node_type === wType);
+  if (works.length) {
+    r.nodes = works.map((n) => n.id);
+    r.value = str(works[0].name).trim() || undefined;
+    r.how = { key: "sheet.how.workKept", p: { type: wType } };
+    r.readonly = { key: "sheet.ro.workKept" };
+    return;
+  }
+  // 2 · the place this box wrote (its pointer, or its mark)
+  const model = placeModel(def);
+  const mEdge = model ? mainEdge(model) : undefined;
+  if (!model || !mEdge) { r.state = "silent"; r.how = { key: "sheet.how.none", p: { why: "" } }; return; }
+  const nt = str(model.node?.node_type);
+  const et = str(mEdge.edge_type);
+  const found: EmNode[] = [];
+  for (const e of ix.out.get(unitId) ?? []) {
+    if (!edgeSpellings(et).has(str(e.edge_type))) continue;
+    const n = ix.byId.get(e.target);
+    if (!n || n.node_type !== nt) continue;
+    if (pointed ? pointed.includes(n.id) : markOf(n).field === fid) found.push(n);
+  }
+  r.nodes = found.map((n) => n.id);
+  if (found.length) r.value = str(found[0].name).trim() || undefined;
+  r.place = { current: (found[0] && placeKindOf(kinds, found[0])) || DEFAULT_PLACE_KIND, kinds: kindList };
+  r.how = { key: "sheet.how.placeRef", p: { edge: et, type: nt } };
+}
+
+function planPlaceRef(def: CompiledDef, g: Graph, unitId: string, fid: string, r: FieldReading, v: string, kindId?: string): Plan {
+  const model = placeModel(def);
+  const mEdge = model ? mainEdge(model) : undefined;
+  if (!model || !mEdge) return refuse("sheet.no.shape");
+  const kinds = referencePlaceKinds(def);
+  const kind = kinds.find((k) => k.id === (kindId ?? r.place?.current ?? DEFAULT_PLACE_KIND)) ?? kinds.find((k) => k.id === DEFAULT_PLACE_KIND)!;
+  const nt = str(model.node?.node_type);
+  const et = str(mEdge.edge_type);
+  const ix = index(g);
+  const acts: Act[] = [];
+  const notes: Plan["notes"] = [];
+  for (const id of r.nodes) {
+    const e = (ix.out.get(unitId) ?? []).find((x) => x.target === id && edgeSpellings(et).has(str(x.edge_type)));
+    if (e) acts.push({ op: "delEdge", edge: e });
+  }
+  let targetId: string | null = null;
+  if (v) {
+    // the same name, of the same kind — or a place that says no kind at all
+    const named = g.nodes.filter((n) => n.node_type === nt && str(n.name).trim().toLowerCase() === v.toLowerCase());
+    const exact = named.filter((n) => placeKindOf(kinds, n) === kind.id);
+    const pick = exact.length ? exact : named.filter((n) => !saysWhere(n, { kind: "", level: "" }));
+    if (pick.length > 1) return refuse("sheet.no.manyNamed", { v, type: nt, n: String(pick.length) });
+    if (pick.length === 1) targetId = pick[0].id;
+    else {
+      targetId = `__new__:${fid}`;
+      acts.push({ op: "addNode", node: { id: targetId, node_type: nt, name: v, description: "", data: { ...kind.where, [MARK]: markFor(def, fid) } } });
+      notes.push({ key: "sheet.note.created", p: { v, type: nt } });
+    }
+    if (!(ix.out.get(unitId) ?? []).some((x) => x.target === targetId && edgeSpellings(et).has(str(x.edge_type))))
+      acts.push({ op: "addEdge", source: unitId, target: targetId, edgeType: et });
+  }
+  acts.push({ op: "setField", nodeId: unitId, field: `data.${LINKS}.${fid}`, value: targetId ? [targetId] : [] });
+  return { acts, notes };
+}
+
 function textOf(type: string, value: unknown, labelOf: (c: string) => string | null): string {
   if (value === undefined || value === null || value === "") return "";
   const one = (v: unknown): string => {
@@ -648,6 +784,12 @@ export function readUnit(def: CompiledDef, g: Graph, unitId: string, lang: strin
         ? { key: "sheet.how.blocked", p: { needs: entry.blocked_on.needs } }
         : { key: "sheet.how.none", p: { why: str(entry.reason) } };
       r.readonly = { key: "sheet.ro.silent" };
+      done();
+      continue;
+    }
+
+    if (workAsPlace(entry)) {
+      readPlaceRef(def, ix, unitId, fid, entry, r, links(fid), lang);
       done();
       continue;
     }
@@ -982,7 +1124,8 @@ function markFor(def: CompiledDef, fid: string, extra: Record<string, unknown> =
  * uncontrolled — SPEC §3: it does not become a concept). Relation boxes go
  * through `planRefAdd` / `planRefRemove`, one unit at a time.
  */
-export function planEdit(def: CompiledDef, g: Graph, unitId: string, fid: string, input: string, lang: string): Plan {
+export function planEdit(def: CompiledDef, g: Graph, unitId: string, fid: string, input: string, lang: string,
+                         opts?: { placeKind?: string }): Plan {
   const reading = readUnit(def, g, unitId, lang);
   const r = reading.fields.get(fid);
   const f = visualField(def, fid);
@@ -990,7 +1133,9 @@ export function planEdit(def: CompiledDef, g: Graph, unitId: string, fid: string
   if (!r || !f || !entry) return refuse("sheet.no.field", { field: fid });
   if (r.readonly) return { acts: [], refused: r.readonly, notes: [] };
   const v = input.trim();
-  if (v === r.text.trim()) return { acts: [], notes: [] };
+  // the same text is nothing to do — unless the KIND of the place changed
+  const kindChanged = !!opts?.placeKind && !!r.place && opts.placeKind !== r.place.current && !!r.nodes.length;
+  if (v === r.text.trim() && !kindChanged) return { acts: [], notes: [] };
   const steps = entry.steps ?? [];
 
   // the term: a concept of the box's vocabulary, by its label, or a word
@@ -1063,6 +1208,8 @@ export function planEdit(def: CompiledDef, g: Graph, unitId: string, fid: string
     if (!v) return { acts: [], notes: [] };
     return { acts: [{ op: "addProp", unitId, qualia: q, value, mark: markFor(def, fid, extra) }], notes };
   }
+
+  if (workAsPlace(entry)) return planPlaceRef(def, g, unitId, fid, r, v, opts?.placeKind);
 
   // a node of its own (context: a location, a functional unit, an activity…;
   // a person; a document): found by name, never invented where the recipe says

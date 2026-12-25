@@ -12596,6 +12596,7 @@ button.uo-col { cursor: pointer; }
 /* MICRO-K · the term of the definition, the chain of the interpretation, a remark */
 .sk-concept { display: flex; gap: 6px; align-items: center; margin-top: 2px; font-size: 11px; color: var(--text-muted); }
 .sk-concept-pick { font-size: 11px; max-width: 70%; }
+.sk-place-kind { display: block; font-size: 10px; max-width: 100%; margin: 1px 0 2px; }
 .sk-chain { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; font-size: 10.5px; color: var(--text-muted); }
 .sk-chain-node { padding: 0 5px; border: 1px solid var(--border); border-radius: 8px; cursor: default; }
 .sk-remark { margin-top: 3px; font-size: 10.5px; color: var(--warning, #b7791f); font-style: italic; }

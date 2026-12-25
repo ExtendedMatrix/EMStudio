@@ -18,7 +18,7 @@ import { conceptsFor, fillCounts, sheetLayout, visualField, labelIn } from "./sh
 
 export interface SheetViewCallbacks {
   t: (key: string, p?: Record<string, string | number>) => string;
-  onEdit(fid: string, value: string): void;
+  onEdit(fid: string, value: string, opts?: { placeKind?: string }): void;
   onRefAdd(fid: string, text: string): void;
   onRefRemove(fid: string, edge: EmEdge): void;
   onPick(unitId: string): void;
@@ -192,11 +192,31 @@ function valueBox(def: CompiledDef, lang: string, r: FieldReading, cb: SheetView
       input.title = cb.t("sheet.termFrom", { scheme: String(answeredBy) });
     }
   }
+  // MICRO-PT115 §1: a work's box written as a place — which kind of place
+  let kindSel: HTMLSelectElement | null = null;
+  if (r.place && r.place.kinds.length) {
+    kindSel = el("select", "sk-place-kind");
+    kindSel.dataset.skPlace = r.fid;
+    kindSel.title = cb.t("sheet.place.title");
+    for (const k of r.place.kinds) {
+      const o = el("option", undefined, k.label ?? cb.t(k.key ?? k.id));
+      o.value = k.id;
+      if (k.id === r.place.current) o.selected = true;
+      kindSel.appendChild(o);
+    }
+    kindSel.addEventListener("change", () => {
+      // a value already there changes kind at once; an empty box keeps the
+      // choice for the value about to be written
+      if (input.value.trim()) cb.onEdit(r.fid, input.value, { placeKind: kindSel!.value });
+    });
+    wrap.appendChild(kindSel);
+  }
   let sent = r.text;
   const commit = (): void => {
     if (input.value === sent) return;
     sent = input.value;
-    cb.onEdit(r.fid, input.value);
+    if (kindSel) cb.onEdit(r.fid, input.value, { placeKind: kindSel.value });
+    else cb.onEdit(r.fid, input.value);
   };
   input.addEventListener("change", commit);
   input.addEventListener("keydown", (ev) => {
