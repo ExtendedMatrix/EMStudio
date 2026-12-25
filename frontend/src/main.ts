@@ -87989,10 +87989,17 @@ renderNameStrip();   // AUDIT N6 · «Senza titolo» from the first frame, not �
 storageToStart();
 if (window.__EM_TEST_DATA__) {
   // a PROJECT (`{graphs: …}`, with its corpus and shelf) goes through the door
-  // a file does; a single graph keeps the old one
-  if ((window.__EM_TEST_DATA__ as unknown as { graphs?: unknown }).graphs)
-    loadContainerDocument(window.__EM_TEST_DATA__, "embedded test data");
-  else loadDocument(window.__EM_TEST_DATA__, "embedded test data");
+  // a file does; a single graph keeps the old one.
+  // MICRO-PT118 · in a microtask: once this module has evaluated to its end. Drawn
+  // here, the document met the sections declared below the boot in their temporal
+  // dead zone («Cannot access 'pt96Mem' before initialization», then pt96FactsOf:
+  // MICRO-PT96) and every case of check-interactions that opens one failed. A
+  // person's document always arrives after the evaluation (Open, a drop, argv)
+  const testDoc = window.__EM_TEST_DATA__;
+  queueMicrotask(() => {
+    if ((testDoc as unknown as { graphs?: unknown }).graphs) loadContainerDocument(testDoc, "embedded test data");
+    else loadDocument(testDoc, "embedded test data");
+  });
 }
 // MICRO-MEMORIA-SESSIONE p.2 · the session of before, taken back when the WebView
 // fell (said), offered when it ended unsaved; then this one is kept
