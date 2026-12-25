@@ -5,7 +5,7 @@
 // place; nothing here executes at import time, so bundling into the
 // browser single-file build is harmless.
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { exists, mkdir, readFile, readTextFile, stat, writeFile, writeTextFile } from "@tauri-apps/plugin-fs";
+import { exists, mkdir, readDir, readFile, readTextFile, stat, writeFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { basename, dirname, toNative, toPosix } from "./paths";
@@ -490,4 +490,30 @@ export async function pickFiles(title: string, defaultPath?: string): Promise<st
     ...(defaultPath ? { defaultPath: toNative(defaultPath) } : {}) });
   const list = (Array.isArray(got) ? got : got ? [got] : []).map((p) => picked(p)).filter((p): p is string => !!p);
   return list.length ? list : null;
+}
+
+/** MICRO-RIP3 · is there a file at this path? (the repaired file never
+ *  overwrites one: `<name>_repaired_2.em.json` when the first is there).
+ *  null outside Tauri. */
+export async function pathExists(path: string): Promise<boolean | null> {
+  if (!isTauri()) return null;
+  try { return await exists(toNative(path)); } catch { return null; }
+}
+
+/** MICRO-RIP3 · the files of a folder with their modification time (newest
+ *  first): the copies beside a damaged em.json, offered as the good one.
+ *  [] outside Tauri or when the folder does not read. */
+export async function filesBeside(dir: string): Promise<Array<{ name: string; path: string; mtime: number | null; size: number | null }>> {
+  if (!isTauri()) return [];
+  try {
+    const out: Array<{ name: string; path: string; mtime: number | null; size: number | null }> = [];
+    for (const e of await readDir(toNative(dir))) {
+      if (!e.isFile || !e.name) continue;
+      const path = `${toPosix(dir).replace(/\/+$/, "")}/${e.name}`;
+      let mtime: number | null = null, size: number | null = null;
+      try { const st = await stat(toNative(path)); mtime = st.mtime ? st.mtime.getTime() : null; size = st.size ?? null; } catch { /* unreadable: no date */ }
+      out.push({ name: e.name, path, mtime, size });
+    }
+    return out.sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0));
+  } catch { return []; }
 }

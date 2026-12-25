@@ -92,7 +92,8 @@ const MAIN = readFileSync(`${SRC}main.ts`, "utf8");
 // the files outside · the room · close.
 // MICRO-PT57 · «Nuovo progetto ▸» holds the EM folders, «Oggetto…», «Collezione…»
 // MICRO-PT86 · «What do you want to do?…» (the doors) beside New
-const FILE_ORDER = ["new", "doors", "newKinds▸", "newKinds/newProject", "newKinds/newElement", "newKinds/newCollection", "open", "openReplaceBox", "openProject", "openRecent▸", "—",
+const FILE_ORDER = ["new", "doors", "newKinds▸", "newKinds/newProject", "newKinds/newElement", "newKinds/newCollection", "open", "openReplaceBox", "openProject", "openRecent▸",
+  "checkRepair" /* MICRO-RIP3 · «Check and repair…», beside the doors that open */, "—",
   "save", "saveAs", "saveAll", "pin", "—",
   "bringIn", "integrate",
   "import▸", "import/importGraphml", "import/importMapping", "import/importSourceList" /* MICRO-PT99 */, "import/mappingStudio" /* MICRO-PT83 */,
@@ -109,7 +110,7 @@ const FILE_ORDER = ["new", "doors", "newKinds▸", "newKinds/newProject", "newKi
   "close", "closeProject"];
 /** the 18 entries of File's first level (Quit aside), counted as E.D. counted them */
 const FIRST_LEVEL = FILE_ORDER.filter((x) => x !== "—" && !x.includes("/") && x !== "openReplaceBox");
-eq(FIRST_LEVEL.length, 20, "File: 20 entries on the first level (were 28; 18 + Georeferencing…, MICRO-SEG29; + the doors, MICRO-PT86)");
+eq(FIRST_LEVEL.length, 21, "File: 21 entries on the first level (were 28; 18 + Georeferencing…, MICRO-SEG29; + the doors, MICRO-PT86; + Check and repair…, MICRO-RIP3)");
 
 /** MICRO-TIL003 · every command of the table BEFORE the reorder (HEAD 8b211e8):
  *  menu/id → button. None may be lost: each is still a row, its button exists,

@@ -192,6 +192,9 @@ export const MENUS: MenuDef[] = [
       // MICRO-ARCHIVIO-2 · the project is the folder
       cmd("openProject", "fs.openProject", "btn-open-project", { title: "fs.openProjectTitle" }),
       { kind: "sub", id: "openRecent", label: "menu.openRecent", title: "menu.openRecentTitle", dynamic: "recent", rows: [] },
+      // MICRO-RIP3 · s3Dgraphy's repairer on any em.json: the faults, their
+      // cures, what is saved and what is lost; a new file beside, opened
+      cmd("checkRepair", "rip.menu", "btn-check-repair", { title: "rip.menuTitle" }),
       // MICRO-PT52 · EMBARGO (hdt-panel) · an HDT on its own: a light document
       // centred on one HC1 (from this study, from an em.json, from the register)
       ...(LAB ? [cmd("openHdt", "hdtv.menu", "btn-open-hdt", { title: "hdtv.menuTitle", feature: "hdt-panel" })] : []),

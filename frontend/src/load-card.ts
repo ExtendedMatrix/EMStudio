@@ -32,8 +32,10 @@ export interface LoadCard {
   /** `p`, or null when Cancel was pressed first; after `patience` ms the card
    *  says the wait and offers Cancel */
   wait<T>(p: Promise<T>, patience: number): Promise<T | null>;
-  /** the card ends on an error: the message and OK (resolves when closed) */
-  fail(message: string): Promise<void>;
+  /** the card ends on an error: the message and OK (resolves when closed).
+   *  MICRO-RIP3 · `action`: a second button beside OK («Repair the file…»),
+   *  which closes the card and runs */
+  fail(message: string, action?: { label: string; run: () => void }): Promise<void>;
   close(): void;
   readonly cancelled: boolean;
 }
@@ -144,7 +146,7 @@ export function openLoadCard(name: string, weight: string, tx: LoadCardTexts): L
                (e) => { if (over) return; tidy(); reject(e); });
       });
     },
-    fail(message) {
+    fail(message, action) {
       card.classList.add("failed");
       list.hidden = true;
       note.hidden = false;
@@ -161,6 +163,14 @@ export function openLoadCard(name: string, weight: string, tx: LoadCardTexts): L
         };
         ok.onclick = done;
         foot.replaceChildren(ok);
+        if (action) {
+          const a = document.createElement("button");
+          a.type = "button";
+          a.dataset.a = "repair";
+          a.textContent = action.label;
+          a.onclick = () => { done(); action.run(); };
+          foot.prepend(a);
+        }
         document.addEventListener("keydown", key, true);
         ok.focus();
       });
