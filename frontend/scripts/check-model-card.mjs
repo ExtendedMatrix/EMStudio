@@ -48,7 +48,7 @@ const eq = (got, want, what) => { assert.deepEqual(canon(got), canon(want), `${w
 eq([M.pyFloatRepr(2), M.pyFloatRepr(0.0254), M.pyFloatRepr(1e-5), M.pyFloatRepr(1e16), M.pyFloatRepr(123.5), M.pyFloatRepr(1e15)],
   ["2.0", "0.0254", "1e-05", "1e+16", "123.5", "1000000000000000.0"], "Python's repr of a float");
 eq([M.pyRepr("prior"), M.pyRepr("l'x"), M.pyRepr(null)], ["'prior'", `"l'x"`, "None"], "Python's repr of a string, of None");
-eq(M.normalizeOrcidPy("https://orcid.org/0000-0002-1825-009x"), "0000-0002-1825-009X", "normalize_orcid: the URL and the lower-case x");
+eq(M.normalizeOrcidPy("https://orcid.org/0000-0000-0000-001x"), "0000-0000-0000-001X", "normalize_orcid: the URL and the lower-case x");
 eq(M.normalizeOrcidPy("0000-0002-1825"), null, "normalize_orcid: twelve digits are not an iD");
 ok(M.deviceIdentity({}) === null, "device_identity: nothing to identify, no id");
 eq(M.deviceIdentity({ make: "Apple ", model: "iPad  Pro" }).id, M.deviceIdentity({ make: "apple", model: "IPAD PRO" }).id, "device_identity: typing is not a difference between machines");
@@ -67,7 +67,7 @@ const STAMP = { author: "0000-0000-0000-001X", at: "2026-12-25T10:00:00Z" };
 const FULL = { scale: { origin: "prior", sensor: "lidar" }, levelling: { origin: "prior", sensor: "imu_gravity" },
   orientation: { origin: "arbitrary" }, position: { origin: "arbitrary" } };
 const CARDS = {
-  lidar: [{ method: "lidar", made_by: { name: "Anna B", orcid: "https://orcid.org/0000-0002-1825-0097" }, date: "2026-12-20",
+  lidar: [{ method: "lidar", made_by: { name: "Anna B", orcid: "https://orcid.org/0000-0000-0000-0036" }, date: "2026-12-20",
     device: { make: "Apple", model: "iPad Pro" }, app: { name: "Polycam", version: "3.2" }, placement: FULL, represents: ["US1", "US2", "US1"] },
     { checksum: DIGEST, filename: "scan.glb", ...STAMP }],
   photo: [{ method: "photogrammetry", made_by: "Bruno Neri", date: "2026-11-02", device: { make: "Nikon", model: "D850", serial: "60012" },
@@ -80,7 +80,7 @@ const CARDS = {
     { checksum: "sha256:" + "12".repeat(32), node_id: "res:already-stamped", url: "../RB/model.glb", ...STAMP }],
   bare: [{}, { checksum: "sha256:" + "34".repeat(32) }],
   deviceOnly: [{ device: { make: "Apple" }, method: "other" }, { checksum: "sha256:" + "56".repeat(32) }],
-  noStepDevice: [{ method: "other", device: { make: "Apple" }, made_by: { orcid: "0000000218250097" } },
+  noStepDevice: [{ method: "other", device: { make: "Apple" }, made_by: { orcid: "0000000000000036" } },
     { checksum: "sha256:" + "57".repeat(32), filename: "x" }],
   noChecksum: [{ method: "lidar" }, { checksum: "  " }],
   badMethod: [{ method: "laser" }, { checksum: DIGEST }],
@@ -103,14 +103,14 @@ const CARDS = {
     sources: { made_by: "file", date: "declared", method: "file", device: "file", app: "file", unit: "file", represents: "declared",
       "placement.scale": "file", "placement.levelling": "file", "placement.orientation": "file", "placement.position": "ask" } },
     { checksum: "sha256:" + "79".repeat(32), filename: "scan.glb", ...STAMP }],
-  reuseAuthor: [{ method: "lidar", made_by: { name: "Anyone", orcid: "0000 0002 1825 0097" }, device: { make: "Apple", model: "iPad Pro" } },
+  reuseAuthor: [{ method: "lidar", made_by: { name: "Anyone", orcid: "0000 0000 0000 0036" }, device: { make: "Apple", model: "iPad Pro" } },
     { checksum: DIGEST, graph: true, ...STAMP }],
 };
 // the graph some cases are checked against: two units, an author with an iD, the iPad already a device
 const ROOM = {
   nodes: [
     { id: "US1", node_type: "US", name: "US1", data: {} }, { id: "US2", node_type: "US", name: "US2", data: {} },
-    { id: "AUTH-1", node_type: "author", name: "Anna", data: { orcid: "0000-0002-1825-0097", name: "Anna", surname: "B" } },
+    { id: "AUTH-1", node_type: "author", name: "Anna", data: { orcid: "0000-0000-0000-0036", name: "Anna", surname: "B" } },
     { id: M.deviceIdentity({ make: "Apple", model: "iPad Pro" }).id, node_type: "dtc_device", name: "Apple iPad Pro", data: { make: "Apple", model: "iPad Pro" } },
   ],
   edges: [],
@@ -167,7 +167,7 @@ FILES = {
   "lidar.glb": (glb({"asset": {"version": "2.0", "generator": "Scaniverse 3.2.1", "extras": {"author": "Ada Rossi", "captureDate": "2026-12-20",
      "deviceModel": "iPad Pro", "make": "Apple", "geolocation": {"latitude": 41.89, "longitude": 12.49}, "trueHeading": 187.5}}, "scenes": [{"nodes": []}]}), ""),
   "bare.glb": (glb({"asset": {"version": "2.0"}}), ""),
-  "floats.glb": (glb_raw('{"asset": {"version": "2.0", "generator": "RealityScan v2.0.1", "copyright": "Studio X", "extras": {"version": 2.0, "heading": "187,5", "orcid": "0000-0002-1825-0097"}},'
+  "floats.glb": (glb_raw('{"asset": {"version": "2.0", "generator": "RealityScan v2.0.1", "copyright": "Studio X", "extras": {"version": 2.0, "heading": "187,5", "orcid": "0000-0000-0000-0036"}},'
      ' "extras": {"Author": "Uno", "author": "Due", "latitude": 95, "longitude": 12}, "nodes": [{"extras": {"device": "Pixel 8", "date": 2026}}, 3, {"extras": {"technique": "LiDAR-ish"}}]}'), ""),
   "copyright.glb": (glb({"asset": {"version": "2.0", "copyright": "Museo", "generator": "Blender/v4.2.1"}, "scenes": [{"extras": {"heading": 400, "lat": "41,5", "lon": "12,25", "alt": 30}}]}), ""),
   "broken.glb": (b"glTF\x02\x00\x00\x00" + b"\x00" * 4 + struct.pack("<I4s", 50, b"JSON") + b"{not json", ""),
