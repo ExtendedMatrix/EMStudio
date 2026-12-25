@@ -393,7 +393,7 @@ import { farFromExpected, ghostsOf, missingOf, nextPoint, packageToolsOf, pointL
 import { blenderToThree, eulerFromUp, leftSelects, threeToBlender, type AlignedView, type CamState, type Pose, type V3 } from "./space-nav";
 import { carryXf, coordDecimals, deg, IDENTITY, isIdentity, poseToXf, rad, readTransform, transformData, withPivot, xfToPose, type Xf } from "./transform3d";
 import { applyPlacement, dataToThree as pmToThree, drawable3d, fitPairs, IDENTITY_PLACEMENT, levelByThree, notToScale, placeableOf, placedOf, placementDelta, placementToXf, proposeEpoch,
-  registrationIdOf, rescale, scaleByTwoPoints, scaleOriginOf, threeToData, toLocal, unplaceIds, xfToPlacement,
+  goBackDelta, nextRegistrationIdOf, registrationsOf, rescale, scaleByTwoPoints, scaleOriginOf, threeToData, toLocal, unplaceIds, xfToPlacement,
   type EpochProposal, type G as PlaceGraph, type PairFit, type Placeable, type Placement, type ScaleWay } from "./place-model";
 import { clusterOf, normaliseCrs, photogrammetryRequest, photosOfSeries, placementStateOf, registrationNodes, PLACEMENT_COMPONENTS,
   type DeskFit, type GcpPoint, type PlacementState } from "./gcp-desk";
@@ -7975,8 +7975,10 @@ function commitPlacing(): void {
   const scaleOrigin = scaleOriginOf(p.scaleWay, !!p.fit);
   const at = new Date().toISOString();
   const author = currentIdentity()?.orcid || null;
+  // MICRO-PT116 · every placement a NEW transform (the history kept, the last in force)
   const delta = placementDelta({ placeable: p.placeable, rmId: p.rmId, placement: p.placement, scaleOrigin, epochId: p.epochId,
-    rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at });
+    rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at,
+    registrationId: nextRegistrationIdOf(st.doc.graph as unknown as PlaceGraph, p.rmId) });
   const [rm, rgt] = delta.nodes;
   // MICRO-PT114 · placed by control points: the registration of the desk (a NEW
   // transform, its control set, the survey's file) instead of the one by hand
@@ -8007,8 +8009,8 @@ function commitPlacing(): void {
   st.batch(() => {
     if (p.replacing && st.node(p.rmId)) {
       st.setField(p.rmId, "data.transform", (rm.data as Record<string, unknown>).transform);
-      if (st.node(rgt.id)) st.updateNode(rgt.id, { data: rgt.data as Record<string, unknown> });
-      else st.addNode(rgt as unknown as EmNode);
+      // the placement of before stays, as provenance: the new one is added after it
+      st.addNode(rgt as unknown as EmNode);
       // the epoch the person chose now: the old first epoch goes when it changed
       for (const e of st.doc.graph.edges.filter((x) => x.source === p.rmId && x.edge_type === "has_first_epoch" && x.target !== p.epochId))
         st.deleteEdge(e);
@@ -8380,13 +8382,19 @@ function renderPlacementState(host: HTMLElement, st: DocumentStore, id: string):
   if (after) after.after(box); else host.appendChild(box);
 }
 
-/** The Inspector of a model placed by hand: «not to scale», who placed it, «Place again», «Back to a document». */
+/** The Inspector of a placed model: «not to scale», the placement in force
+ *  (who, when, residual), «Place again», «Back to a document» — and, MICRO-PT116,
+ *  the earlier placements (the history kept), each with «Go back to this one». */
 function renderPlacedLine(host: HTMLElement, st: DocumentStore, id: string): void {
   const n = st.node(id);
   if (n?.node_type !== "representation_model") return;
   const g = st.doc.graph as unknown as PlaceGraph;
   const by = placedOf(g, id);
-  if (!by || !st.node(registrationIdOf(id))) return;
+  const regs = registrationsOf(g, id);
+  // a model placed in the page: one of its placements by hand, or one at all with the RM drawn by it
+  if (!by || !regs.length) return;
+  const byHand = regs.some((r) => r.byHand);
+  if (!byHand && !regs.some((r) => r.gcp)) return;
   const box = document.createElement("div");
   box.className = "insp-placed";
   box.dataset.placed = id;
@@ -8402,14 +8410,73 @@ function renderPlacedLine(host: HTMLElement, st: DocumentStore, id: string): voi
   const again = document.createElement("button");
   again.type = "button"; again.className = "tv-act"; again.dataset.placeAgain = id; again.textContent = t("pm.again");
   again.addEventListener("click", () => startPlacing(id, { replace: true }));
-  const back = document.createElement("button");
-  back.type = "button"; back.className = "tv-act"; back.dataset.unplace = id; back.textContent = t("pm.unplace");
-  back.title = t("pm.unplaceTitle");
-  back.addEventListener("click", () => unplaceModel(id));
-  bar.append(again, back);
+  bar.append(again);
+  // «Back to a document» only where this gesture placed it: it takes away the RM
+  // and its placements by hand, never those of the control points or StratiField
+  if (byHand) {
+    const back = document.createElement("button");
+    back.type = "button"; back.className = "tv-act"; back.dataset.unplace = id; back.textContent = t("pm.unplace");
+    back.title = t(regs.every((r) => r.byHand) ? "pm.unplaceTitle" : "pm.unplaceKeeps");
+    back.addEventListener("click", () => unplaceModel(id));
+    bar.append(back);
+  }
   box.appendChild(bar);
+  // the earlier placements, newest first: a short list [scelta: five, the rest counted]
+  const earlier = regs.filter((r) => !r.current).reverse();
+  if (earlier.length) {
+    const hist = document.createElement("div");
+    hist.className = "pm-history";
+    hist.dataset.pmHistory = id;
+    const h = document.createElement("div");
+    h.className = "pm-history-head";
+    h.textContent = t("pm.history");
+    hist.appendChild(h);
+    for (const r of earlier.slice(0, 5)) {
+      const row = document.createElement("div");
+      row.className = "pm-history-row";
+      row.dataset.reg = r.id;
+      const words = document.createElement("span");
+      words.textContent = [t(r.gcp ? "pm.hist.gcp" : r.byHand ? "pm.hist.byHand" : "pm.hist.other"),
+        r.at ? r.at.slice(0, 16).replace("T", " ") : "", r.by ?? "—",
+        r.rms != null ? t("pm.residual", { mm: fmtN(Math.round(r.rms * 1000)) }) : ""].filter(Boolean).join(" · ");
+      const go = document.createElement("button");
+      go.type = "button"; go.className = "tv-act"; go.dataset.regBack = r.id; go.textContent = t("pm.goBack"); go.title = t("pm.goBackTitle");
+      go.addEventListener("click", () => goBackToPlacement(id, r.id));
+      row.append(words, go);
+      hist.appendChild(row);
+    }
+    if (earlier.length > 5) {
+      const more = document.createElement("div");
+      more.className = "pm-history-more";
+      more.textContent = t("pm.histMore", { n: String(earlier.length - 5) });
+      hist.appendChild(more);
+    }
+    box.appendChild(hist);
+  }
   const strip = host.querySelector(".insp-media-strip");
   if (strip) strip.after(box); else host.querySelector(".insp-head")?.after(box);
+}
+
+/** MICRO-PT116 · «Go back to this one»: a NEW placement equal to that one, the
+ *  last in force, the RM drawn by it — ONE undo; the history stays */
+function goBackToPlacement(rmId: string, fromId: string): void {
+  const st = store;
+  if (!st || refuseReadOnly()) return;
+  const g = st.doc.graph as unknown as PlaceGraph;
+  const at = new Date().toISOString();
+  const d = goBackDelta(g, rmId, fromId, { author: currentIdentity()?.orcid || null, at, frame: gcpStudyFrame(st) });
+  if (!d) return;
+  const when = String(st.node(fromId)?.data?.created_at ?? "").slice(0, 10) || fromId;
+  st.batch(() => {
+    st.addNode(d.node as unknown as EmNode);
+    for (const e of d.edges) st.addEdge(e.source, e.target, e.edge_type, undefined, e.id);
+    st.setField(rmId, "data.transform", d.transform);
+  });
+  const words = t("pm.wentBack", { name: String(st.node(rmId)?.name ?? rmId), at: when });
+  logInfo(words, [rmId, d.node.id]);
+  toastUndo(words, st);
+  refreshInspector();
+  refreshSurfaces("scene");
 }
 
 /** the bar over the Space while a model is placed: four steps, each skippable */

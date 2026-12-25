@@ -10,7 +10,8 @@
 //     absent, US1 present): what is placeable, the absent unit said, the epoch
 //     of the shots, «current state» proposed when none covers them;
 //   · the shape written (one RM, one transform, the edges and their direction),
-//     placing again = the same transform updated, «back to a document» leaves
+//     placing again = a NEW transform (MICRO-PT116: the history, the last in
+//     force, «Go back to this one»), «back to a document» leaves
 //     the document and the resource; is_metric, «not to scale»;
 //   · PARITY with s3Dgraphy (../../s3Dgraphy/.venv): the same placement built by
 //     `hat_as_representation_model` + `registration_transform`, the edges added
@@ -31,6 +32,8 @@ const b = await esbuild.build({
   bundle: true, format: "esm", write: false, logLevel: "silent",
 });
 const M = await import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
+const b4 = await esbuild.build({ stdin: { contents: `export { placementOriginsOf } from "./gcp-desk";`, resolveDir: SRC, loader: "ts" }, bundle: true, format: "esm", write: false, logLevel: "silent" });
+const G4 = await import("data:text/javascript;base64," + Buffer.from(b4.outputFiles[0].text).toString("base64"));
 
 let checks = 0;
 const ok = (c, what) => { assert.ok(c, what); checks++; };
@@ -168,10 +171,10 @@ eq([ep.epochId, ep.year, ep.from, ep.covers], ["EP-now", 2026, "shots", true], "
 const placement = sc.placement;
 const d = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, scaleOrigin: "prior", epochId: "EP-now",
   rms: null, residuals: null, author: "E.D.", at: "2026-12-26T10:00:00Z" });
-eq(d.nodes.map((n) => [n.id, n.node_type]), [["RM-1", "representation_model"], ["RM-1-registration", "registration_transform"]], "one RM, one transform");
+eq(d.nodes.map((n) => [n.id, n.node_type]), [["RM-1", "representation_model"], ["RM-1-registration-1", "registration_transform"]], "one RM, one transform (its id the RM's, numbered: MICRO-PT116)");
 eq(d.edges.map((x) => `${x.source} -${x.edge_type}-> ${x.target}`).sort(), [
   "DOC -has_representation_model-> RM-1",
-  "MODEL -has_registration_transform-> RM-1-registration",
+  "MODEL -has_registration_transform-> RM-1-registration-1",
   "RM-1 -has_first_epoch-> EP-now",
   "RM-1 -has_linked_resource-> MODEL",
   "US1 -has_representation_model-> RM-1",
@@ -187,15 +190,59 @@ const arb = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement,
 const placedArb = { nodes: [...g.nodes, ...arb.nodes], edges: [...g.edges, ...arb.edges] };
 ok(!M.isMetric(placedArb, "MODEL") && M.notToScale(placedArb, "RM-1"), "«scale not known»: arbitrary, not metric, «not to scale»");
 ok(!M.notToScale(placed, "RM-1"), "…a prior scale is not labelled");
-eq(arb.nodes[1].id, d.nodes[1].id, "placing again: the same transform (its id derived from the RM's), updated");
 const un = M.unplaceIds(placed, "RM-1");
-eq(un.nodes, ["RM-1", "RM-1-registration"], "«back to a document»: RM and transform go");
+eq(un.nodes, ["RM-1", "RM-1-registration-1"], "«back to a document»: RM and transform go");
 ok(!un.nodes.includes("DOC") && !un.nodes.includes("MODEL"), "…the document and the resource stay");
 eq(un.edges.length, 5, "…with their five edges");
 const rb = M.placedOf(placed, "RM-1");
 eq([rb.scaleOrigin, rb.by, rb.at], ["prior", "E.D.", "2026-12-26T10:00:00Z"], "the placement read back: scale origin, who, when");
 near(rb.placement.s, placement.s, 1e-9, "…and its scale");
-
+// MICRO-PT116 · placing again keeps the history: a NEW transform each time, the last in force
+eq(M.nextRegistrationIdOf(placed, "RM-1"), "RM-1-registration-2", "placing again: a NEW transform, the next number");
+const again = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, scaleOrigin: "arbitrary", epochId: "EP-now",
+  author: "E.D.", at: "2026-12-27T09:00:00Z", registrationId: M.nextRegistrationIdOf(placed, "RM-1") });
+const twice = { nodes: [...placed.nodes, again.nodes[1]], edges: [...placed.edges, ...again.edges.filter((e) => e.edge_type === "has_registration_transform")] };
+eq(M.registrationsOf(twice, "RM-1").map((r) => [r.id, r.byHand, r.current]), [["RM-1-registration-1", true, false], ["RM-1-registration-2", true, true]],
+  "…the earlier one stays as provenance, the last added is in force");
+eq(M.placedOf(twice, "RM-1").current, "RM-1-registration-2", "…placedOf reads the one in force");
+eq(M.placedOf(twice, "RM-1").scaleOrigin, "arbitrary", "…its scale origin");
+// s3Dgraphy reads ANY placement for is_metric: the earlier prior keeps the model metric (parity, said in the report)
+ok(M.isMetric(twice, "RM-1") && !M.notToScale(twice, "RM-1"), "is_metric reads any placement (s3Dgraphy): an earlier measured one keeps it metric");
+// the legacy id (PT113, no number) is one of this gesture's
+const legacy = JSON.parse(JSON.stringify(placed));
+for (const n of legacy.nodes) if (n.id === "RM-1-registration-1") n.id = "RM-1-registration";
+for (const e of legacy.edges) if (e.target === "RM-1-registration-1") e.target = "RM-1-registration";
+ok(M.isByHand("RM-1", "RM-1-registration") && M.byHandNumber("RM-1", "RM-1-registration") === 0, "the id of before (no number) is still a placement by hand");
+eq(M.nextRegistrationIdOf(legacy, "RM-1"), "RM-1-registration-1", "…the next after it is number 1");
+ok(!M.isByHand("RM-1", "RM-1-registrationX") && !M.isByHand("RM-1", "RM-10-registration") && !M.isByHand("R.1", "RX1-registration"), "…and nothing else is (the RM's id read literally)");
+eq(M.registrationsOf(legacy, "RM-1").map((r) => r.byHand), [true], "an RM placed with the id of before stays valid");
+// a placement of StratiField and one by control points: in the history, never touched
+const withOthers = JSON.parse(JSON.stringify(twice));
+withOthers.nodes.push({ id: "SF-REG", node_type: "registration_transform", name: "landing", data: { rotation: [[1,0,0],[0,1,0],[0,0,1]], translation: [1, 2, 3], scale: 1, crs: null, created_at: "2026-12-20T08:00:00Z" } });
+withOthers.nodes.push({ id: "GCP-REG", node_type: "registration_transform", name: "gcp", data: { rotation: [[1,0,0],[0,1,0],[0,0,1]], translation: [500010, 4600020, 30], scale: 1.37, crs: "EPSG:32633", rms: 0.0021, scale_origin: "control", levelling_origin: "control", orientation_origin: "control", position_origin: "control", created_at: "2026-12-26T08:00:00Z" } });
+withOthers.nodes.push({ id: "GSET", node_type: "gcp_set", name: "set", data: { points: [] } });
+withOthers.edges.splice(0, 0, { id: "e-sf", source: "MODEL", target: "SF-REG", edge_type: "has_registration_transform" });
+withOthers.edges.push({ id: "e-g", source: "MODEL", target: "GCP-REG", edge_type: "has_registration_transform" }, { id: "e-gs", source: "GCP-REG", target: "GSET", edge_type: "has_gcp_set" });
+eq(M.registrationsOf(withOthers, "RM-1").map((r) => [r.id, r.byHand, r.gcp, r.current]),
+  [["SF-REG", false, false, false], ["RM-1-registration-1", true, false, false], ["RM-1-registration-2", true, false, false], ["GCP-REG", false, true, true]],
+  "StratiField's and the control points' placements are in the same history, in the order added");
+const un2 = M.unplaceIds(withOthers, "RM-1");
+eq(un2.nodes.sort(), ["RM-1", "RM-1-registration-1", "RM-1-registration-2"], "«back to a document»: the RM and ONLY the transforms written by hand");
+ok(!un2.edges.includes("e-sf") && !un2.edges.includes("e-g") && !un2.edges.includes("e-gs"), "…StratiField's and the control points' stay, with their edges");
+// «Go back to this one»
+const gb = M.goBackDelta(withOthers, "RM-1", "RM-1-registration-1", { author: "E.D.", at: "2026-12-28T10:00:00Z" });
+eq(gb.node.id, "RM-1-registration-3", "«Go back to this one»: a NEW transform, the next number");
+eq(Object.fromEntries(Object.entries(gb.node.data).filter(([k]) => !["created_at", "created_by"].includes(k))),
+   Object.fromEntries(Object.entries(withOthers.nodes.find((n) => n.id === "RM-1-registration-1").data).filter(([k]) => !["created_at", "created_by"].includes(k))),
+   "…equal to that one (who and when are of now)");
+eq(gb.edges.map((e) => `${e.source} -${e.edge_type}-> ${e.target}`), ["MODEL -has_registration_transform-> RM-1-registration-3"], "…added last on the resource");
+near(M.applyPlacement(M.xfToPlacement(M.readTransform({ transform: gb.transform })), v), M.applyPlacement(placement, v), 1e-6, "…the RM drawn by it");
+const back3 = { nodes: [...withOthers.nodes, gb.node], edges: [...withOthers.edges, ...gb.edges] };
+eq(M.registrationsOf(back3, "RM-1").at(-1).id, "RM-1-registration-3", "…and in force");
+const gbG = M.goBackDelta(back3, "RM-1", "GCP-REG", { at: "x", frame: { crs: "EPSG:32633", shift: [500000, 4600000, 0] } });
+eq(gbG.edges.map((e) => `${e.source} -${e.edge_type}-> ${e.target}`), ["MODEL -has_registration_transform-> RM-1-registration-4", "RM-1-registration-4 -has_gcp_set-> GSET"],
+  "going back to a placement by control points follows its control set (the four components stay true)");
+near(M.xfToPlacement(M.readTransform({ transform: gbG.transform })).t, [10, 20, 30], 1e-6, "…drawn minus the study's shift, as the desk draws it");
 if (process.argv.includes("--write-fixture")) {
   const out = path.join(SRC, "../testdata/PT113-stratifield.em.json");
   fs.writeFileSync(out, JSON.stringify({ schema_version: 3, graph: { id: "pt113", name: "PT113 · StratiField series", ...g } }, null, 1));
@@ -207,7 +254,7 @@ const S3D = path.resolve(SRC, "../../../s3Dgraphy");
 const PY = path.join(S3D, ".venv/bin/python");
 if (fs.existsSync(PY) && fs.existsSync(path.join(S3D, "src/s3dgraphy/photogrammetry/delta.py"))) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pt113-"));
-  fs.writeFileSync(path.join(tmp, "page.json"), JSON.stringify({ delta: d, arb: arb.nodes[1] }));
+  fs.writeFileSync(path.join(tmp, "page.json"), JSON.stringify({ delta: d, arb: arb.nodes[1], history: back3 }));
   fs.writeFileSync(path.join(tmp, "make.py"), `
 import json, sys
 from s3dgraphy import Graph, api
@@ -219,6 +266,7 @@ from s3dgraphy.photogrammetry import is_metric, scale_origin_of
 page = json.load(open(sys.argv[1] + "/page.json"))
 d = page["delta"]
 rgt = [n for n in d["nodes"] if n["node_type"] == "registration_transform"][0]
+RID = rgt["id"]
 def build(rgt_data):
     g = Graph("pt113")
     g.add_node(EpochNode("EP-now", "Current state", 1950, 2026))
@@ -226,11 +274,11 @@ def build(rgt_data):
     g.add_node(DocumentNode("DOC", "D.42 · series US 42"))
     g.add_node(StratigraphicUnit("US1", "US1"))
     r = api.hat_as_representation_model(g, "MODEL", rm_id="RM-1", epochs=["EP-now"])
-    t = api.registration_transform("RM-1-registration", rotation=rgt_data["rotation"], translation=rgt_data["translation"],
+    t = api.registration_transform(RID, rotation=rgt_data["rotation"], translation=rgt_data["translation"],
         scale=rgt_data["scale"], rms=rgt_data["rms"], residuals=rgt_data["residuals"], scale_origin=rgt_data.get("scale_origin"))
     g.add_node(t)
     # the edges the page adds beyond the hat, with the datamodel's validation on
-    g.add_edge("MODEL__has_registration_transform__RM-1-registration", "MODEL", "RM-1-registration", "has_registration_transform")
+    g.add_edge("MODEL__has_registration_transform__" + RID, "MODEL", RID, "has_registration_transform")
     g.add_edge("DOC__has_representation_model__RM-1", "DOC", "RM-1", "has_representation_model")
     g.add_edge("US1__has_representation_model__RM-1", "US1", "RM-1", "has_representation_model")
     return g, r, t
@@ -242,9 +290,26 @@ out = {
   "edges": sorted(f"{e.edge_source} -{e.edge_type}-> {e.edge_target}" for e in g.edges),
   "rgt_type": t.node_type,
   "rgt_keys": sorted(t.to_dict()["data"].keys()),
-  "metric": is_metric(g, "MODEL"), "origin": scale_origin_of(g, "RM-1-registration"),
+  "metric": is_metric(g, "MODEL"), "origin": scale_origin_of(g, RID),
   "metric_arb": is_metric(ga, "MODEL"),
 }
+# MICRO-PT116 · the history as the page writes it: registration_of takes the last added
+from s3dgraphy.geometry.registration import registration_of
+from s3dgraphy.photogrammetry import placement_origins_of
+h = page["history"]
+class HE:
+    def __init__(s, e): s.edge_type, s.edge_source, s.edge_target = e["edge_type"], e["source"], e["target"]
+class HN:
+    def __init__(s, n): s.node_id, s.node_type, s.data, s.name = n["id"], n["node_type"], n.get("data") or {}, n.get("name")
+class HG:
+    def __init__(s, g): s.nodes = [HN(n) for n in g["nodes"]]; s.edges = [HE(e) for e in g["edges"]]
+    def find_node_by_id(s, i): return next((n for n in s.nodes if n.node_id == i), None)
+hg = HG(h)
+t_, where = registration_of(hg, "MODEL")
+out["reg_of"] = [getattr(t_, "node_id", None), where]
+out["metric_hist"] = is_metric(hg, "MODEL")
+out["origins_gcp"] = placement_origins_of(hg, "GCP-REG")
+out["origins_last"] = placement_origins_of(hg, "RM-1-registration-3")
 json.dump(out, open(sys.argv[1] + "/py.json", "w"))
 `);
   execFileSync(PY, [path.join(tmp, "make.py"), tmp], { env: { ...process.env, PYTHONPATH: path.join(S3D, "src") }, stdio: ["ignore", "ignore", "inherit"] });
@@ -256,6 +321,10 @@ json.dump(out, open(sys.argv[1] + "/py.json", "w"))
   eq(pageKeys, py.rgt_keys, "PARITY · the transform's data has registration_transform's keys (plus who and when, as the photogrammetry's delta)");
   eq([M.isMetric(placed, "MODEL"), "prior"], [py.metric, py.origin], "PARITY · is_metric and scale_origin_of answer as the page reads them");
   eq(M.isMetric(placedArb, "MODEL"), py.metric_arb, "PARITY · an arbitrary scale is not metric there either");
+  eq([M.registrationsOf(back3, "RM-1").at(-1).id, "MODEL"], py.reg_of, "PARITY · registration_of takes the last added, as the page's history says it is in force");
+  eq(M.isMetric(back3, "MODEL"), py.metric_hist, "PARITY · is_metric over the whole history");
+  eq(G4.placementOriginsOf(back3, "GCP-REG"), py.origins_gcp, "PARITY · the four components of the control points' placement, untouched");
+  eq(G4.placementOriginsOf(back3, "RM-1-registration-3"), py.origins_last, "PARITY · the four components of the placement gone back to");
 } else console.log("– parity with s3Dgraphy: no ../../s3Dgraphy/.venv: skipped");
 
 console.log(`place-model: ${checks} checks passed`);

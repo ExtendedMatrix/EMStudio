@@ -9266,6 +9266,12 @@ button.cw-lab:hover { text-decoration: underline; }
 .scn-placebar .pm-note { opacity: 0.85; }
 .scn-placebar .pm-epoch { min-height: 28px; font: inherit; max-width: 220px; }
 .insp-placed { margin: 6px 0; font-size: 0.8rem; }
+.insp-placed .pm-history { margin-top: 6px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: 4px; }
+.insp-placed .pm-history-head { opacity: .75; margin-bottom: 2px; }
+.insp-placed .pm-history-row { display: flex; align-items: center; gap: 6px; justify-content: space-between; padding: 2px 0; }
+.insp-placed .pm-history-row > span { min-width: 0; overflow-wrap: anywhere; }
+.insp-placed .pm-history-row .tv-act { flex: none; }
+.insp-placed .pm-history-more { opacity: .65; }
 .scn-wallbar-hint { opacity: 0.85; }
 .scn-wallbar-where { opacity: 0.85; margin-top: 2px; }
 .scn-wallbar-where.warn, .np-sect .xf-note.warn { color: var(--warn, #b26b00); opacity: 1; }

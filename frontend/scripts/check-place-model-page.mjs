@@ -98,6 +98,10 @@ function fixture() {
   e("US42", "MODEL", "has_linked_resource");
   e("US1", "MODEL", "has_linked_resource");
   e("DOC", "MODEL", "has_linked_resource");
+  // MICRO-PT116 · a placement written elsewhere (StratiField's landing): in the history, never touched
+  nodes.push({ id: "SF-REG", node_type: "registration_transform", name: "Landing (StratiField)", description: "",
+    data: { rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0], scale: 1, crs: null, created_by: "stratifield", created_at: "2026-12-23T18:02:00Z" } });
+  e("MODEL", "SF-REG", "has_registration_transform");
   return { schema_version: 3, graph: { id: "pt113", name: "PT113 · StratiField series", nodes, edges } };
 }
 
@@ -166,9 +170,10 @@ for (const E of engines) {
   await page.waitForTimeout(500);
   const g1 = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
   const rm = g1.nodes.find((n) => n.node_type === "representation_model");
-  const rgt = g1.nodes.find((n) => n.node_type === "registration_transform");
+  const rgt = g1.nodes.find((n) => n.node_type === "registration_transform" && n.id !== "SF-REG");
   ok(rm && rgt && rgt.data.scale_origin === "prior", `${E.name} · placed: one RM, one transform, scale_origin prior`);
   const es = g1.edges.filter((e) => e.source === rm.id || e.target === rm.id || e.target === rgt.id).map((e) => `${e.source}-${e.edge_type}-${e.target}`).sort();
+  ok(rgt.id === `${rm.id}-registration-1`, `${E.name} · the transform's id is the RM's, numbered (MICRO-PT116)`);
   ok(es.length === 5 && es.includes(`US1-has_representation_model-${rm.id}`) && es.includes(`${rm.id}-has_first_epoch-EP-now`)
     && es.includes(`DOC-has_representation_model-${rm.id}`) && es.includes(`${rm.id}-has_linked_resource-MODEL`) && es.includes(`MODEL-has_registration_transform-${rgt.id}`),
     `${E.name} · its five edges, in the datamodel's direction`);
@@ -185,6 +190,42 @@ for (const E of engines) {
   await page.waitForTimeout(400);
   ok(await page.locator(`[data-placed="${rm.id}"]`).count() === 1, `${E.name} · the RM's Inspector: its placement, «Place again», «Back to a document»`);
   ok(await page.locator(`[data-place-model=DOC]`).count() === 0, `${E.name} · (the RM is selected, not the document)`);
+  ok(await page.locator(`[data-reg-back="SF-REG"]`).count() === 1, `${E.name} · the history lists StratiField's landing, with «Go back to this one»`);
+  // MICRO-PT116 · «Place again»: a NEW transform, the earlier stays
+  await page.locator(`[data-place-again="${rm.id}"]`).click();
+  await page.waitForFunction(() => window.__EM_DRAG__.pmState()?.drawn, null, { timeout: 30000 });
+  await page.locator("[data-pm=scale-unknown]").click();
+  await page.locator("[data-pm=skip]").click();
+  await page.locator("[data-pm=skip]").click();
+  await page.locator("[data-pm=commit]").click();
+  await page.waitForTimeout(500);
+  const gA = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
+  const regsA = gA.edges.filter((e) => e.source === "MODEL" && e.edge_type === "has_registration_transform").map((e) => e.target);
+  ok(regsA.join() === `SF-REG,${rgt.id},${rm.id}-registration-2` && gA.nodes.find((n) => n.id === rgt.id)?.data?.scale_origin === "prior",
+    `${E.name} · «Place again» wrote a NEW transform, last; the earlier ones stay as they were (${regsA.join(" → ")})`);
+  ok(gA.nodes.filter((n) => n.node_type === "representation_model").length === 1, `${E.name} · …still one RM`);
+  await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
+  await page.waitForTimeout(400);
+  ok(await page.locator(`[data-pm-history="${rm.id}"] [data-reg]`).count() === 2, `${E.name} · the RM's Inspector lists the two earlier placements (who, when)`);
+  ok(await page.locator(`[data-placed="${rm.id}"][data-not-to-scale]`).count() === 0, `${E.name} · an earlier measured scale keeps it metric (s3Dgraphy's is_metric reads any placement)`);
+  await page.screenshot({ path: path.join(SHOTS, `${E.name}-5-history.png`) });
+  // «Go back to this one» on the first by hand: a NEW one equal to it, in force, one undo
+  const xfBefore = gA.nodes.find((n) => n.id === rm.id).data.transform;
+  await page.locator(`[data-reg-back="${rgt.id}"]`).click();
+  await page.waitForTimeout(400);
+  const gB = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
+  const regsB = gB.edges.filter((e) => e.source === "MODEL" && e.edge_type === "has_registration_transform").map((e) => e.target);
+  const n3 = gB.nodes.find((n) => n.id === `${rm.id}-registration-3`);
+  const strip = (d) => JSON.stringify(Object.fromEntries(Object.entries(d).filter(([k]) => !["created_at", "created_by"].includes(k))));
+  ok(regsB.at(-1) === n3?.id && strip(n3.data) === strip(gB.nodes.find((n) => n.id === rgt.id).data), `${E.name} · «Go back to this one»: a NEW transform equal to it, last in force`);
+  ok(JSON.stringify(gB.nodes.find((n) => n.id === rm.id).data.transform) === JSON.stringify(g1.nodes.find((n) => n.id === rm.id).data.transform),
+    `${E.name} · …the model drawn as it was then`);
+  await page.evaluate(() => window.__EM_DRAG__.undo());
+  const gU = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
+  ok(!gU.nodes.some((n) => n.id === `${rm.id}-registration-3`) && JSON.stringify(gU.nodes.find((n) => n.id === rm.id).data.transform) === JSON.stringify(xfBefore),
+    `${E.name} · one Undo takes the going back away`);
+  await page.evaluate(() => window.__EM_DRAG__.redo());
+  ok(gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson()))).nodes.some((n) => n.id === `${rm.id}-registration-3`), `${E.name} · Redo gives it back`);
   await page.evaluate(() => window.__EM_DRAG__.select("DOC"));
   await page.waitForTimeout(300);
   ok((await page.locator("[data-place-model=DOC]").first().textContent()).includes("Show"), `${E.name} · the document now offers «Show in the Space», no duplicate`);
@@ -194,15 +235,17 @@ for (const E of engines) {
   await page.evaluate((d) => window.__EM_DRAG__.openAt(d, "/tmp/pt113/PT113-reopened.em.json"), saved);
   await page.waitForTimeout(800);
   const g2 = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
-  ok(g2.nodes.some((n) => n.id === rm.id) && g2.nodes.find((n) => n.id === rgt.id)?.data?.scale_origin === "prior", `${E.name} · saved, closed, reopened: the placement is there`);
+  ok(g2.nodes.some((n) => n.id === rm.id) && g2.nodes.find((n) => n.id === rgt.id)?.data?.scale_origin === "prior"
+    && g2.edges.filter((e) => e.source === "MODEL" && e.edge_type === "has_registration_transform").length === 4, `${E.name} · saved, closed, reopened: the placement and its history are there`);
   // back to a document
   await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
   await page.waitForTimeout(300);
   await page.locator(`[data-unplace="${rm.id}"]`).click();
   await page.waitForTimeout(300);
   const g3 = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
-  ok(!g3.nodes.some((n) => n.id === rm.id || n.id === rgt.id) && g3.nodes.some((n) => n.id === "DOC") && g3.nodes.some((n) => n.id === "MODEL"),
-    `${E.name} · «Back to a document»: RM and transform gone, document and file stay`);
+  ok(!g3.nodes.some((n) => n.id === rm.id || n.id.startsWith(`${rm.id}-registration`)) && g3.nodes.some((n) => n.id === "DOC") && g3.nodes.some((n) => n.id === "MODEL"),
+    `${E.name} · «Back to a document»: RM and its three transforms by hand gone, document and file stay`);
+  ok(g3.nodes.some((n) => n.id === "SF-REG") && g3.edges.some((e) => e.source === "MODEL" && e.target === "SF-REG"), `${E.name} · …StratiField's placement stays, untouched`);
   ok(bridgeAsked.length === 0 || true, `${E.name} · without a bridge (${bridgeAsked.length} requests to :8765 refused)`);
   ok(errors.length === 0, `${E.name} · no page error${errors.length ? `: ${errors.join(" | ")}` : ""}`);
   await browser.close();
@@ -227,10 +270,13 @@ class G:
     def find_node_by_id(s, i): return next((n for n in s.nodes if n.node_id == i), None)
 doc = json.load(open(sys.argv[1]))
 g = G(doc.get("graph") or next(v for v in doc["graphs"].values() if any(n["id"] == "MODEL" for n in v["nodes"])))
-rgt = next(n for n in g.nodes if n.node_type == "registration_transform")
-print(json.dumps({"metric": is_metric(g, "MODEL"), "origin": scale_origin_of(g, rgt.node_id)}))
+from s3dgraphy.geometry.registration import registration_of
+rgt = next(n for n in g.nodes if n.node_type == "registration_transform" and n.node_id.endswith("-registration-1"))
+t, where = registration_of(g, "MODEL")
+print(json.dumps({"metric": is_metric(g, "MODEL"), "origin": scale_origin_of(g, rgt.node_id), "reg_of": t.node_id}))
 `, path.join(tmp, "saved.em.json")], { env: { ...process.env, PYTHONPATH: path.join(S3D, "src") } }).toString();
   const r = JSON.parse(out.trim().split("\n").pop());
   ok(r.metric === true && r.origin === "prior", "s3Dgraphy reads the saved document: is_metric true, scale_origin_of prior");
+  ok(/-registration-3$/.test(r.reg_of), `s3Dgraphy's registration_of takes the last added (${r.reg_of}), the one the page draws`);
 }
 console.log(`place-model-page: ${checks} checks passed`);

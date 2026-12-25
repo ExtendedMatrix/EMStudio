@@ -26,9 +26,11 @@
  *    a `registration_transform` (`resource -has_registration_transform->`)
  *    carrying rotation, translation, scale, rms, residuals, `scale_origin` and
  *    who placed it, when (`created_by`, `created_at`, as the photogrammetry's
- *    delta writes them). Its id is derived from the RM's: placing again updates
- *    it, «back to a document» removes RM and transform, never the document nor
- *    the resource;
+ *    delta writes them). Its id is derived from the RM's; placing again writes
+ *    a NEW one (`<rm>-registration-<n>`, MICRO-PT116: the history kept, the
+ *    last in force), «back to a document» removes the RM and the transforms
+ *    this gesture wrote, never the document, the resource, nor a transform
+ *    of StratiField's or of the control points;
  *  · `scale_origin` tells the truth: a measured distance or a known factor =
  *    `prior`, pairs with coordinates = `control`, «not known» = `arbitrary`
  *    (the model is then labelled «not to scale»).
@@ -282,8 +284,89 @@ export function proposeEpoch(g: G, resourceId: string, documentId: string | null
 
 // ── the shape written ───────────────────────────────────────────────────────
 
-/** the id of the transform an RM's placement writes: placing again updates it */
-export const registrationIdOf = (rmId: string): string => `${rmId}-registration`;
+/** MICRO-PT116 (E.D., 24 Dec 2026: «sì a tutto») · placing again keeps the
+ *  history. Every placement by hand writes a NEW transform, as the datamodel
+ *  says (`has_registration_transform`: a re-registration adds a node, the old
+ *  one stays as provenance, s3Dgraphy's `registration_of` takes the LAST
+ *  added). The transforms this gesture writes are known by their id, derived
+ *  from the RM's — `<rm>-registration-<n>` — and by nothing in `data`; the id
+ *  of before, `<rm>-registration` (no number), is still one of them. Those of
+ *  StratiField's landing or of the control points are in the same history
+ *  and are never touched. */
+export const registrationIdOf = (rmId: string, n?: number): string => (n ? `${rmId}-registration-${n}` : `${rmId}-registration`);
+const reEsc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** the number of a transform written by this gesture (0 for the id of before), else null */
+export function byHandNumber(rmId: string, transformId: string): number | null {
+  const m = new RegExp(`^${reEsc(rmId)}-registration(?:-(\\d+))?$`).exec(transformId);
+  return m ? (m[1] ? Number(m[1]) : 0) : null;
+}
+export const isByHand = (rmId: string, transformId: string): boolean => byHandNumber(rmId, transformId) != null;
+/** the id of the next placement by hand: one more than any written (removed ones too: an id is never reused) */
+export function nextRegistrationIdOf(g: G, rmId: string): string {
+  let n = 0;
+  for (const x of g.nodes) { const k = byHandNumber(rmId, x.id); if (k != null && k > n) n = k; }
+  return registrationIdOf(rmId, n + 1);
+}
+const resourceOfRm = (g: G, rmId: string): string | null =>
+  g.edges.find((e) => e.source === rmId && e.edge_type === "has_linked_resource")?.target ?? null;
+
+export interface RegistrationEntry {
+  id: string;
+  /** written by «Place» / «Place again» / «Go back to this one» on this RM */
+  byHand: boolean;
+  /** by control points (a `has_gcp_set`) */
+  gcp: boolean;
+  /** the last added: the one in force (s3Dgraphy `registration_of`) */
+  current: boolean;
+  at: string | null; by: string | null; rms: number | null; scaleOrigin: string | null;
+}
+/** The placements of an RM's resource, in the order they were added (the last in force). */
+export function registrationsOf(g: G, rmId: string): RegistrationEntry[] {
+  const res = resourceOfRm(g, rmId);
+  if (!res) return [];
+  const byId = new Map(g.nodes.filter(alive).map((n) => [n.id, n]));
+  const ids: string[] = [];
+  for (const e of g.edges) if (e.edge_type === "has_registration_transform" && e.source === res && byId.has(e.target) && !ids.includes(e.target)) ids.push(e.target);
+  return ids.map((id, i) => {
+    const d = byId.get(id)!.data ?? {};
+    return { id, byHand: isByHand(rmId, id), gcp: g.edges.some((e) => e.edge_type === "has_gcp_set" && e.source === id),
+      current: i === ids.length - 1, at: d.created_at ? str(d.created_at) : null, by: d.created_by ? str(d.created_by) : null,
+      rms: typeof d.rms === "number" ? d.rms : null, scaleOrigin: d.scale_origin ? str(d.scale_origin) : null };
+  });
+}
+/** the placement in force: the last added (s3Dgraphy `registration_of`, on the resource) */
+export const currentRegistrationOf = (g: G, rmId: string): string | null => registrationsOf(g, rmId).at(-1)?.id ?? null;
+
+/** the drawing of a transform: its similarity in the study's frame — minus the
+ *  study's shift when it is written in the study's CRS (as the desk draws a
+ *  registration by points); a placement by hand (`crs` null) is the drawing's own */
+export function placementOfRegistration(d: Record<string, unknown> | null | undefined, frame: { crs: string | null; shift: V3 } = { crs: null, shift: [0, 0, 0] }): Placement | null {
+  if (!d) return null;
+  const R = d.rotation as number[][] | undefined, t = d.translation as number[] | undefined;
+  if (!Array.isArray(R) || R.length !== 3 || !Array.isArray(t) || t.length !== 3) return null;
+  const s = Number(d.scale ?? 1) || 1;
+  const crs = d.crs ? str(d.crs) : null;
+  const sh = crs && (!frame.crs || crs === frame.crs) ? frame.shift : [0, 0, 0];
+  return { s, R: R.map((r) => r.map(Number)) as M3, t: [Number(t[0]) - sh[0], Number(t[1]) - sh[1], Number(t[2]) - sh[2]] };
+}
+
+/** «Go back to this one»: a NEW transform equal to that one (who and when are
+ *  of now), last in the history, its control set followed when it had one; the
+ *  RM drawn by it. Nothing else moves. */
+export function goBackDelta(g: G, rmId: string, fromId: string, o: { author?: string | null; at: string; frame?: { crs: string | null; shift: V3 } }): { node: N; edges: Array<E & { id: string }>; transform: Record<string, unknown> } | null {
+  const res = resourceOfRm(g, rmId);
+  const from = g.nodes.find((n) => n.id === fromId && alive(n));
+  const P = placementOfRegistration(from?.data, o.frame);
+  if (!res || !from || !P) return null;
+  const id = nextRegistrationIdOf(g, rmId);
+  const data: Record<string, unknown> = { ...JSON.parse(JSON.stringify(from.data ?? {})), created_by: o.author || null, created_at: o.at };
+  const node: N = { id, node_type: "registration_transform", name: str(from.name) || "Registration",
+    description: `the placement ${fromId} chosen again`, data };
+  const edge = (source: string, target: string, edge_type: string) => ({ id: `${source}__${edge_type}__${target}`, source, target, edge_type });
+  const edges = [edge(res, id, "has_registration_transform"),
+    ...g.edges.filter((e) => e.edge_type === "has_gcp_set" && e.source === fromId).map((e) => edge(id, e.target, "has_gcp_set"))];
+  return { node, edges, transform: transformData(placementToXf(P)) as unknown as Record<string, unknown> };
+}
 
 export interface PlacementInput {
   placeable: Placeable;
@@ -295,6 +378,8 @@ export interface PlacementInput {
   residuals?: Record<string, number> | null;
   author?: string | null;
   at: string;
+  /** MICRO-PT116 · the id of the NEW transform (`nextRegistrationIdOf`); `<rm>-registration-1` when not said */
+  registrationId?: string;
 }
 export interface PlacementDelta { nodes: N[]; edges: Array<E & { id: string }> }
 
@@ -304,7 +389,7 @@ const r10 = (x: number): number => { const r = Math.round(x * 1e10) / 1e10; retu
  *  (`hat_as_representation_model` + `registration_transform`), nothing else. */
 export function placementDelta(i: PlacementInput): PlacementDelta {
   const p = i.placeable;
-  const rgt = registrationIdOf(i.rmId);
+  const rgt = i.registrationId ?? registrationIdOf(i.rmId, 1);
   const edge = (source: string, target: string, edge_type: string) => ({ id: `${source}__${edge_type}__${target}`, source, target, edge_type });
   const rm: N = { id: i.rmId, node_type: "representation_model", name: p.name, description: "",
     data: { transform: transformData(placementToXf(i.placement)) } };
@@ -323,23 +408,24 @@ export function placementDelta(i: PlacementInput): PlacementDelta {
   return { nodes: [rm, t], edges };
 }
 
-/** «Back to a document»: what goes (the RM, its transform, their edges); the document and the resource stay. */
+/** «Back to a document»: what goes — the RM and ONLY the transforms this
+ *  gesture wrote on it (their id), with their edges; the document, the resource
+ *  and the transforms of StratiField or of the control points stay. */
 export function unplaceIds(g: G, rmId: string): { nodes: string[]; edges: string[] } {
-  const rgt = registrationIdOf(rmId);
-  const nodes = [rmId, rgt].filter((id) => g.nodes.some((n) => n.id === id));
+  const nodes = [rmId, ...g.nodes.filter((n) => isByHand(rmId, n.id)).map((n) => n.id)].filter((id, i, a) => a.indexOf(id) === i && g.nodes.some((n) => n.id === id));
   const edges = g.edges.filter((e) => nodes.includes(e.source) || nodes.includes(e.target)).map((e) => e.id ?? `${e.source}__${e.edge_type}__${e.target}`);
   return { nodes, edges };
 }
 
-/** The transform an RM placed by hand carries, read back: its placement, scale origin, residual. */
-export function placedOf(g: G, rmId: string): { placement: Placement | null; scaleOrigin: string | null; rms: number | null; by: string | null; at: string | null } | null {
+/** The placement of an RM read back: its drawing (the RM's transform) and the
+ *  one in force (the last added) — its scale origin, residual, who and when. */
+export function placedOf(g: G, rmId: string): { placement: Placement | null; scaleOrigin: string | null; rms: number | null; by: string | null; at: string | null; current: string | null } | null {
   const rm = g.nodes.find((n) => n.id === rmId && alive(n));
   if (!rm) return null;
   const xf = readTransform(rm.data ?? null);
-  const t = g.nodes.find((n) => n.id === registrationIdOf(rmId) && alive(n));
-  const d = t?.data ?? {};
-  return { placement: xf ? xfToPlacement(xf) : null, scaleOrigin: d.scale_origin ? str(d.scale_origin) : null,
-           rms: typeof d.rms === "number" ? d.rms : null, by: d.created_by ? str(d.created_by) : null, at: d.created_at ? str(d.created_at) : null };
+  const cur = registrationsOf(g, rmId).at(-1) ?? null;
+  return { placement: xf ? xfToPlacement(xf) : null, scaleOrigin: cur?.scaleOrigin ?? null,
+           rms: cur?.rms ?? null, by: cur?.by ?? null, at: cur?.at ?? null, current: cur?.id ?? null };
 }
 
 /** s3Dgraphy `photogrammetry.is_metric`, read in the page: one of the
@@ -362,8 +448,9 @@ export function isMetric(g: G, id: string): boolean {
 /** «not to scale»: an RM whose resource has a placement by hand declared arbitrary,
  *  or no measured one at all while one of its placements is declared. */
 export function notToScale(g: G, rmId: string): boolean {
-  const t = g.nodes.find((n) => n.id === registrationIdOf(rmId) && alive(n));
-  if (t) return str(t.data?.scale_origin) === "arbitrary" && !isMetric(g, rmId);
+  // MICRO-PT116 · the placement in force: the last added
+  const cur = registrationsOf(g, rmId).at(-1);
+  if (cur?.byHand) return cur.scaleOrigin === "arbitrary" && !isMetric(g, rmId);
   // MICRO-PT109 · a placement written elsewhere (the server's, a D7's): the
   // resource has registrations and none measured its scale — s3Dgraphy reads
   // an undeclared scale as «I don't know», never as metric. A model with no
