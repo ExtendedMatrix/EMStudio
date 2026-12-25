@@ -211,6 +211,14 @@ console.log("\n1 · the engine: pointers, words, steps, progress, the panel");
   eq([...host.querySelectorAll("[data-tr-lesson]")].map((l) => l.dataset.trLesson), ["L01", "L02"], "the panel lists the path's lessons");
   ok(host.querySelector('[data-tr-lesson="L01"] [data-tr-done]')?.textContent.startsWith("✓ 20"), "…the completed one with ✓ and its date");
   ok(host.querySelector("[data-tr-finished]") && host.querySelector("[data-tr-next]"), "a finished lesson: «Lesson completed» and «Next lesson»");
+  {
+    // MICRO-PT116 · «Next lesson» of a lesson finished well: its own door (the host goes on without asking)
+    const calls = [];
+    TR.renderPanel(host, run, { ...hooks, openLesson: (i) => calls.push(["open", i]), nextLesson: (i) => calls.push(["next", i]) });
+    host.querySelector("[data-tr-next]").click();
+    eq(calls, [["next", 1]], "«Next lesson» goes through nextLesson (no question about the attempt), not openLesson (which asks)");
+    TR.renderPanel(host, run, hooks);
+  }
   eq(host.querySelectorAll("[data-tr-step-done]").length, 3, "…the three steps done, each with its words");
   const kinds = {};
   for (const [i, k] of [[0, "gesto"], [1, "rappresenta"], [2, "domanda"]]) {

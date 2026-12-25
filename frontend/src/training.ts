@@ -490,6 +490,8 @@ export interface PanelHooks {
   t: T;
   lang: Lang;
   openLesson: (i: number) => void;
+  /** MICRO-PT116 · «Next lesson» at the end of a lesson finished well: no question about the attempt (the progress stays marked) */
+  nextLesson?: (i: number) => void;
   handIn: () => void;
   restart: () => void;
   close: () => void;
@@ -661,7 +663,7 @@ export function renderPanel(host: HTMLElement, run: Run, h: PanelHooks, shut = f
       const next = el("button", "tr-btn primary", t("training.nextLesson"));
       next.type = "button";
       next.dataset.trNext = "";
-      next.addEventListener("click", () => h.openLesson(run.lesson + 1));
+      next.addEventListener("click", () => (h.nextLesson ?? h.openLesson)(run.lesson + 1));
       end.appendChild(next);
     } else end.appendChild(el("span", "tr-hint", t("training.pathDone")));
     body.appendChild(end);

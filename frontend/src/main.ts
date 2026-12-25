@@ -86539,6 +86539,13 @@ function drawTraining(): void {
   TR.renderPanel(trainingHost, run, {
     t, lang: trainingLang(),
     openLesson: (i) => { void trainingLeaveAsking().then((go) => { if (go) openTrainingLesson(i); }); },
+    // MICRO-PT116 (E.D., 24 Dec 2026, PT110 question 3) · the lesson finished well:
+    // «Next lesson» goes on without asking to save the attempt (the progress is
+    // already marked); a lesson not finished still asks, as PT70 wants
+    nextLesson: (i) => {
+      if (trainingRun?.finished) openTrainingLesson(i);
+      else void trainingLeaveAsking().then((go) => { if (go) openTrainingLesson(i); });
+    },
     handIn: () => { void askTraining("handin"); },
     restart: () => { void trainingLeaveAsking().then((go) => { if (go && trainingRun) openTrainingLesson(trainingRun.lesson); }); },
     close: () => { void trainingLeaveAsking().then((go) => { if (go) closeTraining(); }); },

@@ -340,16 +340,18 @@ if (!have || !pw || !fs.existsSync(path.join(DIST, "index.html"))) {
       await sleep(400);
     };
     const handInSeen = [];
-    let unsavedAsked = 0;
+    let unsavedAsked = 0, nextPressed = 0, askedOnNext = 0;
     const handInOff = [];
     const said = async () => (await tr())?.said ?? [];
     const finishLesson = async (lid) => until((l) => { const x = window.__EM_DRAG__.training(); return x?.lesson === l && x.finished; }, lid, 20000);
     const nextLesson = async () => {
       const b = await E(() => !!document.querySelector("[data-tr-next]"));
+      if (b) nextPressed++;
       if (b) await press("[data-tr-next]"); else { const s0 = await tr(); await E((i) => window.__EM_DRAG__.trainingLesson(i), (["L01-tela", "L02-freccia", "L03-contemporaneita", "L04-rilievo-matrix"].indexOf(s0.lesson)) + 1); }
       // the attempt not kept: asked (MICRO-PT70) — let go, as a student who goes on
       if (await until(() => !!document.querySelector('[data-app-dialog="training-unsaved"] [data-dialog-choice="discard"]'), null, 2500)) {
         unsavedAsked++;
+        if (b) askedOnNext++;
         await press('[data-app-dialog="training-unsaved"] [data-dialog-choice="discard"]');
       }
     };
@@ -543,6 +545,7 @@ if (!have || !pw || !fs.existsSync(path.join(DIST, "index.html"))) {
     await page.screenshot({ path: path.join(SHOTS, `${R.name}-L04-done.png`) });
     s = await tr();
     eq(Object.keys(s.progress?.["vr2dch-2027"] ?? {}).length, 4, "the progress in this browser: 4 of 4");
+    ok(nextPressed > 0 && askedOnNext === 0, `MICRO-PT116 · «Next lesson» after a lesson finished well never asks to save the attempt (${nextPressed} pressed, ${askedOnNext} asked)`);
     ok(handInSeen.every((r) => r.x >= 0 && r.y >= 0 && r.x + r.w <= r.vw && r.y + r.h <= r.vh && !r.covered), "«Hand in» always on screen and not covered", handInSeen.filter((r) => r.covered || r.x + r.w > r.vw || r.y + r.h > r.vh));
     ok(!handInOff.length, "«Hand in» ready each time a change was drawn", handInOff);
     const door = await E(() => window.__EM_DRAG__.trainingDoor());
