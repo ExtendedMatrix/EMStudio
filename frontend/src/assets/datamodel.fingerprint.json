@@ -1,16 +1,16 @@
 {
-  "digest": "sha256:090bd245eca141d85a4ce0af056e74ca5aeda57fead72f28e3bdb47548e816d5",
+  "digest": "sha256:e33abd95c9d00e1612e6df1f865ea5d6e50b62f586bf36921c981b461217e1d8",
   "versions": {
-    "nodes": "1.6.89",
-    "node_registry": "1.6.89",
+    "nodes": "1.6.90",
+    "node_registry": "1.6.90",
     "connections": "1.6.84",
     "visual_rules": "1.6.76",
     "qualia": "1.6.37",
     "translations": "1.44"
   },
   "digests": {
-    "nodes": "sha256:4047badd1a34f047cab278b74fe71095dc5c6e3577cd3fbefda6b8c892c1fc91",
-    "node_registry": "sha256:f302fbf4c54d3bad160c603557961dc72888d41ea815f0d826bedbed4e4518cd",
+    "nodes": "sha256:9b49b13ccb7e52df023197819af4a345a675cd4832f66b3c383add7b237d5b91",
+    "node_registry": "sha256:3754785367b8abc7b0565f54f6c4a479ea9bd4f51a6867e53d3fc62eb15fb789",
     "connections": "sha256:7394ceaf9716090d3e2a7af1628cfcddf444c976f73c262340f556c3ebba6ff6",
     "visual_rules": "sha256:8e43ca28d7ed3e72ee5010d604a91941432b7e6d609e9b4c01da8ab00cb5cb09",
     "qualia": "sha256:f009dd90bfc0a0e0b193985fd773dc6c8ad24610d0f548fd8632285534d967e0",
@@ -24,6 +24,6 @@
     "qualia": "em_qualia_types.json",
     "translations": "datamodel_translations.json"
   },
-  "s3dgraphy": "1.6.0.dev241",
+  "s3dgraphy": "1.6.0.dev242",
   "_note": "written by scripts/sync-datamodels.sh; checked by scripts/check-datamodel.mjs. Never edit by hand."
 }
