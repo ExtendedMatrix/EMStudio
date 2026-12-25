@@ -80129,8 +80129,11 @@ function fitHeader(bar: HTMLElement): void {
   // MICRO-PT110 · during a lesson «Add» is the verb the steps point at: it
   // leaves the bar last of all, after the search and the switches (measured: with the lesson's
   // panel open the graph window's head folded it into «⋯» even at 1440 px, and
-  // on the iPad the glow of «palette:US» had nothing to light)
-  const keepAdd = document.body.classList.contains("training-on") ? verbs.find((v) => v.dataset.act === "add-menu") ?? null : null;
+  // on the iPad the glow of «palette:US» had nothing to light).
+  // MICRO-PT116 (E.D., 24 Dec 2026, PT110 question 2) · ALWAYS, not only in a
+  // lesson: «Add» is the verb used most. The graph windows' only «Add» is the
+  // Matrix's «Add ▾» (`add-menu`); the Space's «+ ▾» (shapes) is not touched [scelta]
+  const keepAdd = verbs.find((v) => v.dataset.act === "add-menu") ?? null;
   const folds = [...marks, ...verbs.filter((v) => v !== keepAdd)];
   // (a head with a «⋯» of its own — the Space's — lists them there: never two «⋯»)
   const showEmptyMore = (): void => {
@@ -80166,7 +80169,7 @@ function fitHeader(bar: HTMLElement): void {
     bar.dataset.hdrFit = "fold-late";
     if (!over()) return;
   }
-  // MICRO-PT110 · during a lesson «Add» leaves the bar last of all
+  // MICRO-PT110 / PT116 · «Add» leaves the bar last of all
   if (keepAdd) {
     keepAdd.hidden = true;
     keepAdd.dataset.hdrFolded = "1";
