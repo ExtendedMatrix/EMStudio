@@ -445,7 +445,7 @@ import { httpSource } from "./tiles3tz";
 import { attachDigestPath, bridgeTree, isArchiveName, openArchive, position, recognise, servedSource, treeOfDrop, unionTree,
   type Position, type Recognised, type TreeSource } from "./tileset-drop";
 import { nodeBlobReady, nodeBlobUrl, ownedByNode, setNodeRoad, type FetchFailure } from "./node-road";
-import { assetWhy, digestLocator, embargoUntil as embargoUntilOf, isDigestOnly, isRoomUrl, rebaseRoomUrl, roomStoreBase, storeAddress, storeUrlOf, type AssetWhy } from "./store-url";
+import { assetWhy, digestLocator, embargoUntil as embargoUntilOf, isDigestOnly, isRoomUrl, normDigest, rebaseRoomUrl, roomStoreBase, storeAddress, storeUrlOf, type AssetWhy } from "./store-url";
 import { isRef3D, resolve3d } from "./embed3d";
 import { KEYMAP, filterKeymap, keysText, touchText } from "./keymap";
 import { routeScene as pt115RouteScene } from "./routing";
@@ -1169,6 +1169,7 @@ function openReview(from: Win, tab: "warnings" | "proposals"): void {
 const foScenes = new WeakMap<Scene, { answer: unknown; scene: Scene | null }>();
 import { betaMark } from "./beta";
 import { BUCKET_MIME, bucketView, bucketViewState } from "./bucket-view";
+import { NODE_FILES_MIME, forgetNodeFiles, nodeFilesState, nodeFilesView, otherSite, readersLine, type NodeScope, type ShelfInput } from "./node-files";
 import { initSiteDoor, onSiteMark, siteChip, siteDoorState, siteMarks, spaceButtons } from "./site-door";
 import "./site-door.css";
 import { guessKind, mightBeTileset, planDesktopDrop, positionsArePhysical, toCssPoint, TILESET_TARGETS } from "./desktop-drop";
@@ -1409,6 +1410,8 @@ import {
   setWinMode,
   DISABLED_MODES,
   setWinModeOf,
+  setModeGate,
+  FILES_TABS,
   winModeOf,
   winModes,
   setWinType,
@@ -1506,7 +1509,7 @@ import {
   type StampParent,
 } from "./stamp";
 import { adaptChain, missingDigests, withDeclaredAncestors, type StampScene } from "./views/stamps";
-import { hintsPathFor, readHints, recordFound, setHintsBridgeResolver } from "./stamp-hints";
+import { forExport as forExportHints, hintsPathFor, readHints, recordFound, setHintsBridgeResolver } from "./stamp-hints";
 // DTCEMS2 · comporre un passo e timbrarlo. La BOZZA sta qui, l'emissione passa
 // da s3Dgraphy attraverso il bridge: `stamp-compose.ts` non costruisce mai un
 // timbro, lo chiede.
@@ -4738,6 +4741,25 @@ window.__EM_SCENE__ = () => {
   porta: (files: DoorFile[], opts: { epoch?: string | null } = {}) => portaDentro(files, opts),
   // MICRO-F p.1 · Archive › Files › Bucket: what a window's bucket view holds
   bucketState: (winId: string) => bucketViewState(winId),
+  // MICRO-PT123 · what Archive ▸ Files ▸ «Nella stanza» / «Tutti i miei» of a window holds
+  nodeFilesState: (winId: string, scope: NodeScope) => nodeFilesState(winId, scope),
+  forgetNodeFiles: () => forgetNodeFiles(),
+  shelfToScene: (ids: string[]) => shelfToScene(ids, null),
+  nodeFilesToShelf: (list: ShelfInput[]) => nodeFilesToShelf(list),
+  /** the room the node's files are asked for, as if a room were open (the checks have no WebSocket hub) */
+  nodeFilesRoom: (room: string | null) => { nfRoomForced = room; },
+  /** Archive ▸ Files on one of its tabs (a File window made if there is none) */
+  openFilesTab: (m: string) => {
+    let st = windowsOf().find((w) => w.type === "storage");
+    if (!st) { setWorkspace("assets"); st = windowsOf().find((w) => w.type === "storage"); }
+    if (!st) return null;
+    selectWindow(st.id);
+    setArchiveView(st, m as (typeof STORAGE_MODES)[number]);
+    return st.id;
+  },
+  otherSiteMark: (id: string) => otherSiteMarkOf(store?.node(id)),
+  storageModes: () => [...winModes("storage")],
+  shelfEntry: (checksum: string) => { const e = shelfEntries().find((x) => x.checksum === checksum); return e ? { ...e } : null; },
   /** the Space's alternatives: per model its container, its side and the mode (altModeOf), and what is not drawn */
   openSpace: () => { if (!windowsOf().some((w) => w.type === "scene")) setWorkspace("space"); },
   spaceAlt: () => ({ info: [...spaceAltInfo].map(([id, x]) => ({ id, ...x, modeNow: altModeOf(x.group) })), substituted: [...spaceSubstituted.keys()] }),
@@ -6250,6 +6272,7 @@ function renderInspectorInto(host: HTMLElement): void {
       onOpenInScene: (resId) => { void openResourceInScene(resId); },
       onCheckAddress: (resId, locator) => { void checkResourceAddress(resId, locator); },
       fileStateLine: (resId) => fileStateLine(resId, fileHooks()),
+      nodeFileNotes: (resId) => nodeFileNotes(resId),
       // TRADUZIONI · the row of languages under every natural-language text
       renderTextLanguages: (box, nodeId, field) => trui.renderLanguageRow(box, translationUi, nodeId, field),
       onOpenFacing: (tid) => openFacingFor(tid),
@@ -30201,6 +30224,7 @@ function openSettings(section?: string): void {
   // MICRO-COR11 · the two functions with a switch of their own (this machine)
   { const el = document.getElementById("set-own-tiles") as HTMLInputElement | null; if (el) el.checked = tilesOn(); }
   { const el = document.getElementById("set-own-blender") as HTMLInputElement | null; if (el) el.checked = blenderOn(); }
+  { const el = document.getElementById("set-old-store") as HTMLInputElement | null; if (el) el.checked = oldStoreOn(); }
   setEdgeTips.checked = s.interaction.edgeTooltips;
   { const el = document.getElementById("set-dtc-hover-card") as HTMLInputElement | null; if (el) el.checked = !!s.interaction.dtcHoverCard; }
   { const el = document.getElementById("set-drop-as-order") as HTMLInputElement | null; if (el) el.checked = s.interaction.dropAsOrder !== false; }
@@ -31048,6 +31072,14 @@ settingsModal.addEventListener("click", (e) => {
       try { localStorage.setItem(BLENDER_EXPERIMENTAL_KEY, bEl.checked ? "1" : "0"); } catch { /* storage refused */ }
       changed.push(t("settings.w.ownBlender"));
       if (bEl.checked && !blenderState?.s?.probe) void loadBlender(true).then((s) => { if (s?.current && !s.probe) void probeBlender(); else renderStorage(); });
+      own = true;
+    }
+    // MICRO-PT123 p.7 · the old view of the object store (off by default)
+    const oEl = document.getElementById("set-old-store") as HTMLInputElement | null;
+    if (oEl && oEl.checked !== oldStoreOn()) {
+      try { localStorage.setItem(OLD_STORE_KEY, oEl.checked ? "1" : "0"); } catch { /* storage refused */ }
+      changed.push(t("settings.w.oldStore"));
+      renderAreaHeaders();
       own = true;
     }
     if (own) renderStorage();
@@ -41682,7 +41714,10 @@ function createArea(winId: string, parent: HTMLElement = tileRoot): HTMLElement 
         // MICRO-PT113 · a model to place, from the Inspector, onto the Space
         || (e.dataTransfer?.types.includes(PLACE_MIME) && ty === "scene")
         // MICRO-ARCHIVIO-1 · entries of the Shelf, onto a graph, the File window, a Viewer
-        || (e.dataTransfer?.types.includes(SHELF_ENTRIES_MIME) && ["graph", "storage", "viewer"].includes(ty))) {
+        // (MICRO-PT123 p.4: and onto the Space, the road of PT113)
+        || (e.dataTransfer?.types.includes(SHELF_ENTRIES_MIME) && ["graph", "storage", "viewer", "scene"].includes(ty))
+        // MICRO-PT123 p.3/p.4 · rows of the node's files onto the Shelf or the Space (through the Shelf)
+        || (e.dataTransfer?.types.includes(NODE_FILES_MIME) && ["shelf", "scene"].includes(ty))) {
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
       area.classList.add("drop-target");
@@ -41701,7 +41736,25 @@ function createArea(winId: string, parent: HTMLElement = tileRoot): HTMLElement 
         return;
       }
     }
+    // MICRO-PT123 p.3/p.4 · node files: onto the Shelf they are parked; onto the Space
+    // they are parked first and then brought in from there (the Shelf is the way)
+    {
+      const raw = e.dataTransfer?.getData(NODE_FILES_MIME);
+      if (raw && into && ["shelf", "scene"].includes(into.type)) {
+        e.preventDefault(); e.stopPropagation(); selectWindow(winId);
+        let list: ShelfInput[] = [];
+        try { list = JSON.parse(raw) as ShelfInput[]; } catch { list = []; }
+        const ids = nodeFilesToShelf(list);
+        if (into.type === "scene" && ids.length) void shelfToScene(ids, { x: e.clientX, y: e.clientY });
+        return;
+      }
+    }
     const fromShelf = shelfDragIds(e);
+    if (fromShelf && into?.type === "scene") {
+      e.preventDefault(); e.stopPropagation(); selectWindow(winId);
+      void shelfToScene(fromShelf, { x: e.clientX, y: e.clientY });
+      return;
+    }
     if (fromShelf && into && ["graph", "storage", "viewer"].includes(into.type)) {
       e.preventDefault();
       e.stopPropagation();
@@ -57729,6 +57782,15 @@ function shelfRow(entry: ShelfEntry, win?: Win): HTMLElement {
   use.textContent = fact.inUse ? "●" : "○";
   use.title = fact.inUse ? (fact.doc ? t("shelf.inUseAs", { doc: fact.doc }) : t("shelf.pill.inUse")) : t("shelf.pill.notInUse");
   marks.appendChild(use);
+  // MICRO-PT123 p.5 · a file of another site: a mark with the site's name (no block)
+  if (entry.scope === "other-HDT") {
+    const site = entrySite(entry);
+    const o = document.createElement("span");
+    o.className = "nf-mark nf-mark-other-site";
+    o.dataset.nfMark = "other-site";
+    o.textContent = site ? t("nf.otherSiteMark", { site }) : t("nf.otherSiteUnknown");
+    marks.appendChild(o);
+  }
   if (row.classList.contains("is-other-graph")) {
     const o = document.createElement("span");
     o.className = "shelf-other-mark";
@@ -57762,6 +57824,268 @@ function shelfRow(entry: ShelfEntry, win?: Win): HTMLElement {
     row.appendChild(card);
   }
   return row;
+}
+
+// ── MICRO-PT123 · the node's files: the tabs, the views' needs, the shelf, the scene ──
+
+/** p.7 · the old view of the object store (Archive ▸ Files ▸ Old view, `/bucket/list`,
+ *  and the bridge's signed links of `s3://` addresses) behind Settings ▸ Advanced, off */
+const OLD_STORE_KEY = "em.oldStoreView";
+const oldStoreOn = (): boolean => { try { return localStorage.getItem(OLD_STORE_KEY) === "1"; } catch { return false; } };
+setModeGate((type, m) => !(type === "storage" && m === "bucket") || oldStoreOn());
+
+/** p.1 · «Disco · Nella stanza · Tutti i miei», a segmented control in the window's head */
+function filesTabsEl(win: Win): HTMLElement {
+  const box = document.createElement("span");
+  box.className = "ftabs";
+  box.setAttribute("role", "tablist");
+  box.setAttribute("aria-label", t("files.tabs"));
+  const cur = winModeOf(win);
+  for (const m of FILES_TABS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `ftab${m === cur ? " on" : ""}`;
+    b.dataset.filesTab = m;
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(m === cur));
+    b.textContent = t(`mode.${m}`);
+    b.addEventListener("pointerdown", (e) => e.stopPropagation());
+    b.addEventListener("click", (e) => { e.stopPropagation(); if (m !== winModeOf(win)) focusThen(win, () => setArchiveView(win, m)); });
+    box.appendChild(b);
+  }
+  return box;
+}
+
+/** the room of the document in front (else the room joined), and its site (the graph's name, as the node's `site`) */
+let nfRoomForced: string | null = null;
+const nfRoom = (): string | null => nfRoomForced ?? roomOfStore(store)?.room ?? sync.room ?? null;
+const nfSite = (): string | null => {
+  const g = store?.doc.graph as { name?: unknown } | undefined;
+  const n = String(g?.name ?? "").trim();
+  return n || null;
+};
+const nodeBaseNow = (): string | null => (getSettings().sync.hubUrl || "").replace(/\/+$/, "") || null;
+
+/** what a node-files view needs from here: the one road to the node (the token in
+ *  the header), the room, the site, the shelf, the description act */
+function nodeFilesDeps(win: Win): Parameters<typeof nodeFilesView>[2] {
+  return {
+    t,
+    fetchNode: async (path, init) => {
+      const base = nodeBaseNow();
+      if (!base) return null;
+      return await nodeAuthFetch(`${base}/v1${path}`, init ?? {});
+    },
+    base: nodeBaseNow,
+    room: nfRoom,
+    site: nfSite,
+    loggedIn: () => !!hubToken,
+    toShelf: (list) => nodeFilesToShelf(list).length,
+    describe: async (checksum, name, description) => {
+      const base = nodeBaseNow();
+      if (!base) return { ok: false, status: 0, detail: t("nf.noNode") };
+      try {
+        const r = await nodeAuthFetch(`${base}/v1/corpus/append`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ act: "description", checksum, name, description }),
+        });
+        const detail = r.ok ? "" : detailOf(await r.text());
+        if (r.ok) logInfo(t("nf.wordsSaved") + ` (${checksum.slice(0, 19)})`);
+        return { ok: r.ok, status: r.status, detail };
+      } catch (e) { return { ok: false, status: 0, detail: String(e) }; }
+    },
+    touch: () => matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 1,
+    narrow: () => (winAreas.get(win.id)?.clientWidth ?? 1200) < 760,
+    extra: (scope) => (scope === "room" && sync.room ? nodeFilesExtra() : null),
+  };
+}
+
+/** «Nella stanza» keeps the ingestion panel of before (the object store's door),
+ *  folded under the list: one place for what is in the room and what enters it */
+let nfIngestOpen = false;
+function nodeFilesExtra(): HTMLElement {
+  const d = document.createElement("details");
+  d.className = "nf-ingest";
+  d.open = nfIngestOpen;
+  const sm = document.createElement("summary");
+  sm.textContent = t("nf.ingestTitle");
+  d.appendChild(sm);
+  d.addEventListener("toggle", () => {
+    nfIngestOpen = d.open;
+    if (d.open && d.childElementCount === 1) d.appendChild(s3Panel());
+  });
+  if (d.open) d.appendChild(s3Panel());
+  return d;
+}
+
+/** p.3 · node rows onto the shelf: `residency: reference`, the fence, the digest; no
+ *  byte copied. Returns the ids of the entries (new or already there) */
+function nodeFilesToShelf(list: ShelfInput[]): string[] {
+  const ids: string[] = [];
+  for (const x of list) {
+    if (!x?.locator || !x.checksum) continue;
+    const e = addToShelf({ locator: x.locator, name: x.name, checksum: x.checksum, residency: "reference",
+      ...(x.scope ? { scope: x.scope } : {}), extra: x.extra });
+    ids.push(e.id);
+  }
+  if (ids.length) {
+    logInfo(t("nf.onShelf", { n: String(ids.length) }));
+    renderShelf();
+  }
+  return ids;
+}
+
+/** the site a shelf entry (or a resource) comes from, when it is another's */
+const entrySite = (e: ShelfEntry): string => String((e.extra as Record<string, unknown> | undefined)?.site ?? "");
+/** the node's answers say which site a digest is of: kept for the session, so the Inspector can name it */
+const siteOfDigest = new Map<string, string>();
+
+/**
+ * p.4 · FROM THE SHELF TO THE SCENE, by the road that exists (PT113). Only here a
+ * file really enters the graph:
+ *  · a 3D model → a resource (the node's address, the digest, `residency: reference`,
+ *    its fence; one undo step), or the one the graph already has for those bytes,
+ *    then «Place in the Space» under the hand (`startPlacing`), which links it to
+ *    the document and the units;
+ *  · anything else → «Porta dentro…» with its address (the door of always).
+ * p.5 · a model of another site goes in — no block, no confirmation: a mark on the
+ * entry and in the Inspector with the site's name, a line in the Log; Undo takes it out.
+ * p.6 · a file whose home is another room: «{n} people of this room will not be able
+ * to open it», with «Move here» for whoever may. Neither blocks.
+ */
+async function shelfToScene(ids: string[], at: { x: number; y: number } | null): Promise<void> {
+  const st = store;
+  if (!st) { toast(t("toast.openADocument")); return; }
+  if (refuseReadOnly()) return;
+  const list = ids.map((id) => shelfEntries().find((x) => x.id === id)).filter((x): x is ShelfEntry => !!x);
+  const others: DoorFile[] = [];
+  for (const e of list) {
+    const ex = (e.extra ?? {}) as Record<string, unknown>;
+    const kind = String(ex.file_kind ?? "");
+    const name = String(e.name || ex.filename || e.locator);
+    const isModel = kind === "model" || /\.(glb|gltf|obj|ply|fbx|stl|3tz|las|laz|e57|spz|splat|ksplat)(\?|#|$)/i.test(String(ex.filename ?? e.locator));
+    void warnReaders(e);
+    if (!isModel) { others.push({ address: e.locator, name: String(ex.filename || name) }); continue; }
+    let res = e.checksum ? findResource(st, e.checksum) : null;
+    if (!res) {
+      const site = entrySite(e);
+      st.batch(() => {
+        res = addResource(storeGraph(st), {
+          resourceId: st.newId(), name, description: String(ex.description ?? ""),
+          files: [{ url: e.locator, checksum: e.checksum ?? null, ...(typeof ex.media_type === "string" ? { media_type: ex.media_type } : {}),
+            ...(typeof ex.size === "number" ? { size_bytes: ex.size } : {}) }],
+          data: { residency: "reference", ...(e.scope ? { scope: e.scope } : {}) },
+        });
+      });
+      if (e.checksum && site) siteOfDigest.set(e.checksum, site);
+      if (e.scope === "other-HDT" || otherSite(site, nfSite())) {
+        const msg = t("nf.otherSiteLog", { name, site: site || "?" });
+        logWarn(msg, [res!.id]);
+        toastUndo(msg, st);
+      } else logInfo(t("nf.dropToShelf", { n: "1" }), [res!.id]);
+    }
+    if (res) startPlacing((res as EmNode).id, { at });
+  }
+  if (others.length) await portaDentro(others, { epoch: doorEpochHere() });
+  renderShelf();
+}
+
+/** p.6 · who will not see it: asked of the node (`…/files/{sha}/readers`), said with
+ *  «Move here» when the file's home may be moved here (`POST …/asset-home/{ref}`) */
+async function warnReaders(e: ShelfEntry): Promise<void> {
+  const base = nodeBaseNow(), room = nfRoom(), sha = e.checksum;
+  const home = String((e.extra as Record<string, unknown> | undefined)?.home ?? "");
+  if (!base || !room || !sha || !home || home === room) return;
+  try {
+    const r = await nodeAuthFetch(`${base}/v1/rooms/${encodeURIComponent(room)}/files/${sha}/readers`, { cache: "no-store" });
+    if (!r.ok) return;
+    const said = readersLine(await r.json(), t);
+    if (!said) return;
+    logWarn(said);
+    const view = await assetHomeView(base, room, sha);
+    const may = !("error" in view) && view.can_move;
+    toastAsk(said, may ? [{ label: t("nf.moveHere"), run: () => void moveHomeHere(base, room, sha, e.name) }] : [], 20000);
+  } catch { /* a warning that does not arrive blocks nothing */ }
+}
+async function moveHomeHere(base: string, room: string, sha: string, name: string): Promise<void> {
+  try {
+    const r = await nodeAuthFetch(`${base}/v1/rooms/${encodeURIComponent(room)}/asset-home/${sha}`, { method: "POST" });
+    if (r.ok) { const m = t("nf.movedHere", { name }); logInfo(m); toast(m); forgetNodeFiles(); }
+    else { const m = t("nf.moveRefused", { why: `${r.status} ${detailOf(await r.text())}` }); logWarn(m); toast(m); }
+  } catch (err) { toast(t("nf.moveRefused", { why: String(err) })); }
+}
+
+/** p.5 · the Inspector's mark on a resource of another site: its fence says it, the
+ *  site's name comes from the node's answers of this session (the graph does not
+ *  carry it: no property for it in the datamodel — see the report) */
+function otherSiteMarkOf(n: EmNode | null | undefined): string | null {
+  const d = (n?.data ?? {}) as Record<string, unknown>;
+  if (n?.node_type !== "resource" || d.scope !== "other-HDT") return null;
+  const site = siteOfDigest.get(String(d.checksum ?? "")) ?? "";
+  return site ? t("nf.otherSiteMark", { site }) : t("nf.otherSiteUnknown");
+}
+
+/** p.7 · a resource cited by `s3://…` whose digest the node holds: the node's address
+ *  PROPOSED (a button), never written by itself */
+function nodeAddressProposal(n: EmNode | null | undefined): { from: string; to: string } | null {
+  const d = (n?.data ?? {}) as Record<string, unknown>;
+  const url = String(d.url ?? "");
+  const sum = normDigest(String(d.checksum ?? ""));
+  const base = nodeBaseNow(), room = nfRoom();
+  if (n?.node_type !== "resource" || !/^s3:\/\//i.test(url) || !sum || !base || !room) return null;
+  return { from: url, to: `${base}/v1/rooms/${encodeURIComponent(room)}/asset/${sum}` };
+}
+function replaceWithNodeAddress(id: string): void {
+  const st = store;
+  const n = st?.node(id);
+  const p = nodeAddressProposal(n);
+  if (!st || !n || !p || refuseReadOnly()) return;
+  st.batch(() => st.updateNode(id, { data: { ...(n.data ?? {}), url: p.to } } as Partial<EmNode>));
+  const msg = t("nf.addressReplaced", { name: String(n.name ?? id) });
+  logInfo(`${msg} (${p.from} → ${p.to})`, [id]);
+  toastUndo(msg, st);
+  refreshInspector();
+}
+
+/** MICRO-PT123 · the Inspector's lines of a resource from the node: the mark of
+ *  another site (p.5), «not on this node» for a file the graph cites and the node
+ *  does not hold (p.8, asked once per session), the node's address proposed for an
+ *  `s3://` whose digest is known (p.7) */
+const absentOnNode = new Map<string, boolean | "asking">();
+function nodeFileNotes(resId: string): HTMLElement | null {
+  const n = store?.node(resId);
+  if (!n) return null;
+  const box = document.createElement("div");
+  box.className = "insp-canvas nf-notes";
+  box.dataset.nfNotes = resId;
+  const mark = otherSiteMarkOf(n);
+  if (mark) { const m = document.createElement("div"); m.className = "nf-mark nf-mark-other-site"; m.dataset.nfMark = "other-site"; m.textContent = mark; box.appendChild(m); }
+  const d = (n.data ?? {}) as Record<string, unknown>;
+  const sum = normDigest(String(d.checksum ?? ""));
+  const base = nodeBaseNow(), room = nfRoom();
+  if (sum && base && room && (isRoomUrl(String(d.url ?? ""), room) || d.residency === "reference" || isDigestOnly(String(d.url ?? "")))) {
+    const k = `${room}\u0000${sum}`;
+    const v = absentOnNode.get(k);
+    if (v === true) { const m = document.createElement("div"); m.className = "nf-mark nf-mark-absent"; m.dataset.nfMark = "absent"; m.textContent = t("nf.absentCited"); box.appendChild(m); }
+    if (v === undefined) {
+      absentOnNode.set(k, "asking");
+      void nodeAuthFetch(`${base}/v1/rooms/${encodeURIComponent(room)}/objects/${sum}/dtc`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null)).then((j: { held?: boolean } | null) => {
+          absentOnNode.set(k, j ? j.held === false : false);
+          if (j?.held === false) refreshInspector();
+        }).catch(() => absentOnNode.delete(k));
+    }
+  }
+  const p = nodeAddressProposal(n);
+  if (p) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "insp-btn"; b.dataset.action = "nf-replace-address";
+    b.textContent = t("nf.replaceAddress");
+    b.title = t("nf.replaceAddressHint", { from: p.from, to: p.to });
+    b.addEventListener("click", () => replaceWithNodeAddress(resId));
+    box.appendChild(b);
+  }
+  return box.childElementCount ? box : null;
 }
 
 /** MICRO-ARCHIVIO-1 · the entries a drag from the Shelf carries (ids), or null */
@@ -61031,6 +61355,7 @@ function graphFilesPanel(win: Win): HTMLElement {
 function renderStorageInto(host: StorageHost): void {
   const { win, body, crumb, up } = host;
   if (win.type !== "storage") return;
+  if (winModeOf(win) !== "s3" && winModeOf(win) !== "mine") body.classList.remove("nf-host");
   // DEV29 B4 · a double click on a folder opens it (the first click already
   // did) and must not select the panel's text: the second click lands on the
   // NEW listing, so the guard is the panel's, not the row's. Fields keep theirs.
@@ -61047,6 +61372,9 @@ function renderStorageInto(host: StorageHost): void {
     // any more: it is the window's other way, «File del grafo»
     const c = documentCard();
     if (c) body.prepend(c);
+    // MICRO-PT123 p.1 · the three tabs of Files on top of the disk too
+    body.querySelector(":scope > .ftabs")?.remove();
+    if (winModeOf(win) === "filesystem") body.prepend(filesTabsEl(win));
   };
 
   // MICRO-CONTENTS-2 intervention 5 (variant B) · «File del grafo», the
@@ -61129,20 +61457,20 @@ function renderStorageInto(host: StorageHost): void {
     return;
   }
 
-  if (winModeOf(win) === "s3") {
-    // THE OBJECT STORE, for real now. A file goes to the room's store, comes
-    // back as its own sha256, becomes a ResourceNode that POINTS at those bytes
-    // — never carries them — and the upload is also the moment the rights are
-    // declared, because that is when the asset first exists as a thing anybody
-    // can point at (`s3Dgraphy/docs/asset-dtc-protocol.md`).
-    if (crumb) crumb.textContent = sync.room ? `${t("storage.s3")} · ${sync.room}` : "";
+  // MICRO-PT123 p.1 · «Nella stanza» and «Tutti i miei»: the node's files (never the
+  // bucket's), with search, filters, order, groups and a preview; the ingestion
+  // panel of before stays under «Nella stanza», folded (`nodeFilesExtra`)
+  if (winModeOf(win) === "s3" || winModeOf(win) === "mine") {
+    const scope: NodeScope = winModeOf(win) === "s3" ? "room" : "me";
+    if (crumb) crumb.textContent = "";
     up?.classList.add("hidden");
-    // the ingestion panel is LONG: keep the place, per window (the body is a new
-    // element after a tree rebuild)
+    // a Disk listing still in flight must not land on this body (its answer checks the seq)
+    body.dataset.renderSeq = String(Number(body.dataset.renderSeq ?? "0") + 1);
     paintSurface(win, body, () => {
       body.textContent = "";
-      body.appendChild(s3Panel());
-      withCard();
+      body.classList.remove("storage-split");
+      body.classList.add("nf-host");
+      body.append(filesTabsEl(win), nodeFilesView(win.id, scope, nodeFilesDeps(win)));
     });
     return;
   }
@@ -61173,6 +61501,8 @@ function renderStorageInto(host: StorageHost): void {
       listing = await fsList(path ?? undefined);
     } catch (err) {
       if (!body.isConnected) return;
+      // MICRO-PT123 · the window moved on (another render, another tab): this answer is not its
+      if (body.dataset.renderSeq !== seq || winModeOf(win) !== "filesystem") return;
       body.textContent = "";
       const down = err instanceof BridgeDownError;
       // MICRO-CONTENTS-3 G3 · the refusal in the reader's words, by its status
@@ -68793,6 +69123,9 @@ async function stampOne(item: IngestItem, base: string, room: string,
       item.stamped = sent.already ? "ingestion" : "own";
       item.stampRef = sent.ref;
       if (!sent.already) ingestLog(t("assets.stampTravelled", { name: item.name }));
+      // MICRO-PT123 p.2 · the hints beside the file go back too (DTC4 `POST …/hints`):
+      // newer words on the disk change the node's, older ones are said and left
+      await sendHintsBack(item, base, room);
     } else {
       ingestLog(t("assets.stampNotTravelled", { name: item.name }), "warn");
     }
@@ -68879,6 +69212,24 @@ async function stampOne(item: IngestItem, base: string, room: string,
  * Restituisce il riferimento del timbro che ORA parla per l'oggetto, e
  * `already` quando è uno già legato prima e non quello di questa consegna.
  */
+/** MICRO-PT123 p.2 · the hints beside a deposited file (`<file>.hints.json`) carry the
+ *  file's current words (`described`, dtcstamp / MICRO-DTC4): sent back with
+ *  `POST …/objects/{sha}/hints`, only the public part (`forExport`). The node
+ *  applies them only when they are more recent and the sender may change the words;
+ *  either way its `note` goes to the Log. No hints, no `described`: nothing sent. */
+async function sendHintsBack(item: IngestItem, base: string, room: string): Promise<void> {
+  if (!item.path || !item.digest) return;
+  const h = await readHints(hintsPathFor(item.path)).catch(() => null);
+  if (!h?.described || !sameDigest(h.digest, item.digest)) return;
+  try {
+    const r = await nodeAuthFetch(`${base}/v1/rooms/${encodeURIComponent(room)}/objects/${item.digest}/hints`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(forExportHints(h)),
+    });
+    const j = await r.json().catch(() => ({})) as { applied?: boolean; note?: string; detail?: string };
+    ingestLog(`${item.name} · hints → ${r.ok ? (j.applied ? "applied" : `not applied: ${j.note ?? ""}`) : `${r.status} ${j.detail ?? ""}`}`.trim(), r.ok ? "info" : "warn");
+  } catch (e) { ingestLog(`${item.name} · hints: ${String(e)}`, "warn"); }
+}
+
 const stampRouteSaid = new Map<string, boolean>();
 async function bindStamp(stamp: Stamp, item: IngestItem, base: string, room: string,
                          own: boolean):

@@ -961,6 +961,12 @@
               <span data-i18n="settings.ownBlender">Blender launched from EMStudio · beta — off by default</span>
             </label>
             <p class="settings-hint" data-i18n="settings.ownBlenderHint">In Archive ▸ Files ▸ Optimize, the section «Blender (the second way)»: EMStudio finds the Blender of this computer, asks what it has (EM Tools, 3D Survey Collection) and runs it in the background — an atlas re-baked, a LOD set from a .blend, «Prepare for a use». It needs EMStudio's service on this computer.</p>
+            <!-- MICRO-PT123 p.7 · the old view of the object store, off: the node's files replace it -->
+            <label class="settings-check">
+              <input id="set-old-store" type="checkbox" />
+              <span data-i18n="settings.oldStore">The old view of the object store (Archive ▸ Files ▸ Old view, and the signed links of «s3://» addresses) — off by default</span>
+            </label>
+            <p class="settings-hint" data-i18n="settings.oldStoreHint">Before the node listed the files, EMStudio read the object store directly, by its folders. The view is kept for a while, off: the node's «In the room» and «All mine» replace it.</p>
           </section>
           <section data-settings-tab="advanced" class="settings-sect" id="settings-sect-experimental">
             <h4 data-i18n="settings.experimental">Experimental functions</h4>

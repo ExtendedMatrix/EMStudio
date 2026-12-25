@@ -154,7 +154,13 @@ export const GRAPH_MODES_MENU: GraphMode[] = ["graphs", ...GRAPH_MODES.filter((m
  *  (phase 2)», which stopped being true when the panel was implemented. */
 // MICRO-F p.1 · «bucket»: Archive ▸ Files ▸ Bucket, the configured bucket read as
 //  the disk is (`bucket-view.ts`), beside «Disco»
-export const STORAGE_MODES = ["filesystem", "bucket", "graphfiles", "s3", "assets", "documents", "queue"] as const;
+// MICRO-PT123 p.1 · the three tabs of Files first — «Disco», «Nella stanza» (`s3`, the
+//  id kept: saved arrangements carry it), «Tutti i miei» (`mine`) — read from the
+//  node, never from the bucket; «bucket» last, and only with Settings ▸ Advanced ▸
+//  «The old view of the object store» on (`setModeGate`, p.7)
+export const STORAGE_MODES = ["filesystem", "s3", "mine", "graphfiles", "assets", "documents", "queue", "bucket"] as const;
+/** MICRO-PT123 p.1 · the three tabs of Archive ▸ Files, in order */
+export const FILES_TABS = ["filesystem", "s3", "mine"] as const;
 
 /** How a Viewer window shows its collection: one item at a time, or all of it.
  *  Same collection either way — the Mode is the reading, not the content. */
@@ -2123,8 +2129,15 @@ export function setWinCurrent(win: Win, key: string, value: unknown): void {
 
 /** The modes a window type offers (empty = no Mode selector for that type). */
 export function winModes(type: WindowType): readonly string[] {
-  return WINDOW_MODES[type] ?? [];
+  const all = WINDOW_MODES[type] ?? [];
+  return all.filter((m) => modeGate(type, m));
 }
+
+/** MICRO-PT123 p.7 · a mode that exists only behind a switch (the old view of the
+ *  object store, Settings ▸ Advanced): hidden from the selector, and a window left
+ *  in it falls back to its type's first mode. main.ts says which. */
+let modeGate: (type: WindowType, mode: string) => boolean = () => true;
+export function setModeGate(fn: (type: WindowType, mode: string) => boolean): void { modeGate = fn; }
 
 /** Where a window keeps its mode. The graph window's slot stays the bare
  *  `"mode"` it has always been — renaming it would silently reset every saved

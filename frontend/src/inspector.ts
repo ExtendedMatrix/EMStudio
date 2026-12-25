@@ -179,6 +179,9 @@ export interface InspectorCallbacks {
   onCheckAddress?: (resId: string, locator: string) => void;
   /** R2 · where this resource's bytes are (the one resolver), with its gestures */
   fileStateLine?: (resId: string) => HTMLElement | null;
+  /** MICRO-PT123 · what the node says of a resource: of another site (p.5), cited and
+   *  not on this node (p.8), the node's address proposed for an `s3://` (p.7) */
+  nodeFileNotes?: (resId: string) => HTMLElement | null;
   /** CAMPAGNA · a tileset resource opened in a Scene window */
   onOpenInScene?: (resId: string) => void;
   /** TRADUZIONI · draw the row of languages under a natural-language text
@@ -1859,6 +1862,8 @@ export function renderInspector(
     if (panel) root.appendChild(panel);
     const where = cb.fileStateLine?.(nodeId);
     if (where) root.appendChild(where);
+    const notes = cb.nodeFileNotes?.(nodeId);
+    if (notes) root.appendChild(notes);
   }
 
   // ── il LOTTO · un'acquisizione, con i suoi membri ─────────────────────────

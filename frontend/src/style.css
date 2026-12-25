@@ -15157,3 +15157,78 @@ body.training-on #ns-who-chip .who-place[data-waiting] { color: inherit; }
 .mc-modal { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; }
 .mc-modal .modal-body { overflow: auto; }
 @media (max-width: 700px) { .mc-row { grid-template-columns: 1fr auto auto; } .mc-label { grid-column: 1 / -1; } }
+
+/* MICRO-PT123 · Archive ▸ Files: the three tabs, and the node's files («Nella stanza», «Tutti i miei») */
+.ftabs { display: inline-flex; gap: 0; margin-right: 6px; border: 1px solid var(--line, #8884); border-radius: 6px; overflow: hidden; flex: none; }
+.ftab { border: 0; background: transparent; color: inherit; padding: 2px 9px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; min-height: 24px; }
+.ftab + .ftab { border-left: 1px solid var(--line, #8884); }
+.ftab.on { background: var(--accent, #2d6cdf); color: #fff; }
+.node-files { display: flex; flex-direction: column; height: 100%; min-height: 0; font-size: 12.5px; }
+.nf-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line, #8883); }
+.nf-head .nf-search { flex: 1 1 220px; min-width: 140px; }
+.nf-head .nf-author { flex: 0 1 120px; min-width: 80px; }
+.nf-head select, .nf-head input { min-width: 0; max-width: 100%; }
+.nf-check { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.nf-refusal { margin: 18px; line-height: 1.45; }
+.nf-note { padding: 4px 10px; color: var(--warn, #b26a00); }
+.nf-main { flex: 1 1 auto; min-height: 160px; display: flex; }
+.nf-list { flex: 1 1 60%; min-width: 0; overflow: auto; }
+.nf-group { position: sticky; top: 0; z-index: 1; padding: 3px 10px; font-weight: 600; background: var(--panel, #f4f4f4); border-bottom: 1px solid var(--line, #8883); }
+.nf-row { display: flex; gap: 8px; align-items: flex-start; padding: 6px 10px; border-bottom: 1px solid var(--line, #8882); cursor: default; }
+.nf-row:hover { background: var(--hover, #8881); }
+.nf-row.chosen { background: var(--sel, #2d6cdf22); }
+.nf-row.previewed { box-shadow: inset 3px 0 0 var(--accent, #2d6cdf); }
+.nf-row.closed .nf-title { opacity: .7; }
+.nf-icon { flex: none; width: 1.4em; text-align: center; }
+.nf-words { flex: 1 1 auto; min-width: 0; }
+.nf-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-sub, .nf-matched { color: var(--muted, #777); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-desc { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.nf-matched { font-style: italic; }
+.nf-marks { display: flex; flex-wrap: wrap; gap: 4px; flex: 0 1 auto; justify-content: flex-end; }
+.nf-mark { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--line, #8885); white-space: nowrap; }
+.nf-mark-closed { border-color: #b26a00; color: #b26a00; }
+.nf-mark-absent { border-color: #a33; color: #a33; }
+.nf-mark-other-site { border-color: #8a3ab9; color: #8a3ab9; }
+.nf-mark-disagree { border-color: #a33; color: #a33; }
+.nf-row-shelf { flex: none; }
+.nf-preview { flex: 0 1 40%; min-width: 240px; max-width: 420px; overflow: auto; border-left: 1px solid var(--line, #8883); padding: 8px 10px; position: relative; }
+.nf-preview-close { position: absolute; right: 4px; top: 4px; }
+.nf-thumb { max-width: 100%; max-height: 180px; display: block; margin: 0 auto 8px; object-fit: contain; }
+.nf-words-form { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
+.nf-words-form label { display: flex; flex-direction: column; gap: 2px; font-weight: 600; }
+.nf-words-form input, .nf-words-form textarea { font: inherit; font-weight: normal; width: 100%; box-sizing: border-box; }
+.nf-words-form[data-readonly] input, .nf-words-form[data-readonly] textarea { background: transparent; border-color: transparent; }
+.nf-who, .nf-said { color: var(--muted, #777); font-size: 11.5px; }
+.nf-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 8px; margin: 6px 0; }
+.nf-facts dt { color: var(--muted, #777); }
+.nf-facts dd { margin: 0; overflow-wrap: anywhere; }
+.nf-stamps { margin: 6px 0; font-size: 12px; }
+.nf-disagree { color: #a33; }
+.nf-hints { margin-top: 4px; font-style: italic; }
+.nf-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; border-top: 1px solid var(--line, #8883); }
+.nf-status { flex: 1 1 auto; color: var(--muted, #777); }
+.nf-ingest { border-top: 1px solid var(--line, #8883); padding: 4px 8px; max-height: 50%; overflow: auto; }
+.nf-ingest > summary { cursor: pointer; padding: 4px 0; }
+.nf-notes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* iPad (MICRO-PT123 p.9): rows, tabs and buttons for a finger; the preview below the list */
+.node-files.nf-touch .nf-row { padding: 10px 12px; min-height: 44px; }
+.node-files.nf-touch .nf-row-shelf, .node-files.nf-touch .nf-foot button, .node-files.nf-touch .nf-head select,
+.node-files.nf-touch .nf-head input, .node-files.nf-touch .nf-head button { min-height: 40px; font-size: 15px; }
+.node-files.nf-touch .nf-row-shelf { min-width: 44px; }
+.node-files.nf-narrow .nf-main { flex-direction: column; }
+.node-files.nf-narrow .nf-preview { max-width: none; min-width: 0; border-left: 0; border-top: 1px solid var(--line, #8883); flex: 0 0 auto; max-height: 50%; }
+@media (pointer: coarse) { .ftab { min-height: 36px; padding: 4px 14px; font-size: 14px; } }
+.nf-host { display: flex; flex-direction: column; min-height: 0; }
+.nf-host > .node-files { flex: 1 1 auto; height: auto; }
+.ftabs { align-self: flex-start; margin: 6px 8px 2px; }
+.storage-body > .ftabs, .win-body > .ftabs { display: inline-flex; }
+/* MICRO-PT123 · never wider than the area (it scrolled sideways and cut both edges) */
+.nf-host { overflow-x: hidden; }
+.node-files { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden; }
+.nf-head > * { min-width: 0; }
+.nf-head .nf-search { flex: 1 1 160px; }
+.nf-marks { min-width: 0; max-width: 45%; }
+.nf-mark { max-width: 100%; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
+.nf-foot > button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-list, .nf-preview { overflow-x: hidden; }

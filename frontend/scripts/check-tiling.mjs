@@ -259,7 +259,10 @@ const eq = (got, want, what) => {
   // MICRO-CONTENTS-2 intervention 5 · «Disco», «File del grafo», «Nella stanza»;
   // MICRO-ARCHIVE-ASSET · «Asset», Archive's second view
   // MICRO-B-DOCUMENTI-MEDIA (14 Nov 2026): «Documenti», the tree of the sets, before the queue
-  eq([...W.winModes("storage")], ["filesystem", "bucket", "graphfiles", "s3", "assets", "documents", "queue"], "storage offers the disk, the bucket (MICRO-F), the graph's files, the room, the assets, the documents and the queue");
+  eq([...W.winModes("storage")], ["filesystem", "s3", "mine", "graphfiles", "assets", "documents", "queue", "bucket"], "storage offers the disk, the room, all mine (MICRO-PT123), the graph's files, the assets, the documents, the queue and the bucket (MICRO-F)");
+W.setModeGate((type, m) => !(type === "storage" && m === "bucket"));
+eq([...W.winModes("storage")], ["filesystem", "s3", "mine", "graphfiles", "assets", "documents", "queue"], "MICRO-PT123 p.7 · the old view of the object store only behind its switch");
+W.setModeGate(() => true);
   eq([...W.winModes("viewer")], ["single", "gallery"], "viewer offers single + gallery");
   eq([...W.winModes("table")], [], "a type with no modes has no mode list");
 
