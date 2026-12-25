@@ -1557,7 +1557,7 @@ import { renderStudyPanel } from "./study-panel";
 import { renderShelfRepositories, renderStudySetup } from "./study-setup";
 import { filterStudy, loadClosed, saveClosed, sectionize } from "./study-sections";
 import { isFixturePath, isTestOrcid, TEST_ORCIDS, testSignatures } from "./test-identities";
-import { withoutNewTestSignatures } from "./dev-signatures";
+import { withoutNewTestSignatures, summarizeDropped, type DroppedSignatures } from "./dev-signatures";
 import { WINDOW_ICON_PATHS } from "./window-icons";
 import { perfCount, perfRelease, perfSettled, perfTime, perfTimeAsync } from "./perf";
 import {
@@ -13791,12 +13791,15 @@ function fileSlots(file: OpenFile | null): GraphSlot[] {
  */
 function fileContainer(file: OpenFile | null, opts: { bump?: boolean } = {}): ReturnType<typeof buildContainer> {
   const kept = fileSlots(file);
-  // MICRO-PT117 · the file's border: a NEW signature of a test identity of the
-  // dev stack is not written (the room keeps it, the file does not)
-  let devDropped = 0;
+  // MICRO-PT117 · the file's border: a signature of a test identity of the dev
+  // stack is not written (the room keeps it, the file does not); MICRO-PT119
+  // §4 · the ones the opened file carried go too, and its test AuthorNodes
+  const devDropped: DroppedSignatures = { dropped: 0, who: new Map(), list: [], authors: [], links: [] };
   const graphs = kept.map((slot) => {
     const clean = withoutNewTestSignatures(JSON.parse(slot.store.toJSON()) as EmDocument, slot.store.testSignatureBaseline);
-    devDropped += clean.dropped;
+    devDropped.dropped += clean.dropped;
+    for (const [w, n] of clean.who) devDropped.who.set(w, (devDropped.who.get(w) ?? 0) + n);
+    devDropped.list.push(...clean.list); devDropped.authors.push(...clean.authors); devDropped.links.push(...clean.links);
     return { id: String((slot.store.doc.graph as Record<string, unknown>).graph_id ?? slot.id), doc: clean.doc };
   });
   // the closed graphs of this file, as they were on disk (F4: with their layout)
@@ -13844,7 +13847,7 @@ function fileContainer(file: OpenFile | null, opts: { bump?: boolean } = {}): Re
       ? String((activeSlot.store.doc.graph as Record<string, unknown>).graph_id ?? activeSlot.id)
       : null,
   });
-  if (devDropped) devSignaturesDropped.set(container, devDropped);
+  if (devDropped.dropped || devDropped.authors.length) devSignaturesDropped.set(container, devDropped);
   if (opts.bump === false) return container;
   // P3 · a save that CHANGES THE CONTENT is a new version of the file. The digest
   // decides, so ⌘S on an unchanged file does not invent a revision.
@@ -13883,8 +13886,9 @@ function markFileSaved(file: OpenFile, doc: ReturnType<typeof buildContainer>): 
  * MICRO-PT63 (E.D., 18 Dec 2026: TempluMare_v14 carried 137 nodes signed by the
  * dev stack's test iDs, written by him in the room's proofs) · a file that is
  * NOT a fixture and is saved carrying signatures of the test identities is said:
- * a warning in the log and one toast, again only when their number grows. The
- * stamps are not touched (a signature is a fact of the file): the person decides.
+ * a warning in the log and one toast, again only when their number grows.
+ * MICRO-PT119 §4 · the border now leaves them out of every file it builds
+ * (`dev-signatures.ts`), so this speaks only for a file written another way.
  */
 function warnTestSignatures(file: OpenFile, doc: unknown): void {
   if (isFixturePath(file.path ?? file.name)) return;
@@ -13907,12 +13911,25 @@ function fileText(st: DocumentStore): string {
   return clean.dropped ? JSON.stringify(clean.doc, null, 1) : st.toJSON();
 }
 
-/** MICRO-PT117 · how many new test signatures a built file left out (by the
- *  container `fileContainer` built), said once per save by `markFileSaved` */
-const devSignaturesDropped = new WeakMap<object, number>();
+/** MICRO-PT117 · what a built file left out (by the container `fileContainer`
+ *  built), said once per save by `markFileSaved`. MICRO-PT119 §4 · one line —
+ *  how many and whose, the test authors and the links that fell — a toast and
+ *  the Log, and the Log lists each one */
+const devSignaturesDropped = new WeakMap<object, DroppedSignatures>();
 function sayDevSignaturesDropped(file: OpenFile, doc: object): void {
-  const n = devSignaturesDropped.get(doc) ?? 0;
-  if (n) logWarn(t("who.devSignDropped", { file: file.name, n: String(n) }));
+  const d = devSignaturesDropped.get(doc);
+  if (!d) return;
+  const s = summarizeDropped(d);
+  const line = [
+    d.dropped ? t("who.devSignDropped", { file: file.name, n: String(d.dropped), who: s.who }) : "",
+    d.authors.length ? t("who.devAuthorDropped", { authors: s.authors }) : "",
+    s.links ? tn("who.devLinkDropped", s.links, { n: String(s.links) }) : "",
+  ].filter(Boolean).join(" ");
+  logWarn(line);
+  toast(line);
+  for (const x of d.list) logInfo(t("who.devSignItem", { item: x }));
+  for (const a of d.authors) logInfo(t("who.devAuthorItem", { name: a.name, id: a.id }));
+  for (const l of d.links) logInfo(t("who.devLinkItem", { owner: l.owner, via: l.via, author: l.author }));
 }
 
 /** The active graph's file as Save would write it, WITHOUT settling a version:

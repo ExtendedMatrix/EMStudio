@@ -83,7 +83,7 @@ console.log("1 · a test identity is somebody on the chip, nobody in a file");
 // ── 2 · the file's border ───────────────────────────────────────────────────
 console.log("2 · the border of the file: the new hands go, the times stay");
 {
-  eq(DS.KEEP_TEST_SIGNATURES_ALREADY_IN_THE_FILE, true, "the signatures already in a file are kept (E.D.'s open question)");
+  eq(DS.KEEP_TEST_SIGNATURES_ALREADY_IN_THE_FILE, false, "the signatures already in a file go too (E.D., 25 Dec 2026, MICRO-PT119 §4)");
   const opened = { graph: { graph_id: "g", nodes: [
     { id: "old", node_type: "US", name: "US1", data: { created_by: DEV, created_at: "2026-10-28T10:00:00Z", created_auth: { mode: "node_password" } } },
   ], edges: [] } };
@@ -107,7 +107,7 @@ console.log("2 · the border of the file: the new hands go, the times stay");
   const clocks = Object.values(of.field_clocks ?? {});
   ok(clocks.length > 0 && clocks.every((c) => !("by" in c) && typeof c.ts === "string"), "the field clocks keep their time, not the hand");
   ok(Object.values(n(live, "old").data.field_clocks).every((c) => c.by === A), "…which the store's clocks carry");
-  eq([of.created_by, of.created_auth], [DEV, { mode: "node_password" }], "the signature the opened file carried is kept");
+  ok(!("created_by" in of) && !("created_auth" in of) && of.created_at === "2026-10-28T10:00:00Z", "the signature the opened file carried goes too, its date stays (MICRO-PT119)");
   ok(!JSON.stringify(file.graph.edges).includes(A), "the edge drawn here carries no test hand");
   ok(!JSON.stringify(file).includes(A), "no new test signature anywhere in the file");
   // a person's signature is never touched
@@ -136,6 +136,61 @@ console.log("2 · the border of the file: the new hands go, the times stay");
   const back = structuredClone(file.graph);
   M.mergeGraphSections(back, structuredClone(live.graph), { ...report, conflicts: [] });
   eq(back.nodes.map((x) => [x.id, x.name]), live.graph.nodes.map((x) => [x.id, x.name]), "…and the other way round");
+}
+
+// ── 3b · MICRO-PT119 §4: the signatures already in a file ───────────────────
+console.log("3b · a mixed file: the test hands and authors go, a person's stay");
+{
+  const mixed = { graph: { graph_id: "g", nodes: [
+    { id: "a", node_type: "US", name: "US1", data: { created_by: DEV, created_at: "2026-10-28T10:00:00Z", created_auth: { mode: "node_password" },
+      modified_by: PERSON, modified_at: "2026-11-02T09:00:00Z", modified_auth: { mode: "orcid" },
+      field_clocks: { name: { ts: "2026-11-01T08:00:00Z", by: A }, description: { ts: "2026-11-02T09:00:00Z", by: PERSON } } } },
+    { id: "b", node_type: "US", name: "US2", data: { created_by: PERSON, created_at: "2026-11-03T10:00:00Z" } },
+    { id: "auDev", node_type: "author", name: "Dev User", data: { orcid: DEV } },
+    { id: "auMe", node_type: "author", name: "Test person C", data: { orcid: PERSON } },
+    { id: "nar", node_type: "narrative", name: "N", data: { chapters: [{ blocks: [{ text: "x", validated_by: "auDev" }, { text: "y", validated_by: "auMe" }] }] } },
+  ], edges: [
+    { id: "e1", source: "nar", target: "auDev", edge_type: "has_author" },
+    { id: "e2", source: "nar", target: "auMe", edge_type: "has_author" },
+    { id: "e3", source: "a", target: "b", edge_type: "is_after", created_by: A, created_at: "2026-11-01T08:00:00Z" },
+  ] } };
+  const text = JSON.stringify(mixed);
+  const st = new M.DocumentStore(JSON.parse(text));
+  ok(!st.dirty && !st.canUndo, "opening it changes nothing: not modified, nothing to undo");
+  eq(JSON.parse(st.toJSON()).graph.nodes.find((x) => x.id === "a").data.created_by, DEV, "…and the store keeps what the file says");
+  const r = DS.withoutNewTestSignatures(JSON.parse(st.toJSON()), st.testSignatureBaseline);
+  const f = r.doc.graph, node = (id) => f.nodes.find((x) => x.id === id);
+  const da = node("a").data;
+  ok(!("created_by" in da) && !("created_auth" in da) && da.created_at === "2026-10-28T10:00:00Z", "created_by and its auth go, the date stays");
+  eq([da.modified_by, da.modified_auth], [PERSON, { mode: "orcid" }], "a person's modified_by is never touched");
+  ok(!("by" in da.field_clocks.name) && da.field_clocks.name.ts === "2026-11-01T08:00:00Z", "a test clock loses its hand, keeps its time");
+  eq(da.field_clocks.description.by, PERSON, "…a person's clock keeps it");
+  eq(node("b").data.created_by, PERSON, "a node a person made is as it was");
+  ok(!node("auDev") && node("auMe"), "the test AuthorNode goes, the person's stays");
+  eq(f.edges.map((e) => e.id), ["e2", "e3"], "its edges go with it, the others stay");
+  ok(!("created_by" in f.edges.find((e) => e.id === "e3")), "an edge's test hand goes");
+  const blocks = node("nar").data.chapters[0].blocks;
+  ok(!("validated_by" in blocks[0]) && blocks[1].validated_by === "auMe", "what cited it as author loses that link, a person's endorsement stays");
+  eq(r.dropped, 3, "three hands counted (created_by, a clock, an edge)");
+  eq([...r.who.entries()], [["Dev User", 1], ["Test editor A", 2]], "…by whose");
+  eq(r.authors, [{ id: "auDev", name: "Dev User" }], "the author said");
+  eq(r.links.map((l) => `${l.owner}·${l.via}`).sort(), ["nar·data.chapters[0].blocks[0].validated_by", "nar·has_author"], "…and the two links that fell");
+  eq(r.list.length, 3, "the Log gets one line per hand");
+  const sum = DS.summarizeDropped(r);
+  eq(sum.who, "Dev User (1), Test editor A (2)", "the save's line names how many and whose");
+  ok(!JSON.stringify(r.doc).includes(DEV) && !JSON.stringify(r.doc).includes(A), "no test iD left in the file");
+  ok(JSON.stringify(r.doc).includes(PERSON), "the person's iD is there");
+  eq(st.toJSON(), new M.DocumentStore(JSON.parse(text)).toJSON(), "the store is untouched by the save (a room keeps its copy)");
+  // undo still works after a save: the store's history is the one before
+  st.updateNode("b", { name: "US2 bis" });
+  DS.withoutNewTestSignatures(JSON.parse(st.toJSON()), st.testSignatureBaseline);
+  st.undo();
+  eq(JSON.parse(st.toJSON()).graph.nodes.find((x) => x.id === "b").name, "US2", "Undo after a save works as before");
+  const main = readFileSync(`${SRC}main.ts`, "utf8");
+  ok(/function sayDevSignaturesDropped[\s\S]{0,900}who\.devSignDropped[\s\S]{0,300}who\.devAuthorDropped[\s\S]{0,200}who\.devLinkDropped[\s\S]{0,200}toast\(line\)[\s\S]{0,200}who\.devSignItem/.test(main),
+     "the save says one line (a toast and the Log) and the Log lists each one");
+  const plain = { graph: { graph_id: "g", nodes: [{ id: "p", node_type: "author", name: "Me", data: { orcid: PERSON } }], edges: [] } };
+  ok(DS.withoutNewTestSignatures(plain, null).doc === plain, "a file with only people's signatures comes back as it is");
 }
 
 // ── 4 · the sweep ───────────────────────────────────────────────────────────
