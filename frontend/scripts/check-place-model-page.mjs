@@ -263,6 +263,35 @@ for (const E of engines) {
     `${E.name} · «Back to a document»: RM and its four transforms by hand gone, document and file stay`);
   ok(g3.nodes.some((n) => n.id === "SF-REG") && g3.edges.some((e) => e.source === "MODEL" && e.target === "SF-REG"), `${E.name} · …StratiField's placement stays, untouched`);
   const variant = (f) => { const d = fixture(); f(d.graph); return d; };
+  // MICRO-PT120 · «Back to a document» never takes a registration by control points away (with its set and its edges)
+  await page.evaluate((d) => window.__EM_DRAG__.openAt(d, "/tmp/pt120/gcp.em.json"), variant((g) => {
+    g.nodes.push({ id: "GCP-REG", node_type: "registration_transform", name: "Registration (control points)", description: "",
+      data: { rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0], scale: 1, crs: null, rms: 0.002, scaled: true, method: "points",
+              scale_origin: "control", levelling_origin: "control", orientation_origin: "control", position_origin: "control", created_at: "2026-12-24T09:00:00Z" } });
+    g.nodes.push({ id: "GSET", node_type: "gcp_set", name: "Control points", description: "", data: { points: [], crs: null } });
+    g.edges.push({ id: "e-g", source: "MODEL", target: "GCP-REG", edge_type: "has_registration_transform" }, { id: "e-gs", source: "GCP-REG", target: "GSET", edge_type: "has_gcp_set" });
+  }));
+  await page.waitForTimeout(800);
+  await page.evaluate(() => window.__EM_DRAG__.pmStart("MODEL"));
+  await page.waitForFunction(() => window.__EM_DRAG__.pmState()?.drawn, null, { timeout: 30000 });
+  for (let i = 0; i < 3; i++) await page.locator("[data-pm=skip]").click();
+  await page.locator("[data-pm=commit]").click();
+  await page.waitForTimeout(500);
+  const gG = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
+  const rmG = gG.nodes.find((n) => n.node_type === "representation_model");
+  ok(rmG && gG.nodes.some((n) => n.id === `${rmG.id}-registration-1`), `${E.name} · a model with a registration by control points, placed by hand too`);
+  await page.evaluate((id) => window.__EM_DRAG__.select(id), rmG.id);
+  await page.waitForTimeout(300);
+  ok(await page.locator(`[data-reg-back="GCP-REG"]`).count() === 1, `${E.name} · …the control points' placement in its history`);
+  await page.locator(`[data-unplace="${rmG.id}"]`).click();
+  await page.waitForTimeout(300);
+  const gGU = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
+  ok(!gGU.nodes.some((n) => n.id === rmG.id || n.id.startsWith(`${rmG.id}-registration`)), `${E.name} · «Back to a document»: the RM and its placement by hand gone`);
+  ok(gGU.nodes.some((n) => n.id === "GCP-REG") && gGU.nodes.some((n) => n.id === "GSET")
+    && gGU.edges.some((e) => e.source === "MODEL" && e.target === "GCP-REG" && e.edge_type === "has_registration_transform")
+    && gGU.edges.some((e) => e.source === "GCP-REG" && e.target === "GSET" && e.edge_type === "has_gcp_set")
+    && JSON.stringify(gGU.nodes.find((n) => n.id === "GCP-REG").data) === JSON.stringify(gG.nodes.find((n) => n.id === "GCP-REG").data),
+    `${E.name} · …the registration by control points stays, untouched, with its set and its edges`);
   // MICRO-PT116 · «current state»: no epoch covers the shots of 2026
   const toEpochStep = async () => {
     await page.evaluate(() => window.__EM_DRAG__.pmStart("MODEL"));
