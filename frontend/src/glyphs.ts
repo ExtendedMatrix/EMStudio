@@ -191,8 +191,25 @@ const DATA_GLYPHS: Array<[string, DataGlyphSpec]> = Object.entries(
     "2d_render_glyph_types"]?.data_glyphs ?? {}) as Record<string, DataGlyphSpec>,
 ).filter(([k, v]) => !k.startsWith("_") && v && Array.isArray(v.when));
 
+/** MICRO-PT111 · the node types the data glyphs can match: when every
+ *  alternative of every entry names its `node_type` (as the rules do today),
+ *  any other type answers null at once — the same answer, without reading its
+ *  url (measured: 270 ms of the Basilica's first drawing went here). Null: some
+ *  alternative matches any type, and every node is read. */
+const DATA_GLYPH_TYPES: Set<string> | null = (() => {
+  const types = new Set<string>();
+  for (const [, spec] of DATA_GLYPHS)
+    for (const alt of spec.when!) {
+      const nt = alt["node_type"];
+      if (!Array.isArray(nt)) return null;
+      for (const x of nt) types.add(x);
+    }
+  return types;
+})();
+
 export function dataGlyphKey(nodeType: string, data?: Record<string, unknown> | null): string | null {
   if (!DATA_GLYPHS.length) return null;
+  if (DATA_GLYPH_TYPES && !DATA_GLYPH_TYPES.has(nodeType)) return null;
   const url = String(data?.["url"] ?? "").split("?")[0].replace(/\/+$/, "").toLowerCase();
   const name = basename(url);
   const dot = name.lastIndexOf(".");

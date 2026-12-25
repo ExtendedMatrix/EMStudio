@@ -761,7 +761,15 @@ export function render(
   // outgrow it (glyph-scale.ts): the unit's measure on screen, and whether its
   // glyphs are hidden from afar
   const hideFar = farGlyphsHidden(state.overlays);
-  const unitPxOf = (n: SceneNode): number => { const vb = visibleBoxOf(n); return unitScreenPx(vb.w, vb.h, vp.scale); };
+  // MICRO-PT111 · asked many times per node in one drawing (every decoration
+  // asks it): measured once per node per frame (460 ms of the Basilica's first
+  // drawing went to asking it again)
+  const unitPx = new Map<SceneNode, number>();
+  const unitPxOf = (n: SceneNode): number => {
+    let px = unitPx.get(n);
+    if (px === undefined) { const vb = visibleBoxOf(n); px = unitScreenPx(vb.w, vb.h, vp.scale); unitPx.set(n, px); }
+    return px;
+  };
   const glyphsOff = (n: SceneNode): boolean => glyphsHidden(unitPxOf(n), hideFar);
   const dpr = window.devicePixelRatio || 1;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
