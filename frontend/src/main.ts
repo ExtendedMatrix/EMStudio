@@ -440,6 +440,7 @@ import { nodeBlobReady, nodeBlobUrl, ownedByNode, setNodeRoad, type FetchFailure
 import { assetWhy, digestLocator, embargoUntil as embargoUntilOf, isDigestOnly, isRoomUrl, rebaseRoomUrl, roomStoreBase, storeAddress, storeUrlOf, type AssetWhy } from "./store-url";
 import { isRef3D, resolve3d } from "./embed3d";
 import { KEYMAP, filterKeymap, keysText, touchText } from "./keymap";
+import { routeScene as pt115RouteScene } from "./routing";
 import { classifyPress, pinchStep, TapCounter, nearestTarget, HIT_TOL_TOUCH_PX, TOUCH_HINT_KEY, touchHintDue, type Pt } from "./touch-hands";
 import { ReadingFiles } from "./reading-files";
 import * as aiv from "./ai-validation";
@@ -3961,6 +3962,36 @@ window.__EM_SCENE__ = () => {
   /** MICRO-PT112 · Help ▸ Shortcuts, for the checks */
   showShortcuts: () => showShortcuts(),
   /** MICRO-PT112 · the focused graph window's camera and canvas, and the gesture in flight */
+  /** MICRO-PT115 §3 · the Matrix's routes with the detour and without it (a
+   *  scene without lanes is routed as before): how many go around, the time */
+  pt115Routes: () => {
+    const s = scenes.matrix;
+    if (!s) return null;
+    const vis = s.edges.map(() => true);
+    let t0 = performance.now();
+    const now = pt115RouteScene(s, vis);
+    const msNow = performance.now() - t0;
+    t0 = performance.now();
+    const old = pt115RouteScene({ ...s, lanes: [] }, vis);
+    const msBefore = performance.now() - t0;
+    const around: Array<[string, string, string]> = [];
+    const through: Array<{ edge: [string, string]; crossed: Array<[string, string, number, number]>; before: unknown; now: unknown }> = [];
+    now.forEach((r, i) => {
+      if (JSON.stringify(r.pts) === JSON.stringify(old[i].pts)) return;
+      const e = s.edges[i];
+      around.push([e.source, e.target, String(e.edge.edge_type)]);
+      if (through.length >= 12) return;
+      const pts = old[i].pts;
+      const crossed = s.nodes.filter((n) => n.id !== e.source && n.id !== e.target && !s.groupsById?.has(n.id)).filter((n) => pts.some((p, k) => {
+        const q = pts[k + 1];
+        if (!q) return false;
+        const x0 = Math.min(p.x, q.x), x1 = Math.max(p.x, q.x), y0 = Math.min(p.y, q.y), y1 = Math.max(p.y, q.y);
+        return x1 > n.x + 1 && x0 < n.x + n.w - 1 && y1 > n.y + 1 && y0 < n.y + n.h - 1;
+      })).map((n) => [String(n.node.name ?? n.id), String(n.node.node_type), Math.round(n.w), Math.round(n.h)] as [string, string, number, number]);
+      through.push({ edge: [String(store?.node(e.source)?.name ?? e.source), String(store?.node(e.target)?.name ?? e.target)], crossed, before: pts, now: r.pts });
+    });
+    return { units: s.nodes.length, edges: s.edges.length, around: around.length, sample: around.slice(0, 12), through, msNow, msBefore };
+  },
   /** MICRO-PT115 §2 · the Matrix that recomposes: this graph arranged by hand? */
   pt115Compose: () => ({ ...composeProbe(), running: matrixViewRunning, queued: matrixViewQueued }),
   pt112: () => {

@@ -208,6 +208,140 @@ function routeOne(
   ];
 }
 
+// ───────────────────────── MICRO-PT115 §3 · a connector does not pass behind a unit
+
+/**
+ * E.D. (PT107, 23 Dec 2026): three units in a row, the edge between the two at
+ * the ends ran straight behind the middle one and read as a chain A → B → C.
+ * In the MATRIX (a scene with lanes) a route whose straight run crosses another
+ * drawn node is taken AROUND it: the same side of the source it left from, the
+ * same side of the target it enters (so the arrowhead points the same way), a
+ * short stub into the free gap, a channel past the obstacles, the stub back.
+ * Drawing only: nothing in the graph, nothing in the file; a route that
+ * crosses nothing is the one of before, point for point.
+ *
+ * LIMITED where it would not help: the straight run crosses at most three
+ * units (E.D.'s case is one; a long edge across a crowd keeps its line), the
+ * channel must stay inside the band of
+ * the lane(s) the two ends are in (a horizontal route), cross nothing itself
+ * after a few tries, and not be much longer than the straight run (dense
+ * Matrices: then the route of before, bridges and all). Groups (their outline
+ * is meant to be entered) and the continuity glyphs (drawn on their unit) are
+ * not obstacles, nor a node whose box holds one of the two ends or is held
+ * by one (an edge INTO a group's box does not go around its members).
+ */
+const DETOUR_CLEAR = 10;      // the channel's distance from the obstacles
+const DETOUR_TRIES = 4;       // obstacles added to the set, at most, per side
+const DETOUR_CELL = 160;      // the grid of the obstacles' index
+/** a straight run through more units than this is a long edge across a crowd:
+ *  going around them all is a long excursion that reads worse (measured on the
+ *  Basilica) — it keeps the route of before */
+const DETOUR_MAX_CROSSED = 3;
+
+interface Obstacles {
+  boxes: Box[];
+  ids: string[];
+  grid: Map<string, number[]>;
+}
+function obstaclesOf(scene: Scene, vb: Map<string, Box>): Obstacles {
+  const boxes: Box[] = [];
+  const ids: string[] = [];
+  const grid = new Map<string, number[]>();
+  for (const n of scene.nodes) {
+    if (scene.groupsById?.has(n.id) || n.continuity || (n as { collapsed?: boolean }).collapsed) continue;
+    const b = vb.get(n.id);
+    if (!b || !(b.w > 0 && b.h > 0)) continue;
+    const k = boxes.length;
+    boxes.push(b);
+    ids.push(n.id);
+    for (let gx = Math.floor(b.x / DETOUR_CELL); gx <= Math.floor((b.x + b.w) / DETOUR_CELL); gx++)
+      for (let gy = Math.floor(b.y / DETOUR_CELL); gy <= Math.floor((b.y + b.h) / DETOUR_CELL); gy++) {
+        const key = `${gx},${gy}`;
+        const c = grid.get(key);
+        if (c) c.push(k); else grid.set(key, [k]);
+      }
+  }
+  return { boxes, ids, grid };
+}
+
+const inside = (o: Box, i: Box): boolean =>
+  i.x >= o.x - 1 && i.y >= o.y - 1 && i.x + i.w <= o.x + o.w + 1 && i.y + i.h <= o.y + o.h + 1;
+
+/** the obstacles an orthogonal polyline runs through (not those it touches) */
+function hitsOf(pts: { x: number; y: number }[], ob: Obstacles, skip: (k: number) => boolean): number[] {
+  const out = new Set<number>();
+  for (let s = 0; s < pts.length - 1; s++) {
+    const p = pts[s], q = pts[s + 1];
+    const x0 = Math.min(p.x, q.x), x1 = Math.max(p.x, q.x), y0 = Math.min(p.y, q.y), y1 = Math.max(p.y, q.y);
+    for (let gx = Math.floor(x0 / DETOUR_CELL); gx <= Math.floor(x1 / DETOUR_CELL); gx++)
+      for (let gy = Math.floor(y0 / DETOUR_CELL); gy <= Math.floor(y1 / DETOUR_CELL); gy++)
+        for (const k of ob.grid.get(`${gx},${gy}`) ?? []) {
+          if (out.has(k) || skip(k)) continue;
+          const b = ob.boxes[k];
+          // strictly inside, 1 px in: a run along a border is not «behind»
+          if (x1 > b.x + 1 && x0 < b.x + b.w - 1 && y1 > b.y + 1 && y0 < b.y + b.h - 1) out.add(k);
+        }
+  }
+  return [...out];
+}
+
+const lengthOf = (pts: { x: number; y: number }[]): number => {
+  let l = 0;
+  for (let i = 0; i < pts.length - 1; i++) l += Math.abs(pts[i + 1].x - pts[i].x) + Math.abs(pts[i + 1].y - pts[i].y);
+  return l;
+};
+
+/** the route around, or null (then the straight one stays) */
+function detour(
+  pts: { x: number; y: number }[], ob: Obstacles, skip: (k: number) => boolean,
+  band: { y0: number; y1: number } | null,
+): { x: number; y: number }[] | null {
+  const first = hitsOf(pts, ob, skip);
+  if (!first.length || first.length > DETOUR_MAX_CROSSED) return null;
+  const P0 = pts[0], P1 = pts[pts.length - 1];
+  // which side the route leaves from: vertical (top/bottom) or horizontal (left/right)
+  const vertical = Math.abs(pts[1].x - P0.x) < EPS && Math.abs(pts[1].y - P0.y) > EPS;
+  const base = lengthOf(pts);
+  let best: { x: number; y: number }[] | null = null;
+  for (const side of [-1, 1]) {
+    const set = new Set(first);
+    for (let t = 0; t < DETOUR_TRIES; t++) {
+      const hb = [...set].map((k) => ob.boxes[k]);
+      let cand: { x: number; y: number }[];
+      if (vertical) {
+        const down = P1.y > P0.y ? 1 : -1;
+        // the stubs, in the free gap after the source and before the target
+        const near = down > 0 ? Math.min(...hb.map((h) => h.y)) : Math.max(...hb.map((h) => h.y + h.h));
+        const far = down > 0 ? Math.max(...hb.map((h) => h.y + h.h)) : Math.min(...hb.map((h) => h.y));
+        const gapA = Math.abs(near - P0.y), gapB = Math.abs(P1.y - far);
+        const sy = P0.y + down * Math.max(3, Math.min(16, gapA / 2));
+        const ey = P1.y - down * Math.max(3, Math.min(16, gapB / 2));
+        const xc = side < 0 ? Math.min(...hb.map((h) => h.x)) - DETOUR_CLEAR : Math.max(...hb.map((h) => h.x + h.w)) + DETOUR_CLEAR;
+        cand = [P0, { x: P0.x, y: sy }, { x: xc, y: sy }, { x: xc, y: ey }, { x: P1.x, y: ey }, P1];
+      } else {
+        const right = P1.x > P0.x ? 1 : -1;
+        const near = right > 0 ? Math.min(...hb.map((h) => h.x)) : Math.max(...hb.map((h) => h.x + h.w));
+        const far = right > 0 ? Math.max(...hb.map((h) => h.x + h.w)) : Math.min(...hb.map((h) => h.x));
+        const gapA = Math.abs(near - P0.x), gapB = Math.abs(P1.x - far);
+        const sx = P0.x + right * Math.max(3, Math.min(16, gapA / 2));
+        const ex = P1.x - right * Math.max(3, Math.min(16, gapB / 2));
+        const yc = side < 0 ? Math.min(...hb.map((h) => h.y)) - DETOUR_CLEAR : Math.max(...hb.map((h) => h.y + h.h)) + DETOUR_CLEAR;
+        if (band && (yc < band.y0 || yc > band.y1)) break;   // out of the lane: not this side
+        cand = [P0, { x: sx, y: P0.y }, { x: sx, y: yc }, { x: ex, y: yc }, { x: ex, y: P1.y }, P1];
+      }
+      const more = hitsOf(cand, ob, skip);
+      if (!more.length) {
+        if (lengthOf(cand) <= 2 * base + 160 && (!best || lengthOf(cand) < lengthOf(best))) best = cand;
+        break;
+      }
+      let grew = false;
+      for (const k of more) if (!set.has(k)) { set.add(k); grew = true; }
+      if (!grew) break;
+    }
+  }
+  return best;
+}
+
 interface VSeg {
   x: number;
   y0: number;
@@ -219,8 +353,32 @@ export function routeScene(scene: Scene, visible: boolean[]): EdgeRoute[] {
   const vb = boxesOf(scene);
   const ports = computePorts(scene, vb);
   const cont = scene.edges.map((e) => isContinuityEdge(scene, e));
+  // MICRO-PT115 §3 · the Matrix: a route through a unit goes around it
+  const ob = scene.lanes.length ? obstaclesOf(scene, vb) : null;
+  const laneOf = (bx: Box): { y0: number; y1: number } | null => {
+    const cy = bx.y + bx.h / 2;
+    const l = scene.lanes.find((x) => cy >= x.y && cy < x.y + x.height);
+    return l ? { y0: l.y, y1: l.y + l.height } : null;
+  };
   const routes: EdgeRoute[] = scene.edges.map((e, i) => {
-    if (!cont[i]) return { pts: routeOne(scene, i, ports, vb), bridges: [] };
+    if (!cont[i]) {
+      const pts = routeOne(scene, i, ports, vb);
+      if (ob && visible[i] && e.source !== e.target) {
+        const a = vb.get(e.source)!, b = vb.get(e.target)!;
+        const skip = (k: number): boolean => {
+          const id = ob.ids[k];
+          if (id === e.source || id === e.target) return true;
+          const o = ob.boxes[k];
+          // a box holding an end (a container), or held by one (a group's member)
+          return inside(o, a) || inside(o, b) || inside(a, o) || inside(b, o);
+        };
+        const la = laneOf(a), lb = laneOf(b);
+        const band = la && lb ? { y0: Math.min(la.y0, lb.y0), y1: Math.max(la.y1, lb.y1) } : la ?? lb;
+        const around = detour(pts, ob, skip, band);
+        if (around) return { pts: around, bridges: [] };
+      }
+      return { pts, bridges: [] };
+    }
     const brId = scene.byId.get(e.source)?.continuity ? e.source : e.target;
     const unitId = brId === e.source ? e.target : e.source;
     const pts = continuityRoute(vb.get(unitId)!, vb.get(brId)!);
