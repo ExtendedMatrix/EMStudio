@@ -27227,7 +27227,8 @@ async function keepGraphmlAsEmJson(slot: GraphSlot, srcName: string, srcPath: st
 // MICRO-UN-POSTO · the one door: File ▸ Importa ▸ Tabella con mappatura…
 document
   .getElementById("btn-import-mapping")!
-  // MICRO-PT83 · it opens window 2, «Importa con un mapping» (small); the big
+  // MICRO-PT83 · it opens window 2 (small), «Read with a mapping» since MICRO-PT120, the
+  // name of the big one too (they are not merged); the big
   // editor of before stays the door the EMtree and StratiMiner fill
   .addEventListener("click", () => openMappingImport());
 // MICRO-PT83 · window 1, the editor of a mapping file

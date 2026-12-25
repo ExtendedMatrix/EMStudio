@@ -103,6 +103,13 @@ eq([EN["who.tab.where"], IT["who.tab.where"]], [EN["who.sect.where"], IT["who.se
 eq([EN["who.tab.where"], IT["who.tab.where"]], ["Where you work", "Dove lavori"], "…as E.D. decided");
 eq([EN["doors.title"] + "…", IT["doors.title"] + "…"], [EN["doors.menu"], IT["doors.menu"]], "What do you want to do?, one name");
 eq([EN["me.tool"], IT["me.tool"], EN["ms.title"]], ["Read with a mapping", "Leggi con una mappatura", "Mapping editor"], "two windows, two names");
+// MICRO-PT120 (E.D., 25 Dec 2026, 11:24) · the small window mi.* takes the same name; its button and the menu entry stay
+eq([EN["mi.title"], IT["mi.title"]], [EN["me.tool"], IT["me.tool"]], "the small window of File ▸ Import ▸ Table with a mapping… is «Read with a mapping» too");
+ok(EN["mi.outLog"].startsWith("Read with a mapping:") && IT["mi.outLog"].startsWith("Leggi con una mappatura:"), "…and its line in the log");
+eq([EN["mi.import"], IT["mi.import"], EN["impmap.menu"], IT["impmap.menu"]], ["Import", "Importa", "Table with a mapping…", "Tabella con mappatura…"], "…the gesture and the place stay");
+eq(Object.keys(IT).filter((k) => k.startsWith("mi.") && k !== "mi.openInEditor" && /\bmapping\b/i.test(IT[k])), [], "…in Italian mi.* says «mappatura» (the editor of mapping, ms.*, keeps its name)");
+eq([IT["mi.proposed"], IT["mi.chooseMapping"]], ["proposta", "Scegli la mappatura."], "…with the agreements");
+ok(!hits(EN, /Import with a mapping/).length && !hits(IT, /Importa con un mapping/).length, "…the old name is gone");
 eq([EN["vw.tool.elevation"], IT["vw.tool.elevation"]], ["Height of a point", "Quota di un punto"], "the viewer's tool is not the survey's spot height");
 const fill = (d) => (k, v = {}) => (d[k] ?? k).replace(/\{(\w+)\}/g, (_, n) => v[n] ?? `{${n}}`);
 for (const [lang, d, o] of [["en", EN, IT], ["it", IT, EN]]) {
