@@ -36,7 +36,7 @@
  *    `prior`, pairs with coordinates = `control`, «not known» = `arbitrary`
  *    (the model is then labelled «not to scale»).
  */
-import { isMetric as isMetricInForce, registrationInForce, registrationsOn, scaleOriginInForce } from "./in-force";
+import { isMetric as isMetricInForce, registrationInForce, registrationsOn } from "./in-force";
 import type { Origin } from "./in-force";
 import { similarityFit } from "./space-pose";
 import { mediaKindOf } from "./media";
@@ -356,17 +356,15 @@ export const inForceOf = (g: G, rmId: string): RegistrationEntry | null => regis
 /** the placement in force: s3Dgraphy `registration_of`, on the resource */
 export const currentRegistrationOf = (g: G, rmId: string): string | null => inForceOf(g, rmId)?.id ?? null;
 
-/** MICRO-PT120 (E.D., 25 Dec 2026) · «Place again» without touching the scale:
- *  the scale is the same, so the new transform inherits the scale origin of
- *  the placement in force (declared or deduced, as `is_metric` reads it). A
- *  scale chosen now wins (points or factor = prior, pairs = control, «scale
- *  not known» = arbitrary); when the one in force declares nothing, the new
- *  one declares nothing either. */
-export function inheritedScaleOrigin(g: G, rmId: string): Origin | null {
-  return resourceOfRm(g, rmId) ? scaleOriginInForce(g, rmId) : null;
-}
-export function placementScaleOrigin(way: ScaleWay, pairs: boolean, inherited: Origin | null): Origin | null {
-  return scaleOriginOf(way, pairs) ?? inherited;
+/** MICRO «scala non nota» (E.D., 25 Dec 2026, 13:37; confirmed 14:41, over
+ *  PT120): «Place again» inherits nothing. The new transform declares the
+ *  scale only when the person declares it now (points or factor = prior) or
+ *  when the placement measures it (pairs = control); otherwise it has no
+ *  origin = «scale not known», and the model is no longer metric (s3Dgraphy
+ *  `registration_in_force` + `is_metric`). If things are not known, it is
+ *  said that they are not known. */
+export function placementScaleOrigin(way: ScaleWay, pairs: boolean): Origin | null {
+  return scaleOriginOf(way, pairs);
 }
 
 /** the drawing of a transform: its similarity in the study's frame — minus the

@@ -226,22 +226,24 @@ for (const E of engines) {
     `${E.name} · one Undo takes the going back away`);
   await page.evaluate(() => window.__EM_DRAG__.redo());
   ok(gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson()))).nodes.some((n) => n.id === `${rm.id}-registration-3`), `${E.name} · Redo gives it back`);
-  // MICRO-PT120 · «Place again» without touching the scale: the scale origin of the one in force (prior, gone back to) is inherited
+  // MICRO «scala non nota» (E.D., 25 Dec 2026, 13:37 / 14:41, over PT120) · «Place again» inherits nothing: the scale skipped is not known
   await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
   await page.waitForTimeout(300);
   ok(await page.locator(`[data-placed="${rm.id}"][data-not-to-scale]`).count() === 0, `${E.name} · gone back to the measured one: no «not to scale»`);
   await page.locator(`[data-place-again="${rm.id}"]`).click();
   await page.waitForFunction(() => window.__EM_DRAG__.pmState()?.drawn, null, { timeout: 30000 });
-  ok(/measured/i.test(await page.locator(".scn-placebar .pm-scale").textContent()) && await page.locator(".scn-placebar .pm-scale.pm-nts").count() === 0,
-    `${E.name} · placing again, the bar says the inherited scale («${(await page.locator(".scn-placebar .pm-scale").textContent()).trim()}»)`);
+  ok(/scale not declared/i.test(await page.locator(".scn-placebar .pm-scale").textContent()) && await page.locator(".scn-placebar .pm-scale.pm-nts").count() === 1,
+    `${E.name} · placing again over a measured one, the bar says «scale not declared» until the person declares («${(await page.locator(".scn-placebar .pm-scale").textContent()).trim()}»)`);
   for (let i = 0; i < 3; i++) await page.locator("[data-pm=skip]").click();
   await page.locator("[data-pm=commit]").click();
   await page.waitForTimeout(500);
   const gI = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
-  ok(gI.nodes.find((n) => n.id === `${rm.id}-registration-4`)?.data?.scale_origin === "prior", `${E.name} · «Place again» with the scale skipped: the new transform inherits scale_origin prior`);
+  const reg4 = gI.nodes.find((n) => n.id === `${rm.id}-registration-4`);
+  ok(reg4 && !("scale_origin" in reg4.data) && !["levelling_origin", "orientation_origin", "position_origin"].some((k) => k in reg4.data),
+    `${E.name} · «Place again» with the scale skipped: the new transform writes no scale_origin (scale not known), and no other origin nobody declared`);
   await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
   await page.waitForTimeout(300);
-  ok(await page.locator(`[data-placed="${rm.id}"][data-not-to-scale]`).count() === 0, `${E.name} · …still metric, read on the new one alone`);
+  ok(/scale not declared/i.test(await page.locator(`[data-placed="${rm.id}"]`).first().textContent()), `${E.name} · …the Inspector says the scale is not declared (the measured one before lends nothing)`);
   await page.evaluate(() => window.__EM_DRAG__.select("DOC"));
   await page.waitForTimeout(300);
   ok((await page.locator("[data-place-model=DOC]").first().textContent()).includes("Show"), `${E.name} · the document now offers «Show in the Space», no duplicate`);
@@ -374,7 +376,7 @@ t, where = registration_of(g, "MODEL")
 print(json.dumps({"metric": is_metric(g, "MODEL"), "origin": scale_origin_of(g, rgt.node_id), "reg_of": t.node_id}))
 `, path.join(tmp, "saved.em.json")], { env: { ...process.env, PYTHONPATH: path.join(S3D, "src") } }).toString();
   const r = JSON.parse(out.trim().split("\n").pop());
-  ok(r.metric === true && r.origin === "prior", "s3Dgraphy reads the saved document: is_metric true (the placement in force, inherited prior), scale_origin_of prior");
+  ok(r.metric === false && r.origin === "prior", "s3Dgraphy reads the saved document: is_metric false (the placement in force has no scale: not known), the first one's scale_origin_of still prior");
   ok(/-registration-4$/.test(r.reg_of), `s3Dgraphy's registration_of takes the last added (${r.reg_of}), the one the page draws`);
 }
 console.log(`place-model-page: ${checks} checks passed`);
