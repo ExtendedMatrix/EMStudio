@@ -558,10 +558,11 @@ function rivals(def: CompiledDef, edgeType: string, nodeType: string | undefined
  * works-embargo reads them) writes a PLACE instead, in the shape of the
  * definition's own functional place box (AMBIENTE / UNITÀ FUNZIONALE:
  * LocationNodeGroup by is_in_location), the kind of place chosen among those
- * the datamodel has: the trench (kind study, level saggio — the SAGGIO box's
- * discriminant) or the functional plane (kind functional, no level:
- * em-place-level has no edificio / struttura / deposizione funeraria, so the
- * nearest is the kind alone — reported, nothing invented). The node is this
+ * the datamodel has: the trench (kind study, level saggio — the SAGGIO box's discriminant), one
+ * of the functional plane's levels the box's own label names (MICRO «tre
+ * luoghi», E.D. 25 Dec 2026: em-place-level 0.2.0 has edificio, struttura,
+ * deposizione_funeraria, kind functional), or the functional plane with no
+ * level when the person does not say which (PT115's kind, kept). The node is this
  * box's by its mark and by the unit's pointer (`scheda_links.<field>`).
  *
  * A graph that already HAS the work keeps it: the box shows its text, read
@@ -581,17 +582,46 @@ function placeModel(def: CompiledDef): RecipeEntry | null {
 }
 
 export interface PlaceKind { id: string; where: Record<string, string> }
+const PLACE_LEVELS = "em-place-level";
+const lowerWords = (x: string): string => ` ${x.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+/** the levels of em-place-level the box's label names, in the order it names
+ *  them (the label in the definition's source language against the concepts'
+ *  labels in it): read from the vocabulary, never a list written here */
+function levelsNamedBy(def: CompiledDef, fid: string): string[] {
+  const lang = def.header.source_language;
+  const said = lowerWords(labelIn(visualField(def, fid)?.labels, lang));
+  const v = vocabOf(PLACE_LEVELS);
+  if (!v || said.trim() === "") return [];
+  return v.concepts
+    .map((c) => ({ key: c.concept.slice(c.concept.lastIndexOf("/") + 1), label: c.labels[lang] ?? "" }))
+    .filter((x) => x.key && x.label.trim())
+    .map((x) => ({ key: x.key, at: said.indexOf(lowerWords(x.label)) }))
+    .filter((x) => x.at >= 0)
+    .sort((a, b) => a.at - b.at)
+    .map((x) => x.key);
+}
+/** the box that makes a work: the one a reference place stands for */
+function workBox(def: CompiledDef): string | null {
+  return Object.entries(def.recipe.fields).find(([, e]) => e.verdict === "node" && WORK_TYPES.includes(str(e.node?.node_type)))?.[0] ?? null;
+}
 /** The kinds of place a work's box offers, read from the definition's own place
- *  boxes: the trench (the box at level `saggio`), then the functional plane
- *  (AMBIENTE's kind, without its level). */
-export function referencePlaceKinds(def: CompiledDef): PlaceKind[] {
+ *  boxes and from em-place-level: the trench (the box at level `saggio`), the
+ *  functional levels the box's label names (edificio, struttura, deposizione
+ *  funeraria: AMBIENTE's kind with that level), then the functional plane with
+ *  no level («which one not said»). */
+export function referencePlaceKinds(def: CompiledDef, fid: string | null = workBox(def)): PlaceKind[] {
   const model = placeModel(def);
   if (!model) return [];
   const nt = model.node?.node_type;
   const out: PlaceKind[] = [];
   const trench = Object.values(def.recipe.fields).find((e) => e.node?.node_type === nt && e.where?.level === "saggio");
   if (trench?.where) out.push({ id: "saggio", where: { ...trench.where } });
-  out.push({ id: "functional", where: { kind: str(model.where!.kind) } });
+  const kind = str(model.where!.kind);
+  // a level another box of the definition already writes is that box's (saggio: SAGGIO; ambiente: AMBIENTE)
+  const taken = new Set(Object.values(def.recipe.fields).filter((e) => e.node?.node_type === nt && e.where?.level).map((e) => str(e.where!.level)));
+  for (const level of fid ? levelsNamedBy(def, fid) : [])
+    if (!taken.has(level) && !out.some((k) => k.id === level)) out.push({ id: level, where: { kind, level } });
+  out.push({ id: "functional", where: { kind } });
   return out;
 }
 /** the kind a new value takes when nobody chose: the functional plane (the
@@ -608,10 +638,10 @@ function placeKindOf(kinds: PlaceKind[], n: EmNode): string {
 
 function readPlaceRef(def: CompiledDef, ix: ReturnType<typeof index>, unitId: string, fid: string, entry: RecipeEntry,
                       r: FieldReading, pointed: string[] | null, lang: string): void {
-  const kinds = referencePlaceKinds(def);
-  const kindList = kinds.map((k) => k.id === "saggio"
-    ? { id: k.id, label: schemeKeyLabel("em-place-level", "saggio", lang) }
-    : { id: k.id, key: "sheet.place.functional" });
+  const kinds = referencePlaceKinds(def, fid);
+  const kindList = kinds.map((k) => k.id === "functional"
+    ? { id: k.id, key: "sheet.place.functional" }
+    : { id: k.id, label: schemeKeyLabel(PLACE_LEVELS, k.id, lang) });
   // 1 · the work already there: its text, kept, read only
   const wEdge = mainEdge(entry);
   const wType = str(entry.node?.node_type);
@@ -647,7 +677,7 @@ function planPlaceRef(def: CompiledDef, g: Graph, unitId: string, fid: string, r
   const model = placeModel(def);
   const mEdge = model ? mainEdge(model) : undefined;
   if (!model || !mEdge) return refuse("sheet.no.shape");
-  const kinds = referencePlaceKinds(def);
+  const kinds = referencePlaceKinds(def, fid);
   const kind = kinds.find((k) => k.id === (kindId ?? r.place?.current ?? DEFAULT_PLACE_KIND)) ?? kinds.find((k) => k.id === DEFAULT_PLACE_KIND)!;
   const nt = str(model.node?.node_type);
   const et = str(mEdge.edge_type);

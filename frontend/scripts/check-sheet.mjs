@@ -120,12 +120,27 @@ print(json.dumps(out))`;
   const toLoc = (st1) => st1.liveEdges().filter((e) => e.source === "u1" && e.edge_type === "is_in_location").map((e) => st1.node(e.target));
   // the community (works not offered)
   S.setWorksAsPlaces(true);
-  eq(S.referencePlaceKinds(def).map((k) => [k.id, k.where]), [["saggio", { kind: "study", level: "saggio" }], ["functional", { kind: "functional" }]],
-     "the kinds of place: the trench (SAGGIO's discriminant) and the functional plane (AMBIENTE's kind, no level)");
+  // MICRO «tre luoghi» (E.D. 25 Dec 2026): em-place-level 0.2.0 — the levels the box's label names, read from the vocabulary
+  eq(S.referencePlaceKinds(def).map((k) => [k.id, k.where]), [["saggio", { kind: "study", level: "saggio" }],
+     ["edificio", { kind: "functional", level: "edificio" }], ["struttura", { kind: "functional", level: "struttura" }],
+     ["deposizione_funeraria", { kind: "functional", level: "deposizione_funeraria" }], ["functional", { kind: "functional" }]],
+     "the kinds of place: the trench (SAGGIO's discriminant), the three functional levels of em-place-level 0.2.0 the box names, the functional plane with no level");
+  eq(S.referencePlaceKinds(def, FID).map((k) => k.id), S.referencePlaceKinds(def).map((k) => k.id), "…the same read for the box by its id");
+  ok(!S.referencePlaceKinds(def).some((k) => k.id === "ambiente" || k.id === "area"), "…AMBIENTE's level stays AMBIENTE's; area (not named by the box) is not offered");
   let st1 = mk();
   let r1 = box(st1);
-  eq([r1.state, r1.place.current, r1.place.kinds.map((k) => k.id), r1.readonly ?? null], ["empty", "functional", ["saggio", "functional"], null], "community, empty: a place box, functional by default");
-  eq(r1.place.kinds[0].label, "saggio", "the trench said by em-place-level");
+  eq([r1.state, r1.place.current, r1.place.kinds.map((k) => k.id), r1.readonly ?? null],
+     ["empty", "functional", ["saggio", "edificio", "struttura", "deposizione_funeraria", "functional"], null], "community, empty: a place box, functional with no level by default (which one not said)");
+  eq(r1.place.kinds.slice(0, 4).map((k) => k.label), ["saggio", "edificio", "struttura", "deposizione funeraria"], "the levels said by em-place-level");
+  eq(S.readUnit(def, G1(st1), "u1", "en").fields.get(FID).place.kinds.slice(1, 4).map((k) => k.label), ["building", "structure", "burial"], "…in English too");
+  // a building: kind functional, level edificio; read back as one
+  let stB = mk();
+  ok(ap(stB, S.planEdit(def, G1(stB), "u1", FID, "Edificio C", "it", { placeKind: "edificio" })), "a building written");
+  eq(toLoc(stB).map((n) => [n.node_type, n.name, n.data.kind, n.data.level]), [["LocationNodeGroup", "Edificio C", "functional", "edificio"]], "…a LocationNodeGroup {functional, edificio}");
+  eq(box(stB).place.current, "edificio", "…read back as a building");
+  eq(S.readUnit(def, G1(stB), "u1", "it").fields.get("ambiente").text, "", "…AMBIENTE does not take it (its level is ambiente)");
+  ok(ap(stB, S.planEdit(def, G1(stB), "u1", FID, "Edificio C", "it", { placeKind: "deposizione_funeraria" })), "the kind changed to a burial");
+  eq(toLoc(stB).map((n) => [n.name, n.data.kind, n.data.level]), [["Edificio C", "functional", "deposizione_funeraria"]], "…now a burial, the building's edge gone");
   let plan = S.planEdit(def, G1(st1), "u1", FID, "Edificio A", "it");
   ok(!plan.acts.some((a) => a.op === "addNode" && a.node.node_type === "FunctionalUnitNodeGroup"), "community: no FunctionalUnitNodeGroup");
   ok(!plan.acts.some((a) => a.op === "addEdge" && a.edgeType === "is_in_functional_unit"), "community: no is_in_functional_unit");
