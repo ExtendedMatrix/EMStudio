@@ -52,6 +52,55 @@ export interface Hints {
   hints: number;
   digest: string;
   seen: Hint[];
+  /** MICRO-PT123 (dtcstamp «Le parole correnti», MICRO-DTC4) · the file's CURRENT
+   *  words when they differ from its stamp's: one entry, the current one (the
+   *  history is on the node). Not identity: never in `substance`, never makes two
+   *  stamps disagree. Read first, the stamp where it is missing. */
+  described?: Described;
+  /** whatever else the register carried (`from`…), kept and written back */
+  [k: string]: unknown;
+}
+
+/** dtcstamp's `described` = {label, description, by, when} — strings only */
+export interface Described { label?: string; description?: string; by?: string; when?: string }
+export const DESCRIBED_KEYS = ["label", "description", "by", "when"] as const;
+
+/** the four keys, strings only (what `for_export` lets travel) */
+export function cleanDescribed(d: unknown): Described | undefined {
+  if (!d || typeof d !== "object") return undefined;
+  const out: Described = {};
+  for (const k of DESCRIBED_KEYS) { const v = (d as Record<string, unknown>)[k]; if (typeof v === "string") out[k] = v; }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** write the current words (replaces the entry before; `seen` and the rest untouched) */
+export function noteDescribed(hints: Hints, d: Described): Hints {
+  const c = cleanDescribed(d);
+  if (c) hints.described = c; else delete hints.described;
+  return hints;
+}
+
+/**
+ * The words a file is read by: the hints' `described` first, the stamp where it is
+ * missing — field by field, as dtcstamp's `current_words`. An empty or absent
+ * `label` leaves the stamp's title (a title is always needed); a `description`
+ * present wins even when it is `""` (whoever emptied it wanted it empty).
+ */
+export function currentWords(stamp: { self?: { label?: unknown; description?: unknown } } | null | undefined, hints: Hints | null | undefined): {
+  title: string; description: string; title_from: "hints" | "stamp" | null; description_from: "hints" | "stamp" | null; by: string; when: string;
+} {
+  const d = cleanDescribed(hints?.described);
+  const sl = typeof stamp?.self?.label === "string" ? stamp.self.label : "";
+  const sd = typeof stamp?.self?.description === "string" ? stamp.self.description : "";
+  const title = d?.label ? d.label : sl;
+  const descFromHints = d !== undefined && typeof d.description === "string";
+  const description = descFromHints ? d!.description! : sd;
+  return {
+    title, description,
+    title_from: d?.label ? "hints" : sl ? "stamp" : null,
+    description_from: descFromHints ? "hints" : sd ? "stamp" : null,
+    by: d?.by ?? "", when: d?.when ?? "",
+  };
 }
 
 export function hintsPathFor(filePath: string): string {
@@ -121,13 +170,18 @@ export function noteSeen(
  * credere che il registro non esista.
  */
 export function forExport(hints: Hints): Hints {
-  return {
+  const out: Hints = {
     hints: HINTS_VERSION,
     digest: hints.digest,
     seen: (hints.seen ?? [])
       .filter((h) => h && h.scope === "public")
       .map(({ machine: _machine, ...rest }) => rest as Hint),
   };
+  // MICRO-PT123 · the current words travel (dtcstamp ≥ DTC4 `for_export`): the
+  // four keys, strings only; the private tracks still stay at home
+  const d = cleanDescribed(hints.described);
+  if (d) out.described = d;
+  return out;
 }
 
 /** I locator che non devono uscire — **per poterlo provare**, non per usarli. */
