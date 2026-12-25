@@ -67,17 +67,17 @@ export const TRAINING_REPOSITORY = "ExtendedMatrix/em-training";
  *  written by em-academy's `impacchetta.py --pubblica` (MICRO-PT95) */
 export const TRAINING_CATALOGUE_URL = `https://raw.githubusercontent.com/${TRAINING_REPOSITORY}/main/catalogo.json`;
 /** the release of the packages carried here (the tag, never «latest») */
-export const TRAINING_RELEASE_TAG = "training-2026-12-23";
+export const TRAINING_RELEASE_TAG = "training-2026-12-25";
 export const TRAINING_RELEASE = `https://github.com/${TRAINING_REPOSITORY}/releases/download/${TRAINING_RELEASE_TAG}`;
 
 /** the paths of em-training's catalogue on 23 Dec 2026, as `impacchetta.py
- *  --pubblica --data 2026-12-23` writes them (same lessons and date, same bytes):
+ *  --pubblica --data 2026-12-25` writes them (same lessons and date, same bytes):
  *  MICRO-PT108, the ABC of PT105 and PT107, in a form the engine of PT95
  *  (dev.217, dev.218) reads too */
 export const TRAINING_CATALOGUE: readonly CatalogueEntry[] = [
   { id: "vr2dch-2027", title: { it: "Extended Matrix, l'ABC", en: "Extended Matrix, the ABC" }, em: "1.6", lessons: 4,
     url: `${TRAINING_RELEASE}/vr2dch-2027.emtraining`, release: TRAINING_RELEASE_TAG,
-    sha256: "c41c9095e0ef575b2aa782035aad4f9efe4442724b51ea8d9bb474785fd0cabf" },
+    sha256: "c28cc538ffe7409663e60e730132fb0b8156d30f8ccebb93ab19af0b69661cc3" },
 ];
 
 const KNOWN_KEY = "emstudio.training.known";
