@@ -37,6 +37,9 @@
  *    (`DeskHistory`: a run of arrow presses on one point is one gesture).
  */
 
+import { PLACEMENT_COMPONENTS, isMetric as isMetricInForce, isPlaced as isPlacedInForce, placementOriginsOf, registrationInForce, registrationsOn } from "./in-force";
+import type { Component, Origin } from "./in-force";
+
 export type V3 = [number, number, number];
 export type V2 = [number, number];
 interface N { id: string; node_type?: string; name?: unknown; description?: unknown; data?: Record<string, unknown> | null; removed?: unknown }
@@ -404,44 +407,20 @@ export function registrationNodes(fit: Fit, points: readonly GcpPoint[], o: { cr
 
 // ── the four components (s3Dgraphy photogrammetry.placement_origins_of …) ───
 
-export const PLACEMENT_COMPONENTS = ["scale", "levelling", "orientation", "position"] as const;
-export type Component = typeof PLACEMENT_COMPONENTS[number];
-export type Origin = "control" | "prior" | "arbitrary";
-const ORIGINS = new Set(["control", "prior", "arbitrary"]);
-const MEASURED = new Set(["control", "prior"]);
-
-export function placementOriginsOf(g: G, transformId: string): Record<Component, Origin | null> {
-  const out = { scale: null, levelling: null, orientation: null, position: null } as Record<Component, Origin | null>;
-  const node = g.nodes.find((n) => n.id === transformId);
-  if (!node) return out;
-  const d = node.data ?? {};
-  let controlled: boolean | null = null;
-  for (const c of PLACEMENT_COMPONENTS) {
-    const declared = str(d[`${c}_origin`]).trim();
-    if (ORIGINS.has(declared)) { out[c] = declared as Origin; continue; }
-    if (controlled == null) controlled = g.edges.some((e) => e.edge_type === "has_gcp_set" && e.source === transformId);
-    if (!controlled) continue;
-    if (c === "scale" && d.scaled === false) continue;
-    out[c] = "control";
-  }
-  return out;
-}
-const transformsOf = (g: G, modelId: string): string[] =>
-  g.edges.filter((e) => e.edge_type === "has_registration_transform" && e.source === modelId).map((e) => e.target);
-
-/** s3Dgraphy `is_placed`: ONE placement with its four components measured */
-export function isPlaced(g: G, modelId: string): boolean {
-  return transformsOf(g, modelId).some((t) => Object.values(placementOriginsOf(g, t)).every((o) => o != null && MEASURED.has(o)));
-}
-/** s3Dgraphy `is_metric`, with the four-component reading of the scale */
-export function isMetric4(g: G, modelId: string): boolean {
-  return transformsOf(g, modelId).some((t) => { const o = placementOriginsOf(g, t).scale; return o != null && MEASURED.has(o); });
-}
+// MICRO-PT120 · the four components and the placement in force are read in ONE
+// place, in-force.ts (s3Dgraphy 1.6.0.dev240: only the placement in force counts)
+export { PLACEMENT_COMPONENTS, placementOriginsOf };
+export type { Component, Origin };
+/** s3Dgraphy `is_placed`: the placement IN FORCE has its four components measured */
+export const isPlaced = (g: G, modelId: string): boolean => isPlacedInForce(g, modelId);
+const transformsOf = (g: G, modelId: string): string[] => registrationsOn(g, modelId);
+/** s3Dgraphy `is_metric`, with the four-component reading of the scale (the placement in force) */
+export const isMetric4 = (g: G, modelId: string): boolean => isMetricInForce(g, modelId);
 
 export interface PlacementState {
   /** the resource whose placements are read (an RM is followed to its file) */
   resourceId: string;
-  /** the placement in force (the last added, s3Dgraphy `registration_of`) */
+  /** the placement in force (s3Dgraphy `registration_in_force`: the latest stamp, then the order of the file) */
   transformId: string | null;
   transforms: number;
   origins: Record<Component, Origin | null>;
@@ -452,7 +431,7 @@ export interface PlacementState {
   rms: number | null;
 }
 /** What a model says of its placement: the four components of the placement
- *  in force, and whether one of its placements places it. */
+ *  in force, and whether it places it (MICRO-PT120: only that one counts). */
 export function placementStateOf(g: G, id: string): PlacementState {
   const n = g.nodes.find((x) => x.id === id);
   const nt = str(n?.node_type);
@@ -460,8 +439,8 @@ export function placementStateOf(g: G, id: string): PlacementState {
   if (nt.startsWith("representation_model")) res = g.edges.find((e) => e.source === id && e.edge_type === "has_linked_resource")?.target ?? id;
   else if (nt === "document") res = g.edges.filter((e) => e.source === id && e.edge_type === "has_linked_resource").map((e) => e.target)
     .find((r) => transformsOf(g, r).length) ?? id;
-  const ts = transformsOf(g, res).filter((t) => alive(g.nodes.find((x) => x.id === t)));
-  const tid = ts.length ? ts[ts.length - 1] : null;
+  const ts = transformsOf(g, res);
+  const tid = registrationInForce(g, res);
   const td = tid ? g.nodes.find((x) => x.id === tid)?.data ?? {} : {};
   const sensors: Partial<Record<Component, string>> = {};
   for (const c of PLACEMENT_COMPONENTS) if (td[`${c}_sensor`]) sensors[c] = str(td[`${c}_sensor`]);

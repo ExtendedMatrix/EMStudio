@@ -36,6 +36,8 @@
  *    `prior`, pairs with coordinates = `control`, «not known» = `arbitrary`
  *    (the model is then labelled «not to scale»).
  */
+import { isMetric as isMetricInForce, registrationInForce, registrationsOn, scaleOriginInForce } from "./in-force";
+import type { Origin } from "./in-force";
 import { similarityFit } from "./space-pose";
 import { mediaKindOf } from "./media";
 import type { Xf } from "./transform3d";
@@ -335,22 +337,37 @@ export interface RegistrationEntry {
   current: boolean;
   at: string | null; by: string | null; rms: number | null; scaleOrigin: string | null;
 }
-/** The placements of an RM's resource, in the order they were added (the last in force). */
+/** The placements of an RM's resource, in the order they were added; `current`
+ *  is the one in force (MICRO-PT120: in-force.ts, s3Dgraphy `registration_in_force`). */
 export function registrationsOf(g: G, rmId: string): RegistrationEntry[] {
   const res = resourceOfRm(g, rmId);
   if (!res) return [];
   const byId = new Map(g.nodes.filter(alive).map((n) => [n.id, n]));
-  const ids: string[] = [];
-  for (const e of g.edges) if (e.edge_type === "has_registration_transform" && e.source === res && byId.has(e.target) && !ids.includes(e.target)) ids.push(e.target);
-  return ids.map((id, i) => {
+  const cur = registrationInForce(g, res);
+  return registrationsOn(g, res).map((id) => {
     const d = byId.get(id)!.data ?? {};
     return { id, byHand: isByHand(rmId, id), gcp: g.edges.some((e) => e.edge_type === "has_gcp_set" && e.source === id),
-      current: i === ids.length - 1, at: d.created_at ? str(d.created_at) : null, by: d.created_by ? str(d.created_by) : null,
+      current: id === cur, at: d.created_at ? str(d.created_at) : null, by: d.created_by ? str(d.created_by) : null,
       rms: typeof d.rms === "number" ? d.rms : null, scaleOrigin: d.scale_origin ? str(d.scale_origin) : null };
   });
 }
-/** the placement in force: the last added (s3Dgraphy `registration_of`, on the resource) */
-export const currentRegistrationOf = (g: G, rmId: string): string | null => registrationsOf(g, rmId).at(-1)?.id ?? null;
+/** the entry of the placement in force (null when none) */
+export const inForceOf = (g: G, rmId: string): RegistrationEntry | null => registrationsOf(g, rmId).find((r) => r.current) ?? null;
+/** the placement in force: s3Dgraphy `registration_of`, on the resource */
+export const currentRegistrationOf = (g: G, rmId: string): string | null => inForceOf(g, rmId)?.id ?? null;
+
+/** MICRO-PT120 (E.D., 25 Dec 2026) · «Place again» without touching the scale:
+ *  the scale is the same, so the new transform inherits the scale origin of
+ *  the placement in force (declared or deduced, as `is_metric` reads it). A
+ *  scale chosen now wins (points or factor = prior, pairs = control, «scale
+ *  not known» = arbitrary); when the one in force declares nothing, the new
+ *  one declares nothing either. */
+export function inheritedScaleOrigin(g: G, rmId: string): Origin | null {
+  return resourceOfRm(g, rmId) ? scaleOriginInForce(g, rmId) : null;
+}
+export function placementScaleOrigin(way: ScaleWay, pairs: boolean, inherited: Origin | null): Origin | null {
+  return scaleOriginOf(way, pairs) ?? inherited;
+}
 
 /** the drawing of a transform: its similarity in the study's frame — minus the
  *  study's shift when it is written in the study's CRS (as the desk draws a
@@ -438,41 +455,28 @@ export function placedOf(g: G, rmId: string): { placement: Placement | null; sca
   const rm = g.nodes.find((n) => n.id === rmId && alive(n));
   if (!rm) return null;
   const xf = readTransform(rm.data ?? null);
-  const cur = registrationsOf(g, rmId).at(-1) ?? null;
+  const cur = inForceOf(g, rmId);
   return { placement: xf ? xfToPlacement(xf) : null, scaleOrigin: cur?.scaleOrigin ?? null,
            rms: cur?.rms ?? null, by: cur?.by ?? null, at: cur?.at ?? null, current: cur?.id ?? null };
 }
 
-/** s3Dgraphy `photogrammetry.is_metric`, read in the page: one of the
- *  resource's placements has a measured scale (control or prior, declared or
- *  deduced from a control set). The RM is followed to its resource. */
-export function isMetric(g: G, id: string): boolean {
-  const res = g.nodes.find((n) => n.id === id)?.node_type === "representation_model"
-    ? g.edges.find((e) => e.source === id && e.edge_type === "has_linked_resource")?.target ?? id : id;
-  for (const e of g.edges) {
-    if (e.edge_type !== "has_registration_transform" || e.source !== res) continue;
-    const t = g.nodes.find((n) => n.id === e.target);
-    const so = str(t?.data?.scale_origin);
-    const origin = so === "control" || so === "prior" || so === "arbitrary" ? so
-      : g.edges.some((x) => x.edge_type === "has_gcp_set" && x.source === e.target) ? "control" : null;
-    if (origin === "control" || origin === "prior") return true;
-  }
-  return false;
-}
+/** s3Dgraphy `photogrammetry.is_metric`, read in the page: the placement IN
+ *  FORCE has a measured scale (MICRO-PT120, s3Dgraphy 1.6.0.dev240 — the older
+ *  placements lend nothing). The RM is followed to its resource. One reading:
+ *  in-force.ts. */
+export const isMetric = (g: G, id: string): boolean => isMetricInForce(g, id);
 
-/** «not to scale»: an RM whose resource has a placement by hand declared arbitrary,
- *  or no measured one at all while one of its placements is declared. */
+/** «not to scale» looks only at the placement in force (MICRO-PT120): by hand
+ *  and declared arbitrary, or written elsewhere with no measured scale. */
 export function notToScale(g: G, rmId: string): boolean {
-  // MICRO-PT116 · the placement in force: the last added
-  const cur = registrationsOf(g, rmId).at(-1);
-  if (cur?.byHand) return cur.scaleOrigin === "arbitrary" && !isMetric(g, rmId);
+  // MICRO-PT120 · only the placement in force speaks (in-force.ts)
+  const cur = inForceOf(g, rmId);
+  if (cur?.byHand) return cur.scaleOrigin === "arbitrary";
   // MICRO-PT109 · a placement written elsewhere (the server's, a D7's): the
   // resource has registrations and none measured its scale — s3Dgraphy reads
   // an undeclared scale as «I don't know», never as metric. A model with no
   // registration at all (placed by hand, data.transform only) says nothing.
   const res = g.edges.find((e) => e.source === rmId && e.edge_type === "has_linked_resource")?.target;
   if (!res) return false;
-  const regs = g.edges.filter((e) => e.source === res && e.edge_type === "has_registration_transform"
-    && alive(g.nodes.find((n) => n.id === e.target)));
-  return regs.length > 0 && !isMetric(g, rmId);
+  return registrationsOn(g, res).length > 0 && !isMetric(g, rmId);
 }

@@ -207,7 +207,7 @@ for (const E of engines) {
   await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
   await page.waitForTimeout(400);
   ok(await page.locator(`[data-pm-history="${rm.id}"] [data-reg]`).count() === 2, `${E.name} · the RM's Inspector lists the two earlier placements (who, when)`);
-  ok(await page.locator(`[data-placed="${rm.id}"][data-not-to-scale]`).count() === 0, `${E.name} · an earlier measured scale keeps it metric (s3Dgraphy's is_metric reads any placement)`);
+  ok(await page.locator(`[data-placed="${rm.id}"][data-not-to-scale]`).count() === 1, `${E.name} · «not to scale»: only the placement in force speaks, the earlier measured one lends nothing (MICRO-PT120, s3Dgraphy dev240)`);
   await page.screenshot({ path: path.join(SHOTS, `${E.name}-5-history.png`) });
   // «Go back to this one» on the first by hand: a NEW one equal to it, in force, one undo
   const xfBefore = gA.nodes.find((n) => n.id === rm.id).data.transform;
@@ -226,6 +226,22 @@ for (const E of engines) {
     `${E.name} · one Undo takes the going back away`);
   await page.evaluate(() => window.__EM_DRAG__.redo());
   ok(gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson()))).nodes.some((n) => n.id === `${rm.id}-registration-3`), `${E.name} · Redo gives it back`);
+  // MICRO-PT120 · «Place again» without touching the scale: the scale origin of the one in force (prior, gone back to) is inherited
+  await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
+  await page.waitForTimeout(300);
+  ok(await page.locator(`[data-placed="${rm.id}"][data-not-to-scale]`).count() === 0, `${E.name} · gone back to the measured one: no «not to scale»`);
+  await page.locator(`[data-place-again="${rm.id}"]`).click();
+  await page.waitForFunction(() => window.__EM_DRAG__.pmState()?.drawn, null, { timeout: 30000 });
+  ok(/measured/i.test(await page.locator(".scn-placebar .pm-scale").textContent()) && await page.locator(".scn-placebar .pm-scale.pm-nts").count() === 0,
+    `${E.name} · placing again, the bar says the inherited scale («${(await page.locator(".scn-placebar .pm-scale").textContent()).trim()}»)`);
+  for (let i = 0; i < 3; i++) await page.locator("[data-pm=skip]").click();
+  await page.locator("[data-pm=commit]").click();
+  await page.waitForTimeout(500);
+  const gI = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
+  ok(gI.nodes.find((n) => n.id === `${rm.id}-registration-4`)?.data?.scale_origin === "prior", `${E.name} · «Place again» with the scale skipped: the new transform inherits scale_origin prior`);
+  await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
+  await page.waitForTimeout(300);
+  ok(await page.locator(`[data-placed="${rm.id}"][data-not-to-scale]`).count() === 0, `${E.name} · …still metric, read on the new one alone`);
   await page.evaluate(() => window.__EM_DRAG__.select("DOC"));
   await page.waitForTimeout(300);
   ok((await page.locator("[data-place-model=DOC]").first().textContent()).includes("Show"), `${E.name} · the document now offers «Show in the Space», no duplicate`);
@@ -236,7 +252,7 @@ for (const E of engines) {
   await page.waitForTimeout(800);
   const g2 = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
   ok(g2.nodes.some((n) => n.id === rm.id) && g2.nodes.find((n) => n.id === rgt.id)?.data?.scale_origin === "prior"
-    && g2.edges.filter((e) => e.source === "MODEL" && e.edge_type === "has_registration_transform").length === 4, `${E.name} · saved, closed, reopened: the placement and its history are there`);
+    && g2.edges.filter((e) => e.source === "MODEL" && e.edge_type === "has_registration_transform").length === 5, `${E.name} · saved, closed, reopened: the placement and its history are there`);
   // back to a document
   await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
   await page.waitForTimeout(300);
@@ -244,10 +260,10 @@ for (const E of engines) {
   await page.waitForTimeout(300);
   const g3 = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
   ok(!g3.nodes.some((n) => n.id === rm.id || n.id.startsWith(`${rm.id}-registration`)) && g3.nodes.some((n) => n.id === "DOC") && g3.nodes.some((n) => n.id === "MODEL"),
-    `${E.name} · «Back to a document»: RM and its three transforms by hand gone, document and file stay`);
+    `${E.name} · «Back to a document»: RM and its four transforms by hand gone, document and file stay`);
   ok(g3.nodes.some((n) => n.id === "SF-REG") && g3.edges.some((e) => e.source === "MODEL" && e.target === "SF-REG"), `${E.name} · …StratiField's placement stays, untouched`);
-  // MICRO-PT116 · «current state»: no epoch covers the shots of 2026
   const variant = (f) => { const d = fixture(); f(d.graph); return d; };
+  // MICRO-PT116 · «current state»: no epoch covers the shots of 2026
   const toEpochStep = async () => {
     await page.evaluate(() => window.__EM_DRAG__.pmStart("MODEL"));
     await page.waitForFunction(() => window.__EM_DRAG__.pmState()?.drawn, null, { timeout: 30000 });
@@ -329,7 +345,7 @@ t, where = registration_of(g, "MODEL")
 print(json.dumps({"metric": is_metric(g, "MODEL"), "origin": scale_origin_of(g, rgt.node_id), "reg_of": t.node_id}))
 `, path.join(tmp, "saved.em.json")], { env: { ...process.env, PYTHONPATH: path.join(S3D, "src") } }).toString();
   const r = JSON.parse(out.trim().split("\n").pop());
-  ok(r.metric === true && r.origin === "prior", "s3Dgraphy reads the saved document: is_metric true, scale_origin_of prior");
-  ok(/-registration-3$/.test(r.reg_of), `s3Dgraphy's registration_of takes the last added (${r.reg_of}), the one the page draws`);
+  ok(r.metric === true && r.origin === "prior", "s3Dgraphy reads the saved document: is_metric true (the placement in force, inherited prior), scale_origin_of prior");
+  ok(/-registration-4$/.test(r.reg_of), `s3Dgraphy's registration_of takes the last added (${r.reg_of}), the one the page draws`);
 }
 console.log(`place-model-page: ${checks} checks passed`);

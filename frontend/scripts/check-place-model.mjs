@@ -32,7 +32,7 @@ const b = await esbuild.build({
   bundle: true, format: "esm", write: false, logLevel: "silent",
 });
 const M = await import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
-const b4 = await esbuild.build({ stdin: { contents: `export { placementOriginsOf } from "./gcp-desk";`, resolveDir: SRC, loader: "ts" }, bundle: true, format: "esm", write: false, logLevel: "silent" });
+const b4 = await esbuild.build({ stdin: { contents: `export { placementOriginsOf, isPlaced } from "./gcp-desk";`, resolveDir: SRC, loader: "ts" }, bundle: true, format: "esm", write: false, logLevel: "silent" });
 const bI = await esbuild.build({ stdin: { contents: `export { tAll, tLang } from "./i18n";`, resolveDir: SRC, loader: "ts" }, bundle: true, format: "esm", write: false, logLevel: "silent", define: { __EM_LAB__: "false" } });
 const I = await import("data:text/javascript;base64," + Buffer.from(bI.outputFiles[0].text).toString("base64"));
 const G4 = await import("data:text/javascript;base64," + Buffer.from(b4.outputFiles[0].text).toString("base64"));
@@ -222,8 +222,25 @@ eq(M.registrationsOf(twice, "RM-1").map((r) => [r.id, r.byHand, r.current]), [["
   "…the earlier one stays as provenance, the last added is in force");
 eq(M.placedOf(twice, "RM-1").current, "RM-1-registration-2", "…placedOf reads the one in force");
 eq(M.placedOf(twice, "RM-1").scaleOrigin, "arbitrary", "…its scale origin");
-// s3Dgraphy reads ANY placement for is_metric: the earlier prior keeps the model metric (parity, said in the report)
-ok(M.isMetric(twice, "RM-1") && !M.notToScale(twice, "RM-1"), "is_metric reads any placement (s3Dgraphy): an earlier measured one keeps it metric");
+// MICRO-PT120 · s3Dgraphy 1.6.0.dev240: only the placement in force counts — the earlier prior lends nothing
+ok(!M.isMetric(twice, "RM-1") && M.notToScale(twice, "RM-1"), "is_metric reads only the placement in force: placed again with «scale not known», not metric, «not to scale»");
+// MICRO-PT120 · «Place again» without touching the scale: the scale origin of the one in force is inherited
+eq(M.inheritedScaleOrigin(placed, "RM-1"), "prior", "placed again: the scale origin of the placement in force is the one inherited (prior)");
+eq([M.placementScaleOrigin(null, false, "prior"), M.placementScaleOrigin("unknown", false, "prior"), M.placementScaleOrigin("points", false, "arbitrary"),
+    M.placementScaleOrigin("factor", false, null), M.placementScaleOrigin(null, true, "arbitrary"), M.placementScaleOrigin(null, false, null)],
+   ["prior", "arbitrary", "prior", "prior", "control", null],
+   "…the scale skipped inherits it; «scale not known» stays arbitrary; a scale chosen now wins; nothing declared, nothing inherited");
+eq(M.inheritedScaleOrigin(twice, "RM-1"), "arbitrary", "…an arbitrary one in force is inherited as arbitrary");
+const kept = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, scaleOrigin: M.placementScaleOrigin(null, false, M.inheritedScaleOrigin(placed, "RM-1")),
+  epochId: "EP-now", author: "E.D.", at: "2026-12-27T09:00:00Z", registrationId: M.nextRegistrationIdOf(placed, "RM-1") });
+const keptG = { nodes: [...placed.nodes, kept.nodes[1]], edges: [...placed.edges, ...kept.edges.filter((e) => e.edge_type === "has_registration_transform")] };
+ok(kept.nodes[1].data.scale_origin === "prior" && M.isMetric(keptG, "RM-1") && !M.notToScale(keptG, "RM-1"),
+  "…the new transform declares prior: still metric, not «not to scale», read on the new one alone");
+const undeclared = JSON.parse(JSON.stringify(placed));
+delete undeclared.nodes.find((n) => n.id === "RM-1-registration-1").data.scale_origin;
+eq(M.inheritedScaleOrigin(undeclared, "RM-1"), null, "…the one in force declares nothing: the new one declares nothing");
+const keptU = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, scaleOrigin: M.placementScaleOrigin(null, false, M.inheritedScaleOrigin(undeclared, "RM-1")), epochId: null, at: "y" });
+ok(!("scale_origin" in keptU.nodes[1].data), "…no scale_origin written");
 // the legacy id (PT113, no number) is one of this gesture's
 const legacy = JSON.parse(JSON.stringify(placed));
 for (const n of legacy.nodes) if (n.id === "RM-1-registration-1") n.id = "RM-1-registration";
@@ -235,13 +252,29 @@ eq(M.registrationsOf(legacy, "RM-1").map((r) => r.byHand), [true], "an RM placed
 // a placement of StratiField and one by control points: in the history, never touched
 const withOthers = JSON.parse(JSON.stringify(twice));
 withOthers.nodes.push({ id: "SF-REG", node_type: "registration_transform", name: "landing", data: { rotation: [[1,0,0],[0,1,0],[0,0,1]], translation: [1, 2, 3], scale: 1, crs: null, created_at: "2026-12-20T08:00:00Z" } });
-withOthers.nodes.push({ id: "GCP-REG", node_type: "registration_transform", name: "gcp", data: { rotation: [[1,0,0],[0,1,0],[0,0,1]], translation: [500010, 4600020, 30], scale: 1.37, crs: "EPSG:32633", rms: 0.0021, scale_origin: "control", levelling_origin: "control", orientation_origin: "control", position_origin: "control", created_at: "2026-12-26T08:00:00Z" } });
+withOthers.nodes.push({ id: "GCP-REG", node_type: "registration_transform", name: "gcp", data: { rotation: [[1,0,0],[0,1,0],[0,0,1]], translation: [500010, 4600020, 30], scale: 1.37, crs: "EPSG:32633", rms: 0.0021, scale_origin: "control", levelling_origin: "control", orientation_origin: "control", position_origin: "control", created_at: "2026-12-27T12:00:00Z" } });
 withOthers.nodes.push({ id: "GSET", node_type: "gcp_set", name: "set", data: { points: [] } });
 withOthers.edges.splice(0, 0, { id: "e-sf", source: "MODEL", target: "SF-REG", edge_type: "has_registration_transform" });
 withOthers.edges.push({ id: "e-g", source: "MODEL", target: "GCP-REG", edge_type: "has_registration_transform" }, { id: "e-gs", source: "GCP-REG", target: "GSET", edge_type: "has_gcp_set" });
 eq(M.registrationsOf(withOthers, "RM-1").map((r) => [r.id, r.byHand, r.gcp, r.current]),
   [["SF-REG", false, false, false], ["RM-1-registration-1", true, false, false], ["RM-1-registration-2", true, false, false], ["GCP-REG", false, true, true]],
   "StratiField's and the control points' placements are in the same history, in the order added");
+eq(M.inheritedScaleOrigin(withOthers, "RM-1"), "control", "placed again after the control points: control inherited (the scale is theirs)");
+// MICRO-PT120 · the one in force is read as s3Dgraphy reads it: the latest stamp, then the order of the file
+const stamps = JSON.parse(JSON.stringify(withOthers));
+stamps.nodes.find((n) => n.id === "GCP-REG").data.created_at = "2026-12-26T08:00:00Z";
+eq(M.currentRegistrationOf(stamps, "RM-1"), "RM-1-registration-2", "in force: the latest birth stamp, not the last edge of the file");
+ok(!M.isMetric(stamps, "MODEL") && M.isMetric(withOthers, "MODEL"), "…is_metric follows it (the control points older than the arbitrary one lend nothing)");
+const unst = JSON.parse(JSON.stringify(withOthers));
+delete unst.nodes.find((n) => n.id === "GCP-REG").data.created_at;
+eq(M.currentRegistrationOf(unst, "RM-1"), "RM-1-registration-2", "…a stamped transform beats an unstamped one, even added after it");
+const same = JSON.parse(JSON.stringify(withOthers));
+same.nodes.find((n) => n.id === "GCP-REG").data.created_at = "2026-12-27T09:00:00Z";
+eq(M.currentRegistrationOf(same, "RM-1"), "GCP-REG", "…equal stamps: the order of the file, the later winning");
+const naive = JSON.parse(JSON.stringify(withOthers));
+naive.nodes.find((n) => n.id === "GCP-REG").data.created_at = "2026-12-27T09:30:00";
+eq(M.currentRegistrationOf(naive, "RM-1"), "GCP-REG", "…a stamp without a zone is read as UTC (s3Dgraphy's _birth_stamp)");
+eq(G4.isPlaced(withOthers, "MODEL") && !G4.isPlaced(stamps, "MODEL"), true, "is_placed reads only the placement in force too");
 const un2 = M.unplaceIds(withOthers, "RM-1");
 eq(un2.nodes.sort(), ["RM-1", "RM-1-registration-1", "RM-1-registration-2"], "«back to a document»: the RM and ONLY the transforms written by hand");
 ok(!un2.edges.includes("e-sf") && !un2.edges.includes("e-g") && !un2.edges.includes("e-gs"), "…StratiField's and the control points' stay, with their edges");
@@ -270,7 +303,7 @@ const S3D = path.resolve(SRC, "../../../s3Dgraphy");
 const PY = path.join(S3D, ".venv/bin/python");
 if (fs.existsSync(PY) && fs.existsSync(path.join(S3D, "src/s3dgraphy/photogrammetry/delta.py"))) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pt113-"));
-  fs.writeFileSync(path.join(tmp, "page.json"), JSON.stringify({ delta: d, arb: arb.nodes[1], history: back3 }));
+  fs.writeFileSync(path.join(tmp, "page.json"), JSON.stringify({ delta: d, arb: arb.nodes[1], history: back3, twice, stamps, unst, same, naive, kept: keptG }));
   fs.writeFileSync(path.join(tmp, "make.py"), `
 import json, sys
 from s3dgraphy import Graph, api
@@ -326,6 +359,14 @@ out["reg_of"] = [getattr(t_, "node_id", None), where]
 out["metric_hist"] = is_metric(hg, "MODEL")
 out["origins_gcp"] = placement_origins_of(hg, "GCP-REG")
 out["origins_last"] = placement_origins_of(hg, "RM-1-registration-3")
+# MICRO-PT120 · s3Dgraphy 1.6.0.dev240: the placement in force (stamp, then file), is_metric / is_placed on it alone
+from s3dgraphy.geometry.registration import registration_in_force
+from s3dgraphy.photogrammetry import is_placed
+for k in ("twice", "stamps", "unst", "same", "naive", "kept"):
+    gk = HG(page[k])
+    out["inforce_" + k] = getattr(registration_in_force(gk, "MODEL"), "node_id", None)
+    out["metric_" + k] = is_metric(gk, "MODEL")
+    out["placed_" + k] = is_placed(gk, "MODEL")
 json.dump(out, open(sys.argv[1] + "/py.json", "w"))
 `);
   execFileSync(PY, [path.join(tmp, "make.py"), tmp], { env: { ...process.env, PYTHONPATH: path.join(S3D, "src") }, stdio: ["ignore", "ignore", "inherit"] });
@@ -338,7 +379,14 @@ json.dump(out, open(sys.argv[1] + "/py.json", "w"))
   eq([M.isMetric(placed, "MODEL"), "prior"], [py.metric, py.origin], "PARITY · is_metric and scale_origin_of answer as the page reads them");
   eq(M.isMetric(placedArb, "MODEL"), py.metric_arb, "PARITY · an arbitrary scale is not metric there either");
   eq([M.registrationsOf(back3, "RM-1").at(-1).id, "MODEL"], py.reg_of, "PARITY · registration_of takes the last added, as the page's history says it is in force");
-  eq(M.isMetric(back3, "MODEL"), py.metric_hist, "PARITY · is_metric over the whole history");
+  eq(M.isMetric(back3, "MODEL"), py.metric_hist, "PARITY · is_metric on the history: the placement gone back to, in force");
+  // MICRO-PT120 · the placement in force and what it says, as s3Dgraphy 1.6.0.dev240 reads it
+  const cases = { twice, stamps, unst, same, naive, kept: keptG };
+  for (const [k, gk] of Object.entries(cases)) {
+    const res = M.registrationsOf(gk, "RM-1").find((r) => r.current)?.id ?? null;
+    eq([res, M.isMetric(gk, "MODEL"), G4.isPlaced(gk, "MODEL")], [py["inforce_" + k], py["metric_" + k], py["placed_" + k]],
+      `PARITY · ${k}: the placement in force (${res}), is_metric, is_placed`);
+  }
   eq(G4.placementOriginsOf(back3, "GCP-REG"), py.origins_gcp, "PARITY · the four components of the control points' placement, untouched");
   eq(G4.placementOriginsOf(back3, "RM-1-registration-3"), py.origins_last, "PARITY · the four components of the placement gone back to");
 } else console.log("– parity with s3Dgraphy: no ../../s3Dgraphy/.venv: skipped");

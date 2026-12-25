@@ -394,7 +394,7 @@ import { farFromExpected, ghostsOf, missingOf, nextPoint, packageToolsOf, pointL
 import { blenderToThree, eulerFromUp, leftSelects, threeToBlender, type AlignedView, type CamState, type Pose, type V3 } from "./space-nav";
 import { carryXf, coordDecimals, deg, IDENTITY, isIdentity, poseToXf, rad, readTransform, transformData, withPivot, xfToPose, type Xf } from "./transform3d";
 import { applyPlacement, currentStateEpoch, dataToThree as pmToThree, drawable3d, fitPairs, IDENTITY_PLACEMENT, levelByThree, notToScale, placeableOf, placedOf, placementDelta, placementToXf, proposeEpoch,
-  goBackDelta, nextRegistrationIdOf, registrationsOf, rescale, scaleByTwoPoints, scaleOriginOf, threeToData, toLocal, unplaceIds, xfToPlacement,
+  goBackDelta, inheritedScaleOrigin, nextRegistrationIdOf, placementScaleOrigin, registrationsOf, rescale, scaleByTwoPoints, threeToData, toLocal, unplaceIds, xfToPlacement,
   type EpochProposal, type G as PlaceGraph, type PairFit, type Placeable, type Placement, type ScaleWay } from "./place-model";
 import { clusterOf, normaliseCrs, photogrammetryRequest, photosOfSeries, placementStateOf, registrationNodes, PLACEMENT_COMPONENTS,
   type DeskFit, type GcpPoint, type PlacementState } from "./gcp-desk";
@@ -7798,6 +7798,9 @@ interface Placing {
   placement: Placement;
   step: "scale" | "level" | "position" | "epoch";
   scaleWay: ScaleWay;
+  /** MICRO-PT120 · placed again: the scale origin of the placement in force,
+   *  inherited when the scale is not touched (null: it declared nothing) */
+  inheritScale: "control" | "prior" | "arbitrary" | null;
   factor: number | null;
   /** points ON THE MODEL (its own frame, the data's axes) */
   scalePts: V3[];
@@ -7861,6 +7864,7 @@ function startPlacing(subject: string, o: { at?: { x: number; y: number } | null
   placing = {
     winId, placeable: p, rmId: rmNode && o.replace ? rmNode : st.newId(), replacing: !!(o.replace && rmNode),
     placement: before ?? { ...IDENTITY_PLACEMENT, t: at }, step: "scale", scaleWay: null, factor: null,
+    inheritScale: o.replace && rmNode ? inheritedScaleOrigin(g, rmNode) : null,
     scalePts: [], levelPts: [], pairs: [], fit: null, armed: null,
     epochId: rmEpoch ?? (proposal.create ? PM_CREATE_EPOCH : proposal.epochId),
     proposal, epochConfirmed: proposal.covers || !!rmEpoch || (!!rmNode && !proposal.create && !proposal.current), url, settled: !!before, dropAt: at,
@@ -8002,7 +8006,7 @@ function commitPlacing(): void {
     });
     return;
   }
-  const scaleOrigin = scaleOriginOf(p.scaleWay, !!p.fit);
+  const scaleOrigin = placementScaleOrigin(p.scaleWay, !!p.fit, p.inheritScale);
   const at = new Date().toISOString();
   const author = signingIdentity()?.orcid || null;
   // MICRO-PT116 · every placement a NEW transform (the history kept, the last in force)
@@ -8530,7 +8534,7 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
   const parse = (s: string): number => Number(s.replace(",", ".").trim());
   const head = mk("div", "pm-head");
   head.appendChild(mk("b", "", t("pm.title", { name: p.placeable.name })));
-  const so = scaleOriginOf(p.scaleWay, !!p.fit);
+  const so = placementScaleOrigin(p.scaleWay, !!p.fit, p.inheritScale);
   head.appendChild(mk("span", `pm-scale${so === "arbitrary" || !so ? " pm-nts" : ""}`, so === "arbitrary" ? t("pm.notToScale") : t(`pm.origin.${so ?? "none"}`)));
   if (p.placeable.absentUnits.length) head.appendChild(mk("span", "pm-absent", t("pm.absentShort", { units: p.placeable.absentUnits.join(", ") })));
   if (p.gcp) head.appendChild(mk("span", "pm-gcp", t("gcp.inPlacing", { rms: p.gcp.rmsWords })));
