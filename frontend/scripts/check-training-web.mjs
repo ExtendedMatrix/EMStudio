@@ -42,8 +42,12 @@ const DIST = path.join(FE, "dist");
 const SHOTS = path.join(ROOT, ".claude/wip/reports/pt110");
 const S3D = process.env.S3D ?? path.resolve(ROOT, "../s3Dgraphy");
 const PY = path.join(S3D, ".venv/bin/python");
-const PACKAGE = path.resolve(ROOT, "../em-training/dist/vr2dch-2027.emtraining");
-const CATALOGUE = path.resolve(ROOT, "../em-training/catalogo.json");
+// MICRO-PT120 · the published package by default; a package not yet published
+// (impacchetta.py --pubblica into a scratch folder) is tried with
+// EM_TRAINING_DIR=<that folder> — its dist/ and its catalogo.json
+const TRAINING_DIR = process.env.EM_TRAINING_DIR ? path.resolve(process.env.EM_TRAINING_DIR) : path.resolve(ROOT, "../em-training");
+const PACKAGE = path.join(TRAINING_DIR, "dist/vr2dch-2027.emtraining");
+const CATALOGUE = path.join(TRAINING_DIR, "catalogo.json");
 const ACADEMY = path.resolve(ROOT, "../em-academy/training/lezioni");
 fs.mkdirSync(SHOTS, { recursive: true });
 
