@@ -37,6 +37,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import em_net  # noqa: E402  — the bridge's certificates, as every request of tools/ (MICRO-PT125)
 import em_training as T  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
@@ -174,7 +175,7 @@ def ask(base: str, route: str, case: dict, package: bytes) -> tuple:
         ctype = "application/zip"
     req = urllib.request.Request(base + route, data=data, method="POST", headers={"Content-Type": ctype})
     try:
-        with urllib.request.urlopen(req, timeout=120) as r:
+        with em_net.urlopen(req, timeout=120) as r:
             return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read().decode("utf-8") or "{}")

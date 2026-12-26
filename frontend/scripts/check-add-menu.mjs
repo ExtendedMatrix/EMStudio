@@ -464,10 +464,10 @@ function doc() {
   ok(M.workHandleEdges(W, "LocationNodeGroup").map((w) => w.edgeType).join() === "is_in_location", "…site");
   ok(M.workHandleEdges(W, "author").map((w) => w.edgeType).join() === "has_author", "…author");
   ok(M.workHandleEdges(W, "license").map((w) => w.edgeType).join() === "has_license", "…licence");
-  eq(M.workHandleEdges(W, "document"), [], "work ↔ document: only chronology in the datamodel → nothing in the gesture (the page says «set it in the Inspector»)");
+  eq(key(M.workHandleEdges(W, "document")), ["is_referred_to_by|out"], "work ↔ document: no chronology in the gesture, only the literature (is_referred_to_by, MICRO-PT46: the edge came after PT40; check moved by MICRO-PT125)");
   const items = M.workHandleItems("matrix", W);
   ok(!items.some((i) => CHRONO.includes(i.edgeType)), "the void's «Nuovo»: no entry through the chronology");
-  ok(!items.some((i) => i.nodeType === "document"), "…so no new document from a work's maniglia (only chronology joins them)");
+  ok(items.filter((i) => i.nodeType === "document").every((i) => i.edgeType === "is_referred_to_by"), "…a new document from a work's maniglia only as its literature (is_referred_to_by, MICRO-PT46)");
 }
 
 // ── MICRO-PT40 · «È nel work X» in the menu of a unit ─────────────────────────

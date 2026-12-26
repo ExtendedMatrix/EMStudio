@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import base64
 import io
-import urllib.request
 import zipfile
 from typing import Any, Dict, List, Tuple
 
@@ -141,7 +140,8 @@ def post(route: str, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
             if src is None and body.get("path"):
                 src = str(body["path"])
             if src is None and str(body.get("url") or "").startswith(("http://", "https://")):
-                with urllib.request.urlopen(body["url"], timeout=60) as r:  # noqa: S310 — asked for
+                import em_net  # the bridge's certificates, as every request of tools/ (MICRO-PT125)
+                with em_net.urlopen(body["url"], timeout=60) as r:  # noqa: S310 — asked for
                     src = r.read()
             if src is None:
                 return 400, {"ok": False, "error": "takes {file_b64}, {path} or {url}"}
