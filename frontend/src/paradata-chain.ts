@@ -31,6 +31,7 @@ import {
 } from "./naming";
 import { uuid5 } from "./commands";
 import { polylineLength, pyFixed, type GlbKind, type Vec3 } from "./reading-glb";
+import { surfaceRegionData, surfaceRegionId, type Ring } from "./surface-rings";
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 
 export const HAS_PROPERTY = "has_property";
@@ -773,7 +774,6 @@ export function setReadingGeometry(
       throw new Error(`${v.length} vertices exceed coords.inline_max_vertices (${inlineMaxVertices()}): a path like that is a file`);
   }
   return store.batch(() => {
-    const doc = store.doc;
     const x = store.node(extractorId);
     if (!x) return null;
     const on = onId && store.node(onId) ? onId : null;
@@ -804,25 +804,58 @@ export function setReadingGeometry(
     }
     if (g.kind === "point" || g.kind === "line" || g.kind === "polyline")
       vertices = g.vertices.map((p) => [Number(p[0]), Number(p[1]), Number(p[2])] as Vec3);
-    // the reading moves: off every other region it read
-    const replaced: string[] = [];
-    for (const e of edges(doc).filter((ed) => ed.source === extractorId && ed.edge_type === EXTRACTED_FROM
-                                              && ed.target !== regionId)) {
-      if (nodeOf(doc, e.target)?.node_type !== "annotation_region") continue;
-      store.deleteEdge(e);
-      replaced.push(e.target);
-    }
-    for (const r of replaced) {
-      if (inn(store.doc, r, EXTRACTED_FROM).length) continue;       // somebody else still reads it
-      for (const sh of out(store.doc, r, HAS_SEMANTIC_SHAPE))
-        if (inn(store.doc, sh, HAS_SEMANTIC_SHAPE).length === 1) store.deleteNode(sh);
-      store.deleteNode(r);
-    }
-    if (!store.hasEdge(extractorId, regionId, EXTRACTED_FROM)) store.addEdge(extractorId, regionId, EXTRACTED_FROM);
-    if (on && !store.hasEdge(regionId, on, IS_ON_RESOURCE)) store.addEdge(regionId, on, IS_ON_RESOURCE);
-    const data = { ...((store.node(extractorId)?.data ?? {}) as Record<string, unknown>) };
-    if (data.geometry) { delete data.geometry; store.updateNode(extractorId, { data }); }
+    const replaced = moveReadingTo(store, extractorId, regionId, on);
     return { extractorId, regionId, onId: on, geometry_kind: kind, vertices, replaced };
+  });
+}
+
+/** the reading now reads `regionId` (on `on`): off every other region it read —
+ *  a region nobody reads any more removed with its shape —, its legacy
+ *  `data.geometry` gone. Inside the caller's batch. */
+function moveReadingTo(store: DocumentStore, extractorId: string, regionId: string, on: string | null): string[] {
+  const doc = store.doc;
+  const replaced: string[] = [];
+  for (const e of edges(doc).filter((ed) => ed.source === extractorId && ed.edge_type === EXTRACTED_FROM
+                                            && ed.target !== regionId)) {
+    if (nodeOf(doc, e.target)?.node_type !== "annotation_region") continue;
+    store.deleteEdge(e);
+    replaced.push(e.target);
+  }
+  for (const r of replaced) {
+    if (inn(store.doc, r, EXTRACTED_FROM).length) continue;       // somebody else still reads it
+    for (const sh of out(store.doc, r, HAS_SEMANTIC_SHAPE))
+      if (inn(store.doc, sh, HAS_SEMANTIC_SHAPE).length === 1) store.deleteNode(sh);
+    store.deleteNode(r);
+  }
+  if (!store.hasEdge(extractorId, regionId, EXTRACTED_FROM)) store.addEdge(extractorId, regionId, EXTRACTED_FROM);
+  if (on && !store.hasEdge(regionId, on, IS_ON_RESOURCE)) store.addEdge(regionId, on, IS_ON_RESOURCE);
+  const data = { ...((store.node(extractorId)?.data ?? {}) as Record<string, unknown>) };
+  if (data.geometry) { delete data.geometry; store.updateNode(extractorId, { data }); }
+  return replaced;
+}
+
+/**
+ * MICRO-PT129 · the place of an areal's reading: a SURFACE region of one ring
+ * or of several (node datamodel 1.6.93, `data.rings`), as `place_reading`
+ * writes it — the data key for key and the id (`surface-rings.ts`), so a replay
+ * by s3Dgraphy finds the same node. The reading moves to it (`moveReadingTo`);
+ * ONE undo step (or the caller's batch). The rings must already be writable
+ * (`writableRings`): one surface, at most `inlineMax()` vertices.
+ */
+export function setSurfaceReading(store: DocumentStore, extractorId: string, onId: string | null, rings: Ring[]): { regionId: string; replaced: string[] } | null {
+  if (!rings.length || rings.some((r) => r.length < 3)) throw new Error("a surface needs rings of at least 3 vertices");
+  const total = rings.reduce((s, r) => s + r.length, 0);
+  if (total > inlineMaxVertices())
+    throw new Error(`${total} vertices exceed coords.inline_max_vertices (${inlineMaxVertices()}): a place like that is a file`);
+  return store.batch(() => {
+    const x = store.node(extractorId);
+    if (!x) return null;
+    const on = onId && store.node(onId) ? onId : null;
+    const regionId = surfaceRegionId(onId, rings);
+    if (!store.node(regionId))
+      store.addNode({ id: regionId, node_type: "annotation_region", name: `${String(x.name ?? extractorId)} · surface`,
+                      description: "", data: surfaceRegionData(onId, rings) } as EmNode);
+    return { regionId, replaced: moveReadingTo(store, extractorId, regionId, on) };
   });
 }
 

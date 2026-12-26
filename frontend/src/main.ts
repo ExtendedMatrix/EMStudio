@@ -412,7 +412,8 @@ import { bakeElevationPose, buildElevation, depthFromPoint, depthHandle, depthOn
          type DepthFrom, type ElevationError, type ElevationInput, type ElevationResult, type ElevationWarning } from "./from-elevation";
 import { bakeBoxPose, BOX_POINT_TYPES, BOX_ROLES, boxDocuments, boxNextRole, boxSig, buildBox, editBox,
          type BoxError, type BoxInput, type BoxMesh, type BoxResult, type BoxWarning } from "./box-seven-points";
-import { contoursOfMesh, cutSurface, drapePath, editSurface, joinMeshes, meshBorder, meshIslands, meshMeasures, packMesh, separateMesh, subMesh, surfaceFrame, surfaceLift, surfaceModels, surfaceNormalNear, surfaceRayHit, surfaceSides, unpackMesh, SURF_TOL,
+import { analyseRings, meshRings, regionRings, writableRings, type Ring } from "./surface-rings";
+import { classifySurface, contoursOfMesh, cutSurface, drapePath, editSurface, joinMeshes, meshBorder, meshIslands, meshMeasures, packMesh, separateMesh, subMesh, surfaceFrame, surfaceLift, surfaceModels, surfaceNormalNear, surfaceRayHit, surfaceSides, unpackMesh, SURF_TOL,
          type SurfaceError, type SurfaceInput, type SurfaceMesh, type SurfaceTris, type SurfaceWarning } from "./surface-annotation";
 import { boxSelect, clickOutliner, clickScene, EMPTY_SEL, hideKeys, selectAll, withoutKeys, type SpaceSel } from "./space-selection";
 import { type AssocGroupKey, type AssocUnit, assocGroups, NEW_UNIT_ORDER, newUnitTypes } from "./sketch-associate";
@@ -4841,6 +4842,17 @@ window.__EM_SCENE__ = () => {
   pt126Tool: (id: string) => { const w = windowsOf().find((x) => x.type === "scene"); return w ? setSpaceTool(w.id, id) : false; },
   pt126Project: (p: V3) => { const w = windowsOf().find((x) => x.type === "scene"); return w ? sceneHandles.get(w.id)?.project?.(p) ?? null : null; },
   pt126Select: (ids: string[]) => setSpaceSel({ keys: ids.map((i) => `sketch:${i}`), active: ids.length ? `sketch:${ids[ids.length - 1]}` : null }),
+  /** MICRO-PT129 · the session of an associated shape, a unit's proxy as the graph keeps it, the selection by keys, the association */
+  pt129: () => ({ edit: assocEdit ? { unit: assocEdit.info.unitId, sketch: assocEdit.sketchId, made: [...assocEdit.made], depth0: assocEdit.depth0, kind: assocEdit.info.kind } : null,
+    undoDepth: store?.undoDepth ?? 0, sketches: listSketches().map((s) => ({ id: s.id, name: s.name, shape: s.shape, editOf: s.editOf ?? null,
+      area: s.surface?.info.area ?? null, derived: s.surface?.derived ?? null, islands: s.surface?.islands?.length ?? 0 })),
+    layoutSketches: (store?.doc.layout?.sketches as unknown[] | undefined)?.length ?? 0 }),
+  pt129Info: (u: string) => { const g = assocInfoOf(u); return { ok: g.ok, why: g.ok ? null : g.why, info: g.ok ? g.info : g.info ?? null }; },
+  pt129Keys: (keys: string[]) => setSpaceSel({ keys, active: keys.length ? keys[keys.length - 1] : null }),
+  pt129Associate: async (sketchId: string, unitId: string) => { const w = windowsOf().find((x) => x.type === "scene"); return w ? associateSketch(w, sketchId, unitId) : false; },
+  /** test only: the region of a proxy's extractor of the whole taken away, as an association made before PT129 without annotation left it */
+  pt129Forget: (u: string) => { const g = assocInfoOf(u); const st = store; if (!st || !g.info?.whole) return false; const r = chain.regionOfExtractor(st.doc, g.info.whole); if (!r) return false; st.batch(() => st.deleteNode(r.id)); return true; },
+  pt129Rings: (u: string) => { const w = windowsOf().find((x) => x.type === "scene"); const m = w ? sceneHandles.get(w.id)?.proxyWorldMesh?.(u) : null; return m ? { tris: m.indices.length / 3, area: meshMeasures(m).area } : null; },
   /** MICRO-PX3 · the triangles the last areal was cut from (a soup, scene frame) */
   surfLastTris: () => (surfLastTris ? { positions: Array.from(surfLastTris.positions), owners: surfLastTris.owners ? Array.from(surfLastTris.owners) : null } : null),
   /** MICRO-PX3 · the Space's hidden keys (the Outliner's eyes): read, or set */
@@ -41487,7 +41499,7 @@ function exportWithCheck(format: string): void {
   document.body.appendChild(modal);
 }
 
-btnUndo.addEventListener("click", () => undoStore()?.undo());
+btnUndo.addEventListener("click", () => { if (!assocUndoGuard()) undoStore()?.undo(); });
 btnRedo.addEventListener("click", () => undoStore()?.redo());
 // (AUDIT C · #btn-matrix / #btn-graph: gone, nothing clicked them)
 
@@ -46198,14 +46210,16 @@ function renderSpaceNPanel(el: HTMLElement, win: Win, h: SpaceSceneHandle): void
     more.textContent = `${t("s3.moreSelected", { n: String(others.length) })} · ${t("s3.nMany", { n: String(others.length + 1) })}`;
     obj.appendChild(more);
     // MICRO-PT126 · two or more areals selected: «Unisci» (⌘J)
-    if (ssel.keys.length >= 2 && ssel.keys.every((k) => k.startsWith("sketch:") && !!sketchById(k.slice(7))?.surface)) {
+    // MICRO-PT129 · …and proxies of areals among them
+    const withProxy = ssel.keys.some((k) => k.startsWith("proxy:"));
+    if (ssel.keys.length >= 2 && ssel.keys.every((k) => (k.startsWith("sketch:") && !!sketchById(k.slice(7))?.surface) || k.startsWith("proxy:"))) {
       const jb = document.createElement("button");
       jb.type = "button";
       jb.className = "btn";
       jb.dataset.act = "surf-join";
       jb.textContent = t("edit.join");
       jb.title = t("edit.joinTitle2");
-      jb.addEventListener("click", () => { void surfJoin(win); });
+      jb.addEventListener("click", () => { void (withProxy ? assocJoin(win) : surfJoin(win)); });
       obj.appendChild(jb);
     }
   }
@@ -46249,6 +46263,8 @@ function renderSpaceNPanel(el: HTMLElement, win: Win, h: SpaceSceneHandle): void
       renderTransformForm(body, { xf: before, texts: xfTexts(), note: n, readOnly, probe: `np:${key}`,
         onCommit: (xf) => commitAll(key, before, xf), onReset: () => commitAll(key, before, IDENTITY) });
     }
+    // MICRO-PT129 · a proxy drawn in EMStudio: «Modifica forma», or why not
+    if (key.startsWith("proxy:")) obj.appendChild(assocEditButton(win, key.slice(6)));
   } else if (renderAlignItem(sect, win)) {
     // MICRO-PX6 · an alignment selected: what it read, its points, what it feeds
   } else {
@@ -49303,9 +49319,13 @@ var surfFaceSel = new Set<number>();
 var surfJustMade = new Map<string, string>();
 const wakeSpace = (winId: string) => sceneHandles.get(winId)?.syncSketches();
 function dropShapeEdit(): void {
+  const was = shapeEdit;
   shapeEdit = null;
   surfPointSel.clear();
   surfFaceSel.clear();
+  // MICRO-PT129 · the session of an associated shape left by Tab, «Done» or another selection: it writes (Esc renounces, apart)
+  const ae = assocEdit;
+  if (was && ae && !ae.closing && was.sketchId === ae.sketchId) setTimeout(() => { if (assocEdit === ae && !ae.closing) void assocFinish("done"); }, 0);
 }
 /** the edit mode of this window, while its shape is still the one selected (else it ends) */
 function shapeEditOf(winId: string): (ShapeEdit & { sk: Sketch }) | null {
@@ -49604,6 +49624,8 @@ function surfSeparate(win: Win): boolean {
   surfStepIds.add(e.sk.id);
   const nsk = addDrawnSketch("surface", part.stored, part.origin, t("surf.sketchName"));
   surfStepIds.add(nsk.id);
+  // MICRO-PT129 · inside the session of an associated shape: the rest stays the unit's, the part is born free
+  if (assocEdit?.sketchId === e.sk.id) assocEdit.made.push(nsk.id);
   const n = sp.part.indices.length / 3;
   logInfo(t("edit.separated", { n: String(n), name: nsk.name, from: e.sk.name, a: surfM(part.stored.info.area, 3), b: surfM(rest.stored.info.area, 3) }));
   toast(t("edit.separated", { n: String(n), name: nsk.name, from: e.sk.name, a: surfM(part.stored.info.area, 3), b: surfM(rest.stored.info.area, 3) }));
@@ -49682,6 +49704,479 @@ async function surfJoin(win: Win): Promise<boolean> {
   return true;
 }
 
+// ── MICRO-PT129 (E.D., 26 Dec 2026: «mi vanno bene le tue proposte») ────────
+// «Modifica forma» on a shape ALREADY ASSOCIATED with a unit. The drawing is
+// rebuilt from what the graph keeps — the contour in the region of the
+// extractor of the whole (its rings, s3Dgraphy 1.6.93) and the proxy's own
+// triangles as drawn — into a sketch of the session (`editOf`: never written in
+// the layout); the proxy is hidden while it is edited, in the same edit mode as
+// PT126. «Done» (Tab, the bar, another selection) REPLACES the proxy's file and
+// the region, in ONE step of undo: the unit, the property, the extractor, its
+// document and its annotation stay the same nodes (the hand and the time of the
+// change are the store's stamps, `modified_by` / `modified_at`). Esc renounces:
+// nothing touched, the session's own steps dropped. A «Separate» inside the
+// session leaves the rest to the unit and gives a FREE areal; ⌘J on proxies of
+// different units asks which unit the shape will be. The seven-point box is
+// rebuilt from its seven extractors when they were annotated; the wall from plan
+// and the solid from elevation cannot be — the graph lacks their drawing's
+// numbers (said, and in the report).
+
+interface AssocInfo {
+  unitId: string; unitName: string; propertyId: string; shapeId: string; resourceId: string | null;
+  kind: "surface" | "box" | "wall" | "elevation" | "other";
+  /** the extractor of the whole (an areal), its region, its rings, its model, its document */
+  whole: string | null; regionId: string | null; rings: Ring[] | null; rm: string | null; doc: string | null;
+  /** a box: its seven points' extractors, by role */
+  points?: Array<{ ext: string; k: number; p: V3 | null }>;
+  semantic: boolean;
+}
+interface AssocEdit {
+  winId: string; info: AssocInfo; sketchId: string; depth0: number; preList: Sketch[];
+  made: string[]; sig: string; closing: boolean; derivedFromShape: boolean;
+}
+// eslint-disable-next-line no-var
+var assocEdit: AssocEdit | null = null;
+const ASSOC_TOOLS: Record<string, AssocInfo["kind"]> = { "3D drawing on surface": "surface", proxy_box_creator: "box", wall_from_plan: "wall", from_elevation: "elevation" };
+const ASSOC_TOOL_NAMES: Record<string, AssocInfo["kind"]> = { "Annotate surface": "surface", "Seven-point box": "box", "Wall from plan": "wall", "From elevation": "elevation" };
+
+/** the extractors a property reads (directly, or through its combiner) */
+function assocExtractorsOf(doc: EmDocument, propertyId: string): { extractors: string[]; combiner: string | null } {
+  const es = doc.graph.edges;
+  const nt = (id: string) => doc.graph.nodes.find((n) => n.id === id)?.node_type;
+  const first = es.filter((e) => e.source === propertyId && e.edge_type === "has_data_provenance").map((e) => e.target);
+  const out: string[] = [];
+  let combiner: string | null = null;
+  for (const t0 of first) {
+    if (nt(t0) === "extractor") out.push(t0);
+    else if (nt(t0) === "combiner") { combiner = t0; for (const e of es) if (e.source === t0 && e.edge_type === "combines" && nt(e.target) === "extractor") out.push(e.target); }
+  }
+  return { extractors: out, combiner };
+}
+/** what the graph keeps of a unit's proxy drawn in EMStudio, or why it cannot be edited */
+function assocInfoOf(unitId: string): { ok: true; info: AssocInfo } | { ok: false; why: string; info?: AssocInfo } {
+  const st = store;
+  const sp = currentSpace();
+  const px = sp?.proxies.get(unitId);
+  if (!st || !px) return { ok: false, why: t("pt129.noProxy") };
+  const unitName = String(st.node(unitId)?.name ?? unitId);
+  if (px.instanceOf) return { ok: false, why: t("pt129.instance", { unit: unitName, of: String(st.node(px.instanceOf)?.name ?? px.instanceOf) }) };
+  const doc = st.doc;
+  const data = (id: string | null | undefined) => ((id ? st.node(id)?.data : null) ?? {}) as Record<string, unknown>;
+  // the provenance hangs on the unit's «Proxy Geometry» property (proxy_from_points), the shape on its «geometry» one: both read
+  const props = [px.propertyId, ...doc.graph.edges.filter((e) => e.source === unitId && e.edge_type === "has_property"
+    && /^(proxy_)?geometry$/.test(String(data(e.target).property_type ?? ""))).map((e) => e.target)];
+  const extractors: string[] = [];
+  let combiner: string | null = null;
+  for (const p of [...new Set(props)]) {
+    const got = assocExtractorsOf(doc, p);
+    for (const x of got.extractors) if (!extractors.includes(x)) extractors.push(x);
+    combiner = combiner ?? got.combiner;
+  }
+  const purposes = [...extractors, ...(combiner ? [combiner] : [])].map((x) => String(data(x).purpose ?? "")).filter(Boolean);
+  const desc = String(st.node(px.propertyId)?.description ?? "");
+  const byName = /with «([^»]+)»/.exec(desc)?.[1] ?? "";
+  const kind: AssocInfo["kind"] = purposes.map((p) => ASSOC_TOOLS[p]).find(Boolean) ?? ASSOC_TOOL_NAMES[byName] ?? "other";
+  const semantic = !extractors.length && /semantic shape/i.test(desc);
+  const info: AssocInfo = { unitId, unitName, propertyId: px.propertyId, shapeId: px.shapeId, resourceId: px.resource?.id ?? null, kind,
+    whole: null, regionId: null, rings: null, rm: null, doc: null, semantic };
+  if (!px.resource) return { ok: false, why: t("pt129.notGlb", { unit: unitName }), info };
+  if (kind === "other") return { ok: false, why: t("pt129.notDrawn", { unit: unitName }), info };
+  if (semantic) return { ok: false, why: t("pt129.semantic", { unit: unitName }), info };
+  const docOf = (x: string) => doc.graph.edges.find((e) => e.source === x && e.edge_type === "extracted_from" && st.node(e.target)?.node_type === "document")?.target ?? null;
+  if (kind === "surface") {
+    // the extractor of the whole: the one whose place is a surface, else the one read from the proxy's document
+    const whole = extractors.find((x) => (chain.regionOfExtractor(doc, x)?.data as Record<string, unknown> | undefined)?.geometry_kind === "surface")
+      ?? extractors.find((x) => ["surface", "proxy"].includes(String(data(x).point_type ?? ""))) ?? extractors[0] ?? null;
+    info.whole = whole;
+    info.doc = whole ? docOf(whole) : null;
+    const r = whole ? chain.regionOfExtractor(doc, whole) : null;
+    const rd = (r?.data ?? null) as Record<string, unknown> | null;
+    const rings = regionRings(rd);
+    if (r && rings) { info.regionId = r.id; info.rings = rings; }
+    // the model: the region's, else the one EM Tools' attribute names, else the document's
+    const onOf = (rid: string) => doc.graph.edges.find((e) => e.source === rid && e.edge_type === "is_on_resource")?.target ?? null;
+    const named = String(data(whole).source_rm ?? "");
+    const byNamed = named ? doc.graph.nodes.find((n) => n.name === named && /representation_model/.test(n.node_type))?.id ?? null : null;
+    const ofDoc = info.doc ? doc.graph.edges.find((e) => e.source === info.doc && e.edge_type === "has_representation_model")?.target ?? null : null;
+    info.rm = (r ? String(rd?.resource_id ?? "") || onOf(r.id) : null) || byNamed || ofDoc;
+    if (!whole) return { ok: false, why: t("pt129.noExtractor", { unit: unitName }), info };
+    if (!info.rm) return { ok: false, why: t("pt129.noModel", { unit: unitName }), info };
+    // associated before the contour was kept: said; the triangles may give it (asked, never done in silence)
+    if (!info.rings) return { ok: false, why: t("pt129.noContourShort"), info };
+    return { ok: true, info };
+  }
+  if (kind === "box") {
+    const roleOf = new Map(BOX_ROLES.map((role, k) => [BOX_POINT_TYPES[role], k]));
+    const points: NonNullable<AssocInfo["points"]> = [];
+    for (const x of extractors) {
+      const k = roleOf.get(String(data(x).point_type ?? ""));
+      if (k === undefined) continue;
+      const r = chain.regionOfExtractor(doc, x);
+      const c = chain.coordsOf((r?.data ?? undefined) as Record<string, unknown> | undefined);
+      points.push({ ext: x, k, p: c && c.length === 1 ? [c[0][0], c[0][1], c[0][2]] : null });
+      if (!info.doc) info.doc = docOf(x);
+      if (!info.rm && r) info.rm = doc.graph.edges.find((e) => e.source === r.id && e.edge_type === "is_on_resource")?.target ?? null;
+    }
+    info.points = points;
+    const have = new Set(points.filter((q) => q.p).map((q) => q.k));
+    const missing = BOX_ROLES.map((_, k) => k).filter((k) => !have.has(k));
+    if (missing.length) return { ok: false, why: t("pt129.boxMissing", { unit: unitName, n: String(missing.length) }), info };
+    return { ok: true, info };
+  }
+  // the wall and the solid: their points are in the graph, their numbers are not
+  return { ok: false, why: t(kind === "wall" ? "pt129.wallMissing" : "pt129.elevMissing", { unit: unitName }), info };
+}
+
+/** the mean facing of a mesh (area-weighted normal of its triangles) */
+function meshFacing(m: { positions: ArrayLike<number>; indices: ArrayLike<number> }): V3 | null {
+  const s: V3 = [0, 0, 0];
+  const P = (i: number): V3 => [m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2]];
+  for (let t0 = 0; t0 < m.indices.length; t0 += 3) {
+    const a = P(m.indices[t0]), b = P(m.indices[t0 + 1]), c = P(m.indices[t0 + 2]);
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    s[0] += u[1] * v[2] - u[2] * v[1]; s[1] += u[2] * v[0] - u[0] * v[2]; s[2] += u[0] * v[1] - u[1] * v[0];
+  }
+  const l = Math.hypot(s[0], s[1], s[2]);
+  return l > 1e-12 ? [s[0] / l, s[1] / l, s[2] / l] : null;
+}
+
+/** an areal of the session, rebuilt from the graph: the contour (the region's rings, or read off the triangles), the proxy's triangles */
+function assocSurfaceStored(info: AssocInfo, world: { positions: number[]; indices: number[] }, derive: boolean): { stored: SurfStored; origin: V3 } | null {
+  const st = store!;
+  const facing = meshFacing(world);
+  const toW = (r: V3[]): WallPoint[] => r.map((p) => ({ p: [...p] as V3, rm: info.rm, doc: info.doc }));
+  let outer: V3[][];
+  let derived: "join" | undefined;
+  if (info.rings && !derive) {
+    const a = info.rings.length > 1 ? analyseRings(info.rings) : null;
+    outer = info.rings.filter((_, k) => !a || a.roles[k] !== "hole");
+    // several rings: the triangles are the truth, the contours their borders (PT126's «derived»)
+    if (info.rings.length > 1) derived = "join";
+  } else {
+    outer = contoursOfMesh(world);
+    derived = "join";
+  }
+  if (!outer.length || outer[0].length < 3) return null;
+  const contour = toW(outer[0]);
+  const origin: V3 = contour.reduce((s, w) => [s[0] + w.p[0] / contour.length, s[1] + w.p[1] / contour.length, s[2] + w.p[2] / contour.length] as V3, [0, 0, 0] as V3);
+  const local = world.positions.map((v, i) => v - origin[i % 3]);
+  const mm = meshMeasures(world);
+  const xd = (info.whole ? st.node(info.whole)?.data ?? {} : {}) as Record<string, unknown>;
+  const cls = classifySurface(contour.map((w) => w.p), contour.map(() => facing));
+  const offset = Number.isFinite(Number(xd.offset_m)) && Number(xd.offset_m) > 0 ? Number(xd.offset_m) : SURF_TOL.offset;
+  const stored: SurfStored = { contour, normals: contour.map(() => facing), offset,
+    ...(outer.length > 1 ? { islands: outer.slice(1).map(toW) } : {}), ...(derived ? { derived } : {}),
+    mesh: packMesh(local, world.indices), annotate: String(xd.point_type ?? "") === "surface",
+    source: { mode: "document", ...(info.doc ? { document: info.doc } : {}) },
+    info: { area: mm.area, perimeter: mm.perimeter, triangles: mm.triangles, coverage: Number(xd.coverage ?? 1) || 1, offset,
+      scenario: xd.emtools_scenario === "B" || xd.emtools_scenario === "C" ? xd.emtools_scenario : cls.scenario,
+      planarity: cls.planarity, normalVariation: cls.normalVariation, from: xd.rm_source === "tiles" ? "tiles" : "mesh",
+      sourceTriangles: 0, loops: mm.loops, turned: 0 } };
+  return { stored, origin };
+}
+const assocSig = (sk: Sketch | undefined) => (sk ? JSON.stringify(drawnOf(sk)) + JSON.stringify([sk.position, sk.rotation, sk.scale]) : "");
+
+/** «Modifica forma» on a unit's proxy: the session opens (asked first when the contour must be read off the shape) */
+async function enterAssocEdit(win: Win, unitId: string): Promise<boolean> {
+  const st = store;
+  const h = sceneHandles.get(win.id);
+  if (!st || !h || refuseReadOnly()) return false;
+  if (assocEdit) { toast(t("pt129.already", { unit: assocEdit.info.unitName })); return true; }
+  const got = assocInfoOf(unitId);
+  let derive = false;
+  if (!got.ok) {
+    // an areal associated before its contour was kept: read it off the triangles, if the person says so
+    const i = got.info;
+    if (i?.kind === "surface" && i.whole && i.rm && !i.rings) {
+      const a = await openDialog({ title: t("pt129.title"), message: t("pt129.noContour", { unit: i.unitName }), ok: t("pt129.derive"),
+        cancel: t("edit.cancel"), kind: "pt129-derive" });
+      if (!a.ok) return true;
+      derive = true;
+    } else {
+      toast(got.why);
+      logInfo(got.why, [unitId]);
+      return true;
+    }
+  }
+  const info = got.ok ? got.info : got.info!;
+  const world = h.proxyWorldMesh?.(unitId) ?? null;
+  if (!world) { toast(t("pt129.notLoaded", { unit: info.unitName })); return true; }
+  let made: { kind: DrawnShape; input: unknown; origin: V3 } | null = null;
+  if (info.kind === "surface") {
+    const s = assocSurfaceStored(info, world, derive);
+    if (s) made = { kind: "surface", input: s.stored, origin: s.origin };
+  } else if (info.kind === "box") {
+    const pts: Array<WallPoint | null> = BOX_ROLES.map(() => null);
+    for (const q of info.points ?? []) if (q.p) pts[q.k] = { p: q.p, rm: info.rm, doc: info.doc };
+    const input = { points: pts, annotate: true, source: { mode: "document" as const, ...(info.doc ? { document: info.doc } : {}) } };
+    const b = buildBox(input);
+    if (b.ok) made = { kind: "box", input, origin: b.mesh.origin };
+  }
+  if (!made) { toast(t("pt129.cannotRebuild", { unit: info.unitName })); return true; }
+  const preList = serializeSketches();
+  const sk = addDrawnSketch(made.kind, made.input as never, made.origin, info.unitName);
+  const live = sketchById(sk.id)!;
+  live.editOf = unitId;
+  live.name = info.unitName;
+  assocEdit = { winId: win.id, info, sketchId: sk.id, depth0: st.undoDepth, preList, made: [], sig: assocSig(live), closing: false, derivedFromShape: derive };
+  enterShapeEdit(win, sk.id);
+  spaceResident = null;
+  buildScenes();
+  draw();
+  const msg = t(derive ? "pt129.openedDerived" : "pt129.opened", { unit: info.unitName });
+  logInfo(msg, [unitId]);
+  toast(msg);
+  return true;
+}
+
+/** the session's end: «done» writes, «cancel» renounces */
+async function assocFinish(how: "done" | "cancel"): Promise<boolean> {
+  const e = assocEdit;
+  const st = store;
+  if (!e || e.closing || !st) return false;
+  e.closing = true;
+  // a cut still running (a point moved): its result first
+  for (let k = 0; k < 200 && surfBusy.has(e.sketchId); k++) await surfSleep(50);
+  const sk = sketchById(e.sketchId);
+  const changed = !!sk && (assocSig(sk) !== e.sig || e.made.length > 0 || e.derivedFromShape);
+  if (how === "cancel" || !sk || !changed) {
+    st.discardStepsAbove(e.depth0);
+    for (const id of [e.sketchId, ...e.made]) { removeSketch(id); surfStepIds.delete(id); }
+    assocLayoutSketches(st, e.preList);
+    assocClose(e);
+    const msg = t(how === "cancel" ? "pt129.renounced" : "pt129.unchanged", { unit: e.info.unitName });
+    logInfo(msg, [e.info.unitId]);
+    toast(msg);
+    return true;
+  }
+  const ok = await assocWrite(e.winId, e.info, sk, { depth0: e.depth0, preList: e.preList, made: e.made, edited: true });
+  if (!ok) { e.closing = false; return false; }
+  assocClose(e);
+  return true;
+}
+function assocClose(e: AssocEdit): void {
+  if (assocEdit === e) assocEdit = null;
+  if (shapeEdit?.sketchId === e.sketchId) { shapeEdit = null; surfPointSel.clear(); surfFaceSel.clear(); }
+  surfWorldMemo.delete(e.sketchId);
+  spaceSketchSet = new Set([...spaceSketchSet].filter((id) => !!sketchById(id)));
+  if (spaceSketchSel && !sketchById(spaceSketchSel)) spaceSketchSel = null;
+  spaceResident = null;
+  buildScenes();
+  draw();
+  setSpaceSel({ keys: [`proxy:${e.info.unitId}`], active: `proxy:${e.info.unitId}` });
+  refreshWallBars();
+  renderSpaceNPanels();
+  refreshSurfaces("scene");
+}
+/** the layout's sketches written now (no step): what the next step's snapshot holds */
+function assocLayoutSketches(st: DocumentStore, list: Sketch[]): void {
+  const layout = (st.doc.layout ??= {});
+  if (list.length) layout.sketches = JSON.parse(JSON.stringify(list)); else delete layout.sketches;
+}
+/** ⌘Z inside a session does not reach the steps before it (Esc renounces it whole) */
+function assocUndoGuard(): boolean {
+  if (!assocEdit || !store || store.undoDepth > assocEdit.depth0) return false;
+  toast(t("pt129.undoGuard"));
+  return true;
+}
+
+/** the bytes of a proxy beside the em.json (a free name: a file is never written over) or into the room's store */
+async function writeProxyBytes(unitName: string, bytes: Uint8Array<ArrayBuffer>): Promise<{ ok: true; rel: string; where: "folder" | "store" } | { ok: false; why: string }> {
+  const st = store!;
+  const taken = new Set(st.doc.graph.nodes.filter((n) => n.node_type === "resource").map((n) => String(((n.data ?? {}) as Record<string, unknown>).url ?? "")));
+  let rel = freeProxyRel(unitName, taken);
+  const dir = currentFilePath ? paths.dirname(currentFilePath) : "";
+  try {
+    if (dir) {
+      for (let k = 0; ; k++) {
+        const full = paths.join(dir, rel);
+        let exists = false;
+        if (isTauri()) {
+          try { exists = await (await import("@tauri-apps/plugin-fs")).exists(paths.toNative(full)); } catch { exists = false; }
+          if (!exists) await writeBinaryFile(full, bytes);
+        } else {
+          const r = await fetch(`${await bridgeUrl()}/fs/write`, { method: "POST", body: bytes,
+            headers: { "Content-Type": "application/octet-stream", "X-EM-Path": encodeURIComponent(full) } });
+          if (r.status === 409) exists = true;
+          else if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 160)}`);
+        }
+        if (!exists) break;
+        if (k > 50) throw new Error(t("s3.noFreeName"));
+        taken.add(rel);
+        rel = freeProxyRel(unitName, taken);
+      }
+      return { ok: true, rel, where: "folder" };
+    }
+    if (sync.room) {
+      const put = await putIntoStore(bytes, "model/gltf-binary");
+      if (!put) throw new Error(t("s3.storeRefused"));
+      return { ok: true, rel, where: "store" };
+    }
+    return { ok: false, why: t("s3.noFolder") };
+  } catch (err) {
+    return { ok: false, why: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+/** the rings an areal writes: its clicked contour (one ring), else every ring read off its triangles; only what s3Dgraphy's reader takes */
+function surfRingsToWrite(sk: Sketch): { rings: Ring[]; dropped: number; why: string[]; holes: number } {
+  const s = sk.surface!;
+  if (!s.derived && !s.islands?.length) return { rings: [s.contour.map((w) => [...w.p] as V3)], dropped: 0, why: [], holes: 0 };
+  const world = surfWorldOf(sk);
+  if (!world) return { rings: [s.contour.map((w) => [...w.p] as V3)], dropped: 0, why: [], holes: 0 };
+  const mr = meshRings(world, facingOfNormals(s.normals ?? []) ?? meshFacing(world));
+  if (!mr.rings.length) return { rings: [s.contour.map((w) => [...w.p] as V3)], dropped: 0, why: [], holes: 0 };
+  const w = writableRings(mr.rings);
+  return { ...w, holes: mr.holes };
+}
+/** the words of an areal's geometry property (the association's, and an edit's) */
+function surfGeometryWords(sf: SurfStored, docName: string, annotated: boolean, rings: number): string {
+  return `Drawn in EMStudio with «Annotate surface»${docName ? ` on ${docName}` : ""}: an areal of ${Math.round(sf.info.area * 1000) / 1000} m² `
+    + `cut out of ${wallNodeName(sf.contour[0]?.rm)} — the model's ${sf.info.triangles} triangles inside ${rings > 1 ? `${rings} contours` : `a contour of ${sf.contour.length} points`}, the border draped, `
+    + `${(Math.round(sf.info.offset * 10000) / 10)} mm off the surface, ${surfLevelGraph(sf.info)}. `
+    + (annotated ? "One extractor of the whole surface (as EM Tools' Surface Areale), its place the contour." : docName ? `Not annotated: the proxy as a whole is extracted from ${docName}, its place the contour.` : "");
+}
+
+/**
+ * The proxy of `info.unitId` REPLACED by the sketch `sk` (the session's, or a
+ * join's): a new glb (a free name), the resource told its file, the shape its
+ * pose, the region the new contour (an areal) or each point its place (a box).
+ * ONE step: the session's own steps dropped first, the layout's sketches as
+ * before the session in the snapshot, the free parts a «Separate» made kept.
+ */
+async function assocWrite(winId: string, info: AssocInfo, sk: Sketch, o: { depth0: number; preList: Sketch[]; made: string[]; edited: boolean;
+    absorb?: AssocInfo[]; absorbSketches?: string[] }): Promise<boolean> {
+  const st = store;
+  const h = sceneHandles.get(winId) ?? [...sceneHandles.values()][0];
+  if (!st || !h) return false;
+  const fail = (why: string) => { toast(t("pt129.failed", { why })); logInfo(t("pt129.failed", { why }), [info.unitId]); return false; };
+  const glb = await h.sketchGlb(sk.id);
+  if (!glb) return fail(t("s3.noGlb"));
+  const bytes = new Uint8Array(glb.glb);
+  const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const put = await writeProxyBytes(info.unitName, bytes);
+  if (!put.ok) return fail(put.why);
+  const ringsOut = sk.surface ? surfRingsToWrite(sk) : null;
+  const xf = transformData({ ...poseToXf(glb.pose), pivot: [0, 0, 0] });
+  // the session's steps go; what the next snapshot holds is the state before it
+  st.discardStepsAbove(o.depth0);
+  const keep = o.made.map((id) => sketchById(id)).filter((x): x is Sketch => !!x).map((x) => JSON.parse(JSON.stringify(x)) as Sketch);
+  for (const id of [sk.id, ...o.made, ...(o.absorbSketches ?? [])]) removeSketch(id);
+  assocLayoutSketches(st, o.preList);
+  const after = [...o.preList.filter((x) => !(o.absorbSketches ?? []).includes(x.id)), ...keep.map((x) => { const { editOf: _e, ...rest } = x; void _e; return rest as Sketch; })];
+  let regionId: string | null = null;
+  st.batch(() => {
+    if (info.resourceId && st.node(info.resourceId)) {
+      const d = (st.node(info.resourceId)?.data ?? {}) as Record<string, unknown>;
+      st.updateNode(info.resourceId, { data: { ...d, url: put.rel, checksum: `sha256:${digest}`, residency: "resident", media_type: "model/gltf-binary", size_bytes: bytes.length } } as Partial<EmNode>);
+    }
+    if (st.node(info.shapeId)) st.updateNode(info.shapeId, { data: { ...((st.node(info.shapeId)?.data ?? {}) as Record<string, unknown>), transform: xf } } as Partial<EmNode>);
+    if (sk.surface && info.whole && ringsOut) {
+      regionId = chain.setSurfaceReading(st, info.whole, info.rm, ringsOut.rings)?.regionId ?? null;
+      const xd = (st.node(info.whole)?.data ?? {}) as Record<string, unknown>;
+      const i = sk.surface.info;
+      if ("area_m2" in xd) st.updateNode(info.whole, { data: { ...xd, area_m2: Math.round(i.area * 1e6) / 1e6, perimeter_m: Math.round(i.perimeter * 1e4) / 1e4,
+        triangles: i.triangles, offset_m: i.offset, coverage: Math.round(i.coverage * 1e4) / 1e4, emtools_scenario: i.scenario } } as Partial<EmNode>);
+      const pn = st.node(info.propertyId);
+      if (pn && String(pn.description ?? "").startsWith("Drawn in EMStudio with «Annotate surface»"))
+        st.updateNode(info.propertyId, { description: surfGeometryWords(sk.surface, info.doc ? String(st.node(info.doc)?.name ?? "") : "", "area_m2" in xd, ringsOut.rings.length) });
+    }
+    if (sk.box) for (const q of info.points ?? []) {
+      const w = sk.box.points[q.k];
+      if (!w || (q.p && Math.hypot(w.p[0] - q.p[0], w.p[1] - q.p[1], w.p[2] - q.p[2]) < 1e-9)) continue;
+      chain.setReadingGeometry(st, q.ext, info.rm, { kind: "point", vertices: [w.p] });
+      const b = blenderXYZ(w.p);
+      const xd = (st.node(q.ext)?.data ?? {}) as Record<string, unknown>;
+      st.updateNode(q.ext, { data: { ...xd, x: b[0], y: b[1], z: b[2] } } as Partial<EmNode>);
+    }
+    // ⌘J across units: the other units' proxies go, as «Elimina il proxy» takes them
+    for (const a of o.absorb ?? []) {
+      const parts = proxyPartsOf(st.doc.graph as never, a.unitId);
+      for (const id of [...parts.propertyIds, ...parts.shapeIds, ...parts.resourceIds]) if (st.node(id)) st.deleteNode(id);
+    }
+    assocLayoutSketches(st, after);
+  });
+  for (const x of keep) { putSketch(x); surfStepIds.add(x.id); }
+  const sf = sk.surface;
+  const said = sf
+    ? t(o.edited ? "pt129.replaced" : "pt129.joinedUnit", { unit: info.unitName, file: put.rel, a: surfM(sf.info.area, 3), n: String(ringsOut?.rings.length ?? 1) })
+    : t("pt129.replacedBox", { unit: info.unitName, file: put.rel });
+  const extra = [
+    ...(ringsOut?.dropped ? [t("pt129.ringsDropped", { n: String(ringsOut.dropped), why: ringsOut.why.join("; ") })] : []),
+    ...(sf && !info.whole ? [t("pt129.noPlace")] : []),
+    ...(o.made.length ? [t("pt129.partsFree", { n: String(o.made.length) })] : []),
+    ...((o.absorb ?? []).length ? [t("pt129.absorbed", { list: (o.absorb ?? []).map((a) => a.unitName).join(", ") })] : []),
+  ];
+  logInfo([said, ...extra].join(" · ") + (regionId ? ` · region ${regionId}` : ""), [info.unitId]);
+  toastUndo([said, ...extra].join(" · "), st);
+  return true;
+}
+
+/** ⌘J with proxies among the areals selected: ONE shape, of the unit asked when there are two (or the one there is) */
+async function assocJoin(win: Win): Promise<boolean> {
+  const st = store;
+  const h = sceneHandles.get(win.id);
+  if (!st || !h || refuseReadOnly()) return true;
+  const keys = spaceSel().keys;
+  const units = keys.filter((k) => k.startsWith("proxy:")).map((k) => k.slice(6));
+  const sks = keys.filter((k) => k.startsWith("sketch:")).map((k) => sketchById(k.slice(7))).filter((s): s is Sketch => !!s);
+  if (units.length + sks.length < 2) { toast(t("edit.joinTwo")); return true; }
+  if (sks.some((s) => !s.surface)) { toast(t("edit.joinOnlyAreals")); return true; }
+  const infos: AssocInfo[] = [];
+  for (const u of units) {
+    const g = assocInfoOf(u);
+    if (!g.ok || g.info.kind !== "surface") { toast(g.ok ? t("pt129.joinNotAreal", { unit: g.info.unitName }) : g.why); return true; }
+    infos.push(g.info);
+  }
+  const models = [...new Set([...infos.map((i) => i.rm), ...sks.map((s) => s.surface!.contour[0]?.rm ?? null)])];
+  if (models.length > 1) {
+    await openDialog({ title: t("edit.joinTitle"), message: t("edit.joinModels", { list: models.map((m) => wallNodeName(m)).join(", ") }), ok: t("edit.ok"), cancel: null, kind: "surf-join-models" });
+    return true;
+  }
+  let keepInfo = infos[0];
+  if (infos.length > 1) {
+    const a = await openDialog({ title: t("edit.joinTitle"), message: t("pt129.joinWhich"), ok: t("edit.cancel"), cancel: null,
+      choices: infos.map((i) => ({ key: i.unitId, label: i.unitName })), kind: "pt129-join-unit" });
+    if (!a.choice) return true;
+    keepInfo = infos.find((i) => i.unitId === a.choice) ?? infos[0];
+  }
+  const worlds: Array<{ positions: number[]; indices: number[] }> = [];
+  const pts: V3[] = [];
+  const ns: Array<V3 | null> = [];
+  for (const i of [keepInfo, ...infos.filter((x) => x !== keepInfo)]) {
+    const w = h.proxyWorldMesh?.(i.unitId);
+    if (!w) { toast(t("pt129.notLoaded", { unit: i.unitName })); return true; }
+    worlds.push(w);
+    const f = meshFacing(w);
+    for (const r of i.rings ?? contoursOfMesh(w)) for (const p of r) { pts.push(p as V3); ns.push(f); }
+  }
+  for (const s of sks) {
+    const w = surfWorldOf(s);
+    if (!w) { toast(t("edit.joinBroken")); return true; }
+    worlds.push(w);
+    pts.push(...surfAllPoints(s.surface!));
+    ns.push(...(s.surface!.normals ?? []));
+  }
+  const fr = surfaceFrame(pts, ns);
+  if (!fr) { toast(t("surf.err.no_plane")); return true; }
+  const j = joinMeshes(worlds, fr);
+  const base = assocSurfaceStored(keepInfo, { positions: j.positions, indices: j.indices }, true);
+  if (!base) { toast(t("edit.joinBroken")); return true; }
+  const sk = addDrawnSketch("surface", base.stored, base.origin, keepInfo.unitName);
+  sketchById(sk.id)!.editOf = keepInfo.unitId;
+  const preList = serializeSketches().filter((x) => x.id !== sk.id);
+  const ok = await assocWrite(win.id, keepInfo, sketchById(sk.id)!, { depth0: st.undoDepth, preList, made: [], edited: false,
+    absorb: infos.filter((x) => x !== keepInfo), absorbSketches: sks.map((s) => s.id) });
+  if (!ok) { removeSketch(sk.id); return true; }
+  spaceResident = null;
+  buildScenes();
+  draw();
+  setSpaceSel({ keys: [`proxy:${keepInfo.unitId}`], active: `proxy:${keepInfo.unitId}` });
+  refreshSurfaces("scene");
+  renderSpaceNPanels();
+  return true;
+}
+
 /** the edit mode's bar: the shape, how to leave, the parts, the gestures */
 function drawEditBar(bar: HTMLElement, win: Win, e: ShapeEdit & { sk: Sketch }): void {
   bar.textContent = "";
@@ -49689,7 +50184,10 @@ function drawEditBar(bar: HTMLElement, win: Win, e: ShapeEdit & { sk: Sketch }):
   bar.dataset.wallPhase = `edit-${e.part}`;
   const b = document.createElement("b");
   b.dataset.editHead = e.sk.id;
-  b.textContent = t("edit.head", { name: e.sk.name });
+  // MICRO-PT129 · the shape of a unit: Done replaces its proxy, Esc renounces
+  const ofUnit = assocEdit?.sketchId === e.sk.id ? assocEdit : null;
+  b.textContent = ofUnit ? t("pt129.head", { unit: ofUnit.info.unitName }) : t("edit.head", { name: e.sk.name });
+  if (ofUnit) b.dataset.editOf = ofUnit.info.unitId;
   bar.appendChild(b);
   const btn = (label: string, probe: string, run: () => void, on = false, title?: string, disabled = false) => {
     const x = document.createElement("button");
@@ -49734,7 +50232,39 @@ function drawEditBar(bar: HTMLElement, win: Win, e: ShapeEdit & { sk: Sketch }):
     hint.textContent = t("edit.otherHint");
     bar.appendChild(hint);
   }
+  if (ofUnit) {
+    btn(t("pt129.renounce"), "edit-renounce", () => { void assocFinish("cancel"); }, false, t("pt129.renounceTitle"));
+    btn(t("pt129.done"), "edit-exit", () => exitShapeEdit(win.id), false, t("pt129.doneTitle", { unit: ofUnit.info.unitName }));
+    return;
+  }
   btn(t("edit.exit"), "edit-exit", () => exitShapeEdit(win.id), false, t("edit.exitTitle"));
+}
+/** MICRO-PT129 · «Modifica forma» on a proxy (the Item tab): the session, or a line saying why not */
+function assocEditButton(win: Win, unitId: string): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "np-assoc-edit";
+  const g = assocInfoOf(unitId);
+  const derivable = !g.ok && g.info?.kind === "surface" && !!g.info.whole && !!g.info.rm && !g.info.rings;
+  if (g.ok || derivable) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn";
+    b.dataset.act = "assoc-edit";
+    b.dataset.assocUnit = unitId;
+    b.textContent = derivable ? t("pt129.derive") : t("edit.enter");
+    b.title = derivable ? t("pt129.noContour", { unit: g.info!.unitName }) : t("pt129.enterTitle");
+    b.disabled = !!assocEdit;
+    b.addEventListener("click", () => { void enterAssocEdit(win, unitId); });
+    box.appendChild(b);
+  }
+  if (!g.ok) {
+    const p = document.createElement("p");
+    p.className = "xf-note";
+    p.dataset.assocWhy = unitId;
+    p.textContent = derivable ? t("pt129.noContourShort") : g.why;
+    box.appendChild(p);
+  }
+  return box;
 }
 /** «Modifica forma» as a button (the Item tab of a drawn shape) */
 function editShapeButton(win: Win, sk: Sketch): HTMLButtonElement {
@@ -50278,7 +50808,7 @@ function wallNoteRow(w: WallPoint, set: (text: string) => void, probe: string, c
  *  first); a semantic shape: nothing of a document. */
 function proxyParadataItem(sk: Sketch): { tool: string; purpose: string; annotate: boolean; semantic: boolean; clicks: number; skipped: number;
     points: Array<Record<string, unknown>>; documentId: string | null; documentName: string | null;
-    reading?: Record<string, unknown> | null; note?: string; cited: string[] } | null {
+    reading?: Record<string, unknown> | null; note?: string; cited: string[]; rings?: { n: number; dropped: number; why: string[] } } | null {
   const st = store;
   const wall = sk.shape === "wall" ? sk.wall : null;
   const elev = sk.shape === "elevation" ? sk.elevation : null;
@@ -50300,7 +50830,8 @@ function proxyParadataItem(sk: Sketch): { tool: string; purpose: string; annotat
   const annotate = d.annotate !== false && !semantic;
   const out = { tool, purpose, annotate, semantic, clicks: typed.length, skipped: 0, points: [] as Array<Record<string, unknown>>,
     documentId: null as string | null, documentName: null as string | null,
-    reading: null as Record<string, unknown> | null, note: undefined as string | undefined, cited: [] as string[] };
+    reading: null as Record<string, unknown> | null, note: undefined as string | undefined, cited: [] as string[],
+    rings: undefined as { n: number; dropped: number; why: string[] } | undefined };
   if (semantic) return out;
   // MICRO-PT14 · the points snapped to an extractor lit in the Space: CITED by the
   // combiner (the provenance of the proxy), never written again as new extractors
@@ -50333,14 +50864,23 @@ function proxyParadataItem(sk: Sketch): { tool: string; purpose: string; annotat
     const rm = surf.contour[0]?.rm ?? null;
     const i = surf.info;
     if (surf.note) out.note = surf.note;
-    // the reading of the whole: its place the contour on the model (what EM Tools' empkg.areale_from_graph reads)
-    if (annotate && doc) out.reading = { point_type: "surface",
-      attributes: { source_rm: rm ? wallNodeName(rm) : null, area_m2: Math.round(i.area * 1e6) / 1e6, perimeter_m: Math.round(i.perimeter * 1e4) / 1e4,
-        triangles: i.triangles, offset_m: i.offset, coverage: Math.round(i.coverage * 1e4) / 1e4, cut: "rm_triangles_clipped",
-        emtools_scenario: i.scenario, rm_source: i.from,
-        ...(i.tiles ? { rm_tiles_level: `${i.tiles.level}/${i.tiles.max}`, rm_tiles_leaves: `${i.tiles.loaded}/${i.tiles.leaves}` } : {}) },
-      geometry: { geometry_kind: "surface", vertices: surf.contour.map((w) => w.p.map((c) => Math.round(c * 1e5) / 1e5)) },
-      ...(rm && st.node(rm) ? { on_id: rm } : {}) };
+    // the reading of the whole: its place the contour on the model (what EM Tools' empkg.areale_from_graph reads).
+    // MICRO-PT129 · the contour is kept ALWAYS (annotated or not: the extractor of the whole is there as soon as
+    // there is a document), and EVERY ring of an areal of several (s3Dgraphy 1.6.93 `rings`: islands and holes)
+    if (doc) {
+      const r0 = surfRingsToWrite(sk);
+      const rounded = r0.rings.map((r) => r.map((p) => p.map((c) => Math.round(c * 1e5) / 1e5) as V3));
+      const w = writableRings(rounded);
+      out.rings = { n: w.rings.length, dropped: r0.dropped + w.dropped, why: [...r0.why, ...w.why] };
+      const geometry = { geometry_kind: "surface", vertices: w.rings[0], ...(w.rings.length > 1 ? { rings: w.rings } : {}) };
+      out.reading = annotate ? { point_type: "surface",
+        attributes: { source_rm: rm ? wallNodeName(rm) : null, area_m2: Math.round(i.area * 1e6) / 1e6, perimeter_m: Math.round(i.perimeter * 1e4) / 1e4,
+          triangles: i.triangles, offset_m: i.offset, coverage: Math.round(i.coverage * 1e4) / 1e4, cut: "rm_triangles_clipped",
+          emtools_scenario: i.scenario, rm_source: i.from,
+          ...(i.tiles ? { rm_tiles_level: `${i.tiles.level}/${i.tiles.max}`, rm_tiles_leaves: `${i.tiles.loaded}/${i.tiles.leaves}` } : {}) },
+        geometry, ...(rm && st.node(rm) ? { on_id: rm } : {}) }
+        : { point_type: "proxy", attributes: { source_rm: rm ? wallNodeName(rm) : null }, geometry, ...(rm && st.node(rm) ? { on_id: rm } : {}) };
+    }
   }
   return out;
 }
@@ -50704,7 +51244,10 @@ function sketchesFromStore(): void {
   try {
     let list = store?.doc.layout?.sketches as unknown;
     if ((!Array.isArray(list) || !list.length) && sync.room) list = roomSketches();
-    loadSketches(list);
+    // MICRO-PT129 · another document: a session of «Modifica forma» on the one left ends, nothing written
+    const sameDoc = sketchesOf === store;
+    if (!sameDoc && assocEdit) { assocEdit = null; shapeEdit = null; }
+    loadSketches(list, sameDoc);
   } finally { sketchesLoading = false; }
   sketchesOf = store;
   spaceSketchSet = new Set([...spaceSketchSet].filter((id) => !!sketchById(id)));
@@ -51257,47 +51800,16 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
   const sk = sketchById(sketchId);
   if (!st || !h || !sk) return false;
   const unitName = String(newUnit?.node.name ?? st.node(unitId)?.name ?? unitId);
-  const taken = new Set(st.doc.graph.nodes.filter((n) => n.node_type === "resource").map((n) => String(((n.data ?? {}) as Record<string, unknown>).url ?? "")));
-  let rel = freeProxyRel(unitName, taken);
   const fail = (why: string) => { toast(t("s3.associateFailed", { why })); return false; };
   const made = await h.sketchGlb(sketchId);
   if (!made) return fail(t("s3.noGlb"));
   const bytes = new Uint8Array(made.glb);
   const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  // the bytes: beside the em.json, or into the room's store
-  const dir = currentFilePath ? paths.dirname(currentFilePath) : "";
-  let where: "folder" | "store";
-  try {
-    if (dir) {
-      // a name taken on disk (a file the graph does not cite) moves to the next
-      for (let k = 0; ; k++) {
-        const full = paths.join(dir, rel);
-        let exists = false;
-        if (isTauri()) {
-          try { exists = await (await import("@tauri-apps/plugin-fs")).exists(paths.toNative(full)); } catch { exists = false; }
-          if (!exists) await writeBinaryFile(full, bytes);
-        } else {
-          const r = await fetch(`${await bridgeUrl()}/fs/write`, { method: "POST", body: bytes,
-            headers: { "Content-Type": "application/octet-stream", "X-EM-Path": encodeURIComponent(full) } });
-          if (r.status === 409) exists = true;
-          else if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 160)}`);
-        }
-        if (!exists) break;
-        if (k > 50) throw new Error(t("s3.noFreeName"));
-        taken.add(rel);
-        rel = freeProxyRel(unitName, taken);
-      }
-      where = "folder";
-    } else if (sync.room) {
-      const put = await putIntoStore(bytes, "model/gltf-binary");
-      if (!put) throw new Error(t("s3.storeRefused"));
-      where = "store";
-    } else {
-      return fail(t("s3.noFolder"));
-    }
-  } catch (e) {
-    return fail(String(e instanceof Error ? e.message : e));
-  }
+  // the bytes: beside the em.json, or into the room's store (MICRO-PT129: the same road as an edit's)
+  const put = await writeProxyBytes(unitName, bytes);
+  if (!put.ok) return fail(put.why);
+  const rel = put.rel;
+  const where = put.where;
   // MICRO-PX1 · a wall of «Muro da pianta» with «Annotate the points as
   // extractors»: each click on a document's model becomes an extractor of that
   // document — the chain EM Tools' Proxy Box writes, by s3Dgraphy
@@ -51354,10 +51866,7 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
     const geo = nodes.find((n) => n.node_type === "property" && String(((n.data ?? {}) as Record<string, unknown>).property_type ?? "") === "geometry");
     const docName = wallItem.documentId ? String(st.node(wallItem.documentId)?.name ?? wallItem.documentId) : "";
     const sf = sk.shape === "surface" ? sk.surface : null;
-    if (geo && sf && !wallItem.semantic) geo.description = `Drawn in EMStudio with «${wallItem.tool}»${docName ? ` on ${docName}` : ""}: an areal of ${Math.round(sf.info.area * 1000) / 1000} m² `
-      + `cut out of ${wallNodeName(sf.contour[0]?.rm)} — the model's ${sf.info.triangles} triangles inside a contour of ${sf.contour.length} clicked points, the border draped, `
-      + `${(Math.round(sf.info.offset * 10000) / 10)} mm off the surface, ${surfLevelGraph(sf.info)}. `
-      + (wallItem.reading ? "One extractor of the whole surface (as EM Tools' Surface Areale), its place the contour." : docName ? `Not annotated: the proxy as a whole is extracted from ${docName}.` : "");
+    if (geo && sf && !wallItem.semantic) geo.description = surfGeometryWords(sf, docName, wallItem.annotate && !!wallItem.reading, wallItem.rings?.n ?? 1);
     else if (geo) geo.description = wallItem.semantic
       ? `A semantic shape drawn in EMStudio with «${wallItem.tool}», without a document: no extractor; to refine from the sources (proxy status: to refine).${estSay}`
       : wallItem.annotate && wallItem.points.length && nx
@@ -51368,7 +51877,7 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
     if (geo && wallItem.cited.length) geo.description = `${geo.description ?? ""} ${wallItem.cited.length} point(s) snapped to extractors lit in the Space (${
       wallItem.cited.map((x) => String(st.node(x)?.name ?? x)).slice(0, 12).join(", ")}${wallItem.cited.length > 12 ? "…" : ""}): cited by the combiner, not attributed.`.trim();
     if ((wallItem.points.length || wallItem.documentId || wallItem.cited.length) && !pd) wallSaid = t("wall.bridgeOld");
-    else if (sk.shape === "surface" && wallItem.reading && !wallItem.semantic) wallSaid = t("surf.assocMade", { doc: docName, rm: wallNodeName(sk.surface?.contour[0]?.rm) });
+    else if (sk.shape === "surface" && wallItem.reading && wallItem.annotate && !wallItem.semantic) wallSaid = t("surf.assocMade", { doc: docName, rm: wallNodeName(sk.surface?.contour[0]?.rm) });
     else if (wallItem.semantic) wallSaid = t("px.assocSemantic");
     else if (wallItem.annotate && wallItem.points.length) wallSaid = t("wall.extractorsMade", { n: String(wallItem.points.length), c: pd?.combiner_name ?? "" })
       + (wallItem.skipped ? ` · ${t("wall.extractorsSkipped", { n: String(wallItem.skipped) })}` : "")
@@ -51378,6 +51887,10 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
     void nx;
     if (LAB && wallItem.cited.length && pd) wallSaid += (wallSaid ? " · " : "") + t("pt14.snapCited", { n: String(wallItem.cited.length) });
     if (wallEst && wallBuilt?.ok) wallSaid += (wallSaid ? " · " : "") + wallEstimateWords(wallBuilt.mesh);
+    // MICRO-PT129 · the contour kept, and every ring (or why some were not written)
+    if (wallItem.rings && (wallItem.rings.n > 1 || wallItem.rings.dropped)) wallSaid += (wallSaid ? " · " : "") + t("pt129.ringsKept", { n: String(wallItem.rings.n) })
+      + (wallItem.rings.dropped ? ` · ${t("pt129.ringsDropped", { n: String(wallItem.rings.dropped), why: wallItem.rings.why.join("; ") })}` : "");
+    else if (sk.shape === "surface" && wallItem.reading && !wallItem.annotate) wallSaid += (wallSaid ? " · " : "") + t("pt129.contourKept");
   }
   // «Sostituisci»: the proxy the unit had leaves the graph in the same step,
   // and its glb (still on disk, still in the store) becomes a free sketch
@@ -51669,6 +52182,24 @@ function renderSketchInspector(host: HTMLElement, sketchId: string): void {
   p.className = "insp-hint";
   p.textContent = sk.file ? t("s3.sketchFileHint", { file: sk.file.url }) : t("s3.sketchHint");
   host.appendChild(p);
+  // MICRO-PT129 · the sketch of a «Modifica forma» session: the proxy of a unit being edited, not a shape to give
+  if (sk.editOf) {
+    p.textContent = t("pt129.inspHint", { unit: String(store?.node(sk.editOf)?.name ?? sk.editOf) });
+    p.dataset.editOf = sk.editOf;
+    const acts = document.createElement("div");
+    acts.className = "insp-actions s3-sketch-acts";
+    for (const [act, label, run] of [["assoc-done", t("pt129.done"), () => exitShapeEdit(assocEdit?.winId ?? win.id)],
+      ["assoc-renounce", t("pt129.renounce"), () => { void assocFinish("cancel"); }]] as Array<[string, string, () => void]>) {
+      const b = document.createElement("button");
+      b.className = "insp-btn";
+      b.dataset.s3 = act;
+      b.textContent = label;
+      b.addEventListener("click", run);
+      acts.appendChild(b);
+    }
+    host.appendChild(acts);
+    return;
+  }
   const bar = document.createElement("div");
   bar.className = "insp-actions s3-sketch-acts";
   const btn = (act: string, label: string, run: () => void) => {
@@ -54894,6 +55425,11 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
         const sk = sketchById(hit.key.slice(7));
         if (sk && drawnOf(sk)) { enterShapeEdit(win, sk.id); return true; }
       }
+      // MICRO-PT129 · …and on a proxy drawn in EMStudio: its edit, rebuilt from the graph
+      if (dbl && hit?.key?.startsWith("proxy:") && (spaceCoreTools.get(win.id) ?? "select") === "select" && !shapeEditOf(win.id)) {
+        void enterAssocEdit(win, hit.key.slice(6));
+        return true;
+      }
       if (dbl || spaceCoreTools.get(win.id) !== "cursor") return false;
       if (hit) { handle.setCursor(hit.point); drawNPanel(); }
       return true;
@@ -55070,10 +55606,19 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     onBeforeJump: () => pushView(),
     onKeyAction: (a) => {
       // MICRO-PT126 · «Modifica forma»: Tab in and out; inside, the keys are the edit mode's
-      if (a === "edit-mode") return toggleShapeEdit(win);
-      if (a === "join") { if ([...spaceSketchSet].filter((id) => sketchById(id)?.surface).length < 2) return false; void surfJoin(win); return true; }
+      if (a === "edit-mode") {
+        // MICRO-PT129 · Tab on a proxy selected alone: its edit, rebuilt from the graph
+        const ss = spaceSel();
+        if (!shapeEditOf(win.id) && !spaceSketchSet.size && ss.keys.length === 1 && ss.active?.startsWith("proxy:")) { void enterAssocEdit(win, ss.active.slice(6)); return true; }
+        return toggleShapeEdit(win);
+      }
+      if (a === "join") {
+        if (spaceSel().keys.some((k) => k.startsWith("proxy:"))) { void assocJoin(win); return true; }
+        if ([...spaceSketchSet].filter((id) => sketchById(id)?.surface).length < 2) return false; void surfJoin(win); return true;
+      }
       const editing = shapeEditOf(win.id);
       if (editing) {
+        if (a === "cancel" && assocEdit?.sketchId === editing.sk.id) { void assocFinish("cancel"); return true; }
         if (a === "cancel") return exitShapeEdit(win.id);
         if (a === "separate") return surfSeparate(win);
         if (a === "select-linked") return shapeEditLinked(win);
@@ -56648,6 +57193,8 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
       for (const u of sum.withProxy) {
         const px = sp.proxies.get(u);
         if (!px || !shown(`proxy:${u}`)) continue;
+        // MICRO-PT129 · the proxy being edited: its sketch is drawn instead
+        if (assocEdit?.info.unitId === u) continue;
         if (!legendShows(cs, cplan, u)) continue;
         const type = st.node(u)?.node_type;
         // MICRO-SEG26 · a unit the active block does not cite, faded while it cites others
@@ -88663,7 +89210,7 @@ window.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
     if (e.shiftKey) undoStore()?.redo();
-    else undoStore()?.undo();
+    else if (!assocUndoGuard()) undoStore()?.undo();
     return;
   }
   if (e.key === "0") fit();

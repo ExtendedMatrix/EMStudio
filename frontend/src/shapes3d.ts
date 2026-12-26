@@ -232,6 +232,10 @@ export interface Sketch {
    *  Kept in the layout beside the sketch (not in the node): absent, or its
    *  node gone, the geometry is «to read» (Review · Proposals) */
   readAs?: { node: string; as: string };
+  /** MICRO-PT129 · a sketch of a «Modifica forma» session on the proxy of this
+   *  unit: shown and edited, NEVER written in the layout (Done replaces the
+   *  proxy, Esc takes it away) */
+  editOf?: string;
 }
 
 const sketches: Sketch[] = [];
@@ -283,7 +287,7 @@ export function removeSketch(id: string): void {
 
 /** The list as the layout keeps it: plain data, the pose rounded to the float. */
 export function serializeSketches(): Sketch[] {
-  return sketches.map((s) => ({ id: s.id, shape: s.shape, name: s.name, position: [...s.position] as V3,
+  return sketches.filter((s) => !s.editOf).map((s) => ({ id: s.id, shape: s.shape, name: s.name, position: [...s.position] as V3,
     rotation: [...s.rotation] as V3, scale: [...s.scale] as V3, ...(s.file ? { file: { ...s.file } } : {}),
     ...(s.wall ? { wall: wallWithEstimate(s.wall) } : {}),
     ...(s.elevation ? { elevation: JSON.parse(JSON.stringify(s.elevation)) } : {}),
@@ -314,10 +318,13 @@ function wallWithEstimate(w: WallInput & ProxyDrawing): WallInput & ProxyDrawing
 
 /** A list read back (the layout of a file opened): what is not a sketch is
  *  left out; the next id follows the highest. */
-export function loadSketches(list: unknown): void {
+export function loadSketches(list: unknown, keepSession = true): void {
   const tri = (v: unknown, d: V3): V3 => (Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(Number(x))) ? v.map(Number) as V3 : d);
+  // MICRO-PT129 · the sketch of a «Modifica forma» session is not the layout's: a layout read back (an Undo inside the session) keeps it
+  const session = keepSession ? sketches.filter((s) => s.editOf) : [];
   sketches.length = 0;
   seq = 0;
+  for (const s of session) { sketches.push(s); const m = /(\d+)$/.exec(s.id); if (m) seq = Math.max(seq, Number(m[1])); }
   for (const x of Array.isArray(list) ? list : []) {
     const o = x as Record<string, unknown>;
     if (!o || typeof o.id !== "string" || typeof o.shape !== "string") continue;

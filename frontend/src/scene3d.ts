@@ -374,6 +374,8 @@ export interface SpaceSceneHandle {
    *  meet a WORLD box (scene frame), as a soup (9 numbers each) — its meshes,
    *  or, for a tileset, the LEAVES loaded under its focus (else what is drawn);
    *  null when the scene does not draw it */
+  /** MICRO-PT129 · the triangles of a unit's proxy as drawn (scene frame, its pose applied), indexed; null when not loaded */
+  proxyWorldMesh?(unitId: string): { positions: number[]; indices: number[] } | null;
   surfaceTriangles?(key: string, box: [V3, V3]): { positions: Float32Array; owners: Uint32Array; triangles: number; from: "mesh" | "tiles"; meshes: number } | null;
   /** MICRO-PX3 · a tileset (`rm:<id>`): its leaves under the world box forced
    *  (null: the focus taken away) and where they stand; null: not a tileset */
@@ -6391,6 +6393,22 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           const ge = l.layer.status().ge;
           return { mode: l.layer.mode(), errorScale: !ge || ge.auto ? "auto" as const : ge.scale, errorChoice: l.layer.errorChoice() };
         },
+        proxyWorldMesh: (unitId: string) => {
+          const positions: number[] = [], indices: number[] = [];
+          const v = new THREE.Vector3();
+          content.updateMatrixWorld?.(true);
+          content.traverse((o: any) => {
+            if (!o.isMesh || o.userData.unitId !== unitId || o.userData.helper) return;
+            const g = o.geometry, pos = g?.attributes?.position;
+            if (!pos) return;
+            const base = positions.length / 3;
+            for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); positions.push(v.x, v.y, v.z); }
+            const idx = g.index;
+            const nt = idx ? idx.count / 3 : pos.count / 3;
+            for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) indices.push(base + (idx ? idx.getX(t * 3 + k) : t * 3 + k));
+          });
+          return indices.length ? { positions, indices } : null;
+        },
         surfaceTriangles: (k: string, box: [V3, V3]) => {
           const wb = new THREE.Box3(new THREE.Vector3(...box[0]), new THREE.Vector3(...box[1]));
           const id = k.startsWith("rm:") ? k.slice(3) : k;
@@ -6635,6 +6653,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
     planHull: (k) => api.planHull?.(k) ?? null,
     patternHull: (id) => api.patternHull?.(id) ?? null,
     leavesOf: (k) => api.leavesOf?.(k) ?? Promise.resolve(null),
+    proxyWorldMesh: (u) => api.proxyWorldMesh?.(u) ?? null,
     surfaceTriangles: (k, b) => api.surfaceTriangles?.(k, b) ?? null,
     focusTiles: (k, b) => api.focusTiles?.(k, b) ?? null,
     altLine: (g) => api.altLine?.(g) ?? null,

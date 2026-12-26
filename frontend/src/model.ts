@@ -897,6 +897,19 @@ export class DocumentStore {
     this.emit();
   }
 
+  /**
+   * MICRO-PT129 · the steps above `depth` dropped WITHOUT restoring anything:
+   * a session whose own steps (a shape edited before it replaces a proxy) give
+   * way to the ONE step that writes its outcome, or to nothing when it is
+   * renounced. The redo stays empty.
+   */
+  discardStepsAbove(depth: number): number {
+    let n = 0;
+    while (this.undoStack.length > Math.max(0, depth)) { this.undoStack.pop(); n++; }
+    if (n) this.redoStack = [];
+    return n;
+  }
+
   undo(): void {
     this.unguarded(() => this.linkedStep(this.undoStack, this.redoStack, () => {
       if (this.live) {
