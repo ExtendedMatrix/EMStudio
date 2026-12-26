@@ -207,7 +207,9 @@ ok(/texture\?\.dispose\?\.\(\)/.test(pls) && /if \(!keep\.has\(mk\)\) free\(mk\)
 ok(/const layerHitAt = /.test(scene3d) && /scene\.getObjectByName\("plugin-layers"\)/.test(scene3d)
   && /if \(lh && \(!hh \|\| lh\.distance <= hh\.distance\)\)/.test(scene3d), "a tool's click on a plane nearer than the models is the plane's");
 // MICRO-SEG19 · …first; then the toolbar's 3D cursor
-ok(/onTool: \(hit, dbl\) => \{\n\s+if \(layerSpaces\.get\(win\.id\)\?\.toolClick\(hit, dbl\)\) return true;/.test(main), "the Space's clicks go to its layers' bar");
+// MICRO-PT125 · PT113/PT114 (and PT7, lab) put the placing's and the control points' asks first: a click
+// they ask for is theirs; then the layers' bar, before every tool of the toolbar and the 3D cursor
+ok(/onTool: \(hit, dbl\) => \{\n(?:\s+\/\/[^\n]*\n\s+if \([^\n]*\) return true;\n)*\s+if \(layerSpaces\.get\(win\.id\)\?\.toolClick\(hit, dbl\)\) return true;\n\s+\/\/ MICRO-PX1 /.test(main), "the Space's clicks go to its layers' bar");
 ok(/tools: \(\) => layerToolsNow\(\)/.test(main) && /run: \(tool, geometry\) => runLayerTool\(tool, geometry\)/.test(main), "the plugins' tools and their command");
 ok(/for \(const l of layerSpaces\.values\(\)\) l\.refresh\(\);/.test(main), "the bar follows the plugins' tools");
 ok(/frame: "model" \| "layer";/.test(pcs), "the geometry's frame «layer»");

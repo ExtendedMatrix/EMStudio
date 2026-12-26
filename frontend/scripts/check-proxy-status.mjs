@@ -66,7 +66,7 @@ ok(!/functional|landscape|FM_ON|LAB/.test(mod.replace(/\/\*\*[\s\S]*?\*\//g, "")
   const main = read("frontend/src/main.ts");
   const at = main.indexOf("setProxyStatusBridgeResolver(bridgeUrl);");
   ok(at > 0 && !/LAB|FM_ON|FO_ON|FW_ON/.test(main.slice(main.lastIndexOf("\n", at - 2), at)), "main.ts hands the bridge to the module, outside any lab switch");
-  ok(/BRIDGE_LEVEL_WANTED = 9[67];/.test(main), "the page wants bridge level 96 or later (97: MICRO-FILE-DELLA-STANZA)");
+  ok(Number(/BRIDGE_LEVEL_WANTED = (\d+);/.exec(main)?.[1]) >= 96, "the page wants bridge level 96 or later (97: MICRO-FILE-DELLA-STANZA; read as a number, MICRO-PT125)");
   ok(/renderProxyStatus\(root, store, nodeId, cb\.onJump\)/.test(read("frontend/src/inspector.ts")), "the Inspector draws the section");
   ok(/COMPUTED_VIEWS: ComputedView\[\] = \[[^\]]*"ToDraw"/.test(read("frontend/src/table-views.ts")), "«Da disegnare» is a computed view of the Tabular");
   ok(/toDrawTableHtml\(store/.test(read("frontend/src/emdata.ts")), "…drawn by emdata from s3Dgraphy's answer");
@@ -130,7 +130,7 @@ const ask = (body) => fetch(`${B}/proxy-status`, { method: "POST", headers: { "C
   body: JSON.stringify({ doc: { version: "1", graph, header: container.header }, base: DOC, ...body }) });
 {
   const h = await (await fetch(`${B}/health`)).json();
-  eq(h.bridge_level, 97, "the bridge says level 97 (96 here; 97 MICRO-FILE-DELLA-STANZA)");
+  ok(h.bridge_level >= 96, `the bridge says level 96 or later (96 here; 97 MICRO-FILE-DELLA-STANZA) — ${h.bridge_level}; check-study-desk pins today's (MICRO-PT125)`);
   const res = await ask({ mode: "list" });
   eq(res.status, 200, `POST /proxy-status list answers (${berr.split("\n").slice(-3).join(" | ")})`);
   const a = await res.json();
@@ -161,8 +161,9 @@ async function open(lang) {
       localStorage.clear();
       localStorage.setItem("emstudio.locale", l);
       localStorage.setItem("emstudio.settings", JSON.stringify({ ai: { provider: "echo", model: "" } }));
-      localStorage.setItem("emstudio.identities", JSON.stringify({ current: "0000-0000-0000-001X",
-        known: [{ orcid: "0000-0000-0000-001X", name: "Test", surname: "Author", verified: true }] }));
+      // MICRO-PT125 · a person (the valid iD nobody holds), not Test editor A: since PT117 a test identity signs nothing
+      localStorage.setItem("emstudio.identities", JSON.stringify({ current: "0000-0000-0000-0036",
+        known: [{ orcid: "0000-0000-0000-0036", name: "Test", surname: "Author", verified: true }] }));
       sessionStorage.setItem("pxs-probe", "1");
     }
   }, [lang]);
@@ -301,6 +302,9 @@ const tableWin = await H(page, () => {
 ok(!!tableWin, "a Tabular window on «Da disegnare»");
 try {
   await page.waitForFunction(() => document.querySelector('[data-pxs-list="ok"]'), null, { timeout: 30000 });
+  // MICRO-PT125 · «ok» may be the list of a revision before (it stays on screen while the bridge reads the new one):
+  // wait for the row of the declared unit to carry its declaration
+  await page.waitForFunction(() => document.querySelector('[data-pxs-row="USD003"]')?.getAttribute("data-pxs-state") === "not_yet_drawn", null, { timeout: 30000 }).catch(() => {});
   const rows = await page.evaluate(() => [...document.querySelectorAll("[data-pxs-row]")].map((r) => [r.dataset.pxsRow, r.dataset.pxsState, Number(r.dataset.pxsWeight)]));
   eq(rows, [["USD003", "not_yet_drawn", 4], ["SU005", "", 0]], "«Da disegnare»: USD003 first (its sources weigh 3+1), SU005 after");
   ok((await page.locator('[data-pxs-row="USD003"]').textContent()).includes("D.01"), "…with its sources in the row");

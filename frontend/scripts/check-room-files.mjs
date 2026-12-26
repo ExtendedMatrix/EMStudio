@@ -103,7 +103,7 @@ if (!fs.existsSync(py)) {
       await new Promise((r) => setTimeout(r, 100));
     }
     const h = await (await fetch(`${base}/health`)).json();
-    eq(h.bridge_level, 97, "bridge: level 97 (POST /gis/store)");
+    ok(h.bridge_level >= 97, `bridge: level 97 or later (POST /gis/store) — ${h.bridge_level} (check-study-desk pins today's; MICRO-PT125)`);
     const gj = JSON.stringify({ type: "FeatureCollection", features: [{ type: "Feature", properties: { us: "1" },
       geometry: { type: "Polygon", coordinates: [[[2313000, 4640000], [2313010, 4640000], [2313010, 4640010], [2313000, 4640000]]] } }] });
     const bytes = Buffer.from(gj);
