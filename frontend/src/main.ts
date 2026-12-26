@@ -12511,7 +12511,13 @@ function shelfHolds(): boolean {
 /** G5 · nothing in it but what New makes: at most one epoch, its paradata box
  *  and its still-empty dates — no unit, no document, no text */
 function isEmptyGraph(st: DocumentStore): boolean {
+  // MICRO-PT125 · the study born at the open (PT92 S1: its graph and study nodes)
+  // is not the person's content while nothing has been written after it — else
+  // an «untitled graph» was never empty again and G5 never asked
+  const born = pt92Born.get(st);
+  const atBirth = !!born && st.undoDepth === born.depth;
   const rest = st.liveNodes().filter((n) => n.node_type !== "ParadataNodeGroup"
+    && !(atBirth && (n.node_type === "graph" || n.node_type === "study"))
     && !(n.node_type === "property" && !String(n.description ?? "").trim()));
   return rest.length <= 1 && rest.every((n) => n.node_type === "EpochNode");
 }
