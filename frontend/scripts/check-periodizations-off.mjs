@@ -36,7 +36,8 @@ function emjsonIn(dir, deep = true) {
     const p = join(dir, n);
     let st;
     try { st = statSync(p); } catch { continue; }
-    if (st.isDirectory()) { if (deep && n !== "node_modules" && !n.startsWith(".")) out.push(...emjsonIn(p, deep)); }
+    // MICRO-PT125 · s3Dgraphy's tests/fixtures/repair (MICRO-RIP1): files broken on purpose, for the repairer
+    if (st.isDirectory()) { if (deep && n !== "node_modules" && !n.startsWith(".") && !(n === "repair" && /fixtures$/.test(dir))) out.push(...emjsonIn(p, deep)); }
     else if (n.endsWith(".em.json")) out.push(p);
   }
   return out;
