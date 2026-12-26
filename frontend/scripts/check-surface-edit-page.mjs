@@ -123,7 +123,7 @@ function fixture(kind) {
 
 const CHR = `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
 const browser = await pw.chromium.launch({ executablePath: fs.existsSync(CHR) ? CHR : undefined, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const runs = [{ kind: "mesh", lang: "en" }, { kind: "tiles", lang: "it" }].filter((r) => !ONLY || r.kind === ONLY);
+const runs = [{ kind: "mesh", lang: "en", theme: "light" }, { kind: "tiles", lang: "it", theme: "dark" }].filter((r) => !ONLY || r.kind === ONLY);
 const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const plen = (p) => { let l = 0; for (let i = 1; i < p.length; i++) l += dist3(p[i], p[i - 1]); return l; };
 const S = (x, y) => [x, y, zAt(x, y)];
@@ -134,7 +134,7 @@ for (const R of runs) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 300)));
   await page.route(/:(8765)\//, (r) => r.abort());
-  await page.addInitScript((lang) => { localStorage.clear(); localStorage.setItem("emstudio.locale", lang); }, R.lang);
+  await page.addInitScript(([lang, theme]) => { localStorage.clear(); localStorage.setItem("emstudio.locale", lang); localStorage.setItem("emstudio.theme", theme); }, [R.lang, R.theme]);
   await page.goto(`http://127.0.0.1:${PORT}/`);
   await page.waitForFunction(() => !!window.__EM_DRAG__?.openAt, null, { timeout: 90000 });
   await page.evaluate((d) => window.__EM_DRAG__.openAt(d, "/tmp/pt126/PT126.em.json"), fixture(R.kind));
@@ -227,6 +227,56 @@ for (const R of runs) {
   ok(s.edit?.sketch === made.id && s.edit.part === "points" && s.handles.length >= 8, `${tag} · Tab: the edit mode, ${s.handles.length} handles`);
   ok(/Tab/.test(s.bar ?? "") && (s.bar ?? "").includes(made.name), `${tag} · the bar says it: «${(s.bar ?? "").split("\n")[0]}»`);
   await page.screenshot({ path: path.join(SHOTS, `${R.kind}-${R.lang}-4-edit-mode.png`) });
+  // MICRO-PT128 p.2 · the bar as the Space's other bars: the theme's buttons, groups
+  // in order, nothing stuck to the text, at 1440 and at 1180 px, and under a finger
+  const SHOTS128 = path.join(FE, "../.claude/wip/reports/pt128");
+  fs.mkdirSync(SHOTS128, { recursive: true });
+  const barGeom = () => page.evaluate(() => {
+    const bar = document.querySelector(".scn-wallbar[data-tool=edit]:not(.hidden)");
+    if (!bar) return null;
+    const r = (e) => { const q = e.getBoundingClientRect(); return { x: q.x, y: q.y, w: q.width, h: q.height, r: q.right, b: q.bottom }; };
+    const view = r(bar.closest(".scn-host") ?? bar.parentElement);
+    const btns = [...bar.querySelectorAll("button")].map((b) => ({ act: b.dataset.act, ...r(b), cls: b.className, bg: getComputedStyle(b).backgroundColor,
+      border: getComputedStyle(b).borderTopColor, radius: Math.max(parseFloat(getComputedStyle(b).borderTopLeftRadius), parseFloat(getComputedStyle(b).borderTopRightRadius)), appearance: getComputedStyle(b).appearance }));
+    const texts = [...bar.querySelectorAll("b, .eb-count")].map(r);
+    return { bar: r(bar), view, btns, texts, order: btns.map((b) => b.act), barBg: getComputedStyle(bar).backgroundColor };
+  });
+  const overlap = (a, b) => a.x < b.r - 1.5 && b.x < a.r - 1.5 && a.y < b.b - 1.5 && b.y < a.b - 1.5; // the segmented pair shares its 1 px border
+  const checkBar = async (what, minH) => {
+    const g = await barGeom();
+    ok(!!g && g.btns.length >= 6, `${tag} · ${what} · the edit bar is there with its buttons (${g?.btns.length})`);
+    ok(g.btns.every((b) => /eb-btn/.test(b.cls) && !b.cls.split(" ").includes("btn") && b.appearance === "none" && b.radius > 0), `${tag} · ${what} · every button styled by the theme (eb-btn, no raw browser button)`);
+    ok(g.btns.every((b) => b.x >= g.bar.x - 0.5 && b.r <= g.bar.r + 0.5 && b.y >= g.bar.y - 0.5 && b.b <= g.bar.b + 0.5), `${tag} · ${what} · every button inside the bar`);
+    ok(g.bar.x >= g.view.x && g.bar.r <= g.view.r + 0.5 && g.bar.b <= g.view.b + 0.5, `${tag} · ${what} · the bar inside the view (${Math.round(g.bar.w)} of ${Math.round(g.view.w)} px)`);
+    let stuck = 0;
+    for (let i = 0; i < g.btns.length; i++) { for (const t of g.texts) if (overlap(g.btns[i], t)) stuck++; for (let j = i + 1; j < g.btns.length; j++) if (overlap(g.btns[i], g.btns[j])) stuck++; }
+    ok(stuck === 0, `${tag} · ${what} · no button over the text nor over another (${stuck})`);
+    const ix = (a) => g.order.indexOf(a);
+    ok(ix("edit-points") < ix("edit-box") && ix("edit-box") < ix("edit-all") && ix("edit-all") < ix("edit-exit") && g.order[g.order.length - 1] === "edit-exit", `${tag} · ${what} · the order: parts, gestures, the way out last (${g.order.join(" ")})`);
+    const exit = g.btns.find((b) => b.act === "edit-exit");
+    ok(g.btns.every((b) => b === exit || b.b <= exit.y + 0.5 || b.r <= exit.x + 0.5) && /primary/.test(exit.cls), `${tag} · ${what} · «${await page.locator("[data-act=edit-exit]").innerText()}» on its own line, at the end, the primary one`);
+    ok(g.btns.every((b) => b.h >= minH - 0.5), `${tag} · ${what} · every button at least ${minH} px high (${Math.min(...g.btns.map((b) => b.h))})`);
+    return g;
+  };
+  const g1440 = await checkBar("1440 px", 30);
+  await page.locator(".scn-wallbar[data-tool=edit]").screenshot({ path: path.join(SHOTS128, `editbar-${R.lang}-${R.theme}-1440.png`) });
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.waitForTimeout(600);
+  await checkBar("1180 px", 30);
+  await page.screenshot({ path: path.join(SHOTS128, `editbar-${R.lang}-${R.theme}-1180.png`) });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await cdp.send("Emulation.setEmitTouchEventsForMouse", { enabled: false });
+  await page.waitForTimeout(300);
+  const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+  if (coarse) {
+    await checkBar("1180 px, a finger (pointer: coarse)", 40);
+    await page.locator(".scn-wallbar[data-tool=edit]").screenshot({ path: path.join(SHOTS128, `editbar-${R.lang}-${R.theme}-1180-finger.png`) });
+  } else console.log(`  – ${tag} · the touch emulation did not give pointer: coarse: the finger size not measured`);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(600);
+  ok(g1440.barBg !== "rgba(0, 0, 0, 0)", `${tag} · the bar has the overlay's background (${g1440.barBg})`);
   // a point dragged with the mouse
   const hp = await page.evaluate(() => [...document.querySelectorAll(".scn-handle.k-face")].map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }));
   const to = await P(S(0.7, 0.8));

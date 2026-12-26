@@ -50177,48 +50177,64 @@ async function assocJoin(win: Win): Promise<boolean> {
   return true;
 }
 
-/** the edit mode's bar: the shape, how to leave, the parts, the gestures */
+/** the edit mode's bar: the shape, how to leave, the parts, the gestures.
+ *  MICRO-PT128 p.2 · styled as the Space's other bars (the browser's raw buttons
+ *  stuck to the text before): the head on its own line, the parts as one
+ *  segmented pair, the gestures and the count, then the way out on the right —
+ *  each group wraps whole, so at 1180 px and under a finger the order stays. */
 function drawEditBar(bar: HTMLElement, win: Win, e: ShapeEdit & { sk: Sketch }): void {
   bar.textContent = "";
   bar.dataset.tool = "edit";
   bar.dataset.wallPhase = `edit-${e.part}`;
+  const row = (cls: string, parent: HTMLElement = bar): HTMLElement => {
+    const r = document.createElement("div");
+    r.className = cls;
+    parent.appendChild(r);
+    return r;
+  };
+  const head = row("eb-head");
   const b = document.createElement("b");
   b.dataset.editHead = e.sk.id;
   // MICRO-PT129 · the shape of a unit: Done replaces its proxy, Esc renounces
   const ofUnit = assocEdit?.sketchId === e.sk.id ? assocEdit : null;
   b.textContent = ofUnit ? t("pt129.head", { unit: ofUnit.info.unitName }) : t("edit.head", { name: e.sk.name });
   if (ofUnit) b.dataset.editOf = ofUnit.info.unitId;
-  bar.appendChild(b);
-  const btn = (label: string, probe: string, run: () => void, on = false, title?: string, disabled = false) => {
+  head.appendChild(b);
+  const btn = (parent: HTMLElement, label: string, probe: string, run: () => void, on = false, title?: string, disabled = false, extra = "") => {
     const x = document.createElement("button");
     x.type = "button";
-    x.className = `btn scn-edit-btn${on ? " on" : ""}`;
+    x.className = `eb-btn scn-edit-btn${on ? " on" : ""}${extra ? ` ${extra}` : ""}`;
     x.dataset.act = probe;
     x.textContent = label;
     if (title) x.title = title;
     x.disabled = disabled;
     x.addEventListener("click", (ev) => { ev.stopPropagation(); run(); });
-    bar.appendChild(x);
+    parent.appendChild(x);
     return x;
   };
   const h = sceneHandles.get(win.id);
   if (e.sk.shape === "surface" && e.sk.surface) {
-    btn(t("edit.points"), "edit-points", () => setEditPart(win.id, "points"), e.part === "points", t("edit.pointsTitle"));
-    btn(t("edit.faces"), "edit-faces", () => setEditPart(win.id, "faces"), e.part === "faces", t("edit.facesTitle"));
-    btn(t("edit.box"), "edit-box", () => h?.armBoxSelect?.(), false, t("edit.boxTitle"));
-    btn(t("edit.lasso"), "edit-lasso", () => h?.armLasso?.(() => {}), false, t("edit.lassoTitle"));
-    btn(t("edit.all"), "edit-all", () => shapeEditSelectAll(win, true));
+    const tools = row("eb-row");
+    const seg = row("eb-seg", tools);
+    seg.setAttribute("role", "group");
+    btn(seg, t("edit.points"), "edit-points", () => setEditPart(win.id, "points"), e.part === "points", t("edit.pointsTitle")).setAttribute("aria-pressed", String(e.part === "points"));
+    btn(seg, t("edit.faces"), "edit-faces", () => setEditPart(win.id, "faces"), e.part === "faces", t("edit.facesTitle")).setAttribute("aria-pressed", String(e.part === "faces"));
+    const pick = row("eb-group", tools);
+    btn(pick, t("edit.box"), "edit-box", () => h?.armBoxSelect?.(), false, t("edit.boxTitle"));
+    btn(pick, t("edit.lasso"), "edit-lasso", () => h?.armLasso?.(() => {}), false, t("edit.lassoTitle"));
+    btn(pick, t("edit.all"), "edit-all", () => shapeEditSelectAll(win, true));
+    const act = row("eb-group", tools);
     if (e.part === "faces") {
-      btn(t("edit.linked"), "edit-linked", () => shapeEditLinked(win), false, t("edit.linkedTitle"), !surfFaceSel.size);
-      btn(t("edit.separate"), "edit-separate", () => surfSeparate(win), false, t("edit.separateTitle"), !surfFaceSel.size);
+      btn(act, t("edit.linked"), "edit-linked", () => shapeEditLinked(win), false, t("edit.linkedTitle"), !surfFaceSel.size);
+      btn(act, t("edit.separate"), "edit-separate", () => surfSeparate(win), false, t("edit.separateTitle"), !surfFaceSel.size);
     } else {
-      btn(t("edit.removePts"), "edit-remove", () => surfDeleteActive(win), false, t("edit.removePtsTitle"), !surfPointSel.size && surfActive?.sketchId !== e.sk.id);
+      btn(act, t("edit.removePts"), "edit-remove", () => surfDeleteActive(win), false, t("edit.removePtsTitle"), !surfPointSel.size && surfActive?.sketchId !== e.sk.id);
     }
     const sel = document.createElement("span");
-    sel.className = "scn-wallbar-hint";
+    sel.className = "scn-wallbar-hint eb-count";
     sel.dataset.editChosen = "1";
     sel.textContent = e.part === "faces" ? t("edit.facesChosen", { n: String(surfFaceSel.size) }) : t("edit.pointsChosen", { n: String(surfPointSel.size) });
-    bar.appendChild(sel);
+    act.appendChild(sel);
     if (e.sk.surface.derived) {
       const w = document.createElement("div");
       w.className = "scn-wallbar-where warn";
@@ -50227,17 +50243,18 @@ function drawEditBar(bar: HTMLElement, win: Win, e: ShapeEdit & { sk: Sketch }):
       bar.appendChild(w);
     }
   } else {
-    const hint = document.createElement("span");
+    const hint = document.createElement("div");
     hint.className = "scn-wallbar-hint";
     hint.textContent = t("edit.otherHint");
     bar.appendChild(hint);
   }
+  const foot = row("eb-foot");
   if (ofUnit) {
-    btn(t("pt129.renounce"), "edit-renounce", () => { void assocFinish("cancel"); }, false, t("pt129.renounceTitle"));
-    btn(t("pt129.done"), "edit-exit", () => exitShapeEdit(win.id), false, t("pt129.doneTitle", { unit: ofUnit.info.unitName }));
+    btn(foot, t("pt129.renounce"), "edit-renounce", () => { void assocFinish("cancel"); }, false, t("pt129.renounceTitle"));
+    btn(foot, t("pt129.done"), "edit-exit", () => exitShapeEdit(win.id), false, t("pt129.doneTitle", { unit: ofUnit.info.unitName }), false, "primary");
     return;
   }
-  btn(t("edit.exit"), "edit-exit", () => exitShapeEdit(win.id), false, t("edit.exitTitle"));
+  btn(foot, t("edit.exit"), "edit-exit", () => exitShapeEdit(win.id), false, t("edit.exitTitle"), false, "primary");
 }
 /** MICRO-PT129 · «Modifica forma» on a proxy (the Item tab): the session, or a line saying why not */
 function assocEditButton(win: Win, unitId: string): HTMLElement {

@@ -9275,6 +9275,30 @@ button.cw-lab:hover { text-decoration: underline; }
 .scn-wallbar { position: absolute; left: 50px; bottom: 34px; z-index: 4; max-width: min(560px, calc(100% - 120px)); padding: 5px 9px;
   border: 1px solid var(--scene-ov-border); border-radius: var(--radius); background: var(--scene-ov-bg); color: var(--scene-ov-ink); font-size: 12px; line-height: 1.35; }
 .scn-wallbar.hidden { display: none; }
+/* MICRO-PT128 p.2 · the edit mode's bar, as the Space's other bars: groups that
+   wrap whole, buttons of the theme (light and dark through --scene-ov-*), the
+   way out on the right, a finger's size on a coarse pointer */
+.scn-wallbar[data-tool="edit"] { width: min(560px, calc(100% - 110px)); max-width: none; box-sizing: border-box; padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 6px; }
+.scn-wallbar[data-tool="edit"] .eb-head { overflow-wrap: anywhere; }
+.scn-wallbar[data-tool="edit"] .eb-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.scn-wallbar[data-tool="edit"] .eb-group { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.scn-wallbar[data-tool="edit"] .eb-seg { display: inline-flex; }
+.scn-wallbar[data-tool="edit"] .eb-seg > .eb-btn { border-radius: 0; }
+.scn-wallbar[data-tool="edit"] .eb-seg > .eb-btn + .eb-btn { margin-left: -1px; }
+.scn-wallbar[data-tool="edit"] .eb-seg > .eb-btn:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+.scn-wallbar[data-tool="edit"] .eb-seg > .eb-btn:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.scn-wallbar[data-tool="edit"] .eb-count { margin-left: 4px; white-space: nowrap; }
+.scn-wallbar[data-tool="edit"] .eb-foot { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; border-top: 1px solid var(--scene-ov-border); padding-top: 6px; }
+.eb-btn { appearance: none; -webkit-appearance: none; min-height: 30px; padding: 3px 10px; box-sizing: border-box; border: 1px solid var(--scene-ov-border); border-radius: var(--radius);
+  background: transparent; color: inherit; font: 12px/1.2 var(--font-sans); cursor: pointer; white-space: nowrap; position: relative; }
+.eb-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.eb-btn.on { background: var(--bg-accent-soft); border-color: var(--accent); color: var(--text); font-weight: 600; z-index: 1; }
+.eb-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.eb-btn.primary:hover { filter: brightness(1.08); background: var(--accent); color: var(--on-accent); }
+.eb-btn:disabled { opacity: 0.45; cursor: default; }
+.eb-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 2; }
+@media (pointer: coarse) { .eb-btn { min-height: 40px; padding: 6px 12px; font-size: 13px; } }
 /* MICRO-PT113 · the model to place: four steps over the Space, each skippable; big enough for a finger */
 .scn-placebar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 34px; z-index: 5; width: min(640px, calc(100% - 24px)); box-sizing: border-box;
   padding: 8px 10px; border: 1px solid #E8A33D; border-radius: var(--radius); background: var(--scene-ov-bg); color: var(--scene-ov-ink); font-size: 12px; line-height: 1.35;
