@@ -46,7 +46,11 @@ const main = fs.readFileSync(path.join(SRC, "main.ts"), "utf8");
 // MICRO-MF05 · a command of a function under EMBARGO is a row only under LAB
 // (`...(LAB ? [cmd(…)] : [])`): absent from the community build, it is not
 // declared in script-commands.json either (a public table, in every build)
-const menuIds = [...menuTable.replace(/\.\.\.\(LAB \? \[[^\n]*\] : \[\]\)/g, "").matchAll(/cmd\("([A-Za-z]+)"/g)].map((m) => m[1]);
+// MICRO-PT125 · …and a row whose `feature` is a function under embargo in the register (features.ts), drawn
+// only while featureOn(feature): the lab's too (the Review's proposals of functional-workspace)
+const embargoed = new Set([...fs.readFileSync(path.join(SRC, "features.ts"), "utf8").matchAll(/\{ id: "([a-z0-9-]+)", state: "embargo"/g)].map((m) => m[1]));
+const menuIds = [...menuTable.replace(/\.\.\.\(LAB \? \[[^\n]*\] : \[\]\)/g, "").split("\n")
+  .filter((l) => !embargoed.has(/feature: "([a-z0-9-]+)"/.exec(l)?.[1] ?? "")).join("\n").matchAll(/cmd\("([A-Za-z]+)"/g)].map((m) => m[1]);
 ok(menuIds.length >= 40, `the menu table's commands read (${menuIds.length})`);
 eq(menuIds.filter((id) => !table.commands[id]), [], "every menu command is declared in script-commands.json");
 eq(Object.keys(table.commands).filter((id) => !menuIds.includes(id)), [], "…and nothing else is declared as a menu command");
@@ -270,7 +274,8 @@ try {
 
   // ── the workspaces, the windows, the Space as objects ─────────────────────
   o = await run(`[w["id"] for w in em.app.workspaces.list()]`);
-  eq(o.value, "['canvas', 'provenance', 'assets', 'narrative', 'space', 'sheets', 'scripting']", "em.app.workspaces.list(): the seven tabs");
+  // MICRO-PT125 · the Setup tab came first since (workspace.ts, a new id seeded in every registry)
+  eq(o.value, "['setup', 'canvas', 'provenance', 'assets', 'narrative', 'space', 'sheets', 'scripting']", "em.app.workspaces.list(): the eight tabs, Setup first");
   o = await run(`em.app.workspaces.active = "space"\nem.app.workspaces.active`);
   eq(o.value, "'space'", "em.app.workspaces.active = 'space': the Space in front");
   await page.waitForTimeout(1500);
