@@ -460,6 +460,14 @@ if (!have || !pw || !fs.existsSync(path.join(DIST, "index.html"))) {
     await sleep(1500);
     s = await tr();
     ok(s.step === 0 && s.said.length > 0, "L02 · the arrow reversed: the step stays and its correction is said", s.said);
+    // MICRO-PT124 · the reversed one goes FIRST (as the person would delete it):
+    // with it in the graph the right arrow would close a cycle in time, and the
+    // guardian refuses it (offering «Turn it round», which is the same gesture)
+    {
+      const d = await doc();
+      const rev = d.graph.edges.find((e) => e.edge_type === "is_after" && e.source === idOf(d, "SU019") && e.target === idOf(d, "SU020"));
+      if (rev) await E((i) => window.__EM_DRAG__.deleteEdge(i), rev.id);
+    }
     phase = "touch";
     if (touch) {
       // the connector by touch: from SU020's maniglia to SU019, pointerType «touch»
@@ -491,12 +499,6 @@ if (!have || !pw || !fs.existsSync(path.join(DIST, "index.html"))) {
       touchDrawn.push({ run: R.name, drew, menu, byTouch });
       if (!byTouch) await edge("is_after", "SU020", "SU019");
     } else await edge("is_after", "SU020", "SU019");
-    // the reversed one goes (as the person would delete it): its id from the attempt
-    {
-      const d = await doc();
-      const rev = d.graph.edges.find((e) => e.edge_type === "is_after" && e.source === idOf(d, "SU019") && e.target === idOf(d, "SU020"));
-      if (rev) await E((i) => window.__EM_DRAG__.deleteEdge(i), rev.id);
-    }
     phase = "after-touch";
     ok(await stepIs("L02-freccia", 1), "L02 · SU020 → SU019 drawn: the step closes", await said());
     await edge("is_after", "SU019", "SU001");
