@@ -760,7 +760,9 @@ export interface SpaceSceneOptions {
   /** MICRO-PX3 · …or the point of THIS plane under the pointer (a contour on a
    *  wall's face is not horizontal): read first, `hoverAnchor` when null */
   hoverPlane?: () => { o: V3; n: V3 } | null;
-  onToolHover?: (p: V3 | null) => void;
+  /** MICRO-PT126 · `ray`: the pointer's ray (scene frame, unit direction) — the
+   *  caller may put the point ON its own triangles (the areal's contour) */
+  onToolHover?: (p: V3 | null, ray?: { o: V3; d: V3 }) => void;
   /** MICRO-PX1c · the radius in pixels of the ring of rays cast around a tool's
    *  click (0 / absent: none) — only at the click, never at a move */
   toolRing?: () => number;
@@ -5810,7 +5812,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
             ray.setFromCamera(ndcOf(e.clientX, e.clientY), camera);
             const p = new THREE.Vector3();
             const pln = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...hp.n).normalize(), new THREE.Vector3(...hp.o));
-            opts.onToolHover(ray.ray.intersectPlane(pln, p) ? [p.x, p.y, p.z] : null);
+            opts.onToolHover(ray.ray.intersectPlane(pln, p) ? [p.x, p.y, p.z] : null,
+              { o: [ray.ray.origin.x, ray.ray.origin.y, ray.ray.origin.z], d: [ray.ray.direction.x, ray.ray.direction.y, ray.ray.direction.z] });
           } else if (a) {
             ray.setFromCamera(ndcOf(e.clientX, e.clientY), camera);
             const p = new THREE.Vector3();

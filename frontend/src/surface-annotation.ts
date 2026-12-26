@@ -206,21 +206,49 @@ function eigenValues3(m: number[][]): [number, number, number] {
   return [e1, 3 * q - e1 - e3, e3];
 }
 
-/** the frame of the projection: the contour's mean plane turned to the clicks' side */
-export function surfaceFrame(points: V3[], normals: Array<V3 | null | undefined>): ElevationPlane | null {
-  const facing = facingOf(normals, null);
-  if (points.length >= 3) {
-    const pl = fitPlane(points, facing);
-    if (pl) return pl;
-  }
-  // fewer than three clicks (the preview): the plane of the first click's normal
-  if (!points.length || !facing) return null;
-  const n = facing;
+/** MICRO-PT126 · when the mean plane of the points is not to be trusted: the
+ *  points nearly ALIGNED (the second spread under this share of the first —
+ *  a contour still of two or three clicks, a thin strip: the plane turns at
+ *  will around their line, measured up to 89°), or the plane turned more than
+ *  `frameTurn` from the normals clicked (the side the surface is seen from) */
+export const FRAME_TOL = { aligned: 0.01, turn: 60 } as const;
+
+/** the plane of the clicked normals through the points' centroid (u horizontal as fitPlane's) */
+function normalsFrame(points: V3[], facing: V3): ElevationPlane {
+  const n = unit(facing);
   let u = cross([0, 1, 0], n);
   if (len(u) < 1e-6) u = [1, 0, 0];
   u = unit(sub(u, mul(n, dot(u, n))));
   const c: V3 = mul(points.reduce((s, p) => add(s, p), [0, 0, 0] as V3), 1 / points.length);
-  return { c, n, u, v: cross(n, u), rms: 0, max: 0 };
+  let s2 = 0, mx = 0;
+  for (const p of points) { const d = dot(sub(p, c), n); s2 += d * d; mx = Math.max(mx, Math.abs(d)); }
+  return { c, n, u, v: cross(n, u), rms: Math.sqrt(s2 / points.length), max: mx };
+}
+
+/** the frame of the projection: the contour's mean plane turned to the clicks'
+ *  side — MICRO-PT126: the plane of the clicked normals when the mean plane is
+ *  degenerate (aligned points) or turned away from them (`FRAME_TOL`) */
+export function surfaceFrame(points: V3[], normals: Array<V3 | null | undefined>): ElevationPlane | null {
+  const facing = facingOf(normals, null);
+  if (points.length >= 3) {
+    const pl = fitPlane(points, facing);
+    if (pl && !facing) return pl;
+    if (pl && facing) {
+      // the spread of the points in the fitted plane: its two axes
+      let sxx = 0, syy = 0, sxy = 0;
+      for (const p of points) { const d = sub(p, pl.c); const x = dot(d, pl.u), y = dot(d, pl.v); sxx += x * x; syy += y * y; sxy += x * y; }
+      const tr = sxx + syy, det = sxx * syy - sxy * sxy;
+      const disc = Math.sqrt(Math.max(0, (tr * tr) / 4 - det));
+      const big = tr / 2 + disc, small = tr / 2 - disc;
+      const aligned = big <= 0 || small / big < FRAME_TOL.aligned;
+      const turned = dot(pl.n, unit(facing)) < Math.cos((FRAME_TOL.turn * Math.PI) / 180);
+      if (!aligned && !turned) return pl;
+      return normalsFrame(points, facing);
+    }
+  }
+  // fewer than three clicks (or a plane with no area): the plane of the clicked normals
+  if (!points.length || !facing) return null;
+  return normalsFrame(points, facing);
 }
 
 // ── the triangles in the frame ─────────────────────────────────────────────────
@@ -339,22 +367,60 @@ function segInTri(pr: Prepared, t: number, A: P2, B: P2): [number, number] | nul
   return t1 - t0 > 1e-12 ? [t0, t1] : null;
 }
 
+/** MICRO-PT126 · the triangles prepared in a frame and their grid, kept per
+ *  soup of triangles: the preview drapes the elastic side at every move of the
+ *  pointer, and the frame (the contour's) changes only at a click — measured
+ *  before: every move projected the whole soup again (600 000 triangles, 5.4
+ *  million numbers) */
+interface DrapeIndex { sig: string; pr: Prepared; grid: Grid; dmin: number; dmax: number }
+const drapeIndexes = new WeakMap<object, DrapeIndex>();
+const frameSig = (pl: ElevationPlane) => [...pl.c, ...pl.n, ...pl.u].map((x) => x.toFixed(6)).join(",");
+function drapeIndex(tris: SurfaceTris, pl: ElevationPlane): DrapeIndex {
+  const sig = frameSig(pl);
+  const key = tris as unknown as object;
+  const got = drapeIndexes.get(key);
+  if (got && got.sig === sig) return got;
+  const pr = prepare(tris, pl, false);
+  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity, dmin = Infinity, dmax = -Infinity;
+  for (let t = 0; t < pr.count; t++) {
+    if (!pr.solid[t]) continue;
+    for (let k = 0; k < 3; k++) {
+      const x = pr.x[t * 3 + k], y = pr.y[t * 3 + k], d = pr.d[t * 3 + k];
+      if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+      if (d < dmin) dmin = d; if (d > dmax) dmax = d;
+    }
+  }
+  if (!Number.isFinite(bx0)) { bx0 = by0 = bx1 = by1 = dmin = dmax = 0; }
+  const grid = new Grid(pr, (t) => pr.solid[t] === 1, [bx0, by0, bx1, by1]);
+  const ix: DrapeIndex = { sig, pr, grid, dmin, dmax };
+  drapeIndexes.set(key, ix);
+  return ix;
+}
+
+/** MICRO-PT126 · a step of depth between two stretches of a draped side larger
+ *  than this is a JUMP between two surfaces (an edge, a gap): the side is not
+ *  carried onto the other layer by continuity, it goes straight there */
+export const DRAPE_JUMP = 0.01;
+
 /**
  * The DRAPED path of the clicks (the live preview): each side split wherever
- * it crosses an edge of the mesh and lifted on the triangle under it — of the
- * triangles under a stretch, the one nearest to the side's chord (the layer
- * the two clicks are on). A stretch with no triangle under it stays straight.
+ * it crosses an edge of the mesh and lifted on the triangle under it.
+ * MICRO-PT126 · which triangle, of those under a stretch: the one that
+ * CONTINUES the stretch before (the same depth where they meet, within
+ * `DRAPE_JUMP`) — a side does not hop onto another layer (a stone's lip, the
+ * leaf of a tileset over its neighbour); where none continues it (a real edge,
+ * a gap), the one nearest the side's chord (the layer the two clicks are on),
+ * the step drawn straight. A stretch with no triangle under it stays straight.
+ * `frame`: the CONTOUR's plane (the clicks', `surfaceFrame`), never the
+ * plane of the elastic side's own few points.
  */
 export function drapePath(points: V3[], closed: boolean, tris: SurfaceTris, frame: ElevationPlane | null = null): V3[] {
   if (points.length < 2) return points.map((p) => [...p] as V3);
   const pl = frame ?? surfaceFrame(points, []);
   if (!pl) return points.map((p) => [...p] as V3);
-  const pr = prepare(tris, pl, false);
+  const { pr, grid } = drapeIndex(tris, pl);
   const q = (p: V3): P2 => { const d = sub(p, pl.c); return { x: dot(d, pl.u), y: dot(d, pl.v) }; };
   const dq = (p: V3) => dot(sub(p, pl.c), pl.n);
-  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
-  for (const p of points) { const a = q(p); bx0 = Math.min(bx0, a.x); by0 = Math.min(by0, a.y); bx1 = Math.max(bx1, a.x); by1 = Math.max(by1, a.y); }
-  const grid = new Grid(pr, (t) => pr.front[t] === 1, [bx0, by0, bx1, by1]);
   const out: V3[] = [];
   const push = (p: V3) => { const l = out[out.length - 1]; if (!l || len(sub(l, p)) > 1e-6) out.push(p); };
   const n = points.length;
@@ -364,28 +430,36 @@ export function drapePath(points: V3[], closed: boolean, tris: SurfaceTris, fram
     const cand = grid.near(Math.min(A.x, B.x), Math.min(A.y, B.y), Math.max(A.x, B.x), Math.max(A.y, B.y));
     const spans: Array<{ t: number; s: [number, number] }> = [];
     const cuts = new Set<number>([0, 1]);
-    for (const t of cand) { const s = segInTri(pr, t, A, B); if (s) { spans.push({ t, s }); cuts.add(s[0]); cuts.add(s[1]); } }
+    for (const t of cand) { if (!pr.front[t]) continue; const s = segInTri(pr, t, A, B); if (s) { spans.push({ t, s }); cuts.add(s[0]); cuts.add(s[1]); } }
     const ts = [...cuts].sort((x, y) => x - y);
     const at = (tt: number): P2 => ({ x: A.x + (B.x - A.x) * tt, y: A.y + (B.y - A.y) * tt });
     push([...a3] as V3);
+    // the depth where the last stretch ended (the click's own at the start)
+    let prev = da;
     for (let k = 0; k + 1 < ts.length; k++) {
       const t0 = ts[k], t1 = ts[k + 1];
       if (t1 - t0 < 1e-9) continue;
-      const tm = (t0 + t1) / 2, M = at(tm), chord = da + (db - da) * tm;
-      let best = -1, bd = Infinity;
+      const tm = (t0 + t1) / 2, M = at(tm), chord = da + (db - da) * tm, P0 = at(t0);
+      let best = -1, bd = Infinity, cont = -1, cd = Infinity;
       for (const sp of spans) {
         if (sp.s[0] > tm || sp.s[1] < tm) continue;
         const b = bary(pr, sp.t, M.x, M.y);
         if (!b) continue;
         const dd = Math.abs(depthAt(pr, sp.t, b) - chord);
         if (dd < bd) { bd = dd; best = sp.t; }
+        const b0 = bary(pr, sp.t, P0.x, P0.y);
+        if (b0) { const c0 = Math.abs(depthAt(pr, sp.t, b0) - prev); if (c0 < cd) { cd = c0; cont = sp.t; } }
       }
+      const use = cont >= 0 && cd <= DRAPE_JUMP ? cont : best;
       for (const tt of [t0, t1]) {
         if (tt === 0 || tt === 1) continue;
         const P = at(tt);
-        const b = best >= 0 ? bary(pr, best, P.x, P.y) : null;
-        push(b ? lift(pr, best, b) : add(a3, mul(sub(b3, a3), tt)));
+        const b = use >= 0 ? bary(pr, use, P.x, P.y) : null;
+        push(b ? lift(pr, use, b) : add(a3, mul(sub(b3, a3), tt)));
       }
+      const P1 = at(t1);
+      const b1 = use >= 0 ? bary(pr, use, P1.x, P1.y) : null;
+      prev = b1 ? depthAt(pr, use, b1) : da + (db - da) * t1;
     }
     if (!closed && i === n - 2) push([...b3] as V3);
   }
@@ -396,11 +470,11 @@ export function drapePath(points: V3[], closed: boolean, tris: SurfaceTris, fram
  *  under it (seen from the clicks' side), the one nearest in depth — a point
  *  inserted on a side (its chord may run inside the relief); null: none under it */
 export function surfaceLift(p: V3, tris: SurfaceTris, frame: ElevationPlane): V3 | null {
-  const pr = prepare(tris, frame, false);
+  const { pr, grid } = drapeIndex(tris, frame);
   const d = sub(p, frame.c);
   const X = dot(d, frame.u), Y = dot(d, frame.v), D = dot(d, frame.n);
   let best: V3 | null = null, bd = Infinity;
-  for (let t = 0; t < pr.count; t++) {
+  for (const t of grid.near(X, Y, X, Y)) {
     if (!pr.front[t]) continue;
     const b = bary(pr, t, X, Y);
     if (!b || b.some((l) => l < -1e-9)) continue;
@@ -408,6 +482,68 @@ export function surfaceLift(p: V3, tris: SurfaceTris, frame: ElevationPlane): V3
     if (dd < bd) { bd = dd; best = lift(pr, t, b); }
   }
   return best;
+}
+
+/**
+ * MICRO-PT126 · the pointer ON THE MODEL: the nearest triangle (of those
+ * gathered around the contour) a ray crosses — origin `o`, direction `d`,
+ * scene frame — and its normal; null when the ray meets none of them (the
+ * pointer off the model: the caller keeps the plane's point). Through the
+ * drape's grid: only the cells the ray crosses within the triangles' depths.
+ */
+export function surfaceRayHit(o: V3, dir: V3, tris: SurfaceTris, frame: ElevationPlane): { p: V3; n: V3 } | null {
+  const { pr, grid, dmin, dmax } = drapeIndex(tris, frame);
+  if (!pr.count) return null;
+  const pl = frame;
+  const O = sub(o, pl.c);
+  const ox = dot(O, pl.u), oy = dot(O, pl.v), od = dot(O, pl.n);
+  const dx = dot(dir, pl.u), dy = dot(dir, pl.v), dd = dot(dir, pl.n);
+  // the stretch of the ray between the triangles' depths (a ray nearly parallel to the plane: its first 1000 cells)
+  let s0 = 0, s1 = Infinity;
+  const margin = 0.001 + (dmax - dmin) * 0.01;
+  if (Math.abs(dd) > 1e-9) {
+    const a = (dmin - margin - od) / dd, b = (dmax + margin - od) / dd;
+    s0 = Math.max(0, Math.min(a, b)); s1 = Math.max(a, b);
+    if (s1 < 0) return null;
+  }
+  const planLen = Math.hypot(dx, dy);
+  if (!Number.isFinite(s1)) s1 = s0 + (planLen > 1e-12 ? (grid.cell * 1000) / planLen : 0);
+  const steps = Math.min(4000, Math.max(1, Math.ceil(((s1 - s0) * planLen) / grid.cell) + 1));
+  const seen = new Set<number>();
+  let bestT = Infinity, bestTri = -1;
+  const P = pr.p;
+  for (let k = 0; k <= steps; k++) {
+    const s = s0 + ((s1 - s0) * k) / steps;
+    const x = ox + dx * s, y = oy + dy * s;
+    const h = grid.cell * 0.5;
+    for (const t of grid.near(x - h, y - h, x + h, y + h)) {
+      if (seen.has(t)) continue;
+      seen.add(t);
+      // Möller–Trumbore, in the scene's frame
+      const i = t * 9;
+      const e1x = P[i + 3] - P[i], e1y = P[i + 4] - P[i + 1], e1z = P[i + 5] - P[i + 2];
+      const e2x = P[i + 6] - P[i], e2y = P[i + 7] - P[i + 1], e2z = P[i + 8] - P[i + 2];
+      const px = dir[1] * e2z - dir[2] * e2y, py = dir[2] * e2x - dir[0] * e2z, pz = dir[0] * e2y - dir[1] * e2x;
+      const det = e1x * px + e1y * py + e1z * pz;
+      if (Math.abs(det) < 1e-14) continue;
+      const inv = 1 / det;
+      const tx = o[0] - P[i], ty = o[1] - P[i + 1], tz = o[2] - P[i + 2];
+      const u = (tx * px + ty * py + tz * pz) * inv;
+      if (u < -1e-9 || u > 1 + 1e-9) continue;
+      const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+      const v = (dir[0] * qx + dir[1] * qy + dir[2] * qz) * inv;
+      if (v < -1e-9 || u + v > 1 + 1e-9) continue;
+      const tt = (e2x * qx + e2y * qy + e2z * qz) * inv;
+      if (tt > 1e-9 && tt < bestT) { bestT = tt; bestTri = t; }
+    }
+    // the nearest found and the ray already past it: done
+    if (bestTri >= 0 && s > bestT + grid.cell / Math.max(planLen, 1e-6)) break;
+  }
+  if (bestTri < 0) return null;
+  const i = bestTri * 9;
+  let n = unit(cross([P[i + 3] - P[i], P[i + 4] - P[i + 1], P[i + 5] - P[i + 2]], [P[i + 6] - P[i], P[i + 7] - P[i + 1], P[i + 8] - P[i + 2]]));
+  if (dot(n, dir) > 0) n = mul(n, -1);
+  return { p: add(o, mul(dir, bestT)), n };
 }
 
 // ── the cut ────────────────────────────────────────────────────────────────────

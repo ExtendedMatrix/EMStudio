@@ -313,4 +313,128 @@ function meshChecks(m, label) {
   console.log(`  · heavy RM: ${r.mesh.stats.source} triangles given, ${r.mesh.stats.candidates} under the contour, areal ${r.mesh.stats.triangles} triangles (${r.mesh.stats.whole} whole, ${r.mesh.stats.clipped} clipped), ${ms.toFixed(0)} ms`);
 }
 
+
+// ── 10 · MICRO-PT126 · the preview's side, on a wall's face (measured) ──────
+// A synthetic facing 4 × 3 m (relief of a few cm, mortar joints 3 cm deep, a
+// 2 cm mesh, normal +z). Before: the elastic side was draped on the plane of
+// its own three points (last, pointer, first) — nearly aligned after every
+// click, the plane turned up to 89° and the side ran across far triangles (68
+// of 936 previews astray, up to 80 cm off, 94 × the chord). Now: the
+// contour's frame (or the clicked normals'), the pointer on the model, the
+// side continuous in depth: no preview longer than 1.6 × its chord, with 1 to
+// 4 points and the pointer in every direction.
+{
+  let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const N = 200, M = 150, W = 4, H = 3, z = [];
+  for (let i = 0; i <= N; i++) { z[i] = []; for (let j = 0; j <= M; j++) { const x = i * W / N, y = j * H / M;
+    const jx = Math.abs((x % 0.5) - 0.25) > 0.235, jy = Math.abs((y % 0.3) - 0.15) > 0.135;
+    z[i][j] = 0.03 * Math.sin(3 * x) * Math.cos(2 * y) + (jx || jy ? -0.03 : 0) + 0.004 * rnd(); } }
+  const Pw = []; const v = (i, j) => [i * W / N, j * H / M, z[i][j]];
+  for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) Pw.push(...v(i, j), ...v(i + 1, j), ...v(i + 1, j + 1), ...v(i, j), ...v(i + 1, j + 1), ...v(i, j + 1));
+  const wall = { positions: new Float64Array(Pw) };
+  const on = (x, y) => v(Math.min(N, Math.round(x / W * N)), Math.min(M, Math.round(y / H * M)));
+  const plen = (p) => { let l = 0; for (let i = 1; i < p.length; i++) l += Math.hypot(...p[i].map((c, k) => c - p[i - 1][k])); return l; };
+  const cont = [on(1, 1), on(2.5, 1.1), on(2.9, 2.0), on(1.4, 2.3)], nz = cont.map(() => [0, 0, 1]);
+  let tot = 0, worst = 0, worstOld = 0, astrayOld = 0, worstTri = 0, offModel = 0;
+  for (const np of [1, 2, 3, 4]) {
+    const pts = cont.slice(0, np), no = nz.slice(0, np), last = pts[np - 1];
+    const fr = S.surfaceFrame(pts, no);
+    ok(fr && Math.abs(fr.n[2]) > 0.95, `${np} point(s): the contour's frame faces the wall (n·z ${fr && fr.n[2].toFixed(3)})`);
+    for (let r = 0.02; r <= 0.9; r *= 1.35) for (let a = 0; a < 360; a += 5) {
+      const x = last[0] + r * Math.cos(a * Math.PI / 180), y = last[1] + r * Math.sin(a * Math.PI / 180);
+      if (x < .1 || y < .1 || x > 3.9 || y > 2.9) continue;
+      tot++;
+      // the pointer: the ray from the viewer (2 m in front, a little aside) through the plane's point, ON the model
+      const eye = [x + 0.3, y - 0.2, 2];
+      const tgt = [x, y, 0];
+      const d0 = tgt.map((c, k) => c - eye[k]); const dl = Math.hypot(...d0); const dir = d0.map((c) => c / dl);
+      const hit = S.surfaceRayHit(eye, dir, wall, fr);
+      if (!hit) { offModel++; continue; }
+      const h = hit.p;
+      const c1 = Math.hypot(...h.map((q, k) => q - last[k]));
+      const side = S.drapePath([last, h], false, wall, fr);
+      worst = Math.max(worst, plen(side) / Math.max(c1, 1e-9));
+      if (np >= 2) {
+        const c2 = Math.hypot(...h.map((q, k) => q - pts[0][k]));
+        const closing = S.drapePath([h, pts[0]], false, wall, fr);
+        worst = Math.max(worst, plen(closing) / Math.max(c2, 1e-9));
+      }
+      // surfaceFrame itself made robust: even the elastic side's three points give a sound plane now
+      const el = np > 1 ? [last, h, pts[0]] : [last, h];
+      const f3 = S.surfaceFrame(el, no);
+      worstTri = Math.max(worstTri, plen(S.drapePath([last, h], false, wall, f3)) / Math.max(c1, 1e-9));
+      // what it was: the plane of the three points, no normals guard
+      if (el.length >= 3) {
+        const c = el.reduce((q, p) => q.map((cc, k) => cc + p[k] / 3), [0, 0, 0]);
+        const e1 = el[0].map((q, k) => q - el[1][k]), e2 = el[2].map((q, k) => q - el[1][k]);
+        let nn = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        const L = Math.hypot(...nn);
+        if (L > 1e-12) {
+          nn = nn.map((q) => q / L); if (nn[2] < 0) nn = nn.map((q) => -q);
+          let u = [nn[2], 0, -nn[0]]; const lu = Math.hypot(...u) || 1; u = u.map((q) => q / lu);
+          const vv = [nn[1] * u[2] - nn[2] * u[1], nn[2] * u[0] - nn[0] * u[2], nn[0] * u[1] - nn[1] * u[0]];
+          const old = S.drapePath([last, h], false, wall, { c, n: nn, u, v: vv, rms: 0, max: 0 });
+          const ratio = plen(old) / Math.max(c1, 1e-9);
+          worstOld = Math.max(worstOld, ratio);
+          if (ratio > 1.6) astrayOld++;
+        }
+      }
+    }
+  }
+  ok(offModel === 0, `the pointer on the model in every probe (${offModel} off)`);
+  ok(worst <= 1.6, `no preview longer than 1.6 × its chord: worst ${worst.toFixed(3)} over ${tot} pointers (1–4 points, every direction)`);
+  ok(worstTri <= 1.6, `surfaceFrame of the elastic side's own points, made robust: worst ${worstTri.toFixed(3)}`);
+  ok(astrayOld > 0, `the old plane of three points measured astray (${astrayOld} previews over 1.6 ×, worst ${worstOld.toFixed(1)} ×)`);
+  console.log(`  · preview on the facing: ${tot} pointers, worst ${worst.toFixed(3)} × the chord (before: ${astrayOld} over 1.6 ×, worst ${worstOld.toFixed(1)} ×)`);
+
+  // surfaceFrame: aligned points (a thin strip) or a plane turned from the normals → the normals' plane
+  const fa = S.surfaceFrame([[0, 0, 0], [1, 0.001, 0.02], [2, 0, 0]], [[0, 0, 1], [0, 0, 1], [0, 0, 1]]);
+  ok(fa && fa.n[2] > 0.999, "aligned points: the plane of the clicked normals");
+  const fb = S.surfaceFrame([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 0.95, 0.31], [0, 0.95, 0.31], [0, 0.95, 0.31]]);
+  ok(fb && fb.n[1] > 0.9, "a fitted plane 72° from the normals clicked: the normals' plane");
+  const fc = S.surfaceFrame([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 0.3, 0.95], [0, 0.3, 0.95], [0, 0.3, 0.95]]);
+  ok(fc && fc.n[2] > 0.999, "…17° from them: the contour's own mean plane");
+
+  // the ray: the nearest of two layers, null off the triangles
+  const two = merge(plane({ h: 0 }), plane({ h: 0.5 }));
+  const fr2 = S.surfaceFrame([[0, 0, 0], [1, 0, 0], [0, 0, 1]], ups(3));
+  const hh = S.surfaceRayHit([0.2, 3, 0.3], [0, -1, 0], two, fr2);
+  ok(hh && Math.abs(hh.p[1] - 0.5) < 1e-9 && hh.n[1] > 0.99, "the ray: the nearest layer, its normal towards the viewer");
+  ok(S.surfaceRayHit([9, 3, 9], [0, -1, 0], two, fr2) === null, "…off the triangles: null");
+  const slant = [0.6, -0.8, 0];
+  const hs = S.surfaceRayHit([-0.5, 2, 0.1], slant, plane({ h: 0 }), fr2);
+  ok(hs && Math.abs(hs.p[1]) < 1e-9 && Math.abs(hs.p[0] - 1.0) < 1e-9, "…a slanting ray: where it crosses the surface, not under its plane point");
+
+  // continuity: a side over a ledge 3 cm above a lower layer does not hop between them
+  {
+    const low = plane({ h: 0, x0: -2, x1: 2 });
+    const ledge = plane({ h: 0.004, x0: 0.3, x1: 0.6, z0: -2, z1: 2 });   // a thin plate 4 mm above, under the middle of the side
+    const p2 = S.drapePath([[-1, 0, 0.05], [1.5, 0, 0.05]], false, merge(low, ledge), fr2);
+    ok(p2.every((p) => Math.abs(p[1]) < 1e-9), "continuity: the side stays on the layer it started on (a plate 4 mm above under it is not hopped onto)");
+    const step = merge(plane({ h: 0, x0: -2, x1: 0.5 }), plane({ h: 0.2, x0: 0.5, x1: 2 }));
+    const p3 = S.drapePath([[-1, 0, 0.05], [1.5, 0.2, 0.05]], false, step, fr2);
+    ok(p3[0][1] === 0 && p3[p3.length - 1][1] === 0.2 && p3.length >= 3, "…a real step (20 cm): the side reaches the other layer, straight across the edge");
+  }
+
+  // fluid: the time of one move (a ray, two sides draped) on a heavy wall, the index built once
+  {
+    const big = plane({ s: 0.006, x0: -1.2, x1: 1.2, z0: -1.2, z1: 1.2 });   // 400 × 400 × 2 = 320 000 triangles
+    const frB = S.surfaceFrame([[-0.5, 0, -0.5], [0.5, 0, -0.5], [0.4, 0, 0.4]], ups(3));
+    const t0 = performance.now();
+    S.surfaceRayHit([0, 2, 0], [0, -1, 0], big, frB);
+    const first = performance.now() - t0;
+    const t1 = performance.now();
+    const K = 60;
+    for (let k = 0; k < K; k++) {
+      const a = (k / K) * 2 * Math.PI, x = 0.8 * Math.cos(a), zz = 0.8 * Math.sin(a);
+      const hp = S.surfaceRayHit([x, 2, zz], [0, -1, 0], big, frB).p;
+      S.drapePath([[0.4, 0, 0.4], hp], false, big, frB);
+      S.drapePath([hp, [-0.5, 0, -0.5]], false, big, frB);
+    }
+    const per = (performance.now() - t1) / K;
+    ok(per < 25, `a move on 320 000 triangles: ${per.toFixed(1)} ms (the index built once, ${first.toFixed(0)} ms)`);
+    console.log(`  · a move of the pointer on 320 000 triangles: ${per.toFixed(1)} ms (index once: ${first.toFixed(0)} ms)`);
+  }
+}
+
 console.log(`check-surface-annotation: ${n} checks passed`);

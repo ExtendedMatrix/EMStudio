@@ -412,7 +412,7 @@ import { bakeElevationPose, buildElevation, depthFromPoint, depthHandle, depthOn
          type DepthFrom, type ElevationError, type ElevationInput, type ElevationResult, type ElevationWarning } from "./from-elevation";
 import { bakeBoxPose, BOX_POINT_TYPES, BOX_ROLES, boxDocuments, boxNextRole, boxSig, buildBox, editBox,
          type BoxError, type BoxInput, type BoxMesh, type BoxResult, type BoxWarning } from "./box-seven-points";
-import { cutSurface, drapePath, editSurface, packMesh, surfaceFrame, surfaceLift, surfaceModels, surfaceSides, SURF_TOL,
+import { cutSurface, drapePath, editSurface, packMesh, surfaceFrame, surfaceLift, surfaceModels, surfaceRayHit, surfaceSides, SURF_TOL,
          type SurfaceError, type SurfaceInput, type SurfaceMesh, type SurfaceTris, type SurfaceWarning } from "./surface-annotation";
 import { boxSelect, clickOutliner, clickScene, EMPTY_SEL, hideKeys, selectAll, withoutKeys, type SpaceSel } from "./space-selection";
 import { type AssocGroupKey, type AssocUnit, assocGroups, NEW_UNIT_ORDER, newUnitTypes } from "./sketch-associate";
@@ -48334,15 +48334,22 @@ async function surfFinish(win: Win): Promise<Sketch | null> {
 var surfHover = new Map<string, V3 | null>();
 // eslint-disable-next-line no-var
 var surfPathMemo = new Map<string, { sig: string; path: V3[] }>();
-function surfDraped(memoKey: string, cacheKey: string, points: V3[], closed: boolean, normals: Array<V3 | null>): V3[] {
+/** MICRO-PT126 · the frame every drape of a contour uses: the CONTOUR's (its
+ *  clicks and their normals, `surfaceFrame`) — never the plane of the elastic
+ *  side's own points (last, pointer, first: nearly aligned after each click,
+ *  that plane turned up to 89° and the side ran across far triangles) */
+function surfContourFrame(points: V3[], normals: Array<V3 | null>) {
+  return surfaceFrame(points, normals);
+}
+function surfDraped(memoKey: string, cacheKey: string, points: V3[], closed: boolean, frame: ReturnType<typeof surfaceFrame>): V3[] {
   if (points.length < 2) return points;
-  const sig = `${points.map((p) => p.map((c) => c.toFixed(4)).join(",")).join(";")}|${closed ? 1 : 0}`;
+  const c = surfTrisCache.get(cacheKey);
+  const sig = `${points.map((p) => p.map((q) => q.toFixed(4)).join(",")).join(";")}|${closed ? 1 : 0}|${frame ? [...frame.c, ...frame.n].map((q) => q.toFixed(5)).join(",") : "-"}|${c?.box.flat().join(",") ?? ""}`;
   const m = surfPathMemo.get(memoKey);
   if (m && m.sig === sig) return m.path;
-  const c = surfTrisCache.get(cacheKey);
   let path = closed ? [...points, points[0]] : points;
   // a very heavy model: the elastic side stays straight (draped at the cut)
-  if (c && c.tris.positions.length / 9 <= 600000) path = drapePath(points, closed, c.tris, surfaceFrame(points, normals));
+  if (c && frame && c.tris.positions.length / 9 <= 600000) path = drapePath(points, closed, c.tris, frame);
   if (closed && path.length && path[path.length - 1] !== path[0]) path = [...path, path[0]];
   surfPathMemo.set(memoKey, { sig, path });
   return path;
@@ -48352,7 +48359,7 @@ function surfMarks(winId: string): SceneMark[] {
   // a dragged handle of an areal: its contour draped as it would be cut
   if (surfDraft && surfDraft.winId === winId) {
     const pts = surfDraft.input.contour.map((w) => w.p);
-    out.push({ id: "surf:draft", kind: "polyline", vertices: surfDraped("draft", `sk:${surfDraft.sketchId}`, pts, true, surfDraft.input.normals ?? []), label: "", draft: true, path: true });
+    out.push({ id: "surf:draft", kind: "polyline", vertices: surfDraped("draft", `sk:${surfDraft.sketchId}`, pts, true, surfContourFrame(pts, surfDraft.input.normals ?? [])), label: "", draft: true, path: true });
   }
   if (spaceCoreTools.get(winId) !== SURF_TOOL) return out;
   const tr = surfTraces.get(winId);
@@ -48360,11 +48367,15 @@ function surfMarks(winId: string): SceneMark[] {
   tr.points.forEach((w, k) => out.push({ id: `surf:pt:${k}`, kind: "point", vertices: [w.p], label: k ? "" : "1", draft: true }));
   const pts = tr.points.map((w) => w.p);
   const hov = surfHover.get(winId);
-  if (pts.length >= 2) out.push({ id: "surf:path", kind: "polyline", vertices: surfDraped(`tr:${winId}`, `tr:${winId}`, pts, false, tr.normals), label: "", draft: true, path: true });
-  // the elastic sides: last point → pointer → first point, draped too
+  const frame = surfContourFrame(pts, tr.normals);
+  if (pts.length >= 2) out.push({ id: "surf:path", kind: "polyline", vertices: surfDraped(`tr:${winId}`, `tr:${winId}`, pts, false, frame), label: "", draft: true, path: true });
   if (hov && !tr.busy) {
-    const el = pts.length >= 2 ? [pts[pts.length - 1], hov, pts[0]] : [pts[0], hov];
-    out.push({ id: "surf:elastic", kind: "polyline", vertices: surfDraped(`el:${winId}`, `tr:${winId}`, el, false, tr.normals), label: "", draft: true, path: true });
+    // the triangles gathered cover the pointer's place too (gathered again only when it leaves their box)
+    if (tr.points[0]?.rm) surfTrianglesNow(`tr:${winId}`, winId, `rm:${tr.points[0].rm}`, [...pts, hov]);
+    // the NEXT side, full: last point → pointer
+    out.push({ id: "surf:elastic", kind: "polyline", vertices: surfDraped(`el:${winId}`, `tr:${winId}`, [pts[pts.length - 1], hov], false, frame), label: "", draft: true, path: true });
+    // the side that would CLOSE the contour, barely drawn (from the third point on)
+    if (pts.length >= 2) out.push({ id: "surf:closing", kind: "polyline", vertices: surfDraped(`cl:${winId}`, `tr:${winId}`, [hov, pts[0]], false, frame), label: "", draft: true, ghost: true, path: true });
   }
   return out;
 }
@@ -48373,8 +48384,26 @@ function surfHoverPlane(winId: string): { o: V3; n: V3 } | null {
   if (spaceCoreTools.get(winId) !== SURF_TOOL) return null;
   const tr = surfTraces.get(winId);
   if (!tr || !tr.points.length || tr.busy) return null;
-  const pl = surfaceFrame(tr.points.map((w) => w.p), tr.normals);
+  const pl = surfContourFrame(tr.points.map((w) => w.p), tr.normals);
   return pl ? { o: tr.points[tr.points.length - 1].p, n: pl.n } : null;
+}
+/** MICRO-PT126 · the pointer ON THE MODEL while a contour is clicked: the
+ *  triangles gathered around it crossed by the pointer's ray; on the contour's
+ *  plane only where the ray leaves them (off the model). Measured: `surfMoveMs` */
+// eslint-disable-next-line no-var
+var surfMoveMs: number[] = [];
+function surfHoverAt(winId: string, p: V3 | null, ray?: { o: V3; d: V3 }): V3 | null {
+  const tr = surfTraces.get(winId);
+  if (!p || !ray || !tr || !tr.points.length || tr.busy) return p;
+  const t0 = performance.now();
+  const pts = tr.points.map((w) => w.p);
+  const frame = surfContourFrame(pts, tr.normals);
+  const rm = tr.points[0].rm;
+  const c = rm ? surfTrianglesNow(`tr:${winId}`, winId, `rm:${rm}`, [...pts, p]) : null;
+  const hit = c && frame && c.tris.positions.length / 9 <= 600000 ? surfaceRayHit(ray.o, ray.d, c.tris, frame) : null;
+  surfMoveMs.push(performance.now() - t0);
+  if (surfMoveMs.length > 200) surfMoveMs.shift();
+  return hit ? hit.p : p;
 }
 
 // ── the areal made: handles, corrections (cut again), the Item tab ──────────
@@ -53924,7 +53953,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     hoverAnchor: () => wallHoverAnchor(win.id) ?? alignHoverAnchor(win.id),
     // MICRO-PX3 · «Annota superficie»: the elastic side on the contour's plane
     hoverPlane: () => surfHoverPlane(win.id),
-    onToolHover: (p) => { wallHover.set(win.id, p); if (spaceCoreTools.get(win.id) === SURF_TOOL) surfHover.set(win.id, p); },
+    onToolHover: (p, ray) => { wallHover.set(win.id, p); if (spaceCoreTools.get(win.id) === SURF_TOOL) surfHover.set(win.id, surfHoverAt(win.id, p, ray)); },
     handles: () => [...wallHandles(win.id), ...elevHandles(win.id), ...boxHandles(win.id), ...surfHandles(win.id), ...alignHandles(win.id)],
     onHandle: (e) => { if (!alignOnHandle(win, e) && !elevOnHandle(win, e) && !boxOnHandle(win, e) && !surfOnHandle(win, e)) wallOnHandle(win, e); },
     // MICRO-PX1c · «Agganciati agli spigoli»: a ring of rays around a click of «Dal prospetto»
