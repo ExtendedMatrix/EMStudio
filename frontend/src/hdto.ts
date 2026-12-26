@@ -39,7 +39,7 @@
  */
 
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
-import { ancestorsOf, classOf, edgeTypeFor, nodeTypeForClass } from "./rules";
+import { allowedEdgeTypes, ancestorsOf, classOf, edgeEndpointsRaw, edgeTypeFor, nodeTypeForClass } from "./rules";
 import { sha1Hex } from "./sha1";
 import type { EmDocument, EmEdge, EmNode } from "./types";
 
@@ -73,7 +73,13 @@ export function placeEdgeType(): string | undefined {
 }
 function withinEdgeType(): string | undefined {
   const loc = placeNodeType();
-  return edgeTypeFor(loc, loc);
+  // MICRO-PT125 · a place now also stands in TIME with a place (is_after, changed_from,
+  // has_same_time: the sites' sequence), and the first edge the datamodel allows between
+  // two places is no longer their containment: the one whose only target is a place is
+  const cls = classOf(loc);
+  const all = allowedEdgeTypes(loc, loc);
+  return all.find((e) => { const tg = edgeEndpointsRaw(e).target; return tg.length > 0 && tg.every((c) => c === cls); })
+    ?? edgeTypeFor(loc, loc);
 }
 
 /** The values `StudyNode.data.study_kind` may take — the datamodel's enum

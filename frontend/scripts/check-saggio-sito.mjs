@@ -140,7 +140,9 @@ console.log("\n1 · a place is topography: never HDT-O; the Matrix draws no plac
   const halo = liq.liquid.halos.find((h) => h.id === "sg-1");
   ok(halo && halo.members.includes(study.id) && halo.members.includes("u1"),
      "Graph view · the saggio is a halo; with the layer on the study is in it, beside its unit");
-  ok(!liq.nodes.some((n) => n.node?.node_type === LOC), "…and no place is a disc");
+  // MICRO-PT125 · since MICRO-TESTATE-COERENTI p.13 (E.D., dev.121) the groups are NODES too in the Graph
+  // view, each a disc with its edges, their halos behind them: the place is its disc AND its halo
+  ok(liq.nodes.some((n) => n.id === "sg-1"), "…and the place is a disc too, its halo behind it (TESTATE-COERENTI p.13)");
   const site = liq.liquid.halos.find((h) => h.id === H.sitePlaceId("Aiano"));
   ok(site && site.members.includes("u1"), "…the site is a halo too, of the units in it");
   // the Matrix: every LocationNodeGroup out of the picture, the data intact
