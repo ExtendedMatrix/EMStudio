@@ -5749,6 +5749,9 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           e.stopImmediatePropagation();
           boxStart = { x: e.clientX, y: e.clientY };
           controls.enabled = false;
+          // MICRO-PT128 · as the lasso: the box keeps the pointer when it crosses
+          // a bar over the view (the edit mode's), or it stops at its edge
+          try { renderer.domElement.setPointerCapture(e.pointerId); } catch { /* a synthetic pointer */ }
           return;
         }
         if (lassoDone && e.button === 0) {

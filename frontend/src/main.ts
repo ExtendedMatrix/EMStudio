@@ -50283,7 +50283,9 @@ function drawEditBar(bar: HTMLElement, win: Win, e: ShapeEdit & { sk: Sketch }):
     hint.textContent = t("edit.otherHint");
     bar.appendChild(hint);
   }
-  const foot = row("eb-foot");
+  // the way out: last, on the right of the gestures' row when it fits, else on a line of its own
+  const rows = bar.querySelectorAll<HTMLElement>(":scope > .eb-row");
+  const foot = row("eb-foot", rows[rows.length - 1] ?? bar);
   if (ofUnit) {
     btn(foot, t("pt129.renounce"), "edit-renounce", () => { void assocFinish("cancel"); }, false, t("pt129.renounceTitle"));
     btn(foot, t("pt129.done"), "edit-exit", () => exitShapeEdit(win.id), false, t("pt129.doneTitle", { unit: ofUnit.info.unitName }), false, "primary");

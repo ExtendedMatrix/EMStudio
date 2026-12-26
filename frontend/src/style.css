@@ -9278,8 +9278,8 @@ button.cw-lab:hover { text-decoration: underline; }
 /* MICRO-PT128 p.2 · the edit mode's bar, as the Space's other bars: groups that
    wrap whole, buttons of the theme (light and dark through --scene-ov-*), the
    way out on the right, a finger's size on a coarse pointer */
-.scn-wallbar[data-tool="edit"] { width: min(560px, calc(100% - 110px)); max-width: none; box-sizing: border-box; padding: 8px 10px;
-  display: flex; flex-direction: column; gap: 6px; }
+.scn-wallbar[data-tool="edit"] { width: min(620px, calc(100% - 110px)); max-width: none; box-sizing: border-box; padding: 6px 9px;
+  display: flex; flex-direction: column; gap: 5px; }
 .scn-wallbar[data-tool="edit"] .eb-head { overflow-wrap: anywhere; }
 .scn-wallbar[data-tool="edit"] .eb-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 .scn-wallbar[data-tool="edit"] .eb-group { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
@@ -9289,7 +9289,8 @@ button.cw-lab:hover { text-decoration: underline; }
 .scn-wallbar[data-tool="edit"] .eb-seg > .eb-btn:first-child { border-radius: var(--radius) 0 0 var(--radius); }
 .scn-wallbar[data-tool="edit"] .eb-seg > .eb-btn:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .scn-wallbar[data-tool="edit"] .eb-count { margin-left: 4px; white-space: nowrap; }
-.scn-wallbar[data-tool="edit"] .eb-foot { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; border-top: 1px solid var(--scene-ov-border); padding-top: 6px; }
+.scn-wallbar[data-tool="edit"] .eb-foot { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-left: auto; }
+.scn-wallbar[data-tool="edit"] > .eb-foot { margin-left: 0; }
 .eb-btn { appearance: none; -webkit-appearance: none; min-height: 30px; padding: 3px 10px; box-sizing: border-box; border: 1px solid var(--scene-ov-border); border-radius: var(--radius);
   background: transparent; color: inherit; font: 12px/1.2 var(--font-sans); cursor: pointer; white-space: nowrap; position: relative; }
 .eb-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
