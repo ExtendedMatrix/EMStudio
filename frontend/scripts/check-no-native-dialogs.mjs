@@ -63,6 +63,9 @@ for (const f of files(SRC)) {
   }
   const lines = text.split("\n");
   lines.forEach((line, k) => {
+    // MICRO-PT125 · a method's signature in an interface (`confirm(c: Candidate): void;`,
+    // inspect.ts / study-frame.ts) declares a member, called as `actions.confirm(…)`: not a call
+    if (/^\s*(prompt|confirm|alert)\??\s*\(\s*[A-Za-z_$][\w$]*\??\s*:[^)]*\)\s*:\s*[^;=]+;\s*$/.test(line)) return;
     for (const m of line.matchAll(CALL)) {
       const name = m[3];
       findings.push(`${f.replace(SRC, "src/")}:${k + 1}: ${(m[2] ?? "") + name}(`);
