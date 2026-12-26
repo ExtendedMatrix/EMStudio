@@ -146,7 +146,7 @@ export async function createSplatLayer(E: any, S: any, url: string, kind: SplatK
     const Cls = kind === "rad" ? S.RadStreamScheduler : kind === "lcc2" ? S.Lcc2StreamScheduler : S.SogStreamScheduler;
     sched = new Cls({ splatBudget: opts.splatBudget ?? 3_000_000,
       maxResidentCpuBytes: Math.round(mb * 2) * 1024 * 1024, maxResidentGpuBytes: mb * 1024 * 1024,
-      onError: (e: unknown, u: string) => { err = err ?? `${String((e as Error)?.message ?? e)} (${u.split("/").pop()})`; } });
+      onError: (e: unknown, u: string) => { err = err ?? `${String((e as Error)?.message ?? e)} (${u.split("/").pop()})`; } });   // paths:url — the loader's URL
     sched.setCamera(camera);
     if (typeof sched.setResolutionFromRenderer === "function") sched.setResolutionFromRenderer(camera, renderer);
     try {

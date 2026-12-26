@@ -41,7 +41,7 @@ export interface BucketAnswer {
  *  with its address; `path` is the key (a folder's ends with «/») */
 export interface BucketEntry extends BrowserEntry { address: string; ext: string }
 
-const leaf = (key: string): string => key.replace(/\/$/, "").split("/").pop() ?? key;
+const leaf = (key: string): string => key.replace(/\/$/, "").split("/").pop() ?? key;   // paths:url — a bucket's object key
 
 /** the rows of one or more pages: the folders, then the objects (no repeats) */
 export function bucketEntries(pages: BucketAnswer[], bucket = ""): BucketEntry[] {

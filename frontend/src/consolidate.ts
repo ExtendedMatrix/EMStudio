@@ -150,7 +150,7 @@ export function prepareSource(master: { url: string; path: string } | null, vers
     return { kind: "files", path: master.path, block: "", why: "", from: "master" };
   for (const v of versions) if (reads(v.path)) return { kind: "files", path: v.path, block: "", why: "", from: "version" };
   if (master?.url.startsWith("blend://") && master.path && ext(master.path) === "blend") {
-    const block = decodeURIComponent((master.url.split("#")[1] ?? "").split("/").pop() ?? "");
+    const block = decodeURIComponent((master.url.split("#")[1] ?? "").split("/").pop() ?? "");   // paths:url — the .blend block after #
     return { kind: "blend", path: master.path, block, why: "", from: "master" };
   }
   return { kind: "none", path: "", block: "", why: master?.url ? (master.path ? "format" : "absent") : "nomaster", from: "" };

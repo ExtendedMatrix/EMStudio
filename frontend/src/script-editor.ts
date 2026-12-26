@@ -79,7 +79,7 @@ export function scriptTitle(b: ScriptBuffer, untitled: string): string {
  *  path, no hidden file); null when nothing is left. */
 export function scriptFileName(input: string): string | null {
   let s = input.trim().replace(/\\/g, "/");
-  s = s.slice(s.lastIndexOf("/") + 1);
+  s = s.slice(s.lastIndexOf("/") + 1);   // paths:url — a typed name, its \\ already made / above
   s = s.replace(/\.py$/i, "");
   s = s.replace(/[^\p{L}\p{N}_.\- ]+/gu, "_").replace(/^[.\s]+/, "").trim();
   if (!s) return null;

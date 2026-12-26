@@ -69,10 +69,15 @@ const rs = readFileSync(new URL("../../apps/desktop/src-tauri/src/main.rs", impo
 eq(/\.plugin\(navigation_guard\(\)\)/.test(rs), true, "the navigation guard is registered");
 eq(/RunEvent::Opened \{ urls \} => \{[\s\S]{0,600}bring_forward\(app\)/.test(rs), true, "a deep link brings the window forward (macOS)");
 const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+const Sorg = await import("./sorgenti.mjs");
 const body = main.slice(main.indexOf("export async function openHandoff"), main.indexOf("let pendingHandoffNode"));
 const iPlan = body.indexOf("roomPlan("), iAuth = body.indexOf("loadAuthConfig("), iTauri = body.indexOf("if (isTauri())"), iAssign = body.indexOf("window.location.assign");
 eq(iPlan > 0 && iPlan < iAuth, true, "openHandoff asks the session BEFORE asking the node how to sign in");
-eq(iTauri > 0 && iTauri < iAssign, true, "…and the desktop returns before the page would navigate");
+// MICRO-PT125 · since PT30 openHandoff never navigates (the door, joinHubRoom): the
+// page's navigation to the realm is signIntoNode's, and there the desktop returns first
+const sib = Sorg.dentro(main, "signIntoNode");
+eq(iAssign < 0 && iTauri < 0 && sib.indexOf("if (isTauri())") > 0 && sib.indexOf("if (isTauri())") < sib.indexOf("window.location.assign"), true,
+   "…and the desktop returns before the page would navigate (openHandoff navigates nowhere; signIntoNode returns for the desktop first)");
 
 console.log(`open-in-emstudio: ${checks - fails.length}/${checks} checks`);
 if (fails.length) { for (const f of fails) console.log(`  ✗ ${f}`); process.exit(1); }

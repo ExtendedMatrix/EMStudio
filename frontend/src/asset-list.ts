@@ -1271,7 +1271,7 @@ export function sourceFor(a: AssetRow, tool: Tool, pathOf: (id: string) => strin
   const master = a.versions.find((v) => v.master);
   const mPath = master ? pathOf(master.id) : "";
   const blend = master && master.url.startsWith("blend://") && ext(mPath) === "blend"
-    ? { kind: "blend" as const, path: mPath, block: decodeURIComponent((master.url.split("#")[1] ?? "").split("/").pop() ?? ""), version: master.id }
+    ? { kind: "blend" as const, path: mPath, block: decodeURIComponent((master.url.split("#")[1] ?? "").split("/").pop() ?? ""), version: master.id }   // paths:url — the .blend block after #
     : null;
   const files = [...a.versions.filter((v) => !v.master && !v.tileset)]
     .sort((x, y) => (y.triangles ?? 0) - (x.triangles ?? 0))

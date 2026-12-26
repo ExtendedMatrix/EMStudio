@@ -54,7 +54,7 @@ export function blendBlock(url: string): { file: string; block: string } | null 
   const hash = rest.indexOf("#");
   if (hash >= 0) {
     const tail = rest.slice(hash + 1);
-    return { file: rest.slice(0, hash), block: tail.slice(tail.lastIndexOf("/") + 1) };
+    return { file: rest.slice(0, hash), block: tail.slice(tail.lastIndexOf("/") + 1) };   // paths:url — the .blend block after #
   }
   const i = rest.toLowerCase().lastIndexOf(".blend/");
   if (i < 0) return null;

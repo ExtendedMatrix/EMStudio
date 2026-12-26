@@ -593,7 +593,7 @@ function levelsNamedBy(def: CompiledDef, fid: string): string[] {
   const v = vocabOf(PLACE_LEVELS);
   if (!v || said.trim() === "") return [];
   return v.concepts
-    .map((c) => ({ key: c.concept.slice(c.concept.lastIndexOf("/") + 1), label: c.labels[lang] ?? "" }))
+    .map((c) => ({ key: c.concept.slice(c.concept.lastIndexOf("/") + 1), label: c.labels[lang] ?? "" }))   // paths:url — a concept IRI
     .filter((x) => x.key && x.label.trim())
     .map((x) => ({ key: x.key, at: said.indexOf(lowerWords(x.label)) }))
     .filter((x) => x.at >= 0)

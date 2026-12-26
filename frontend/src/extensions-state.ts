@@ -518,7 +518,7 @@ export function updatesNeedingTrust(updates: ExtUpdate[]): ExtUpdate[] {
 }
 /** a package's short name from its IRI: «…/profile/esempio-statuaria» → «esempio-statuaria» */
 export function nameOfIri(iri: string): string {
-  return iri.replace(/\/+$/, "").split("/").pop() || iri;
+  return iri.replace(/\/+$/, "").split("/").pop() || iri;   // paths:url — an IRI
 }
 
 // ── the state, asked of the bridge ──────────────────────────────────────────

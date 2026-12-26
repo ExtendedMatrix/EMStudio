@@ -349,7 +349,7 @@ export const AI_PROVIDERS: { value: string; label: string }[] = [
  *  refuses it, Settings says so as soon as it is typed. Same test as
  *  `llm_provider.is_excluded_model`. */
 export function isExcludedModel(model: string): boolean {
-  const m = (model || "").trim().toLowerCase().split("/").pop() ?? "";
+  const m = (model || "").trim().toLowerCase().split("/").pop() ?? "";   // paths:url — a model id, org/model
   return m.startsWith("qwen") || m.startsWith("qwq");
 }
 

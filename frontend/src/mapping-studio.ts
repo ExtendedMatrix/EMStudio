@@ -1015,7 +1015,7 @@ function appendTree(d: Doc, s: StudioState, h: StudioHandlers, col: HTMLElement,
       col.appendChild(b);
       if (!folded) walk(kid, `${prefix}${name}/`, dep + 1);
     }
-    for (const r of n.rows) col.appendChild(fieldEl(d, s, h, r, r.name.split("/").pop() ?? r.name, dep));
+    for (const r of n.rows) col.appendChild(fieldEl(d, s, h, r, r.name.split("/").pop() ?? r.name, dep));   // paths:url — a field's path in the record
   };
   walk(top, "", depth);
 }

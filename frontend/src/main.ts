@@ -27108,7 +27108,7 @@ function lmBind(graphId: string, siteId: string | null, entry: { path: string | 
   };
   const before = slots.map((x) => [x.store, headerOf(x.store).composition] as const);
   let path = entry.path;
-  if (path && file?.path) path = lmRelPath(file.path.replace(/[\\/][^\\/]*$/, ""), path);
+  if (path && file?.path) path = lmRelPath(paths.dirname(file.path), path);   // MICRO-PT125 · paths.ts
   const next = bindSite(headerOf(sl.store), graphId, siteId, { path, title: entry.title }).composition;
   for (const x of slots) headerOf(x.store).composition = next;
   const wasDirty = file?.dirty ?? false;
@@ -36292,7 +36292,7 @@ function pt83Handlers(st: Pt83Studio): StudioHandlers {
       let path = f.path;
       if (!path) {
         const ex = s.examples[0]?.path ?? "";
-        const dir = ex.replace(/[\\/][^\\/]*$/, "");
+        const dir = paths.dirname(ex);   // MICRO-PT125 · paths.ts
         const proposed = `${dir}/${String(f.mapping.name ?? "new_mapping")}.json`;
         path = (await askText(t("ms.savePathPrompt"), proposed))?.trim() ?? "";
         if (!path) return;
@@ -73149,7 +73149,7 @@ function assetRows(tb: HTMLElement, a: AL.AssetRow, targets: AL.TargetKey[], b0:
     vt.onclick = (e) => { e.stopPropagation(); if (assetUi.openVer.has(x.id)) assetUi.openVer.delete(x.id); else assetUi.openVer.add(x.id); repaint(); };
     name.append(vt, ` ${x.master ? "◆ master" : "● " + (x.tileset ? t("al.tilesetShort") : x.level || x.name)} `);
     const sm = document.createElement("small");
-    sm.textContent = x.master ? (x.url.split("#")[0].split("/").pop() ?? "") : x.use.join(", ");
+    sm.textContent = x.master ? (x.url.split("#")[0].split("/").pop() ?? "") : x.use.join(", ");   // paths:url — a version's url in the graph
     name.appendChild(sm);
     if (x.loaded_by.length) {
       const u = document.createElement("span");

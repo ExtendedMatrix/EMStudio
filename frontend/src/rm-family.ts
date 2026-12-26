@@ -104,7 +104,8 @@ export function migrateRmAddresses(doc: { graph?: { nodes: GNode[]; edges: GEdge
         const media = /\.3tz$/i.test(url) ? "application/vnd.maxar.archive.3tz+zip" : /tileset\.json$/i.test(url) ? "application/json" : undefined;
         // the one constructor (`addResource`, s3Dgraphy's `add_resource`): built
         // without a graph and pushed, the load being silent (no op, no undo)
-        const r = addResource(null, { name: str(n.name) || url.split("/").pop() || rid, kind: "3d_model", tier: "distribution",
+        const r = addResource(null, { name: str(n.name) || url.split("/").pop() || rid,   // paths:url — the model's url in the graph
+        kind: "3d_model", tier: "distribution",
           packaging: packagingFor(url, isTs), resourceId: rid, files: [{ path: url, ...(media ? { media_type: media } : {}) }] }) as unknown as GNode;
         g.nodes.push(r); byId.set(rid, r);
       }
