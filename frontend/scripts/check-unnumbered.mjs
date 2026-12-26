@@ -33,15 +33,17 @@ const eq = (got, want, what) => { assert.deepEqual(got, want, what); checks++; }
 // 1 · the datamodel copies
 const read = (f) => JSON.parse(fs.readFileSync(`${SRC}assets/${f}`, "utf8"));
 const dm = read("s3Dgraphy_node_datamodel.json");
-eq(dm.s3Dgraphy_data_model_version, "1.6.56", "node datamodel 1.6.56 (1.6.55 this MICRO; 1.6.56 MICRO-LG12, the proxy not drawn yet)");
+// MICRO-PT125 · the datamodel has moved on: 1.6.55 (this MICRO) or later
+const vn = (v) => v.split(".").map(Number).reduce((a, x) => a * 1000 + x, 0);
+ok(vn(dm.s3Dgraphy_data_model_version) >= vn("1.6.55"), `node datamodel 1.6.55 or later (1.6.55 this MICRO; 1.6.56 MICRO-LG12) — ${dm.s3Dgraphy_data_model_version}`);
 const el = dm.stratigraphic_nodes.StratigraphicNode.properties.unnumbered;
 eq([el.em_json, el.value], ["data.unnumbered", "boolean"], "the element data.unnumbered, boolean");
 const tr = read("datamodel_translations.json");
-eq(tr.version, "1.26", "translations 1.26 (1.25 this MICRO; 1.26 MICRO-LG12, proxy_status)");
+ok(vn(tr.version) >= vn("1.25"), `translations 1.25 or later (1.25 this MICRO; 1.26 MICRO-LG12) — ${tr.version}`);
 eq([tr.node_elements.unnumbered.label.en, tr.node_elements.unnumbered.label.it],
    ["Without number", "Senza numero"], "its label EN + IT");
 const cn = read("s3Dgraphy_connections_datamodel.json");
-eq(cn.s3Dgraphy_connections_model_version, "1.6.61", "connections 1.6.61");
+ok(vn(cn.s3Dgraphy_connections_model_version) >= vn("1.6.61"), `connections 1.6.61 or later — ${cn.s3Dgraphy_connections_model_version}`);
 ok(cn.edge_types.is_in_functional_unit.allowed_connections.source.includes("NegativeStratigraphicUnit"),
    "a USN may be a member of a functional unit");
 

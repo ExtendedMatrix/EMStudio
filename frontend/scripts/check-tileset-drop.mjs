@@ -157,12 +157,17 @@ const rsEntries = (x = "tileset_X", withRoot = true) => [
   ok(/it holds some\/ \(0 json, 0 tiles\); a tileset package holds tileset\.json/.test(r.says), `…said: ${r.says}`);
 }
 const A3 = new URL("../../../3D-survey-collection/cesium_exporter/archive_3tz.py", import.meta.url).pathname;
-if (existsSync(A3)) {
+// MICRO-PT125 · 3DSC's writer packs through dtcstamp (≥ 0.1.5, write_canonical_3tz): the s3Dgraphy venv's
+// Python has it (an editable install of the dtcstamp beside), the system's may not — asked, else skipped and said
+const A3PY = [new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname, "python3"]
+  .find((p) => { try { execFileSync(p, ["-I", "-c", "import dtcstamp; dtcstamp.write_canonical_3tz"], { stdio: "ignore" }); return true; } catch { return false; } });
+if (existsSync(A3) && !A3PY) console.log("· no Python here with dtcstamp ≥ 0.1.5: the canonical .3tz case skipped");
+if (existsSync(A3) && A3PY) {
   const dir = `${WORK}/canon`;
   mkdirSync(`${dir}/Geometry`, { recursive: true });
   writeFileSync(`${dir}/tileset.json`, rootDoc(""));
   writeFileSync(`${dir}/Geometry/lod1_0.b3dm`, "c1");
-  execFileSync("python3", ["-I", "-c", `import importlib.util,sys
+  execFileSync(A3PY, ["-I", "-c", `import importlib.util,sys
 s=importlib.util.spec_from_file_location('a3',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
 m.write_3tz(sys.argv[2],sys.argv[3])`, A3, dir, `${WORK}/canon.3tz`]);
   const t = await D.treeOfDrop([{ path: "canon.3tz", blob: await fileBlob(`${WORK}/canon.3tz`) }]);
@@ -175,7 +180,7 @@ m.write_3tz(sys.argv[2],sys.argv[3])`, A3, dir, `${WORK}/canon.3tz`]);
   const c = counted(D.blobSource(await fileBlob(`${WORK}/canon.3tz`)));
   const r2 = await D.recognise(await D.openArchive(c), "canon.3tz", true);
   eq([r2.form, c.reads()], ["package", 2], "…recognised with 2 reads (the tail, tileset.json), not its directory read twice");
-} else console.log("· 3DSC's archive_3tz.py not beside: the canonical .3tz case skipped");
+} else if (!existsSync(A3)) console.log("· 3DSC's archive_3tz.py not beside: the canonical .3tz case skipped");
 
 // MICRO-DROP-3TZ-GRANDE · E.D.'s 6.5 GB archive (236 607 entries, ZIP64, its
 // directory 16.8 MB: opened by the index), read in place when it is here

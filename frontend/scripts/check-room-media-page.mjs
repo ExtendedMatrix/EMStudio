@@ -225,7 +225,8 @@ for (const E of engines) {
     await page.waitForFunction(() => document.querySelectorAll('.mv-cell[data-unreadable="expired"]').length >= 1, null, { timeout: 20000 }).catch(() => {});
     const expired = await page.evaluate(() => ({ n: document.querySelectorAll('.mv-cell[data-unreadable="expired"]').length,
       title: document.querySelector('.mv-cell[data-unreadable="expired"]')?.title ?? "" }));
-    ok(expired.n >= 1 && /sign in again/.test(expired.title), `${E.name} · the access over (401): «sign in again», not a broken frame`, expired);
+    // MICRO-PT125 · PT117: the node's verb is «log in» (never «sign in»)
+    ok(expired.n >= 1 && /log in again/.test(expired.title), `${E.name} · the access over (401): «log in again», not a broken frame`, expired);
     // ── two rooms open: each asks its own ──────────────────────────────────
     await page.evaluate(() => window.__EM_DRAG__.useToken("AT-ticket"));
     await page.evaluate(([n, r]) => window.__EM_DRAG__.openNodeRead(n, r), [NODE, ROOM2]);

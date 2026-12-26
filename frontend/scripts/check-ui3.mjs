@@ -132,7 +132,9 @@ const en = C.dictionaryOf("en"), it = C.dictionaryOf("it");
 const used = new Set([...main.matchAll(/"((?:who\.tab|wplace|pubflow|conn\.serviceHead|conn\.serviceAsking|conn\.noRoomYet|who\.space(?:Out|NoNode|Down))[\w.]*)"/g)].map((m) => m[1]));
 ok(!/"pub\.embargo/.test(main), "no key of the flow left in the old «pub.» family");
 for (const k of ["who.tab.me.done", "who.tab.where.warn", "who.tab.space.todo", "pubflow.need.room", "conn.serviceHead", "conn.noRoomYet"]) used.add(k);
-const missing = [...used].filter((k) => !en[k] || !it[k] || en[k] === it[k] && !/^\{/.test(en[k]));
+// MICRO-PT125 · a plural key (tn: «.one» / «.other», pubflow.whatLine) is said by its two forms
+const said = (d, k) => d[k] ?? d[`${k}.other`];
+const missing = [...used].filter((k) => !said(en, k) || !said(it, k) || said(en, k) === said(it, k) && !/^\{/.test(said(en, k)));
 eq(missing, [], `every MICRO-UI3 text in EN and IT (${used.size} keys)`);
 
 console.log(`check-ui3: ${checks} checks passed`);
