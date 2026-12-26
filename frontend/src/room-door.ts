@@ -8,7 +8,14 @@
  *   · 4503 `room_unreadable` — the room's document does not open, it needs a
  *     repair; `may_repair` says whether THIS person may make it;
  *   · `host_info.room_fault` — the room opens, but a fault is open on it
- *     (`origin`: store / document / rights), with `may_repair` too.
+ *     (`origin`: store / document / rights), with `may_repair` too;
+ *   · on HTTP (MICRO-PT128 p.3): a `503` with `X-EM-Room-Unreadable: true`
+ *     and `code: "room_unreadable"` in the body, and in every 5xx the case
+ *     number `X-EM-Problem: P-1A2B3C4D` (for a `500`, `problem` in the body
+ *     too). The node's CORS does not expose those two headers today (its
+ *     `expose_headers`), so a page on another origin reads the BODY: the
+ *     `code` always, the case number of a 500 always, the case number of an
+ *     intended 5xx only where the header can be read.
  *
  * What this module decides is pure (the checks call it): the words, the name
  * of the file the work not yet arrived is set aside in, the summary of that
@@ -72,4 +79,31 @@ export function unreadableWords(room: string, f: DoorFrame): { head: string; nex
 export function faultWords(room: string, f: DoorFrame): string {
   const origin = f.origin === "rights" || f.origin === "store" || f.origin === "document" ? f.origin : "other";
   return t(`rdoor.fault.${origin}`, { room }) + " " + (f.may_repair ? t("rdoor.unreadableMay") : t("rdoor.unreadableAsk"));
+}
+
+/** MICRO-PT128 p.3 · a node's answer that says «this room does not open»:
+ *  the header when the page can read it, else the body's `code` (DTC8) */
+export function isRoomUnreadableAnswer(status: number, header: string | null, body: unknown): boolean {
+  if (status !== 503) return false;
+  if ((header ?? "").toLowerCase() === "true") return true;
+  return !!body && typeof body === "object" && (body as { code?: unknown }).code === "room_unreadable";
+}
+
+/** MICRO-PT128 p.3 · the case number of a node's 5xx (DTC8: `P-` and eight
+ *  hex digits), from `X-EM-Problem` or the body's `problem`; null when none */
+export function problemCaseOf(header: string | null, body: unknown): string | null {
+  const ok = (v: unknown): string | null => (typeof v === "string" && /^P-[0-9A-F]{8}$/i.test(v.trim()) ? v.trim().toUpperCase() : null);
+  return ok(header) ?? ok(body && typeof body === "object" ? (body as { problem?: unknown }).problem : null);
+}
+
+/** «/v1/rooms/abc/open?x=1» → «/v1/rooms/…/open»: the route, never a room's name */
+export function routeOfUrl(url: string): string {
+  let p = url;
+  try { p = new URL(url).pathname; } catch { p = url.split("?")[0]; }
+  return p.replace(/\/v1\/(rooms|files|studies|graphs|problems)\/[^/]+/g, "/v1/$1/…");
+}
+
+/** the line a 5xx with its case number leaves: what to give to whoever looks after the node */
+export function problemCaseWords(status: number, route: string, kase: string, node: string): string {
+  return t("rdoor.problemCase", { status: String(status), route, case: kase, node });
 }

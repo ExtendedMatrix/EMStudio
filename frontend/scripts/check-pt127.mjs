@@ -119,6 +119,22 @@ for (const lang of ["en", "it"]) {
 setLang("en");
 
 // p.4 · the site's name: read from the datamodel
+// MICRO-PT128 p.3 · the node's signals on HTTP, in the form DTC8 writes them
+ok(DOOR.isRoomUnreadableAnswer(503, "true", null), "door · http · 503 + X-EM-Room-Unreadable: true");
+ok(DOOR.isRoomUnreadableAnswer(503, null, { code: "room_unreadable", may_repair: false }), "door · http · 503 with only the body's code (the header not exposed to another origin): recognised");
+ok(!DOOR.isRoomUnreadableAnswer(503, null, { detail: "cannot tell whether the room exists right now" }), "door · http · the stranger's 503 (no header, no code): not a broken room");
+ok(!DOOR.isRoomUnreadableAnswer(500, "true", { code: "room_unreadable" }), "door · http · only a 503 says it");
+eq(DOOR.problemCaseOf("P-1A2B3C4D", null), "P-1A2B3C4D", "case · X-EM-Problem read");
+eq(DOOR.problemCaseOf(null, { detail: "Something went wrong…", problem: "P-00ff00aa" }), "P-00FF00AA", "case · a 500's body `problem` read (when the header is not exposed)");
+eq([DOOR.problemCaseOf("1A2B3C4D", null), DOOR.problemCaseOf("P-XYZ", { problem: 7 }), DOOR.problemCaseOf(null, null)], [null, null, null], "case · nothing else is a case number");
+eq(DOOR.routeOfUrl("https://nodo.example.org/v1/rooms/Scavo%202026/open?x=1"), "/v1/rooms/…/open", "case · the route without the room's name");
+for (const lang of ["en", "it"]) {
+  setLang(lang);
+  const w = DOOR.problemCaseWords(503, "/v1/rooms/…/open", "P-1A2B3C4D", "127.0.0.1:8000");
+  ok(w.includes("P-1A2B3C4D") && w.includes(lang === "en" ? "whoever looks after the node" : "chi si occupa del nodo"), `case · ${lang} · the line gives the number and whom to give it to`, w);
+}
+setLang("en");
+
 // MICRO-PT128 p.1 · the vendored datamodel is s3Dgraphy 1.6.93 (1.6.0.dev245): the field is declared, the writing is on
 eq(SITE.originSiteField(), "origin_site", "site · the vendored datamodel declares origin_site (data.origin_site): written");
 const dm192 = path.join(S3D, "src/s3dgraphy/JSON_config/s3Dgraphy_node_datamodel.json");
@@ -209,7 +225,7 @@ eq(ERR.systemOf({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Ap
 
 // the texts: every new key in English and in Italian
 const EN = M.dictionaryOf("en"), IT = M.dictionaryOf("it");
-const mine = Object.keys(EN).filter((k) => /^(keep\.|errrep\.|rdoor\.(aside|repaired|restored|pending|nothingPending|andMore|reopen|notNow|saveCopy|unreadable|repairRoom|understood|fault)|rip\.note\.|rip\.ref\.kept)/.test(k));
+const mine = Object.keys(EN).filter((k) => /^(keep\.|errrep\.|rdoor\.(aside|repaired|restored|pending|nothingPending|andMore|reopen|notNow|saveCopy|unreadable|repairRoom|understood|fault|problemCase)|rip\.note\.|rip\.ref\.kept)/.test(k));
 ok(mine.length > 90, `texts · the new keys (${mine.length})`);
 eq(mine.filter((k) => !IT[k]), [], "texts · every one in Italian too");
 const pure = checks;
@@ -258,6 +274,10 @@ if (pw && fs.existsSync(DIST)) {
       }
       if (p === "/v1/problems/consent" && req.method === "DELETE") { node.withdrawn += 1; return json(200, { withdrawn: true, deleted: 2 }); }
       if (p === "/v1/rooms/rotta/repair") return json(200, { room: "rotta", title: "", current: { revision: 7, reads: false, error: "cut" }, findings: [{ code: "file.truncated", key: "file.truncated", severity: "does_not_open", message: "The file stops at line 37.", where: { line: 37 } }], needs_repair: true, methods: [{ method: "repair", available: true, saved: { g: { nodes: 3, edges: 2 } }, lost: [], held: [], sha256: "abc" }], recommended: "repair", proposal: { method: "repair", available: true, sha256: "abc" }, basis: { revision: 7 } });
+      // MICRO-PT128 p.3 · a broken room seen from another origin (the body only), and the case numbers of DTC8
+      if (p === "/v1/rooms/rotta-http/open") { res.writeHead(503, { "Content-Type": "application/json", "Retry-After": "300", "X-EM-Problem": "P-0BAD0503" });
+        res.end(JSON.stringify({ detail: "This room does not open…", code: "room_unreadable", room: "rotta-http", may_repair: false, repair: null })); return; }
+      if (p === "/v1/pt128/boom") return json(500, { detail: "Something went wrong on this node. The problem is recorded as P-0BAD0500…", problem: "P-0BAD0500" });
       if (p.startsWith("/v1/")) return json(404, { detail: "not here" });
       res.writeHead(404); res.end();
     });
@@ -450,6 +470,22 @@ if (pw && fs.existsSync(DIST)) {
     ok((await dialogText("room-unreadable")).includes(W("owner", "proprietario")) && await page.locator("[data-app-dialog=room-unreadable] [data-dialog-cancel]").count() === 0, `${R.name} · C · whoever may not repair it: whom to ask, no repair offered`);
     await shot("7-room-unreadable-ask");
     await page.click("[data-app-dialog=room-unreadable] [data-dialog-ok]");
+    // H · MICRO-PT128 p.3 · the door read from the body (a 503 without X-EM-Room-Unreadable,
+    // as a page on another origin sees it), and the case numbers said once in the Log
+    {
+      const v = await page.evaluate((u) => window.__EM_DRAG__.pt128Door(u, "rotta-http"), PAGE);
+      eq(v, "no-access", `${R.name} · H · a 503 with only the body's code: the door stays shut`);
+      await page.waitForSelector("[data-app-dialog=room-unreadable]", { timeout: 20000 });
+      ok((await dialogText("room-unreadable")).includes(W("does not open", "non si apre")), `${R.name} · H · …and says «does not open» (read from the body)`);
+      await page.click("[data-app-dialog=room-unreadable] [data-dialog-ok]");
+      eq(await page.evaluate((u) => window.__EM_DRAG__.pt128NodeFetch(`${u}/v1/pt128/boom`), PAGE), 500, `${R.name} · H · a 500 of the node`);
+      await page.evaluate((u) => window.__EM_DRAG__.pt128NodeFetch(`${u}/v1/pt128/boom`), PAGE);
+      await page.waitForTimeout(300);
+      const logText = await page.evaluate(() => JSON.stringify(window.__EM_DRAG__.log().map((e) => e.message)));
+      ok(logText.includes("P-0BAD0503") && logText.includes("/v1/rooms/…/open") && !logText.includes("rotta-http/open"), `${R.name} · H · the 503's case number in the Log, with the route and not the room's name`);
+      ok(logText.includes("P-0BAD0500"), `${R.name} · H · the 500's case number (from X-EM-Problem or the body) in the Log`);
+      eq((logText.match(/P-0BAD0500/g) ?? []).length, 1, `${R.name} · H · the same case said once`);
+    }
     eq(errors, [], `${R.name} · no page error`);
     await context.close();
 

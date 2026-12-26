@@ -4753,6 +4753,9 @@ window.__EM_SCENE__ = () => {
   openDoc: (docId: string) => requestDoc(docId, { from: activeWin(), reading: null })?.id ?? null,
   /** K1/K2 · join a room with a token (as the sign-in would), the status line,
    *  and the room's settings panel */
+  // MICRO-PT128 p.3 · the room's door (/open) and the one road to the node, as a check asks them
+  pt128Door: (url: string, room: string) => roomDoorCheck(url, room),
+  pt128NodeFetch: (url: string) => nodeAuthFetch(url).then((r) => r.status),
   joinRoom: (url: string, room: string, token: string | null) => {
     hubToken = token;
     void askNodeWhoIAm(url).then(() => connectToHub(url, room, token));
@@ -15439,9 +15442,13 @@ async function roomDoorCheck(node: string, room: string): Promise<DoorVerdict> {
   try {
     const r = await nodeAuthFetch(`${base}/v1/rooms/${encodeURIComponent(room)}/open`);
     // MICRO-PT127 p.3 · a room that does not open because it is broken says so at the door
-    if (r.status === 503 && r.headers.get("X-EM-Room-Unreadable") === "true") {
-      void roomUnreadableSay(room, await r.json().catch(() => null) as Record<string, unknown> | null);
-      return "no-access";
+    // MICRO-PT128 p.3 · …read from the body too: the node's CORS does not expose the header
+    if (r.status === 503) {
+      const body = await r.clone().json().catch(() => null) as Record<string, unknown> | null;
+      if (ROOMDOOR.isRoomUnreadableAnswer(r.status, r.headers.get("X-EM-Room-Unreadable"), body)) {
+        void roomUnreadableSay(room, body);
+        return "no-access";
+      }
     }
     access = r.ok ? "yes" : r.status === 401 ? "unauthenticated" : (r.status === 403 || r.status === 404) ? "no" : null;
   } catch { access = null; }
@@ -28619,6 +28626,7 @@ async function nodeAuthFetch(url: string, init: RequestInit = {}): Promise<Respo
     return fetch(url, { ...init, headers });
   };
   const answer = await send();
+  if (answer.status >= 500) void nodeProblemCase(url, answer);
   if (answer.status !== 401 || !hubToken) return answer;
   // …the one retry. Silent on purpose: somebody whose token turned over while
   // they were reading should see nothing at all.
@@ -28628,6 +28636,22 @@ async function nodeAuthFetch(url: string, init: RequestInit = {}): Promise<Respo
     renderStatusLine();
   }
   return answer;
+}
+/** MICRO-PT128 p.3 · every 5xx of the node carries its case number (DTC8,
+ *  `X-EM-Problem`, and `problem` in a 500's body): said once in the Log, with
+ *  the route and never a room's name, so the person has the number to give. */
+const nodeCasesSaid = new Set<string>();
+async function nodeProblemCase(url: string, answer: Response): Promise<void> {
+  try {
+    let body: unknown = null;
+    if (answer.status === 500 && /json/.test(answer.headers.get("Content-Type") ?? "")) body = await answer.clone().json().catch(() => null);
+    const kase = ROOMDOOR.problemCaseOf(answer.headers.get("X-EM-Problem"), body);
+    if (!kase || nodeCasesSaid.has(kase)) return;
+    nodeCasesSaid.add(kase);
+    let node = url;
+    try { node = shortNode(new URL(url).origin); } catch { /* as written */ }
+    logWarn(ROOMDOOR.problemCaseWords(answer.status, ROOMDOOR.routeOfUrl(url), kase, node));
+  } catch { /* a courtesy: never in the way of the answer */ }
 }
 /** `nodeApi` over the one road */
 function nodeHttp(base: string): NodeApi {
