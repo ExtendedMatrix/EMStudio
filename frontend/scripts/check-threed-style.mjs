@@ -79,7 +79,10 @@ if (before) {
   // 1.6.46 (MICRO-A-PROPRIO-EREDITATO) changed one `_comment` only, 1.6.47
   // (MICRO-D-GIS-DOCUMENTI) the containers' block only; 1.6.48 (MICRO-PL06
   // part 0, E.D. 18 Nov 2026) the default edge angle 1° → 30°
-  ok(before.version === "1.6.44" && ["1.6.45", "1.6.46", "1.6.47", "1.6.48"].includes(rules.version), `1.6.44 → ${rules.version}`);
+  // MICRO-PT125 · the rules have moved on (1.6.49 … today): the version asked is any after 1.6.44; the table below
+  // still says that, against 1.6.44, only the edges of the 3D styles have changed
+  const vn = (v) => v.split(".").map(Number).reduce((a, x) => a * 1000 + x, 0);
+  ok(before.version === "1.6.44" && vn(rules.version) > vn("1.6.44"), `1.6.44 → ${rules.version}`);
   // the 1.6.44 reading, as palette.ts read it then (edges show false = the contour)
   const was = (k) => {
     const st = before.node_styles[k]?.style; const m = st?.material?.rgba_color; if (!m) return null;

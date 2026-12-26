@@ -4,7 +4,11 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 const SRC = new URL("../src/", import.meta.url).pathname;
-const b = await esbuild.build({ entryPoints: [`${SRC}tile-image-side.ts`], bundle: true, format: "esm", write: false, logLevel: "silent" });
+// MICRO-PT125 · Vite's `?worker&inline` (the worker PF1 added) as check-tile-upload does: a constructor never called here
+const worker = { name: "vite-worker", setup(bb) {
+  bb.onResolve({ filter: /\?worker/ }, () => ({ path: "w", namespace: "vite-worker" }));
+  bb.onLoad({ filter: /.*/, namespace: "vite-worker" }, () => ({ contents: "export default class W {}", loader: "js" })); } };
+const b = await esbuild.build({ entryPoints: [`${SRC}tile-image-side.ts`], bundle: true, format: "esm", write: false, logLevel: "silent", plugins: [worker] });
 const M = await import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
 let n = 0;
 const eq = (a, e, what) => { assert.deepEqual(a, e, what); n++; };

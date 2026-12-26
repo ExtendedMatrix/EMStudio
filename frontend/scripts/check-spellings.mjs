@@ -163,7 +163,8 @@ for (const [old, canon] of PAIRS) {
     // node datamodel 1.6.12: the US also carries its genre (`stratigraphic_kind`);
     // 1.6.13: and the code it came in with (`source_code`, USS for a coating…)
     // 1.6.36: and the BR the type of the end (`end_reason`)
-    const def = els.filter((r) => r.field !== "stratigraphic_kind" && r.field !== "source_code" && r.field !== "end_reason");
+    // 1.6.55 (MICRO-LG11): and a unit not numbered yet (`unnumbered`; check moved by MICRO-PT125)
+    const def = els.filter((r) => r.field !== "stratigraphic_kind" && r.field !== "source_code" && r.field !== "end_reason" && r.field !== "unnumbered");
     eq(def.map((r) => r.field), ["definition"], `${t} carries definition`);
     eq(def[0].value, "concept", `${t}.definition is a concept`);
     eq(def[0].em_json, "data.definition", `${t}.definition lives in data.definition`);
@@ -190,17 +191,24 @@ for (const [old, canon] of PAIRS) {
   // and unit (`data.measure`, `data.unit`).
   ok(!fields("property").includes("definition"), "a PropertyNode has no definition");
   eq(R.nodeElements("property").map((r) => [r.field, r.em_json]),
-    [["concept", "data.concept"], ["measure", "data.measure"], ["unit", "data.unit"]],
-    "a PropertyNode carries concept (1.6.48), measure and unit (1.6.51)");
+    [["concept", "data.concept"], ["measure", "data.measure"], ["unit", "data.unit"],
+     // MICRO-PT125 · what the datamodel declared after: the validity in time, the proxy's placeholder,
+     // the reading's condition, a bag's container and a count's class and part (nodes 1.6.5x–1.6.8x)
+     ...["valid_from", "valid_to", "valid_from_latest", "valid_to_earliest", "valid_from_epoch", "valid_to_epoch",
+         "valid_from_doubtful", "placeholder", "reading_condition", "container", "find_class", "find_part"].map((f) => [f, `data.${f}`])],
+    "a PropertyNode carries concept (1.6.48), measure and unit (1.6.51), and the elements declared after them");
   // 1.6.46 (MICRO-B-DOCUMENTI-MEDIA): a catalogue's stamp is an element of the
   // document, not a definition (the Inspector says it in the catalogue's line)
   // 1.6.48 (MICRO-K-DEFINIZIONE-E-PASSI, E.D. 17 Nov 2026, the MICRO-A proposal
   // approved 14 Nov): a document says when it was acquired and until when it holds
   // (`data.acquired`, `data.valid_until`) — dates, not a definition
   ok(!fields("document").includes("definition"), "a document has no definition");
-  eq(R.nodeElements("document").filter((r) => r.field !== "catalog_stamp").map((r) => [r.field, r.em_json]),
-    [["acquired", "data.acquired"], ["valid_until", "data.valid_until"]],
+  // MICRO-PT125 · the two of 1.6.48 come first; what the datamodel declared after them (a borehole's
+  // collar, the document's type…) follows, each read at its own data.<field>
+  const docEls = R.nodeElements("document").filter((r) => r.field !== "catalog_stamp").map((r) => [r.field, r.em_json]);
+  eq(docEls.slice(0, 2), [["acquired", "data.acquired"], ["valid_until", "data.valid_until"]],
     "a document carries acquired and valid_until (1.6.48)");
+  eq(docEls.filter(([f, j]) => j !== `data.${f}`), [], "…and every element after them at data.<field>");
 
   const cp = R.conceptParts;
   eq(cp({ concept: "https://x.invalid/c", label: "strato di crollo" }),
