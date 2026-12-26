@@ -68,7 +68,7 @@ const types = read("frontend/src/shell/types.ts"), sce = read("frontend/src/scri
 const icons = read("frontend/src/window-icons.ts"), pkg = JSON.parse(read("frontend/package.json"));
 eq([M.WINDOW_TYPE_META.console?.labelKey, M.WINDOW_TYPE_META.script?.labelKey], ["win.console", "win.script"], "two window types, named");
 ok(/^\s*console: '<rect/m.test(icons) && /^\s*script: '<path/m.test(icons), "…each with its line icon");
-ok(/"console",\s*"script",\s*\];/.test(main), "…both in the head's type selector");
+ok(/"console",\s*"script",\s*(?:\/\/[^\n]*\n\s*)*\.\.\.\(LC_ON \? \["data-cube"[^\n]*\n\];/.test(main), "…both in the head's type selector (the lab's Data cube after them, MICRO-PT11; check moved by MICRO-PT125)");
 ok(/BETA_TYPES[^;]*\["console", "script"\]/.test(main) && /if \(BETA_TYPES\.has\(tt\)\) b\.append\(" ", betaMark\(\)\)/.test(main), "…marked «beta» in it (beta.ts)");
 ok(/betaMark\(doc\)/.test(sce) && /note\.dataset\.beta = "1"/.test(read("frontend/src/console-window.ts")), "…and in their own heads");
 ok(!/[Ee]xperimental|[Ss]perimental/.test((i18n.match(/"pyc\.helpText": "[^"]*"/g) ?? []).join("")), "no «experimental» left in the console's words (COR11 checked)");
@@ -85,7 +85,8 @@ eq([tp.arrangement.layout.a.dir, tp.arrangement.layout.a.a.win, tp.arrangement.l
    ["col", "editor", "console", "canvas"], "…the console UNDER the editor, the graph on the right");
 const builtin = ws.slice(ws.indexOf("const BUILTIN_WORKSPACES"), ws.indexOf("export const PARKED_WORKSPACES"));
 // MICRO-SEG02 p.0 · Scripting is ALSO the seventh built-in tab (last, after Schede)
-ok(/\n  SCRIPTING,\n\];/.test(builtin) && (builtin.match(/^\s*id: "/gm) ?? []).length === 6, "…and the seventh built-in tab, last");
+// MICRO-PT125 · since MICRO-PT32 the Setup tab is the first of the built-ins: Scripting the eighth, still last
+ok(/\n  SCRIPTING,\n\];/.test(builtin) && (builtin.match(/^\s*id: "/gm) ?? []).length === 7, "…and the eighth built-in tab (Setup first since PT32), last");
 // MICRO-SEG02 p.4 · the editor's list: CodeMirror's autocomplete fed by the bridge's /py/complete (the console's Tab's answer)
 ok(/autocompletion\(\{ override: \[completeFromSession\]/.test(sce) && /completionKeymap/.test(sce), "the editor completes from the session (autocomplete, Ctrl+Space)");
 ok(/asAnswer\(await host\.complete!\(before\)/.test(sce) && /a\.signature/.test(sce), "…the same answer as the console: kinds, and the signature in the list");

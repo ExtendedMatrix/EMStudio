@@ -39,6 +39,10 @@ const FORMS = {
     why: "the extractors lit in the Space (MICRO-PT14/16, corrected by PT19): the EM glyph" },
   "scn-paleo-glyph": { node: "the reading of a spot height cited by a palaeosurface", form: "render_mode:spot_glyphs",
     modifiers: ["hollow", "neutral"], why: "render_modes.spot_glyphs (MICRO-PT9): the relation with the interface" },
+  // MICRO-PT125 · PT35 (lab): the pin of a landscape unit's footprint draws the unit's own shape — its
+  // node_styles entry (shape, fill, border) read by the renderer's style, as the Matrix draws it
+  "scn-lfp-glyph": { node: "the landscape units (UT, UT0, district)", form: "node_style:landscape",
+    why: "the footprints of the landscape units in the Space (PT35): the node's style, never a shape of its own" },
 };
 
 // ── 1 · every DOM glyph the Space creates is registered ──
@@ -73,6 +77,12 @@ for (const [cls, f] of Object.entries(FORMS)) {
     const at = SCENE.indexOf(`className = \`${cls}`);
     ok(/innerHTML\s*=\s*set\.glyphHtml/.test(SCENE.slice(at, at + 600)), `${cls}: the element is filled with the EM glyph (innerHTML = set.glyphHtml)`);
     ok(/glyphHtml:\s*extGlyphHtml\(/.test(MAIN), `${cls}: main.ts builds glyphHtml with extGlyphHtml (the rules' glyph)`);
+  } else if (kind === "node_style") {
+    // the markup is the node style's shape (landscape-footprints.ts: shapeGlyphSvg of the renderer's style)
+    const LF = readFileSync(`${SRC}landscape-footprints.ts`, "utf8");
+    const at = SCENE.indexOf(`className = "${cls}"`);
+    ok(/innerHTML\s*=\s*it\.glyphHtml/.test(SCENE.slice(at, at + 300)), `${cls}: the element is filled with the item's glyph`);
+    ok(/const st = d\.style\(type\);[\s\S]{0,600}glyphHtml: shapeGlyphSvg\(st\)/.test(LF), `${cls}: landscape-footprints.ts builds it from the node's style (shapeGlyphSvg(d.style(type)))`);
   } else if (kind === "render_mode") {
     const mode = RULES.render_modes?.[key];
     ok(!!mode, `${cls}: render_modes.${key} exists`);

@@ -101,7 +101,9 @@ assert.ok(!/"conflict\.chip": "⚑/.test(i18n), "the conflict chip has no flag o
 const main = readFileSync(`${SRC}main.ts`, "utf8");
 for (const id of ["sync.conflict", "room.read_only"])
   assert.ok(main.includes(`stateSign("${id}")`), `main.ts draws ${id} from the list`);
-assert.ok(/roleStateId\(said\)/.test(main), "the identity chip draws the role from the list");
+// MICRO-PT125 · since MICRO-UI3 the role is drawn in the chip's panel (connection.ts, «the room, the role and the sync»)
+assert.ok(/roleStateId\(said\)/.test(main) || /const role = roleStateId\(s\.role\);\s*\n\s*if \(role\) signs\.appendChild\(stateBadge\(role\)\)/.test(readFileSync(`${SRC}connection.ts`, "utf8")),
+  "the identity chip draws the role from the list");
 checks += 4;
 // «Find here…» on a missing file: the desktop asks with the native file dialog
 // (the same @tauri-apps/plugin-dialog `open` as the other pickers), the browser
