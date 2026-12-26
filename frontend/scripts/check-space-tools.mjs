@@ -242,7 +242,8 @@ ok(/if \(spaceCoreTools\.get\(win\.id\) === SURF_TOOL\) return surfClick\(win, h
 ok(/a === "confirm"\) \{ void surfFinish\(win\); return true; \}/.test(main) && /a === "cancel" && surfCancel\(win\)/.test(main) && /a === "delete" && surfUndoPoint\(win\)/.test(main),
    "the areal: Enter closes and cuts, Esc clears, Backspace takes the last point back");
 ok(/hoverPlane: \(\) => surfHoverPlane\(win\.id\)/.test(main) && /hoverPlane\?: \(\) => \{ o: V3; n: V3 \} \| null;/.test(scene), "the elastic side on the contour's plane (not the horizontal one)");
-ok(/drapePath\(points, closed, c\.tris, surfaceFrame\(points, normals\)\)/.test(main), "the contour drawn DRAPED on the model while clicking");
+ok(/drapePath\(points, closed, c\.tris, frame\)/.test(main) && /function surfContourFrame\(points: V3\[\], normals: Array<V3 \| null>, cacheKey\?: string\)/.test(main)
+   && /\[pts\[pts\.length - 1\], hov\], false, frame\)/.test(main) && /\[hov, pts\[0\]\], false, frame\)/.test(main), "the contour drawn DRAPED on the model while clicking — MICRO-PT126: in the CONTOUR's frame, the elastic side too");
 ok(/const models = surfaceModels\(points\);[\s\S]{0,200}models\.length > 1\) return \{ why: t\("surf\.twoRms"/.test(main), "a contour on two models refused (refine in Blender)");
 ok(/const first = h\.focusTiles\?\.\(rmKey, box\) \?\? null;/.test(main) && /focus\(box: any \| null\): void;/.test(read("tiles3d.ts")), "on a tileset the leaves under the contour forced and waited for before the cut");
 ok(/renderPxSourceRows\(box, tr\.points, prefs\.annotate/.test(main), "the two modes of the proxy's document and the switch in the areal's Tool tab (the shared rows)");
@@ -260,7 +261,7 @@ ok(/function alignReadingOf\(vs: V3\[\]\) \{\s*return vs\.length >= 2 \? reading
 ok(/chain\.addFreeExtraction\(st, doc, r\.trace, \{ regionData: r\.regionData, result: r\.result, on: rm,/.test(main), "written as the Viewer's reading: an extractor of the document, its place ON the model clicked");
 ok(/if \(first && first\.doc !== w\.doc\) \{ toast\(t\("align\.otherDoc"/.test(main), "its points on ONE document's models (a click on another's refused, said)");
 ok(/const w = elevPointOf\(hit, null\);/.test(main) && /spaceCoreTools\.get\(win\.id\) === ALIGN_TOOL\) && pxPrefs\(\)\.edgeSnap \? 10 : 0/.test(main), "«Snap to the mesh's edges» as «From elevation» (the ring at the click)");
-ok(/\.\.\.surfMarks\(win\.id\), \.\.\.alignMarks\(win\.id\)\]/.test(main) && /hoverAnchor: \(\) => wallHoverAnchor\(win\.id\) \?\? alignHoverAnchor\(win\.id\)/.test(main),
+ok(/\.\.\.surfMarks\(win\.id\), (\.\.\.surfEditMarks\(win\.id\), )?\.\.\.alignMarks\(win\.id\)\]/.test(main) && /hoverAnchor: \(\) => wallHoverAnchor\(win\.id\) \?\? alignHoverAnchor\(win\.id\)/.test(main),
    "the live preview: the points, the elastic side, the fitted line with the reading");
 ok(/\.\.\.surfHandles\(win\.id\), \.\.\.alignHandles\(win\.id\)\]/.test(main) && /!alignOnHandle\(win, e\)/.test(main) && /a === "delete" && alignDeleteActive\(\)/.test(main),
    "correction: handles on the selected alignment (drag, «+», X)");

@@ -382,6 +382,19 @@ function meshChecks(m, label) {
     }
   }
   ok(offModel === 0, `the pointer on the model in every probe (${offModel} off)`);
+  // a click INSIDE a mortar joint: its triangle's normal is tilted, the surface's around it is not
+  {
+    const j = on(2.5, 1.1);                    // x = 2.5: a vertical joint
+    const tilted = [[0.83, 0, 0.56], [0.83, 0, 0.56]];
+    const nn = S.surfaceNormalNear([j], wall, 0.15, tilted[0]);
+    ok(nn && nn[2] > 0.97, `a click in a joint: the mean normal around it faces the wall (n·z ${nn && nn[2].toFixed(3)}; the click's own 56° off)`);
+    const two = [on(1, 1), j];
+    const fBad = S.surfaceFrame(two, tilted), fGood = S.surfaceFrame(two, two.map(() => nn));
+    const hp = on(2.5, 1.45);
+    const bad = plen(S.drapePath([j, hp], false, wall, fBad)) / Math.hypot(...hp.map((q, k) => q - j[k]));
+    const good = plen(S.drapePath([j, hp], false, wall, fGood)) / Math.hypot(...hp.map((q, k) => q - j[k]));
+    ok(good <= 1.6, `…the side along the joint drawn in that plane: ${good.toFixed(2)} × the chord (in the click's own plane ${bad.toFixed(2)} ×)`);
+  }
   ok(worst <= 1.6, `no preview longer than 1.6 × its chord: worst ${worst.toFixed(3)} over ${tot} pointers (1–4 points, every direction)`);
   ok(worstTri <= 1.6, `surfaceFrame of the elastic side's own points, made robust: worst ${worstTri.toFixed(3)}`);
   ok(astrayOld > 0, `the old plane of three points measured astray (${astrayOld} previews over 1.6 ×, worst ${worstOld.toFixed(1)} ×)`);
@@ -435,6 +448,47 @@ function meshChecks(m, label) {
     ok(per < 25, `a move on 320 000 triangles: ${per.toFixed(1)} ms (the index built once, ${first.toFixed(0)} ms)`);
     console.log(`  · a move of the pointer on 320 000 triangles: ${per.toFixed(1)} ms (index once: ${first.toFixed(0)} ms)`);
   }
+}
+
+// ---------- 11 · MICRO-PT126 p.3: separate and join, on triangles ----------
+{
+  // a grid of w × h unit squares on the plane z = 0 (two triangles each), shifted by (ox, oy)
+  const grid = (w, h, ox = 0, oy = 0, z = 0) => {
+    const positions = [], indices = [];
+    for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) positions.push(ox + i, oy + j, z);
+    const id = (i, j) => j * (w + 1) + i;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) indices.push(id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j), id(i + 1, j + 1), id(i, j + 1));
+    return { positions, indices };
+  };
+  const fr = { c: [0, 0, 0], n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0], rms: 0, max: 0 };
+  const A = grid(4, 3);
+  const mA = S.meshMeasures(A);
+  ok(mA.area === 12 && mA.triangles === 24 && mA.islands === 1 && mA.loops === 1 && mA.perimeter === 14, "measures of a 4 × 3 sheet: 12 m², 24 triangles, one island, one border of 14 m");
+  // separate the left column (triangles of i = 0)
+  const sel = []; for (let j = 0; j < 3; j++) sel.push(j * 8, j * 8 + 1);
+  const sp = S.separateMesh(A, sel);
+  const mp = S.meshMeasures(sp.part), mr = S.meshMeasures(sp.rest);
+  ok(mp.area + mr.area === 12 && mp.triangles + mr.triangles === 24 && mp.area === 3, `separate: ${mp.area} + ${mr.area} = 12 m², ${mp.triangles} + ${mr.triangles} triangles (no hole, no overlap)`);
+  ok(S.separateMesh(A, []) === null && S.separateMesh(A, Array.from({ length: 24 }, (_, i) => i)) === null, "separate: nothing chosen, or everything, is not a separation");
+  // join the two back: one sheet again, nothing doubled
+  const j1 = S.joinMeshes([sp.rest, sp.part], fr);
+  const mj = S.meshMeasures(j1);
+  ok(Math.abs(mj.area - 12) < 1e-9 && mj.triangles === 24 && mj.islands === 1 && j1.overlap < 1e-9, `join of the two parts: one island, 12 m², 24 triangles, overlap ${j1.overlap}`);
+  ok(S.contoursOfMesh(j1).length === 1 && S.contoursOfMesh(j1)[0].length === 4, "its contour read off the triangles: one ring, the four corners (the collinear points simplified away)");
+  // two islands far apart stay two islands
+  const j2 = S.joinMeshes([grid(2, 2), grid(2, 2, 5, 0)], fr);
+  const m2 = S.meshMeasures(j2);
+  ok(m2.islands === 2 && m2.area === 8 && S.contoursOfMesh(j2).length === 2, "join of two islands apart: one shape, two islands, two contours, 8 m²");
+  // an area covered twice is kept once (the second sheet overlaps the first by 1 × 2)
+  const j3 = S.joinMeshes([grid(2, 2), grid(2, 2, 1, 0)], fr);
+  const m3 = S.meshMeasures(j3);
+  ok(Math.abs(m3.area - 6) < 1e-9 && Math.abs(j3.overlap - 2) < 1e-9 && m3.islands === 1, `join with an overlap: ${m3.area.toFixed(3)} m² (4 + 4 − 2), the 2 m² covered twice kept once`);
+  // the same footprint on another layer (10 cm in front) is not an overlap: both kept
+  const j4 = S.joinMeshes([grid(2, 2), grid(2, 2, 0, 0, 0.1)], fr);
+  ok(Math.abs(S.meshMeasures(j4).area - 8) < 1e-9 && j4.overlap === 0, "join of two layers 10 cm apart: both kept (another surface, not a double cover)");
+  // islands found by shared position (welded), not by index
+  const isl = S.meshIslands(j2);
+  ok(isl.count === 2, "meshIslands: two");
 }
 
 console.log(`check-surface-annotation: ${n} checks passed`);
