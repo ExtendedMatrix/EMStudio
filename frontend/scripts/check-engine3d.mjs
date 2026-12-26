@@ -19,6 +19,10 @@ let checks = 0;
  *  cannot: the import is the file's URL, here its name */
 const viteUrl = { name: "vite-url", setup(b) {
   b.onResolve({ filter: /\?url$/ }, (a) => ({ path: a.path, namespace: "vite-url" }));
+  // MICRO-PT125 · Vite's `?worker&inline` (tile-image-side.ts) as check-tile-upload does: a constructor that
+  // is never called here — the engine's bundle is measured, not run
+  b.onResolve({ filter: /\?worker/ }, () => ({ path: "w", namespace: "vite-worker" }));
+  b.onLoad({ filter: /.*/, namespace: "vite-worker" }, () => ({ contents: "export default class W {}", loader: "js" }));
   b.onLoad({ filter: /.*/, namespace: "vite-url" }, (a) => ({
     contents: `export default ${JSON.stringify("url:" + a.path.replace(/\?url$/, "").split("/").pop())};`, loader: "js" }));
 } };

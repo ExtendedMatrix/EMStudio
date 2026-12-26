@@ -191,8 +191,21 @@ repo = os.path.join(D, "nas"); os.makedirs(repo)
 def sub(path, pat, rep):
     t = open(path, encoding="utf-8").read(); t2 = re.sub(pat, rep, t, count=1, flags=re.M); assert t2 != t, (path, pat)
     open(path, "w", encoding="utf-8").write(t2)
-for n in ("esempio-statuaria", "facemesh_fit"):
-    assert E.build(os.path.join(EX, n), output_dir=repo)["ok"]
+# MICRO-PT125 · the scenario does not follow em-profiles' own version of the example (0.1.0 → 0.1.1 on 20 Dec):
+# a copy pinned to a version — its manifest, its profile, the declaration of its examples
+def pin(src, v):
+    for f, pat, rep in (("em-extension.toml", r'^version = "[^"]+"', 'version = "%s"' % v), ("profile.json", r'"version": "[^"]+"', '"version": "%s"' % v)):
+        t = open(os.path.join(src, f), encoding="utf-8").read(); assert re.search(pat, t, flags=re.M), (src, f)
+        open(os.path.join(src, f), "w", encoding="utf-8").write(re.sub(pat, rep, t, count=1, flags=re.M))
+    for f in os.listdir(os.path.join(src, "examples")):
+        p = os.path.join(src, "examples", f); doc = json.load(open(p, encoding="utf-8"))
+        for e in doc.get("header", {}).get("profiles") or []:
+            if e.get("iri") == IRI: e["version"] = v
+        json.dump(doc, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+base = os.path.join(D, "base", "esempio-statuaria"); shutil.copytree(os.path.join(EX, "esempio-statuaria"), base)
+pin(base, "0.1.0")
+for n in (base, os.path.join(EX, "facemesh_fit")):
+    assert E.build(n, output_dir=repo)["ok"]
 E.server_generate(repo)
 X.post("/extensions/repos/add", {"url": repo, "name": "nas"}); X.post("/extensions/repos/sync", {})
 s, r = X.post("/extensions/repos/install", {"repo": "nas", "id": "facemesh_fit", "trust": True, "trust_requires": True})
@@ -202,13 +215,7 @@ s, r = X.post("/extensions/updates", {})
 out["none"] = [s, r["check"]["updates"]]
 # newer ones: the data of esempio-statuaria (a patch), facemesh_fit with one permission more
 sep = os.path.join(D, "src", "esempio-statuaria"); shutil.copytree(os.path.join(EX, "esempio-statuaria"), sep)
-sub(os.path.join(sep, "em-extension.toml"), r'^version = "0\\.1\\.0"', 'version = "0.1.1"')
-sub(os.path.join(sep, "profile.json"), r'"version": "0\\.1\\.0"', '"version": "0.1.1"')
-for f in os.listdir(os.path.join(sep, "examples")):
-    p = os.path.join(sep, "examples", f); doc = json.load(open(p, encoding="utf-8"))
-    for e in doc.get("header", {}).get("profiles") or []:
-        if e.get("iri") == IRI: e["version"] = "0.1.1"
-    json.dump(doc, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+pin(sep, "0.1.1")
 fm = os.path.join(D, "src", "facemesh_fit"); shutil.copytree(os.path.join(EX, "facemesh_fit"), fm)
 sub(os.path.join(fm, "em-extension.toml"), r'^version = "[^"]+"', 'version = "0.9.1"')
 sub(os.path.join(fm, "em-extension.toml"), r'^(  files = .*)$', r'\\1\\n  network = "Scarica il modello di riferimento dal suo archivio"')

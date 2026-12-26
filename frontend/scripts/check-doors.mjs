@@ -392,7 +392,7 @@ console.log("\n6 · MICRO-PT106: the works under embargo, in the community too; 
   ok(/function pt93FramesEligible[^\n]*\n[^\n]*\n  if \(!WORKS_ON\) return false;/.test(main), "the works' frames of the Matrix: lab only");
   ok(/crown: WORKS_ON \? pt92CrownInput\(st\) : undefined/.test(main) && /input\.crown \? "pt92\.thing" : "pt106\.thing"/.test(src("study-setup.ts")),
      "the Study setup: the crowned works only in the lab, a head that does not name them in the community");
-  ok(/offeredEdges\(allowedEdgeTypes\(from, to\)\)/.test(src("add-menu.ts")) && /validity === "valid" \? offeredEdges\(allowedEdgeTypes\(src, tgt\)\)/.test(main),
+  ok(/offeredEdges\(allowedEdgeTypes\(from, to\)\)/.test(src("add-menu.ts")) && /(validity === "valid" \? |validity === "generic" \? \[GENERIC_EDGE\] : )offeredEdges\(allowedEdgeTypes\(src, tgt\)\)/.test(main),   // PT124 · the connector's menu reads the guardian first (MICRO-PT125)
      "the menus of the edges (Add, a connector drawn) offer no membership of a work in the community");
   ok((main.match(/endReasonsOffered\(END_REASONS, /g) ?? []).length === 2, "both menus of the type of end («End in…», the BR's panel) read endReasonsOffered");
   ok(/!FM_ON && LAB\) return book;/.test(main) && /FM_ON \? "pt40" : "pt106"/.test(main), "the community's phrase of the membership is neutral (pt106.phrase.*)");
