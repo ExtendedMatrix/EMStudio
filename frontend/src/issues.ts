@@ -66,6 +66,10 @@ export interface IssueFixers {
   rename?: { label: string; run: (nodeId: string, name: string) => void };
   /** a degraded edge → the relation chosen (`reverse`: the arrow turned) */
   retype?: (edgeId: string, edgeType: string, reverse: boolean) => void;
+  /** MICRO-PT124 §4 · a cycle that came from outside (a file, an import, a
+   *  room): the relations on it, one to take away (`edgeId`); `edgeLabel`
+   *  names a relation in the interface's words */
+  removeRelation?: { placeholder: string; edgeLabel: (edgeType: string) => string; run: (edgeId: string) => void };
   /** MICRO-OTTIMIZZA-3 p.4 · a degraded edge between a PROPERTY and a DOCUMENT
    *  is cured with the extractor in between (never `has_documentation`, which
    *  the datamodel still admits): `between(source type, target type)` says the
@@ -612,13 +616,33 @@ export function issues(src: IssueSources): Issue[] {
   }
 
   // ── G1 · cycles: the order of the Matrix cannot be drawn ─────────────────
+  // MICRO-PT124 §4 · from the warning to the relations of the cycle, one to
+  // take away: each relation between two consecutive units of the road
+  const rx = fx.removeRelation;
+  const cycleCure = (ring: string[]): IssueFix | undefined => {
+    if (!rx) return undefined;
+    const options: Array<{ value: string; label: string }> = [];
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      for (const e of doc.graph.edges ?? []) {
+        if (!e.id || ((e.attributes ?? {}) as Record<string, unknown>).removed) continue;
+        if ((e.source === a && e.target === b) || (ring.length === 2 && e.source === b && e.target === a && i === 0))
+          if (!options.some((o) => o.value === e.id))
+            options.push({ value: e.id, label: `${name(e.source)} — ${rx.edgeLabel(String(e.edge_type ?? ""))} → ${name(e.target)}` });
+      }
+    }
+    return options.length ? { kind: "pick", placeholder: rx.placeholder, options, run: (v: string) => rx.run(v) } : undefined;
+  };
   for (const c of orderContradictions(nodes, doc.graph.edges ?? [])) {
+    const fix = cycleCure(c.nodes);
     if (c.kind === "cycle")
       push({ node: c.nodes[0], sev: "warn", rule: "cycle",
-             txt: t("issues.cycle", { path: [...c.nodes, c.nodes[0]].map(name).join(" → "), k: String(c.nodes.length) }) });
+             txt: t("issues.cycle", { path: [...c.nodes, c.nodes[0]].map(name).join(" → "), k: String(c.nodes.length) }),
+             ...(fix ? { fix } : {}) });
     else
       push({ node: c.nodes[0], sev: "warn", rule: "cycle",
-             txt: t("issues.sameTimeOrdered", { a: name(c.nodes[0]), b: name(c.nodes[1]) }) });
+             txt: t("issues.sameTimeOrdered", { a: name(c.nodes[0]), b: name(c.nodes[1]) }),
+             ...(fix ? { fix } : {}) });
   }
 
   // ── DEV29 B2 → DEV30 D3 · the same lot, two events NOT linked ───────────
