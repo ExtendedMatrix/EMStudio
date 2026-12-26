@@ -88203,8 +88203,10 @@ const trainingDoor = new TD.TrainingDoor({
   web: !isTauri(),
   bridge: () => bridgeUrl(),
   node: () => servingNode() || null,
-  // the bearer only to the session's node, in the header (never needed: reading is public)
-  headersFor: (url): Record<string, string> => (hubToken && trainingNodeIsSession(url) ? { Authorization: `Bearer ${hubToken}` } : {}),
+  // the bearer only to the session's node (never needed: reading is public) — and by THE ONE ROAD,
+  // nodeAuthFetch, which renews it (MICRO-PT125: a bearer written here went out stale and unrenewed)
+  fetch: ((url: RequestInfo | URL, init?: RequestInit) =>
+    (hubToken && trainingNodeIsSession(String(url)) ? nodeAuthFetch(String(url), init) : fetch(url, init))) as typeof fetch,
 });
 function trainingNodeIsSession(url: string): boolean {
   let origin: string;
