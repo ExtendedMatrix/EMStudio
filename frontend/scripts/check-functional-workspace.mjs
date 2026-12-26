@@ -484,7 +484,9 @@ try {
        "…the card says who proposed it");
     const room = ai.find((p) => /Columnade \(echo\)/.test(p.name) && !/entrance/.test(p.name));
     await o.page.click(`.fp-card[data-fp-key="${room.key}"] [data-fp-accept]`);
-    await waitSaid(o.page, /accettata · 5 membri · paradati: proposta da AI \(echo-1, \d{4}-\d\d-\d\d\), accettata da/, "Accetta: the words name the paradata");
+    // MICRO-PT128 p.5 · the count read from the proposal: the document is a copy of E.D.'s
+    // TempluMare v11, which moves (VAct.02 had five members, it has six since VSF125)
+    await waitSaid(o.page, new RegExp(`accettata · ${room.members.length} membri · paradati: proposta da AI \\(echo-1, \\d{4}-\\d\\d-\\d\\d\\), accettata da`), `Accetta: the words name the paradata (${room.members.length} members)`);
     st = await fp(o.page);
     const r = st.proposals.find((p) => p.key === room.key), c = st.proposals.find((p) => p.key === room.parent);
     eq([r.status, c.status], ["accepted", "accepted"], "…accepting the room accepted its container too");
