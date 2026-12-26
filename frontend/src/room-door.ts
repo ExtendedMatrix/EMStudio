@@ -22,6 +22,7 @@
  * work. The page's glue (dialogs, the disk, reopening) is main.ts's.
  */
 import { t, tn } from "./i18n";
+import { edgeLabel } from "./rules";
 
 /** what a door frame says, read defensively (an older node sends less) */
 export interface DoorFrame {
@@ -46,13 +47,34 @@ export function setAsideName(room: string, at: Date, word: string): string {
   return `${safe}-${word}-${stamp}.em.json`;
 }
 
-/** an operation in words, short: «update dating · US12», «add node», «delete edge e4» */
+/** an operation in words, short, in the reader's language (MICRO-PT128 p.7:
+ *  the verbs translated — add, change, remove — the relation by the
+ *  datamodel's label): «change name · US12», «add US13», «remove the relation
+ *  US1 → US2 (is after)». The `.ops.json` set aside keeps the wire's form. */
 export function opWords(op: Record<string, unknown>, nameOf: (id: string) => string | null = () => null): string {
-  const verb = String(op.op ?? "op").replace(/_/g, " ");
-  const id = String(op.node_id ?? op.edge_id ?? op.id ?? "");
-  const field = op.field ? ` ${String(op.field)}` : "";
-  const who = id ? (nameOf(id) ?? id) : "";
-  return `${verb}${field}${who ? ` · ${who}` : ""}`;
+  const kind = String(op.op ?? "op");
+  const nm = (id: unknown): string => (typeof id === "string" && id ? (nameOf(id) ?? id) : "");
+  const node = (op.node && typeof op.node === "object" ? op.node : {}) as { id?: string; name?: string };
+  const edge = (op.edge && typeof op.edge === "object" ? op.edge : null) as { source?: string; target?: string; edge_type?: string } | null;
+  const rel = (k: string): string => edge
+    ? t(k, { from: nm(edge.source), to: nm(edge.target), rel: edge.edge_type ? edgeLabel(edge.edge_type) : "" })
+    : t("rdoor.op.other", { op: kind.replace(/_/g, " "), who: nm(op.edge_id ?? op.id) });
+  switch (kind) {
+    case "add_node": return t("rdoor.op.addNode", { who: (typeof node.name === "string" && node.name) || nm(node.id) || nm(op.node_id) });
+    case "delete_node": case "remove_node": return t("rdoor.op.removeNode", { who: nm(op.node_id ?? node.id) });
+    case "update_node": case "update_field": {
+      const who = nm(op.node_id);
+      const listed = Array.isArray(op.fields) ? (op.fields as Array<{ field?: unknown }>).map((f) => String(f?.field ?? "")).filter(Boolean) : [];
+      const fields = op.field ? [String(op.field)] : listed.length ? listed
+        : op.patch && typeof op.patch === "object" ? Object.keys(op.patch as object) : [];
+      // the three fields every node has, in words; a data field keeps its key
+      const uniq = [...new Set(fields)].map((f) => t(`rdoor.field.${f}`, undefined, "") || f);
+      return uniq.length ? t("rdoor.op.change", { field: uniq.join(", "), who }) : t("rdoor.op.changeNode", { who });
+    }
+    case "add_edge": return rel("rdoor.op.addEdge");
+    case "delete_edge": case "remove_edge": return rel("rdoor.op.removeEdge");
+    default: return t("rdoor.op.other", { op: kind.replace(/_/g, " "), who: nm(op.node_id ?? op.edge_id ?? op.id) }).replace(/ · $/, "");
+  }
 }
 
 /** what the person had done and had not arrived, in one sentence and a list */

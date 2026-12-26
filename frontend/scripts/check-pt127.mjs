@@ -103,7 +103,29 @@ eq((await KEEP.keepBeforeSave({ ...io, dir: async () => null }, "/w/Scavo.em.jso
 // p.2–3 · the room's door
 eq([M.isDoorClose(4409), M.isDoorClose(4503), M.isDoorClose(1006), M.isDoorClose(4403)], [true, true, false, false], "door · 4409 and 4503 are the room's word; 1006 (network) and 4403 (permission) are not");
 eq(DOOR.setAsideName("Templum Mare", new Date("2026-12-26T09:41:07.123Z"), "not-arrived"), "Templum_Mare-not-arrived-2026-12-26T09-41-07.em.json", "door · the name of the work set aside: the room, what, when");
-eq(DOOR.opWords({ op: "update_field", node_id: "u1", field: "name" }, (id) => (id === "u1" ? "US12" : null)), "update field name · US12", "door · an operation in words");
+// MICRO-PT128 p.7 · the verbs translated (add, change, remove), the relation by the datamodel's label
+{
+  const nameOf = (id) => ({ u1: "US12", u2: "US13" })[id] ?? null;
+  const OPS = [
+    [{ op: "update_field", node_id: "u1", field: "name" }, "change the name · US12", "cambiare il nome · US12"],
+    [{ op: "update_node", node_id: "u1", patch: { description: "x" }, fields: [{ field: "description", value: "x", ts: "t" }] }, "change the description · US12", "cambiare la descrizione · US12"],
+    [{ op: "update_node", node_id: "u1", patch: { data: {} }, fields: [{ field: "data.dating", value: "x", ts: "t" }] }, "change data.dating · US12", "cambiare data.dating · US12"],
+    [{ op: "add_node", node: { id: "u9", name: "US99", node_type: "US" } }, "add US99", "aggiungere US99"],
+    [{ op: "delete_node", node_id: "u2" }, "remove US13", "togliere US13"],
+    [{ op: "add_edge", edge: { id: "e1", source: "u1", target: "u2", edge_type: "is_after" } }, "add the relation US12 → US13 (", "aggiungere la relazione US12 → US13 ("],
+    [{ op: "delete_edge", edge: { id: "e1", source: "u1", target: "u2", edge_type: "is_after" } }, "remove the relation US12 → US13 (", "togliere la relazione US12 → US13 ("],
+  ];
+  for (const lang of ["en", "it"]) {
+    setLang(lang);
+    for (const [op, en, it] of OPS) { const w = DOOR.opWords(op, nameOf); ok(w.startsWith(lang === "it" ? it : en), `door · ${lang} · «${w}»`, w); }
+    ok(!/(update|add|delete)_(node|edge|field)/.test(OPS.map(([o]) => DOOR.opWords(o, nameOf)).join(" ")), `door · ${lang} · no wire verb left in the list`);
+  }
+  setLang("it");
+  const relIt = DOOR.opWords(OPS[4][0], nameOf);
+  setLang("en");
+  const relEn = DOOR.opWords(OPS[4][0], nameOf);
+  ok(relIt !== relEn, `door · the relation's label follows the language («${relEn}» / «${relIt}»)`);
+}
 eq(DOOR.readDoorFrame({ may_repair: "yes", method: "restore" }).may_repair, false, "door · may_repair only when the node says true");
 for (const lang of ["en", "it"]) {
   setLang(lang);
@@ -225,7 +247,7 @@ eq(ERR.systemOf({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Ap
 
 // the texts: every new key in English and in Italian
 const EN = M.dictionaryOf("en"), IT = M.dictionaryOf("it");
-const mine = Object.keys(EN).filter((k) => /^(keep\.|errrep\.|rdoor\.(aside|repaired|restored|pending|nothingPending|andMore|reopen|notNow|saveCopy|unreadable|repairRoom|understood|fault|problemCase)|rip\.note\.|rip\.ref\.kept)/.test(k));
+const mine = Object.keys(EN).filter((k) => /^(keep\.|errrep\.|rdoor\.(aside|repaired|restored|pending|nothingPending|andMore|reopen|notNow|saveCopy|unreadable|repairRoom|understood|fault|problemCase|op\.|field\.)|rip\.note\.|rip\.ref\.kept)/.test(k));
 ok(mine.length > 90, `texts · the new keys (${mine.length})`);
 eq(mine.filter((k) => !IT[k]), [], "texts · every one in Italian too");
 const pure = checks;
@@ -436,6 +458,9 @@ if (pw && fs.existsSync(DIST)) {
     const said = await dialogText("room-repaired");
     ok(said.includes(W("has been repaired: open it again", "è stata riparata: riaprila")), `${R.name} · A · 4409 recognised: «…repaired: open it again»`, said);
     ok(new RegExp(W("\\d+ changes? you had made", "\\d+ modific[ah]e? che avevi fatto")).test(said) && said.includes("US1"), `${R.name} · A · what had not arrived is said, by name`, said);
+    // MICRO-PT128 p.7 · the verb in the reader's language, no wire word
+    ok(said.includes(W("change the name · US1", "cambiare il nome · US1")) && !/update[ _]node|update[ _]field/.test(said), `${R.name} · A · the change named with a translated verb («${W("change", "cambiare")}…»)`, said);
+    await shot("5b-room-repaired-verbs");
     const dl = await dlP;
     ok(!!dl && new RegExp(W("not-arrived", "non-arrivato")).test(dl.suggestedFilename()), `${R.name} · A · …and set aside (a download on the web: ${dl?.suggestedFilename()})`);
     if (dl) {
