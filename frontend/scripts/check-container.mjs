@@ -478,7 +478,11 @@ const freshReport = () => ({ addedGraphs: [], mergedGraphs: [], mergedNodes: 0,
   for (const door of ["openDocument", "openRecentFile"]) {
     const body = Sorg.dentro(main, door);
     ok(body, `the parser finds ${door}: a rename must fail here, not pass on ""`);
-    ok(Sorg.chiama(body, "loadContainerDocument"),
+    // MICRO-PT111 put the load card between: a door calls openEmJsonText, which
+    // seats through seatEmJsonText, which calls the container reader (MICRO-PT125)
+    ok(Sorg.chiama(body, "loadContainerDocument")
+       || (Sorg.chiama(body, "openEmJsonText") && Sorg.chiama(Sorg.dentro(main, "openEmJsonText"), "seatEmJsonText")
+           && Sorg.chiama(Sorg.dentro(main, "seatEmJsonText"), "loadContainerDocument")),
        `${door} opens through the container reader`);
     ok(!Sorg.chiama(body, "loadDocument"),
        `…and never through the single-graph door, which refuses a container`);

@@ -108,7 +108,9 @@ eq(M.outcomeLines({ ok: false, status: "refused", output: "", error: "il grafo �
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const main = read("frontend/src/main.ts"), html = read("frontend/index.html"), i18n = read("frontend/src/i18n.ts");
 const bridge = read("tools/em_bridge.py"), emPy = read("tools/em_py.py"), css = read("frontend/src/style.css");
-ok(!/btn-tool-console|Console Python|Python console/i.test(html), "index.html has no word of the console (off: nothing)");
+// MICRO-PT125: PT118's settings.aiHint names «em.ai in the Python console» among the AI's users — a sentence about
+// the provider, not the console's: what must not be in index.html is an element of the console (a button, a label)
+ok(!/btn-tool-console|(id|class|data-i18n)="[^"]*console|>\s*(Console Python|Python console)\s*</i.test(html), "index.html has no element of the console (off: nothing)");
 // MICRO-COR11 · out of «Funzioni sperimentali»: the button for everyone, marked «beta»
 // MICRO-SEG29 · Tools went: the console is the row `console` of Window (menu-table.ts), for everyone
 ok(/cmd\("console", "tools\.console", "btn-tool-console"/.test(read("frontend/src/menu-table.ts"))
@@ -120,7 +122,7 @@ ok(/t\("ui\.beta"\)/.test(read("frontend/src/console-window.ts")), "the window's
 ok(!/prefKey: "emstudio\.console\.window\.v1"/.test(main), "no floating panel (MICRO-TIL002)");
 ok(/\| "console"/.test(read("frontend/src/workspace.ts")) && /console: \{ icon: windowIcon\("console"\), labelKey: "win\.console" \}/.test(read("frontend/src/workspace.ts")),
    "…a window type «console» with its icon and name");
-ok(/"console",\s*"script",\s*\];/.test(main), "…chosen from the head's selector, beside the Script Editor");
+ok(/"console",\s*"script",\s*(?:\/\/[^\n]*\n\s*)*\.\.\.\(LC_ON \? \["data-cube"[^\n]*\n\];/.test(main), "…chosen from the head's selector, beside the Script Editor (the Data cube of the lab after them, MICRO-PT11; check moved by MICRO-PT125)");
 ok(/\["console", "tile-consolebody", deps\.mountConsole\]/.test(read("frontend/src/shell/types.ts")), "…a surface of the shell (mounted once, never rebuilt by a repaint)");
 ok(/if \(getLocale\(\) !== sig\)/.test(main), "…rebuilt only by the language");
 ok(/console: \(\) => openConsoleWindow\(\)/.test(main), "the hook opens it");
@@ -129,7 +131,7 @@ ok(keys.length >= 26, `the console's words (${keys.length})`);   // MICRO-COR11:
 for (const k of keys) eq((i18n.match(new RegExp(`"${k.replace(".", "\\.")}":`, "g")) ?? []).length, 2, `${k}: EN and IT`);
 const used = [...read("frontend/src/console-window.ts").matchAll(/t\("(pyc\.[A-Za-z]+)"/g)].map((m) => m[1]);
 for (const k of new Set(used)) ok(keys.includes(k), `${k} used and translated`);
-ok(/"\/py\/history"/.test(bridge) && /^BRIDGE_LEVEL = (8[2-9]|9\d|[1-9]\d\d)/m.test(bridge) && /^LEVEL = (8[2-9]|9\d)/m.test(emPy), "the bridge: /py/history in the table, level 82 or later");
+ok(/"\/py\/history"/.test(bridge) && /^BRIDGE_LEVEL = (8[2-9]|9\d|[1-9]\d\d)/m.test(bridge) && Number(/^LEVEL = (\d+)/m.exec(emPy)?.[1]) >= 82, "the bridge: /py/history in the table, level 82 or later");
 ok(/const BRIDGE_LEVEL_WANTED = (8[2-9]|9\d|[1-9]\d\d);/.test(main), "the page wants 82 or later");
 ok(/^\.pyc \{/m.test(css), "its style");
 // MICRO-SEG09 · each kind its ink, from the chrome's roles
