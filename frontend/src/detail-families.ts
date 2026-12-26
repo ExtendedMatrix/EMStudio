@@ -28,6 +28,8 @@ export type NodeFamilyKey =
   | "units_real"
   | "units_virtual"
   | "special_finds"
+  | "landscape"
+  | "samples"
   | "continuity"
   | "epochs"
   | "documents"
@@ -42,6 +44,7 @@ export type NodeFamilyKey =
   | "dtc"
   | "narrative"
   | "hdto"
+  | "cidoc"
   | "other";
 
 export type EdgeFamilyKey =
@@ -60,6 +63,8 @@ export type EdgeFamilyKey =
   | "dtc"
   | "narrative"
   | "hdto"
+  | "landscape"
+  | "samples"
   | "other"
   | "generic";
 
@@ -114,6 +119,13 @@ export const NODE_FAMILY_TABLE: NodeFamilyDef[] = [
     classes: ["SpecialFindUnit", "ReusedSpecialFind", "VirtualSpecialFindUnit", "SeriesOfVirtualSpecialFindUnit"],
     matrix: true, graph: true,
   },
+  // MICRO-PT125 · the families of the classes the datamodel added after this
+  // table (nodes 1.6.6x–1.6.8x), each named after its own section of the
+  // datamodel: landscape_nodes (UT, UT0, district — the units of a survey, in a
+  // Matrix like the units of an excavation) and sample_nodes (samples and finds
+  // bags, things taken from a unit: beside it in the Graph, not in the Matrix)
+  { key: "landscape", classes: ["LandscapeUnitNode"], matrix: true, graph: true },
+  { key: "samples", classes: ["SampleNode", "FindsBagNode"], matrix: false, graph: true },
   { key: "continuity", classes: ["ContinuityNode"], matrix: true, graph: true },
   // the epochs are the Matrix's lanes: never a filtered node THERE
   // (`filters.MATRIX_LANES`); in the Graph they are discs a person switches off
@@ -158,7 +170,8 @@ export const NODE_FAMILY_TABLE: NodeFamilyDef[] = [
   },
   {
     key: "rights",
-    classes: ["AuthorNode", "AuthorAINode", "LicenseNode", "EmbargoNode"],
+    // CommunityNode: rights_nodes in the datamodel, «beside the AuthorNode in the family of the actors» (MICRO-PT45)
+    classes: ["AuthorNode", "AuthorAINode", "CommunityNode", "LicenseNode", "EmbargoNode"],
     matrix: true, graph: true,
   },
   {
@@ -169,9 +182,12 @@ export const NODE_FAMILY_TABLE: NodeFamilyDef[] = [
   { key: "narrative", classes: ["NarrativeNode", "TranslationNode"], matrix: false, graph: true },
   {
     key: "hdto",
-    classes: ["GraphNode", "HDTNode", "HeritageEntityNode", "ProjectNode", "StudyNode"],
+    // the valuation and the declaration: hdto_nodes in the datamodel (MICRO-PT42)
+    classes: ["GraphNode", "HDTNode", "HeritageEntityNode", "HeritageValuationNode", "HeritageDeclarationEventNode", "ProjectNode", "StudyNode"],
     matrix: false, graph: true,
   },
+  // a node of a CIDOC class no EM type implements (nodes 1.6.6x, E.D. 18 Dec 2026): its own family, never «Other»
+  { key: "cidoc", classes: ["CidocEntityNode"], matrix: false, graph: true },
   // what no row names: Node itself, a class the datamodel adds, a type it does not know
   { key: "other", classes: ["Node"], matrix: false, graph: true },
 ];
@@ -218,10 +234,12 @@ export const EDGE_FAMILY_TABLE: EdgeFamilyDef[] = [
     edges: [
       "is_part_of", "is_in_functional_unit", "is_in_activity", "is_in_location",
       "is_in_timebranch", "has_timebranch", "contrasts_with", "is_in_representation_model_group",
+      // MICRO-PT125 · a work comparable to a work (MICRO-PT8), beside contrasts_with
+      "is_comparable_to",
     ],
     structural: ["is_part_of", "is_in_activity", "is_in_location", "is_in_timebranch"],
     matrix: true, graph: true,
-    matrixExcept: ["contrasts_with", "is_in_representation_model_group"],
+    matrixExcept: ["contrasts_with", "is_in_representation_model_group", "is_comparable_to"],
   },
   { key: "pd_properties", edges: ["has_property", "has_data_provenance"], matrix: true, graph: true },
   { key: "pd_extractors", edges: ["extracted_from"], matrix: true, graph: true },
@@ -239,6 +257,7 @@ export const EDGE_FAMILY_TABLE: EdgeFamilyDef[] = [
       "has_representation_model", "has_representation_model_doc", "has_representation_model_sf",
       "has_semantic_shape", "has_linked_resource", "has_file", "was_revision_of",
       "has_visual_reference", "is_on_resource",
+      "has_sub_resource",   // MICRO-PT125 · a set of files inside a set
     ],
     matrix: false, graph: true,
   },
@@ -256,9 +275,16 @@ export const EDGE_FAMILY_TABLE: EdgeFamilyDef[] = [
       "has_digital_twin", "has_digital_twin_component", "contains_proposition_set",
       "has_digital_object_part", "includes_study", "study_about_heritage",
       "study_produced_proposition_set", "study_took_place_at", "heritage_part_of",
+      // MICRO-PT125 · the valuations and declarations (MICRO-PT42/45), the study's
+      // items, an HC1 from outside, the literature of a work or a study (MICRO-PT46)
+      "values", "regards_as_origin", "had_target", "initiated", "terminated",
+      "studied_specifically", "identified_with", "is_referred_to_by",
     ],
     matrix: false, graph: true,
   },
+  // MICRO-PT125 · the edges of the two node families of the same name
+  { key: "landscape", edges: ["is_in_district", "is_observed_in"], matrix: true, graph: true },
+  { key: "samples", edges: ["sampled_from", "collected_from", "taken_out_of"], matrix: false, graph: true },
   // what no row names: an edge type the datamodel adds, a spelling it does not know
   { key: "other", edges: [], matrix: false, graph: true },
   { key: "generic", edges: ["generic_connection"], matrix: false, graph: true },

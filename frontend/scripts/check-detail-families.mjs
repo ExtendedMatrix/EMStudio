@@ -101,7 +101,9 @@ const edgeTypes = [...R.edgeTypeNames(), R.GENERIC_EDGE];
     ["VSF", "special_finds"], ["serVSF", "special_finds"], ["RSF", "special_finds"], ["BR", "continuity"], ["EpochNode", "epochs"],
     ["document", "documents"], ["extractor", "extractors"], ["combiner", "combiners"], ["property", "properties"],
     ["ParadataNodeGroup", "groups"], ["representation_model", "models"], ["semantic_shape", "models"], ["resource", "resources"],
-    ["geo_position", "georef"], ["author", "rights"], ["dtc_process", "dtc"], ["narrative", "narrative"], ["study", "hdto"]])
+    ["geo_position", "georef"], ["author", "rights"], ["dtc_process", "dtc"], ["narrative", "narrative"], ["study", "hdto"],
+    ["UT", "landscape"], ["UT0", "landscape"], ["district", "landscape"], ["sample", "samples"], ["finds_bag", "samples"],
+    ["community", "rights"], ["heritage_valuation", "hdto"], ["heritage_declaration", "hdto"], ["cidoc_entity", "cidoc"]])
     eq(F.nodeFamilyOf(t), f, `${t} is in ${f}`);
 }
 
@@ -114,7 +116,13 @@ const edgeTypes = [...R.edgeTypeNames(), R.GENERIC_EDGE];
   // horizons, their periodizations and the edge between them) are not in it:
   // they are compared apart, below (MICRO-SUITE-VERDE)
   // MICRO-GIS-BASE (nodes 1.6.40, 6 Nov): the landscape surface, with the georeference
-  const NEW_N = new Set(["horizon", "periodization", "landscape_surface"]), NEW_E = new Set(["is_in_periodization"]);
+  // MICRO-PT125 · the types of nodes 1.6.6x–1.6.8x and connections 1.6.6x–1.6.8x (the HDT-O valuations, the
+  // community, the CIDOC entity, the landscape units, the samples and bags, and their edges), compared apart too
+  const LATER_N = ["UT", "UT0", "district", "community", "cidoc_entity", "sample", "finds_bag", "heritage_valuation",
+    "heritage_declaration", "hdto:HC3_Tangible_Heritage_Entity", "hdto:HC4_Intangible_Heritage_Entity"];
+  const LATER_E = ["is_comparable_to", "values", "regards_as_origin", "had_target", "initiated", "terminated", "studied_specifically",
+    "identified_with", "is_referred_to_by", "has_sub_resource", "sampled_from", "collected_from", "taken_out_of", "is_in_district", "is_observed_in"];
+  const NEW_N = new Set(["horizon", "periodization", "landscape_surface", ...LATER_N]), NEW_E = new Set(["is_in_periodization", ...LATER_E]);
   const hidden = (vis, all = false) => ({
     n: nodeTypes.filter((t) => (all || !NEW_N.has(t)) && (() => { const l = F.nodeLeaf(t); return l && !vis.has(l); })()).sort(),
     e: edgeTypes.filter((t) => (all || !NEW_E.has(t)) && (() => { const l = F.edgeLeaf(t); return l && !vis.has(l); })()).sort(),
@@ -124,8 +132,16 @@ const edgeTypes = [...R.edgeTypeNames(), R.GENERIC_EDGE];
   for (const v of ["graph", "dtc", "multigraph", "graphs"])
     eq(hidden(F.defaultVisibleLeaves(v), true), { n: [], e: [] }, `the ${v} view shows every type by default`);
   // the horizons and periodizations: time's references, not lanes — off in the Matrix
-  eq(hidden(F.defaultVisibleLeaves("matrix"), true).n.filter((t) => NEW_N.has(t)), ["horizon", "landscape_surface", "periodization"],
+  eq(hidden(F.defaultVisibleLeaves("matrix"), true).n.filter((t) => NEW_N.has(t) && !LATER_N.includes(t)), ["horizon", "landscape_surface", "periodization"],
     "the Matrix hides the horizons and their periodizations by default (they are not its lanes), and the landscape surface as the georeference");
+  // MICRO-PT125 · the later ones: the Matrix shows the landscape units (units of a survey) and the community (with the
+  // authors, as rights); it hides the samples and bags, the HDT-O nodes and the CIDOC entities, as their families say
+  const mh = hidden(F.defaultVisibleLeaves("matrix"), true);
+  eq(mh.n.filter((t) => LATER_N.includes(t)), ["cidoc_entity", "finds_bag", "hdto:HC3_Tangible_Heritage_Entity", "hdto:HC4_Intangible_Heritage_Entity",
+    "heritage_declaration", "heritage_valuation", "sample"], "the Matrix's defaults for the node types born after the snapshot");
+  eq(mh.e.filter((t) => LATER_E.includes(t)), ["collected_from", "had_target", "has_sub_resource", "identified_with", "initiated", "is_comparable_to",
+    "is_referred_to_by", "regards_as_origin", "sampled_from", "studied_specifically", "taken_out_of", "terminated", "values"],
+    "…and for the edge types (the district and «is observed in» shown with the landscape units)");
   eq(F.nodeFamilyOf("landscape_surface"), "georef", "a landscape surface is with the georeference");
   eq(F.nodeFamilyOf("horizon"), "epochs", "a horizon is with the epochs");
   for (const k of ["full", "harris", "em-compact", "em-complete"])
