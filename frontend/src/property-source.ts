@@ -200,9 +200,11 @@ export async function askLibrary<T = unknown>(base: string, doc: unknown, op: Li
  * beside its original's owner…), a paradata group over its members.
  */
 export function applyDelta(store: DocumentStore, delta: LibraryDelta,
-                           opts: { renameCopies?: boolean } = {}): { nodes: number; edges: number } {
+                           opts: { renameCopies?: boolean } = {}): { nodes: number; edges: number; refused?: boolean } {
   let nodes = 0, edges = 0;
-  store.batch(() => {
+  // MICRO-PT124 · a delta that would close a cycle in time (an `em.write`, a
+  // library's act) is taken back whole by the store's guardian, and said
+  const done = store.batch(() => {
     const has = (e: EmEdge) => store.doc.graph.edges.find((x) => (e.id && x.id === e.id)
       || (x.source === e.source && x.target === e.target && x.edge_type === e.edge_type));
     for (const e of delta.remove_edges) if (has(e)) { store.deleteEdge(e); edges++; }
@@ -238,8 +240,9 @@ export function applyDelta(store: DocumentStore, delta: LibraryDelta,
     }
     placeNew(store, delta.add_nodes.map((n) => n.id));
     if (opts.renameCopies) renameCopies(store, delta.add_nodes.map((n) => n.id));
+    return true;
   });
-  return { nodes, edges };
+  return done === true ? { nodes, edges } : { nodes: 0, edges: 0, refused: true };
 }
 
 /**

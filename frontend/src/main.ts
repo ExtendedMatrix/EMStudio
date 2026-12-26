@@ -89250,7 +89250,9 @@ function pySessionFor(st: DocumentStore): PySession {
     // window when em.ai met the node's question: after «Send» the person runs again
     consents: () => aiConsents.list(),
     consentAsked: (q) => { void askAiConsent(q, "em.ai").then((yes) => { if (yes) toast(t("ai.consent.runAgain")); }); },
-    applyStep: (step: PyStep) => { applyDelta(st, step.delta, { renameCopies: true }); return st.rev; },
+    // MICRO-PT124 · a step the guardian refused: an ack that matches nothing, so
+    // the bridge answers «stale» and is sent the document as it is (never a guess)
+    applyStep: (step: PyStep) => (applyDelta(st, step.delta, { renameCopies: true }).refused ? -1 : st.rev),
     log: (level, message, ids) => (level === "error" ? logError : level === "warn" ? logWarn : logInfo)(message, ids),
     t: (key, vars) => t(key, vars),
     host: {

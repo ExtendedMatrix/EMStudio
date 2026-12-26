@@ -402,7 +402,10 @@ export class PySession {
     this.applying = true;
     try {
       const revision = this.page.applyStep(step);
-      this.ack = { run, revision };
+      // MICRO-PT124 · a step refused (-1) leaves the run's ack matching nothing:
+      // the bridge's copy holds what the page refused, so it is sent the document
+      const poisoned = this.ack?.run === run && this.ack.revision === -1;
+      this.ack = { run, revision: poisoned ? -1 : revision };
     } finally {
       this.applying = false;
     }
