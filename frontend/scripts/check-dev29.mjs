@@ -298,7 +298,11 @@ const doc = (nodes, edges = []) => ({ header: {}, graph: { id: "g", nodes, edges
   const words = ["", "one", "two", "three", "four", "five"];
   for (const f of ["em.sh", "docs/DEVELOPMENT.md", ".github/workflows/release.yml", ".github/workflows/nightly.yml"]) {
     const txt = readFileSync(`${ROOT}${f}`, "utf8");
+    // MICRO-PT125 · «two builds» is also MICRO-SEG30's community and lab — not a count of
+    // installers: a «builds» whose line names the lab is left out
+    const lineOf = (i) => txt.slice(txt.lastIndexOf("\n", i) + 1, txt.indexOf("\n", i) < 0 ? undefined : txt.indexOf("\n", i));
     const wrong = [...txt.matchAll(/\b(one|two|three|four|five)\s+(installers|builds|runners|targets)\b/gi)]
+      .filter((m) => !(m[2].toLowerCase() === "builds" && /\blab('s)?\b/i.test(lineOf(m.index))))
       .filter((m) => words.indexOf(m[1].toLowerCase()) !== builds).map((m) => m[0]);
     eq(wrong, [], `B9d · ${f} counts the installers as release.yml does`);
   }

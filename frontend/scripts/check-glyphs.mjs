@@ -194,11 +194,13 @@ const GLYPH_TYPES = rules["2d_render_glyph_types"].types;
   // MICRO-PT79 (visual rules 1.6.73, 19 Dec 2026): the sign in the corner of the
   // unit — mark:hammer (the UL), mark:brush and the variant US:pictorial — drafts
   // MICRO-PT81 (E.D., 19 Dec 2026): PT79's signs and US:pictorial are approved
-  const DRAFTS_AWAITING = new Set(["site"]);
+  // finds_bag (visual rules 1.6.76, 23 Dec 2026): the bag of finds, a draft «to be
+  // decided by E.D.» in s3Dgraphy's own datamodel — awaiting, as the site (MICRO-PT125)
+  const DRAFTS_AWAITING = new Set(["site", "finds_bag"]);
   const isCidocDraft = (k) => k.startsWith("cidoc:");
   eq(Object.entries(rules["2d_glyphs"]).filter(([, e]) => e && typeof e === "object" && e.draft)
        .map(([k]) => k).filter((k) => !DRAFTS_AWAITING.has(k) && !isCidocDraft(k)), [],
-     "no glyph is a draft but the site's (1.6.41) and PT66's CIDOC ones (1.6.70); PT79's signs approved (1.6.74)");
+     "no glyph is a draft but the site's (1.6.41), the finds bag's (1.6.76) and PT66's CIDOC ones (1.6.70); PT79's signs approved (1.6.74)");
   const cidocKeys = Object.keys(rules["2d_glyphs"]).filter(isCidocDraft);
   ok(cidocKeys.length === 22 && cidocKeys.every((k) => rules["2d_glyphs"][k].draft),
      `PT66 · the 22 CIDOC glyphs are there and all drafts (${cidocKeys.length})`);
