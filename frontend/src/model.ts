@@ -3815,10 +3815,14 @@ export class DocumentStore {
       // HDT-O layer must NOT delete the node (it would orphan author/licence/
       // embargo): keep the node + its has_paradata_nodegroup edge, drop only its
       // HDT-O edges.
+      // MICRO-PT125 · …nor when the graph-self node is not the layer's own (no
+      // hdto_role: a file's graph root, which carries its former EM-ID): an empty
+      // commit of the Study window deleted it, and the code with it
       const keepGraphRoot =
         role === "proposition_set" &&
         this.graphRootNode()?.id === n.id &&
-        this.graphParadataGroup() != null;
+        (this.graphParadataGroup() != null ||
+          (n.data as Record<string, unknown> | undefined)?.hdto_role !== role);
       g.edges = g.edges.filter((e) => {
         const touches = e.source === n.id || e.target === n.id;
         const drop =

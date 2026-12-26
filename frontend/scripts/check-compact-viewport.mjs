@@ -125,7 +125,10 @@ const sizeFor = async (form) => {
 /** the visible boxes of what floats over the scene (canvas and layers that hold the scene's own marks excepted) */
 const floating = () => p.evaluate(() => {
   const host = document.querySelector('.scn-host[data-probe="space"]');
-  const skip = (el) => el.matches("canvas, .scn-labels, .scn-mark-labels, .scn-marks, .scn-cursor, .scn-modal, .scn-box, .scn-vptr, .scn-guides, .v3d-labels, .scn-vp-pop") || !el.getBoundingClientRect().width;
+  // MICRO-PT125 · the scene's own layers added since (the handles, the representation, the landscape footprints,
+  // the palaeosurfaces' spots, the extractors: inset 0, no pointer) hold marks of the scene, as .scn-labels
+  const skip = (el) => el.matches("canvas, .scn-labels, .scn-mark-labels, .scn-marks, .scn-cursor, .scn-modal, .scn-box, .scn-vptr, .scn-guides, .v3d-labels, .scn-vp-pop, "
+    + ".scn-handles, .scn-rep-layer, .scn-lfp-layer, .scn-paleo-layer, .scn-ext-layer") || !el.getBoundingClientRect().width;
   const out = [];
   const visit = (el) => {
     for (const c of el.children) {

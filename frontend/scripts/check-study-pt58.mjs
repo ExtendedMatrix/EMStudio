@@ -70,6 +70,12 @@ const M = await load("model.ts");
 const S = await load("study-panel.ts");
 const SU = await load("study-setup.ts");
 const TI = await load("test-identities.ts");
+// MICRO-PT125 · PT92 S1 retired «Confirm» for a code read from the file: the study is born with the file
+// (main.ts pt92BirthAtOpen, or «Make the study be born»). The checks below take that birth, as main.ts does.
+const B = await load("study-birth.ts");
+const born = (st) => { const plan = B.birthPlan(st.doc);
+  st.applyHdto({ ...st.readHdto(), studyTitle: plan.title, studyCode: plan.code, confirmStudyCode: !!plan.code, takenCodes: [] }); };
+const noConfirm = (root) => !!root.querySelector('[data-hdto="code-legacy-row"]') && !root.querySelector('[data-hdto="code-confirm-legacy"]');
 // MICRO-PT117 · the dev stack's iDs are built here from test-identities.ts, the
 // one place that keeps them (to recognise them): no file of the repository
 // carries them as text (check-dev-signatures)
@@ -143,8 +149,11 @@ console.log("\n2 · the code: one function, three places, «Confirm» writes it"
   root.querySelector('[data-hdto-field="projectName"]').value = "";
   root.querySelector('[data-hdto-field="projectName"]').dispatchEvent(new window.Event("change"));
   ok(!H.roleNode(s.doc, "study"), "a commit of another empty field makes no study for a code shown");
+  // MICRO-PT125 · …and deletes nothing: the graph's root (its former EM-ID) stays
+  eq(s.doc.graph.nodes.map((n) => n.id), ["g_graphroot"], "…nor deletes the graph's root, which carries the former EM-ID (it did: the code was lost)");
 
-  root.querySelector('[data-hdto="code-confirm-legacy"]').click();
+  ok(noConfirm(root), "PT92 S1 · where the code was read is said, no «Confirm» (the study is born with the file)");
+  born(s);
   const st = H.roleNode(s.doc, "study");
   eq([st?.data?.code, st?.data?.code_proposed ?? null], ["GT16", null], "«Confirm GT16»: the study carries the code, not as a proposal");
   eq(H.graphCode(s.doc), { code: "GT16", own: true, proposed: false, from: "study" }, "…and now the code is the study's");
@@ -178,38 +187,22 @@ console.log("\n2b · «Confirm GT16»: the study is born with the graph's readab
   eq([ti.value, ti.dataset.titleProposed, ti.classList.contains("insp-proposed")], ["Temple", "1", true], "before «Confirm», the title field shows the proposal, marked");
   root.querySelector('[data-hdto-field="projectName"]').dispatchEvent(new window.Event("change"));
   ok(!H.roleNode(s.doc, "study"), "an untouched proposal is no write: a commit of another empty field makes no study");
-  root.querySelector('[data-hdto="code-confirm-legacy"]').click();
+  born(s);
   let st = H.roleNode(s.doc, "study");
   eq([st?.name, st?.data?.code], ["Temple", "GT16"], "«Confirm GT16» (graph's row): the study is born «Temple», code GT16 — never the UUID");
   s.undo();
 
-  // the title changed BEFORE the confirmation wins
+  // after the birth the field writes the title as for any study (PT92 S1: no title typed «before» any more)
   const s2 = new M.DocumentStore(templu());
-  const r2 = document.createElement("div");
-  S.renderStudyPanel(r2, s2, { onChangeCode: () => {}, otherStudyCodes: () => [] });
-  const t2 = r2.querySelector('[data-hdto-field="studyTitle"]');
-  t2.value = "Templu Mare, the temple";
-  t2.dispatchEvent(new window.Event("input"));
-  ok(!t2.dataset.titleProposed, "typing in the field takes the proposal mark away");
-  r2.querySelector('[data-hdto="code-confirm-legacy"]').click();
-  st = H.roleNode(s2.doc, "study");
-  eq(st?.name, "Templu Mare, the temple", "the title typed before «Confirm» is the study's");
-  // …and AFTER: the field writes it as for any study
+  born(s2);
   const r3 = document.createElement("div");
   S.renderStudyPanel(r3, s2, { onChangeCode: () => {}, otherStudyCodes: () => [] });
   const t3 = r3.querySelector('[data-hdto-field="studyTitle"]');
-  eq([t3.value, t3.dataset.titleProposed ?? null], ["Templu Mare, the temple", null], "after, the field shows the study's own title, no proposal");
+  eq([t3.value, t3.dataset.titleProposed ?? null], ["Temple", null], "after, the field shows the study's own title, no proposal");
+  ok(!r3.querySelector('[data-hdto="code-confirm-legacy"]'), "…and no «Confirm» anywhere (the HDT-O section's was retired too)");
   t3.value = "Templu Mare";
   t3.dispatchEvent(new window.Event("change"));
-  eq(H.roleNode(s2.doc, "study")?.name, "Templu Mare", "…and stays editable after the confirmation");
-
-  // the lower «Confirm» (HDT-O section) does the same
-  const s4 = new M.DocumentStore(templu());
-  const r4 = document.createElement("div");
-  S.renderStudyPanel(r4, s4, { onChangeCode: () => {}, otherStudyCodes: () => [] });
-  const both = r4.querySelectorAll('[data-hdto="code-confirm-legacy"]');
-  both[both.length - 1].click();
-  eq([H.roleNode(s4.doc, "study")?.name, H.roleNode(s4.doc, "study")?.data?.code], ["Temple", "GT16"], "the HDT-O section's «Confirm» too");
+  eq(H.roleNode(s2.doc, "study")?.name, "Templu Mare", "…and stays editable after the birth");
 
   // nothing to propose: empty title, the field asks
   const s5 = new M.DocumentStore({ graph: { graph_id: "6af9866e-96a9-5c99-a6b1-78524ae2e2c2", nodes: [{ id: "g_graphroot", node_type: "graph", name: "Graph", data: { em_id: "GT16" } }], edges: [] } });
@@ -217,7 +210,7 @@ console.log("\n2b · «Confirm GT16»: the study is born with the graph's readab
   S.renderStudyPanel(r5, s5, { onChangeCode: () => {}, otherStudyCodes: () => [] });
   const t5 = r5.querySelector('[data-hdto-field="studyTitle"]');
   eq([t5.value, t5.dataset.titleAsks, t5.placeholder], ["", "1", "Give the study a title"], "no name, no header title: the field is empty and asks");
-  r5.querySelector('[data-hdto="code-confirm-legacy"]').click();
+  born(s5);
   eq(H.roleNode(s5.doc, "study")?.name, "", "…and the study is born untitled, as before");
   const i18n = fs.readFileSync(`${SRC}i18n.ts`, "utf8");
   for (const k of ["insp.hdtStudyTitleProposed", "insp.hdtStudyTitleAsk", "gm.setupSpecific", "gm.setupSpecificTip"])
@@ -233,8 +226,9 @@ console.log("\n3 · the explanations stand behind a «?»");
   S.renderStudyPanel(root, s, { onChangeCode: () => {}, onSetSitePosition: undefined });
   const hints = [...root.querySelectorAll(".insp-hint")].map((e) => e.textContent);
   const helps = Object.fromEntries([...root.querySelectorAll(".help-glyph")].map((e) => [e.dataset.help, e.getAttribute("title")]));
+  // «hdto-declared» (the tick «bene riconosciuto») left the panel with MICRO-PT92: an HC1 already there keeps its line, nobody ticks it any more.
   for (const [probe, key] of [["code", "code.hint"], ["graph-author", "study.authorHint"], ["graph-license", "study.licenseHint"], ["graph-embargo", "study.embargoHint"],
-                              ["site-not-shift", "site.notTheShift"], ["hdto", "insp.hdtHint"], ["hdto-declared", "insp.hdtDeclaredHint"], ["hdto-projectName", "insp.hdtProjectHint"]]) {
+                              ["site-not-shift", "site.notTheShift"], ["hdto", "insp.hdtHint"], ["hdto-projectName", "insp.hdtProjectHint"]]) {
     ok(helps[probe] && helps[probe].length > 20, `«${probe}»: behind a «?»`);
     ok(!hints.some((h) => h === helps[probe]), `…and not a line of the panel`);
   }
