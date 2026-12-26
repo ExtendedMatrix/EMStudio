@@ -341,7 +341,8 @@ for (const R of runs) {
     const res = g1.nodes.find((n) => n.data?.checksum === H("8e"));
     ok(res && res.node_type === "resource" && res.data.url === `${NODE}/v1/rooms/altra/asset/${H("8e")}` && res.data.residency === "reference" && res.data.scope === "other-HDT",
       `${R.name} · in the scene it becomes a resource of the graph: the node's address, reference, other-HDT`);
-    ok(!res.data.site && !res.data.origin_site, `${R.name} · no new field in data for the site (the datamodel has none)`);
+    // MICRO-PT128 p.1 · the vendored datamodel (1.6.93) declares ResourceNode.origin_site: the site's name is written there, and nowhere else
+    ok(!res.data.site && res.data.origin_site === "Sarmizegetusa", `${R.name} · the site's name in data.origin_site (the datamodel's field), no other field`, res.data);
     eq(await page.evaluate((id) => window.__EM_DRAG__.otherSiteMark(id), res.id), "Of another site: Sarmizegetusa", `${R.name} · the Inspector's mark names the site`);
     ok(await page.evaluate(() => !!window.__EM_DRAG__.pmState()), `${R.name} · PT113: the Space opened with the model under the hand`);
     ok(said.readers >= 1, `${R.name} · the readers asked of the node (p.6)`);

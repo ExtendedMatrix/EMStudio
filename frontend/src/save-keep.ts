@@ -17,6 +17,7 @@
  *
  * The disk is injected (`KeepIO`): Tauri's in main.ts, a Map in the checks.
  */
+import { basename } from "./paths";
 import { sha256Hex } from "./sha256";
 
 export interface KeepIO {
@@ -50,7 +51,7 @@ export function keepKey(path: string): string {
 }
 
 export function leafOf(path: string): string {
-  return path.replace(/\\/g, "/").split("/").pop() ?? path;
+  return basename(path) || path;
 }
 
 /**

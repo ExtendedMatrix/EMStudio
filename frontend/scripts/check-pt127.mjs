@@ -219,11 +219,11 @@ const dtc9 = { tool_errors: { receives: true, keep_days: 30, report: "/v1/proble
 eq([ERR.toolErrorsOf(dtc9)?.keep_days, ERR.toolErrorsOf(dtc9)?.report], [30, "/v1/problems/report"], "err · DTC9's exact shape read");
 const dirty = "TypeError: x is undefined at /Users/ed/Library/CloudStorage/OneDrive-CNR/Scavo 2026/US12_rilievo.graphml line 3 «US12» "
   + "C:\\Users\\ed\\Scavo\\pianta.tif \\\\server\\share\\a.glb https://nodo.example.org/v1/rooms/scavo/asset/abc?token=SECRET "
-  + "Authorization: Bearer abc.def.ghi password=hunter2 token=SEGRETO eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl ed@cnr.it 0000-0002-1825-0097 "
+  + "Authorization: Bearer abc.def.ghi password=hunter2 token=SEGRETO eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl ed@cnr.it 0000-0000-0000-0036 "
   + "file:///Applications/EMStudio.app/Contents/Resources/index.html:1:2345 Templum Mare "
   + "Unexpected token 'U', \"US12 strato di crollo\"... is not valid JSON aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const clean = ERR.scrub(dirty, ["Templum Mare", "US12", "Scavo"]);
-for (const bad of ["/Users", "OneDrive", "US12", "rilievo", "pianta.tif", "a.glb", "SECRET", "hunter2", "SEGRETO", "nodo.example.org", "abc.def", "eyJhbGci", "ed@cnr.it", "0000-0002-1825-0097", "Templum Mare", "strato di crollo", "Applications", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]) {
+for (const bad of ["/Users", "OneDrive", "US12", "rilievo", "pianta.tif", "a.glb", "SECRET", "hunter2", "SEGRETO", "nodo.example.org", "abc.def", "eyJhbGci", "ed@cnr.it", "0000-0000-0000-0036", "Templum Mare", "strato di crollo", "Applications", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]) {
   ok(!clean.includes(bad), `err · scrub · «${bad}» does not leave`, clean);
 }
 ok(clean.includes("index.html:1:2345") && clean.includes("TypeError: x is undefined"), "err · scrub · the error and the code file stay (where it is)", clean);
@@ -286,7 +286,7 @@ if (pw && fs.existsSync(DIST)) {
       const p = u.pathname;
       if (p === "/" || p === "/index.html") { res.writeHead(200, { "Content-Type": "text/html" }); res.end(fs.readFileSync(DIST)); return; }
       if (p === "/v1/health" || p === "/health") return json(200, { service: "stratigraph-server", version: "1.6.0.dev181", ...(node.toolErrors ? dtc9 : {}) });
-      if (p === "/v1/whoami") return json(200, { orcid: "0000-0002-1825-0097", name: "Prova", enforcing: true });
+      if (p === "/v1/whoami") return json(200, { orcid: "0000-0000-0000-0036", name: "Prova", enforcing: true });
       if (p === "/v1/problems/report" && req.method === "POST") {
         node.reports.push(JSON.parse(raw || "{}"));
         node.auth.push(req.headers.authorization ?? "");
@@ -332,7 +332,7 @@ if (pw && fs.existsSync(DIST)) {
       rooms.msgs[key] = [];
       rooms.ws[room] = ws;
       ws.onMessage((m) => { try { rooms.msgs[key].push(JSON.parse(String(m))); } catch { /* */ } });
-      const host = { tool: "stratigraph-server", file: room, room, connection_id: `c${n}`, author: "0000-0002-1825-0097", role: "editor", can_write: true, gc_watermark: null, room_fault: null };
+      const host = { tool: "stratigraph-server", file: room, room, connection_id: `c${n}`, author: "0000-0000-0000-0036", role: "editor", can_write: true, gc_watermark: null, room_fault: null };
       if (room === "rotta" || room === "chiusa") {
         ws.send(frame("room_unreadable", { room, code: "room_unreadable", detail: "This room does not open…", may_repair: room === "rotta", repair: room === "rotta" ? `/v1/rooms/${room}/repair` : null }));
         ws.close({ code: 4503, reason: "room does not open: it needs a repair" });
