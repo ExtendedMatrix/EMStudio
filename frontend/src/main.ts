@@ -8321,8 +8321,9 @@ const residualOf = (m: number): string => (Math.abs(m) < 1 ? `${(m * 1000).toFix
 function gcpSurveyNode(st: DocumentStore, s: DeskState): EmNode | null {
   if (!s.survey || s.survey.resourceId || gcpDesk?.surveyId) return null;
   const name = s.survey.name;
-  return { id: st.newId(), node_type: "resource", name, description: t("gcp.surveyDesc"),
-    data: { filename: name, media_type: /\.csv$/i.test(name) ? "text/csv" : "text/plain" } } as unknown as EmNode;
+  // MICRO-PT125 · through THE one constructor (addResource), as every resource of the graph
+  return addResource(null, { name, resourceId: st.newId(), description: t("gcp.surveyDesc"),
+    data: { filename: name, media_type: /\.csv$/i.test(name) ? "text/csv" : "text/plain" } });
 }
 
 /** what the desk's control set writes: the transform, the set, the survey's file, their edges, inside the caller's batch */

@@ -80,6 +80,8 @@ const ALLOWED = [
   { file: "src/views/stamps.ts", why: "a scene of the stamp viewer: drawn, never saved" },
   { file: "src/views/dtc.ts", text: "setNodes.push({ id: dtcSetId(a)",
     why: "dev29 B2 · the block of an acquisition's members in the DTC picture: drawn, never saved" },
+  { file: "src/model-card.ts", text: 'nodes.push({ id: modelId, node_type: "resource"',
+    why: "MICRO-PT125 · a DELTA, s3Dgraphy's build_model_card_delta word for word (model_card.py writes the same dict), applied by the store: its parity is check-model-card's" },
   { file: "src/main.ts", text: 'iiifThumbnailUrl({ id: entry.id, node_type: "resource"',
     why: "a descriptor handed to the IIIF helper, not a node" },
 ];
