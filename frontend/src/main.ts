@@ -566,8 +566,16 @@ import {
   bridgeToken,
   pathExists,
   filesBeside,
+  emstudioDir,
+  readFileIfAny,
+  writeOwnFile,
+  removeOwnFile,
 } from "./tauri";
 import * as RIP from "./repair-file";
+import * as KEEP from "./save-keep";
+import * as ROOMDOOR from "./room-door";
+import * as ERR from "./error-report";
+import { originSiteData, originSiteOf } from "./origin-site";
 import { PySession, pyToken, wordsOf, PY_COMPUTE_LEVEL, PY_DEV_LEVEL, PY_LEVEL, PY_PLUGINS_LEVEL, type PyEvent, type PyIssueWire, type PyStep, type PyValueWire } from "./py-session";
 // MICRO-PL16 (W13) · the Python console (beta; out of «Funzioni sperimentali», MICRO-COR11)
 import { mountConsole, newConsoleState, appendLines, setConsoleBusy, outcomeLines, CONSOLE_LEVEL, PYTHON_API_URL, type CompleteAnswer, type ConsoleHost } from "./console-window";
@@ -1225,7 +1233,7 @@ import type {
 } from "./stratiminer";
 import { choose, confirmLot, engineChoices, humanBytes, INV_GROUPS, inventoryFromPlan, movePlan, reportOf, toMove,
   toUpload, type EnginePlan, type EngineReport, type HomeView, type InvChoice, type Inventory } from "./room-inventory";
-import { type HostInfo, type LayoutPayload, SyncClient, SYNC_ACCEPTS, type SyncAccept } from "./sync";
+import { type HostInfo, type LayoutPayload, SyncClient, SYNC_ACCEPTS, type SyncAccept, ROOM_REPAIRED_CLOSE } from "./sync";
 import { type Access, type ConnectionGestures, type ConnectionState, type NodeApi, type ServiceSeen, type NodeEntry, type Reach, nodeAccessOf, nodeApi,
   renderMyRooms, renderNodeAccess, renderRoomPanel, renderWhereSection, roleBadge, roomStateId, shortNode, unreachableError, whereDetails, whereHealth, wherePhrase,
   whereSteps,
@@ -13900,6 +13908,7 @@ async function loadFile(file: File): Promise<void> {
     sayWebNeighbours(file.name);
     // MICRO-RIP3 · opened — but did it lose something on the way? said, never silent
     void checkAfterOpen(text, originOfFile(file));
+    sayRepairNotes(text, file.name);   // MICRO-PT127 p.5 · a repaired file says it
   } catch (e) {
     await sayOpenFailed(card, file.name, e, originOfFile(file));
     card = null;
@@ -13980,6 +13989,15 @@ async function repairCheck(bytes: Uint8Array, name: string, ms = 0): Promise<RIP
   return r && r.ok && Array.isArray((r as RIP.RepairChecked).findings) ? r as RIP.RepairChecked : null;
 }
 
+/** MICRO-PT127 p.5 · a file the repairer changed says so on opening: a line in
+ *  the Log per repair (`header.repairs`, s3Dgraphy MICRO-RIP4); the graph's
+ *  properties list them too (study-panel) */
+function sayRepairNotes(text: string, name: string): void {
+  let doc: unknown = null;
+  try { doc = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text); } catch { return; }
+  for (const n of RIP.repairNotesOf(doc)) logInfo(t("rip.note.log", { name, line: RIP.repairNoteWords(n, getLocale()) }));
+}
+
 /** MICRO-RIP3 p.2 · a file that OPENED is asked of the repairer too: what it
  *  would lose elsewhere (a duplicate key, two nodes with one id, an edge to
  *  nothing) is said with how many pieces, and leads to the same window */
@@ -14001,6 +14019,19 @@ async function checkAfterOpen(text: string, origin: RepairOrigin): Promise<void>
  *  (a `.bak`, a `_v16`, a OneDrive copy), the room on the node */
 async function repairReferences(origin: RepairOrigin): Promise<RIP.ReferenceCandidate[]> {
   const out: RIP.ReferenceCandidate[] = [];
+  // MICRO-PT127 p.1 · FIRST the version EMStudio put away before the last save
+  // (its own folder, one per file): the good copy most likely to be the right one
+  if (origin.path && isTauri()) {
+    const kept = await KEEP.keptFor(keepIO, origin.path).catch(() => null);
+    const at = kept ? await KEEP.keptPath(keepIO, kept.key) : null;
+    if (kept && at) {
+      out.push({
+        id: `kept:${kept.key}`, label: t("rip.ref.kept"),
+        detail: t("rip.ref.keptDetail", { when: new Date(kept.at).toLocaleString(getLocale()), size: formatBytes(kept.size) }),
+        load: async () => ({ name: t("rip.ref.keptName", { name: kept.name }), bytes: await readBinaryFile(at) }),
+      });
+    }
+  }
   if (origin.path && isTauri()) {
     const dir = paths.dirname(origin.path);
     const leaf = paths.leafName(origin.path);
@@ -14148,6 +14179,114 @@ async function openRoomRepair(room: string): Promise<boolean> {
   return done;
 }
 
+// ── MICRO-PT127 p.2–3 · a room that closes its door and says why ─────────────
+
+/** the room's door frame said once per room and fault (host_info comes again on each rejoin) */
+const roomFaultSaid = new Set<string>();
+
+/** p.2 · the work not yet arrived in a repaired room, SET ASIDE: never sent onto
+ *  the repaired room, never written over anything. The copy of the room as it is
+ *  on this screen (its graphs with that work in them) and, on the desktop, the
+ *  list of the operations beside it, in EMStudio's own folder; on the web a
+ *  download. Gives back where, in words. */
+async function setAsideRoomWork(room: string, ops: HubOp[]): Promise<string> {
+  const now = new Date();
+  const name = ROOMDOOR.setAsideName(roomFileName(room), now, t("rdoor.asideWord"));
+  const file = emtree.files.find((f) => f.room?.id === room) ?? null;
+  const text = file ? JSON.stringify(fileContainer(file), null, 1) : null;
+  const opsText = JSON.stringify({ room, node: hubNodeUrl || null, at: now.toISOString(), ops }, null, 1);
+  const dir = isTauri() ? await emstudioDir("set-aside") : null;
+  if (dir) {
+    const stem = name.replace(/\.em\.json$/, "");
+    if (text) await writeBinaryFile(`${dir}/${name}`, new TextEncoder().encode(text));   // refuses a file that is there
+    await writeBinaryFile(`${dir}/${stem}.ops.json`, new TextEncoder().encode(opsText));
+    return paths.toNative(`${dir}/${text ? name : `${stem}.ops.json`}`);
+  }
+  if (text) downloadBlob(new Blob([text], { type: "application/json" }), name, "application/json");
+  else downloadBlob(new Blob([opsText], { type: "application/json" }), name.replace(/\.em\.json$/, ".ops.json"), "application/json");
+  return t("rdoor.asideDownloaded", { name });
+}
+
+/** p.2 · 4409: «The room has been repaired: open it again». What the person had
+ *  done and had not arrived is said and set aside first; the room is opened
+ *  again only when they ask (its snapshot is the repaired document). */
+async function roomRepairedSay(room: string, raw: Record<string, unknown> | null): Promise<void> {
+  closeRoomCard();
+  const f = ROOMDOOR.readDoorFrame(raw);
+  const shown = roomFileName(room);
+  // the work not confirmed: out of the queues FIRST, so nothing re-sends it onto the repaired room
+  const ops = [...hubResyncPending, ...hubUnconfirmed.values()];
+  hubResyncPending = [];
+  hubUnconfirmed.clear();
+  hubSentOn.clear();
+  hubBase = null;
+  noteSyncState();
+  const sum = ROOMDOOR.pendingSummary(ops as unknown as Record<string, unknown>[], (id) => store?.node(id)?.name ? String(store.node(id)!.name) : null);
+  let aside: string | null = null;
+  let asideFailed: string | null = null;
+  if (ops.length) {
+    try { aside = await setAsideRoomWork(room, ops); } catch (e) { asideFailed = errText(e); }
+  }
+  const head = ROOMDOOR.repairedWords(shown, f);
+  const lines = [head, sum.sentence];
+  if (ops.length) {
+    lines.push(sum.list.map((x) => `· ${x}`).join("\n"));
+    lines.push(aside ? t("rdoor.asideSaved", { where: aside }) : t("rdoor.asideFailed", { why: asideFailed ?? "?" }));
+  }
+  logWarn([head, sum.sentence, ...(ops.length ? [sum.list.join(" · "), aside ? t("rdoor.asideSaved", { where: aside }) : t("rdoor.asideFailed", { why: asideFailed ?? "?" })] : [])].join(" "));
+  info.textContent = head;
+  for (;;) {
+    const a = await openDialog({ kind: "room-repaired", title: t("rdoor.repairedTitle"), message: lines.join("\n\n"),
+      ok: t("rdoor.reopen"), cancel: t("rdoor.notNow"),
+      // the work could not be set aside: a copy first, by hand, before the room's copy goes
+      choices: asideFailed ? [{ key: "save", label: t("rdoor.saveCopy") }] : undefined });
+    if (a.ok && a.choice === "save") {
+      const file = emtree.files.find((x) => x.room?.id === room);
+      if (file && (await saveFileAs(file))) { asideFailed = null; lines[lines.length - 1] = t("rdoor.asideByHand"); }
+      continue;
+    }
+    if (a.ok) reopenRepairedRoom(room);
+    return;
+  }
+}
+
+/** …«Open it again»: the old copy goes (its work is set aside), the room is
+ *  entered afresh — no history replayed, its snapshot is the repaired document */
+function reopenRepairedRoom(room: string): void {
+  const node = (hubNodeUrl || getSettings().sync.hubUrl).trim().replace(/\/+$/, "");
+  leaveHostDocuments();
+  hubBase = null;
+  logInfo(t("rdoor.reopening", { room: roomFileName(room) }));
+  connectToHub(node, room, hubToken);
+}
+
+/** p.3 · 4503 (or the HTTP 503 with `X-EM-Room-Unreadable`): the room does not
+ *  open because it is broken. Said; the repair offered to whoever may make it,
+ *  the others told whom to ask. */
+async function roomUnreadableSay(room: string, raw: Record<string, unknown> | null): Promise<void> {
+  closeRoomCard();
+  const f = ROOMDOOR.readDoorFrame(raw);
+  const w = ROOMDOOR.unreadableWords(roomFileName(room), f);
+  logWarn(`${w.head} ${w.next}`);
+  info.textContent = w.head;
+  const a = await openDialog({ kind: "room-unreadable", title: t("rdoor.unreadableTitle"), message: `${w.head}\n\n${w.next}`,
+    ok: f.may_repair ? t("rdoor.repairRoom") : t("rdoor.understood"), cancel: f.may_repair ? t("rdoor.notNow") : null });
+  if (a.ok && f.may_repair) await openRoomRepair(room);
+}
+
+/** p.3 · the room opened, but a fault is open on it (`host_info.room_fault`):
+ *  said once, with «Repair the room…» for whoever may */
+function roomFaultSay(room: string, raw: unknown): void {
+  if (!raw || typeof raw !== "object") return;
+  const f = ROOMDOOR.readDoorFrame(raw);
+  const key = `${room}|${f.origin ?? ""}`;
+  if (roomFaultSaid.has(key)) return;
+  roomFaultSaid.add(key);
+  const msg = ROOMDOOR.faultWords(roomFileName(room), f);
+  logWarn(msg);
+  toastAsk(msg, f.may_repair ? [{ label: t("rdoor.repairRoom"), run: () => { void openRoomRepair(room); } }] : [], 30000);
+}
+
 /** File ▸ Check and repair… — a file (the one in front, another), or a room of the node */
 async function checkAndRepairGesture(): Promise<void> {
   const front = emtree.activeFile();
@@ -14229,6 +14368,7 @@ async function openEmJsonText(text: string, name: string, path: string | null): 
     await card.painted();
     await seatEmJsonText(card, text, name, path, text.length);
     void checkAfterOpen(text, originOfText(text, name, path));   // MICRO-RIP3 p.2
+    sayRepairNotes(text, name);   // MICRO-PT127 p.5 · a repaired file says it
     return true;
   } catch (e) {
     await sayOpenFailed(card, name, e, originOfText(text, name, path));
@@ -15286,6 +15426,11 @@ async function roomDoorCheck(node: string, room: string): Promise<DoorVerdict> {
   let access: "yes" | "unauthenticated" | "no" | null = null;
   try {
     const r = await nodeAuthFetch(`${base}/v1/rooms/${encodeURIComponent(room)}/open`);
+    // MICRO-PT127 p.3 · a room that does not open because it is broken says so at the door
+    if (r.status === 503 && r.headers.get("X-EM-Room-Unreadable") === "true") {
+      void roomUnreadableSay(room, await r.json().catch(() => null) as Record<string, unknown> | null);
+      return "no-access";
+    }
     access = r.ok ? "yes" : r.status === 401 ? "unauthenticated" : (r.status === 403 || r.status === 404) ? "no" : null;
   } catch { access = null; }
   if (access !== "unauthenticated") await askNodeWhoIAm(base);
@@ -16498,6 +16643,8 @@ function connectToHub(url: string, room: string, token: string | null): void {
       // roster cannot mark "you" and every halo would look like somebody else's
       hubPresence = reducePresence(hubPresence,
                                    { type: "host_info", ...(info2 as object) });
+      // MICRO-PT127 p.3 · the room opens, but a fault is open on it: said, with the repair for whoever may
+      roomFaultSay(room, (info2 as Record<string, unknown>).room_fault);
       const watermark = (info2 as Record<string, unknown>).gc_watermark as string | null;
       hubWatermark = watermark ?? null;
       const plan = planRejoin(hubBase, hubWatermark);
@@ -16584,6 +16731,12 @@ function connectToHub(url: string, room: string, token: string | null): void {
         return;
       }
       noteHub(noteForStale(op, node?.name ? String(node.name) : null));
+    },
+    // MICRO-PT127 p.2–3 · the room closed its door and said why: not a network
+    onDoorClosed: (code, frame, closedRoom) => {
+      hubReconnecting = false;
+      if (code === ROOM_REPAIRED_CLOSE) void roomRepairedSay(closedRoom, frame);
+      else void roomUnreadableSay(closedRoom, frame);
     },
     onReconnect: (attempt, delay) => {
       hubReconnecting = true;
@@ -17009,6 +17162,37 @@ async function askShelfHome(file: OpenFile): Promise<void> {
   } else shelfRefused.add(file.id);
 }
 
+// ── MICRO-PT127 p.1 · the copy kept at each save ─────────────────────────────
+/** EMStudio's own folder on the desktop (`<app data>/save-keep`); none on the web */
+const keepIO: KEEP.KeepIO = {
+  dir: () => emstudioDir("save-keep"),
+  read: readFileIfAny,
+  write: writeOwnFile,
+  remove: removeOwnFile,
+};
+/** FIRST THE COPY, THEN THE WRITE. What is on the disk at `path` is put away
+ *  (one per file); a file there that does not read never replaces a good copy.
+ *  A copy that cannot be made is SAID and asked: write anyway, or not. False:
+ *  nothing was written. */
+async function keepThenWrite(path: string, text: string): Promise<boolean> {
+  const file = baseName(path);
+  try {
+    const out = await KEEP.keepBeforeSave(keepIO, path);
+    if (!out.kept && out.why === "damaged") {
+      logWarn(out.previous
+        ? t("keep.damagedKept", { file, at: new Date(out.previous.at).toLocaleString(getLocale()) })
+        : t("keep.damagedNone", { file }));
+    }
+  } catch (e) {
+    const a = await openDialog({ kind: "keep-failed", title: t("keep.failedTitle"),
+      message: t("keep.failedAsk", { file, why: errText(e) }), ok: t("keep.saveAnyway"), cancel: t("keep.dontSave") });
+    if (!a.ok) { logWarn(t("keep.notSaved", { file })); return false; }
+    logWarn(t("keep.savedWithout", { file, why: errText(e) }));
+  }
+  await writeEmJson(path, text);
+  return true;
+}
+
 /** Write ONE file. Returns false when nothing was written (cancelled, failed). */
 async function saveFile(file: OpenFile): Promise<boolean> {
   // MICRO-PIU-FONTI · a room is live (no Save: its members have every change as
@@ -17033,7 +17217,7 @@ async function saveFile(file: OpenFile): Promise<boolean> {
     }
     try {
       const doc = fileContainer(file);
-      await writeEmJson(file.path, JSON.stringify(doc, null, 1));
+      if (!(await keepThenWrite(file.path, JSON.stringify(doc, null, 1)))) return false;
       markFileSaved(file, doc);
       currentFilePath = emtree.active()?.path ?? currentFilePath;
       info.textContent = `saved ${baseName(file.path)}`;
@@ -17077,7 +17261,7 @@ async function saveFileAs(file: OpenFile, defaultPath: string | null = null): Pr
       const { path, rows } = plan;
       if (rows.length) rebaseOpenFile(file, rows);
       const doc = fileContainer(file);
-      await writeEmJson(path, JSON.stringify(doc, null, 1));
+      if (!(await keepThenWrite(path, JSON.stringify(doc, null, 1)))) return false;
       emtree.setFilePath(file.id, path, baseName(path));
       // MICRO-COR05 E11 · a published study saved as a file of one's own: the
       // copy on disk is edited like any file (the study it cites stays as it was)
@@ -29474,6 +29658,215 @@ function restoreAfterSignIn(returnTo?: string): void {
  * (that is `/v1/admin/whoami`, a different question) and it keeps no list of its
  * own.
  */
+// ── MICRO-PT127 p.6 · EMStudio's errors to the node's register, with consent ─
+// The question at the first access to a node whose `/v1/health` says it
+// receives (`tool_errors`, DTC9); the choice per node (Settings); the report
+// cleaned of every name, path and token (error-report.ts `scrub`); a limited
+// queue without network; the case number in the error's notice.
+// `var`: an error may arrive while the module is still evaluated (TDZ)
+var errState: ERR.ReportState = ERR.loadState();
+/** what each node said of `tool_errors` this session (null: it does not receive) */
+var nodeToolErrors = new Map<string, ERR.ToolErrors | null>();
+/** the last gesture: a command's or a control's id, never a person's text */
+var lastGesture: { name: string; at: number } = { name: "", at: 0 };
+/** the last error met (for «See what is sent»), and the ones said lately */
+var lastErrorParts: { error: string; trace: string; gesture: string } | null = null;
+var errorSaidAt = new Map<string, number>();
+var errorAsking = new Set<string>();
+
+/** the names of this session's work: units (names and ids), graphs, files, rooms */
+function errorHideList(): string[] {
+  const out: string[] = [];
+  for (const sl of emtree.slots) {
+    const g = sl.store.doc.graph as Record<string, unknown>;
+    out.push(String(g.name ?? ""), String(g.graph_id ?? ""));
+    for (const n of sl.store.liveNodes()) { out.push(String(n.id ?? "")); if (n.name) out.push(String(n.name)); }
+  }
+  for (const f of emtree.files) { out.push(f.name, f.path ?? "", f.room?.id ?? "", f.room?.title ?? ""); }
+  return out.filter(Boolean);
+}
+
+function errorReportInput(parts: { error: string; trace: string; gesture: string }, consentAt: string): ERR.ReportInput {
+  return { ...parts, version: __EMSTUDIO_VERSION__, system: ERR.systemOf(navigator, isTauri()), consentAt };
+}
+
+/** «See what is sent»: the exact message, of the last error met or of an example */
+function errorSample(consentAt = new Date().toISOString()): ERR.ReportBody {
+  const parts = lastErrorParts ?? (() => {
+    const e = new TypeError(t("errrep.sampleError"));
+    return { ...ERR.errorParts(e), gesture: lastGesture.name || "file.open" };
+  })();
+  return ERR.buildReport(errorReportInput(parts, consentAt), errorHideList());
+}
+
+function errorNode(): string {
+  return ERR.nodeKey(getSettings().sync.hubUrl || servingNode() || "");
+}
+
+/** send one report to its node; the answer decides: kept (the case), wait, or drop */
+async function sendErrorReport(node: string, body: ERR.ReportBody): Promise<ERR.SendVerdict> {
+  const te = nodeToolErrors.get(node);
+  if (!te || !hubToken || errorNode() !== node) return { kind: "wait" };
+  try {
+    const r = await nodeAuthFetch(`${node}${te.report}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return ERR.verdictOf(r.status, await r.json().catch(() => null));
+  } catch { return { kind: "wait" }; }
+}
+
+/** the waiting reports of the node in use, sent in order (once there is network and a sign-in) */
+async function flushErrorQueue(): Promise<void> {
+  const node = errorNode();
+  if (!errState.queue.some((q) => q.node === node) || errState.nodes[node]?.choice !== "yes") return;
+  const rest: ERR.Queued[] = [];
+  let sent = 0;
+  for (const q of errState.queue) {
+    if (q.node !== node) { rest.push(q); continue; }
+    const v = await sendErrorReport(node, q.body);
+    if (v.kind === "kept") { sent += 1; logInfo(t("errrep.sentLater", { problem: v.problem || "?", node: shortNode(node) })); }
+    else if (v.kind === "wait") rest.push(q);
+  }
+  errState = { ...errState, queue: rest };
+  ERR.saveState(errState);
+  if (sent) toast(tn("errrep.sentLaterToast", sent, { node: shortNode(node) }));
+}
+
+/** AN ERROR MET: always a line in the Log; to the node's register only with its
+ *  «Yes» — and then the notice carries the case number */
+function reportAppError(e: unknown): void {
+  const parts = ERR.errorParts(e);
+  if (!parts.error || /ResizeObserver loop|^Script error\.?$/.test(parts.error)) return;
+  const gesture = Date.now() - lastGesture.at < 60_000 ? lastGesture.name : "";
+  lastErrorParts = { ...parts, gesture };
+  const shortErr = ERR.scrub(parts.error, errorHideList()).slice(0, 160);
+  const seen = errorSaidAt.get(parts.error) ?? 0;
+  if (Date.now() - seen < 60_000) return;   // the same error, once a minute
+  errorSaidAt.set(parts.error, Date.now());
+  logError(t("errrep.logLine", { error: shortErr }));
+  const node = errorNode();
+  const choice = errState.nodes[node];
+  if (!node || choice?.choice !== "yes" || nodeToolErrors.get(node) === null) return;
+  const body = ERR.buildReport(errorReportInput(lastErrorParts, choice.at), errorHideList());
+  void sendErrorReport(node, body).then((v) => {
+    if (v.kind === "kept") {
+      const msg = t("errrep.sentNotice", { error: shortErr, problem: v.problem || "?", node: shortNode(node) });
+      logInfo(msg);
+      toast(msg);
+    } else if (v.kind === "wait") {
+      errState = ERR.enqueue(errState, { node, body, at: new Date().toISOString() });
+      ERR.saveState(errState);
+      const msg = t("errrep.waitNotice", { error: shortErr, node: shortNode(node) });
+      logInfo(msg);
+      toast(msg);
+    } else logInfo(t("errrep.dropped", { node: shortNode(node), why: v.why }));
+  });
+}
+
+/** take back what this person sent to a node (a «No» after a «Yes»): now when
+ *  signed in there, else at the next access */
+async function withdrawErrorConsent(node: string): Promise<void> {
+  const te = nodeToolErrors.get(node);
+  const cur = errState.nodes[node];
+  if (cur) errState = { ...errState, nodes: { ...errState.nodes, [node]: { ...cur, withdrawPending: true } } };
+  ERR.saveState(errState);
+  if (!hubToken || errorNode() !== node) { logInfo(t("errrep.withdrawLater", { node: shortNode(node) })); return; }
+  try {
+    const r = await nodeAuthFetch(`${node}${te?.withdraw ?? "/v1/problems/consent"}`, { method: "DELETE" });
+    if (!r.ok) { logWarn(t("errrep.withdrawFailed", { node: shortNode(node), why: String(r.status) })); return; }
+    const j = await r.json().catch(() => null) as { deleted?: number } | null;
+    const c = errState.nodes[node];
+    if (c) errState = { ...errState, nodes: { ...errState.nodes, [node]: { choice: c.choice, at: c.at } } };
+    ERR.saveState(errState);
+    const msg = t("errrep.withdrawn", { node: shortNode(node), n: String(j?.deleted ?? 0) });
+    logInfo(msg); toast(msg);
+  } catch (e) { logWarn(t("errrep.withdrawFailed", { node: shortNode(node), why: errText(e) })); }
+}
+
+/** a choice made (the question, or the Settings) */
+function setErrorChoice(node: string, choice: ERR.Choice): void {
+  const was = errState.nodes[node]?.choice;
+  errState = { ...errState, nodes: { ...errState.nodes, [node]: { choice, at: new Date().toISOString() } } };
+  if (choice === "no") errState = ERR.dropNode(errState, node);
+  ERR.saveState(errState);
+  logInfo(t(choice === "yes" ? "errrep.choseYes" : "errrep.choseNo", { node: shortNode(node) }));
+  if (choice === "no" && was === "yes") void withdrawErrorConsent(node);
+  if (choice === "yes") void flushErrorQueue();
+}
+
+/** AT EACH ACCESS TO A NODE: does it receive? (no route → nothing asked); a
+ *  withdrawal left pending is made; the question, the first time; the queue */
+async function errorReportAtAccess(server: string): Promise<void> {
+  const node = ERR.nodeKey(server);
+  if (!node) return;
+  let te: ERR.ToolErrors | null = null;
+  try {
+    const r = await fetch(`${node}/v1/health`, { cache: "no-store" });
+    te = r.ok ? ERR.toolErrorsOf(await r.json().catch(() => null)) : null;
+  } catch { te = null; }
+  nodeToolErrors.set(node, te);
+  if (!te) return;
+  const cur = errState.nodes[node];
+  if (cur?.withdrawPending) await withdrawErrorConsent(node);
+  if (!cur && !errorAsking.has(node)) {
+    errorAsking.add(node);
+    try {
+      const c = await ERR.askConsent({ node: shortNode(node), keepDays: te.keep_days, sample: () => errorSample() });
+      if (c) setErrorChoice(node, c);
+      else logInfo(t("errrep.unanswered", { node: shortNode(node) }));
+    } finally { errorAsking.delete(node); }
+    return;
+  }
+  if (cur?.choice === "yes") void flushErrorQueue();
+}
+
+/** the Settings: each node that asked, its choice, «Yes» / «No», the exact message */
+async function paintErrorReportSettings(): Promise<void> {
+  const list = document.getElementById("set-errrep-list");
+  if (!list) return;
+  list.replaceChildren();
+  const nodes = [...new Set([...Object.keys(errState.nodes), ...[...nodeToolErrors.entries()].filter(([, v]) => v).map(([k]) => k)])];
+  if (!nodes.length) { const li = document.createElement("li"); li.className = "settings-hint"; li.textContent = t("errrep.noneYet"); list.appendChild(li); return; }
+  for (const node of nodes) {
+    const c = errState.nodes[node];
+    const li = document.createElement("li");
+    li.dataset.errrepNode = node;
+    const name = document.createElement("b");
+    name.textContent = shortNode(node);
+    const state = document.createElement("span");
+    state.className = "set-errrep-state";
+    state.dataset.errrepState = c?.choice ?? "unasked";
+    const q = errState.queue.filter((x) => x.node === node).length;
+    state.textContent = ` ${c ? t(c.choice === "yes" ? "errrep.stateYes" : "errrep.stateNo", { at: new Date(c.at).toLocaleDateString(getLocale()) }) : t("errrep.stateUnasked")}`
+      + (q ? ` · ${tn("errrep.waiting", q)}` : "") + (c?.withdrawPending ? ` · ${t("errrep.withdrawPending")}` : "");
+    const yes = document.createElement("button"), no = document.createElement("button");
+    for (const [b, v] of [[yes, "yes"], [no, "no"]] as const) {
+      b.type = "button";
+      b.className = "errrep-answer";
+      b.textContent = t(v === "yes" ? "errrep.yes" : "errrep.no");
+      b.dataset.errrepAnswer = v;
+      b.setAttribute("aria-pressed", String(c?.choice === v));
+      b.addEventListener("click", () => { if (errState.nodes[node]?.choice !== v) setErrorChoice(node, v); void paintErrorReportSettings(); });
+    }
+    const see = document.createElement("button");
+    see.type = "button";
+    see.className = "errrep-see";
+    see.textContent = t("errrep.see");
+    let pre: HTMLPreElement | null = null;
+    see.addEventListener("click", () => { if (pre) { pre.remove(); pre = null; return; } pre = ERR.sampleBlock(errorSample(c?.at)); li.appendChild(pre); });
+    li.append(name, state, document.createTextNode(" "), no, yes, see);
+    list.appendChild(li);
+  }
+}
+
+// the gestures: a command's button or a control with an id (never its text)
+document.addEventListener("click", (ev) => {
+  const b = (ev.target as Element | null)?.closest?.("button[id], [data-cmd], [data-a], [role=menuitem][id]") as HTMLElement | null;
+  const name = ERR.gestureName(b?.dataset.cmd || b?.id || b?.dataset.a || "");
+  if (name) lastGesture = { name, at: Date.now() };
+}, true);
+window.addEventListener("error", (ev) => { reportAppError(ev.error ?? ev.message); });
+window.addEventListener("unhandledrejection", (ev) => { reportAppError(ev.reason); });
+window.addEventListener("online", () => { void flushErrorQueue(); });
+
 async function askNodeWhoIAm(server: string): Promise<void> {
   const base = server.replace(/\/+$/, "");
   try {
@@ -29501,6 +29894,7 @@ async function askNodeWhoIAm(server: string): Promise<void> {
     logInfo(`identity: ${nodeIdentity.node} confirms `
             + `${nodeIdentity.orcid ?? nodeIdentity.name ?? "(a session)"}`);
     syncRoomHand();   // the access of the room's hand is the node's word
+    void errorReportAtAccess(base);   // MICRO-PT127 p.6 · the question, at the first access to a node
   } catch (error) {
     // THE DESCENT IS SAID. The scale is walked in both directions: a node that
     // stops answering drops this session to Firma, and the chip says the node is
@@ -30692,6 +31086,60 @@ function mountEmbargoSettings(): void {
   sect.append(h, label, list, hint);
 }
 
+/** MICRO-PT127 p.1 · the Settings' list of the copies kept at each save: each
+ *  with its file, when and how much, and «Delete»; the space they take; on the
+ *  web it says why there are none (a save is a download) */
+async function paintKeptSettings(): Promise<void> {
+  const list = document.getElementById("set-keep-list");
+  const total = document.getElementById("set-keep-total");
+  const clear = document.getElementById("set-keep-clear") as HTMLButtonElement | null;
+  if (!list || !total || !clear) return;
+  list.replaceChildren();
+  if (!isTauri()) {
+    total.textContent = t("keep.web");
+    clear.hidden = true;
+    return;
+  }
+  let kept: KEEP.KeptCopy[] = [];
+  try { kept = await KEEP.listKept(keepIO); } catch (e) { total.textContent = t("keep.unreadable", { why: errText(e) }); clear.hidden = true; return; }
+  total.textContent = kept.length ? tn("keep.total", kept.length, { size: formatBytes(KEEP.keptTotal(kept)) }) : t("keep.none");
+  clear.hidden = !kept.length;
+  for (const c of kept) {
+    const li = document.createElement("li");
+    li.dataset.keepKey = c.key;
+    const name = document.createElement("b");
+    name.textContent = c.name;
+    const where = document.createElement("span");
+    where.className = "set-keep-where";
+    where.textContent = ` ${paths.toNative(paths.dirname(c.path))}`;
+    const facts = document.createElement("span");
+    facts.className = "set-keep-facts";
+    facts.textContent = ` · ${new Date(c.at).toLocaleString(getLocale())} · ${formatBytes(c.size)} `;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = t("keep.delete");
+    del.dataset.a = "keep-delete";
+    del.addEventListener("click", async () => {
+      try { await KEEP.removeKept(keepIO, c.key); logInfo(t("keep.deleted", { file: c.name })); }
+      catch (e) { toast(t("keep.deleteFailed", { file: c.name, why: errText(e) })); }
+      void paintKeptSettings();
+    });
+    li.append(name, where, facts, del);
+    list.appendChild(li);
+  }
+  if (!clear.dataset.wired) {
+    clear.dataset.wired = "1";
+    clear.addEventListener("click", async () => {
+      const all = await KEEP.listKept(keepIO).catch(() => [] as KEEP.KeptCopy[]);
+      if (!all.length) return;
+      if (!(await askConfirm(tn("keep.clearAsk", all.length, { size: formatBytes(KEEP.keptTotal(all)) }), { danger: true, kind: "keep-clear" }))) return;
+      for (const c of all) { try { await KEEP.removeKept(keepIO, c.key); } catch (e) { logWarn(t("keep.deleteFailed", { file: c.name, why: errText(e) })); } }
+      logInfo(tn("keep.clearedLog", all.length));
+      void paintKeptSettings();
+    });
+  }
+}
+
 function openSettings(section?: string): void {
   const s = getSettings();
   void paintOrphans();
@@ -30852,6 +31300,8 @@ function openSettings(section?: string): void {
   }
   const odFound = document.getElementById("set-onedrive-found");
   if (odFound) odFound.textContent = "";
+  void paintKeptSettings();         // MICRO-PT127 p.1 · the copies kept at each save
+  void paintErrorReportSettings();  // MICRO-PT127 p.6 · the errors to each node's register
   const orcidClient = document.getElementById("set-orcid-client") as HTMLInputElement | null;
   if (orcidClient) orcidClient.value = s.identity.orcidClientId;
   const orcidBase = document.getElementById("set-orcid-base") as HTMLSelectElement | null;
@@ -59145,7 +59595,10 @@ async function shelfToScene(ids: string[], at: { x: number; y: number } | null):
           resourceId: st.newId(), name, description: String(ex.description ?? ""),
           files: [{ url: e.locator, checksum: e.checksum ?? null, ...(typeof ex.media_type === "string" ? { media_type: ex.media_type } : {}),
             ...(typeof ex.size === "number" ? { size_bytes: ex.size } : {}) }],
-          data: { residency: "reference", ...(e.scope ? { scope: e.scope } : {}) },
+          // MICRO-PT127 p.4 · the site's name in the graph (s3Dgraphy 1.6.92 `origin_site`),
+          // when the datamodel declares it, the name is known and the site is another
+          data: { residency: "reference", ...(e.scope ? { scope: e.scope } : {}),
+                  ...originSiteData(site, e.scope === "other-HDT" || otherSite(site, nfSite())) },
         });
       });
       if (e.checksum && site) siteOfDigest.set(e.checksum, site);
@@ -59191,8 +59644,9 @@ async function moveHomeHere(base: string, room: string, sha: string, name: strin
  *  carry it: no property for it in the datamodel — see the report) */
 function otherSiteMarkOf(n: EmNode | null | undefined): string | null {
   const d = (n?.data ?? {}) as Record<string, unknown>;
-  if (n?.node_type !== "resource" || d.scope !== "other-HDT") return null;
-  const site = siteOfDigest.get(String(d.checksum ?? "")) ?? "";
+  if (n?.node_type !== "resource" || (d.scope !== "other-HDT" && !originSiteOf(d))) return null;
+  // MICRO-PT127 p.4 · the graph's own word first (out of the session too), then the node's answers
+  const site = originSiteOf(d) || (siteOfDigest.get(String(d.checksum ?? "")) ?? "");
   return site ? t("nf.otherSiteMark", { site }) : t("nf.otherSiteUnknown");
 }
 
@@ -88750,7 +89204,7 @@ async function saveTrainingAttempt(): Promise<boolean> {
     if (isTauri()) {
       const path = await pickSaveEmJson(name);
       if (!path) return false;   // cancelled: nothing written, nothing said
-      await writeEmJson(paths.toPosix(path), text);
+      if (!(await keepThenWrite(paths.toPosix(path), text))) return false;
       where = baseName(path);
     } else browserDownload(text, name);
   } catch (e) {

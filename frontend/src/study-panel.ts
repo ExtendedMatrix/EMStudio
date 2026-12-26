@@ -31,7 +31,8 @@
  * from `inspector.ts` would be the one thing that makes this module cyclic.
  */
 
-import { t } from "./i18n";
+import { getLocale, t } from "./i18n";
+import { repairNotesOf, repairNoteWords } from "./repair-file";
 import { askConfirm } from "./app-dialog";
 import type {
   DocumentStore,
@@ -581,6 +582,25 @@ export function renderStudyPanel(
       row.appendChild(btn);
     }
     panel.appendChild(row);
+  }
+
+  // MICRO-PT127 p.5 · a repaired file says it: the repairs its header records
+  // (`header.repairs`, s3Dgraphy MICRO-RIP4), one line each — read, not edited
+  {
+    const notes = repairNotesOf(store.doc);
+    if (notes.length) {
+      const lab = el("label", "insp-field-label", t("rip.note.sect"));
+      lab.dataset.studySect = "repairs";
+      panel.appendChild(lab);
+      const ul = el("ul", "insp-repairs");
+      ul.dataset.repairs = String(notes.length);
+      for (const n of notes) {
+        const li = el("li", "insp-hint", repairNoteWords(n, getLocale()));
+        if (n.note) li.title = n.note;
+        ul.appendChild(li);
+      }
+      panel.appendChild(ul);
+    }
   }
 
   // ── CANVAS1 · graph-scope metadata (Data Funnel · DP-65) ───────────────

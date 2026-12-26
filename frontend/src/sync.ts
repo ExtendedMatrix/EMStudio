@@ -264,7 +264,27 @@ export interface SyncCallbacks {
    * time would make the comparison run against a photograph.
    */
   describeSelf?: () => Record<string, unknown>;
+  /**
+   * MICRO-PT127 p.2–3 · THE ROOM CLOSED ITS DOOR AND SAID WHY — not a network.
+   *
+   * `4409`: the room was repaired (or brought back to an earlier revision) and
+   * this copy is retired: open it again (`room_repaired` before it). `4503`:
+   * the room's document does not open and needs a repair (`room_unreadable`,
+   * with `may_repair`). Neither is asked again by itself: reconnecting would
+   * replay this copy's work over the repaired room, or knock forever at a
+   * door that says it is broken. `frame` is the body that came before the
+   * close (null when it did not arrive).
+   */
+  onDoorClosed?: (code: number, frame: Record<string, unknown> | null, room: string) => void;
   onStatus: (state: "connecting" | "open" | "closed") => void;
+}
+
+/** MICRO-PT127 · the close codes a ROOM uses to say why it closed (stratigraph-
+ *  server `ws.py`: REPAIRED_CLOSE, UNREADABLE_CLOSE) — never retried */
+export const ROOM_REPAIRED_CLOSE = 4409;
+export const ROOM_UNREADABLE_CLOSE = 4503;
+export function isDoorClose(code: number): boolean {
+  return code === ROOM_REPAIRED_CLOSE || code === ROOM_UNREADABLE_CLOSE;
 }
 
 /**
@@ -344,6 +364,8 @@ export class SyncClient {
   private sidecar = false;
   private attempt = 0;
   private retryTimer: number | null = null;
+  /** MICRO-PT127 · the `room_repaired` / `room_unreadable` body, kept for the close that follows it */
+  private doorFrame: Record<string, unknown> | null = null;
 
   get syncAccept(): SyncAccept {
     return this.accept;
@@ -456,7 +478,20 @@ export class SyncClient {
       // question that already had one.
       this.announceSelf();
     };
-    ws.onclose = () => {
+    ws.onclose = (ev?: CloseEvent) => {
+      const code = Number(ev?.code ?? 0);
+      if (this.hub && !this.manualClose && isDoorClose(code)) {
+        // MICRO-PT127 · the room said why: out of the room, and NOT asked again
+        const room = this.hub.room;
+        const frame = this.doorFrame;
+        this.doorFrame = null;
+        this.manualClose = true;
+        this.hub = null;
+        this.ws = null;
+        this.cb?.onStatus("closed");
+        this.cb?.onDoorClosed?.(code, frame, room);
+        return;
+      }
       this.cb?.onStatus("closed");
       if (this.manualClose) return;
       if (!this.hub) {
@@ -574,6 +609,10 @@ export class SyncClient {
         // user did, and swallowing it would leave them staring at an edit that
         // silently did not happen.
         this.cb?.onDenied?.(payload as { verb?: string; reason?: string });
+      } else if (type === "room_repaired" || type === "room_unreadable") {
+        // MICRO-PT127 · the room's word before it closes the door (4409 / 4503):
+        // kept for the close, which is where it is said
+        this.doorFrame = { ...(payload as Record<string, unknown>), type };
       } else if (type === "error") {
         this.cb?.onWireMismatch?.(String(payload.detail ?? "the host reported an error"));
       }

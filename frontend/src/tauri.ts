@@ -5,7 +5,8 @@
 // place; nothing here executes at import time, so bundling into the
 // browser single-file build is harmless.
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { exists, mkdir, readDir, readFile, readTextFile, stat, writeFile, writeTextFile } from "@tauri-apps/plugin-fs";
+import { exists, mkdir, readDir, readFile, readTextFile, remove, stat, writeFile, writeTextFile } from "@tauri-apps/plugin-fs";
+import { appDataDir } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { basename, dirname, toNative, toPosix } from "./paths";
@@ -516,4 +517,35 @@ export async function filesBeside(dir: string): Promise<Array<{ name: string; pa
     }
     return out.sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0));
   } catch { return []; }
+}
+
+// ── MICRO-PT127 · EMStudio's own folder (the copy kept at each save, the work
+// set aside when a room is repaired). Not beside the file: that may be on
+// OneDrive, which would sync the copy and its conflicts with it.
+
+/** `<app data>/<sub>` (made when missing), or null outside Tauri */
+export async function emstudioDir(sub: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const base = toPosix(await appDataDir()).replace(/\/+$/, "");
+  const dir = `${base}/${sub}`;
+  if (!(await exists(toNative(dir)))) await mkdir(toNative(dir), { recursive: true });
+  return dir;
+}
+
+/** the bytes of a file, or null when there is none (an error that is not «not there» throws) */
+export async function readFileIfAny(path: string): Promise<Uint8Array | null> {
+  if (!(await exists(toNative(path)))) return null;
+  return await readFile(toNative(path));
+}
+
+/** write a file of EMStudio's own folder, replacing it (never used for a person's file) */
+export async function writeOwnFile(path: string, bytes: Uint8Array): Promise<void> {
+  const dir = dirname(path);
+  if (dir && !(await exists(toNative(dir)))) await mkdir(toNative(dir), { recursive: true });
+  await writeFile(toNative(path), bytes);
+}
+
+/** take away a file of EMStudio's own folder (a kept copy deleted from the Settings) */
+export async function removeOwnFile(path: string): Promise<void> {
+  if (await exists(toNative(path))) await remove(toNative(path));
 }

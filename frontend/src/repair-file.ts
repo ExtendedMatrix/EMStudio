@@ -600,3 +600,40 @@ export async function openRoomRepairWindow(deps: RoomDeps): Promise<boolean> {
   await f.closed;
   return applied;
 }
+
+// ── MICRO-PT127 p.5 · a repaired file says it ────────────────────────────────
+// s3Dgraphy (MICRO-RIP4) writes `header.repairs`: one entry per repair that
+// changed the file — `{at, tool, version, ways, lost, recovered, set_aside,
+// note}` (`repair.cure.repair_note`), no person's name. Read on opening: a line
+// in the Log, and the graph's properties list them.
+
+export interface RepairNote {
+  at: string; tool: string; version: string; ways: string[];
+  lost: number; recovered: number; set_aside: number; note: string;
+}
+
+/** the repairs a document's header records, oldest first; [] when none (a
+ *  container's header, or the header of a single graph) */
+export function repairNotesOf(doc: unknown): RepairNote[] {
+  const h = (doc && typeof doc === "object" ? (doc as { header?: unknown }).header : null) as Record<string, unknown> | null;
+  const list = h && Array.isArray(h.repairs) ? h.repairs : [];
+  const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return list.filter((e): e is Record<string, unknown> => !!e && typeof e === "object").map((e) => ({
+    at: typeof e.at === "string" ? e.at : "",
+    tool: typeof e.tool === "string" ? e.tool : "",
+    version: typeof e.version === "string" ? e.version : "",
+    ways: Array.isArray(e.ways) ? e.ways.map(String) : [],
+    lost: num(e.lost), recovered: num(e.recovered), set_aside: num(e.set_aside),
+    note: typeof e.note === "string" ? e.note : "",
+  }));
+}
+
+/** one repair in the reader's language: when, with what, how, and the three counts */
+export function repairNoteWords(n: RepairNote, locale = "en"): string {
+  const when = n.at && !Number.isNaN(Date.parse(n.at)) ? new Date(n.at).toLocaleString(locale) : (n.at || "?");
+  const how = n.ways.map((w) => { const k = `rip.note.way.${w}`; const s = t(k); return s === k ? w : s; }).join(", ") || t("rip.note.way.none");
+  return t("rip.note.line", {
+    when, tool: n.tool === "s3dgraphy.repair" || !n.tool ? "s3Dgraphy" : n.tool, version: n.version || "?", how,
+    lost: tn("rip.note.lost", n.lost), recovered: tn("rip.note.recovered", n.recovered), aside: tn("rip.note.aside", n.set_aside),
+  });
+}

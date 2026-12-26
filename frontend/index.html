@@ -554,6 +554,16 @@
             <button id="set-onedrive-find" type="button" data-i18n="settings.onedriveFind">Find it</button>
             <p class="settings-hint" id="set-onedrive-found"></p>
           </section>
+          <!-- MICRO-PT127 p.1 · the copy EMStudio keeps at each save (one per file, its own folder) -->
+          <section data-settings-tab="general" class="settings-sect" id="settings-sect-keep">
+            <h4 data-i18n="keep.sect">Copies kept at each save</h4>
+            <p class="settings-hint" data-i18n="keep.hint">
+              Before a save writes over a file, EMStudio puts away the version that was on the disk: one per file, in a folder of its own, never beside the file. A file that does not read never replaces a good copy. «Repair the file…» proposes it first.
+            </p>
+            <p class="settings-hint" id="set-keep-total"></p>
+            <ul id="set-keep-list" class="set-keep-list"></ul>
+            <button id="set-keep-clear" type="button" data-i18n="keep.clearAll">Delete them all</button>
+          </section>
           <!-- IDENTITY · who is working. The ORCID iD is the identity itself;
                everything else here is for humans to read. Note the contrast with
                the AI key below: an iD is a PUBLIC identifier (it is printed on
@@ -776,6 +786,14 @@
               <button type="button" id="set-node-add-btn" aria-expanded="false" data-i18n="settings.nodeAddMore">Add a node…</button>
             </div>
             <div id="set-node-chooser" class="set-node-chooser" hidden></div>
+          </section>
+          <!-- MICRO-PT127 p.6 · EMStudio's errors to each node's register: only with consent, per node -->
+          <section data-settings-tab="connections" class="settings-sect" id="settings-sect-errrep">
+            <h4 data-i18n="errrep.sect">EMStudio's errors to the node's register</h4>
+            <p class="settings-hint" data-i18n="errrep.sectHint">
+              A node that receives them asks once, at the first access. What goes: the error and its trace, the version, the system, the name of the gesture — never names of files or units, disk paths, the graph's contents, tokens. «No» after «Yes» takes back what was sent.
+            </p>
+            <ul id="set-errrep-list" class="set-errrep-list"></ul>
           </section>
           <!-- MICRO-SPAZIO-3D-2 p.6 · the node's orphan assets, for its operator -->
           <section data-settings-tab="connections" class="settings-sect orph-off" id="settings-sect-orphans">

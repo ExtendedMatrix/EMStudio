@@ -15286,3 +15286,31 @@ body.training-on #ns-who-chip .who-place[data-waiting] { color: inherit; }
 [data-theme="dark"] .rip-sev-opens_with_losses, [data-theme="dark"] .rip-sig { color: #f0b35a; }
 [data-theme="dark"] .rip-sev-to_review { color: #7fb6ec; }
 @media (max-width: 700px) { .rip-card { width: 100vw; max-height: 100vh; border-radius: 0; } }
+
+/* MICRO-PT127 p.6 · the question of the errors to the node's register: «Yes»
+   and «No» are the same button twice — same size, same colour, neither primary */
+.errrep-veil { position: fixed; inset: 0; z-index: 2995; display: flex; align-items: center; justify-content: center;
+  background: rgba(20, 28, 40, 0.28); }
+.errrep-card { display: flex; flex-direction: column; width: min(620px, 94vw); max-height: min(88vh, 860px); box-sizing: border-box;
+  background: var(--bg-panel); color: var(--text); border-radius: var(--radius-lg); border-top: 3px solid #3b82c4;
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.32); font-size: 13px; line-height: 1.45; outline: none; }
+.errrep-head { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px 6px; }
+.errrep-head b { flex: 1; font-size: 15px; overflow-wrap: anywhere; }
+.errrep-x { min-width: 30px; }
+.errrep-body { overflow: auto; padding: 0 16px 6px; display: flex; flex-direction: column; gap: 6px; }
+.errrep-body p { margin: 2px 0; }
+.errrep-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 4px 0; }
+.errrep-facts dt { font-weight: 600; }
+.errrep-facts dd { margin: 0; }
+.errrep-hint { color: var(--text-faint); }
+.errrep-see { align-self: flex-start; }
+.errrep-sample { margin: 0; padding: 8px; max-height: 260px; overflow: auto; font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--bg-subtle, rgba(127, 127, 127, 0.1)); border-radius: 4px; }
+.errrep-foot { display: flex; justify-content: center; gap: 12px; padding: 10px 16px 12px; border-top: 1px solid var(--border); }
+.errrep-answer { min-width: 110px; font-weight: 600; }
+.errrep-answer[aria-pressed="true"] { outline: 2px solid var(--accent, #3b82c4); }
+.set-errrep-list, .set-keep-list { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.set-errrep-list li, .set-keep-list li { overflow-wrap: anywhere; }
+.set-errrep-list .errrep-answer { min-width: 64px; margin-left: 4px; }
+.set-keep-where, .set-keep-facts, .set-errrep-state { color: var(--text-faint); font-size: 12px; }
+.insp-repairs { margin: 2px 0 6px; padding-left: 16px; }
