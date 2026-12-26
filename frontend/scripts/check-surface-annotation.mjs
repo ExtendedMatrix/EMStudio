@@ -491,4 +491,120 @@ function meshChecks(m, label) {
   ok(isl.count === 2, "meshIslands: two");
 }
 
+// ---------- 12 · MICRO-PT129: the rings of an areal, as s3Dgraphy 1.6.0.dev245 reads them ----------
+{
+  const R = await load("surface-rings.ts");
+  const { spawnSync } = await import("node:child_process");
+  const fs = await import("node:fs");
+  const S3D = new URL("../../../s3Dgraphy/src", import.meta.url).pathname;
+  const grid = (w, h, ox = 0, oy = 0, z = 0, skip = null) => {
+    const positions = [], indices = [];
+    for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) positions.push(ox + i, oy + j, z);
+    const id = (i, j) => j * (w + 1) + i;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      if (skip && skip(i, j)) continue;
+      indices.push(id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j), id(i + 1, j + 1), id(i, j + 1));
+    }
+    return { positions, indices };
+  };
+  const along = (r, n) => { const v = R.ringVectorArea(r); return v[0] * n[0] + v[1] * n[1] + v[2] * n[2]; };
+  ok(R.datamodelHasRings() && R.ringCrossTolerance() === 0.01 && R.inlineMax() === 500 && R.stitchTolerance() === 1e-6,
+    "the datamodel 1.6.93 declares rings; ring_cross_tolerance 0.01, inline_max_vertices 500, stitch_tolerance 1e-6 read from it");
+  // an annulus: a 4 × 4 sheet without its central 2 × 2 → one island, one hole
+  const ann = grid(4, 4, 0, 0, 0, (i, j) => i >= 1 && i <= 2 && j >= 1 && j <= 2);
+  const ra = R.meshRings(ann, [0, 0, 1]);
+  ok(ra.rings.length === 2 && ra.holes === 1 && along(ra.rings[0], [0, 0, 1]) > 0 && along(ra.rings[1], [0, 0, 1]) < 0,
+    "the rings of an annulus: the outer counter-clockwise around the facing, the hole clockwise");
+  near(R.ringsArea(ra.rings), 12, 1e-9, "its area: the island less the hole");
+  near(R.ringsPerimeter(ra.rings), 24, 1e-9, "its perimeter: both borders");
+  ok(R.ringProblems(ra.rings).length === 0, "one surface for s3Dgraphy's rules");
+  // seen from behind: the windings follow the facing given
+  const rb = R.meshRings(ann, [0, 0, -1]);
+  ok(along(rb.rings[0], [0, 0, -1]) > 0 && along(rb.rings[1], [0, 0, -1]) < 0, "facing −z: the largest counter-clockwise around −z, the hole the other way");
+  // two islands and a hole in the larger: islands from the largest, each followed by its holes
+  const two = { positions: [...ann.positions, ...grid(1, 1, 6, 0).positions], indices: [...ann.indices, ...grid(1, 1, 6, 0).indices.map((i) => i + 25)] };
+  const r2 = R.meshRings(two, [0, 0, 1]);
+  ok(r2.rings.length === 3 && Math.abs(R.ringArea(r2.rings[0]) - 16) < 1e-9 && Math.abs(R.ringArea(r2.rings[1]) - 4) < 1e-9 && Math.abs(R.ringArea(r2.rings[2]) - 1) < 1e-9,
+    "two islands, a hole: the order WKT writes (16 m² island, its 4 m² hole, the 1 m² island)");
+  // a dense border over the budget: simplified until ≤ 500 vertices
+  const disc = { positions: [0, 0, 0], indices: [] };
+  const N = 1200;
+  for (let k = 0; k < N; k++) { const a = 2 * Math.PI * k / N; disc.positions.push(Math.cos(a), Math.sin(a), 0); }
+  for (let k = 0; k < N; k++) disc.indices.push(0, 1 + k, 1 + ((k + 1) % N));
+  const rd = R.meshRings(disc, [0, 0, 1], { tol: 0.00001 });
+  ok(rd.rings[0].length <= 500 && rd.rings[0].length >= 16 && rd.tol > 0.00001, `a border of ${N} vertices: ${rd.rings[0].length} kept (tolerance ${rd.tol.toFixed(5)} m), under inline_max_vertices`);
+  // what is refused, in s3Dgraphy's words, and what is written instead
+  const sq = [[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0]];
+  const crossing = [[3, 3, 0], [6, 3, 0], [6, 6, 0], [3, 6, 0]];
+  ok(R.ringProblems([sq, crossing])[0]?.startsWith("rings 0 and 1 cross"), "two rings that cross: refused");
+  ok(R.ringProblems([sq, crossing.map((p) => [p[0], p[1], 0.1])]).length === 0, "the same 10 cm in front: another layer, not a crossing");
+  ok(R.ringProblems([sq, [[10, 10, 0], [10, 11, 0], [11, 11, 0], [11, 10, 0]]])[0] === "ring 1 is a hole (clockwise) that lies in no island", "a hole in no island: refused");
+  const wr = R.writableRings([sq, crossing]);
+  ok(wr.rings.length === 1 && wr.dropped === 1 && wr.why.length === 1, "writable: the crossing ring left out, said");
+  const wh = R.writableRings([...ra.rings, [[10, 10, 0], [10, 11, 0], [11, 11, 0], [11, 10, 0]]]);
+  ok(wh.rings.length >= 1 && wh.dropped >= 1, "writable: a stray hole left out");
+  // the region's data and id, and read back
+  const d1 = R.surfaceRegionData("RM", r2.rings);
+  ok(Array.isArray(d1.rings) && d1.rings.length === 3 && d1.coords === d1.rings[0] && d1.vertex_count === r2.rings.reduce((s, r) => s + r.length, 0) && Math.abs(d1.area - 13) < 1e-9,
+    "the region's data: coords the first ring, rings all three, vertex_count every ring's, area 16 − 4 + 1");
+  ok(JSON.stringify(R.regionRings(JSON.parse(JSON.stringify(d1)))) === JSON.stringify(r2.rings), "read back: the same rings");
+  const d0 = R.surfaceRegionData("RM", [sq]);
+  ok(!("rings" in d0) && JSON.stringify(Object.keys(d0)) === JSON.stringify(["geometry_kind", "coords", "vertex_count", "area", "perimeter", "unit", "area_unit", "crs", "resource_id"]),
+    "one ring: written as before, without rings, the keys in place_reading's order");
+  // parity with s3Dgraphy (the sibling checkout): place_reading's node and id, ring_problems, the em.json reader
+  if (fs.existsSync(`${S3D}/s3dgraphy/annotation/reading.py`)) {
+    const cases = { one: [sq], three: r2.rings, ann: ra.rings, disc: rd.rings, wkt: [ra.rings[1], ra.rings[0]] };
+    const py = `
+import sys, json
+sys.path.insert(0, ${JSON.stringify(S3D)})
+from s3dgraphy.graph import Graph
+from s3dgraphy.nodes.extractor_node import ExtractorNode
+from s3dgraphy.annotation.reading import place_reading
+from s3dgraphy.nodes.annotation_region_node import ring_problems
+from s3dgraphy import api
+cases = json.loads(sys.stdin.read())
+out = {}
+for k, rings in cases["rings"].items():
+    g = Graph("g"); g.add_node(ExtractorNode(node_id="x", name="D.01"))
+    geo = {"geometry_kind": "surface", "vertices": rings[0]}
+    if len(rings) > 1: geo["rings"] = rings
+    r = place_reading(g, "x", "RM", geo)
+    n = g.find_node_by_id(r.region_id)
+    out[k] = {"id": r.region_id, "data": n.data}
+out["problems"] = [ring_problems(x) for x in cases["problems"]]
+doc = cases["doc"]
+g, w = api.load_emjson(doc)
+n = g.find_node_by_id(cases["rid"])
+out["reread"] = {"type": getattr(n, "node_type", None), "rings": n.data.get("rings"), "coords": n.data.get("coords"), "warnings": [x for x in w if "annotation" in x or "ring" in x]}
+again = api.graph_to_emjson(g)["graph"]
+out["again"] = [x for x in again["nodes"] if x["id"] == cases["rid"]][0]["data"]
+print(json.dumps(out))
+`;
+    const tsOf = Object.fromEntries(Object.entries(cases).map(([k, rs]) => { const o = R.orderRings(rs) ?? rs; return [k, { id: R.surfaceRegionId("RM", o), data: R.surfaceRegionData("RM", o) }]; }));
+    const rid = tsOf.three.id;
+    const doc = JSON.parse(fs.readFileSync(new URL("../testdata/TempluMare.em.json", import.meta.url), "utf8"));
+    const gg = doc.graph ?? Object.values(doc.graphs ?? {})[0];
+    gg.nodes.push({ id: "PT129-X", node_type: "extractor", name: "PT129.01", description: "", data: { point_type: "surface", purpose: "3D drawing on surface" } },
+      { id: rid, node_type: "annotation_region", name: "PT129.01 · surface", description: "", data: { ...tsOf.three.data, resource_id: null } });
+    delete gg.nodes[gg.nodes.length - 1].data.resource_id;
+    gg.edges.push({ id: "PT129-E", source: "PT129-X", target: rid, edge_type: "extracted_from" });
+    const problems = [[sq, crossing], [sq, crossing.map((p) => [p[0], p[1], 0.1])], [sq, [[10, 10, 0], [10, 11, 0], [11, 11, 0], [11, 10, 0]]], ra.rings];
+    const r = spawnSync("python3", ["-I", "-c", py], { input: JSON.stringify({ rings: cases, problems, doc, rid }), env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" }, maxBuffer: 64 << 20 });
+    if (r.status !== 0) console.log(String(r.stderr).slice(-2000));
+    ok(r.status === 0, "s3Dgraphy answered");
+    const P = JSON.parse(String(r.stdout));
+    for (const k of Object.keys(cases)) {
+      ok(P[k].id === tsOf[k].id, `${k}: the region's id is s3Dgraphy's (${P[k].id})`);
+      const a = P[k].data, b = tsOf[k].data;
+      ok(JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b)) && JSON.stringify(a.coords) === JSON.stringify(b.coords)
+        && JSON.stringify(a.rings ?? null) === JSON.stringify(b.rings ?? null) && a.vertex_count === b.vertex_count
+        && Math.abs(a.area - b.area) < 1e-9 && Math.abs(a.perimeter - b.perimeter) < 1e-9, `${k}: the region's data key for key as place_reading writes it`);
+    }
+    ok(JSON.stringify(P.problems) === JSON.stringify(problems.map((x) => R.ringProblems(x))), "ring_problems: the same sentences in both");
+    ok(P.reread.type === "annotation_region" && JSON.stringify(P.reread.rings) === JSON.stringify(r2.rings) && P.reread.warnings.length === 0,
+      "an em.json with the rings EMStudio writes, read by s3Dgraphy: the same rings, no warning");
+    ok(JSON.stringify(P.again.rings) === JSON.stringify(r2.rings) && JSON.stringify(P.again.coords) === JSON.stringify(r2.rings[0]), "…and written back by it: the same");
+  } else console.log("  · s3Dgraphy checkout not found: the parity half skipped");
+}
+
 console.log(`check-surface-annotation: ${n} checks passed`);
