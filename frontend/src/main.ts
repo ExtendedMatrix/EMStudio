@@ -24697,16 +24697,27 @@ function renderPatternParents(nodeId: string): HTMLElement | null {
       b.textContent = `${h.name}${h.scale ? ` · ${t(`fm.scale.${h.scale}`)}` : ""}`;
       // mousedown: before the input's blur empties the list
       b.addEventListener("mousedown", (e) => e.preventDefault());
-      b.addEventListener("click", () => { if (FM_ON && ptNest(nodeId, h.id)) refreshInspector(); });
+      b.addEventListener("click", () => { if (FM_ON && ptNest(nodeId, h.id)) { pt5Query = null; refreshInspector(); } });
       found.appendChild(b);
     }
   };
-  q.addEventListener("input", show);
-  q.addEventListener("focus", show);
-  q.addEventListener("blur", () => setTimeout(show, 0));
+  // MICRO-PT128 p.5 · the Inspector is drawn again when an answer arrives (the
+  // Functional Matrix's, after a gesture): what was typed, and the focus, are
+  // kept, so the list does not vanish under the pointer (check-pattern-create)
+  const kept = pt5Query?.node === nodeId ? pt5Query : null;
+  if (kept && !q.disabled) {
+    q.value = kept.value;
+    if (kept.focused) queueMicrotask(() => { if (q.isConnected) { q.focus({ preventScroll: true }); show(); } });
+  }
+  const keep = (): void => { pt5Query = { node: nodeId, value: q.value, focused: document.activeElement === q }; };
+  q.addEventListener("input", () => { keep(); show(); });
+  q.addEventListener("focus", () => { keep(); show(); });
+  q.addEventListener("blur", () => setTimeout(() => { if (q.isConnected) { keep(); show(); } }, 0));
   box.append(q, found);
+  if (q.value.trim()) show();
   return box;
 }
+let pt5Query: { node: string; value: string; focused: boolean } | null = null;
 
 // ── MICRO-PT7 · EMBARGO (functional-matrix) · the representation of a pattern ──
 // (E.D., 7 Dec 2026: «più che un proxy penso a una rappresentazione. Il tempio
