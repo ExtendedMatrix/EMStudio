@@ -7,6 +7,8 @@
 //      `ordering_edges()` / `same_time_edges()` (+ has_same_time) — asked of
 //      the Python next door when it is there; cuts, overlies, fills, abuts and
 //      every reverse read the right way round;
+//  2b · the parity cases shared with s3Dgraphy (testdata/no-cycle-parity.json,
+//      one copy, proved identical to tests/fixtures/no-cycle-parity.json);
 //  2 · the guardian (`checkRelations`): a unit with itself, a direct
 //      contradiction, a long road, a contemporaneity between ordered units, an
 //      order between contemporaries, the reverses, several relations together,
@@ -154,6 +156,36 @@ ok(!!chk([E("A", "B", "overlies")], [["A", "B", "is_overlain_by"]]), "overlies /
     }
   }
   ok(refused > 20, `the probe agrees with the guardian (${agree} pairs, ${refused} refused)`);
+}
+
+// ── 2b · MICRO-PT128 p.4 · the parity cases shared with s3Dgraphy ─────────────
+// testdata/no-cycle-parity.json is ONE copy of s3Dgraphy's
+// tests/fixtures/no-cycle-parity.json (written by its make_no_cycle_parity.py,
+// checked there by test_rip4_guardiano_dei_cicli.py): proved byte-identical
+// when s3Dgraphy is next door, then every case answered here as there.
+{
+  const { createHash } = await import("node:crypto");
+  const mine = fs.readFileSync(path.join(FE, "testdata/no-cycle-parity.json"));
+  const theirs = path.resolve(FE, "../../s3Dgraphy/tests/fixtures/no-cycle-parity.json");
+  const sha = (b) => createHash("sha256").update(b).digest("hex");
+  if (fs.existsSync(theirs)) eq(sha(mine), sha(fs.readFileSync(theirs)), "parity cases · the copy is byte-identical to s3Dgraphy's tests/fixtures/no-cycle-parity.json");
+  else console.log("– s3Dgraphy not next door: the copy of the parity cases is read as it is");
+  const fx = JSON.parse(String(mine));
+  const answer = (r) => r === null ? null : { kind: r.kind, newer: r.newer, older: r.older,
+    edge: [r.edge.source, r.edge.target, r.edge.edge_type],
+    road: r.road.map((st) => [st.from, st.rel, st.to, st.edge.id ?? null]), direct: r.direct?.id ?? null };
+  const asRel = ([s, t, et]) => ({ source: s, target: t, edge_type: et });
+  for (const c of fx.cases) eq(answer(N.checkRelations(new N.CycleIndex(c.nodes, c.edges), c.relations.map(asRel))), c.expect, `parity case · ${c.name}`);
+  const rc = fx.random, ixr = new N.CycleIndex(rc.nodes, rc.edges);
+  let same = 0, refused = 0;
+  const differ = [];
+  rc.relations.forEach((r, i) => {
+    const got = answer(N.checkRelations(ixr, [asRel(r)]));
+    if (JSON.stringify(got) === JSON.stringify(rc.expect[i])) same++; else differ.push({ r, got, want: rc.expect[i] });
+    if (got) refused++;
+  });
+  eq(differ.slice(0, 3), [], `parity random · ${same}/${rc.relations.length} relations answered as s3Dgraphy (${refused} refused)`);
+  ok(fx.cases.length >= 20 && refused > 20, `parity · ${fx.cases.length} cases and ${refused} random refusals read`);
 }
 
 // ── 3 · the store ────────────────────────────────────────────────────────────
