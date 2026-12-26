@@ -106,6 +106,11 @@ export const KEYMAP: KeyRow[] = [
   { id: "s3hide", keys: "H", scope: "space" },
   { id: "s3reveal", keys: "⌥H", scope: "space" },
   { id: "s3hideUnselected", keys: "⇧H", scope: "space" },
+  // MICRO-PT126 · «Modifica forma» of a drawn shape (Blender's edit mode)
+  { id: "s3editMode", keys: "Tab", scope: "space", touch: "@touch.doubleTap" },
+  { id: "s3editSeparate", keys: "P", scope: "space" },
+  { id: "s3editLinked", keys: "L", scope: "space" },
+  { id: "s3editJoin", keys: "⌘J", scope: "space" },
   // tracing in the Doc window
   { id: "toolEsc", keys: "Esc", scope: "trace" },
   { id: "polyClose", keys: "@gesture.enterDbl", scope: "trace" },

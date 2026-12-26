@@ -23,7 +23,7 @@ import catalogue from "./rules/shape_catalogue.json";
 import { buildWall, readWallInput, type WallInput } from "./wall-from-plan";
 import { readElevationInput, type ElevationInput } from "./from-elevation";
 import { readBoxInput, type BoxInput } from "./box-seven-points";
-import { readSurfaceInput, unpackMesh, type SurfaceInput, type PackedMesh } from "./surface-annotation";
+import { readSurfaceInput, unpackMesh, type SurfaceInput, type PackedMesh, type WallPoint } from "./surface-annotation";
 
 /** MICRO-PX3 · an areal of «Annota superficie»: its contour and offset (the
  *  inputs, corrected and cut again while the RM is drawn), and the CUT itself —
@@ -33,6 +33,13 @@ export interface SurfaceStored extends SurfaceInput {
   mesh: PackedMesh;
   /** the areal's annotation: the description of its ONE extractor */
   note?: string;
+  /** MICRO-PT126 · an areal separated or joined is not the cut of ONE contour:
+   *  its triangles are the truth, its contours are its borders read off them —
+   *  `contour` the largest island's, `islands` the others' (each its outer
+   *  border, simplified). A correction of a point cuts every contour again from
+   *  the model and the shape is a cut again (`derived` goes) */
+  islands?: WallPoint[][];
+  derived?: "separate" | "join";
   /** what the cut measured, and on what (the paradata and the Item tab say it) */
   info: { area: number; perimeter: number; triangles: number; coverage: number; offset: number;
     scenario: "A" | "B" | "C"; planarity: number; normalVariation: number;
@@ -48,7 +55,11 @@ function readSurfaceStored(v: unknown): SurfaceStored | null {
   const i = (o.info ?? {}) as Record<string, unknown>;
   const num = (x: unknown) => (Number.isFinite(Number(x)) ? Number(x) : 0);
   const sc = i.scenario === "B" || i.scenario === "C" ? i.scenario : "A";
-  return { ...inp, mesh: o.mesh as PackedMesh, ...(typeof o.note === "string" && o.note ? { note: o.note } : {}), info: { area: num(i.area), perimeter: num(i.perimeter), triangles: num(i.triangles),
+  // MICRO-PT126 · the other islands' contours, and how the shape was made
+  const islands = Array.isArray(o.islands) ? (o.islands as unknown[]).map((r) => readSurfaceInput({ contour: r })?.contour ?? null).filter((r): r is WallPoint[] => !!r) : [];
+  const derived = o.derived === "separate" || o.derived === "join" ? o.derived : null;
+  return { ...inp, mesh: o.mesh as PackedMesh, ...(typeof o.note === "string" && o.note ? { note: o.note } : {}),
+    ...(islands.length ? { islands } : {}), ...(derived ? { derived } : {}), info: { area: num(i.area), perimeter: num(i.perimeter), triangles: num(i.triangles),
     coverage: num(i.coverage), offset: num(i.offset), scenario: sc, planarity: num(i.planarity), normalVariation: num(i.normalVariation),
     from: i.from === "tiles" ? "tiles" : "mesh", sourceTriangles: num(i.sourceTriangles), loops: num(i.loops) || 1, turned: num(i.turned),
     ...(i.tiles && typeof i.tiles === "object" ? { tiles: (({ leaves, loaded, level, max, initially, timeout }) => ({ leaves: num(leaves), loaded: num(loaded),
@@ -397,6 +408,17 @@ export function addElevationSketch(elev: ElevationInput & ProxyDrawing, at: V3, 
 /** MICRO-PX1c · its inputs changed (a point, the depth, an annotation): built again. */
 export function updateElevation(id: string, elev: ElevationInput & ProxyDrawing, pose?: Partial<Pick<Sketch, "position" | "rotation" | "scale">>): void {
   updateDrawn(id, "elevation", elev, pose);
+}
+
+/** MICRO-PT126 · a sketch put back as it was (its id kept): an Undo of «Unisci»
+ *  brings back the areals it took away, a Redo of «Separa» the part it made */
+export function putSketch(s: Sketch): void {
+  const copy = JSON.parse(JSON.stringify(s)) as Sketch;
+  const i = sketches.findIndex((x) => x.id === s.id);
+  if (i >= 0) sketches[i] = copy; else sketches.push(copy);
+  const m = /(\d+)$/.exec(s.id);
+  if (m) seq = Math.max(seq, Number(m[1]));
+  changed();
 }
 
 /** For the checks: forget everything. */

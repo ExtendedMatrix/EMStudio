@@ -407,12 +407,12 @@ import { renderTransformForm, type TransformFormTexts } from "./transform-ui";
 import { NumGroup, numField } from "./num-field";
 import { checkForUpdates, RELEASES_PAGE, type UpdateCheck } from "./updates";
 import { implicitGroups, isImplicitGroup, outsideMembers, unitOfImplicit, withImplicitGroups } from "./implicit-pd";
-import { addDrawnSketch, addElevationSketch, addFileSketch, addSketch, addWallSketch, listSketches, loadSketches, onSketches, removeSketch, serializeSketches, setSketchReading, SHAPES, shapeById, shapeLabel, sketchById, drawnOf, updateDrawn, updateElevation, updateSketch, updateWall, type DrawnShape, type ProxyDrawing, type Sketch, type SurfaceStored } from "./shapes3d";
+import { addDrawnSketch, addElevationSketch, addFileSketch, addSketch, addWallSketch, listSketches, loadSketches, onSketches, putSketch, removeSketch, serializeSketches, setSketchReading, SHAPES, shapeById, shapeLabel, sketchById, drawnOf, updateDrawn, updateElevation, updateSketch, updateWall, type DrawnShape, type ProxyDrawing, type Sketch, type SurfaceStored } from "./shapes3d";
 import { bakeElevationPose, buildElevation, depthFromPoint, depthHandle, depthOnAxis, editElevation, elevationSides, elevationSig, ELEV_TOL, facingOf, snapEdge,
          type DepthFrom, type ElevationError, type ElevationInput, type ElevationResult, type ElevationWarning } from "./from-elevation";
 import { bakeBoxPose, BOX_POINT_TYPES, BOX_ROLES, boxDocuments, boxNextRole, boxSig, buildBox, editBox,
          type BoxError, type BoxInput, type BoxMesh, type BoxResult, type BoxWarning } from "./box-seven-points";
-import { cutSurface, drapePath, editSurface, packMesh, surfaceFrame, surfaceLift, surfaceModels, surfaceRayHit, surfaceSides, SURF_TOL,
+import { contoursOfMesh, cutSurface, drapePath, editSurface, joinMeshes, meshBorder, meshIslands, meshMeasures, packMesh, separateMesh, subMesh, surfaceFrame, surfaceLift, surfaceModels, surfaceNormalNear, surfaceRayHit, surfaceSides, unpackMesh, SURF_TOL,
          type SurfaceError, type SurfaceInput, type SurfaceMesh, type SurfaceTris, type SurfaceWarning } from "./surface-annotation";
 import { boxSelect, clickOutliner, clickScene, EMPTY_SEL, hideKeys, selectAll, withoutKeys, type SpaceSel } from "./space-selection";
 import { type AssocGroupKey, type AssocUnit, assocGroups, NEW_UNIT_ORDER, newUnitTypes } from "./sketch-associate";
@@ -4812,6 +4812,27 @@ window.__EM_SCENE__ = () => {
   surfState: () => [...surfTraces.entries()].map(([w, tr]) => ({ win: w, points: tr.points.length, busy: tr.busy,
     models: surfaceModels(tr.points), path: surfPathMemo.get(`tr:${w}`)?.path.length ?? 0, elastic: surfPathMemo.get(`el:${w}`)?.path.length ?? 0,
     triangles: (surfTrisCache.get(`tr:${w}`)?.tris.positions.length ?? 0) / 9, from: surfTrisCache.get(`tr:${w}`)?.from ?? null })),
+  /** MICRO-PT126 · the edit mode, the preview's sides, the pointer, the handles, the times of a move; the tool set; a point on the page */
+  pt126: () => {
+    const w = windowsOf().find((x) => x.type === "scene");
+    if (!w) return null;
+    const ms = [...surfMarks(w.id), ...surfEditMarks(w.id)];
+    const mk = (id: string) => ms.find((m) => m.id === id) ?? null;
+    const e = shapeEditOf(w.id);
+    return { win: w.id, tool: spaceCoreTools.get(w.id) ?? "select", hover: surfHover.get(w.id) ?? null,
+      elastic: mk("surf:elastic")?.vertices ?? null, closing: mk("surf:closing")?.vertices ?? null, closingGhost: !!mk("surf:closing")?.ghost,
+      path: mk("surf:path")?.vertices ?? null, points: surfTraces.get(w.id)?.points.map((q) => q.p) ?? [],
+      edit: e ? { sketch: e.sketchId, part: e.part } : null, pointSel: [...surfPointSel], faceSel: surfFaceSel.size,
+      handles: [...wallHandles(w.id), ...elevHandles(w.id), ...boxHandles(w.id), ...surfHandles(w.id)].map((h) => h.id),
+      moveMs: [...surfMoveMs], justMade: surfJustMade.get(w.id) ?? null,
+      bar: (document.querySelector(".scn-wallbar:not(.hidden)") as HTMLElement | null)?.innerText ?? null,
+      sketches: listSketches().filter((s) => s.surface).map((s) => ({ id: s.id, name: s.name, area: s.surface!.info.area, triangles: s.surface!.info.triangles,
+        contour: s.surface!.contour.length, islands: s.surface!.islands?.length ?? 0, derived: s.surface!.derived ?? null, note: s.surface!.note ?? null,
+        meshArea: (() => { const m = surfWorldOf(s); return m ? meshMeasures(m).area : 0; })() })) };
+  },
+  pt126Tool: (id: string) => { const w = windowsOf().find((x) => x.type === "scene"); return w ? setSpaceTool(w.id, id) : false; },
+  pt126Project: (p: V3) => { const w = windowsOf().find((x) => x.type === "scene"); return w ? sceneHandles.get(w.id)?.project?.(p) ?? null : null; },
+  pt126Select: (ids: string[]) => setSpaceSel({ keys: ids.map((i) => `sketch:${i}`), active: ids.length ? `sketch:${ids[ids.length - 1]}` : null }),
   /** MICRO-PX3 · the triangles the last areal was cut from (a soup, scene frame) */
   surfLastTris: () => (surfLastTris ? { positions: Array.from(surfLastTris.positions), owners: surfLastTris.owners ? Array.from(surfLastTris.owners) : null } : null),
   /** MICRO-PX3 · the Space's hidden keys (the Outliner's eyes): read, or set */
@@ -11564,6 +11585,9 @@ function wireStore(s: DocumentStore): void {
     // that would be the canvas flickering to a graph nobody selected.
     if (s !== store) return;
     lastTouchedStore = s;  // …and undo now knows which stack the user means
+    // MICRO-PT126 · an Undo / Redo restores the layout: the sketches it carries read back
+    // (before: the list in memory stayed as it was, and its next write undid the Undo)
+    sketchesFollowLayout(s);
     // MICRO-PT10 · the tab Pattern's pins changed (a move, «Rearrange», their
     // Undo / Redo): the tab drawn again — the bridge is not asked (layout only)
     if (FM_ON) {
@@ -45422,6 +45446,8 @@ function setSpaceSel(next: SpaceSel): void {
   // the active is a sketch: the nodes stay selected, none is the Inspector's
   refreshInspector();
   refreshSurfaces("scene");
+  // MICRO-PT126 · another selection ends the edit mode (its bar follows)
+  if (shapeEdit) refreshWallBars();
 }
 /** The objects of the Space shown and selectable now (A selects them): the
  *  items of the scene's epoch the overlays and the eyes let through, and the
@@ -45721,6 +45747,17 @@ function renderSpaceNPanel(el: HTMLElement, win: Win, h: SpaceSceneHandle): void
     more.dataset.more = String(others.length);
     more.textContent = `${t("s3.moreSelected", { n: String(others.length) })} · ${t("s3.nMany", { n: String(others.length + 1) })}`;
     obj.appendChild(more);
+    // MICRO-PT126 · two or more areals selected: «Unisci» (⌘J)
+    if (ssel.keys.length >= 2 && ssel.keys.every((k) => k.startsWith("sketch:") && !!sketchById(k.slice(7))?.surface)) {
+      const jb = document.createElement("button");
+      jb.type = "button";
+      jb.className = "btn";
+      jb.dataset.act = "surf-join";
+      jb.textContent = t("edit.join");
+      jb.title = t("edit.joinTitle2");
+      jb.addEventListener("click", () => { void surfJoin(win); });
+      obj.appendChild(jb);
+    }
   }
   const sk = ssel.active?.startsWith("sketch:") ? sketchById(ssel.active.slice(7)) : undefined;
   const key = sk ? null : ssel.active;
@@ -45744,6 +45781,8 @@ function renderSpaceNPanel(el: HTMLElement, win: Win, h: SpaceSceneHandle): void
     if (sk.shape === "box") renderBoxInputs(sect, sk, win);
     // MICRO-PX3 · an areal of «Annota superficie»: what the cut measured, its contour, editable
     if (sk.shape === "surface") renderSurfInputs(sect, sk, win);
+    // MICRO-PT126 · «Modifica forma» (Tab): the handles only there
+    if (drawnOf(sk)) { const eb = editShapeButton(win, sk); eb.dataset.editSketch = sk.id; obj.appendChild(eb); }
   } else if (key && (key.startsWith("rm:") || key.startsWith("proxy:"))) {
     // MICRO-SPAZIO-3D-3 p.10 · the active model's version: the mode, the version, its use, level and MB
     // (MICRO-PROVA-DEV47 p.3b: now the section «Livello di dettaglio», below)
@@ -46226,7 +46265,9 @@ function wallMarks(winId: string): SceneMark[] {
 //    points on the visible face's line, the hidden side estimated).
 
 type WallStored = WallInput & ProxyDrawing;
-interface WallTaken { id: string; wall?: WallStored; elevation?: ElevationInput & ProxyDrawing; box?: BoxInput & ProxyDrawing; position: V3; rotation: V3; scale: V3 }
+interface WallTaken { id: string; wall?: WallStored; elevation?: ElevationInput & ProxyDrawing; box?: BoxInput & ProxyDrawing; surface?: SurfStored; position: V3; rotation: V3; scale: V3;
+  /** MICRO-PT126 · a sketch «Separa» made or «Unisci» took away: the whole of it, to put back */
+  whole?: Sketch }
 /** the pointer's point on the horizontal plane of the last corner, per Space window */
 // eslint-disable-next-line no-var
 var wallHover = new Map<string, V3 | null>();
@@ -46255,12 +46296,22 @@ function wallsTaken(): WallTaken[] {
   // MICRO-PX1c · the solids of «Dal prospetto» too; MICRO-PX2 · the boxes of «Scatola a sette punti»
   return listSketches().filter((x) => drawnOf(x)).map((x) => ({ id: x.id,
     [x.shape]: JSON.parse(JSON.stringify(drawnOf(x))),
-    position: [...x.position] as V3, rotation: [...x.rotation] as V3, scale: [...x.scale] as V3 }) as WallTaken);
+    position: [...x.position] as V3, rotation: [...x.rotation] as V3, scale: [...x.scale] as V3,
+    ...(surfStepIds.has(x.id) ? { whole: JSON.parse(JSON.stringify(x)) as Sketch } : {}) }) as WallTaken);
 }
+/** MICRO-PT126 · the areals a «Separa» made or a «Unisci» took away: their Undo / Redo
+ *  puts them back or takes them away (the others keep PX1b's rule below) */
+// eslint-disable-next-line no-var
+var surfStepIds = new Set<string>();
 /** an undo / redo: the walls still here take back their inputs and pose (a
  *  wall made or removed since is not brought back nor removed by it) */
 function wallsRestore(list: WallTaken[]): void {
   let any = false;
+  // MICRO-PT126 · the areals of a «Separa» / «Unisci»: here in the step and not now → back; now and not in the step → gone
+  const inStep = new Set(list.map((w) => w.id));
+  for (const w of list) if (w.whole && !sketchById(w.id)) { putSketch(w.whole); any = true; }
+  for (const id of [...surfStepIds]) if (!inStep.has(id) && sketchById(id)) { removeSketch(id); any = true; }
+  if (any) { surfWorldMemo.clear(); spaceSketchSet = new Set([...spaceSketchSet].filter((id) => !!sketchById(id))); if (spaceSketchSel && !sketchById(spaceSketchSel)) spaceSketchSel = null; }
   for (const w of list) {
     const sk = sketchById(w.id);
     if (!sk || !drawnOf(sk)) continue;
@@ -46342,7 +46393,8 @@ function wallHandles(winId: string): SceneHandle[] {
   if (!sk) return [];
   const tool = spaceCoreTools.get(winId) ?? "select";
   const adding = wallAddTop.get(winId) === sk.id;
-  if (tool !== "select" && !adding) return [];
+  // MICRO-PT126 · selecting is only selecting: the points in the edit mode (Tab), or while adding head points
+  if (!adding && !(tool === "select" && shapeEditing(sk.id, winId))) return [];
   const inp = wallDraft?.sketchId === sk.id ? wallDraft.input : wallSeen(sk).input;
   const r = wallBuiltMemo(`h:${sk.id}`, inp);
   const out: SceneHandle[] = [];
@@ -46465,6 +46517,9 @@ function drawWallBar(bar: HTMLElement, winId: string): void {
   const surfOn = spaceCoreTools.get(winId) === SURF_TOOL;
   // MICRO-PX6 · …and for «Allineamento»
   const alignOn = spaceCoreTools.get(winId) === ALIGN_TOOL;
+  // MICRO-PT126 · the edit mode of a drawn shape says itself here
+  const editing = shapeEditOf(winId);
+  if (editing) { bar.classList.remove("hidden"); drawEditBar(bar, windowsOf().find((x) => x.id === winId) ?? ({ id: winId } as Win), editing); return; }
   const on = spaceCoreTools.get(winId) === WALL_TOOL || elevOn || boxOn || surfOn || alignOn;
   bar.classList.toggle("hidden", !on);
   if (!on) return;
@@ -47281,7 +47336,7 @@ function parseElevHandle(id: string): { sid: string; kind: "face" | "mid" | "dep
 function elevHandles(winId: string): SceneHandle[] {
   const sk = elevSelected();
   if (!sk) return [];
-  if ((spaceCoreTools.get(winId) ?? "select") !== "select") return [];
+  if ((spaceCoreTools.get(winId) ?? "select") !== "select" || !shapeEditing(sk.id, winId)) return [];
   const inp = elevDraft?.sketchId === sk.id ? elevDraft.input : elevSeen(sk).input;
   const r = elevBuiltMemo(`h:${sk.id}`, inp);
   const out: SceneHandle[] = [];
@@ -47816,7 +47871,7 @@ function parseBoxHandle(id: string): { sid: string; k: number } | null {
 function boxHandles(winId: string): SceneHandle[] {
   const sk = boxSelected();
   if (!sk) return [];
-  if ((spaceCoreTools.get(winId) ?? "select") !== "select") return [];
+  if ((spaceCoreTools.get(winId) ?? "select") !== "select" || !shapeEditing(sk.id, winId)) return [];
   const inp = boxDraft?.sketchId === sk.id ? boxDraft.input : boxSeen(sk).input;
   const act = boxActive?.sketchId === sk.id ? boxActive.k : null;
   const out: SceneHandle[] = [];
@@ -48280,8 +48335,26 @@ async function surfCut(winId: string, inp: SurfaceInput & ProxyDrawing & { note?
   surfLastTris = got.tris;
   const r = cutSurface(input, got.tris);
   if (!r.ok) return { ok: false, why: surfErrorWords(r.error) };
-  const m = r.mesh;
-  const stored: SurfStored = { ...input, ...(inp.note ? { note: inp.note } : {}), mesh: packMesh(m.positions, m.indices),
+  let m = r.mesh;
+  // MICRO-PT126 · a shape of several islands (separated, joined): each contour cut again, the cuts joined (a place covered twice kept once)
+  const islands = (inp as Partial<SurfStored>).islands ?? [];
+  if (islands.length) {
+    const world = (x: SurfaceMesh) => ({ positions: x.positions.map((v, i) => v + x.origin[i % 3]), indices: x.indices });
+    const parts = [world(m)];
+    for (const isl of islands) {
+      const ri = cutSurface({ ...input, contour: isl, normals: isl.map(() => facingOfNormals(inp.normals ?? [])) }, got.tris);
+      if (!ri.ok) return { ok: false, why: `${t("edit.islandCut")}: ${surfErrorWords(ri.error)}` };
+      parts.push(world(ri.mesh));
+    }
+    const fr = surfaceFrame([...inp.contour, ...islands.flat()].map((w) => w.p), inp.normals ?? []);
+    if (fr) {
+      const j = joinMeshes(parts, fr);
+      const mm = meshMeasures(j);
+      m = { ...m, positions: j.positions.map((v, i) => v - m.origin[i % 3]), indices: j.indices, area: mm.area, perimeter: mm.perimeter,
+        stats: { ...m.stats, triangles: mm.triangles, loops: mm.loops } };
+    }
+  }
+  const stored: SurfStored = { ...input, ...(islands.length ? { islands } : {}), ...(inp.note ? { note: inp.note } : {}), mesh: packMesh(m.positions, m.indices),
     info: { area: m.area, perimeter: m.perimeter, triangles: m.stats.triangles, coverage: m.coverage, offset: m.offset,
       scenario: m.classification.scenario, planarity: m.classification.planarity, normalVariation: m.classification.normalVariation,
       from: got.from, sourceTriangles: got.count, loops: m.stats.loops, turned: m.stats.turned, ...(got.tiles ? { tiles: got.tiles } : {}) },
@@ -48306,6 +48379,7 @@ async function surfFinish(win: Win): Promise<Sketch | null> {
   if (!res.ok) { toast(res.why); logInfo(res.why); refreshWallBars(); renderSpaceNPanels(); return null; }
   const lastAt = sceneHandles.get(win.id) ? spacePointer : null;
   const sk = addDrawnSketch("surface", res.stored, res.mesh.origin, t("surf.sketchName"));
+  surfJustMade.set(win.id, sk.id);
   surfTraces.set(win.id, { points: [], normals: [], busy: null });
   surfTrisCache.delete(`tr:${win.id}`);
   setSpaceSel({ keys: [`sketch:${sk.id}`], active: `sketch:${sk.id}` });
@@ -48338,9 +48412,25 @@ var surfPathMemo = new Map<string, { sig: string; path: V3[] }>();
  *  clicks and their normals, `surfaceFrame`) — never the plane of the elastic
  *  side's own points (last, pointer, first: nearly aligned after each click,
  *  that plane turned up to 89° and the side ran across far triangles) */
-function surfContourFrame(points: V3[], normals: Array<V3 | null>) {
+function surfContourFrame(points: V3[], normals: Array<V3 | null>, cacheKey?: string) {
+  // MICRO-PT126 · the side seen: the surface's mean normal around the clicks (a click in a joint is not the facing)
+  const c = cacheKey ? surfTrisCache.get(cacheKey) : undefined;
+  if (c && points.length) {
+    const sig = `${c.box.flat().join(",")}|${points.map((p) => p.map((q) => q.toFixed(4)).join(",")).join(";")}`;
+    let m = surfNormalMemo.get(cacheKey!);
+    if (!m || m.sig !== sig) {
+      let ext = 0;
+      for (const p of points) for (const q of points) ext = Math.max(ext, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]));
+      const n = surfaceNormalNear(points, c.tris, Math.max(0.15, Math.min(1, 0.25 * ext)), facingOfNormals(normals));
+      m = { sig, n };
+      surfNormalMemo.set(cacheKey!, m);
+    }
+    if (m.n) return surfaceFrame(points, points.map(() => m!.n));
+  }
   return surfaceFrame(points, normals);
 }
+// eslint-disable-next-line no-var
+var surfNormalMemo = new Map<string, { sig: string; n: V3 | null }>();
 function surfDraped(memoKey: string, cacheKey: string, points: V3[], closed: boolean, frame: ReturnType<typeof surfaceFrame>): V3[] {
   if (points.length < 2) return points;
   const c = surfTrisCache.get(cacheKey);
@@ -48359,7 +48449,7 @@ function surfMarks(winId: string): SceneMark[] {
   // a dragged handle of an areal: its contour draped as it would be cut
   if (surfDraft && surfDraft.winId === winId) {
     const pts = surfDraft.input.contour.map((w) => w.p);
-    out.push({ id: "surf:draft", kind: "polyline", vertices: surfDraped("draft", `sk:${surfDraft.sketchId}`, pts, true, surfContourFrame(pts, surfDraft.input.normals ?? [])), label: "", draft: true, path: true });
+    out.push({ id: "surf:draft", kind: "polyline", vertices: surfDraped("draft", `sk:${surfDraft.sketchId}`, pts, true, surfContourFrame(pts, surfDraft.input.normals ?? [], `sk:${surfDraft.sketchId}`)), label: "", draft: true, path: true });
   }
   if (spaceCoreTools.get(winId) !== SURF_TOOL) return out;
   const tr = surfTraces.get(winId);
@@ -48367,7 +48457,7 @@ function surfMarks(winId: string): SceneMark[] {
   tr.points.forEach((w, k) => out.push({ id: `surf:pt:${k}`, kind: "point", vertices: [w.p], label: k ? "" : "1", draft: true }));
   const pts = tr.points.map((w) => w.p);
   const hov = surfHover.get(winId);
-  const frame = surfContourFrame(pts, tr.normals);
+  const frame = surfContourFrame(pts, tr.normals, `tr:${winId}`);
   if (pts.length >= 2) out.push({ id: "surf:path", kind: "polyline", vertices: surfDraped(`tr:${winId}`, `tr:${winId}`, pts, false, frame), label: "", draft: true, path: true });
   if (hov && !tr.busy) {
     // the triangles gathered cover the pointer's place too (gathered again only when it leaves their box)
@@ -48384,7 +48474,7 @@ function surfHoverPlane(winId: string): { o: V3; n: V3 } | null {
   if (spaceCoreTools.get(winId) !== SURF_TOOL) return null;
   const tr = surfTraces.get(winId);
   if (!tr || !tr.points.length || tr.busy) return null;
-  const pl = surfContourFrame(tr.points.map((w) => w.p), tr.normals);
+  const pl = surfContourFrame(tr.points.map((w) => w.p), tr.normals, `tr:${winId}`);
   return pl ? { o: tr.points[tr.points.length - 1].p, n: pl.n } : null;
 }
 /** MICRO-PT126 · the pointer ON THE MODEL while a contour is clicked: the
@@ -48397,9 +48487,9 @@ function surfHoverAt(winId: string, p: V3 | null, ray?: { o: V3; d: V3 }): V3 | 
   if (!p || !ray || !tr || !tr.points.length || tr.busy) return p;
   const t0 = performance.now();
   const pts = tr.points.map((w) => w.p);
-  const frame = surfContourFrame(pts, tr.normals);
   const rm = tr.points[0].rm;
   const c = rm ? surfTrianglesNow(`tr:${winId}`, winId, `rm:${rm}`, [...pts, p]) : null;
+  const frame = surfContourFrame(pts, tr.normals, `tr:${winId}`);
   const hit = c && frame && c.tris.positions.length / 9 <= 600000 ? surfaceRayHit(ray.o, ray.d, c.tris, frame) : null;
   surfMoveMs.push(performance.now() - t0);
   if (surfMoveMs.length > 200) surfMoveMs.shift();
@@ -48447,10 +48537,13 @@ function parseSurfHandle(id: string): { sid: string; kind: "p" | "m"; k: number 
 function surfHandles(winId: string): SceneHandle[] {
   const sk = surfSelected();
   if (!sk || (spaceCoreTools.get(winId) ?? "select") !== "select" || surfBusy.has(sk.id)) return [];
+  // MICRO-PT126 · only in the edit mode, «Punti»
+  const ed = shapeEditOf(winId);
+  if (!ed || ed.sketchId !== sk.id || ed.part !== "points") return [];
   const inp = surfDraft?.sketchId === sk.id ? surfDraft.input : sk.surface!;
   const act = surfActive?.sketchId === sk.id ? surfActive.k : null;
   const out: SceneHandle[] = [];
-  inp.contour.forEach((w, k) => out.push({ id: surfHandleId(sk.id, "p", k), p: w.p, kind: "face", active: act === k, title: t("surf.h.point", { n: String(k + 1) }) }));
+  inp.contour.forEach((w, k) => out.push({ id: surfHandleId(sk.id, "p", k), p: w.p, kind: "face", active: act === k || surfPointSel.has(k), title: t("surf.h.point", { n: String(k + 1) }) }));
   if (!surfDraft) for (const sd of surfaceSides(inp.contour)) out.push({ id: surfHandleId(sk.id, "m", sd.after), p: sd.p, kind: "mid", title: t("surf.h.mid") });
   return out;
 }
@@ -48475,30 +48568,58 @@ function surfOnHandle(win: Win, e: SceneHandleEvent): boolean {
         if (ed.ok) { surfActive = { sketchId: sk.id, k: h.k + 1 }; void surfCommit(win, sk, ed.input); } }
       return true;
     }
+    // MICRO-PT126 · Shift + click adds the point to the ones chosen (again: takes it away)
+    if (e.shift) { if (surfPointSel.has(h.k)) surfPointSel.delete(h.k); else surfPointSel.add(h.k); }
+    else { surfPointSel.clear(); surfPointSel.add(h.k); }
     surfActive = { sketchId: sk.id, k: h.k };
+    refreshWallBars();
     renderSpaceNPanels();
     return true;
   }
-  if (e.phase === "start") { surfDraft = { winId: win.id, sketchId: sk.id, input: inp }; surfActive = null; return true; }
+  // MICRO-PT126 · several points chosen and one of them dragged: they all move by its step, each brought onto the model
+  const many = h.kind === "p" && surfPointSel.size > 1 && surfPointSel.has(h.k);
+  if (e.phase === "start") { surfDraft = { winId: win.id, sketchId: sk.id, input: inp }; if (!many) { surfActive = null; surfPointSel.clear(); } return true; }
   if (e.phase === "cancel") { surfDraft = null; return true; }
   if (!e.point) return true;
   const to = wallPointAt(e.point, e.key);
-  const ed = h.kind === "p" ? editSurface(inp, { op: "set", k: h.k, to }) : editSurface(inp, { op: "insert", after: h.k, at: to });
+  const ed = many ? surfMoveChosen(win, sk, inp, h.k, to) : h.kind === "p" ? editSurface(inp, { op: "set", k: h.k, to }) : editSurface(inp, { op: "insert", after: h.k, at: to });
   if (e.phase === "move") { if (ed.ok) surfDraft = { winId: win.id, sketchId: sk.id, input: ed.input }; return true; }
   surfDraft = null;
   if (e.key === null) { toast(t("wall.h.offModel")); return true; }
-  if (ed.ok) { surfActive = { sketchId: sk.id, k: h.kind === "p" ? h.k : h.k + 1 }; void surfCommit(win, sk, ed.input); }
+  if (ed.ok) { surfActive = { sketchId: sk.id, k: h.kind === "p" ? h.k : h.k + 1 }; if (!many) surfPointSel.clear(); void surfCommit(win, sk, ed.input); }
   return true;
+}
+/** MICRO-PT126 · the points chosen moved by the step of the one dragged, each brought onto the model under it */
+function surfMoveChosen(win: Win, sk: Sketch, inp: SurfStored, k: number, to: WallPoint): { ok: true; input: SurfStored } | { ok: false } {
+  const from = inp.contour[k]?.p;
+  if (!from) return { ok: false };
+  const d: V3 = [to.p[0] - from[0], to.p[1] - from[1], to.p[2] - from[2]];
+  const c = inp.contour[0]?.rm ? surfTrianglesNow(`sk:${sk.id}`, win.id, `rm:${inp.contour[0].rm}`, [...surfAllPoints(inp), to.p]) : null;
+  const fr = surfaceFrame(inp.contour.map((w) => w.p), inp.normals ?? []);
+  const contour = inp.contour.map((w, i) => {
+    if (i === k) return { ...to, ...(w.note ? { note: w.note } : {}) };
+    if (!surfPointSel.has(i)) return w;
+    const p: V3 = [w.p[0] + d[0], w.p[1] + d[1], w.p[2] + d[2]];
+    const on = c && fr ? surfaceLift(p, c.tris, fr) : null;
+    return { ...w, p: on ?? p };
+  });
+  return { ok: true, input: { ...inp, contour } };
 }
 /** X on the active point of the selected areal: taken away (three stay) */
 function surfDeleteActive(win: Win): boolean {
   const a = surfActive;
-  const sk = a ? sketchById(a.sketchId) : null;
-  if (!a || !sk?.surface) return false;
-  const ed = editSurface(sk.surface, { op: "remove", k: a.k });
-  if (!ed.ok) { toast(t("surf.err.too_few")); return true; }
+  // MICRO-PT126 · the points chosen (several), else the active one
+  const sid = shapeEdit?.winId === win.id ? shapeEdit.sketchId : a?.sketchId;
+  const sk = sid ? sketchById(sid) : null;
+  if (!sk?.surface) return false;
+  const ks = surfPointSel.size ? [...surfPointSel] : a && a.sketchId === sk.id ? [a.k] : [];
+  if (!ks.length) return false;
+  if (sk.surface.contour.length - ks.length < 3) { toast(t("surf.err.too_few")); return true; }
+  let inp: SurfStored = sk.surface;
+  for (const k of ks.sort((x, y) => y - x)) { const ed = editSurface(inp, { op: "remove", k }); if (!ed.ok) { toast(t("surf.err.too_few")); return true; } inp = ed.input; }
   surfActive = null;
-  void surfCommit(win, sk, ed.input);
+  surfPointSel.clear();
+  void surfCommit(win, sk, inp);
   return true;
 }
 function drawSurfBar(bar: HTMLElement, winId: string): void {
@@ -48515,6 +48636,18 @@ function drawSurfBar(bar: HTMLElement, winId: string): void {
   hint.dataset.wallHint = "1";
   hint.textContent = ph.hint;
   bar.append(b, " ", hint);
+  // MICRO-PT126 · a contour just closed: its areal offered to «Modifica» (the tool stays armed for the next)
+  const made = !tr.points.length && !tr.busy ? sketchById(surfJustMade.get(winId) ?? "") : undefined;
+  if (made?.surface) {
+    const eb = document.createElement("button");
+    eb.type = "button";
+    eb.className = "btn scn-edit-btn";
+    eb.dataset.act = "surf-edit-made";
+    eb.textContent = t("edit.editMade", { name: made.name });
+    eb.title = t("edit.enterTitle");
+    eb.addEventListener("click", (ev) => { ev.stopPropagation(); const w = windowsOf().find((x) => x.id === winId); if (w) enterShapeEdit(w, made.id); });
+    bar.appendChild(eb);
+  }
   // B · the document and the model, always (or: a semantic shape) — the suite's one line
   bar.appendChild(pxBarWhere(tr.points, undefined, t("wall.whereNone")));
   if (surfaceModels(tr.points).length > 1) {
@@ -48688,6 +48821,482 @@ function renderSurfInputs(sect: NpSect, sk: Sketch, win: Win): void {
     table.appendChild(tr);
   });
   box.appendChild(table);
+}
+
+// ── MICRO-PT126 (E.D., 26 Dec 2026) · «MODIFICA FORMA», SEPARA, UNISCI ──────
+//
+// «Appena finisco di fare una annotazione non so come editare uno dei punti»;
+// «se deseleziono la mesh semantica e poi la riseleziono mi mostra di default i
+// punti di controllo anche se non richiesto». Selecting is only selecting: the
+// handles of a drawn shape (areal, wall from plan, seven-point box, from
+// elevation) appear only in its EDIT MODE, as Blender's — Tab, the «Modifica
+// forma» button (the bar of a contour just closed, the Item tab) or a double
+// click on the shape enter it; Tab or Esc leave it; the bar says it. Inside,
+// for an areal: points dragged on the model, «+» on the sides, X takes the
+// chosen away, Shift + click and the box (B) or the lasso choose several, a
+// drag of one of them moves them all; «Triangoli»: the areal's own triangles
+// chosen with a click, the box, the lasso, L (their whole islands), Shift
+// adds, ⌘ / Ctrl takes away; P separates them into a shape of their own. In
+// object mode, ⌘J (Ctrl+J) joins the areals selected. The geometry is pure
+// (`surface-annotation.ts`: separateMesh, joinMeshes, contoursOfMesh).
+
+interface ShapeEdit { winId: string; sketchId: string; part: "points" | "faces" }
+// eslint-disable-next-line no-var
+var shapeEdit: ShapeEdit | null = null;
+/** the contour points chosen (an areal in edit mode), and its triangles chosen */
+// eslint-disable-next-line no-var
+var surfPointSel = new Set<number>();
+// eslint-disable-next-line no-var
+var surfFaceSel = new Set<number>();
+/** the areal just closed in a window: its bar offers «Modifica» */
+// eslint-disable-next-line no-var
+var surfJustMade = new Map<string, string>();
+const wakeSpace = (winId: string) => sceneHandles.get(winId)?.syncSketches();
+function dropShapeEdit(): void {
+  shapeEdit = null;
+  surfPointSel.clear();
+  surfFaceSel.clear();
+}
+/** the edit mode of this window, while its shape is still the one selected (else it ends) */
+function shapeEditOf(winId: string): (ShapeEdit & { sk: Sketch }) | null {
+  const e = shapeEdit;
+  if (!e || e.winId !== winId) return null;
+  const sk = sketchById(e.sketchId);
+  if (!sk || !drawnOf(sk) || spaceSketchSet.size !== 1 || !spaceSketchSet.has(sk.id) || (spaceCoreTools.get(winId) ?? "select") !== "select") {
+    dropShapeEdit();
+    return null;
+  }
+  return { ...e, sk };
+}
+const shapeEditing = (sid: string, winId: string) => shapeEditOf(winId)?.sketchId === sid;
+/** enter the edit mode of a drawn shape (the «Select» tool, the shape alone selected) */
+function enterShapeEdit(win: Win, sid: string): boolean {
+  const sk = sketchById(sid);
+  if (!sk || !drawnOf(sk)) return false;
+  if ((spaceCoreTools.get(win.id) ?? "select") !== "select") setSpaceTool(win.id, "select");
+  if (!(spaceSketchSet.size === 1 && spaceSketchSet.has(sid))) setSpaceSel({ keys: [`sketch:${sid}`], active: `sketch:${sid}` });
+  shapeEdit = { winId: win.id, sketchId: sid, part: "points" };
+  surfPointSel.clear();
+  surfFaceSel.clear();
+  surfJustMade.delete(win.id);
+  if (sk.surface?.contour[0]?.rm) surfTrianglesNow(`sk:${sk.id}`, win.id, `rm:${sk.surface.contour[0].rm}`, surfAllPoints(sk.surface));
+  refreshWallBars();
+  renderSpaceNPanels();
+  wakeSpace(win.id);
+  return true;
+}
+function exitShapeEdit(winId: string): boolean {
+  if (!shapeEdit || shapeEdit.winId !== winId) return false;
+  dropShapeEdit();
+  surfActive = null;
+  wallActive = null;
+  elevActive = null;
+  boxActive = null;
+  refreshWallBars();
+  renderSpaceNPanels();
+  wakeSpace(winId);
+  return true;
+}
+/** Tab: in, or out; false when no drawn shape is the one selected */
+function toggleShapeEdit(win: Win): boolean {
+  if (shapeEditOf(win.id)) return exitShapeEdit(win.id);
+  if (spaceSketchSet.size !== 1 || !spaceSketchSel) return false;
+  const sk = sketchById(spaceSketchSel);
+  if (!sk || !drawnOf(sk)) { toast(t("edit.notDrawn")); return true; }
+  return enterShapeEdit(win, sk.id);
+}
+function setEditPart(winId: string, part: ShapeEdit["part"]): void {
+  if (!shapeEdit || shapeEdit.winId !== winId) return;
+  shapeEdit = { ...shapeEdit, part };
+  surfPointSel.clear();
+  surfFaceSel.clear();
+  surfActive = null;
+  refreshWallBars();
+  renderSpaceNPanels();
+  wakeSpace(winId);
+}
+
+// ── an areal's points of every contour, its pose, its triangles in the scene ──
+function surfAllPoints(s: SurfStored): V3[] {
+  return [...s.contour, ...(s.islands ?? []).flat()].map((w) => w.p);
+}
+/** three's Euler XYZ (R = Rx · Ry · Rz) of a sketch, applied to a vector */
+function eulerApply(r: V3, v: V3, inverse = false): V3 {
+  const [cx, sx, cy, sy, cz, sz] = [Math.cos(r[0]), Math.sin(r[0]), Math.cos(r[1]), Math.sin(r[1]), Math.cos(r[2]), Math.sin(r[2])];
+  const m = [
+    [cy * cz, -cy * sz, sy],
+    [cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy],
+    [sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy],
+  ];
+  return inverse
+    ? [m[0][0] * v[0] + m[1][0] * v[1] + m[2][0] * v[2], m[0][1] * v[0] + m[1][1] * v[1] + m[2][1] * v[2], m[0][2] * v[0] + m[1][2] * v[1] + m[2][2] * v[2]]
+    : [m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2], m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2], m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2]];
+}
+/** the areal's mesh in the scene's frame (its pose applied) */
+function surfWorldMesh(sk: Sketch): { positions: number[]; indices: number[] } | null {
+  const m = sk.surface ? unpackMesh(sk.surface.mesh) : null;
+  if (!m) return null;
+  const positions: number[] = [];
+  for (let i = 0; i < m.positions.length; i += 3) {
+    const l: V3 = [m.positions[i] * sk.scale[0], m.positions[i + 1] * sk.scale[1], m.positions[i + 2] * sk.scale[2]];
+    const w = eulerApply(sk.rotation, l);
+    positions.push(w[0] + sk.position[0], w[1] + sk.position[1], w[2] + sk.position[2]);
+  }
+  return { positions, indices: [...m.indices] };
+}
+// eslint-disable-next-line no-var
+var surfWorldMemo = new Map<string, { sig: string; mesh: { positions: number[]; indices: number[] }; islands: ReturnType<typeof meshIslands> | null }>();
+function surfWorldOf(sk: Sketch): { positions: number[]; indices: number[] } | null {
+  const sig = `${sk.surface?.mesh.p.length}|${sk.surface?.mesh.p.slice(0, 64)}|${sk.position}|${sk.rotation}|${sk.scale}`;
+  const m = surfWorldMemo.get(sk.id);
+  if (m && m.sig === sig) return m.mesh;
+  const mesh = surfWorldMesh(sk);
+  if (!mesh) return null;
+  surfWorldMemo.set(sk.id, { sig, mesh, islands: null });
+  return mesh;
+}
+function surfIslandsOf(sk: Sketch): ReturnType<typeof meshIslands> | null {
+  const mesh = surfWorldOf(sk);
+  const m = surfWorldMemo.get(sk.id);
+  if (!mesh || !m) return null;
+  if (!m.islands) m.islands = meshIslands(mesh);
+  return m.islands;
+}
+/** the triangle of the areal a ray crosses first (−1: none) */
+function surfTriangleAt(sk: Sketch, o: V3, d: V3): number {
+  const m = surfWorldOf(sk);
+  if (!m) return -1;
+  let best = -1, bt = Infinity;
+  const P = m.positions, I = m.indices;
+  for (let t = 0; t < I.length / 3; t++) {
+    const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+    const e1x = P[b] - P[a], e1y = P[b + 1] - P[a + 1], e1z = P[b + 2] - P[a + 2];
+    const e2x = P[c] - P[a], e2y = P[c + 1] - P[a + 1], e2z = P[c + 2] - P[a + 2];
+    const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
+    const det = e1x * px + e1y * py + e1z * pz;
+    if (Math.abs(det) < 1e-14) continue;
+    const inv = 1 / det;
+    const tx = o[0] - P[a], ty = o[1] - P[a + 1], tz = o[2] - P[a + 2];
+    const u = (tx * px + ty * py + tz * pz) * inv;
+    if (u < 0 || u > 1) continue;
+    const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+    const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
+    if (v < 0 || u + v > 1) continue;
+    const tt = (e2x * qx + e2y * qy + e2z * qz) * inv;
+    if (tt > 1e-9 && tt < bt) { bt = tt; best = t; }
+  }
+  return best;
+}
+/** a page point inside a polygon of page points */
+function inPagePoly(poly: Array<{ x: number; y: number }>, q: { x: number; y: number }): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a.y > q.y) !== (b.y > q.y) && q.x < ((b.x - a.x) * (q.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+/** choose: Shift adds, ⌘ / Ctrl takes away, else the new choice replaces */
+function chooseInto(set: Set<number>, ids: number[], how: "set" | "add" | "remove"): void {
+  if (how === "set") set.clear();
+  for (const i of ids) { if (how === "remove") set.delete(i); else set.add(i); }
+}
+
+/** the edit mode's click (the scene's `editClick`): a triangle (Triangoli), or nothing (Punti: the choice let go) */
+function shapeEditClick(win: Win, q: { x: number; y: number; o: V3; d: V3; shift: boolean; ctrl: boolean; dbl: boolean }): boolean {
+  const e = shapeEditOf(win.id);
+  // object mode: not the edit mode's (a double click on a drawn shape enters it: `onTool`)
+  if (!e) return false;
+  if (e.sk.shape !== "surface" || e.part !== "faces") {
+    if (!q.shift && !q.ctrl && !q.dbl) { surfPointSel.clear(); surfActive = null; renderSpaceNPanels(); wakeSpace(win.id); }
+    return true;
+  }
+  const tri = surfTriangleAt(e.sk, q.o, q.d);
+  const how = q.shift ? "add" : q.ctrl ? "remove" : "set";
+  if (tri < 0) { if (how === "set") surfFaceSel.clear(); }
+  else if (q.dbl) {
+    // a double click: the whole island under it
+    const isl = surfIslandsOf(e.sk);
+    const ids: number[] = [];
+    if (isl) for (let t = 0; t < isl.of.length; t++) if (isl.of[t] === isl.of[tri]) ids.push(t);
+    chooseInto(surfFaceSel, ids, how === "remove" ? "remove" : "add");
+  } else chooseInto(surfFaceSel, [tri], how === "set" ? "set" : how === "add" && surfFaceSel.has(tri) ? "remove" : how);
+  refreshWallBars();
+  wakeSpace(win.id);
+  return true;
+}
+/** the box or the lasso in the edit mode: the points (Punti) or the triangles (Triangoli) whose place falls inside */
+function shapeEditRegion(win: Win, poly: Array<{ x: number; y: number }>, shift: boolean): void {
+  const e = shapeEditOf(win.id);
+  const h = sceneHandles.get(win.id);
+  if (!e || !h?.project || e.sk.shape !== "surface" || !e.sk.surface) return;
+  const how = shift ? "add" : "set";
+  if (e.part === "points") {
+    const ids = e.sk.surface.contour.map((w, k) => ({ k, q: h.project!(w.p) })).filter((x) => x.q && inPagePoly(poly, x.q)).map((x) => x.k);
+    chooseInto(surfPointSel, ids, how);
+    surfActive = ids.length ? { sketchId: e.sk.id, k: ids[ids.length - 1] } : surfActive;
+  } else {
+    const m = surfWorldOf(e.sk);
+    if (!m) return;
+    const ids: number[] = [];
+    const P = m.positions, I = m.indices;
+    for (let t = 0; t < I.length / 3; t++) {
+      const c: V3 = [0, 1, 2].map((k) => (P[I[t * 3] * 3 + k] + P[I[t * 3 + 1] * 3 + k] + P[I[t * 3 + 2] * 3 + k]) / 3) as V3;
+      const q = h.project(c);
+      if (q && inPagePoly(poly, q)) ids.push(t);
+    }
+    chooseInto(surfFaceSel, ids, how);
+  }
+  refreshWallBars();
+  renderSpaceNPanels();
+  wakeSpace(win.id);
+}
+/** A (all) and ⌥A (none) in the edit mode; L: the islands of the triangles chosen */
+function shapeEditSelectAll(win: Win, all: boolean): boolean {
+  const e = shapeEditOf(win.id);
+  if (!e) return false;
+  if (e.sk.shape !== "surface" || !e.sk.surface) return true;
+  if (e.part === "points") { surfPointSel.clear(); if (all) e.sk.surface.contour.forEach((_, k) => surfPointSel.add(k)); }
+  else { surfFaceSel.clear(); const m = surfWorldOf(e.sk); if (all && m) for (let t = 0; t < m.indices.length / 3; t++) surfFaceSel.add(t); }
+  refreshWallBars();
+  renderSpaceNPanels();
+  wakeSpace(win.id);
+  return true;
+}
+function shapeEditLinked(win: Win): boolean {
+  const e = shapeEditOf(win.id);
+  if (!e) return false;
+  if (e.sk.shape !== "surface" || e.part !== "faces") return true;
+  const isl = surfIslandsOf(e.sk);
+  if (!isl) return true;
+  const want = new Set([...surfFaceSel].map((t) => isl.of[t]));
+  for (let t = 0; t < isl.of.length; t++) if (want.has(isl.of[t])) surfFaceSel.add(t);
+  refreshWallBars();
+  wakeSpace(win.id);
+  return true;
+}
+/** the triangles chosen, drawn see-through (the scene's preview solid) and their border as a path */
+function surfFacePreview(winId: string): SceneSolid | null {
+  const e = shapeEditOf(winId);
+  if (!e || e.part !== "faces" || !surfFaceSel.size) return null;
+  const m = surfWorldOf(e.sk);
+  if (!m) return null;
+  const sm = subMesh(m, [...surfFaceSel].sort((a, b) => a - b));
+  const o = e.sk.position;
+  const positions = sm.positions.map((v, i) => v - o[i % 3]);
+  // lifted a little more off the areal (its own offset again), so that it reads above it
+  return { sig: `sf|${e.sk.id}|${surfFaceSel.size}|${[...surfFaceSel].slice(0, 8).join(",")}|${[...surfFaceSel].slice(-8).join(",")}`, positions, indices: sm.indices, origin: [...o] as V3 };
+}
+function surfEditMarks(winId: string): SceneMark[] {
+  const e = shapeEditOf(winId);
+  if (!e || e.sk.shape !== "surface" || !e.sk.surface) return [];
+  const out: SceneMark[] = [];
+  // the areal's border, always drawn in the edit mode (its outline as cut)
+  const m = surfWorldOf(e.sk);
+  if (e.part === "faces" && m) {
+    if (surfFaceSel.size) {
+      const loops = meshBorder(subMesh(m, [...surfFaceSel]));
+      loops.slice(0, 40).forEach((l, i) => out.push({ id: `surf:selb:${i}`, kind: "polyline", vertices: [...l, l[0]], label: "", selected: true, path: true }));
+    }
+  }
+  // the other contours (islands) of a shape separated or joined: their points shown, not dragged
+  (e.sk.surface.islands ?? []).forEach((isl, i) => out.push({ id: `surf:isl:${i}`, kind: "polyline", vertices: [...isl.map((w) => w.p), isl[0].p], label: "", draft: true, path: true }));
+  return out;
+}
+
+// ── SEPARATE (P) and JOIN (⌘J) ──────────────────────────────────────────────
+/** an areal's stored form from a mesh in the scene's frame (separated or joined): its
+ *  contours read off its triangles, what it measures, the rest of `base` kept */
+function surfStoredFromMesh(base: SurfStored, mesh: { positions: number[]; indices: number[] }, derived: "separate" | "join", extra: Partial<SurfStored> = {}):
+    { stored: SurfStored; origin: V3 } | null {
+  const rings = contoursOfMesh(mesh);
+  if (!rings.length) return null;
+  const w0 = base.contour[0];
+  const facing = facingOfNormals(base.normals ?? []);
+  const toW = (r: V3[]): WallPoint[] => r.map((p) => ({ p: [...p] as V3, rm: w0?.rm ?? null, doc: w0?.doc ?? null }));
+  const contour = toW(rings[0]);
+  const islands = rings.slice(1).map(toW);
+  const origin: V3 = contour.reduce((s, w) => [s[0] + w.p[0] / contour.length, s[1] + w.p[1] / contour.length, s[2] + w.p[2] / contour.length] as V3, [0, 0, 0] as V3);
+  const local = mesh.positions.map((v, i) => v - origin[i % 3]);
+  const mm = meshMeasures(mesh);
+  const { islands: _i, derived: _d, ...rest } = base;
+  void _i; void _d;
+  const stored: SurfStored = { ...rest, ...extra, contour, normals: contour.map(() => facing), ...(islands.length ? { islands } : {}), derived,
+    mesh: packMesh(local, mesh.indices),
+    info: { ...base.info, area: mm.area, perimeter: mm.perimeter, triangles: mm.triangles, coverage: 1, loops: mm.loops } };
+  return { stored, origin };
+}
+function facingOfNormals(ns: Array<V3 | null | undefined>): V3 | null {
+  const s: V3 = [0, 0, 0];
+  let k = 0;
+  for (const n of ns) if (n) { const l = Math.hypot(n[0], n[1], n[2]); if (l > 0) { s[0] += n[0] / l; s[1] += n[1] / l; s[2] += n[2] / l; k++; } }
+  const l = Math.hypot(s[0], s[1], s[2]);
+  return k && l > 1e-9 ? [s[0] / l, s[1] / l, s[2] / l] : null;
+}
+/** P: the triangles chosen become an areal of their own — free, to associate; the rest stays (one step of undo) */
+function surfSeparate(win: Win): boolean {
+  const e = shapeEditOf(win.id);
+  if (!e) return false;
+  if (e.sk.shape !== "surface" || !e.sk.surface) { toast(t("edit.sepOnlyAreal")); return true; }
+  if (e.part !== "faces" || !surfFaceSel.size) { toast(t("edit.sepChoose")); return true; }
+  const m = surfWorldOf(e.sk);
+  const sp = m ? separateMesh(m, surfFaceSel) : null;
+  if (!m || !sp) { toast(t("edit.sepAll")); return true; }
+  const base = e.sk.surface;
+  const rest = surfStoredFromMesh(base, sp.rest, "separate");
+  // the part: free, its own annotation to write (the whole one stays with the shape it described)
+  const { note: _n, ...noNote } = base;
+  void _n;
+  const part = surfStoredFromMesh(noNote as SurfStored, sp.part, "separate");
+  if (!rest || !part) { toast(t("edit.sepAll")); return true; }
+  store?.viewStep();
+  updateDrawn(e.sk.id, "surface", rest.stored, { position: rest.origin, rotation: [0, 0, 0], scale: [1, 1, 1] });
+  surfStepIds.add(e.sk.id);
+  const nsk = addDrawnSketch("surface", part.stored, part.origin, t("surf.sketchName"));
+  surfStepIds.add(nsk.id);
+  const n = sp.part.indices.length / 3;
+  logInfo(t("edit.separated", { n: String(n), name: nsk.name, from: e.sk.name, a: surfM(part.stored.info.area, 3), b: surfM(rest.stored.info.area, 3) }));
+  toast(t("edit.separated", { n: String(n), name: nsk.name, from: e.sk.name, a: surfM(part.stored.info.area, 3), b: surfM(rest.stored.info.area, 3) }));
+  surfFaceSel.clear();
+  surfWorldMemo.delete(e.sk.id);
+  refreshWallBars();
+  renderSpaceNPanels();
+  refreshSurfaces("scene");
+  wakeSpace(win.id);
+  return true;
+}
+/** ⌘J: the areals selected become ONE (the active keeps its name); asked when their annotation or document differ */
+async function surfJoin(win: Win): Promise<boolean> {
+  const sks = [...spaceSketchSet].map((id) => sketchById(id)).filter((s): s is Sketch => !!s?.surface);
+  if (sks.length < 2) { toast(t("edit.joinTwo")); return true; }
+  if (sks.length !== spaceSketchSet.size) { toast(t("edit.joinOnlyAreals")); return true; }
+  const models = [...new Set(sks.map((s) => s.surface!.contour[0]?.rm ?? null))];
+  if (models.length > 1) {
+    await openDialog({ title: t("edit.joinTitle"), message: t("edit.joinModels", { list: models.map((m) => wallNodeName(m)).join(", ") }), ok: t("edit.ok"), cancel: null, kind: "surf-join-models" });
+    return true;
+  }
+  const active = sks.find((s) => s.id === spaceSketchSel) ?? sks[0];
+  const order = [active, ...sks.filter((s) => s !== active)];
+  // what is kept where it is clear, asked where it is not
+  const notes = [...new Set(order.map((s) => s.surface!.note ?? "").filter(Boolean))];
+  let note = notes[0];
+  if (notes.length > 1) {
+    const a = await openDialog({ title: t("edit.joinTitle"), message: t("edit.joinNotes"), ok: t("edit.joinNoteAll"), cancel: t("edit.cancel"),
+      choices: notes.map((x, i) => ({ key: `n${i}`, label: `«${x.length > 60 ? `${x.slice(0, 60)}…` : x}»` })), kind: "surf-join-note" });
+    if (!a.ok && !a.choice) return true;
+    note = a.choice ? notes[Number(a.choice.slice(1))] : notes.join(" · ");
+  }
+  const docs = [...new Set(order.map((s) => s.surface!.source?.mode === "semantic" ? "∅semantic" : s.surface!.source?.document ?? ""))];
+  let source = active.surface!.source;
+  if (docs.length > 1) {
+    const a = await openDialog({ title: t("edit.joinTitle"), message: t("edit.joinDocs"), ok: t("edit.joinKeepActive", { name: active.name }), cancel: t("edit.cancel"),
+      choices: order.slice(1).map((s, i) => ({ key: `s${i + 1}`, label: t("edit.joinFrom", { name: s.name }) })), kind: "surf-join-doc" });
+    if (!a.ok && !a.choice) return true;
+    if (a.choice) source = order[Number(a.choice.slice(1))].surface!.source;
+  }
+  // the reading as a node (MICRO-PT34): one kept, asked when two
+  const reads = [...new Set(order.map((s) => s.readAs?.node).filter((x): x is string => !!x))];
+  let readAs = order.find((s) => s.readAs)?.readAs;
+  if (reads.length > 1) {
+    const a = await openDialog({ title: t("edit.joinTitle"), message: t("edit.joinUnits"), ok: t("edit.cancel"), cancel: null,
+      choices: order.filter((s) => s.readAs).map((s) => ({ key: s.id, label: String(store?.node(s.readAs!.node)?.name ?? s.readAs!.node) })), kind: "surf-join-unit" });
+    if (!a.choice) return true;
+    readAs = order.find((s) => s.id === a.choice)?.readAs;
+  }
+  const meshes = order.map((s) => surfWorldOf(s)).filter((x): x is { positions: number[]; indices: number[] } => !!x);
+  if (meshes.length !== order.length) { toast(t("edit.joinBroken")); return true; }
+  const allPts = order.flatMap((s) => surfAllPoints(s.surface!));
+  const allN = order.flatMap((s) => s.surface!.normals ?? []);
+  const fr = surfaceFrame(allPts, allN);
+  if (!fr) { toast(t("surf.err.no_plane")); return true; }
+  const j = joinMeshes(meshes, fr);
+  const made = surfStoredFromMesh({ ...active.surface!, ...(note ? { note } : {}), ...(source ? { source } : {}) } as SurfStored, j, "join",
+    { annotate: order.some((s) => s.surface!.annotate !== false) });
+  if (!made) { toast(t("edit.joinBroken")); return true; }
+  if (!note) delete made.stored.note;
+  for (const s of order) surfStepIds.add(s.id);
+  // the step's snapshot carries them whole (their names, their readings): taken after they are marked
+  store?.viewStep();
+  updateDrawn(active.id, "surface", made.stored, { position: made.origin, rotation: [0, 0, 0], scale: [1, 1, 1] });
+  if (readAs) setSketchReading(active.id, readAs.node, readAs.as); else setSketchReading(active.id, null);
+  for (const s of order.slice(1)) removeSketch(s.id);
+  surfWorldMemo.delete(active.id);
+  setSpaceSel({ keys: [`sketch:${active.id}`], active: `sketch:${active.id}` });
+  const isl = made.stored.islands?.length ?? 0;
+  const msg = t("edit.joined", { n: String(order.length), name: active.name, a: surfM(made.stored.info.area, 3), isl: String(isl + 1), ov: surfM(j.overlap, 3) });
+  logInfo(msg);
+  toast(msg);
+  renderSpaceNPanels();
+  refreshSurfaces("scene");
+  wakeSpace(win.id);
+  return true;
+}
+
+/** the edit mode's bar: the shape, how to leave, the parts, the gestures */
+function drawEditBar(bar: HTMLElement, win: Win, e: ShapeEdit & { sk: Sketch }): void {
+  bar.textContent = "";
+  bar.dataset.tool = "edit";
+  bar.dataset.wallPhase = `edit-${e.part}`;
+  const b = document.createElement("b");
+  b.dataset.editHead = e.sk.id;
+  b.textContent = t("edit.head", { name: e.sk.name });
+  bar.appendChild(b);
+  const btn = (label: string, probe: string, run: () => void, on = false, title?: string, disabled = false) => {
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = `btn scn-edit-btn${on ? " on" : ""}`;
+    x.dataset.act = probe;
+    x.textContent = label;
+    if (title) x.title = title;
+    x.disabled = disabled;
+    x.addEventListener("click", (ev) => { ev.stopPropagation(); run(); });
+    bar.appendChild(x);
+    return x;
+  };
+  const h = sceneHandles.get(win.id);
+  if (e.sk.shape === "surface" && e.sk.surface) {
+    btn(t("edit.points"), "edit-points", () => setEditPart(win.id, "points"), e.part === "points", t("edit.pointsTitle"));
+    btn(t("edit.faces"), "edit-faces", () => setEditPart(win.id, "faces"), e.part === "faces", t("edit.facesTitle"));
+    btn(t("edit.box"), "edit-box", () => h?.armBoxSelect?.(), false, t("edit.boxTitle"));
+    btn(t("edit.lasso"), "edit-lasso", () => h?.armLasso?.(() => {}), false, t("edit.lassoTitle"));
+    btn(t("edit.all"), "edit-all", () => shapeEditSelectAll(win, true));
+    if (e.part === "faces") {
+      btn(t("edit.linked"), "edit-linked", () => shapeEditLinked(win), false, t("edit.linkedTitle"), !surfFaceSel.size);
+      btn(t("edit.separate"), "edit-separate", () => surfSeparate(win), false, t("edit.separateTitle"), !surfFaceSel.size);
+    } else {
+      btn(t("edit.removePts"), "edit-remove", () => surfDeleteActive(win), false, t("edit.removePtsTitle"), !surfPointSel.size && surfActive?.sketchId !== e.sk.id);
+    }
+    const sel = document.createElement("span");
+    sel.className = "scn-wallbar-hint";
+    sel.dataset.editChosen = "1";
+    sel.textContent = e.part === "faces" ? t("edit.facesChosen", { n: String(surfFaceSel.size) }) : t("edit.pointsChosen", { n: String(surfPointSel.size) });
+    bar.appendChild(sel);
+    if (e.sk.surface.derived) {
+      const w = document.createElement("div");
+      w.className = "scn-wallbar-where warn";
+      w.dataset.editDerived = e.sk.surface.derived;
+      w.textContent = t("edit.derivedNote", { n: String(1 + (e.sk.surface.islands?.length ?? 0)) });
+      bar.appendChild(w);
+    }
+  } else {
+    const hint = document.createElement("span");
+    hint.className = "scn-wallbar-hint";
+    hint.textContent = t("edit.otherHint");
+    bar.appendChild(hint);
+  }
+  btn(t("edit.exit"), "edit-exit", () => exitShapeEdit(win.id), false, t("edit.exitTitle"));
+}
+/** «Modifica forma» as a button (the Item tab of a drawn shape) */
+function editShapeButton(win: Win, sk: Sketch): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "btn";
+  b.dataset.act = "shape-edit";
+  const on = shapeEditing(sk.id, win.id);
+  b.textContent = on ? t("edit.exit") : t("edit.enter");
+  b.title = t("edit.enterTitle");
+  b.addEventListener("click", () => { if (on) exitShapeEdit(win.id); else enterShapeEdit(win, sk.id); });
+  return b;
 }
 
 // ── MICRO-PX6 (E.D., 23 Nov 2026) · «ALLINEAMENTO» / «ALIGNMENT» ────────────
@@ -49651,11 +50260,34 @@ function sketchesFromStore(): void {
   spaceSketchSet = new Set([...spaceSketchSet].filter((id) => !!sketchById(id)));
   if (spaceSketchSel && !sketchById(spaceSketchSel)) spaceSketchSel = null;
 }
+/** MICRO-PT126 · the layout's sketches differ from those in memory (an Undo, a
+ *  Redo restored them) and no write of ours is pending: read them back */
+let sketchWritePending = false;
+let sketchFollowSig = "";
+function sketchesFollowLayout(st: DocumentStore): void {
+  if (sketchWritePending || sketchesLoading || sketchesOf !== st) return;
+  const list = (st.doc.layout?.sketches as unknown) ?? [];
+  if (!Array.isArray(list) || (!list.length && sync.room)) return;
+  const sig = JSON.stringify(list);
+  const mem = JSON.stringify(serializeSketches());
+  // the same layout and the same list as when last read back (a list that serialises a little differently): not again
+  if (sig === mem || `${sig}\u0000${mem}` === sketchFollowSig) return;
+  sketchesFromStore();
+  sketchFollowSig = `${sig}\u0000${JSON.stringify(serializeSketches())}`;
+  surfWorldMemo.clear();
+  if (shapeEdit && !sketchById(shapeEdit.sketchId)) dropShapeEdit();
+  for (const h of sceneHandles.values()) h.setSketchSelection([...spaceSketchSet], spaceSketchSel);
+  refreshWallBars();
+  renderSpaceNPanels();
+  refreshSurfaces("scene");
+}
 /** …and written back, once the change settles: the layout, the file dirty. */
 function sketchesToStore(): void {
   if (sketchesLoading) return;
   window.clearTimeout(sketchWriteTimer);
+  sketchWritePending = true;
   sketchWriteTimer = window.setTimeout(() => {
+    sketchWritePending = false;
     const st = store;
     if (!st || sketchesOf !== st) return;
     const list = serializeSketches();
@@ -53807,6 +54439,11 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
       if (spaceCoreTools.get(win.id) === SURF_TOOL) return surfClick(win, hit, dbl);
       // MICRO-PX6 · «Allineamento»: a point; a double click closes it into the extractor
       if (spaceCoreTools.get(win.id) === ALIGN_TOOL) return alignClick(win, hit, dbl);
+      // MICRO-PT126 · a double click on a drawn shape (areal, wall, box, solid) enters its edit mode
+      if (dbl && hit?.key?.startsWith("sketch:") && (spaceCoreTools.get(win.id) ?? "select") === "select" && !shapeEditOf(win.id)) {
+        const sk = sketchById(hit.key.slice(7));
+        if (sk && drawnOf(sk)) { enterShapeEdit(win, sk.id); return true; }
+      }
       if (dbl || spaceCoreTools.get(win.id) !== "cursor") return false;
       if (hit) { handle.setCursor(hit.point); drawNPanel(); }
       return true;
@@ -53882,12 +54519,15 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     onCursor: () => drawNPanel(),
     transformTarget: () => {
       if (placing?.winId === win.id) return placeKey();   // MICRO-PT113 · G / R / S move the model being placed
+      if (shapeEditOf(win.id)) return null;
       const k = spaceKeyOf(selectedId, currentSpace());
       return k && (k.startsWith("rm:") || k.startsWith("proxy:")) ? k : null;
     },
     // MICRO-SPAZIO-3D-3 · G / R / S on every selected object, ONE step of undo
     transformTargets: () => {
       if (placing?.winId === win.id) return [placeKey()];
+      // MICRO-PT126 · in the edit mode G / R / S do not move the whole shape
+      if (shapeEditOf(win.id)) return [];
       const s = spaceSel();
       const sp = currentSpace();
       // the active last: its frame is the «local» of a constraint
@@ -53947,15 +54587,19 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     onPickSketch: (id) => setSpaceSel(id ? { keys: [`sketch:${id}`], active: `sketch:${id}` } : EMPTY_SEL),
     onMenu: (m) => sceneMenu(win, handle, m),
     // MICRO-SERVSF-FINE-ISTANZE p.3 · the instances of the unit selected, a dashed line; a point picks that instance
-    marks: () => [...placeMarks(win.id), ...gcpMarks(win.id), ...instanceMarks(win.id), ...extractorMarks(win.id), ...(SITE_ON ? siteMarks(win.id) : []), ...wallMarks(win.id), ...elevMarks(win.id), ...boxMarks(win.id), ...surfMarks(win.id), ...alignMarks(win.id)],   // EXPERIMENTAL: the site's footprint
+    marks: () => [...placeMarks(win.id), ...gcpMarks(win.id), ...instanceMarks(win.id), ...extractorMarks(win.id), ...(SITE_ON ? siteMarks(win.id) : []), ...wallMarks(win.id), ...elevMarks(win.id), ...boxMarks(win.id), ...surfMarks(win.id), ...surfEditMarks(win.id), ...alignMarks(win.id)],   // EXPERIMENTAL: the site's footprint
     // MICRO-PX1b · «Muro da pianta»: the see-through solid, the elastic side, the handles of a wall
-    preview: () => wallPreview(win.id) ?? elevPreview(win.id) ?? boxPreview(win.id),
+    preview: () => surfFacePreview(win.id) ?? wallPreview(win.id) ?? elevPreview(win.id) ?? boxPreview(win.id),
     hoverAnchor: () => wallHoverAnchor(win.id) ?? alignHoverAnchor(win.id),
     // MICRO-PX3 · «Annota superficie»: the elastic side on the contour's plane
     hoverPlane: () => surfHoverPlane(win.id),
     onToolHover: (p, ray) => { wallHover.set(win.id, p); if (spaceCoreTools.get(win.id) === SURF_TOOL) surfHover.set(win.id, surfHoverAt(win.id, p, ray)); },
     handles: () => [...wallHandles(win.id), ...elevHandles(win.id), ...boxHandles(win.id), ...surfHandles(win.id), ...alignHandles(win.id)],
     onHandle: (e) => { if (!alignOnHandle(win, e) && !elevOnHandle(win, e) && !boxOnHandle(win, e) && !surfOnHandle(win, e)) wallOnHandle(win, e); },
+    // MICRO-PT126 · «Modifica forma»: its clicks, its box and lasso
+    editClick: (q) => shapeEditClick(win, q),
+    editRegion: () => !!shapeEditOf(win.id),
+    onEditRegion: (poly, shift) => shapeEditRegion(win, poly, shift),
     // MICRO-PX1c · «Agganciati agli spigoli»: a ring of rays around a click of «Dal prospetto»
     toolRing: () => ((spaceCoreTools.get(win.id) === ELEV_TOOL || spaceCoreTools.get(win.id) === ALIGN_TOOL) && pxPrefs().edgeSnap ? 10 : 0),
     onMark: (id) => {
@@ -53975,6 +54619,25 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     markMoveHint: t("x3d.moveHint"),
     onBeforeJump: () => pushView(),
     onKeyAction: (a) => {
+      // MICRO-PT126 · «Modifica forma»: Tab in and out; inside, the keys are the edit mode's
+      if (a === "edit-mode") return toggleShapeEdit(win);
+      if (a === "join") { if ([...spaceSketchSet].filter((id) => sketchById(id)?.surface).length < 2) return false; void surfJoin(win); return true; }
+      const editing = shapeEditOf(win.id);
+      if (editing) {
+        if (a === "cancel") return exitShapeEdit(win.id);
+        if (a === "separate") return surfSeparate(win);
+        if (a === "select-linked") return shapeEditLinked(win);
+        if (a === "select-all") return shapeEditSelectAll(win, true);
+        if (a === "select-none") return shapeEditSelectAll(win, false);
+        if (a === "confirm") return true;
+        if (a === "delete") {
+          if (editing.sk.shape === "surface") { if (editing.part === "points") surfDeleteActive(win); else toast(t("edit.facesDelete")); }
+          else if (editing.sk.shape === "wall") wallDeleteActive();
+          else if (editing.sk.shape === "elevation") elevDeleteActive();
+          return true;
+        }
+      }
+      if (a === "separate" || a === "select-linked") return false;
       if (a === "sidebar") { const p = space3dPrefs(); setSpace3dPrefs({ ...p, nShown: !p.nShown }); return true; }
       // MICRO-SEG26 G · Shift+N: the view into the Narrative's active block
       if (a === "to-narrative") { void bringViewIntoNarrative(win, null, "space"); return true; }

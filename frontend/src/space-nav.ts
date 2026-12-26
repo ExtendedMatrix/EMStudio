@@ -194,13 +194,18 @@ export type SpaceKeyAction =
   /** MICRO-SEG26 · Shift+N, «Bring into the Narrative…»: the view as it is now into the active block */
   | "to-narrative"
   /** MICRO-PX1 · Enter: a tool's trace closes its phase («Muro da pianta») */
-  | "confirm";
+  | "confirm"
+  /** MICRO-PT126 · «Modifica forma», as Blender's: Tab enters / leaves the edit
+   *  mode of the drawn shape selected; P separates the triangles chosen; L
+   *  takes in the whole islands of those chosen; ⌘J (Ctrl+J) joins the areals selected */
+  | "edit-mode" | "separate" | "select-linked" | "join";
 
 export function spaceKeyAction(e: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean },
                                mac: boolean): SpaceKeyAction | null {
   const k = e.key;
   const cmd = mac ? e.metaKey : e.ctrlKey;
   if (cmd && (k === "[")) return "back";
+  if (cmd && !e.altKey && !e.shiftKey && ((e as { code?: string }).code === "KeyJ" || k === "j" || k === "J")) return "join";
   if (e.altKey && k === "ArrowLeft") return "back";
   // MICRO-SPAZIO-3D-3 · Alt+A, Alt+H by the key's place: on a Mac Alt+A types «å»
   const code = (e as { code?: string }).code ?? "";
@@ -234,6 +239,9 @@ export function spaceKeyAction(e: { key: string; shiftKey: boolean; ctrlKey: boo
     case "x": case "X": case "Delete": case "Backspace": return "delete";
     case "Escape": return "cancel";
     case "Enter": return "confirm";
+    case "Tab": return "edit-mode";
+    case "p": case "P": return "separate";
+    case "l": case "L": return "select-linked";
     default: return null;
   }
 }

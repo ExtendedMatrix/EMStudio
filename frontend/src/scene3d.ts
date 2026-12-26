@@ -293,6 +293,8 @@ export interface SpaceSceneHandle {
   frameCursor(): void;
   /** Shift+B, armed from outside (a menu) */
   armBoxZoom(): void;
+  /** MICRO-PT126 · B, armed from outside (the edit mode's «Riquadro») */
+  armBoxSelect?(): void;
   /** MICRO-MF05 · the LASSO, armed from outside (the lab's «Lasso · new
    *  functional unit»): the next left drag draws a free polygon; at the release
    *  `done` gets the keys of what is drawn whose centre falls inside it
@@ -300,6 +302,9 @@ export interface SpaceSceneHandle {
   armLasso?(done: (keys: string[], shift: boolean) => void): void;
   /** …the same, with a polygon of page pixels given (a check) */
   lassoKeys?(poly: Array<{ x: number; y: number }>): string[];
+  /** MICRO-PT126 · a scene point on the page (null: behind the camera), and the ray under a page point */
+  project?(p: V3): { x: number; y: number } | null;
+  rayAt?(x: number, y: number): { o: V3; d: V3 } | null;
   /** the sketches: draw again from `shapes3d`'s list; select one */
   syncSketches(): void;
   selectSketch(id: string | null): void;
@@ -771,6 +776,13 @@ export interface SpaceSceneOptions {
    *  (`rm:` — never a proxy nor a sketch), once per frame */
   handles?: () => SceneHandle[];
   onHandle?: (e: SceneHandleEvent) => void;
+  /** MICRO-PT126 · «Modifica forma»: a left click (or the second of a double
+   *  click) handed to the caller first, with the pointer's ray — true: taken */
+  editClick?: (q: { x: number; y: number; o: V3; d: V3; shift: boolean; ctrl: boolean; dbl: boolean }) => boolean;
+  /** …while true, the box (B, the left drag that selects) and the lasso give
+   *  the caller their polygon of page pixels (`onEditRegion`), not the objects */
+  editRegion?: () => boolean;
+  onEditRegion?: (poly: Array<{ x: number; y: number }>, shift: boolean) => void;
 }
 
 /** MICRO-PX1b · a see-through solid of the caller's */
@@ -789,6 +801,8 @@ export interface SceneHandleEvent {
   point: V3 | null;
   /** the model under it (`rm:<id>`), null: off any model */
   key: string | null;
+  /** MICRO-PT126 · Shift held at the press (a click adds the point to the ones chosen) */
+  shift?: boolean;
 }
 
 interface Drawn {
@@ -819,7 +833,7 @@ function countSceneMutations(THREE: any): void {
 }
 /** MICRO-PF3 · the handle's verbs that change what the scene shows: each wakes
  *  it (its reads — the camera, the boxes, the states — do not) */
-const WAKING_VERBS = ["update", "frame", "setCamera", "frameKeys", "setCursor", "frameCursor", "armBoxZoom", "armLasso", "syncSketches",
+const WAKING_VERBS = ["update", "frame", "setCamera", "frameKeys", "setCursor", "frameCursor", "armBoxZoom", "armBoxSelect", "armLasso", "syncSketches",
   "selectSketch", "setSketchSelection", "focusTiles", "tilesPopover", "setView", "toggleOrtho", "centreScene", "startModal", "applyOverlays",
   "setGeo", "setGis", "setLayers"] as const;
 
@@ -2564,7 +2578,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       const attachGizmo = () => {
         if (!gizmo) return;
         const m = sketchSel ? sketchMeshes.get(sketchSel) : null;
-        if (m && ov("s3_gizmo") && ov("s3_sketches")) gizmo.attach(m); else gizmo.detach();
+        // MICRO-PT126 · in the edit mode of a shape the gizmo does not move the whole of it
+        if (m && ov("s3_gizmo") && ov("s3_sketches") && !opts.editRegion?.()) gizmo.attach(m); else gizmo.detach();
       };
       const syncSketches = () => {
         const list = listSketches();
@@ -4951,7 +4966,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         g.dispose();
       };
       (probe as Record<string, unknown>).__spacePreview = () => (previewSig ? { sig: previewSig, objects: previewGroup.children.length } : null);
-      let handleDrag: { id: string; kind: SceneHandle["kind"]; start: V3; cur: V3; key: string | null; moved: boolean; x0: number; y0: number; plane: any; pending: { x: number; y: number } | null; axis?: { o: V3; d: V3 } } | null = null;
+      let handleDrag: { id: string; kind: SceneHandle["kind"]; start: V3; cur: V3; key: string | null; moved: boolean; x0: number; y0: number; plane: any; pending: { x: number; y: number } | null; axis?: { o: V3; d: V3 }; shift?: boolean } | null = null;
       /** MICRO-PX1c · the point of an axis nearest the ray under (x, y) */
       const axisAt = (x: number, y: number, ax: { o: V3; d: V3 }): V3 | null => {
         ray.setFromCamera(ndcOf(x, y), camera);
@@ -5006,7 +5021,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         frameWin().removeEventListener("keydown", handleKey, true);
         controls.enabled = true;
         host.classList.remove("scn-handle-moving");
-        if (!d.moved) { if (phase === "end") opts.onHandle?.({ id: d.id, phase: "click", point: null, key: null }); return; }
+        if (!d.moved) { if (phase === "end") opts.onHandle?.({ id: d.id, phase: "click", point: null, key: null, shift: !!d.shift }); return; }
         if (phase === "cancel") { opts.onHandle?.({ id: d.id, phase: "cancel", point: null, key: null }); return; }
         // the release's own place (the last frame's may be one behind)
         const at = e ? handleAt(e.clientX, e.clientY, d) : null;
@@ -5025,7 +5040,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         // horizontal plane, a point of the head on the plane facing the camera
         const plane = hd.kind === "plan" || hd.kind === "mid" ? new THREE.Plane(new THREE.Vector3(0, 1, 0), -hd.p[1])
           : new THREE.Plane().setFromNormalAndCoplanarPoint(n, at);
-        handleDrag = { id: hd.id, kind: hd.kind, start: hd.p, cur: hd.p, key: null, moved: false, x0: e.clientX, y0: e.clientY, plane, pending: null,
+        handleDrag = { id: hd.id, kind: hd.kind, start: hd.p, cur: hd.p, key: null, moved: false, x0: e.clientX, y0: e.clientY, plane, pending: null, shift: e.shiftKey,
           ...(hd.axis ? { axis: hd.axis } : {}) };
         const doc = renderer.domElement.ownerDocument;
         doc.addEventListener("pointermove", handleMove, true);
@@ -5831,6 +5846,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         if (Math.abs(e.clientX - s.x) < DRAG_PX || Math.abs(e.clientY - s.y) < DRAG_PX) return;
         if (boxMode === "select") {
           boxMode = "zoom";
+          if (opts.editRegion?.()) { opts.onEditRegion?.(rectPoly(s.x, s.y, e.clientX, e.clientY), e.shiftKey); return; }
           opts.onBoxSelect?.(keysInRect(Math.min(s.x, e.clientX), Math.min(s.y, e.clientY), Math.max(s.x, e.clientX), Math.max(s.y, e.clientY)), e.shiftKey);
           return;
         }
@@ -5839,6 +5855,11 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         const { p } = pointAt(cx, cy);
         opts.onBeforeJump?.();
         applyCam(isOrtho ? orthoBoxZoom(camState(), [a.x, a.y, b.x, b.y], p) : boxZoom(camState(), [a.x, a.y, b.x, b.y], p));
+      };
+      /** MICRO-PT126 · a page rectangle as a polygon (the edit mode's box) */
+      const rectPoly = (ax: number, ay: number, bx: number, by: number) => {
+        const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
+        return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
       };
       /** MICRO-SPAZIO-3D-3 · the keys of what is drawn whose centre falls in a
        *  page rectangle: proxies, models (a tileset by its volume), sketches */
@@ -5881,6 +5902,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         boxEl.classList.remove("select");
         const x0 = Math.min(d.x0, e.clientX), x1 = Math.max(d.x0, e.clientX);
         const y0 = Math.min(d.y0, e.clientY), y1 = Math.max(d.y0, e.clientY);
+        if (opts.editRegion?.()) { opts.onEditRegion?.(rectPoly(x0, y0, x1, y1), d.shift); return; }
         opts.onBoxSelect?.(keysInRect(x0, y0, x1, y1), d.shift);
       };
       /** the last click's pick, for the cycle through what overlaps */
@@ -5901,6 +5923,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           disarmLasso();
           down = null;
           drag = null;
+          if (opts.editRegion?.() && poly.length >= 3) { opts.onEditRegion?.(poly, e.shiftKey); return; }
           done?.(poly.length >= 3 ? keysInPolygon(poly) : [], e.shiftKey);
           return;
         }
@@ -5925,6 +5948,10 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         if (second) { dropPendingPick(); return; }
         const r = renderer.domElement.getBoundingClientRect();
         ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+        // MICRO-PT126 · «Modifica forma»: the click is the edit mode's first (Shift adds, ⌘ / Ctrl takes away)
+        if (opts.editClick && button === 0 && !e.altKey
+            && opts.editClick({ x: e.clientX, y: e.clientY, o: [ray.ray.origin.x, ray.ray.origin.y, ray.ray.origin.z],
+              d: [ray.ray.direction.x, ray.ray.direction.y, ray.ray.direction.z], shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, dbl: false })) return;
         // MICRO-VIEWER-UNICO p.4 · a tool armed: a plain left click is its
         if (opts.onTool && button === 0 && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
           // MICRO-PT14 · an extractor lit near the pointer: the click SNAPS to it (its glyph, its stroke's end)
@@ -6018,6 +6045,11 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         dropPendingPick();
         if (undoable && performance.now() - undoable.t < DOUBLE_MS) { lastPick = undoable.prev; opts.onPickUndo?.(); }
         undoable = null;
+        if (opts.editClick) {
+          ray.setFromCamera(ndcOf(e.clientX, e.clientY), camera);
+          if (opts.editClick({ x: e.clientX, y: e.clientY, o: [ray.ray.origin.x, ray.ray.origin.y, ray.ray.origin.z],
+            d: [ray.ray.direction.x, ray.ray.direction.y, ray.ray.direction.z], shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, dbl: true })) return;
+        }
         const hh = hitsAt(e.clientX, e.clientY)[0];
         if (opts.onTool?.(hh ? { point: arr(hh.point), normal: worldNormal(hh), key: `${hh.kind}:${hh.id}`, vertex: nearestVertex(hh),
             ...(hh.splat ? { splat: { opacity: SPLAT_PICK_OPACITY } } : {}) } : null, true)) return;
@@ -6297,8 +6329,12 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           flyCam(frameSphere(camState(), cursorAt, r, FOV, persp.aspect), "frame-cursor");
         },
         armBoxZoom: () => { boxArmed = true; boxMode = "zoom"; host.classList.add("scn-armed"); },
+        armBoxSelect: () => { boxArmed = true; boxMode = "select"; host.classList.add("scn-armed"); },
         armLasso: (done: (keys: string[], shift: boolean) => void) => { boxArmed = false; lassoDone = done; host.classList.add("scn-armed"); },
         lassoKeys: (poly: Array<{ x: number; y: number }>) => keysInPolygon(poly),
+        project: (p: V3) => toScreen(new THREE.Vector3(p[0], p[1], p[2])),
+        rayAt: (x: number, y: number) => { ray.setFromCamera(ndcOf(x, y), camera);
+          return { o: [ray.ray.origin.x, ray.ray.origin.y, ray.ray.origin.z] as V3, d: [ray.ray.direction.x, ray.ray.direction.y, ray.ray.direction.z] as V3 }; },
         syncSketches,
         selectSketch: (id: string | null) => { sketchSel = id; sketchSet = new Set(id ? [id] : []); syncSketches(); },
         setSketchSelection: (ids: string[], active: string | null) => { sketchSet = new Set(ids); sketchSel = active; syncSketches(); },
@@ -6581,8 +6617,11 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
     setCursor: (p) => { cursorAt = [...p] as V3; cursorSet = true; },
     frameCursor: () => api.frameCursor?.(),
     armBoxZoom: () => api.armBoxZoom?.(),
+    armBoxSelect: () => api.armBoxSelect?.(),
     armLasso: (done) => api.armLasso?.(done),
     lassoKeys: (poly) => api.lassoKeys?.(poly) ?? [],
+    project: (p) => api.project?.(p) ?? null,
+    rayAt: (x, y) => api.rayAt?.(x, y) ?? null,
     syncSketches: () => api.syncSketches?.(),
     selectSketch: (id) => { sketchSel = id; sketchSet = new Set(id ? [id] : []); api.selectSketch?.(id); },
     setSketchSelection: (ids, active) => { sketchSet = new Set(ids); sketchSel = active; api.setSketchSelection?.(ids, active); },

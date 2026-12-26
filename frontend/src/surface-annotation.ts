@@ -485,6 +485,38 @@ export function surfaceLift(p: V3, tris: SurfaceTris, frame: ElevationPlane): V3
 }
 
 /**
+ * MICRO-PT126 · the side the surface is seen from AROUND the clicks: the
+ * area-weighted mean normal of the triangles within `radius` of them, turned
+ * to the clicks' own normals. A click's normal is its triangle's: one inside a
+ * mortar joint (its walls 3 cm deep over 2 cm) turns up to 56° from the
+ * facing, and a preview of two points drawn in that plane ran onto the stones
+ * beside. Null: no triangle near.
+ */
+export function surfaceNormalNear(points: V3[], tris: SurfaceTris, radius: number, toward: V3 | null): V3 | null {
+  const P = tris.positions;
+  const n = Math.floor(P.length / 9);
+  if (!points.length || !n) return null;
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (const p of points) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); z0 = Math.min(z0, p[2]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); z1 = Math.max(z1, p[2]); }
+  const r2 = radius * radius;
+  const s: V3 = [0, 0, 0];
+  for (let t = 0; t < n; t++) {
+    const o = t * 9;
+    const cx = (P[o] + P[o + 3] + P[o + 6]) / 3, cy = (P[o + 1] + P[o + 4] + P[o + 7]) / 3, cz = (P[o + 2] + P[o + 5] + P[o + 8]) / 3;
+    if (cx < x0 - radius || cx > x1 + radius || cy < y0 - radius || cy > y1 + radius || cz < z0 - radius || cz > z1 + radius) continue;
+    let near = false;
+    for (const p of points) { const dx = cx - p[0], dy = cy - p[1], dz = cz - p[2]; if (dx * dx + dy * dy + dz * dz <= r2) { near = true; break; } }
+    if (!near) continue;
+    const nt = cross([P[o + 3] - P[o], P[o + 4] - P[o + 1], P[o + 5] - P[o + 2]], [P[o + 6] - P[o], P[o + 7] - P[o + 1], P[o + 8] - P[o + 2]]);
+    s[0] += nt[0]; s[1] += nt[1]; s[2] += nt[2];
+  }
+  const l = len(s);
+  if (l <= 1e-12) return null;
+  // the mesh's own winding summed (the walls of a joint cancel out), turned to the side the clicks see
+  return mul(s, (toward && dot(s, toward) < 0 ? -1 : 1) / l);
+}
+
+/**
  * MICRO-PT126 · the pointer ON THE MODEL: the nearest triangle (of those
  * gathered around the contour) a ray crosses — origin `o`, direction `d`,
  * scene frame — and its normal; null when the ray meets none of them (the
@@ -979,4 +1011,310 @@ export function unpackMesh(m: unknown): { positions: Float32Array; indices: Uint
   const indices = new Uint32Array(ib.buffer.slice(ib.byteOffset, ib.byteOffset + ib.length));
   for (const k of indices) if (k >= positions.length / 3) return null;
   return { positions, indices };
+}
+
+// ── MICRO-PT126 · a part of an areal: separate, join ──────────────────────────
+//
+// An areal is its TRIANGLES (the model's own, cut along the contour). Blender's
+// P («Separate selection») and Ctrl+J («Join»), on them:
+// · separate: the triangles chosen become a shape of their own, the rest stays
+//   — a partition, so the two together cover the shape before, no hole, no
+//   overlap (each triangle goes to one side);
+// · join: the shapes become one, islands apart allowed; where two cover the
+//   same place (seen in a common frame, at the same depth within
+//   `SURF_TOL.overlapDepth`) the place is kept ONCE: the triangles of the
+//   later shapes are cut by those already kept (convex differences) and only
+//   what lies outside them is added.
+// A shape made so is not the cut of ONE contour any more: its contours are its
+// BORDERS read off the triangles (one per island, simplified), kept to correct
+// it; correcting a point cuts every contour again from the model — the border
+// shared with the other part along the triangles' edges, and any hole, are not
+// cut again (said where the correction is offered).
+
+/** a mesh: vertices (3 per vertex, scene frame or local) and triangles */
+export interface PlainMesh { positions: ArrayLike<number>; indices: ArrayLike<number> }
+
+const vtx = (m: PlainMesh, i: number): V3 => [m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2]];
+
+/** the vertices of a mesh welded (`tol`): one id per place (an areal's vertices are already shared; a packed float32 one nearly) */
+function weldIds(m: PlainMesh, tol = 1e-5): Int32Array {
+  const w = new Welder(tol);
+  const n = m.positions.length / 3;
+  const ids = new Int32Array(n);
+  for (let i = 0; i < n; i++) ids[i] = w.id(vtx(m, i));
+  return ids;
+}
+
+/** the ISLANDS of a mesh: its triangles grouped by shared vertices (each triangle's island, and how many) */
+export function meshIslands(m: PlainMesh): { of: Int32Array; count: number } {
+  const nt = m.indices.length / 3;
+  const ids = weldIds(m);
+  const parent = new Int32Array(nt).map((_, i) => i);
+  const find = (a: number): number => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  const byV = new Map<number, number>();
+  for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) {
+    const v = ids[m.indices[t * 3 + k]];
+    const o = byV.get(v);
+    if (o === undefined) byV.set(v, t); else { const a = find(o), b = find(t); if (a !== b) parent[a] = b; }
+  }
+  const of = new Int32Array(nt);
+  const num = new Map<number, number>();
+  for (let t = 0; t < nt; t++) { const r = find(t); let k = num.get(r); if (k === undefined) { k = num.size; num.set(r, k); } of[t] = k; }
+  return { of, count: num.size };
+}
+
+/** the triangles of `sel` with their vertices only (compacted, the order kept) */
+export function subMesh(m: PlainMesh, tris: Iterable<number>): { positions: number[]; indices: number[] } {
+  const map = new Map<number, number>();
+  const positions: number[] = [], indices: number[] = [];
+  for (const t of tris) for (let k = 0; k < 3; k++) {
+    const v = m.indices[t * 3 + k];
+    let j = map.get(v);
+    if (j === undefined) { j = map.size; map.set(v, j); positions.push(m.positions[v * 3], m.positions[v * 3 + 1], m.positions[v * 3 + 2]); }
+    indices.push(j);
+  }
+  return { positions, indices };
+}
+
+/** the BORDER of a mesh: its edges used by one triangle, chained into closed loops (longest first) */
+export function meshBorder(m: PlainMesh): V3[][] {
+  const ids = weldIds(m);
+  const use = new Map<string, number>();
+  const ek = (a: number, b: number) => (a < b ? `${a}_${b}` : `${b}_${a}`);
+  const nt = m.indices.length / 3;
+  for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) {
+    const a = ids[m.indices[t * 3 + k]], b = ids[m.indices[t * 3 + (k + 1) % 3]];
+    use.set(ek(a, b), (use.get(ek(a, b)) ?? 0) + 1);
+  }
+  const at = new Map<number, V3>();
+  const next = new Map<number, number[]>();
+  for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) {
+    const ia = m.indices[t * 3 + k], ib = m.indices[t * 3 + (k + 1) % 3];
+    const a = ids[ia], b = ids[ib];
+    if (a === b || use.get(ek(a, b)) !== 1) continue;
+    at.set(a, vtx(m, ia)); at.set(b, vtx(m, ib));
+    const l = next.get(a); if (l) l.push(b); else next.set(a, [b]);
+  }
+  const loops: V3[][] = [];
+  const used = new Set<string>();
+  for (const [start, outs] of next) for (const first of outs) {
+    if (used.has(`${start}>${first}`)) continue;
+    const loop: V3[] = [at.get(start)!];
+    let b = first, guard = 0;
+    used.add(`${start}>${first}`);
+    while (b !== start && guard++ < 1e6) {
+      loop.push(at.get(b)!);
+      const nx = (next.get(b) ?? []).find((c) => !used.has(`${b}>${c}`));
+      if (nx === undefined) break;
+      used.add(`${b}>${nx}`);
+      b = nx;
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  const L = (l: V3[]) => l.reduce((s, p, i) => s + len(sub(l[(i + 1) % l.length], p)), 0);
+  return loops.sort((a, b) => L(b) - L(a));
+}
+
+/** a closed ring simplified (Douglas–Peucker in 3D, `tol` metres), at least three points kept */
+export function simplifyRing(ring0: V3[], tol: number): V3[] {
+  const n = ring0.length;
+  if (n <= 3) return ring0.map((p) => [...p] as V3);
+  // start from the point farthest from the centre (a corner, never the middle of a straight side)
+  const cen = ring0.reduce((s, p) => add(s, p), [0, 0, 0] as V3).map((x) => x / n) as V3;
+  let s0 = 0, sd = -1;
+  for (let i = 0; i < n; i++) { const d = len(sub(ring0[i], cen)); if (d > sd) { sd = d; s0 = i; } }
+  const ring = [...ring0.slice(s0), ...ring0.slice(0, s0)];
+  // split at the point farthest from the first: two open chains
+  let far = 0, fd = -1;
+  for (let i = 1; i < n; i++) { const d = len(sub(ring[i], ring[0])); if (d > fd) { fd = d; far = i; } }
+  const keep = new Uint8Array(n);
+  keep[0] = 1; keep[far] = 1;
+  const segDist = (p: V3, a: V3, b: V3) => {
+    const ab = sub(b, a), l2 = dot(ab, ab);
+    const t = l2 > 0 ? Math.max(0, Math.min(1, dot(sub(p, a), ab) / l2)) : 0;
+    return len(sub(p, add(a, mul(ab, t))));
+  };
+  const dp = (i0: number, i1: number) => {
+    // i1 may wrap (index modulo n)
+    const stack: Array<[number, number]> = [[i0, i1]];
+    while (stack.length) {
+      const [a, b] = stack.pop()!;
+      if (b - a < 2) continue;
+      let best = -1, bd = tol;
+      for (let i = a + 1; i < b; i++) { const d = segDist(ring[i % n], ring[a % n], ring[b % n]); if (d > bd) { bd = d; best = i; } }
+      if (best >= 0) { keep[best % n] = 1; stack.push([a, best], [best, b]); }
+    }
+  };
+  dp(0, far); dp(far, n);
+  let out = ring.filter((_, i) => keep[i]);
+  if (out.length < 3) {
+    // a ring whose points all lie on two chords: the third the farthest from them
+    let k = -1, kd = -1;
+    for (let i = 0; i < n; i++) if (!keep[i]) { const d = segDist(ring[i], ring[0], ring[far]); if (d > kd) { kd = d; k = i; } }
+    keep[k] = 1;
+    out = ring.filter((_, i) => keep[i]);
+  }
+  return out.map((p) => [...p] as V3);
+}
+
+/** the contours of a mesh read off its triangles: per island its LONGEST border loop (the outer one), simplified */
+export function contoursOfMesh(m: PlainMesh, tol = 0.005): V3[][] {
+  const isl = meshIslands(m);
+  const out: Array<{ ring: V3[]; area: number }> = [];
+  for (let k = 0; k < isl.count; k++) {
+    const tris: number[] = [];
+    for (let t = 0; t < isl.of.length; t++) if (isl.of[t] === k) tris.push(t);
+    const sm = subMesh(m, tris);
+    const loops = meshBorder(sm);
+    if (!loops.length) continue;
+    let area = 0;
+    for (let i = 0; i < sm.indices.length; i += 3) area += len(cross(sub(vtx(sm, sm.indices[i + 1]), vtx(sm, sm.indices[i])), sub(vtx(sm, sm.indices[i + 2]), vtx(sm, sm.indices[i])))) / 2;
+    out.push({ ring: simplifyRing(loops[0], tol), area });
+  }
+  return out.sort((a, b) => b.area - a.area).map((x) => x.ring);
+}
+
+/** what a mesh measures: area (m²), its border (m), its triangles, islands and border loops */
+export function meshMeasures(m: PlainMesh): { area: number; perimeter: number; triangles: number; islands: number; loops: number } {
+  let area = 0;
+  for (let i = 0; i < m.indices.length; i += 3) area += len(cross(sub(vtx(m, m.indices[i + 1]), vtx(m, m.indices[i])), sub(vtx(m, m.indices[i + 2]), vtx(m, m.indices[i])))) / 2;
+  const loops = meshBorder(m);
+  const perimeter = loops.reduce((s, l) => s + l.reduce((q, p, i) => q + len(sub(l[(i + 1) % l.length], p)), 0), 0);
+  return { area, perimeter, triangles: m.indices.length / 3, islands: meshIslands(m).count, loops: loops.length };
+}
+
+/** SEPARATE: the triangles chosen (`sel`) and the rest, two meshes (each compacted); null when either would be empty */
+export function separateMesh(m: PlainMesh, sel: Iterable<number>): { part: { positions: number[]; indices: number[] }; rest: { positions: number[]; indices: number[] } } | null {
+  const nt = m.indices.length / 3;
+  const s = new Set<number>();
+  for (const t of sel) if (Number.isInteger(t) && t >= 0 && t < nt) s.add(t);
+  if (!s.size || s.size >= nt) return null;
+  const rest: number[] = [];
+  for (let t = 0; t < nt; t++) if (!s.has(t)) rest.push(t);
+  return { part: subMesh(m, [...s].sort((a, b) => a - b)), rest: subMesh(m, rest) };
+}
+
+/** a convex polygon clipped by the half-plane LEFT of a→b (`left` false: the right one) */
+function clipHalf(poly: P2[], a: P2, b: P2, left: boolean): P2[] {
+  const side = (p: P2) => { const c = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); return left ? c : -c; };
+  const out: P2[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    const sp = side(p), sq = side(q);
+    if (sp >= 0) out.push(p);
+    if ((sp >= 0) !== (sq >= 0)) { const t = sp / (sp - sq); out.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }); }
+  }
+  return out;
+}
+/** a convex polygon minus a convex polygon (the cutter counter-clockwise): the convex pieces outside it */
+function convexMinus(subject: P2[], cutter: P2[]): P2[][] {
+  const out: P2[][] = [];
+  let inside = subject;
+  for (let k = 0; k < cutter.length && inside.length >= 3; k++) {
+    const a = cutter[k], b = cutter[(k + 1) % cutter.length];
+    const outPart = clipHalf(inside, a, b, false);
+    if (outPart.length >= 3 && Math.abs(signedArea2(outPart)) > 1e-14) out.push(outPart);
+    inside = clipHalf(inside, a, b, true);
+  }
+  return out;
+}
+
+/**
+ * JOIN: meshes in ONE frame (scene frame, or a common local one) become one.
+ * The first is kept whole; of each next, what a mesh already kept covers in
+ * `frame` (the joined contours' plane), at the same depth within
+ * `SURF_TOL.overlapDepth`, is cut away (only what lies outside is added, lifted
+ * on its own triangle). `overlap`: the area (m², in the frame) left out.
+ */
+export function joinMeshes(meshes: PlainMesh[], frame: ElevationPlane): { positions: number[]; indices: number[]; overlap: number } {
+  const out = new Welder(1e-6);
+  const indices: number[] = [];
+  let overlap = 0;
+  const pl = frame;
+  const q2 = (p: V3): P2 => { const d = sub(p, pl.c); return { x: dot(d, pl.u), y: dot(d, pl.v) }; };
+  const dq = (p: V3) => dot(sub(p, pl.c), pl.n);
+  // the triangles kept so far, in the frame (for the covering test)
+  const kept: Array<{ q: P2[]; d: [number, number, number]; box: [number, number, number, number] }> = [];
+  const cell = 0.25;
+  const grid = new Map<string, number[]>();
+  const addKept = (a: V3, b: V3, c: V3) => {
+    let q = [q2(a), q2(b), q2(c)];
+    let d: [number, number, number] = [dq(a), dq(b), dq(c)];
+    if (signedArea2(q) < 0) { q = [q[0], q[2], q[1]]; d = [d[0], d[2], d[1]]; }
+    if (Math.abs(signedArea2(q)) < 1e-16) return;
+    const box: [number, number, number, number] = [Math.min(q[0].x, q[1].x, q[2].x), Math.min(q[0].y, q[1].y, q[2].y), Math.max(q[0].x, q[1].x, q[2].x), Math.max(q[0].y, q[1].y, q[2].y)];
+    const id = kept.length;
+    kept.push({ q, d, box });
+    for (let i = Math.floor(box[0] / cell); i <= Math.floor(box[2] / cell); i++) for (let j = Math.floor(box[1] / cell); j <= Math.floor(box[3] / cell); j++) {
+      const k = `${i},${j}`; const l = grid.get(k); if (l) l.push(id); else grid.set(k, [id]);
+    }
+  };
+  const emit = (a: V3, b: V3, c: V3, ref: V3) => {
+    const nn = cross(sub(b, a), sub(c, a));
+    if (len(nn) < 1e-14) return;
+    const ia = out.id(a), ib = out.id(b), ic = out.id(c);
+    if (ia === ib || ib === ic || ia === ic) return;
+    if (dot(nn, ref) >= 0) indices.push(ia, ib, ic); else indices.push(ia, ic, ib);
+  };
+  const depthIn = (k: { q: P2[]; d: [number, number, number] }, x: number, y: number) => {
+    const [A, B, C] = k.q;
+    const det = (B.y - C.y) * (A.x - C.x) + (C.x - B.x) * (A.y - C.y);
+    const l1 = ((B.y - C.y) * (x - C.x) + (C.x - B.x) * (y - C.y)) / det;
+    const l2 = ((C.y - A.y) * (x - C.x) + (A.x - C.x) * (y - C.y)) / det;
+    return l1 * k.d[0] + l2 * k.d[1] + (1 - l1 - l2) * k.d[2];
+  };
+  meshes.forEach((m, mi) => {
+    const pending: Array<[V3, V3, V3]> = [];
+    for (let i = 0; i < m.indices.length; i += 3) {
+      const a = vtx(m, m.indices[i]), b = vtx(m, m.indices[i + 1]), c = vtx(m, m.indices[i + 2]);
+      const ref = cross(sub(b, a), sub(c, a));
+      if (mi === 0) { emit(a, b, c, ref); pending.push([a, b, c]); continue; }
+      // the triangle in the frame, counter-clockwise, and its own plane (to lift the pieces)
+      let q = [q2(a), q2(b), q2(c)];
+      let P3 = [a, b, c];
+      if (signedArea2(q) < 0) { q = [q[0], q[2], q[1]]; P3 = [a, c, b]; }
+      const A2 = Math.abs(signedArea2(q)) / 2;
+      if (A2 < 1e-16) { emit(a, b, c, ref); pending.push([a, b, c]); continue; }
+      const lift2 = (p: P2): V3 => {
+        const [Q0, Q1, Q2] = q;
+        const det = (Q1.y - Q2.y) * (Q0.x - Q2.x) + (Q2.x - Q1.x) * (Q0.y - Q2.y);
+        const l1 = ((Q1.y - Q2.y) * (p.x - Q2.x) + (Q2.x - Q1.x) * (p.y - Q2.y)) / det;
+        const l2 = ((Q2.y - Q0.y) * (p.x - Q2.x) + (Q0.x - Q2.x) * (p.y - Q2.y)) / det;
+        const l3 = 1 - l1 - l2;
+        return [l1 * P3[0][0] + l2 * P3[1][0] + l3 * P3[2][0], l1 * P3[0][1] + l2 * P3[1][1] + l3 * P3[2][1], l1 * P3[0][2] + l2 * P3[1][2] + l3 * P3[2][2]];
+      };
+      const box = [Math.min(q[0].x, q[1].x, q[2].x), Math.min(q[0].y, q[1].y, q[2].y), Math.max(q[0].x, q[1].x, q[2].x), Math.max(q[0].y, q[1].y, q[2].y)];
+      const cand = new Set<number>();
+      for (let ii = Math.floor(box[0] / cell); ii <= Math.floor(box[2] / cell); ii++) for (let jj = Math.floor(box[1] / cell); jj <= Math.floor(box[3] / cell); jj++)
+        for (const id of grid.get(`${ii},${jj}`) ?? []) cand.add(id);
+      let pieces: P2[][] = [q];
+      for (const id of cand) {
+        const k = kept[id];
+        if (k.box[2] < box[0] || k.box[0] > box[2] || k.box[3] < box[1] || k.box[1] > box[3]) continue;
+        const next: P2[][] = [];
+        for (const pc of pieces) {
+          const inter = clipConvex(pc, k.q);
+          // a contact along a shared side (a sliver of float noise) is not an overlap: under a millionth of the piece
+          if (inter.length < 3 || Math.abs(signedArea2(inter)) < Math.max(1e-14, 1e-6 * Math.abs(signedArea2(pc)))) { next.push(pc); continue; }
+          // the same surface? the depths at the overlap's centre
+          const cx = inter.reduce((s, p) => s + p.x, 0) / inter.length, cy = inter.reduce((s, p) => s + p.y, 0) / inter.length;
+          const mine = dq(lift2({ x: cx, y: cy }));
+          if (Math.abs(mine - depthIn(k, cx, cy)) > SURF_TOL.overlapDepth) { next.push(pc); continue; }
+          overlap += Math.abs(signedArea2(inter)) / 2;
+          next.push(...convexMinus(pc, k.q));
+        }
+        pieces = next;
+        if (!pieces.length) break;
+      }
+      for (const pc of pieces) for (const [i0, i1, i2] of triangulate(pc)) {
+        const pa = lift2(pc[i0]), pb = lift2(pc[i1]), pcc = lift2(pc[i2]);
+        emit(pa, pb, pcc, ref);
+        pending.push([pa, pb, pcc]);
+      }
+    }
+    for (const [a, b, c] of pending) addKept(a, b, c);
+  });
+  const positions: number[] = [];
+  for (const p of out.pts) positions.push(p[0], p[1], p[2]);
+  return { positions, indices, overlap };
 }
