@@ -188,7 +188,7 @@ if (pw && fs.existsSync(DIST)) {
       const p = u.pathname;
       if (p === "/" || p === "/index.html") { res.writeHead(200, { "Content-Type": "text/html" }); res.end(fs.readFileSync(DIST)); return; }
       if (p === "/v1/rooms/chiusa/repair") return json(403, { detail: "diagnosing and repairing a room is for the node's operator and for whoever manages the room" });
-      if (p === "/v1/rooms/chiusa") return json(200, { room_id: "chiusa", title: "Chiusa", owner: "0000-0002-1825-0097" });
+      if (p === "/v1/rooms/chiusa") return json(200, { room_id: "chiusa", title: "Chiusa", owner: "0000-0000-0000-0036" });
       if (p === "/v1/rooms/rotta/repair") return json(200, report("rotta"));
       if (p === "/v1/rooms/rotta/repair/preview") return json(200, report("rotta"));
       if (p === "/v1/rooms/rotta/repair/apply") { said.apply.push(JSON.parse(body || "{}")); return json(200, { ok: true, revision: 8 }); }
@@ -296,7 +296,7 @@ if (pw && fs.existsSync(DIST)) {
       };
       await askRoom("chiusa");
       await page.waitForSelector(".rip-card[data-rip=room][data-rip-state=not-allowed]", { timeout: 20000 });
-      ok((await page.locator(".rip-card").textContent()).includes("0000-0002-1825-0097"), `${R.name} · E · not allowed: whom to ask (the owner)`);
+      ok((await page.locator(".rip-card").textContent()).includes("0000-0000-0000-0036"), `${R.name} · E · not allowed: whom to ask (the owner)`);
       await shot("6-room-not-allowed");
       await page.click(".rip-x");
       await askRoom("rotta");

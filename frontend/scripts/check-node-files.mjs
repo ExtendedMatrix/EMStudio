@@ -180,7 +180,7 @@ const server = createServer((req, res) => {
         stamps: [{ name: "nord.png.stamp.json", stamp_ref: "sha256:" + "1".repeat(64), deposits: [{ by: "Carla", at: "2026-05-02T10:00:00Z", room: "scavo", via: "objects" }] },
                  { name: "nord.png.stamp.json.also-1a2b3c4d", stamp_ref: "sha256:" + "2".repeat(64), deposits: [{ by: "Bruno", at: "2026-06-01T10:00:00Z", room: "scavo", via: "stamp" }] }],
         disagreements: [{ path: "how.software", says: ["Metashape", "RealityCapture"] }],
-        words_history: [{ by: "0000-0002-1825-0097", at: "2026-06-03T09:00:00Z", field: "description", before: "", after: "Fronte nord, muro di cinta", via: "act" }] });
+        words_history: [{ by: "0000-0000-0000-0036", at: "2026-06-03T09:00:00Z", field: "description", before: "", after: "Fronte nord, muro di cinta", via: "act" }] });
       return json(res, 200, { held: d !== H("c4"), stamps: [], agree: null, disagreements: [], words_history: [] });
     }
     if ((m = /^\/v1\/rooms\/([^/]+)\/objects\/([^/]+)\/stamp$/.exec(p))) {
@@ -189,7 +189,7 @@ const server = createServer((req, res) => {
     }
     if ((m = /^\/v1\/rooms\/([^/]+)\/objects\/([^/]+)\/hints$/.exec(p))) {
       said.hintsAsked++;
-      if (m[2] === H("b1")) return json(res, 200, { hints: 1, digest: m[2], seen: [], described: { label: "Pòdere nord", description: "Fronte nord, muro di cinta", by: "0000-0002-1825-0097", when: "2026-06-03T09:00:00Z" } });
+      if (m[2] === H("b1")) return json(res, 200, { hints: 1, digest: m[2], seen: [], described: { label: "Pòdere nord", description: "Fronte nord, muro di cinta", by: "0000-0000-0000-0036", when: "2026-06-03T09:00:00Z" } });
       return json(res, 404, { detail: "the words are the stamp's" });
     }
     if ((m = /^\/v1\/rooms\/([^/]+)\/asset\/([^/]+)$/.exec(p))) {
@@ -303,7 +303,7 @@ for (const R of runs) {
   // the preview: the words, who wrote them, the 300 and its disagreement, the hints
   await page.locator(`[data-nf-row="${H("b1")}"] .nf-title`).click();
   await page.waitForFunction(() => /Parole di|Words by/.test(document.querySelector("[data-nf-who]")?.textContent ?? ""), null, { timeout: 8000 });
-  ok(/0000-0002-1825-0097/.test(await page.locator("[data-nf-who]").textContent()), `${R.name} · who wrote the words, and when`);
+  ok(/0000-0000-0000-0036/.test(await page.locator("[data-nf-who]").textContent()), `${R.name} · who wrote the words, and when`);
   const stampsText = await page.locator("[data-nf-stamps]").textContent();
   ok(/also-1a2b3c4d/.test(stampsText) && /Metashape ≠ RealityCapture/.test(stampsText), `${R.name} · the 300: both stamps, and what contradicts`);
   ok(await page.locator("[data-nf-hints]").count() === 1, `${R.name} · the hints read (DTC4)`);
