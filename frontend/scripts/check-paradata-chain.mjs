@@ -521,6 +521,33 @@ if (!existsSync(PY)) console.log("  (s3Dgraphy venv not found: the comparison wi
   ok(/inline_max_vertices \(500\)/.test(why), `${many.length} vertices are refused: «${why}»`);
 }
 
+// MICRO-PT128 p.5 · measureOf for a point (local, world CRS, georeferenced graph) and a
+// surface (one ring, an island with a hole): the value is api.measure's
+{
+  const sq = (x0, y0, s) => [[x0, 0, y0], [x0 + s, 0, y0], [x0 + s, 0, y0 + s], [x0, 0, y0 + s]];
+  const hole = (x0, y0, s) => sq(x0, y0, s).reverse();
+  const region = (id, data) => ({ id, node_type: "annotation_region", name: id, description: "", data });
+  const mk = (geo, regions) => ({ header: { format: "em.json", version: "1.1" }, graph: { id: "gm", graph_id: "gm", name: "gm", nodes: [...(geo ? [{ id: "geo_gm", node_type: "geo_position", name: "geo", description: "", data: geo }] : []), ...regions], edges: [] } });
+  const docs = [
+    mk(null, [region("p-local", { geometry_kind: "point", coords: [[1.25, 2.5, -0.375]], crs: "local", vertex_count: 1 }),
+              region("p-world", { geometry_kind: "point", coords: [[412000.5, 5000000.25, 412.305]], crs: "EPSG:3844", vertex_count: 1 }),
+              region("s-one", { geometry_kind: "surface", coords: sq(0, 0, 2), crs: "local", vertex_count: 4 }),
+              region("s-hole", { geometry_kind: "surface", coords: sq(0, 0, 2), rings: [sq(0, 0, 2), hole(0.5, 0.5, 0.5)], crs: "local", vertex_count: 8 })]),
+    mk({ epsg: 3844, shift_x: 400000, shift_y: 5000000, shift_z: 100.5, rotation: 0 }, [region("p-geo", { geometry_kind: "point", coords: [[1.25, 2.5, -0.375]], crs: "local", vertex_count: 1 })]),
+  ];
+  for (const doc of docs) {
+    const mine = Object.fromEntries(doc.graph.nodes.filter((n) => n.node_type === "annotation_region").map((n) => [n.id, chain.measureOf(doc, n.id).value]));
+    if (mine["p-local"]) eq([mine["p-local"], mine["p-world"], mine["s-one"], mine["s-hole"]], ["2.500 m (local)", "412.305 m (EPSG:3844)", "4.000 m2", "3.750 m2"], "measure · a point (local, world CRS) and a surface (one ring, a hole)");
+    if (mine["p-geo"]) eq(mine["p-geo"], "103.000 m (EPSG:3844)", "measure · a point on a georeferenced graph: y + shift_z, in its EPSG");
+    if (existsSync(PY)) {
+      const py = pyRun({ doc }, `
+g, w = api.load_emjson(a["doc"])
+print(json.dumps({n.node_id: api.measure(g, n.node_id)["value"] for n in g.nodes if n.node_type == "annotation_region"}))`);
+      eq(mine, Object.fromEntries(Object.keys(mine).map((k) => [k, py[k]])), `measure · = api.measure (${Object.keys(mine).join(", ")})`);
+    }
+  }
+}
+
 // SPAZIO · an em.json of 7–11 ott (vertices in readings/<id>.glb): the client
 // migrates it as s3Dgraphy's `migrate_reading_glbs` does — the same data
 {
@@ -541,8 +568,22 @@ if (!existsSync(PY)) console.log("  (s3Dgraphy venv not found: the comparison wi
   eq([res.migrated.length, res.pending.length], [3, 0], "7 ott · with its folder the three are migrated");
   eq(LEGACY.legacyReadingGlbs(mine).length, 0, "…idempotent: nothing left to migrate");
   eq(mine.graph.nodes.filter((n) => n.node_type === "semantic_shape").length, 0, "…the shapes left the graph");
-  eq(Object.fromEntries(mine.graph.nodes.filter((n) => n.node_type === "annotation_region")
-    .map((n) => [n.id, chain.measureOf(mine, n.id).value])), was, "…and the measures are the ones of 7 ott");
+  // the lines measured before and after alike; a point measured nothing while its vertex
+  // was in a glb and measures its elevation once migrated (MICRO-PT128 p.5, as api.measure)
+  const after = Object.fromEntries(mine.graph.nodes.filter((n) => n.node_type === "annotation_region")
+    .map((n) => [n.id, chain.measureOf(mine, n.id).value]));
+  const kindOf = Object.fromEntries(mine.graph.nodes.filter((n) => n.node_type === "annotation_region").map((n) => [n.id, n.data.geometry_kind]));
+  const lines = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => kindOf[k] !== "point"));
+  eq(lines(after), lines(was), "…and the lines measure what they measured on 7 ott");
+  const pt = Object.keys(kindOf).find((k) => kindOf[k] === "point");
+  eq([was[pt], /^-?\d+\.\d{3} m \(local\)$/.test(after[pt] ?? "")], [null, true], `…the point: nothing before, its elevation after (${after[pt]})`);
+  if (existsSync(PY)) {
+    const pym = pyRun({ doc: mine }, `
+g, w = api.load_emjson(a["doc"])
+print(json.dumps({n.node_id: api.measure(g, n.node_id)["value"] for n in g.nodes if n.node_type == "annotation_region"}))`);
+    // (s3Dgraphy's loader may add a region of its own, migrating an older form: only the client's are compared)
+    eq(after, Object.fromEntries(Object.keys(after).map((k) => [k, pym[k]])), "…the measures after are api.measure's, the point too");
+  }
   if (existsSync(PY)) {
     const py = pyRun({ doc, root: FIX }, `
 from s3dgraphy.annotation.migrate_reading import migrate_reading_glbs

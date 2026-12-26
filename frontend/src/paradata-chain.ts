@@ -31,7 +31,7 @@ import {
 } from "./naming";
 import { uuid5 } from "./commands";
 import { polylineLength, pyFixed, type GlbKind, type Vec3 } from "./reading-glb";
-import { surfaceRegionData, surfaceRegionId, type Ring } from "./surface-rings";
+import { ringsArea, surfaceRegionData, surfaceRegionId, type Ring } from "./surface-rings";
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 
 export const HAS_PROPERTY = "has_property";
@@ -399,10 +399,41 @@ export function measureOf(doc: EmDocument, regionId: string): {
   const length = coords && MEASURE_KINDS.includes(kind) ? polylineLength(coords)
     : d.length == null ? null : Number(d.length);
   const unit = d.unit == null ? (length != null ? DEFAULT_UNIT : null) : String(d.unit);
+  // MICRO-PT128 p.5 · the point and the surface, as `api.measure` (PL07, PT12,
+  // 1.6.93): a single point's value is its elevation with its frame — «412.305 m
+  // (EPSG:3844)» for a world CRS or a georeferenced graph (y + shift_z), «1.210 m
+  // (local)» otherwise; a surface's is its area, every ring's (islands less
+  // holes), «0.512 m2». A volume (the SemanticShape it reaches) is not measured
+  // here yet: null, as before.
+  let value: string | null = MEASURE_KINDS.includes(kind) && length != null ? `${pyFixed(length, 3)} ${unit || DEFAULT_UNIT}` : null;
+  const raw = Array.isArray(d.coords) ? (d.coords as unknown[]).filter((p): p is number[] => Array.isArray(p) && p.length >= 3).map((p) => p.map(Number) as Vec3) : [];
+  if ((kind as string) === "point" && raw.length === 1) {
+    const crs = d.crs == null ? "" : String(d.crs).trim();
+    if (crs && crs.toLowerCase() !== "local") value = `${pyFixed(raw[0][2], 3)} m (${crs})`;
+    else {
+      const geo = geoAnchorOf(doc);
+      value = geo ? `${pyFixed(raw[0][1] + geo.shift_z, 3)} m (EPSG:${geo.epsg})` : `${pyFixed(raw[0][1], 3)} m (local)`;
+    }
+  } else if ((kind as string) === "surface" && raw.length >= 3) {
+    const rings = Array.isArray(d.rings) && (d.rings as unknown[]).length > 1 ? (d.rings as Ring[]) : [raw as Ring];
+    value = `${pyFixed(ringsArea(rings), 3)} m2`;
+  } else if ((kind as string) === "surface" && d.area != null) value = `${pyFixed(Number(d.area), 3)} m2`;
   return { region_id: regionId, geometry_kind: kind,
            vertex_count: coords ? coords.length : d.vertex_count == null ? null : Number(d.vertex_count),
            length, unit, crs: d.crs == null ? null : String(d.crs),
-           value: MEASURE_KINDS.includes(kind) && length != null ? `${pyFixed(length, 3)} ${unit || DEFAULT_UNIT}` : null };
+           value };
+}
+
+/** s3Dgraphy `api._geo_anchor`: the graph's GeoPositionNode (`geo_<graph id>`
+ *  first, else the first), only when it declares an EPSG — never a default */
+function geoAnchorOf(doc: EmDocument): { epsg: number; shift_z: number } | null {
+  const g = (doc as unknown as { graph?: { id?: string; graph_id?: string; nodes?: EmNode[] } }).graph;
+  const geos = (g?.nodes ?? []).filter((n) => n.node_type === "geo_position");
+  if (!geos.length) return null;
+  const n = geos.find((x) => x.id === `geo_${g?.id ?? g?.graph_id ?? ""}`) ?? geos[0];
+  const data = (n.data ?? {}) as Record<string, unknown>;
+  if (data.epsg == null || data.epsg === "") return null;
+  return { epsg: parseInt(String(data.epsg), 10), shift_z: Number(data.shift_z) || 0 };
 }
 
 /** The measure's text, for a line or a polyline. */
