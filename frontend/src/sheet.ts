@@ -1384,8 +1384,9 @@ export function resolveRef(g: Graph, text: string, kind: string):
 /** A unit added to a relation box: ONE edge, in the canonical direction the
  *  recipe writes, validated as the Matrix validates a connection — the
  *  datamodel admits it between those two types, it is not there already (any
- *  spelling, either end for a symmetric relation). A cycle it closes is said
- *  after it is written (`cyclesThrough`), as the Matrix draws it in red. */
+ *  spelling, either end for a symmetric relation). A cycle in time it would
+ *  close is refused before it is written (MICRO-PT124: `main.ts` asks the
+ *  guardian, `no-cycle.ts`, and the store asks it again). */
 export function planRefAdd(def: CompiledDef, g: Graph, unitId: string, fid: string, text: string): Plan {
   const entry = def.recipe.fields[fid];
   if (!entry || entry.verdict !== "edge") return refuse("sheet.no.field", { field: fid });
@@ -1438,7 +1439,8 @@ export function applyPlan(st: StoreLike, plan: Plan,
     const n = st.node(nodeId);
     if (n) st.updateNode(nodeId, { data: { ...dataOf(n), [MARK]: mark } });
   };
-  st.batch(() => {
+  // MICRO-PT124 · a relation the guardian refuses takes the whole plan back
+  const done = st.batch(() => {
     for (const a of plan.acts) {
       if (a.op === "update") st.updateNode(id(a.nodeId), a.patch as Partial<EmNode>);
       else if (a.op === "setField") {
@@ -1458,6 +1460,7 @@ export function applyPlan(st: StoreLike, plan: Plan,
       } else if (a.op === "addEdge") st.addEdge(id(a.source), id(a.target), a.edgeType);
       else if (a.op === "delEdge") st.deleteEdge(a.edge);
     }
+    return true;
   });
-  return true;
+  return done === true;
 }

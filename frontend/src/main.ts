@@ -273,7 +273,7 @@ import { installHelpTips } from "./help-tip";
 // MICRO-OUTLINER-EPOCHE-TOOLTIP p.3 · every «?» of the app opens beside itself
 installHelpTips();
 import { gisLayersOf, surfacesOf, fileOf as gisFileOf, frameOf as gisFrameOf, toThree as gisToThree } from "./gis-scene";
-import { orderContradictions } from "./issues";
+import { connectorProbe, cycleWords, isTimeRelation, roadUnits, type CycleRefusal } from "./no-cycle";
 import { issues as computeIssues, unitOfIssue, type Issue, type IssueFixers, type IssueSources } from "./issues";
 import { CARD_VIEWS, COMPUTED_VIEWS, EMDB_SHEETS, type TableView, type ViewCtx } from "./table-views";
 import { iconUrlFor, styleKeyFor } from "./icons";
@@ -4069,6 +4069,28 @@ window.__EM_SCENE__ = () => {
   /** MICRO-PT61 · an edge written as a script would (the training's probes: a
    *  reversed arrow the maniglia does not draw) */
   addEdgeRaw: (source: string, target: string, type: string) => store?.addEdge(source, target, type),
+  /** MICRO-PT124 · the last refusal of the guardian said (its words, its road) */
+  lastCycle: () => lastCycleSaid,
+  /** MICRO-PT124 · the connector in the hand from `fromId` over `toId`, as the
+   *  drag reads it: `dir` the maniglia's sense (null: a level drag, the plain
+   *  connector), what the target looks like before letting go, and — with
+   *  `release` — the release itself (finishConnect) */
+  connectAt: (fromId: string, toId: string, dir: "up" | "down" | null, release = false) => {
+    const s = scene();
+    const b = s?.byId.get(toId);
+    if (!b) return null;
+    beginConnect(fromId);
+    if (!connect) return null;
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    connect.y0 = dir === "up" ? cy + 400 : dir === "down" ? cy - 400 : cy;
+    updateConnect(cx, cy);
+    const c = connect as ConnectDrag;
+    const out = { target: c.targetId, validity: c.validity, cycle: !!c.cycle, dir: c.dir ?? null,
+                  hint: document.getElementById("handle-hint")?.textContent ?? null };
+    if (release) finishConnect();
+    else { connect = null; connectProbe = null; showHandleHint(); setCanvasCursor("connecting", false); draw(); }
+    return out;
+  },
   /** MICRO-PT110 · an edge deleted as the person deletes it (the lessons' proofs) */
   deleteEdge: (id: string) => { const e = store?.doc.graph.edges.find((x) => x.id === id); if (e) store?.deleteEdge(e); return !!e; },
   nodeName: (id: string) => store?.node(id)?.name ?? null,
@@ -18948,8 +18970,11 @@ async function copyInto(destSlot: string, ids: string[], choices: SC.CopyChoices
   }
   const st = dst.store;
   copyTargetStore = st;
+  let written: boolean | undefined;
   try {
-    st.batch(() => {
+    // MICRO-PT124 · a copy that would close a cycle in time in the graph it
+    // goes into is taken back whole, and said (the guardian of the store)
+    written = st.batch(() => {
       for (const n of v.ops.add) st.addNode(n);
       for (const u of v.ops.update) st.updateNode(u.id, u.patch);
       for (const e of v.ops.removeEdges) st.deleteEdge(e);
@@ -18957,10 +18982,12 @@ async function copyInto(destSlot: string, ids: string[], choices: SC.CopyChoices
         const { id, source, target, edge_type, attributes } = e as EmEdge & { attributes?: Record<string, unknown> };
         st.addEdge(source, target, String(edge_type), attributes, id);
       }
+      return true;
     });
   } finally {
     copyTargetStore = null;
   }
+  if (!written) return null;
   // the new nodes get their places (from the sketch: what was placed stays)
   await runLayout(false, st, false, true);
   const pl = v.plan;
@@ -20739,6 +20766,9 @@ function nudgeSelection(dxPx: number, dyPx: number): boolean {
 // ---------- connect (edge drawing with live socket validation) ----------
 function beginConnect(fromId: string): void {
   connect = { fromId, x: 0, y: 0, targetId: null, validity: null };
+  // MICRO-PT124 · the guardian's probe from this unit, once for the whole drag
+  const pst = storeOfNode(fromId) ?? store;
+  connectProbe = pst && pst.guarding ? { from: fromId, st: pst, probe: connectorProbe(pst.timeIndex(), fromId) } : null;
   setCanvasCursor("connecting", true);
 }
 
@@ -20775,9 +20805,25 @@ function updateConnect(wx: number, wy: number): void {
     connect.validity = connect.dir
       ? (handleEdgeTypes(srcType, hit.node.node_type, connect.dir).length ? "valid" : "invalid")
       : connectValidity(srcType, hit.node.node_type);
+    // MICRO-PT124 · a target where every relation the drop could write closes
+    // a cycle in time is NOT admitted, before the hand lets go
+    connect.cycle = false;
+    if (connect.validity === "valid" && connectProbe?.from === connect.fromId && connectProbe.st.node(hit.id)) {
+      const cand = connect.dir ? handleEdgeTypes(srcType, hit.node.node_type, connect.dir)
+        : offeredEdges(allowedEdgeTypes(srcType, hit.node.node_type));
+      const asSource = connect.dir !== "up";
+      // the relations in time it could write (is_part_of, changed_from… order
+      // nothing in time and stay offered on release, beside the sentence)
+      const inTime = cand.filter((et) => isTimeRelation(et));
+      if (inTime.length && inTime.every((et) => connectProbe!.probe.wouldClose(hit.id, et, asSource))) {
+        connect.validity = "invalid";
+        connect.cycle = true;
+      }
+    }
   } else {
     connect.targetId = null;
     connect.validity = null;
+    connect.cycle = false;
   }
   showHandleHint();
   draw();
@@ -20787,7 +20833,7 @@ function updateConnect(wx: number, wy: number): void {
  *  «↑ sopra · US102», «↓ sotto · ⊘». */
 function showHandleHint(): void {
   let hint = document.getElementById("handle-hint");
-  if (!connect || !connect.dir) { hint?.remove(); return; }
+  if (!connect || (!connect.dir && !connect.cycle)) { hint?.remove(); return; }
   if (!hint) {
     hint = document.createElement("div");
     hint.id = "handle-hint";
@@ -20798,16 +20844,21 @@ function showHandleHint(): void {
   hint.style.left = `${(r?.left ?? 0) + connect.x * vp.scale + vp.x + 14}px`;
   hint.style.top = `${(r?.top ?? 0) + connect.y * vp.scale + vp.y - 10}px`;
   const tgt = connect.targetId ? storeOfNode(connect.targetId)?.node(connect.targetId) : null;
-  const label = connect.dir === "up" ? `↑ ${t("handle.up")}` : `↓ ${t("handle.down")}`;
+  const label = !connect.dir ? "" : connect.dir === "up" ? `↑ ${t("handle.up")}` : `↓ ${t("handle.down")}`;
+  // MICRO-PT124 · «⊘ US63-55 — would close a cycle»
+  const bad = connect.cycle ? `⊘ ${String(tgt?.name ?? tgt?.id ?? "")} — ${t("cycle.drag")}` : "⊘";
   hint.textContent = tgt
-    ? `${label} · ${connect.validity === "invalid" ? "⊘" : String(tgt.name ?? tgt.id)}`
+    ? `${label ? label + " · " : ""}${connect.validity === "invalid" ? bad : String(tgt.name ?? tgt.id)}`
     : label;
+  hint.dataset.cycle = connect.cycle ? "1" : "";
   hint.classList.toggle("bad", connect.validity === "invalid");
 }
 
 function finishConnect(forceCreate = false): void {
   if (!connect || !store) return;
   const { fromId, targetId, validity, x, y } = connect;
+  const cycleHere = !!connect.cycle;
+  connectProbe = null;
   const dir = connect.dir ?? null;
   connect = null;
   showHandleHint();
@@ -20852,17 +20903,26 @@ function finishConnect(forceCreate = false): void {
     askExtractionBetween(fromId, docId, (r?.left ?? 0) + x * vp.scale + vp.x, (r?.top ?? 0) + y * vp.scale + vp.y);
     return;
   }
-  if (validity === "invalid") {
+  if (validity === "invalid" && !cycleHere) {
     toast(t("l.noConnection", { src: String(src), tgt: String(tgt) }));
     return;
   }
   // MICRO-PT106 · the community does not offer the membership of a work
-  const types =
-    validity === "valid" ? offeredEdges(allowedEdgeTypes(src, tgt)) : [GENERIC_EDGE];
-  if (!types.length) {
+  const offered =
+    validity === "generic" ? [GENERIC_EDGE] : offeredEdges(allowedEdgeTypes(src, tgt));
+  if (!offered.length) {
     toast(t("l.noConnection", { src: String(src), tgt: String(tgt) }));
     return;
   }
+  // MICRO-PT124 · the relations that would close a cycle in time are not offered
+  const fromSt = storeOfNode(fromId) ?? store;
+  const adm = timeAdmitted(fromSt, fromId, targetId, offered);
+  if (adm.refusal) {
+    const r = adm.refusal, et = r.edge.edge_type;
+    sayCycleRefused(fromSt, r, () => invertAndWrite(fromSt, r, () => { fromSt.addEdge(fromId, targetId, et); }));
+    if (!adm.types.length) return;
+  }
+  const types = adm.types;
   if (types.length === 1) {
     createEdge(fromId, targetId, types[0]);
   } else {
@@ -20907,8 +20967,16 @@ function finishHandle(fromId: string, targetId: string | null, validity: Connect
     return;
   }
   const [s, d] = dir === "down" ? [fromId, targetId] : [targetId, fromId];
-  if (types.length === 1) createEdge(s, d, types[0]);
-  else showEdgeMenu(s, d, types);
+  // MICRO-PT124 · the relations that would close a cycle in time are not offered
+  const hst = storeOfNode(fromId) ?? store!;
+  const adm = timeAdmitted(hst, s, d, types);
+  if (adm.refusal) {
+    const r = adm.refusal, et = r.edge.edge_type;
+    sayCycleRefused(hst, r, () => invertAndWrite(hst, r, () => { hst.addEdge(s, d, et); }));
+    if (!adm.types.length) return;
+  }
+  if (adm.types.length === 1) createEdge(s, d, adm.types[0]);
+  else showEdgeMenu(s, d, adm.types);
 }
 
 // ── MICRO-PT38 · the maniglia of a WORK (FunctionalUnitNodeGroup) ──────────
@@ -20949,6 +21017,16 @@ function workHandleRelease(workId: string, targetId: string | null, x: number, y
     if (w.edgeType === "is_in_functional_unit" && insideWork(st, a, b)) return false;
     return !hasRelation(st.doc.graph.edges, a, b, w.edgeType);
   });
+  // MICRO-PT124 · a relation in time that would close a cycle is not offered
+  let workCycle: CycleRefusal | null = null;
+  const timeOk = edges.filter((w) => {
+    const [a, b] = w.dir === "out" ? [workId, targetId] : [targetId, workId];
+    const r = timeRefusal(st, a, b, w.edgeType);
+    if (r) workCycle ??= r;
+    return !r;
+  });
+  if (edges.length && !timeOk.length && workCycle) { sayCycleRefused(st, workCycle); return; }
+  edges.splice(0, edges.length, ...timeOk);
   if (!edges.length) { toast(t("edge.exists", { rel: edgeLabel(all[0].edgeType) })); return; }
   const linkOf = (w: { edgeType: string; dir: "out" | "in" }): ExistingLink => ({
     nodeId: targetId, nodeType: tgt.node_type, name: String(tgt.name ?? targetId),
@@ -21168,6 +21246,103 @@ function edgeHiddenHere(edgeType: string): (() => void) | null {
   };
 }
 
+// ---------- MICRO-PT124 · no cycle in time from a gesture ----------
+//
+// One guardian (`no-cycle.ts`), asked twice: here, before a gesture writes —
+// to say why, show the road, offer the turn — and by the store before every
+// `addEdge` (the last line, for every road that does not pass here). What
+// arrives from outside (a file, a room, a host's delta) is not refused.
+
+/** the names of a refusal, from the store that holds them */
+function cycleName(st: DocumentStore): (id: string) => string {
+  return (id: string) => String(st.node(id)?.name || id);
+}
+
+/** A relation a gesture asks, checked before it is written; null = go on. */
+function timeRefusal(st: DocumentStore, source: string, target: string, edgeType: string): CycleRefusal | null {
+  if (!st.guarding) return null;
+  return st.checkTime([{ source, target, edge_type: edgeType }]);
+}
+
+/** «US63-39 cannot come after US63-55: …» — in the Log, on the toast, with
+ *  «Show the road» and, when one relation contradicts, «Turn it round». */
+function sayCycleRefused(st: DocumentStore, r: CycleRefusal, invert?: () => void): void {
+  const nm = cycleName(st);
+  const msg = cycleWords(r, nm, (k, p) => t(k, p));
+  logWarn(msg);
+  const answers: { label: string; run: () => void }[] = [];
+  if (r.kind !== "self") answers.push({ label: t("cycle.show"), run: () => showCycleRoad(st, r) });
+  if (invert && r.direct && r.kind === "order")
+    answers.push({ label: t("cycle.invert", { n: nm(r.newer), o: nm(r.older) }), run: invert });
+  lastCycleSaid = { msg, units: roadUnits(r), at: Date.now() };
+  if (answers.length) toastAsk(msg, answers, 15000);
+  else toast(msg);
+}
+/** for the checks: the last refusal said, its units */
+let lastCycleSaid: { msg: string; units: string[]; at: number } | null = null;
+DocumentStore.onCycleRefused = (st, r) => sayCycleRefused(st, r);
+
+/** «Show the road»: its units selected and framed in the graph window. */
+function showCycleRoad(st: DocumentStore, r: CycleRefusal): void {
+  const ids = [...new Set([...roadUnits(r), r.edge.source, r.edge.target])].filter((id) => !!st.node(id));
+  if (!ids.length || st !== store) return;
+  jumpTo(ids[0]);
+  selectMany(ids);
+  requestAnimationFrame(() => { if (!frameIds(ids)) toast(t("cycle.notShown")); });
+}
+
+/** Frame these nodes together in the active graph window (false: not drawn). */
+function frameIds(ids: string[]): boolean {
+  const s = scene();
+  const boxes = ids.map((id) => s?.byId.get(id)).filter((b): b is NonNullable<typeof b> => !!b);
+  if (!s || !boxes.length) return false;
+  const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
+  const x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
+  const vp = viewport();
+  const { w: vw, h: vh } = viewSize();
+  const M = 60;
+  vp.scale = Math.max(0.2, Math.min(1.2, (vw - 2 * M) / Math.max(1, x1 - x0), (vh - 2 * M) / Math.max(1, y1 - y0)));
+  vp.x = vw / 2 - ((x0 + x1) / 2) * vp.scale;
+  vp.y = vh / 2 - ((y0 + y1) / 2) * vp.scale;
+  draw();
+  return true;
+}
+
+/** «Turn it round»: the relation that contradicts goes and the one asked goes
+ *  in — ONE step, one Undo. Another road still there: the guardian says it and
+ *  the step is taken back whole. */
+function invertAndWrite(st: DocumentStore, r: CycleRefusal, write: () => void): void {
+  const d = r.direct;
+  if (!d) return;
+  const e = st.liveEdges().find((x) => (d.id && x.id === d.id) || (!d.id && x.source === d.source && x.target === d.target && x.edge_type === d.edge_type));
+  if (!e) return;
+  const ok = st.batch(() => { st.deleteEdge(e); write(); return true; });
+  if (!ok) return;
+  const nm = cycleName(st);
+  const msg = t("cycle.inverted", { n: nm(r.newer), o: nm(r.older) });
+  logInfo(msg, [r.newer, r.older]);
+  toastUndo(msg, st);
+  buildScenes();
+  draw();
+}
+
+/** The relations a drop could write, the ones that would close a cycle taken
+ *  out, and the first refusal (said by the caller, beside what is left). */
+function timeAdmitted(st: DocumentStore, s: string, d: string, types: string[]): { types: string[]; refusal: CycleRefusal | null } {
+  const keep: string[] = [];
+  let refusal: CycleRefusal | null = null;
+  for (const et of types) {
+    const r = timeRefusal(st, s, d, et);
+    if (r) refusal ??= r;
+    else keep.push(et);
+  }
+  return { types: keep, refusal };
+}
+
+/** the connector in the hand: the guardian's probe from the unit it left,
+ *  computed once at the start of the drag (MICRO §5: no stutter) */
+let connectProbe: { from: string; st: DocumentStore; probe: ReturnType<typeof connectorProbe> } | null = null;
+
 function createEdge(source: string, target: string, edgeType: string): void {
   if (!store) return;
   // DAG · connecting two nodes of the corpus writes the edge IN the corpus. This
@@ -21185,6 +21360,16 @@ function createEdge(source: string, target: string, edgeType: string): void {
   if (hasRelation(store.doc.graph.edges, source, target, edgeType)) {
     toast(t("edge.exists", { rel: edgeLabel(edgeType) }));
     return;
+  }
+  // MICRO-PT124 · the guardian, before anything is written: refused, said,
+  // the road shown on request, the one contradicting relation turned round
+  {
+    const st = store;
+    const refusal = timeRefusal(st, source, target, edgeType);
+    if (refusal) {
+      sayCycleRefused(st, refusal, () => invertAndWrite(st, refusal, () => { st.addEdge(source, target, edgeType); }));
+      return;
+    }
   }
   store.addEdge(source, target, edgeType);
   // PDMEM1 · attaching an ornament (author/license/embargo) also makes it a
@@ -21536,7 +21721,11 @@ function existingMenu(selId: string, anchor: boolean, dir?: HandleDir): {
   const selName = String(sel?.name ?? selId);
   // CATENA · the maniglia: only the links in its direction (down = X is the
   // source, up = the existing node is)
-  const links = existingLinks(store.doc, selId, { anchor, works: FM_ON })
+  // MICRO-PT124 · an existing node the relation would close a cycle with is not offered
+  const est = store;
+  const probe = est.guarding ? connectorProbe(est.timeIndex(), selId) : null;
+  const links = existingLinks(store.doc, selId, { anchor, works: FM_ON,
+    ...(probe ? { closes: (other: string, et: string, selIsSource: boolean) => probe.wouldClose(other, et, selIsSource) } : {}) })
     .filter((l) => !dir || l.dir === (dir === "down" ? "out" : "in"));
   const perNode = new Map<string, number>();
   for (const l of links) perNode.set(l.nodeId, (perNode.get(l.nodeId) ?? 0) + 1);
@@ -21573,6 +21762,7 @@ function linkExisting(selId: string, l: ExistingLink): void {
   if (!store) return;
   const st = store;
   const res = applyExistingLink(st, selId, l);
+  if (!res) return;   // MICRO-PT124 · refused: the guardian said why
   const a = String(st.node(res.source)?.name ?? res.source);
   const b = String(st.node(res.target)?.name ?? res.target);
   let msg = t("link.linked", { a, b, edge: edgeLabel(l.edgeType) });
@@ -33309,7 +33499,7 @@ function pt57ApplySection(st: DocumentStore, b: GM.Section, a: GM.Section): bool
     const addN = [...an.values()].filter((n) => !bn.has(String(n.id)) && !st.node(String(n.id)));
     const addE = [...ae.values()].filter((e) => !be.has(String(e.id)) && !st.doc.graph.edges.some((x) => x.id === e.id));
     if (addN.length || addE.length) {
-      st.addSubgraph(JSON.parse(JSON.stringify(addN)) as EmNode[], JSON.parse(JSON.stringify(addE)) as EmEdge[], { share: true });
+      st.addSubgraph(JSON.parse(JSON.stringify(addN)) as EmNode[], JSON.parse(JSON.stringify(addE)) as EmEdge[], { share: true, guard: true });
       gainedNodes = addN.length > 0;
     }
     if (JSON.stringify(b.links ?? []) !== JSON.stringify(a.links ?? []))
@@ -34926,11 +35116,26 @@ function issueFixers(st: DocumentStore): IssueFixers {
       const e = st.liveEdges().find((x) => x.id === edgeId);
       if (!e) return;
       const [s0, d0] = reverse ? [e.target, e.source] : [e.source, e.target];
-      st.batch(() => {
+      // MICRO-PT124 · a relation turned or retyped passes the guardian: a
+      // refusal takes the step back whole and says why (`batch` answers undefined)
+      const ok = st.batch(() => {
         st.deleteEdge(e);
         st.addEdge(s0, d0, edgeType, (e as { attributes?: Record<string, unknown> }).attributes);
+        return true;
       });
+      if (!ok) return;
       done(t("fix.retypeDone", { s: nm(s0), e: edgeLabel(edgeType), d: nm(d0) }), [s0, d0]);
+    },
+    // MICRO-PT124 §4 · a cycle from outside: the relation chosen goes, one step
+    removeRelation: {
+      placeholder: t("cycle.removeOne"),
+      edgeLabel: (et: string) => edgeLabel(et),
+      run: (edgeId: string) => {
+        const e = st.liveEdges().find((x) => x.id === edgeId);
+        if (!e) return;
+        st.deleteEdge(e);
+        done(t("cycle.removed", { s: nm(e.source), e: edgeLabel(String(e.edge_type ?? "")), d: nm(e.target) }), [e.source, e.target]);
+      },
     },
     addProperty: {
       label: t("fix.addProperty"),
@@ -56183,29 +56388,25 @@ function sheetEdit(fid: string, value: string, opts?: { placeKind?: string }): b
   return applySheetPlan(planSheetEdit(now.def, g, now.unitId, fid, value, now.lang, opts));
 }
 
-/** The cycles of the graph through either end of a new relation, as the
- *  Matrix's warning computes them (`issues.orderContradictions`). */
-function cyclesThrough(a: string, b: string): string[][] {
-  if (!store) return [];
-  return orderContradictions(store.liveNodes(), store.liveEdges())
-    .filter((c) => c.kind === "cycle" && c.nodes.includes(a) && c.nodes.includes(b)).map((c) => c.nodes);
-}
-
 function sheetRefAdd(fid: string, text: string): boolean {
   const now = sheetReadingNow();
   if (!now || !store) return false;
   const g = { nodes: store.liveNodes(), edges: store.liveEdges() };
   const plan = planSheetRefAdd(now.def, g, now.unitId, fid, text);
   const add = plan.acts.find((x) => x.op === "addEdge") as { source: string; target: string; edgeType: string } | undefined;
-  const before = add ? cyclesThrough(add.source, add.target).length : 0;
+  // MICRO-PT124 · a relation that would close a cycle in time is not written:
+  // said, the road shown on request, the one contradicting relation turned
+  const st = store;
+  if (add && !plan.refused) {
+    const r = timeRefusal(st, add.source, add.target, add.edgeType);
+    if (r) {
+      sayCycleRefused(st, r, () => invertAndWrite(st, r, () => { st.addEdge(add.source, add.target, add.edgeType); }));
+      return false;
+    }
+  }
   if (!applySheetPlan(plan)) return false;
   const nm = (x: string) => String(store!.node(x)?.name ?? x);
-  if (add) {
-    const after = cyclesThrough(add.source, add.target);
-    if (after.length > before)
-      toast(t("sheet.cycle", { path: [...after[0], after[0][0]].map(nm).join(" → ") }));
-    else toast(t("sheet.added", { s: nm(add.source), edge: add.edgeType, t: nm(add.target) }));
-  }
+  if (add) toast(t("sheet.added", { s: nm(add.source), edge: add.edgeType, t: nm(add.target) }));
   refollowNeighbourhood();
   return true;
 }
@@ -89316,6 +89517,9 @@ registerScriptAction("connect", (v) => {
   if (!type || (v.edge_type && !allowed.includes(type as string)))
     throw new Error(t("py.noEdge", { a: ta, b: tb, type: String(type ?? "—"), allowed: allowed.join(", ") || "—" }));
   if (refuseReadOnly()) throw new Error(t("py.readOnly"));
+  // MICRO-PT124 · a script gets the guardian's sentence as its error
+  const cyc = timeRefusal(st, a, b, type as string);
+  if (cyc) throw new Error(cycleWords(cyc, cycleName(st), (k, p) => t(k, p)));
   st.batch(() => createEdge(a, b, type as string));
   draw();
   return type;

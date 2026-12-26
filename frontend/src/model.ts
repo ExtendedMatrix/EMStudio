@@ -22,6 +22,7 @@ import { paradataGroupName, rememberDocumentNumber } from "./naming";
 import { allowedEdgeTypes, edgeTypeFor, GENERIC_EDGE, nodeTypeForClass, planUniformSpellings, REQUESTED_EDGE_TYPE } from "./rules";
 import { isCidocClass } from "./cidoc-entities";
 import { isPersonEntity } from "./person-identity";
+import { CycleIndex, checkRelations, relationKind, type CycleRefusal } from "./no-cycle";
 import type { SpellingPlan } from "./rules";
 import { VOLATILE_KEY } from "./volatile";
 import { alignPropertyAtBirth, alignPropertyPatch, alignPropertyValues, isInterpreted } from "./property-value";
@@ -395,6 +396,15 @@ export interface EpochOverlap {
   overhang: number;
 }
 
+/** MICRO-PT124 · a relation the guardian refused inside a `batch`: thrown by
+ *  `addEdge`, caught by the outermost `batch`, which takes the whole gesture
+ *  back (one gesture, nothing half-written) and says why. */
+export class CycleRefusedError extends Error {
+  constructor(readonly refusal: CycleRefusal) {
+    super("the relation would close a cycle in time");
+  }
+}
+
 export class DocumentStore {
   doc: EmDocument;
   dirty = false;
@@ -744,14 +754,85 @@ export class DocumentStore {
    */
   batch<T>(fn: () => T): T {
     if (this.batchDepth > 0) return fn();
+    const depth = this.undoStack.length;
     this.checkpoint();
     this.batchDepth++;
+    let refused: CycleRefusal | null = null;
+    try {
+      return fn();
+    } catch (e) {
+      // MICRO-PT124 · a relation that would close a cycle in time: the gesture
+      // is taken back WHOLE (nothing half-written), and said. The batch answers
+      // undefined — the callers that return something read it as «not done».
+      if (!(e instanceof CycleRefusedError)) throw e;
+      refused = e.refusal;
+      return undefined as T;
+    } finally {
+      this.batchDepth--;
+      if (refused) this.rollBackTo(depth);
+      this.emit();
+      if (refused) DocumentStore.onCycleRefused?.(this, refused);
+    }
+  }
+
+  /** MICRO-PT124 · take back what a refused gesture wrote: in a room its acts
+   *  go back as operations (the undo of a room, its redo dropped), elsewhere
+   *  the snapshot is put back. */
+  private rollBackTo(depth: number): void {
+    if (this.undoStack.length <= depth) return;
+    if (this.live) {
+      this.unguarded(() => this.undo());
+      if (this.undoStack.length <= depth) { this.redoStack.pop(); return; }
+    }
+    this.takeBack(depth);
+  }
+
+  // ---------- MICRO-PT124 · no cycle in time from a gesture ----------
+
+  /** Told when the guardian refuses a relation (main.ts says it, with the
+   *  road and «Show»). */
+  static onCycleRefused: ((st: DocumentStore, r: CycleRefusal) => void) | null = null;
+  /** The last refusal of this store (a caller that wants to know why). */
+  lastCycleRefusal: CycleRefusal | null = null;
+  private timeIx: CycleIndex | null = null;
+  private timeSig = "";
+  private unguardedDepth = 0;
+
+  private timeSignature(): string {
+    return `${this.rev}|${this.doc.graph.nodes.length}|${this.doc.graph.edges.length}`;
+  }
+
+  /** The graph read as time, built once per state (the Basilica: ~2 ms). */
+  timeIndex(): CycleIndex {
+    const sig = this.timeSignature();
+    if (!this.timeIx || this.timeSig !== sig) {
+      this.timeIx = new CycleIndex(this.liveNodes(), this.liveEdges());
+      this.timeSig = sig;
+    }
+    return this.timeIx;
+  }
+
+  /** Would these relations, written together, close a cycle in time? */
+  checkTime(rels: ReadonlyArray<{ source: string; target: string; edge_type: string }>): CycleRefusal | null {
+    if (!rels.some((r) => relationKind(r.edge_type))) return null;
+    return checkRelations(this.timeIndex(), rels);
+  }
+
+  /** What arrives from OUTSIDE (a file, an import, a room, a host's delta, a
+   *  relation put back as it was) is not refused (MICRO-PT124 §4): it goes in
+   *  through here. */
+  unguarded<T>(fn: () => T): T {
+    this.unguardedDepth++;
     try {
       return fn();
     } finally {
-      this.batchDepth--;
-      this.emit();
+      this.unguardedDepth--;
     }
+  }
+
+  /** Is the guardian watching the next `addEdge`? */
+  get guarding(): boolean {
+    return this.unguardedDepth === 0 && !this.suppressOp;
   }
 
   /**
@@ -817,7 +898,7 @@ export class DocumentStore {
   }
 
   undo(): void {
-    this.linkedStep(this.undoStack, this.redoStack, () => {
+    this.unguarded(() => this.linkedStep(this.undoStack, this.redoStack, () => {
       if (this.live) {
         this.liveStep(this.undoStack, this.redoStack, "undo");
         return;
@@ -827,11 +908,11 @@ export class DocumentStore {
       this.redoStack.push(this.take());
       this.restore(s);
       this.emit();
-    }, (o) => o.undo());
+    }, (o) => o.undo()));
   }
 
   redo(): void {
-    this.linkedStep(this.redoStack, this.undoStack, () => {
+    this.unguarded(() => this.linkedStep(this.redoStack, this.undoStack, () => {
       if (this.live) {
         this.liveStep(this.redoStack, this.undoStack, "redo");
         return;
@@ -841,7 +922,7 @@ export class DocumentStore {
       this.undoStack.push(this.take());
       this.restore(s);
       this.emit();
-    }, (o) => o.redo());
+    }, (o) => o.redo()));
   }
 
   /** MICRO-Q p.0 · inside a linked undo/redo: the other stores are walked once */
@@ -1192,6 +1273,7 @@ export class DocumentStore {
 
   // ---------- mutations ----------
   addNode(node: EmNode, pos?: LayoutRect): EmNode {
+    const ixBefore = node.node_type !== "EpochNode" && this.timeIx && this.timeSig === this.timeSignature() ? this.timeIx : null;
     this.checkpoint();
     alignPropertyAtBirth(node); // description and data.value, one value
     this.stampNew(node);
@@ -1201,6 +1283,7 @@ export class DocumentStore {
       (layout.positions ??= {})[node.id] = pos;
     }
     this.emit();
+    if (ixBefore) this.timeSig = this.timeSignature();   // a new unit: no relation yet
     this.emitOp({ op: "add_node", node });
     return node;
   }
@@ -1222,7 +1305,8 @@ export class DocumentStore {
   promoteCidocEntity(id: string, nodeType: string, data?: Record<string, unknown>): { generic: number } | null {
     const n = this.node(id);
     if (!n || !isCidocClass(n.node_type) || isCidocClass(nodeType)) return null;
-    return this.batch(() => {
+    // MICRO-PT124 · the relations the node had, put back on it: not a new claim
+    return this.unguarded(() => this.batch(() => {
       // MICRO-PT78 · the type of a node is not a field an update can carry
       // (update_field refuses `node_type`, s3Dgraphy's and this twin's): the
       // promotion leaves as the whole node, an add_node, and says it is one on
@@ -1279,7 +1363,7 @@ export class DocumentStore {
         this.ensureEpochTemporalParadata(id);
       }
       return { generic };
-    });
+    }));
   }
 
   /**
@@ -1295,7 +1379,8 @@ export class DocumentStore {
   mergePersonIntoAuthor(entityId: string, authorId: string): { generic: number } | null {
     const ent = this.node(entityId), author = this.node(authorId);
     if (!ent || !author || !isPersonEntity(ent) || author.node_type !== "author") return null;
-    return this.batch(() => {
+    // MICRO-PT124 · the relations the node had, put back on it: not a new claim
+    return this.unguarded(() => this.batch(() => {
       const touching = this.doc.graph.edges.filter((e) => e.source === entityId || e.target === entityId)
         .sort((a, b) => String(a.id ?? "").localeCompare(String(b.id ?? "")));
       const desc = !String(author.description ?? "").trim() && String(ent.description ?? "").trim()
@@ -1319,7 +1404,7 @@ export class DocumentStore {
       // the act: who and when, on the author (an edit, stamped by updateNode)
       this.updateNode(authorId, desc ? { description: desc } : {});
       return { generic };
-    });
+    }));
   }
 
   addEpoch(name?: string, pos?: LayoutRect): EmNode {
@@ -2354,6 +2439,19 @@ export class DocumentStore {
    */
   addEdge(source: string, target: string, edgeType: string,
           attributes?: Record<string, unknown>, wantId?: string): EmEdge {
+    // MICRO-PT124 · the guardian, before anything is written: a relation that
+    // would close a cycle in time is not written. Inside a gesture (a batch)
+    // the gesture is taken back whole; alone, it is said and nothing happens.
+    if (this.guarding && relationKind(edgeType)) {
+      const refusal = checkRelations(this.timeIndex(), [{ source, target, edge_type: edgeType }]);
+      if (refusal) {
+        this.lastCycleRefusal = refusal;
+        if (this.batchDepth > 0) throw new CycleRefusedError(refusal);
+        DocumentStore.onCycleRefused?.(this, refusal);
+        return { id: "", source, target, edge_type: edgeType };
+      }
+    }
+    const ixBefore = this.timeIx && this.timeSig === this.timeSignature() ? this.timeIx : null;
     this.checkpoint();
     const ids = new Set(this.doc.graph.edges.map((e) => e.id));
     // `wantId`: an id the caller derives (resources.ts writes s3Dgraphy's own
@@ -2370,6 +2468,9 @@ export class DocumentStore {
                              ? { attributes: { ...attrs } } : {}) };
     this.doc.graph.edges.push(edge);
     this.emit();
+    // the index follows the relation in place: a gesture that writes many
+    // (a batch, a paste) does not rebuild it at every edge
+    if (ixBefore) { ixBefore.add(edge); this.timeSig = this.timeSignature(); }
     this.emitOp({ op: "add_edge", edge });
     return edge;
   }
@@ -4298,7 +4399,22 @@ export class DocumentStore {
    *
    * Returns how many nodes and edges were actually new.
    */
-  addSubgraph(nodes: EmNode[], edges: EmEdge[], opts: { share?: boolean } = {}): { nodes: number; edges: number } {
+  addSubgraph(nodes: EmNode[], edges: EmEdge[], opts: { share?: boolean; guard?: boolean } = {}): { nodes: number; edges: number } {
+    // MICRO-PT124 · `guard`: a section this person moves inside the file is a
+    // gesture — its relations pass the guardian together. Without it (a host's
+    // delta, work made elsewhere) nothing is refused (§4).
+    if (opts.guard && this.guarding) {
+      const have = new Set(this.doc.graph.edges.map((e) => e.id));
+      const rels = edges.filter((e) => relationKind(e.edge_type) && !have.has(e.id ?? `${e.source}__${e.edge_type}__${e.target}`))
+        .map((e) => ({ source: e.source, target: e.target, edge_type: String(e.edge_type) }));
+      const refusal = rels.length ? checkRelations(this.timeIndex(), rels) : null;
+      if (refusal) {
+        this.lastCycleRefusal = refusal;
+        if (this.batchDepth > 0) throw new CycleRefusedError(refusal);
+        DocumentStore.onCycleRefused?.(this, refusal);
+        return { nodes: 0, edges: 0 };
+      }
+    }
     this.checkpoint();
     const haveNodes = new Set(this.doc.graph.nodes.map((n) => n.id));
     const haveEdges = new Set(this.doc.graph.edges.map((e) => e.id));

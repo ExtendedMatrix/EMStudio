@@ -46,6 +46,9 @@ export interface ConnectDrag {
   y: number;
   targetId: string | null;
   validity: "valid" | "generic" | "invalid" | null;
+  /** MICRO-PT124 · the target is refused because every relation the drop
+   *  could write would close a cycle in time (validity is then "invalid") */
+  cycle?: boolean;
   /**
    * Where the rubber band starts when the SOURCE NODE is not in this scene —
    * the point on the area's edge the connector came in through, world space.

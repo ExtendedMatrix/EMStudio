@@ -586,7 +586,11 @@ export interface ExistingLink {
 export function existingLinks(
   doc: EmDocument,
   selId: string,
-  opts: { anchor?: boolean; works?: boolean } = {},
+  opts: { anchor?: boolean; works?: boolean;
+          /** MICRO-PT124 · would `selId` — `edgeType` — `otherId` close a cycle
+           *  in time (`selIsSource`: X is the relation's source)? Such an entry
+           *  is not offered, as the direct inverse never was */
+          closes?: (otherId: string, edgeType: string, selIsSource: boolean) => boolean } = {},
 ): ExistingLink[] {
   const nodes = doc.graph.nodes;
   const sel = nodes.find((n) => n.id === selId);
@@ -596,7 +600,8 @@ export function existingLinks(
   const have = new Set(doc.graph.edges.map((e) => relationKey(e)));
   const joined = (source: string, target: string, edgeType: string): boolean =>
     have.has(relationKey({ source, target, edge_type: edgeType })) ||
-    (edgeType === "is_after" && have.has(relationKey({ source: target, target: source, edge_type: edgeType })));
+    (edgeType === "is_after" && have.has(relationKey({ source: target, target: source, edge_type: edgeType }))) ||
+    (!!opts.closes && opts.closes(source === selId ? target : source, edgeType, source === selId));
   const out: ExistingLink[] = [];
   for (const n of nodes) {
     if (n.id === selId) continue;
@@ -709,14 +714,17 @@ export function applyExistingLink(
   store: DocumentStore,
   selId: string,
   link: Pick<ExistingLink, "nodeId" | "edgeType" | "dir">,
-): { source: string; target: string; renamed: string | null; sharedWith: string[] | null } {
+): { source: string; target: string; renamed: string | null; sharedWith: string[] | null } | null {
   const [source, target] = link.dir === "out" ? [selId, link.nodeId] : [link.nodeId, selId];
   let renamed: string | null = null;
-  store.batch(() => {
+  // MICRO-PT124 · refused by the guardian: the step is taken back and said
+  const ok = store.batch(() => {
     store.addEdge(source, target, link.edgeType);
     renamed = renameOnAttach(store.doc, source);
     if (renamed) store.updateNode(source, { name: renamed });
+    return true;
   });
+  if (!ok) return null;
   const sharedWith = link.edgeType === "has_property" ? sharedPropertyOwners(store.doc, target) : null;
   return { source, target, renamed, sharedWith };
 }
