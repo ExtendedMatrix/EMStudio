@@ -10,7 +10,9 @@
  * The field is READ FROM THE DATAMODEL (invariant 1): while the vendored copy
  * (`assets/s3Dgraphy_node_datamodel.json`) does not declare it, nothing is
  * written — the Inspector still reads a `data.origin_site` another tool wrote.
- * The day `sync-datamodels.sh` brings 1.6.92 in, the writing starts by itself.
+ * The day `sync-datamodels.sh` brings 1.6.92 in, the writing starts by itself:
+ * since MICRO-PT128 the vendored copy is 1.6.93 (s3Dgraphy 1.6.0.dev245) and it
+ * is written, read by s3Dgraphy and read back (check-pt127).
  */
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 

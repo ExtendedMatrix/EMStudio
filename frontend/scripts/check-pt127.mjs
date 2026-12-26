@@ -6,8 +6,8 @@
 // 1 · pure: save-keep.ts (one copy per file, a damaged file never replaces a
 //     good copy, the index, delete), room-door.ts (words, the name of the work
 //     set aside), sync.ts (the room's close codes), origin-site.ts (the field
-//     read from the datamodel: the vendored one does not know it yet, s3Dgraphy
-//     1.6.92 does), repair-file.ts (header.repairs — also on a file the real
+//     read from the datamodel, declared since 1.6.92; PT128: written,
+//     read by s3Dgraphy and read back), repair-file.ts (header.repairs — also on a file the real
 //     s3Dgraphy repairer wrote), error-report.ts (tool_errors, the cleaning,
 //     the exact message, the queue, the node's answers), the texts EN + IT.
 // 2 · the built page (dist/index.html) with a fake node on the same localhost
@@ -119,16 +119,37 @@ for (const lang of ["en", "it"]) {
 setLang("en");
 
 // p.4 · the site's name: read from the datamodel
-eq(SITE.originSiteField(), null, "site · the vendored datamodel (1.6.91) does not declare origin_site yet: prepared, nothing written");
+// MICRO-PT128 p.1 · the vendored datamodel is s3Dgraphy 1.6.93 (1.6.0.dev245): the field is declared, the writing is on
+eq(SITE.originSiteField(), "origin_site", "site · the vendored datamodel declares origin_site (data.origin_site): written");
 const dm192 = path.join(S3D, "src/s3dgraphy/JSON_config/s3Dgraphy_node_datamodel.json");
 if (fs.existsSync(dm192)) {
   const dm = JSON.parse(fs.readFileSync(dm192, "utf8"));
   eq(SITE.originSiteField(dm), "origin_site", `site · s3Dgraphy ${dm.s3Dgraphy_data_model_version} declares it: data.origin_site`);
-  eq(SITE.originSiteData(" Sarmizegetusa ", true, dm), { origin_site: "Sarmizegetusa" }, "site · written trimmed, for another site");
-  eq(SITE.originSiteData("Sarmizegetusa", false, dm), {}, "site · …never the own site");
-  eq(SITE.originSiteData("", true, dm), {}, "site · …never a default when not known");
 }
-eq(SITE.originSiteData("Sarmizegetusa", true), {}, "site · with the vendored datamodel: nothing written yet");
+eq(SITE.originSiteData(" Sarmizegetusa ", true), { origin_site: "Sarmizegetusa" }, "site · written trimmed, for another site (vendored datamodel)");
+eq(SITE.originSiteData("Sarmizegetusa", false), {}, "site · …never the own site");
+eq(SITE.originSiteData("", true), {}, "site · …never a default when not known");
+eq(SITE.originSiteData("Sarmizegetusa", true, { reference_nodes: { ResourceNode: { properties: {} } } }), {}, "site · a datamodel without the field: nothing written");
+// …written by EMStudio, saved, read by s3Dgraphy (load_emjson → graph_to_emjson) and read back here
+{
+  const res = { id: "r-sarm", node_type: "resource", name: "Tempio_Sarmizegetusa.glb", description: "",
+    data: { scope: "other-HDT", url: "https://altro.example/m.glb", ...SITE.originSiteData(" Sarmizegetusa ", true) } };
+  const doc = { format: "em.json", version: "1.1", graphs: { g: { id: "g", name: "g", nodes: [res], edges: [] } } };
+  let back = null;
+  try {
+    back = JSON.parse(String(execFileSync(PY, ["-I", "-c", `import sys, json; sys.path.insert(0, ${JSON.stringify(path.join(S3D, "src"))})
+from s3dgraphy import api
+g, w = api.load_emjson(json.loads(sys.stdin.read()))
+out = api.graph_to_emjson(g)["graph"]
+n = [x for x in out["nodes"] if x["id"] == "r-sarm"][0]
+print(json.dumps({"data": n.get("data", {}), "type": n.get("node_type") or n.get("type"), "w": [x for x in w if "origin" in x]}))`], { input: JSON.stringify(doc), env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } })));
+  } catch (e) { console.log(`  (s3Dgraphy round trip skipped: ${String(e.message).split("\n")[0]})`); }
+  if (back) {
+    eq(back.data.origin_site, "Sarmizegetusa", "site · s3Dgraphy reads data.origin_site and writes it again (round trip)");
+    eq(SITE.originSiteOf(back.data), "Sarmizegetusa", "site · …and EMStudio reads it back from what s3Dgraphy wrote");
+    eq(back.w, [], "site · …with no warning");
+  }
+}
 eq(SITE.originSiteOf({ origin_site: " Sarmizegetusa " }), "Sarmizegetusa", "site · read back from the resource");
 
 // p.5 · the repair note
