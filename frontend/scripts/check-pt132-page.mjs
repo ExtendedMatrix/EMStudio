@@ -112,7 +112,7 @@ const engines = [
 const WORDS = {
   en: { notYet: /This model is not placed yet: .*missing\. The Space shows only what is where it says it is\./, local: /Local system: position and orientation are the ones you choose/,
         toComplete: "to be completed", outOfView: /out of the view/ },
-  it: { notYet: /Questo modello non è ancora collocato: manca .*\. Lo Spazio mostra solo ciò che sta dove dice di stare\./, local: /Sistema locale: posizione e orientamento sono quelli che scegli tu/,
+  it: { notYet: /Questo modello non è ancora collocato: manca(no)? .*\. Lo Spazio mostra solo ciò che sta dove dice di stare\./, local: /Sistema locale: posizione e orientamento sono quelli che scegli tu/,
         toComplete: "da completare", outOfView: /fuori dalla vista/ },
 };
 const CHR = `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;

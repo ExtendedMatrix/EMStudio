@@ -575,7 +575,7 @@ import {
   removeOwnFile,
 } from "./tauri";
 import * as RIP from "./repair-file";
-import { componentChip } from "./component-words";
+import { componentChip, agreeing } from "./component-words";
 import * as KEEP from "./save-keep";
 import * as ROOMDOOR from "./room-door";
 import * as ERR from "./error-report";
@@ -7057,7 +7057,7 @@ function renderMediaStrip(host: HTMLElement, st: DocumentStore, nodeId: string):
       const inc = !pv.placeable.existingRm ? admissionOfModel(pv.placeable.resourceId) : null;
       const incomplete = inc?.verdict === "refused";
       pm.textContent = pv.placeable.existingRm ? (rmRefused(pv.placeable.existingRm) ? t("pm.resume") : t("pm.showPlaced")) : incomplete ? t("pm.resume") : t("pm.button");
-      pm.title = pv.placeable.existingRm ? t("pm.showPlacedTitle") : incomplete ? t("pm.notYet", { c: missingWords(inc!) }) : t("pm.buttonTitle");
+      pm.title = pv.placeable.existingRm ? t("pm.showPlacedTitle") : incomplete ? t("pm.notYet", { m: missingPhrase(inc!) }) : t("pm.buttonTitle");
       if (incomplete) pm.dataset.pmIncomplete = inc!.missing.map((m) => m.component).join(",");
       pm.draggable = true;
       pm.addEventListener("dragstart", (e) => { e.dataTransfer?.setData(PLACE_MIME, nodeId); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; });
@@ -7981,6 +7981,8 @@ interface Placing {
   confirmLeave: boolean;
   /** MICRO-PT132 point 1 · where the gesture is: the Space, or the 3D viewer of the document */
   host: "space" | "viewer";
+  /** MICRO-PT135 p.1 · the components declared and opened again by the person (the others declared are one line each) */
+  open?: Set<string>;
 }
 let placing: Placing | null = null;
 /** MICRO-PT132 · the scene the gesture is in: a Space's, or a Viewer's */
@@ -7993,7 +7995,14 @@ function placingAdmission(p: Placing): Admission {
   return spaceAdmission(st.doc.graph as unknown as PlaceGraph, { transform: { origins: originsOfDecl(p.decl) }, graphId: String((st.doc.graph as { graph_id?: unknown }).graph_id ?? "") });
 }
 /** the components missing, in words («scale, position») */
-const missingWords = (a: Admission): string => a.missing.map((m) => t(`pm.comp.${m.component}`).toLocaleLowerCase(getLocale())).join(", ");
+/** MICRO-PT135 p.3 · the missing components, with their article where the language has one
+ *  («la messa in piano», «l'orientamento e la posizione»), and the phrase whose verb agrees in number */
+const missingWords = (a: Admission): string => {
+  const w = a.missing.map((m) => t(`pm.miss.${m.component}`));
+  return w.length > 1 ? `${w.slice(0, -1).join(", ")}${t("pm.miss.and")}${w[w.length - 1]}` : (w[0] ?? "");
+};
+const agreeingT = (key: string, comp: string, vars?: Record<string, string>): string => agreeing(t, key, comp, vars);
+const missingPhrase = (a: Admission): string => t(a.missing.length > 1 ? "pm.miss.several" : "pm.miss.single", { c: missingWords(a) });
 /** MICRO-PT116 · the epoch step's choice «create the current state» (no id yet: born at «Place») */
 const PM_CREATE_EPOCH = "\u0000create-current-state";
 /** the «current state» to create, named in the graph's language (the study's working language, else the app's) */
@@ -8241,7 +8250,7 @@ function commitPlacing(): void {
   if (refuseReadOnly()) return;
   // a measure by hand says what it rests on (MICRO-PT132 point 3)
   const short = PLACEMENT_COMPONENTS.find((c) => !declaredEnough(p.decl[c]));
-  if (short) { toast(t("pm.saysWhat", { c: t(`pm.comp.${short}`) })); placingRefresh(); return; }
+  if (short) { toast(agreeingT(`pm.saysWhat`, short, { c: t(`pm.comp.${short}`) })); placingRefresh(); return; }
   const adm = placingAdmission(p);
   const g0 = st.doc.graph as unknown as PlaceGraph;
   const nameOf = (id: string) => String(st.node(id)?.name ?? id);
@@ -8249,7 +8258,7 @@ function commitPlacing(): void {
   const author = signingIdentity()?.orcid || null;
   const admitted = adm.verdict === "admitted";
   if (!admitted && !p.gcp) {
-    if (p.replacing && !p.confirmLeave) { p.confirmLeave = true; logWarn(t("pm.leavesView", { name: p.placeable.name, c: missingWords(adm) })); placingRefresh(); return; }
+    if (p.replacing && !p.confirmLeave) { p.confirmLeave = true; logWarn(t("pm.leavesView", { name: p.placeable.name, m: missingPhrase(adm) })); placingRefresh(); return; }
     const inc = incompleteDelta({ placeable: p.placeable, placement: p.placement, decl: p.decl, rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at, nameOf });
     const tr = inc.nodes[0];
     st.batch(() => {
@@ -8260,7 +8269,7 @@ function commitPlacing(): void {
         if (!st.doc.graph.edges.some((x) => x.source === e.source && x.target === e.target && x.edge_type === e.edge_type))
           st.addEdge(e.source, e.target, e.edge_type, undefined, e.id);
     });
-    const words = p.replacing ? t("pm.leftView", { name: p.placeable.name, c: missingWords(adm) }) : t("pm.keptIncomplete", { name: p.placeable.name, c: missingWords(adm) });
+    const words = p.replacing ? t("pm.leftView", { name: p.placeable.name, c: missingWords(adm) }) : t("pm.keptIncomplete", { name: p.placeable.name, m: missingPhrase(adm) });
     logWarn(words, [p.replacing ? p.rmId : p.placeable.resourceId]);
     placing = null;
     toastUndo(words, st);
@@ -8927,7 +8936,7 @@ function renderPlacedLine(host: HTMLElement, st: DocumentStore, id: string): voi
     const out = document.createElement("div");
     out.className = "insp-placed pm-refused";
     out.dataset.toComplete = id;
-    out.appendChild(Object.assign(document.createElement("div"), { textContent: t("pm.notYet", { c: missingWords(adm) }) }));
+    out.appendChild(Object.assign(document.createElement("div"), { textContent: t("pm.notYet", { m: missingPhrase(adm) }) }));
     const go = document.createElement("button");
     go.type = "button"; go.className = "tv-act"; go.dataset.pmResume = id; go.textContent = t("pm.resume");
     go.addEventListener("click", () => startPlacing(id, { replace: true, resume: true }));
@@ -9025,6 +9034,7 @@ function goBackToPlacement(rmId: string, fromId: string): void {
 function drawPlaceBar(el: HTMLElement, winId: string): void {
   const p = placing;
   el.classList.toggle("hidden", !p || p.winId !== winId);
+  const keptScroll = el.scrollTop;
   el.textContent = "";
   if (!p || p.winId !== winId) return;
   const st = store;
@@ -9071,14 +9081,35 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
     row.dataset.pmComp = c;
     row.dataset.origin = x.origin ?? "none";
     row.appendChild(mk("span", "pm-comp-name", t(`pm.comp.${c}`)));
+    // MICRO-PT135 p.1 · a component already declared is ONE line (its origin and its words), opened again by a gesture;
+    // one that still asks something (a measure by hand that does not say what it rests on) stays open [scelta]
+    const handPending = x.origin === "prior" && !x.sensor && !x.kept && (x.rests === "model" ? !x.on : !(x.how ?? "").trim());
+    const bk = p.before?.declared[c];
+    const beforeDiffers = !!bk && (bk.origin ?? null) !== (x.origin ?? null);
+    if (x.origin && !handPending && !p.open?.has(c)) {
+      row.classList.add("pm-folded");
+      row.dataset.folded = "1";
+      const on = x.rests === "model" && x.on ? String(store?.node(x.on)?.name ?? x.on) : "";
+      const words = [agreeingT(`pm.o.${x.origin}`, c), x.how || on].filter(Boolean).join(" · ");
+      const line = mk("span", "pm-fold-line", words);
+      line.title = words;
+      row.appendChild(line);
+      if (beforeDiffers) row.appendChild(mk("span", "pm-before", t("pm.before", { w: agreeingT(`pm.o.${bk!.origin ?? "none"}`, c) })));
+      const reopen = btn(t("pm.foldOpen"), `open-${c}`, () => { (p.open ??= new Set()).add(c); placingRefresh(); });
+      reopen.title = t("pm.foldOpenTitle");
+      row.appendChild(reopen);
+      comps.appendChild(row);
+      continue;
+    }
     const sel = mk("select", "pm-origin");
     sel.dataset.pm = `origin-${c}`;
     for (const o of ["none", "arbitrary", "prior", ...(x.origin === "control" ? ["control"] : [])]) {
-      const op = mk("option", "", t(`pm.o.${o}`)); op.value = o; if ((x.origin ?? "none") === o) op.selected = true; sel.appendChild(op);
+      const op = mk("option", "", agreeingT(`pm.o.${o}`, c)); op.value = o; if ((x.origin ?? "none") === o) op.selected = true; sel.appendChild(op);
     }
     sel.addEventListener("change", () => {
       const v = sel.value;
       p.decl[c] = v === "none" ? { origin: null } : v === "arbitrary" ? { origin: "arbitrary" } : v === "control" ? x : { origin: "prior", rests: c === "position" || c === "orientation" ? "known" : null };
+      p.open?.delete(c);
       p.confirmLeave = false; placingRefresh();
     });
     sel.addEventListener("keydown", (e) => e.stopPropagation());
@@ -9096,23 +9127,28 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
           on.dataset.pm = `on-${c}`;
           const none = mk("option", "", t("pm.which")); none.value = ""; on.appendChild(none);
           for (const r of placedOthers()) { const op = mk("option", "", r.name); op.value = r.id; if (x.on === r.id) op.selected = true; on.appendChild(op); }
-          on.addEventListener("change", () => { p.decl[c] = { ...p.decl[c], on: on.value || null }; placingRefresh(); });
+          on.addEventListener("change", () => { p.decl[c] = { ...p.decl[c], on: on.value || null }; p.open?.delete(c); placingRefresh(); });
           row.appendChild(on);
         }
       }
       if (x.rests !== "model") {
-        const how = mk("input", "pm-how");
-        how.type = "text"; how.value = x.how ?? ""; how.placeholder = t(c === "position" || c === "orientation" ? "pm.howKnown" : "pm.howMeasured");
+        // MICRO-PT135 p.4 · the person's sentence never cut: as wide as the bar, and it goes to a second
+        // (third) line instead of scrolling sideways; Enter says it (a sentence, not a paragraph)
+        const how = mk("textarea", "pm-how");
+        how.rows = 1; how.value = x.how ?? ""; how.placeholder = t(c === "position" || c === "orientation" ? "pm.howKnown" : "pm.howMeasured");
         how.dataset.pm = `how-${c}`;
-        how.addEventListener("keydown", (e) => e.stopPropagation());
-        how.addEventListener("change", () => { p.decl[c] = { ...p.decl[c], how: how.value }; placingRefresh(); });
+        const grow = (): void => { how.style.height = "auto"; how.style.height = `${how.scrollHeight + 2}px`; };
+        how.addEventListener("input", grow);
+        requestAnimationFrame(grow);
+        how.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); how.blur(); } });
+        how.addEventListener("change", () => { p.decl[c] = { ...p.decl[c], how: how.value }; p.open?.delete(c); placingRefresh(); });
         row.appendChild(how);
       }
     } else if (x.origin === "prior" && x.how) row.appendChild(mk("span", "pm-note", x.how));
     // «before it was…»: shown, taken back by a gesture
     const b = p.before?.declared[c];
     if (b && (b.origin ?? null) !== (x.origin ?? null)) {
-      row.appendChild(mk("span", "pm-before", t("pm.before", { w: t(`pm.o.${b.origin ?? "none"}`) })));
+      row.appendChild(mk("span", "pm-before", t("pm.before", { w: agreeingT(`pm.o.${b.origin ?? "none"}`, c) })));
       row.appendChild(btn(t("pm.takeBack"), `take-${c}`, () => {
         p.decl[c] = { ...b, ...(b.origin ? { kept: true } : {}) };
         // …with its number: the scale its factor, the position its point, the
@@ -9127,11 +9163,11 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
   el.appendChild(comps);
   // the judge's answer, in words (point 4): what is missing, and why the Space does not show it
   if (adm.verdict === "refused") {
-    const why = mk("div", "pm-refused", t("pm.notYet", { c: missingWords(adm) }));
+    const why = mk("div", "pm-refused", t("pm.notYet", { m: missingPhrase(adm) }));
     why.dataset.pmRefused = adm.missing.map((m) => m.component).join(",");
     el.appendChild(why);
   }
-  if (p.confirmLeave) el.appendChild(mk("div", "pm-refused pm-leave", t("pm.leavesView", { name: p.placeable.name, c: missingWords(adm) })));
+  if (p.confirmLeave) el.appendChild(mk("div", "pm-refused pm-leave", t("pm.leavesView", { name: p.placeable.name, m: missingPhrase(adm) })));
   const steps = mk("div", "pm-steps");
   (["scale", "level", "position", "epoch"] as const).forEach((s, i) => {
     const b = btn(`${i + 1} · ${t(`pm.step.${s}`)}`, `step-${s}`, () => { p.step = s; p.armed = null; drawPlaceBars(); });
@@ -9258,7 +9294,27 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
   foot.appendChild(btn(adm.verdict === "refused" ? (p.replacing ? (p.confirmLeave ? t("pm.confirmLeave") : t("pm.placeAgainOk")) : t("pm.keepIncomplete"))
     : p.replacing ? t("pm.placeAgainOk") : t("pm.place"), "commit", () => commitPlacing(), adm.verdict !== "refused" || p.host !== "viewer"));
   el.appendChild(foot);
+  fitPlaceBar(el);
+  // the person's scroll kept across a redraw; a new step brings its row and its commands in sight
+  if (el.dataset.step !== p.step) {
+    el.dataset.step = p.step;
+    const steps = el.querySelector<HTMLElement>(".pm-steps");
+    const headH = head.offsetHeight;
+    el.scrollTop = steps && el.scrollHeight > el.clientHeight ? Math.max(0, steps.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - headH - 14) : 0;
+  } else el.scrollTop = keptScroll;
 }
+/** MICRO-PT135 p.1 · the bar below the scene never takes more than the scene keeps: at most 46% of
+ *  scene + bar (the window's other strips apart), its own scroll inside — measured, as a percentage
+ *  of the window would count its headers too */
+function fitPlaceBar(el: HTMLElement): void {
+  if (!el.classList.contains("pm-below") || el.classList.contains("hidden")) return;
+  el.style.maxHeight = "";
+  const scene = el.previousElementSibling as HTMLElement | null;
+  if (!scene) return;
+  const room = scene.offsetHeight + el.offsetHeight;
+  if (room > 0 && el.offsetHeight > room * 0.46) el.style.maxHeight = `${Math.floor(room * 0.46)}px`;
+}
+window.addEventListener("resize", () => { for (const el of document.querySelectorAll<HTMLElement>(".scn-placebar.pm-below:not(.hidden)")) fitPlaceBar(el); });
 const placeBarRenderers = new Map<string, () => void>();
 function drawPlaceBars(): void { for (const f of placeBarRenderers.values()) f(); }
 
@@ -51959,7 +52015,7 @@ function closeSpaceMenu(): void {
 function toCompleteMenu(rmId: string): Array<{ label: string; act: string; run: () => void; disabled?: boolean }> {
   const a = admissionOfModel(rmId);
   return [
-    ...(a ? [{ label: t("pm.notYet", { c: missingWords(a) }), act: "pm-why", run: () => {}, disabled: true }] : []),
+    ...(a ? [{ label: t("pm.notYet", { m: missingPhrase(a) }), act: "pm-why", run: () => {}, disabled: true }] : []),
     { label: t("pm.resume"), act: "pm-resume", run: () => startPlacing(rmId, { replace: true, resume: true }) },
   ];
 }
@@ -56609,9 +56665,15 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
   pmBar.setAttribute("role", "dialog");
   for (const ev of ["pointerdown", "dblclick", "contextmenu", "wheel", "keydown"]) pmBar.addEventListener(ev, (e) => e.stopPropagation());
   placeBarRenderers.set(win.id, () => drawPlaceBar(pmBar, win.id));
-  host.append(overlay, empty, legendEl, tab, ntab, ovBtn, tsp, toolbar, ttab, wallBar, pmBar);
+  host.append(overlay, empty, legendEl, tab, ntab, ovBtn, tsp, toolbar, ttab, wallBar);
   queueMicrotask(() => drawWallBar(wallBar, win.id));
-  row.append(outl, grip, host, ngrip, npanel);
+  // MICRO-PT135 p.1 · the bar of the placement BELOW the scene, as in the document's viewer: the scene
+  // shrinks (its camera keeps its centre), the model stays in sight in every step — never covered
+  const col = document.createElement("div");
+  col.className = "scn-col";
+  pmBar.classList.add("pm-below");
+  col.append(host, pmBar);
+  row.append(outl, grip, col, ngrip, npanel);
   // MICRO-SEG19 · a narrow window (a telephone): the sidebar over the view instead of squeezing it
   const rowRO = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
     row.classList.toggle("np-over", sidebarOverlays(row.clientWidth, space3dPrefs().nWidth));
@@ -82498,7 +82560,7 @@ function vwScene(win: Win, stage: HTMLElement, target: ViewerTarget, preview: Vw
   pmBar.setAttribute("role", "dialog");
   for (const ev of ["pointerdown", "dblclick", "contextmenu", "wheel", "keydown"]) pmBar.addEventListener(ev, (e) => e.stopPropagation());
   // below the scene, not over it: the viewer is narrow, and the model is where the hand clicks
-  pmBar.classList.add("vw-placebar");
+  pmBar.classList.add("vw-placebar", "pm-below");
   if (stage.parentElement) stage.parentElement.insertBefore(pmBar, stage.nextSibling); else host.appendChild(pmBar);
   placeBarRenderers.set(win.id, () => drawPlaceBar(pmBar, win.id));
   drawPlaceBar(pmBar, win.id);

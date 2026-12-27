@@ -123,6 +123,14 @@ for (const [lang, d, o] of [["en", EN, IT], ["it", IT, EN]]) {
   ok(top("today").includes("doors") && top("oggi").includes("doors"), `${lang}: F3 finds «… today?»`);
 }
 
+// ── 9 · MICRO-PT135 p.3 (E.D., 27 Dec 2026, 08:22) · the placement's words: the gesture is
+// «Metti in piano», the component «messa in piano»; «orizzontamento» / «raddrizza» nowhere in it
+const placeKeys = (d) => Object.entries(d).filter(([k]) => /^(pm|gcp|mc\.place|mc\.field\.placement|pt13\d)\./.test(k));
+eq(placeKeys(IT).filter(([, v]) => /orizzontament|raddrizz|livellament/i.test(v)).map(([k, v]) => `${k}: ${v}`), [], "it: no «orizzontamento» / «raddrizza» in the placement");
+eq(hits(IT, /orizzontament|raddrizz/i), [], "it: …nor anywhere else in the dictionary");
+eq([IT["pm.step.level"], IT["pm.comp.levelling"], IT["gcp.comp.levelling"], IT["mc.field.placement.levelling"]], ["Metti in piano", "Messa in piano", "Messa in piano", "messa in piano"], "it: the gesture «Metti in piano», the component «messa in piano», one pair everywhere");
+ok(IT["pm.miss.levelling"] === "la messa in piano" && /manca \{c\}/.test(IT["pm.miss.single"]) && /mancano \{c\}/.test(IT["pm.miss.several"]), "it: «manca la messa in piano», «mancano …» (article and number agree)");
+ok(!/\bstraighten/i.test(EN["pm.viewerButtonTitle"]) && /metti in piano/.test(IT["pm.viewerButtonTitle"]), "the viewer's «Place…» says the gesture by its name");
 // ── 7 · the dead keys ───────────────────────────────────────────────────────
 const DEAD = ["ninsp.lane", "win.defaultLayout", "win.doc", "win.table", "ws.studio", "ws.studioHint", "ws.acquisition",
   "ws.annotator", "ws.provenance", "inspect.origin.cloud", "conn.title"];

@@ -10,7 +10,7 @@
 type T = (key: string, vars?: Record<string, string>) => string;
 
 /** the variant of `key` for `comp` when the language has one, else `key` itself */
-function agreeing(t: T, key: string, comp: string, vars?: Record<string, string>): string {
+export function agreeing(t: T, key: string, comp: string, vars?: Record<string, string>): string {
   const k = `${key}.${comp}`;
   const v = t(k, vars);
   return v && v !== k ? v : t(key, vars);
