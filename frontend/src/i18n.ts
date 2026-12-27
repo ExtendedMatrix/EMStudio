@@ -16098,7 +16098,7 @@ const IT: Dict = {
   "pt130.planHead": "Su {unit} si scriverà:",
   "pt130.planNone": "Nessuna misura: solo la forma e i suoi punti",
   "pt130.row.reuse": "{q} {v}: la misura dell'unità, letta dal proxy (su di essa non si scrive niente)",
-  "pt130.row.declared": "{q} {v}, dichiarata da te",
+  "pt130.row.declared": "{q} {v}: misura dichiarata da te",
   "pt130.row.points": "{q} {v}, dai punti cliccati (faccia e profondità)",
   "pt130.row.box": "{q} {v}, dai sette punti",
   "pt130.row.promote": "È lo spessore dell'unità: {v} (altrimenti la profondità resta del disegno)",

@@ -4891,6 +4891,13 @@ window.__EM_SCENE__ = () => {
   pt129Associate: async (sketchId: string, unitId: string) => { const w = windowsOf().find((x) => x.type === "scene"); return w ? associateSketch(w, sketchId, unitId) : false; },
   /** test only: the region of a proxy's extractor of the whole taken away, as an association made before PT129 without annotation left it */
   pt129Forget: (u: string) => { const g = assocInfoOf(u); const st = store; if (!st || !g.info?.whole) return false; const r = chain.regionOfExtractor(st.doc, g.info.whole); if (!r) return false; st.batch(() => st.deleteNode(r.id)); return true; },
+  // MICRO-PT130 · the check's hands: the association revealed, a measure changed as a colleague would, what the tool knows
+  pt130Reveal: () => revealAssociate(),
+  pt130SetData: (id: string, patch: Record<string, unknown>) => { const st = store; const n = st?.node(id); if (!st || !n) return false; st.updateNode(id, { data: { ...((n.data ?? {}) as Record<string, unknown>), ...patch } } as Partial<EmNode>); refreshInspector(); return true; },
+  pt130Changes: (u: string | null) => pmChangesOf(u).map((c) => ({ ...c, words: pmChangedWords(c) })),
+  pt130Plan: (sketchId: string, unitId: string) => { const sk = sketchById(sketchId); return sk ? pmPlanOf(sk, unitId) : null; },
+  pt130Recipe: (u: string) => { const g = pmGraph(); return g ? proxyRecipe(g, u, pmIsA) : null; },
+  pt130Sketch: (id: string) => { const sk = sketchById(id); return sk ? JSON.parse(JSON.stringify({ shape: sk.shape, wall: sk.wall ?? null, elevation: sk.elevation ?? null, box: sk.box ?? null })) : null; },
   pt129Rings: (u: string) => { const w = windowsOf().find((x) => x.type === "scene"); const m = w ? sceneHandles.get(w.id)?.proxyWorldMesh?.(u) : null; return m ? { tris: m.indices.length / 3, area: meshMeasures(m).area } : null; },
   /** MICRO-PX3 · the triangles the last areal was cut from (a soup, scene frame) */
   surfLastTris: () => (surfLastTris ? { positions: Array.from(surfLastTris.positions), owners: surfLastTris.owners ? Array.from(surfLastTris.owners) : null } : null),
@@ -52626,7 +52633,7 @@ function pmPlanOf(sk: Sketch, unitId: string): PmPlan | null {
   }
   if (sk.shape === "elevation" && sk.elevation) {
     const e = elevSeen(sk).input;
-    choices.view_side = { value: e.facing.map((c) => Math.round(c * 1e6) / 1e6), initial: false, note: "the side the face was seen from: the normals of the clicked surface, else the view" };
+    choices.view_side = { value: e.facing.map((c) => Math.round(c * 1e6) / 1e6 + 0), initial: false, note: "the side the face was seen from: the normals of the clicked surface, else the view" };
     return measurePlan(g, { tool: "elevation", unitId, semantic: e.source?.mode === "semantic", depth: { value_m: e.depth, origin: elevDepthOrigin(e) }, choices }, pmIsA);
   }
   if (sk.shape === "box" && sk.box) {
@@ -52705,7 +52712,11 @@ function pmPlanBox(sk: Sketch, unitId: string, repaint: () => void): HTMLElement
     const p = document.createElement("p");
     p.className = "xf-note pm-choices";
     p.dataset.pmChoices = "1";
-    p.textContent = t("pt130.choices", { list: ch.map(([k, c]) => `${t(`pt130.key.${k}`)} ${Array.isArray(c.value) ? `[${(c.value as number[]).map((x) => pmNum(x, 2)).join(", ")}]` : String(c.value)}${c.initial ? ` (${t("pt130.origin.default")})` : ""}`).join(" · ") });
+    // the values in the words of the tool's own choosers (Bottom, Seen…); a number with its unit
+    const valueWords = (k: string, v: unknown): string => Array.isArray(v) ? `[${(v as number[]).map((x) => pmNum(x, 2)).join(", ")}]`
+      : k === "pivot" ? t(`wall.pivot.${String(v)}`) : k === "head_reading" ? t(`wall.head.${String(v)}`)
+      : typeof v === "number" ? pmM(v) : String(v);
+    p.textContent = t("pt130.choices", { list: ch.map(([k, c]) => `${t(`pt130.key.${k}`)} ${valueWords(k, c.value)}${c.initial ? ` (${t("pt130.origin.default")})` : ""}`).join(" · ") });
     box.appendChild(p);
   }
   return box;

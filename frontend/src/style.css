@@ -15459,3 +15459,18 @@ body.training-on #ns-who-chip .who-place[data-waiting] { color: inherit; }
 .pm-ways fieldset { border: 1px solid var(--border, #c9cdd3); border-radius: 6px; margin: 6px 0; padding: 4px 8px; }
 .pm-ways legend { font-weight: 600; font-size: 12px; }
 .pm-ways label { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; padding: 2px 0; }
+/* MICRO-PT130 · the sentences of «Edit shape» (why, a measure changed) are sentences, not the section's labels */
+.np-sect .np-assoc-edit .xf-note { text-transform: none; letter-spacing: normal; }
+/* MICRO-PT130 · the three ways and the detached source float over the Space: a card of their own, opaque, as the
+   app's dialogs (and «Replace / Add as part», which had the same transparent panel) */
+.pm-ways, .pm-detached, .s3-conflict {
+  background: var(--bg-panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 10px 32px rgba(20, 28, 40, 0.28);
+  padding: 12px 14px;
+  max-height: calc(100vh - 6rem);
+  overflow: auto;
+}
+.pm-ways .conn-acts, .pm-detached .conn-acts, .s3-conflict .conn-acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
