@@ -36,8 +36,9 @@
  *    `prior`, pairs with coordinates = `control`, «not known» = `arbitrary`
  *    (the model is then labelled «not to scale»).
  */
-import { isMetric as isMetricInForce, registrationInForce, registrationsOn } from "./in-force";
-import type { Origin } from "./in-force";
+import { isMetric as isMetricInForce, PLACEMENT_COMPONENTS, placementOriginsOf, registrationInForce, registrationsOn } from "./in-force";
+import type { Component, Origin } from "./in-force";
+import { pyFloatRepr, pyRepr, stableId } from "./model-card";
 import { similarityFit } from "./space-pose";
 import { mediaKindOf } from "./media";
 import type { Xf } from "./transform3d";
@@ -205,6 +206,8 @@ export interface Placeable {
   absentUnits: string[];
   /** an RM already placed on this resource: one goes to it, never a duplicate */
   existingRm: string | null;
+  /** MICRO-PT132 · the units the document documents (`unit -has_documentation-> document`), as promote_model_to_rm links them */
+  documented?: string[];
 }
 export type PlaceableVerdict = { ok: true; placeable: Placeable } | { ok: false; why: "none" | "not3d" };
 
@@ -233,7 +236,9 @@ export function placeableOf(g: G, id: string): PlaceableVerdict {
     if (!NOT_UNIT.has(str(s.node_type)) && !units.includes(s.id)) units.push(s.id);
   }
   const existingRm = into.map((e) => byId.get(e.source)).find((x) => x && RM_TYPES.has(str(x.node_type)))?.id ?? null;
-  return { ok: true, placeable: { resourceId: rid, name: str(res.name) || rid, documentId, units, absentUnits: [...new Set(absentUnits)], existingRm } };
+  const documented = documentId ? g.edges.filter((e) => e.edge_type === "has_documentation" && e.target === documentId && byId.has(e.source)).map((e) => e.source)
+    .filter((u, i, a) => a.indexOf(u) === i && !NOT_UNIT.has(str(byId.get(u)?.node_type))) : [];
+  return { ok: true, placeable: { resourceId: rid, name: str(res.name) || rid, documentId, units, absentUnits: [...new Set(absentUnits)], existingRm, documented } };
 }
 
 // ── the epoch ───────────────────────────────────────────────────────────────
@@ -346,7 +351,7 @@ export function registrationsOf(g: G, rmId: string): RegistrationEntry[] {
   const cur = registrationInForce(g, res);
   return registrationsOn(g, res).map((id) => {
     const d = byId.get(id)!.data ?? {};
-    return { id, byHand: isByHand(rmId, id), gcp: g.edges.some((e) => e.edge_type === "has_gcp_set" && e.source === id),
+    return { id, byHand: isGestureTransform(g, res, rmId, byId.get(id)!), gcp: g.edges.some((e) => e.edge_type === "has_gcp_set" && e.source === id),
       current: id === cur, at: d.created_at ? str(d.created_at) : null, by: d.created_by ? str(d.created_by) : null,
       rms: typeof d.rms === "number" ? d.rms : null, scaleOrigin: d.scale_origin ? str(d.scale_origin) : null };
   });
@@ -355,17 +360,6 @@ export function registrationsOf(g: G, rmId: string): RegistrationEntry[] {
 export const inForceOf = (g: G, rmId: string): RegistrationEntry | null => registrationsOf(g, rmId).find((r) => r.current) ?? null;
 /** the placement in force: s3Dgraphy `registration_of`, on the resource */
 export const currentRegistrationOf = (g: G, rmId: string): string | null => inForceOf(g, rmId)?.id ?? null;
-
-/** MICRO «scala non nota» (E.D., 25 Dec 2026, 13:37; confirmed 14:41, over
- *  PT120): «Place again» inherits nothing. The new transform declares the
- *  scale only when the person declares it now (points or factor = prior) or
- *  when the placement measures it (pairs = control); otherwise it has no
- *  origin = «scale not known», and the model is no longer metric (s3Dgraphy
- *  `registration_in_force` + `is_metric`). If things are not known, it is
- *  said that they are not known. */
-export function placementScaleOrigin(way: ScaleWay, pairs: boolean): Origin | null {
-  return scaleOriginOf(way, pairs);
-}
 
 /** the drawing of a transform: its similarity in the study's frame — minus the
  *  study's shift when it is written in the study's CRS (as the desk draws a
@@ -398,53 +392,185 @@ export function goBackDelta(g: G, rmId: string, fromId: string, o: { author?: st
   return { node, edges, transform: transformData(placementToXf(P)) as unknown as Record<string, unknown> };
 }
 
+// ── MICRO-PT132 · the four components, each with its origin ───────────────────
+// (E.D., 26 Dec 2026, 23:05; confirmed 27 Dec, 00:12) The placement says,
+// for each of its four components, where it comes from — in words: «measured»
+// (`prior`), «from control points» (`control`), «arbitrary», «I don't know»
+// (not declared). A position or an orientation given by hand is a measure only
+// when the person says what it rests on: «it matches a model or a survey already
+// placed» (which one) or «I know where it is» (how); their words go into the
+// description of the placement. Nothing is taken silently from the placement of
+// before: it is shown («before it was…») and taking it back is a gesture.
+
+export type RestsOn = "model" | "known";
+export interface Declared {
+  origin: Origin | null;
+  /** s3Dgraphy `PRIOR_SENSORS`, only on a prior (`measured_distance` for two points and a distance) */
+  sensor?: string | null;
+  /** a position / orientation by hand: what it rests on */
+  rests?: RestsOn | null;
+  /** «matches»: the id of the model or survey already placed */
+  on?: string | null;
+  /** the person's words: how it is known, how it was measured */
+  how?: string | null;
+  /** taken back from the placement of before, by a gesture (its words are there) */
+  kept?: boolean;
+}
+export type Declaration = Record<Component, Declared>;
+export const undeclared = (): Declaration => ({ scale: { origin: null }, levelling: { origin: null }, orientation: { origin: null }, position: { origin: null } });
+export const originsOfDecl = (d: Declaration): Record<Component, Origin | null> =>
+  Object.fromEntries(PLACEMENT_COMPONENTS.map((c) => [c, d[c]?.origin ?? null])) as Record<Component, Origin | null>;
+export function sensorsOfDecl(d: Declaration): Partial<Record<Component, string>> {
+  const out: Partial<Record<Component, string>> = {};
+  for (const c of PLACEMENT_COMPONENTS) if (d[c]?.origin === "prior" && d[c]?.sensor) out[c] = d[c].sensor!;
+  return out;
+}
+/** a prior given by hand on the position or the orientation is a measure only when it says what it rests on */
+export function declaredEnough(x: Declared): boolean {
+  if (x.origin !== "prior" || x.sensor || x.kept) return true;
+  if (x.rests === "model") return !!x.on;
+  if (x.rests === "known") return !!str(x.how).trim();
+  return !!str(x.how).trim();
+}
+
+/** The description of the placement: what each measured component rests on, the person's words kept as typed. */
+export function placementWords(d: Declaration, nameOf: (id: string) => string = (id) => id): string {
+  const parts: string[] = [];
+  for (const c of PLACEMENT_COMPONENTS) {
+    const x = d[c];
+    if (!x || x.origin == null) continue;
+    let w = `${c}: ${x.origin}`;
+    if (x.sensor) w += ` (${x.sensor})`;
+    if (x.rests === "model" && x.on) w += ` — matches ${nameOf(x.on)} [${x.on}], already placed`;
+    else if (x.rests === "known") w += " — I know where it is";
+    else if (x.kept) w += " — as declared in the placement before";
+    if (str(x.how).trim()) w += `: «${str(x.how).trim()}»`;
+    parts.push(w);
+  }
+  return parts.length ? `placed by hand · ${parts.join("; ")}` : "placed by hand · nothing declared";
+}
+
+/** s3Dgraphy `rm_id_for(model_id)`: the RM of a model, the same id the node writes */
+export const rmIdFor = (modelId: string): string => stableId("representation_model", modelId);
+
+const pyF = (x: number): string => pyFloatRepr(Number(x));
+const pyQ = (v: string | null | undefined): string => (v == null ? "None" : pyRepr(v));
+/** s3Dgraphy `promote_model_to_rm`'s transform id (MICRO-COL1 point 4): its
+ *  numbers AND its origins and sensors — the same placement written by EMStudio
+ *  and by the node is one node. */
+export function placementTransformId(modelId: string, R: readonly (readonly number[])[], t: readonly number[], s: number, crs: string | null,
+  origins: Record<Component, Origin | null>, sensors: Partial<Record<Component, string>>): string {
+  const params = `([${R.map((r) => `[${r.map(pyF).join(", ")}]`).join(", ")}], [${t.map(pyF).join(", ")}], ${pyF(s)}, ${pyQ(crs)})`;
+  const stated = `(${[...PLACEMENT_COMPONENTS].sort().map((c) => `(${pyRepr(c)}, ${pyQ(origins[c])})`).join(", ")})`;
+  const sens = `[${Object.keys(sensors).sort().map((c) => `(${pyRepr(c)}, ${pyRepr(sensors[c as Component]!)})`).join(", ")}]`;
+  return stableId("registration", modelId, "placed", params, stated, sens);
+}
+
 export interface PlacementInput {
   placeable: Placeable;
   rmId: string;
   placement: Placement;
-  scaleOrigin: "control" | "prior" | "arbitrary" | null;
+  /** MICRO-PT132 · the four components, each with its origin (and what it rests on) */
+  decl: Declaration;
   epochId: string | null;
   rms?: number | null;
   residuals?: Record<string, number> | null;
   author?: string | null;
   at: string;
-  /** MICRO-PT116 · the id of the NEW transform (`nextRegistrationIdOf`); `<rm>-registration-1` when not said */
+  /** names for the words of the description (the model a placement matches) */
+  nameOf?: (id: string) => string;
+  /** the id of before (`<rm>-registration-<n>`, versions ≤ 222) — only to rebuild such a history; the gesture never passes it */
   registrationId?: string;
 }
 export interface PlacementDelta { nodes: N[]; edges: Array<E & { id: string }> }
 
 const r10 = (x: number): number => { const r = Math.round(x * 1e10) / 1e10; return Math.abs(r) < 1e-15 ? 0 : r; };
+const edgeOf = (source: string, target: string, edge_type: string) => ({ id: `${source}__${edge_type}__${target}`, source, target, edge_type });
 
-/** The RM and its transform as s3Dgraphy writes them
- *  (`hat_as_representation_model` + `registration_transform`), nothing else. */
+/** The registration transform of a placement by hand, as s3Dgraphy writes it
+ *  (`RegistrationTransformNode`: rotation, translation, scale, crs, rms,
+ *  residuals, the four `<component>_origin`, the `<component>_sensor` of a
+ *  prior; who and when), its id `placementTransformId`. */
+export function placementTransform(i: Omit<PlacementInput, "rmId" | "epochId">): N {
+  const P = i.placement;
+  const R = P.R.map((row) => row.map(r10)), t = P.t.map(r10), s = r10(P.s);
+  const origins = originsOfDecl(i.decl), sensors = sensorsOfDecl(i.decl);
+  const data: Record<string, unknown> = {};
+  for (const c of PLACEMENT_COMPONENTS) if (origins[c]) data[`${c}_origin`] = origins[c];
+  for (const c of PLACEMENT_COMPONENTS) if (sensors[c]) data[`${c}_sensor`] = sensors[c];
+  Object.assign(data, { rotation: R, translation: t, scale: s, crs: null, rms: i.rms ?? null, residuals: i.residuals ?? {},
+    created_by: i.author || null, created_at: i.at });
+  return { id: i.registrationId ?? placementTransformId(i.placeable.resourceId, R, t, s, null, origins, sensors), node_type: "registration_transform",
+    name: "Registration (placed by hand)", description: placementWords(i.decl, i.nameOf), data };
+}
+
+/** The RM and its transform — the shape of s3Dgraphy `promote_model_to_rm`: the
+ *  RM (`rm_id_for`, its `data.transform` the drawing's), `document
+ *  -has_representation_model-> RM`, `RM -has_linked_resource-> model`, `model
+ *  -has_registration_transform-> transform`, `unit -has_representation_model->
+ *  RM` for the units of the series and those the document documents, `epoch
+ *  -has_representation_model-> RM` (the canonical edge, epoch-moves.ts). */
 export function placementDelta(i: PlacementInput): PlacementDelta {
   const p = i.placeable;
-  const rgt = i.registrationId ?? registrationIdOf(i.rmId, 1);
-  const edge = (source: string, target: string, edge_type: string) => ({ id: `${source}__${edge_type}__${target}`, source, target, edge_type });
   const rm: N = { id: i.rmId, node_type: "representation_model", name: p.name, description: "",
     data: { transform: transformData(placementToXf(i.placement)) } };
-  const data: Record<string, unknown> = {
-    rotation: i.placement.R.map((row) => row.map(r10)), translation: i.placement.t.map(r10), scale: r10(i.placement.s),
-    crs: null, rms: i.rms ?? null, residuals: i.residuals ?? {},
-    created_by: i.author || null, created_at: i.at,
-  };
-  if (i.scaleOrigin) data.scale_origin = i.scaleOrigin;
-  const t: N = { id: rgt, node_type: "registration_transform", name: "Registration (placed by hand)",
-    description: "scaled and placed in the Space by hand", data };
-  const edges = [edge(i.rmId, p.resourceId, "has_linked_resource"), edge(p.resourceId, rgt, "has_registration_transform")];
-  if (i.epochId) edges.push(edge(i.rmId, i.epochId, "has_first_epoch"));
-  if (p.documentId) edges.push(edge(p.documentId, i.rmId, "has_representation_model"));
-  for (const u of p.units) edges.push(edge(u, i.rmId, "has_representation_model"));
+  const t = placementTransform(i);
+  const edges = [edgeOf(i.rmId, p.resourceId, "has_linked_resource"), edgeOf(p.resourceId, t.id, "has_registration_transform")];
+  if (p.documentId) edges.push(edgeOf(p.documentId, i.rmId, "has_representation_model"));
+  for (const u of p.units) edges.push(edgeOf(u, i.rmId, "has_representation_model"));
+  for (const u of p.documented ?? []) if (!p.units.includes(u)) edges.push(edgeOf(u, i.rmId, "has_representation_model"));
+  if (i.epochId) edges.push(edgeOf(i.epochId, i.rmId, "has_representation_model"));
   return { nodes: [rm, t], edges };
 }
 
+/** MICRO-PT132 point 4 · a placement that does not let the model in: NO RM —
+ *  the model stays a document; the work done is kept as an incomplete
+ *  placement on the model (its transform, `model -has_registration_transform->`)
+ *  and taken up again from there. */
+export function incompleteDelta(i: Omit<PlacementInput, "rmId" | "epochId">): PlacementDelta {
+  const t = placementTransform(i);
+  return { nodes: [t], edges: [edgeOf(i.placeable.resourceId, t.id, "has_registration_transform")] };
+}
+
+/** a transform this gesture wrote on that model: the ids of before
+ *  (`<rm>-registration[-n]`), or one whose id is its own numbers and origins
+ *  (`placementTransformId`, as the node writes it too) — never one with a control set */
+export function isGestureTransform(g: G, modelId: string, rmId: string | null, n: N): boolean {
+  if (n.node_type !== "registration_transform") return false;
+  if (rmId && isByHand(rmId, n.id)) return true;
+  if (g.edges.some((e) => e.edge_type === "has_gcp_set" && e.source === n.id)) return false;
+  const d = n.data ?? {};
+  const R = d.rotation as number[][] | undefined, t = d.translation as number[] | undefined;
+  if (!Array.isArray(R) || !Array.isArray(t)) return false;
+  const origins = placementOriginsOf(g as never, n.id);
+  const sensors: Partial<Record<Component, string>> = {};
+  for (const c of PLACEMENT_COMPONENTS) if (d[`${c}_sensor`]) sensors[c] = str(d[`${c}_sensor`]);
+  try { return placementTransformId(modelId, R, t, Number(d.scale ?? 1), d.crs ? str(d.crs) : null, origins, sensors) === n.id; }
+  catch { return false; }
+}
+
 /** «Back to a document»: what goes — the RM and ONLY the transforms this
- *  gesture wrote on it (their id), with their edges; the document, the resource
- *  and the transforms of StratiField or of the control points stay. */
+ *  gesture wrote on it, with their edges; the document, the resource and the
+ *  transforms of StratiField or of the control points stay. */
 export function unplaceIds(g: G, rmId: string): { nodes: string[]; edges: string[] } {
-  const nodes = [rmId, ...g.nodes.filter((n) => isByHand(rmId, n.id)).map((n) => n.id)].filter((id, i, a) => a.indexOf(id) === i && g.nodes.some((n) => n.id === id));
+  const res = resourceOfRm(g, rmId);
+  const mine = res ? registrationsOn(g as never, res).map((id) => g.nodes.find((n) => n.id === id)!).filter((n) => isGestureTransform(g, res, rmId, n)).map((n) => n.id) : [];
+  const nodes = [rmId, ...g.nodes.filter((n) => isByHand(rmId, n.id)).map((n) => n.id), ...mine].filter((id, i, a) => a.indexOf(id) === i && g.nodes.some((n) => n.id === id));
   const edges = g.edges.filter((e) => nodes.includes(e.source) || nodes.includes(e.target)).map((e) => e.id ?? `${e.source}__${e.edge_type}__${e.target}`);
   return { nodes, edges };
+}
+
+/** «Before it was…»: the components of the placement in force on the model, to SHOW (never taken by themselves) */
+export function placementBefore(g: G, resourceId: string): { id: string; origins: Record<Component, Origin | null>; declared: Declaration; words: string; placement: Placement | null; at: string | null } | null {
+  const id = registrationInForce(g as never, resourceId);
+  if (!id) return null;
+  const n = g.nodes.find((x) => x.id === id && alive(x));
+  if (!n) return null;
+  const origins = placementOriginsOf(g as never, id);
+  const d = n.data ?? {};
+  const declared = undeclared();
+  for (const c of PLACEMENT_COMPONENTS) declared[c] = { origin: origins[c], sensor: d[`${c}_sensor`] ? str(d[`${c}_sensor`]) : null };
+  return { id, origins, declared, words: str(n.description), placement: placementOfRegistration(d), at: d.created_at ? str(d.created_at) : null };
 }
 
 /** The placement of an RM read back: its drawing (the RM's transform) and the

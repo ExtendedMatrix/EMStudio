@@ -57,7 +57,6 @@ const WHY_LOCAL: Record<Component, string> = {
   orientation: "declare it measured or arbitrary: «I don't know» is not a local frame",
   position: "declare it measured or arbitrary: «I don't know» is not a local frame",
 };
-const str = (v: unknown): string => (v == null ? "" : String(v));
 const alive = (n: N | undefined): n is N => !!n && !n.removed;
 const num = (v: unknown): number => { const x = Number(v ?? 0); return Number.isFinite(x) ? x : 0; };
 

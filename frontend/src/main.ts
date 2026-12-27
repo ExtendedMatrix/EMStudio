@@ -398,8 +398,10 @@ import { farFromExpected, ghostsOf, missingOf, nextPoint, packageToolsOf, pointL
 import { blenderToThree, eulerFromUp, leftSelects, threeToBlender, type AlignedView, type CamState, type Pose, type V3 } from "./space-nav";
 import { carryXf, coordDecimals, deg, IDENTITY, isIdentity, poseToXf, rad, readTransform, transformData, withPivot, xfToPose, type Xf } from "./transform3d";
 import { applyPlacement, currentStateEpoch, dataToThree as pmToThree, drawable3d, fitPairs, IDENTITY_PLACEMENT, levelByThree, notToScale, placeableOf, placedOf, placementDelta, placementToXf, proposeEpoch,
-  goBackDelta, nextRegistrationIdOf, placementScaleOrigin, registrationsOf, rescale, scaleByTwoPoints, threeToData, toLocal, unplaceIds, xfToPlacement,
-  type EpochProposal, type G as PlaceGraph, type PairFit, type Placeable, type Placement, type ScaleWay } from "./place-model";
+  goBackDelta, registrationsOf, rescale, scaleByTwoPoints, threeToData, toLocal, unplaceIds, xfToPlacement,
+  incompleteDelta, placementBefore, rmIdFor, undeclared, originsOfDecl, declaredEnough,
+  type Declaration, type EpochProposal, type G as PlaceGraph, type PairFit, type Placeable, type Placement, type ScaleWay } from "./place-model";
+import { spaceAdmission, type Admission } from "./space-admission";
 import { clusterOf, normaliseCrs, photogrammetryRequest, photosOfSeries, placementStateOf, registrationNodes, PLACEMENT_COMPONENTS,
   type DeskFit, type GcpPoint, type PlacementState } from "./gcp-desk";
 import { openGcpDesk, type DeskHandle, type DeskState } from "./gcp-desk-ui";
@@ -4541,8 +4543,8 @@ window.__EM_SCENE__ = () => {
   // their points (the data's frame; the scene's raycast is the hand's), whether
   // the scene drew it
   pmStart: (id: string, at?: { x: number; y: number }) => startPlacing(id, { at: at ?? null }),
-  pmState: () => placing ? { ...placing, key: placeKey(), drawn: !!sceneHandles.get(placing.winId)?.boxOf(placeKey()),
-    box: sceneHandles.get(placing.winId)?.boxOf(placeKey()) ?? null } : null,
+  pmState: () => placing ? { ...placing, key: placeKey(), drawn: !!placeHandle(placing.winId)?.boxOf(placeKey()),
+    box: placeHandle(placing.winId)?.boxOf(placeKey()) ?? null, admission: placingAdmission(placing) } : null,
   pmClickModel: (local: V3) => { const p = placing; if (!p) return false;
     return placeClick(p.winId, { point: pmToThree(applyPlacement(p.placement, local)), normal: null, key: placeKey(p) }); },
   pmClickScene: (world: V3) => { const p = placing; if (!p) return false;
@@ -7033,11 +7035,15 @@ function renderMediaStrip(host: HTMLElement, st: DocumentStore, nodeId: string):
       pm.type = "button";
       pm.className = "tv-act";
       pm.dataset.placeModel = nodeId;
-      pm.textContent = pv.placeable.existingRm ? t("pm.showPlaced") : t("pm.button");
-      pm.title = pv.placeable.existingRm ? t("pm.showPlacedTitle") : t("pm.buttonTitle");
+      // MICRO-PT132 point 4 · an incomplete placement kept on the model: it is said, and taken up from there
+      const inc = !pv.placeable.existingRm ? admissionOfModel(pv.placeable.resourceId) : null;
+      const incomplete = inc?.verdict === "refused";
+      pm.textContent = pv.placeable.existingRm ? (rmRefused(pv.placeable.existingRm) ? t("pm.resume") : t("pm.showPlaced")) : incomplete ? t("pm.resume") : t("pm.button");
+      pm.title = pv.placeable.existingRm ? t("pm.showPlacedTitle") : incomplete ? t("pm.notYet", { c: missingWords(inc!) }) : t("pm.buttonTitle");
+      if (incomplete) pm.dataset.pmIncomplete = inc!.missing.map((m) => m.component).join(",");
       pm.draggable = true;
       pm.addEventListener("dragstart", (e) => { e.dataTransfer?.setData(PLACE_MIME, nodeId); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; });
-      pm.addEventListener("click", () => startPlacing(nodeId));
+      pm.addEventListener("click", () => startPlacing(nodeId, { resume: true }));
       head.appendChild(pm);
     }
   }
@@ -7949,8 +7955,27 @@ interface Placing {
   /** MICRO-PT114 · a registration by control points from the desk: written with
    *  the RM instead of the transform by hand (one undo, with the RM) */
   gcp?: GcpWrite | null;
+  /** MICRO-PT132 · the four components, each with its origin — «I don't know» at the start, never taken from before */
+  decl: Declaration;
+  /** …the placement in force before, SHOWN («before it was…»): taking it back is a gesture */
+  before: ReturnType<typeof placementBefore>;
+  /** placed again so that it leaves the view: said once, then confirmed */
+  confirmLeave: boolean;
+  /** MICRO-PT132 point 1 · where the gesture is: the Space, or the 3D viewer of the document */
+  host: "space" | "viewer";
 }
 let placing: Placing | null = null;
+/** MICRO-PT132 · the scene the gesture is in: a Space's, or a Viewer's */
+const placeHandle = (winId: string): SpaceSceneHandle | undefined => sceneHandles.get(winId) ?? viewerScenes.get(winId)?.handle;
+/** the gesture's surfaces, both places (the Space's and the Viewer's bar and scene) */
+function placingRefresh(): void { refreshSurfaces("scene"); if (placing?.host === "viewer" || [...viewerScenes.keys()].length) renderViewer(); }
+/** MICRO-PT132 · the judge on what the person has declared so far (s3Dgraphy COL1) */
+function placingAdmission(p: Placing): Admission {
+  const st = store!;
+  return spaceAdmission(st.doc.graph as unknown as PlaceGraph, { transform: { origins: originsOfDecl(p.decl) }, graphId: String((st.doc.graph as { graph_id?: unknown }).graph_id ?? "") });
+}
+/** the components missing, in words («scale, position») */
+const missingWords = (a: Admission): string => a.missing.map((m) => t(`pm.comp.${m.component}`).toLocaleLowerCase(getLocale())).join(", ");
 /** MICRO-PT116 · the epoch step's choice «create the current state» (no id yet: born at «Place») */
 const PM_CREATE_EPOCH = "\u0000create-current-state";
 /** the «current state» to create, named in the graph's language (the study's working language, else the app's) */
@@ -7966,7 +7991,7 @@ const placeKey = (p: Placing | null = placing): string => (p ? `rm:place:${p.pla
 /** «Place in the Space» for a model (a document's, a resource, a unit's model):
  *  the Space opens with it under the hand, see-through, ready to be placed. An
  *  RM already placed on it is not duplicated: the Space goes to that. */
-function startPlacing(subject: string, o: { at?: { x: number; y: number } | null; replace?: boolean } = {}): void {
+function startPlacing(subject: string, o: { at?: { x: number; y: number } | null; replace?: boolean; resume?: boolean; inWin?: string | null } = {}): void {
   const st = store;
   if (!st) { toast(t("toast.openADocument")); return; }
   if (refuseReadOnly()) return;
@@ -7976,33 +8001,81 @@ function startPlacing(subject: string, o: { at?: { x: number; y: number } | null
   const p = v.placeable;
   const rmNode = st.node(subject)?.node_type === "representation_model" ? subject : null;
   if (p.existingRm && !(o.replace && rmNode === p.existingRm)) {
+    // MICRO-PT132 · an RM out of the view (to be completed) is taken up, not shown
+    if (rmRefused(p.existingRm)) { startPlacing(p.existingRm, { ...o, replace: true, resume: true }); return; }
     openRmInSpace(p.existingRm);
     toast(t("pm.already", { name: String(st.node(p.existingRm)?.name ?? p.name) }));
     return;
   }
-  const winId = spaceWindowForDoor();
+  // MICRO-PT132 point 1 · in the 3D viewer of the document, or in the Space
+  const host: Placing["host"] = o.inWin && viewerScenes.has(o.inWin) ? "viewer" : "space";
+  const winId = host === "viewer" ? o.inWin! : spaceWindowForDoor();
   if (!winId) return;
   const res = st.node(p.resourceId);
   const rd = (res?.data ?? {}) as Record<string, unknown>;
   const url = spaceFileUrl({ url: String(rd.url ?? rd.filename ?? rd.path ?? ""), checksum: String(rd.checksum ?? ""), residency: String(rd.residency ?? "") });
-  const h = sceneHandles.get(winId);
+  const h = placeHandle(winId);
   const hit = o.at && h ? h.surfaceAt(o.at.x, o.at.y) : null;
-  const at = threeToData(hit?.point ?? h?.cursor() ?? [0, 0, 0]);
-  const before = o.replace && rmNode ? placedOf(g, rmNode)?.placement ?? null : null;
+  const at = host === "viewer" ? [0, 0, 0] as V3 : threeToData(hit?.point ?? h?.cursor() ?? [0, 0, 0]);
+  // MICRO-PT132 point 3 · the placement in force before is SHOWN, its components
+  // are not taken: they are taken back by a gesture («Take it back») — or, an
+  // incomplete placement taken up («Take up the placement»), they are the work
+  // the person left, and come back with it
+  const before = placementBefore(g, p.resourceId);
+  const drawnBefore = o.replace && rmNode ? placedOf(g, rmNode)?.placement ?? null : null;
+  const resumed = !!o.resume && !!before;
+  const decl = undeclared();
+  if (resumed) for (const c of PLACEMENT_COMPONENTS) decl[c] = { ...before!.declared[c], ...(before!.declared[c].origin ? { kept: true } : {}) };
+  const start = drawnBefore ?? (resumed ? before!.placement : null);
   // MICRO-PT116 · «current state»: one already in the graph (its name in any language), else created from the date, confirmed
   const proposal = proposeEpoch(g, p.resourceId, p.documentId, tAll("pm.currentStateName"));
-  const rmEpoch = rmNode ? st.doc.graph.edges.find((e) => e.source === rmNode && e.edge_type === "has_first_epoch")?.target ?? null : null;
+  const rmEpoch = rmNode ? st.doc.graph.edges.find((e) => (e.source === rmNode && e.edge_type === "has_first_epoch")
+    || (e.target === rmNode && e.edge_type === "has_representation_model" && st.node(e.source)?.node_type === "EpochNode")) : undefined;
+  const rmEpochId = rmEpoch ? (rmEpoch.source === rmNode ? rmEpoch.target : rmEpoch.source) : null;
   placing = {
-    winId, placeable: p, rmId: rmNode && o.replace ? rmNode : st.newId(), replacing: !!(o.replace && rmNode),
-    placement: before ?? { ...IDENTITY_PLACEMENT, t: at }, step: "scale", scaleWay: null, factor: null,
+    // MICRO-PT132 point 7 · the RM's id is s3Dgraphy's rm_id_for: what the node writes and what EMStudio writes converge
+    winId, placeable: p, rmId: rmNode && o.replace ? rmNode : rmIdFor(p.resourceId), replacing: !!(o.replace && rmNode),
+    placement: start ?? { ...IDENTITY_PLACEMENT, t: at }, step: "scale", scaleWay: null, factor: null,
     scalePts: [], levelPts: [], pairs: [], fit: null, armed: null,
-    epochId: rmEpoch ?? (proposal.create ? PM_CREATE_EPOCH : proposal.epochId),
-    proposal, epochConfirmed: proposal.covers || !!rmEpoch || (!!rmNode && !proposal.create && !proposal.current), url, settled: !!before, dropAt: at,
+    epochId: rmEpochId ?? (proposal.create ? PM_CREATE_EPOCH : proposal.epochId),
+    proposal, epochConfirmed: proposal.covers || !!rmEpochId || (!!rmNode && !proposal.create && !proposal.current), url,
+    settled: !!start || host === "viewer", dropAt: at,
+    decl, before, confirmLeave: false, host,
   };
   if (p.absentUnits.length) logInfo(t("pm.absent", { units: p.absentUnits.join(", "), name: p.name }));
-  logInfo(t("pm.started", { name: p.name }), [p.resourceId]);
-  refreshSurfaces("scene");
+  logInfo(t(resumed ? "pm.resumed" : "pm.started", { name: p.name }), [p.resourceId]);
+  placingRefresh();
   settlePlacing();
+}
+
+/** …the judge's answer on a model (an RM or its file), read once per change of the document */
+let admissionMemo: { st: DocumentStore; rev: number; graph: unknown; byId: Map<string, Admission> } | null = null;
+function admissionOfModel(id: string): Admission | null {
+  const st = store;
+  if (!st) return null;
+  if (!admissionMemo || admissionMemo.st !== st || admissionMemo.rev !== st.rev || admissionMemo.graph !== st.doc.graph)
+    admissionMemo = { st, rev: st.rev, graph: st.doc.graph, byId: new Map() };
+  let a = admissionMemo.byId.get(id);
+  if (!a) {
+    a = spaceAdmission(st.doc.graph as unknown as PlaceGraph, { modelId: id, graphId: String((st.doc.graph as { graph_id?: unknown }).graph_id ?? "") });
+    admissionMemo.byId.set(id, a);
+  }
+  return a;
+}
+/** MICRO-PT132 point 6 · an RM the judge refuses: kept in the graph, not drawn — «to be completed» */
+const rmRefused = (rmId: string): boolean => admissionOfModel(rmId)?.verdict === "refused";
+/** point 6 · the RMs that leave the view (the «not to scale» ones written by
+ *  versions 219–222 among them): ONE notice per document, with the list */
+const leftViewSaid = new WeakMap<object, string>();
+function sayLeftView(names: string[]): void {
+  const st = store;
+  if (!st || !names.length) return;
+  const key = names.slice().sort().join("\u0000");
+  if (leftViewSaid.get(st.doc) === key) return;
+  leftViewSaid.set(st.doc, key);
+  const words = t("pm.outOfView", { n: String(names.length), list: names.join(", ") });
+  logWarn(words);
+  toast(words);
 }
 
 /** the model, once loaded, with the bottom centre of its box on the point it was
@@ -8012,15 +8085,15 @@ function settlePlacing(): void {
   const tick = (): void => {
     const p = placing;
     if (!p) return;
-    const h = sceneHandles.get(p.winId);
+    const h = placeHandle(p.winId);
     const box = h?.boxOf(placeKey(p)) ?? null;
     if (box && !p.settled) {
       // three's axes: y up — the bottom centre of the box, in the data's frame
       const bottom = threeToData([(box[0][0] + box[1][0]) / 2, box[0][1], (box[0][2] + box[1][2]) / 2]);
       p.placement = { ...p.placement, t: [p.placement.t[0] + p.dropAt[0] - bottom[0], p.placement.t[1] + p.dropAt[1] - bottom[1], p.placement.t[2] + p.dropAt[2] - bottom[2]] };
       p.settled = true;
-      refreshSurfaces("scene");
-      setTimeout(() => sceneHandles.get(p.winId)?.frameKeys([placeKey(p)], true), 120);
+      placingRefresh();
+      setTimeout(() => placeHandle(p.winId)?.frameKeys([placeKey(p)], true), 120);
       return;
     }
     if (box) { h?.frameKeys([placeKey(p)], true); return; }
@@ -8045,7 +8118,7 @@ function placingFromPose(pose: Pose): void {
   placing.fit = null;
   // MICRO-PT114 · moved by hand after the control points: the registration no longer says where it is
   if (placing.gcp) { placing.gcp = null; logInfo(t("gcp.movedByHand")); }
-  refreshSurfaces("scene");
+  placingRefresh();
 }
 
 /** a click in the Space while a step asks for points */
@@ -8070,14 +8143,14 @@ function placeClick(winId: string, hit: ToolHit | null): boolean {
     p.levelPts = p.levelPts.length >= 3 ? [local] : [...p.levelPts, local];
     if (p.levelPts.length === 3) {
       const L = levelByThree(p.placement, p.levelPts[0], p.levelPts[1], p.levelPts[2]);
-      if (L) { p.placement = L; logInfo(t("pm.levelled")); } else toast(t("pm.levelLine"));
+      if (L) { p.placement = L; p.decl.levelling = { origin: "prior", how: t("pm.howLevel") }; logInfo(t("pm.levelled")); } else toast(t("pm.levelLine"));
       p.armed = null;
     }
   } else if (p.armed === "pairLocal") {
     p.pairs.push({ id: `P${p.pairs.length + 1}`, local, world: null });
     p.armed = "pairWorld";
   }
-  refreshSurfaces("scene");
+  placingRefresh();
   return true;
 }
 
@@ -8088,7 +8161,12 @@ function placingRefit(): void {
   const full = p.pairs.filter((x): x is { id: string; local: V3; world: V3 } => !!x.local && !!x.world);
   p.fit = fitPairs(full);
   if (p.fit) p.placement = p.fit.placement;
-  refreshSurfaces("scene");
+  // MICRO-PT132 · pairs model → scene: the four components from control points; without a fit, those it gave go back to «I don't know»
+  for (const c of PLACEMENT_COMPONENTS) {
+    if (p.fit) p.decl[c] = { origin: "control" };
+    else if (p.decl[c].origin === "control" && !p.gcp) p.decl[c] = { origin: null };
+  }
+  placingRefresh();
 }
 
 /** the marks of the points clicked (three's axes) */
@@ -8108,26 +8186,76 @@ function placeMarks(winId: string): SceneMark[] {
   return out;
 }
 
+/** MICRO-PT132 point 1 · from the viewer of the document to the Space: the work
+ *  done (scale, levelling, the turn, the declarations) goes with it; the model
+ *  is laid where the Space's cursor is, and its position is given there. */
+function placingToSpace(): void {
+  const p = placing;
+  if (!p || p.host !== "viewer") return;
+  const winId = spaceWindowForDoor();
+  if (!winId) return;
+  const h = sceneHandles.get(winId);
+  p.dropAt = threeToData(h?.cursor() ?? [0, 0, 0]);
+  p.winId = winId; p.host = "space"; p.settled = false; p.step = "position"; p.armed = null;
+  logInfo(t("pm.toSpace", { name: p.placeable.name }), [p.placeable.resourceId]);
+  placingRefresh();
+  settlePlacing();
+}
+
 /** Cancel, Esc: nothing happened */
 function cancelPlacing(quiet = false): void {
   if (!placing) return;
   const name = placing.placeable.name;
   placing = null;
   if (!quiet) logInfo(t("pm.cancelled", { name }));
-  refreshSurfaces("scene");
+  placingRefresh();
 }
 
-/** «Place»: the RM, its transform, its edges — ONE undo step */
+/** «Place»: the RM, its transform, its edges — ONE undo step.
+ *  MICRO-PT132 · the judge first (s3Dgraphy COL1): a placement that does not
+ *  let the model in writes NO RM — the work is kept as an incomplete placement
+ *  on the model, which stays a document; an RM placed again that way stays in
+ *  the graph with its links and its history and leaves the view, said first. */
 function commitPlacing(): void {
   const p = placing;
   const st = store;
   if (!p || !st) return;
   if (refuseReadOnly()) return;
-  if (p.epochId && !p.epochConfirmed) { toast(t("pm.confirmEpoch")); p.step = "epoch"; refreshSurfaces("scene"); return; }
+  // a measure by hand says what it rests on (MICRO-PT132 point 3)
+  const short = PLACEMENT_COMPONENTS.find((c) => !declaredEnough(p.decl[c]));
+  if (short) { toast(t("pm.saysWhat", { c: t(`pm.comp.${short}`) })); placingRefresh(); return; }
+  const adm = placingAdmission(p);
+  const g0 = st.doc.graph as unknown as PlaceGraph;
+  const nameOf = (id: string) => String(st.node(id)?.name ?? id);
+  const at = new Date().toISOString();
+  const author = signingIdentity()?.orcid || null;
+  const admitted = adm.verdict === "admitted";
+  if (!admitted && !p.gcp) {
+    if (p.replacing && !p.confirmLeave) { p.confirmLeave = true; logWarn(t("pm.leavesView", { name: p.placeable.name, c: missingWords(adm) })); placingRefresh(); return; }
+    const inc = incompleteDelta({ placeable: p.placeable, placement: p.placement, decl: p.decl, rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at, nameOf });
+    const tr = inc.nodes[0];
+    st.batch(() => {
+      // the drawing of an RM placed again follows its placement, in view or not
+      if (p.replacing && st.node(p.rmId)) st.setField(p.rmId, "data.transform", transformData(placementToXf(p.placement)));
+      if (!st.node(tr.id)) st.addNode(tr as unknown as EmNode);
+      for (const e of inc.edges)
+        if (!st.doc.graph.edges.some((x) => x.source === e.source && x.target === e.target && x.edge_type === e.edge_type))
+          st.addEdge(e.source, e.target, e.edge_type, undefined, e.id);
+    });
+    const words = p.replacing ? t("pm.leftView", { name: p.placeable.name, c: missingWords(adm) }) : t("pm.keptIncomplete", { name: p.placeable.name, c: missingWords(adm) });
+    logWarn(words, [p.replacing ? p.rmId : p.placeable.resourceId]);
+    placing = null;
+    toastUndo(words, st);
+    select(p.replacing ? p.rmId : p.placeable.documentId ?? p.placeable.resourceId);
+    refreshInspector();
+    placingRefresh();
+    return;
+  }
+  if (p.epochId && !p.epochConfirmed) { toast(t("pm.confirmEpoch")); p.step = "epoch"; placingRefresh(); return; }
   // MICRO-PT116 · «current state» created now, confirmed: the epoch and the placement are ONE undo
   if (p.epochId === PM_CREATE_EPOCH) {
     const c = pmCurrentState(p);
-    if (!c) { p.epochId = null; toast(t("pm.epochUnknownDate")); p.step = "epoch"; refreshSurfaces("scene"); return; }
+    if (!c) { p.epochId = null; toast(t("pm.epochUnknownDate")); p.step = "epoch"; placingRefresh(); return; }
     st.batch(() => {
       const ep = st.addEpochAt(0, c.name, c.start, c.end);
       p.epochId = ep.id;
@@ -8136,14 +8264,20 @@ function commitPlacing(): void {
     });
     return;
   }
-  const scaleOrigin = placementScaleOrigin(p.scaleWay, !!p.fit);
-  const at = new Date().toISOString();
-  const author = signingIdentity()?.orcid || null;
-  // MICRO-PT116 · every placement a NEW transform (the history kept, the last in force)
-  const delta = placementDelta({ placeable: p.placeable, rmId: p.rmId, placement: p.placement, scaleOrigin, epochId: p.epochId,
-    rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at,
-    registrationId: nextRegistrationIdOf(st.doc.graph as unknown as PlaceGraph, p.rmId) });
+  const delta = placementDelta({ placeable: p.placeable, rmId: p.rmId, placement: p.placement, decl: p.decl, epochId: p.epochId,
+    rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at, nameOf });
   const [rm, rgt] = delta.nodes;
+  /** the epoch the person chose now: the old one goes when it changed (either edge, the canonical and the one of before) */
+  const dropOldEpochs = (): void => {
+    for (const e of st.doc.graph.edges.filter((x) => (x.source === p.rmId && x.edge_type === "has_first_epoch" && x.target !== p.epochId)
+      || (x.target === p.rmId && x.edge_type === "has_representation_model" && st.node(x.source)?.node_type === "EpochNode" && x.source !== p.epochId)))
+      st.deleteEdge(e);
+  };
+  const addEdges = (): void => {
+    for (const e of delta.edges)
+      if (!st.doc.graph.edges.some((x) => x.source === e.source && x.target === e.target && x.edge_type === e.edge_type))
+        st.addEdge(e.source, e.target, e.edge_type, undefined, e.id);
+  };
   // MICRO-PT114 · placed by control points: the registration of the desk (a NEW
   // transform, its control set, the survey's file) instead of the one by hand
   if (p.gcp) {
@@ -8152,13 +8286,10 @@ function commitPlacing(): void {
     st.batch(() => {
       if (p.replacing && st.node(p.rmId)) {
         st.setField(p.rmId, "data.transform", (rm.data as Record<string, unknown>).transform);
-        for (const e of st.doc.graph.edges.filter((x) => x.source === p.rmId && x.edge_type === "has_first_epoch" && x.target !== p.epochId))
-          st.deleteEdge(e);
-      } else st.addNode(rm as unknown as EmNode);
+        dropOldEpochs();
+      } else if (!st.node(p.rmId)) st.addNode(rm as unknown as EmNode);
       writeGcp(st, g, p.placeable.resourceId);
-      for (const e of delta.edges)
-        if (!st.doc.graph.edges.some((x) => x.source === e.source && x.target === e.target && x.edge_type === e.edge_type))
-          st.addEdge(e.source, e.target, e.edge_type, undefined, e.id);
+      addEdges();
     });
     const words = t("gcp.saved", { name: p.placeable.name, rms: g.rmsWords });
     logInfo(words, [p.rmId, g.transformId]);
@@ -8167,26 +8298,21 @@ function commitPlacing(): void {
     toastUndo(words, st);
     select(p.rmId);
     refreshInspector();
-    refreshSurfaces("scene");
+    placingRefresh();
     return;
   }
   st.batch(() => {
-    if (p.replacing && st.node(p.rmId)) {
+    if (st.node(p.rmId)) {
       st.setField(p.rmId, "data.transform", (rm.data as Record<string, unknown>).transform);
-      // the placement of before stays, as provenance: the new one is added after it
-      st.addNode(rgt as unknown as EmNode);
-      // the epoch the person chose now: the old first epoch goes when it changed
-      for (const e of st.doc.graph.edges.filter((x) => x.source === p.rmId && x.edge_type === "has_first_epoch" && x.target !== p.epochId))
-        st.deleteEdge(e);
-    } else {
-      st.addNode(rm as unknown as EmNode);
-      st.addNode(rgt as unknown as EmNode);
-    }
-    for (const e of delta.edges)
-      if (!st.doc.graph.edges.some((x) => x.source === e.source && x.target === e.target && x.edge_type === e.edge_type))
-        st.addEdge(e.source, e.target, e.edge_type, undefined, e.id);
+      dropOldEpochs();
+    } else st.addNode(rm as unknown as EmNode);
+    // the placement of before stays, as provenance: the new one is added after it
+    // (the same placement written twice — by the node, by EMStudio — is one node)
+    if (!st.node(rgt.id)) st.addNode(rgt as unknown as EmNode);
+    addEdges();
   });
-  const words = scaleOrigin === "arbitrary" ? t("pm.doneNotToScale", { name: p.placeable.name }) : t("pm.done", { name: p.placeable.name });
+  void g0;
+  const words = t(adm.placement === "local" ? "pm.doneLocal" : "pm.done", { name: p.placeable.name });
   logInfo(words, [p.rmId]);
   if (p.placeable.absentUnits.length) logInfo(t("pm.absent", { units: p.placeable.absentUnits.join(", "), name: p.placeable.name }));
   placing = null;
@@ -8194,7 +8320,7 @@ function commitPlacing(): void {
   toastUndo(words, st);
   select(p.rmId);
   refreshInspector();
-  refreshSurfaces("scene");
+  placingRefresh();
 }
 
 /** «Back to a document»: the RM and its transform go, the document and the resource stay */
@@ -8777,6 +8903,20 @@ function renderPlacedLine(host: HTMLElement, st: DocumentStore, id: string): voi
   const regs = registrationsOf(g, id);
   // a model placed in the page: one of its placements by hand, or one at all with the RM drawn by it
   if (!by || !regs.length) return;
+  // MICRO-PT132 point 6 · out of the view: the sentence, and the door to take it up
+  const adm = admissionOfModel(id);
+  if (adm?.verdict === "refused") {
+    const out = document.createElement("div");
+    out.className = "insp-placed pm-refused";
+    out.dataset.toComplete = id;
+    out.appendChild(Object.assign(document.createElement("div"), { textContent: t("pm.notYet", { c: missingWords(adm) }) }));
+    const go = document.createElement("button");
+    go.type = "button"; go.className = "tv-act"; go.dataset.pmResume = id; go.textContent = t("pm.resume");
+    go.addEventListener("click", () => startPlacing(id, { replace: true, resume: true }));
+    out.appendChild(go);
+    host.appendChild(out);
+  } else if (adm?.signals.some((x) => x.code === "local_in_georeferenced_study"))
+    host.appendChild(Object.assign(document.createElement("div"), { className: "insp-placed pm-nts", textContent: t("pm.localInGeo") }));
   const byHand = regs.some((r) => r.byHand);
   if (!byHand && !regs.some((r) => r.gcp)) return;
   const box = document.createElement("div");
@@ -8884,11 +9024,96 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
   const parse = (s: string): number => Number(s.replace(",", ".").trim());
   const head = mk("div", "pm-head");
   head.appendChild(mk("b", "", t("pm.title", { name: p.placeable.name })));
-  const so = placementScaleOrigin(p.scaleWay, !!p.fit);
-  head.appendChild(mk("span", `pm-scale${so === "arbitrary" || !so ? " pm-nts" : ""}`, so === "arbitrary" ? t("pm.notToScale") : t(`pm.origin.${so ?? "none"}`)));
+  const adm = placingAdmission(p);
+  head.appendChild(mk("span", `pm-adm pm-adm-${adm.verdict}${adm.verdict === "refused" ? " pm-nts" : ""}`,
+    adm.verdict === "refused" ? t("pm.toComplete") : t(adm.placement === "local" ? "pm.admLocal" : "pm.admPlaced")));
   if (p.placeable.absentUnits.length) head.appendChild(mk("span", "pm-absent", t("pm.absentShort", { units: p.placeable.absentUnits.join(", ") })));
   if (p.gcp) head.appendChild(mk("span", "pm-gcp", t("gcp.inPlacing", { rms: p.gcp.rmsWords })));
   el.appendChild(head);
+  // MICRO-PT132 point 5 · a study that is not georeferenced: a local system, said, with its gesture
+  if (adm.system === "local") {
+    const loc = mk("div", "pm-local");
+    loc.dataset.pmLocal = "1";
+    loc.appendChild(mk("span", "", t("pm.localSys")));
+    if (p.decl.position.origin !== "arbitrary" || p.decl.orientation.origin !== "arbitrary")
+      loc.appendChild(btn(t("pm.localDeclare"), "local-arbitrary", () => {
+        for (const c of ["position", "orientation"] as const) if (!p.decl[c].origin || p.decl[c].origin === "arbitrary") p.decl[c] = { origin: "arbitrary" };
+        p.confirmLeave = false; placingRefresh();
+      }));
+    el.appendChild(loc);
+  }
+  // MICRO-PT132 point 3 · the four components, always in sight, each with its origin in words
+  const comps = mk("div", "pm-comps");
+  comps.dataset.pmComps = "1";
+  const placedOthers = (): Array<{ id: string; name: string }> => (currentSpace()?.rms ?? [])
+    .filter((r) => r.id !== p.rmId && !rmRefused(r.id)).map((r) => ({ id: r.id, name: r.name }));
+  for (const c of PLACEMENT_COMPONENTS) {
+    const x = p.decl[c];
+    const row = mk("div", "pm-comp");
+    row.dataset.pmComp = c;
+    row.dataset.origin = x.origin ?? "none";
+    row.appendChild(mk("span", "pm-comp-name", t(`pm.comp.${c}`)));
+    const sel = mk("select", "pm-origin");
+    sel.dataset.pm = `origin-${c}`;
+    for (const o of ["none", "arbitrary", "prior", ...(x.origin === "control" ? ["control"] : [])]) {
+      const op = mk("option", "", t(`pm.o.${o}`)); op.value = o; if ((x.origin ?? "none") === o) op.selected = true; sel.appendChild(op);
+    }
+    sel.addEventListener("change", () => {
+      const v = sel.value;
+      p.decl[c] = v === "none" ? { origin: null } : v === "arbitrary" ? { origin: "arbitrary" } : v === "control" ? x : { origin: "prior", rests: c === "position" || c === "orientation" ? "known" : null };
+      p.confirmLeave = false; placingRefresh();
+    });
+    sel.addEventListener("keydown", (e) => e.stopPropagation());
+    row.appendChild(sel);
+    // a measure by hand: what it rests on (position, orientation) or how (scale, levelling) — the person's words kept
+    if (x.origin === "prior" && !x.sensor && !x.kept) {
+      if (c === "position" || c === "orientation") {
+        const rs = mk("select", "pm-rests");
+        rs.dataset.pm = `rests-${c}`;
+        for (const o of ["model", "known"] as const) { const op = mk("option", "", t(`pm.rests.${o}`)); op.value = o; if (x.rests === o) op.selected = true; rs.appendChild(op); }
+        rs.addEventListener("change", () => { p.decl[c] = { origin: "prior", rests: rs.value as "model" | "known" }; placingRefresh(); });
+        row.appendChild(rs);
+        if (x.rests === "model") {
+          const on = mk("select", "pm-on");
+          on.dataset.pm = `on-${c}`;
+          const none = mk("option", "", t("pm.which")); none.value = ""; on.appendChild(none);
+          for (const r of placedOthers()) { const op = mk("option", "", r.name); op.value = r.id; if (x.on === r.id) op.selected = true; on.appendChild(op); }
+          on.addEventListener("change", () => { p.decl[c] = { ...p.decl[c], on: on.value || null }; placingRefresh(); });
+          row.appendChild(on);
+        }
+      }
+      if (x.rests !== "model") {
+        const how = mk("input", "pm-how");
+        how.type = "text"; how.value = x.how ?? ""; how.placeholder = t(c === "position" || c === "orientation" ? "pm.howKnown" : "pm.howMeasured");
+        how.dataset.pm = `how-${c}`;
+        how.addEventListener("keydown", (e) => e.stopPropagation());
+        how.addEventListener("change", () => { p.decl[c] = { ...p.decl[c], how: how.value }; placingRefresh(); });
+        row.appendChild(how);
+      }
+    } else if (x.origin === "prior" && x.how) row.appendChild(mk("span", "pm-note", x.how));
+    // «before it was…»: shown, taken back by a gesture
+    const b = p.before?.declared[c];
+    if (b && (b.origin ?? null) !== (x.origin ?? null)) {
+      row.appendChild(mk("span", "pm-before", t("pm.before", { w: t(`pm.o.${b.origin ?? "none"}`) })));
+      row.appendChild(btn(t("pm.takeBack"), `take-${c}`, () => {
+        p.decl[c] = { ...b, ...(b.origin ? { kept: true } : {}) };
+        // …with its number: the scale its factor, the position its point, the
+        // levelling and the orientation the rotation of before (one rotation holds both) [scelta]
+        const P = p.before?.placement;
+        if (P) p.placement = c === "scale" ? rescale(p.placement, P.s) : c === "position" ? { ...p.placement, t: [...P.t] as V3 } : { ...p.placement, R: P.R };
+        p.confirmLeave = false; placingRefresh();
+      }));
+    }
+    comps.appendChild(row);
+  }
+  el.appendChild(comps);
+  // the judge's answer, in words (point 4): what is missing, and why the Space does not show it
+  if (adm.verdict === "refused") {
+    const why = mk("div", "pm-refused", t("pm.notYet", { c: missingWords(adm) }));
+    why.dataset.pmRefused = adm.missing.map((m) => m.component).join(",");
+    el.appendChild(why);
+  }
+  if (p.confirmLeave) el.appendChild(mk("div", "pm-refused pm-leave", t("pm.leavesView", { name: p.placeable.name, c: missingWords(adm) })));
   const steps = mk("div", "pm-steps");
   (["scale", "level", "position", "epoch"] as const).forEach((s, i) => {
     const b = btn(`${i + 1} · ${t(`pm.step.${s}`)}`, `step-${s}`, () => { p.step = s; p.armed = null; drawPlaceBars(); });
@@ -8900,7 +9125,7 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
   if (p.step === "scale") {
     const r1 = mk("div", "pm-row");
     r1.appendChild(btn(p.armed === "scale" ? t("pm.scalePick", { n: String(p.scalePts.length + 1) }) : t("pm.scaleTwo"), "scale-two",
-      () => { p.armed = p.armed === "scale" ? null : "scale"; p.scalePts = p.armed ? [] : p.scalePts; refreshSurfaces("scene"); }));
+      () => { p.armed = p.armed === "scale" ? null : "scale"; p.scalePts = p.armed ? [] : p.scalePts; placingRefresh(); }));
     if (p.scalePts.length === 2) {
       const measured = Math.hypot(...[0, 1, 2].map((i) => p.scalePts[1][i] - p.scalePts[0][i]));
       r1.appendChild(mk("span", "pm-note", t("pm.measured", { u: measured.toPrecision(4) })));
@@ -8909,8 +9134,10 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
         const r = scaleByTwoPoints(p.placement, p.scalePts[0], p.scalePts[1], parse(d.value));
         if (!r) { toast(t("pm.badNumber")); return; }
         p.placement = r.placement; p.factor = r.factor; p.scaleWay = "points"; p.fit = null; p.step = "level";
+        // MICRO-PT132 · a distance measured between two points: a prior, by a measured distance
+        p.decl.scale = { origin: "prior", sensor: "measured_distance", how: t("pm.howTwoPoints", { d: d.value.trim() }) };
         logInfo(t("pm.scaled", { f: r.factor.toPrecision(5) }));
-        refreshSurfaces("scene");
+        placingRefresh();
       }, true));
     }
     body.appendChild(r1);
@@ -8920,16 +9147,33 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
       const k = parse(f.value);
       if (!(k > 0) || !Number.isFinite(k)) { toast(t("pm.badNumber")); return; }
       p.placement = rescale(p.placement, k); p.factor = k; p.scaleWay = "factor"; p.fit = null; p.step = "level";
-      refreshSurfaces("scene");
+      p.decl.scale = { origin: "prior", how: t("pm.howFactor", { k: f.value.trim() }) };
+      placingRefresh();
     }));
-    r2.appendChild(btn(t("pm.unknown"), "scale-unknown", () => { p.scaleWay = "unknown"; p.step = "level"; refreshSurfaces("scene"); }));
+    // MICRO-PT132 point 4 · «scale not known» is «I don't know»: it no longer writes an RM «not to scale»
+    r2.appendChild(btn(t("pm.unknown"), "scale-unknown", () => { p.scaleWay = "unknown"; p.decl.scale = { origin: null }; p.step = "level"; placingRefresh(); }));
     body.appendChild(r2);
   } else if (p.step === "level") {
     const r = mk("div", "pm-row");
     r.appendChild(btn(p.armed === "level" ? t("pm.levelPick", { n: String(p.levelPts.length + 1) }) : t("pm.levelThree"), "level-three",
-      () => { p.armed = p.armed === "level" ? null : "level"; p.levelPts = []; refreshSurfaces("scene"); }));
+      () => { p.armed = p.armed === "level" ? null : "level"; p.levelPts = []; placingRefresh(); }));
     r.appendChild(mk("span", "pm-note", t("pm.levelHint")));
     body.appendChild(r);
+  } else if (p.step === "position" && p.host === "viewer") {
+    // MICRO-PT132 point 1 · in the viewer: a turn about the vertical axis; the position relative to the rest is the Space's
+    const xf = placementToXf(p.placement);
+    const r = mk("div", "pm-row");
+    const heading = num(deg(xf.rotation[2]).toFixed(2), "pos-rz");
+    r.append(mk("span", "", t("pm.turnZ")), heading, btn(t("pm.apply"), "rz-apply", () => {
+      const rz = parse(heading.value);
+      if (!Number.isFinite(rz)) { toast(t("pm.badNumber")); return; }
+      const next = placementToXf(p.placement);
+      next.rotation = [next.rotation[0], next.rotation[1], rad(rz)];
+      p.placement = { ...xfToPlacement(next), t: p.placement.t }; p.fit = null;
+      placingRefresh();
+    }));
+    body.appendChild(r);
+    body.appendChild(mk("div", "pm-note", t(placingAdmission(p).system === "local" ? "pm.viewerLocalNote" : "pm.viewerPosNote")));
   } else if (p.step === "position") {
     const xf = placementToXf(p.placement);
     const r = mk("div", "pm-row");
@@ -8943,13 +9187,13 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
       next.rotation = [next.rotation[0], next.rotation[1], rad(rz)];
       const np = xfToPlacement(next);
       p.placement = { ...np, t: v as V3 }; p.fit = null;
-      refreshSurfaces("scene");
+      placingRefresh();
     }));
     body.appendChild(r);
     body.appendChild(mk("div", "pm-note", t("pm.gizmoHint")));
     const r2 = mk("div", "pm-row");
     r2.appendChild(btn(p.armed === "pairLocal" ? t("pm.pairModel", { id: `P${p.pairs.length + 1}` }) : p.armed === "pairWorld" ? t("pm.pairScene", { id: p.pairs[p.pairs.length - 1]?.id ?? "" }) : t("pm.pairs"),
-      "pairs", () => { p.armed = p.armed ? null : "pairLocal"; refreshSurfaces("scene"); }));
+      "pairs", () => { p.armed = p.armed ? null : "pairLocal"; placingRefresh(); }));
     if (p.armed === "pairWorld") {
       const w = ["x", "y", "z"].map((a) => num("", `pair-${a}`, a));
       r2.append(...w, btn(t("pm.typed"), "pair-typed", () => {
@@ -8961,7 +9205,7 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
         placingRefit();
       }));
     }
-    if (p.pairs.length) r2.appendChild(btn(t("pm.pairsClear"), "pairs-clear", () => { p.pairs = []; p.fit = null; refreshSurfaces("scene"); }));
+    if (p.pairs.length) r2.appendChild(btn(t("pm.pairsClear"), "pairs-clear", () => { p.pairs = []; p.fit = null; placingRefresh(); }));
     body.appendChild(r2);
     const done = p.pairs.filter((x) => x.local && x.world).length;
     if (p.pairs.length) body.appendChild(mk("div", "pm-note", p.fit ? t("pm.fitted", { n: String(done), mm: fmtN(Math.round(p.fit.rms * 1000)) }) : t("pm.pairsSoFar", { n: String(done) })));
@@ -8991,7 +9235,10 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
     p.armed = null; p.step = ({ scale: "level", level: "position", position: "epoch" } as const)[p.step as "scale" | "level" | "position"]; drawPlaceBars();
   }));
   foot.appendChild(btn(t("pm.cancel"), "cancel", () => cancelPlacing()));
-  foot.appendChild(btn(p.replacing ? t("pm.placeAgainOk") : t("pm.place"), "commit", () => commitPlacing(), true));
+  // MICRO-PT132 point 1 · in the viewer of the document: what only the model needs is done here; the rest in the Space
+  if (p.host === "viewer" && adm.system === "georeferenced") foot.appendChild(btn(t("pm.continueInSpace"), "to-space", () => placingToSpace(), true));
+  foot.appendChild(btn(adm.verdict === "refused" ? (p.replacing ? (p.confirmLeave ? t("pm.confirmLeave") : t("pm.placeAgainOk")) : t("pm.keepIncomplete"))
+    : p.replacing ? t("pm.placeAgainOk") : t("pm.place"), "commit", () => commitPlacing(), adm.verdict !== "refused" || p.host !== "viewer"));
   el.appendChild(foot);
 }
 const placeBarRenderers = new Map<string, () => void>();
@@ -19756,9 +20003,12 @@ function spaceRowDeps(): SpaceRowDeps {
     },
     alt: (r) => { const g = groupOfRow(r); return g ? altWord(g, altModeOf(g)) : null; },
     altMenu: (r, at) => { const g = groupOfRow(r); if (g) spaceMenu(at.x, at.y, r.label, altMenuEntries(g)); },
-    failed: (r) => (r.skey ? modelFailureOf(r.skey) ?? null : null),
+    // MICRO-PT132 point 6 · an RM out of the view keeps its row: «to be completed», and the door to take it up
+    failed: (r) => (r.skey?.startsWith("rm:") && rmRefused(r.skey.slice(3)) ? t("pm.toComplete") : r.skey ? modelFailureOf(r.skey) ?? null : null),
     fileState: (r) => spaceFileStateOf(r.skey),
-    failMenu: (r, at) => spaceMenu(at.x, at.y, r.label, failMenuEntries({ failed: r.skey ? modelFailureOf(r.skey) : undefined })),
+    failMenu: (r, at) => (r.skey?.startsWith("rm:") && rmRefused(r.skey.slice(3))
+      ? spaceMenu(at.x, at.y, r.label, toCompleteMenu(r.skey.slice(3)))
+      : spaceMenu(at.x, at.y, r.label, failMenuEntries({ failed: r.skey ? modelFailureOf(r.skey) : undefined }))),
     isolated: () => spaceIsolated,
     isolate: (r) => { if (!r.skey) return; spaceIsolated = spaceIsolated === r.skey ? null : r.skey; refreshSurfaces("scene"); refreshSurfaces("outliner"); },
     frame: (r) => { if (!r.skey) return; let ok = false; for (const h of sceneHandles.values()) ok = h.frameKeys([r.skey], true) || ok; if (!ok) toast(t("uo.sp.notDrawn")); },
@@ -51208,6 +51458,14 @@ function closeSpaceMenu(): void {
 // a press outside the menu, or Esc, closes it (MICRO-SEG13: `floating`)
 /** MICRO-INSTALLER-PULSANTE p.2 · an object of the Outliner that did not come:
  *  its reason (as a line, not a verb), then «Find…» — «Find missing files…» */
+/** MICRO-PT132 · the menu of an RM «to be completed»: what is missing, and «Take up the placement» */
+function toCompleteMenu(rmId: string): Array<{ label: string; act: string; run: () => void; disabled?: boolean }> {
+  const a = admissionOfModel(rmId);
+  return [
+    ...(a ? [{ label: t("pm.notYet", { c: missingWords(a) }), act: "pm-why", run: () => {}, disabled: true }] : []),
+    { label: t("pm.resume"), act: "pm-resume", run: () => startPlacing(rmId, { replace: true, resume: true }) },
+  ];
+}
 function failMenuEntries(r: { failed?: string }): Array<{ label: string; act: string; run: () => void; disabled?: boolean }> {
   return [
     ...(r.failed ? [{ label: r.failed, act: "fail-why", run: () => {}, disabled: true }] : []),
@@ -57305,9 +57563,12 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     const items: SceneItem[] = [];
     // MICRO-SPAZIO-CONTAINER p.9 · why a model is not drawn, for the line of an empty scene
     const notDrawn: string[] = [];
+    const outOfView: string[] = [];
     for (const r of sum.rms) {
       const isTiles = !!r.resource?.tiles;
       if (placing?.replacing && placing.rmId === r.id && placeIt) continue;   // MICRO-PT113 · placed again: the see-through one stands for it
+      // MICRO-PT132 point 6 · the judge refuses its placement: in the graph, not in the view («to be completed»)
+      if (rmRefused(r.id)) { notDrawn.push(t("pm.why.toComplete", { name: r.name })); outOfView.push(r.name); continue; }
       if (!space3dShown(rmLayerOf(r), win.id)) { notDrawn.push(t("space.why.layerOff", { name: r.name })); continue; }
       if (!shown(`rm:${r.id}`)) { notDrawn.push(t(spaceIsolated ? "space.why.isolated" : onlyKeys && !onlyKeys.has(`rm:${r.id}`) ? "nvf.why.notInBlock" : "space.why.hidden", { name: r.name })); continue; }
       // p.12 · one of the two drawn: the other is «sostituito da» (manual modes), or the scene decides (auto)
@@ -57421,6 +57682,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     // still frames itself at its first opening (`tilesHandoff`): that is a gesture.
     // MICRO-SPAZIO-CONTAINER p.9 (E.D., 13 Nov 2026: «2015 · 1 models · proxies 0 of 4»
     // and nothing in the scene) · an empty scene says why, in one line
+    sayLeftView(outOfView);
     const drawable = items.filter((x) => x.kind === "proxy" || (x.state !== "missing" && x.state !== "refused" && !!x.url));
     if (!drawable.length && (sum.rms.length || sum.units.length)) {
       const why = [...notDrawn];
@@ -80993,6 +81255,8 @@ function disposeViewerScene(winId: string): void {
   s.handle.dispose();
   s.host.remove();
   viewerScenes.delete(winId);
+  placeBarRenderers.delete(winId);
+  if (placing?.winId === winId) placing = null;
 }
 
 /** The words «derivata lod4 · 2 MB» / «LOD0 dell'autore · 160 MB» of a version. */
@@ -81138,7 +81402,10 @@ function vwSceneItems(s: VwScene): SceneItem[] {
     for (const m of a.covered) altOfRm.set(m, { group: a.group, role: "models", mode, err });
   }
   const rms = sp.rms.filter((r) => s.models.includes(r.id) || (r.altOf && s.groups.includes(r.altOf)));
+  // MICRO-PT132 point 1 · the model being placed in this viewer: see-through, at its placement
+  const pw = placing && placing.winId === s.host.dataset.vwScene ? placeItemFor(placing.winId) : null;
   for (const r of rms) {
+    if (pw && placing!.replacing && placing!.rmId === r.id) continue;
     const alt = altOfRm.get(r.id);
     if (alt && alt.mode !== "auto" && (alt.mode === "tileset") !== (alt.role === "tileset")) continue;
     const isTiles = !!r.resource?.tiles;
@@ -81157,7 +81424,8 @@ function vwSceneItems(s: VwScene): SceneItem[] {
       // MICRO tileset, shift e epoche · a tileset with a frame, relocated into the study's
       tilesRelocate: isTiles ? spaceTilesRelocate(r) : undefined });
   }
-  if (s.preview) items.push({ kind: "rm", id: `preview:${s.preview.id}`, label: s.preview.label, state: "resident", url: s.preview.url });
+  if (pw) items.push(pw);
+  else if (s.preview) items.push({ kind: "rm", id: `preview:${s.preview.id}`, label: s.preview.label, state: "resident", url: s.preview.url });
   return items;
 }
 
@@ -81207,6 +81475,8 @@ const VW_READ_TEXTS = (): ReadTexts => ({
  *  (MICRO-PL10): its clicks, its snap; the six of the Viewer write here, a
  *  package's through the bridge (`vwFinishPackage`, `vwPlaceLandmark`). */
 function vwToolClick(win: Win, s: VwScene, hit: { point: V3; normal: V3 | null; key: string; vertex?: V3 | null } | null, dbl: boolean): boolean {
+  // MICRO-PT132 · the points of the placement, on the model under the hand (the scene's raycast)
+  if (!dbl && placing?.winId === win.id && placeClick(win.id, hit as ToolHit | null)) return true;
   const spec = spaceTool(s.trace.tool);
   if (!spec || !store || !s.docId) return false;
   if (dbl) {
@@ -81407,11 +81677,20 @@ function vwScene(win: Win, stage: HTMLElement, target: ViewerTarget, preview: Vw
     // narrow); a strip that asks something (a file over the threshold) stays open
     panelFolded: (k) => target.groups.some((g) => k === `strip:${g}`),
     onTool: (hit, dbl) => vwToolClick(win, slot, hit, dbl),
-    marks: () => vwMarks(win, slot),
+    marks: () => [...placeMarks(win.id), ...vwMarks(win, slot)],
     // a ghost is help, never a node (MICRO-PL10)
     onMark: (id) => { if (id.startsWith("ghost:")) return; select(id); refreshInspector(); },
   });
   viewerScenes.set(win.id, slot);
+  // MICRO-PT132 point 1 · the bar of the placement, over the viewer's scene (the Space's own, one logic)
+  const pmBar = document.createElement("div");
+  pmBar.className = "scn-placebar hidden";
+  pmBar.dataset.pmBar = win.id;
+  pmBar.setAttribute("role", "dialog");
+  for (const ev of ["pointerdown", "dblclick", "contextmenu", "wheel", "keydown"]) pmBar.addEventListener(ev, (e) => e.stopPropagation());
+  host.appendChild(pmBar);
+  placeBarRenderers.set(win.id, () => drawPlaceBar(pmBar, win.id));
+  drawPlaceBar(pmBar, win.id);
   const items0 = vwSceneItems(slot);
   slot.sig = vwItemsSig(items0);
   slot.handle.update(items0);
@@ -81891,6 +82170,19 @@ function vwSceneBar(win: Win, bar: HTMLElement, s: VwScene): void {
   const fit = vwButton("win-act vw-fit", "⤢", t("vw.fitTitle"), () => { s.handle.centreScene(); });
   fit.dataset.vwFit = "1";
   bar.appendChild(fit);
+  // MICRO-PT132 point 1 · «Place…» beside the model: a model still a document
+  // (the preview) or the RM shown (placed again), placed here first
+  {
+    const subject = s.preview?.id ?? (s.models.length === 1 ? s.models[0] : null);
+    const pv = subject && store ? placeableOf(store.doc.graph as unknown as PlaceGraph, subject) : null;
+    if (pv?.ok && !(placing && placing.winId === win.id)) {
+      const isRm = store!.node(subject!)?.node_type === "representation_model";
+      const pl = vwButton("win-act vw-place", t("pm.viewerButton"), t(isRm ? "pm.viewerAgainTitle" : "pm.viewerButtonTitle"),
+        () => startPlacing(subject!, { inWin: win.id, replace: isRm, resume: isRm ? rmRefused(subject!) : !pv.placeable.existingRm }));
+      pl.dataset.vwPlace = subject!;
+      bar.appendChild(pl);
+    }
+  }
   if (!s.docId) return;
   // Parte 4 · the tools of the document's model
   const box = document.createElement("span");

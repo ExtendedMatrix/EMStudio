@@ -38,6 +38,8 @@ const I = await import("data:text/javascript;base64," + Buffer.from(bI.outputFil
 const G4 = await import("data:text/javascript;base64," + Buffer.from(b4.outputFiles[0].text).toString("base64"));
 
 let checks = 0;
+// MICRO-PT132 · a declaration with only the scale said (the shape of the placements by hand before PT132)
+const D = (so) => ({ scale: { origin: so ?? null }, levelling: { origin: null }, orientation: { origin: null }, position: { origin: null } });
 const ok = (c, what) => { assert.ok(c, what); checks++; };
 const eq = (got, want, what) => { assert.deepEqual(got, want, `${what} — got ${JSON.stringify(got)}`); checks++; };
 const near = (a, b, tol, what) => {
@@ -60,7 +62,7 @@ near(back.R, P0.R, 1e-9, "the transform's rotation read back");
 near([back.s, ...back.t], [P0.s, ...P0.t], 1e-9, "…its scale and translation");
 const reread = M.readTransform(M.placementDelta({
   placeable: { resourceId: "r", name: "m", documentId: null, units: [], absentUnits: [], existingRm: null },
-  rmId: "x", placement: P0, scaleOrigin: null, epochId: null, at: "2026-12-26" }).nodes[0].data);
+  rmId: "x", placement: P0, decl: D(null), epochId: null, at: "2026-12-26" }).nodes[0].data);
 near(M.applyPlacement(M.xfToPlacement(reread), v), w, 1e-6, "data.transform as written (degrees, pivot 0) carries a point where the placement does");
 // the scene's pose (three's axes): x_three = C · (s R x_data + t), x_data = C⁻¹ x_three
 {
@@ -185,13 +187,13 @@ eq([ep.epochId, ep.year, ep.from, ep.covers], ["EP-now", 2026, "shots", true], "
 
 // ── 4 · the shape written ───────────────────────────────────────────────────
 const placement = sc.placement;
-const d = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, scaleOrigin: "prior", epochId: "EP-now",
-  rms: null, residuals: null, author: "E.D.", at: "2026-12-26T10:00:00Z" });
+const d = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, decl: D("prior"), epochId: "EP-now",
+  rms: null, residuals: null, author: "E.D.", at: "2026-12-26T10:00:00Z", registrationId: "RM-1-registration-1" });
 eq(d.nodes.map((n) => [n.id, n.node_type]), [["RM-1", "representation_model"], ["RM-1-registration-1", "registration_transform"]], "one RM, one transform (its id the RM's, numbered: MICRO-PT116)");
 eq(d.edges.map((x) => `${x.source} -${x.edge_type}-> ${x.target}`).sort(), [
   "DOC -has_representation_model-> RM-1",
   "MODEL -has_registration_transform-> RM-1-registration-1",
-  "RM-1 -has_first_epoch-> EP-now",
+  "EP-now -has_representation_model-> RM-1",
   "RM-1 -has_linked_resource-> MODEL",
   "US1 -has_representation_model-> RM-1",
 ].sort(), "the edges the datamodel declares, in their direction (no edge from the absent US 42)");
@@ -202,7 +204,7 @@ const placed = { nodes: [...g.nodes, ...d.nodes], edges: [...g.edges, ...d.edges
 ok(M.isMetric(placed, "MODEL") && M.isMetric(placed, "RM-1"), "is_metric: a prior scale is metric (from the resource and from the RM)");
 ok(!M.isMetric(g, "MODEL"), "…before the placement it is not");
 eq(M.placeableOf(placed, "MODEL").placeable.existingRm, "RM-1", "placed once: the next drag goes to it, no duplicate");
-const arb = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, scaleOrigin: "arbitrary", epochId: "EP-now", author: "E.D.", at: "x" });
+const arb = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, decl: D("arbitrary"), epochId: "EP-now", author: "E.D.", at: "x", registrationId: "RM-1-registration-1" });
 const placedArb = { nodes: [...g.nodes, ...arb.nodes], edges: [...g.edges, ...arb.edges] };
 ok(!M.isMetric(placedArb, "MODEL") && M.notToScale(placedArb, "RM-1"), "«scale not known»: arbitrary, not metric, «not to scale»");
 ok(!M.notToScale(placed, "RM-1"), "…a prior scale is not labelled");
@@ -215,7 +217,7 @@ eq([rb.scaleOrigin, rb.by, rb.at], ["prior", "E.D.", "2026-12-26T10:00:00Z"], "t
 near(rb.placement.s, placement.s, 1e-9, "…and its scale");
 // MICRO-PT116 · placing again keeps the history: a NEW transform each time, the last in force
 eq(M.nextRegistrationIdOf(placed, "RM-1"), "RM-1-registration-2", "placing again: a NEW transform, the next number");
-const again = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, scaleOrigin: "arbitrary", epochId: "EP-now",
+const again = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, decl: D("arbitrary"), epochId: "EP-now",
   author: "E.D.", at: "2026-12-27T09:00:00Z", registrationId: M.nextRegistrationIdOf(placed, "RM-1") });
 const twice = { nodes: [...placed.nodes, again.nodes[1]], edges: [...placed.edges, ...again.edges.filter((e) => e.edge_type === "has_registration_transform")] };
 eq(M.registrationsOf(twice, "RM-1").map((r) => [r.id, r.byHand, r.current]), [["RM-1-registration-1", true, false], ["RM-1-registration-2", true, true]],
@@ -226,12 +228,10 @@ eq(M.placedOf(twice, "RM-1").scaleOrigin, "arbitrary", "…its scale origin");
 ok(!M.isMetric(twice, "RM-1") && M.notToScale(twice, "RM-1"), "is_metric reads only the placement in force: placed again with «scale not known», not metric, «not to scale»");
 // MICRO «scala non nota» (E.D., 25 Dec 2026, 13:37 / 14:41, over PT120) · «Place again» inherits nothing:
 // the scale skipped is a scale not known — no origin, not metric
-eq([M.placementScaleOrigin(null, false), M.placementScaleOrigin("unknown", false), M.placementScaleOrigin("points", false),
-    M.placementScaleOrigin("factor", false), M.placementScaleOrigin(null, true)],
-   [null, "arbitrary", "prior", "prior", "control"],
-   "placed again: the scale skipped declares nothing; «scale not known» arbitrary; a scale declared now prior; pairs control");
+// MICRO-PT132 · the scale's origin is the declaration's (place-model `Declaration`): placementScaleOrigin is gone
+ok(!("placementScaleOrigin" in M), "placementScaleOrigin is gone: each component says its own origin");
 ok(!("inheritedScaleOrigin" in M), "…nothing inherited from the placement in force (inheritedScaleOrigin is gone)");
-const unknownAgain = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, scaleOrigin: M.placementScaleOrigin(null, false),
+const unknownAgain = M.placementDelta({ placeable: pv.placeable, rmId: "RM-1", placement, decl: D(null),
   epochId: "EP-now", author: "E.D.", at: "2026-12-27T09:00:00Z", registrationId: M.nextRegistrationIdOf(placed, "RM-1") });
 const unknownG = { nodes: [...placed.nodes, unknownAgain.nodes[1]], edges: [...placed.edges, ...unknownAgain.edges.filter((e) => e.edge_type === "has_registration_transform")] };
 ok(!("scale_origin" in unknownAgain.nodes[1].data), "scale not known after «Place again»: no scale_origin written, even over a measured one in force");
@@ -292,6 +292,64 @@ const gbG = M.goBackDelta(back3, "RM-1", "GCP-REG", { at: "x", frame: { crs: "EP
 eq(gbG.edges.map((e) => `${e.source} -${e.edge_type}-> ${e.target}`), ["MODEL -has_registration_transform-> RM-1-registration-4", "RM-1-registration-4 -has_gcp_set-> GSET"],
   "going back to a placement by control points follows its control set (the four components stay true)");
 near(M.xfToPlacement(M.readTransform({ transform: gbG.transform })).t, [10, 20, 30], 1e-6, "…drawn minus the study's shift, as the desk draws it");
+
+// ── 6 · MICRO-PT132 · the four components, the judge, the incomplete placement ──
+const A = await (async () => {
+  const bA = await esbuild.build({ stdin: { contents: `export * from "./space-admission";`, resolveDir: SRC, loader: "ts" }, bundle: true, format: "esm", write: false, logLevel: "silent" });
+  return import("data:text/javascript;base64," + Buffer.from(bA.outputFiles[0].text).toString("base64"));
+})();
+const geoG = (g0) => ({ nodes: [...g0.nodes, { id: "geo_g", node_type: "geo_position", data: { epsg: 32633, shift_x: 2355500, shift_y: 4617500, shift_z: 0 } }], edges: g0.edges });
+const DL = { scale: { origin: "prior", sensor: "measured_distance", how: "two points on the model, 1.000 m apart" },
+  levelling: { origin: "prior", how: "three points of a horizontal plane on the model" },
+  orientation: { origin: "arbitrary" }, position: { origin: "arbitrary" } };
+const DG = { ...DL, orientation: { origin: "prior", rests: "model", on: "RM-OLD" }, position: { origin: "prior", rests: "known", how: "the stake P3 of the grid" } };
+{
+  const gl = fixture(), gg = geoG(fixture());
+  eq(A.studySystem(gl).system, "local", "a study with no CRS: a local system");
+  eq(A.studySystem(gg).system, "georeferenced", "…with EPSG:32633 declared: georeferenced");
+  const adm = (gx, decl) => A.spaceAdmission(gx, { transform: { origins: M.originsOfDecl(decl) } });
+  eq([adm(gl, DL).verdict, adm(gl, DL).placement], ["admitted", "local"], "local study: scale and levelling measured, position and orientation declared arbitrary → admitted, in a local system");
+  eq(adm(gg, DL).verdict, "refused", "…the same in a georeferenced study → refused");
+  eq(adm(gg, DL).missing.map((m) => [m.component, m.origin]), [["orientation", "arbitrary"], ["position", "arbitrary"]], "…naming the components and their origin");
+  eq([adm(gg, DG).verdict, adm(gg, DG).placement], ["admitted", "placed"], "georeferenced: four measured (position and orientation by hand, saying what they rest on) → placed");
+  eq(adm(gl, D(null)).missing.map((m) => m.component), ["scale", "levelling", "orientation", "position"], "«scale not known» and nothing else said: refused, the four named");
+  eq(adm(gl, { ...DL, position: { origin: null } }).missing.map((m) => m.component), ["position"], "local: «I don't know» is not a local frame");
+  ok(!M.declaredEnough({ origin: "prior", rests: "model" }) && M.declaredEnough({ origin: "prior", rests: "model", on: "X" })
+    && !M.declaredEnough({ origin: "prior", rests: "known", how: " " }) && M.declaredEnough({ origin: "prior", rests: "known", how: "the stake" })
+    && M.declaredEnough({ origin: "prior", sensor: "measured_distance" }) && M.declaredEnough({ origin: "arbitrary" }) && M.declaredEnough({ origin: null }),
+    "a measure by hand says what it rests on (which model, or how): otherwise it is not one");
+  const words = M.placementWords(DG, (id) => (id === "RM-OLD" ? "US 41 · model" : id));
+  ok(words.includes("matches US 41 · model [RM-OLD]") && words.includes("«the stake P3 of the grid»") && words.includes("scale: prior (measured_distance)"),
+    "the person's words go into the description of the placement");
+  // the incomplete placement: NO RM, the work kept on the model
+  const inc = M.incompleteDelta({ placeable: pv.placeable, placement, decl: { ...D("prior"), scale: { origin: "prior", sensor: "measured_distance" } }, author: "E.D.", at: "2026-12-27T10:00:00Z" });
+  eq(inc.nodes.map((n) => n.node_type), ["registration_transform"], "refused: no RM — one transform, the work kept");
+  eq(inc.edges.map((x) => `${x.source} -${x.edge_type}-> ${x.target}`), [`MODEL -has_registration_transform-> ${inc.nodes[0].id}`], "…on the model, which stays a document");
+  const gi = { nodes: [...gg.nodes, ...inc.nodes], edges: [...gg.edges, ...inc.edges] };
+  eq(M.placeableOf(gi, "DOC").placeable.existingRm, null, "…no RM in the graph");
+  eq(A.spaceAdmission(gi, { modelId: "MODEL" }).verdict, "refused", "…the judge reads it in force on the model: refused (to be taken up)");
+  const bf = M.placementBefore(gi, "MODEL");
+  eq([bf.id, bf.origins.scale, bf.origins.position, bf.declared.scale.sensor], [inc.nodes[0].id, "prior", null, "measured_distance"], "«before it was…»: the placement in force, to SHOW");
+  ok(Object.values(M.undeclared()).every((x) => x.origin === null), "a new gesture starts from «I don't know» on the four: nothing taken from before");
+  // the RM unsaid (no registration, the models placed in Blender): not judged, shown as today
+  const blender = { nodes: [...gg.nodes, { id: "RMB", node_type: "representation_model", data: { transform: {} } }], edges: [...gg.edges, { source: "RMB", target: "MODEL", edge_type: "has_linked_resource" }] };
+  eq(A.spaceAdmission(blender, { modelId: "RMB" }).verdict, "unsaid", "an RM with no registration transform: unsaid, drawn as today");
+  // an RM placed again without declaring all: refused, kept in the graph
+  const full = M.placementDelta({ placeable: pv.placeable, rmId: M.rmIdFor("MODEL"), placement, decl: DG, epochId: "EP-now", author: "E.D.", at: "2026-12-27T10:00:00Z" });
+  const gf = { nodes: [...gg.nodes, ...full.nodes], edges: [...gg.edges, ...full.edges] };
+  eq(A.spaceAdmission(gf, { modelId: M.rmIdFor("MODEL") }).verdict, "admitted", "placed with the four measured: admitted");
+  const again2 = M.incompleteDelta({ placeable: pv.placeable, placement, decl: { ...DG, scale: { origin: null } }, author: "E.D.", at: "2026-12-27T11:00:00Z" });
+  const ga2 = { nodes: [...gf.nodes, ...again2.nodes], edges: [...gf.edges, ...again2.edges] };
+  eq(A.spaceAdmission(ga2, { modelId: M.rmIdFor("MODEL") }).verdict, "refused", "placed again without the scale: refused (out of the view)…");
+  ok(ga2.nodes.some((n) => n.id === M.rmIdFor("MODEL")) && ga2.edges.filter((e) => e.target === M.rmIdFor("MODEL") || e.source === M.rmIdFor("MODEL")).length === full.edges.filter((e) => e.target === M.rmIdFor("MODEL") || e.source === M.rmIdFor("MODEL")).length,
+    "…the RM and its links stay in the graph");
+  eq(M.registrationsOf(ga2, M.rmIdFor("MODEL")).length, 2, "…and its history");
+  const un3 = M.unplaceIds(ga2, M.rmIdFor("MODEL"));
+  eq(un3.nodes.sort(), [M.rmIdFor("MODEL"), full.nodes[1].id, again2.nodes[0].id].sort(), "«back to a document»: the RM and the transforms of this gesture (their id is their numbers and origins)");
+  ok(full.nodes[1].data.scale_sensor === "measured_distance" && full.nodes[1].data.position_origin === "prior" && !("position_sensor" in full.nodes[1].data),
+    "the transform carries the four origins and the sensor of a prior that has one");
+  globalThis.__pt132 = { gg, DG, full };
+}
 if (process.argv.includes("--write-fixture")) {
   const out = path.join(SRC, "../testdata/PT113-stratifield.em.json");
   fs.writeFileSync(out, JSON.stringify({ schema_version: 3, graph: { id: "pt113", name: "PT113 · StratiField series", ...g } }, null, 1));
@@ -322,7 +380,7 @@ def build(rgt_data):
     g.add_node(ResourceNode("MODEL", "US 42 · photogrammetric model", url="sha256:" + "a" * 64))
     g.add_node(DocumentNode("DOC", "D.42 · series US 42"))
     g.add_node(StratigraphicUnit("US1", "US1"))
-    r = api.hat_as_representation_model(g, "MODEL", rm_id="RM-1", epochs=["EP-now"])
+    r = api.hat_as_representation_model(g, "MODEL", rm_id="RM-1")
     t = api.registration_transform(RID, rotation=rgt_data["rotation"], translation=rgt_data["translation"],
         scale=rgt_data["scale"], rms=rgt_data["rms"], residuals=rgt_data["residuals"], scale_origin=rgt_data.get("scale_origin"))
     g.add_node(t)
@@ -330,6 +388,8 @@ def build(rgt_data):
     g.add_edge("MODEL__has_registration_transform__" + RID, "MODEL", RID, "has_registration_transform")
     g.add_edge("DOC__has_representation_model__RM-1", "DOC", "RM-1", "has_representation_model")
     g.add_edge("US1__has_representation_model__RM-1", "US1", "RM-1", "has_representation_model")
+    # MICRO-PT132 · the epoch as promote_model_to_rm writes it (the canonical edge), validated
+    g.add_edge("EP-now__has_representation_model__RM-1", "EP-now", "RM-1", "has_representation_model")
     return g, r, t
 g, r, t = build(rgt["data"])
 ga, _, _ = build(page["arb"]["data"])
@@ -376,7 +436,7 @@ json.dump(out, open(sys.argv[1] + "/py.json", "w"))
   const py = JSON.parse(fs.readFileSync(path.join(tmp, "py.json"), "utf8"));
   eq(d.nodes[0].node_type, py.rm_type, "PARITY · the RM's type is hat_as_representation_model's");
   eq(d.nodes[1].node_type, py.rgt_type, "PARITY · the transform's type is registration_transform's");
-  eq(d.edges.map((x) => `${x.source} -${x.edge_type}-> ${x.target}`).sort(), py.edges, "PARITY · the same edges (the hat's two, then three validated by the datamodel)");
+  eq(d.edges.map((x) => `${x.source} -${x.edge_type}-> ${x.target}`).sort(), py.edges, "PARITY · the same edges (the hat's one, then four validated by the datamodel — the epoch as promote_model_to_rm writes it)");
   const pageKeys = Object.keys(d.nodes[1].data).filter((k) => !["created_by", "created_at"].includes(k)).sort();
   eq(pageKeys, py.rgt_keys, "PARITY · the transform's data has registration_transform's keys (plus who and when, as the photogrammetry's delta)");
   eq([M.isMetric(placed, "MODEL"), "prior"], [py.metric, py.origin], "PARITY · is_metric and scale_origin_of answer as the page reads them");
@@ -394,6 +454,39 @@ json.dump(out, open(sys.argv[1] + "/py.json", "w"))
     "PARITY · scale not known after «Place again»: not metric there either, its four components read as unknowns");
   eq(G4.placementOriginsOf(back3, "GCP-REG"), py.origins_gcp, "PARITY · the four components of the control points' placement, untouched");
   eq(G4.placementOriginsOf(back3, "RM-1-registration-3"), py.origins_last, "PARITY · the four components of the placement gone back to");
+
+  // MICRO-PT132 point 7 · the RM's id is rm_id_for, the transform's id promote_model_to_rm's: the node and the page converge
+  {
+    const { gg, DG, full } = globalThis.__pt132;
+    fs.writeFileSync(path.join(tmp, "pt132.json"), JSON.stringify({ graph: gg, decl: DG, page: full,
+      rot: full.nodes[1].data.rotation, tr: full.nodes[1].data.translation, sc: full.nodes[1].data.scale }));
+    fs.writeFileSync(path.join(tmp, "pt132.py"), `
+import json, sys
+from s3dgraphy import api
+from s3dgraphy.photogrammetry.delta import rm_id_for
+x = json.load(open(sys.argv[1] + "/pt132.json"))
+doc = {"header": {"format": "em.json", "version": "1.0"}, "graphs": {"g": {"graph_id": "g", "name": "g", "nodes": x["graph"]["nodes"], "edges": x["graph"]["edges"]}}}
+g, _warn = api.load_emjson(doc)
+d = x["decl"]
+t = api.registration_transform("tmp", rotation=x["rot"], translation=x["tr"], scale=x["sc"],
+    scale_origin=d["scale"]["origin"], levelling_origin=d["levelling"]["origin"], orientation_origin=d["orientation"]["origin"],
+    position_origin=d["position"]["origin"], sensors={"scale": "measured_distance"})
+r = api.promote_model_to_rm(g, transform=t, document_id="DOC", model_id="MODEL", author="E.D.", at="2026-12-27T10:00:00Z", epoch="EP-now")
+json.dump({"ok": r["ok"], "msg": r["message"], "rm": r.get("rm_id"), "rm_for": rm_id_for("MODEL"), "t": r.get("transform_id"),
+  "edges": sorted(f"{e['source']} -{e['edge_type']}-> {e['target']}" for e in (r.get("delta") or {}).get("edges", [])),
+  "verdict": (r.get("admission") or {}).get("verdict")}, open(sys.argv[1] + "/pt132.out.json", "w"))
+`);
+    execFileSync(PY, [path.join(tmp, "pt132.py"), tmp], { env: { ...process.env, PYTHONPATH: path.join(S3D, "src") }, stdio: ["ignore", "ignore", "inherit"] });
+    const o = JSON.parse(fs.readFileSync(path.join(tmp, "pt132.out.json"), "utf8"));
+    ok(o.ok, `PARITY · promote_model_to_rm admits the same placement (${o.msg})`);
+    eq(M.rmIdFor("MODEL"), o.rm_for, "PARITY · rmIdFor = s3Dgraphy rm_id_for");
+    eq(full.nodes[0].id, o.rm, "PARITY · the RM the page writes is the one promote_model_to_rm writes");
+    eq(full.nodes[1].id, o.t, "PARITY · the transform's id is promote_model_to_rm's (numbers, origins, sensors): written twice, one node");
+    const mine = full.edges.map((x) => `${x.source} -${x.edge_type}-> ${x.target}`).sort();
+    eq(o.edges.filter((e) => !mine.includes(e)), [], "PARITY · every edge promote_model_to_rm writes, the page writes too");
+    globalThis.__pt132.extra = mine.filter((e) => !o.edges.includes(e));
+  }
 } else console.log("– parity with s3Dgraphy: no ../../s3Dgraphy/.venv: skipped");
 
+if (globalThis.__pt132?.extra?.length) console.log(`  the page writes beyond promote_model_to_rm: ${globalThis.__pt132.extra.join(" · ")}`);
 console.log(`place-model: ${checks} checks passed`);

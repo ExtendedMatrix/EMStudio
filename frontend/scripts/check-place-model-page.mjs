@@ -24,7 +24,7 @@ import path from "node:path";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist/index.html");
-const SHOTS = path.join(FE, "../.claude/wip/reports/pt113");
+const SHOTS = path.join(FE, "../.claude/wip/reports/pt132/place-model-page");
 fs.mkdirSync(SHOTS, { recursive: true });
 let checks = 0;
 const ok = (c, what) => { assert.ok(c, what); checks++; console.log(`  ✓ ${what}`); };
@@ -151,6 +151,8 @@ for (const E of engines) {
   // again, from the model's thumbnail door (the button of the resource)
   await page.evaluate(() => window.__EM_DRAG__.pmStart("MODEL"));
   await page.waitForFunction(() => window.__EM_DRAG__.pmState()?.drawn && window.__EM_DRAG__.pmState()?.settled, null, { timeout: 30000 });
+  ok(await page.locator(".scn-placebar [data-pm-comp]").count() === 4, `${E.name} · MICRO-PT132 · the four components in sight, each with its origin`);
+  ok(await page.locator(".scn-placebar [data-pm-comp][data-origin=none]").count() === 4, `${E.name} · …«I don't know» on the four at the start (nothing taken from StratiField's landing)`);
   // 1 · scale: two points on the model, the true distance (the file's x axis is data's x)
   await page.locator("[data-pm=scale-two]").click();
   await page.evaluate((w) => { window.__EM_DRAG__.pmClickModel([0, 0, 0]); window.__EM_DRAG__.pmClickModel([w, 0, 0]); }, WRONG);
@@ -160,10 +162,19 @@ for (const E of engines) {
   const st1 = await page.evaluate(() => window.__EM_DRAG__.pmState());
   const len = st1.placement.s * WRONG;
   ok(Math.abs(len - 1) < 0.005, `${E.name} · the stadia measures ${len.toFixed(4)} m after the scale (within 0.5 %)`);
-  ok(st1.step === "level", `${E.name} · the bar moved on to «Level»`);
-  // 2 · level skipped, 3 · position skipped, 4 · the epoch of the shots
-  await page.locator("[data-pm=skip]").click();
-  await page.locator("[data-pm=skip]").click();
+  ok(st1.step === "level" && st1.decl.scale.origin === "prior" && st1.decl.scale.sensor === "measured_distance", `${E.name} · the bar moved on to «Level»; the scale «measured» (a measured distance)`);
+  // MICRO-PT132 point 4 · the scale alone does not let the model in: said, and no RM
+  ok(/not placed yet/.test(await page.locator(".scn-placebar .pm-refused").first().textContent()), `${E.name} · the refusal in words: «${(await page.locator(".scn-placebar .pm-refused").first().textContent()).slice(0, 80)}…»`);
+  // 2 · level by three points of the top face
+  await page.locator("[data-pm=level-three]").click();
+  await page.evaluate(() => { const D = window.__EM_DRAG__; D.pmClickModel([0.2, -0.2, 0.5]); D.pmClickModel([2.5, -0.2, 0.5]); D.pmClickModel([1.3, -0.8, 0.5]); });
+  ok((await page.evaluate(() => window.__EM_DRAG__.pmState())).decl.levelling.origin === "prior", `${E.name} · levelled by three points: «measured»`);
+  // 3 · a local system: position and orientation declared arbitrary, with the gesture
+  ok(/Local system/.test(await page.locator(".scn-placebar [data-pm-local]").textContent()), `${E.name} · the bar says «Local system: position and orientation are the ones you choose»`);
+  await page.locator("[data-pm=local-arbitrary]").click();
+  ok((await page.evaluate(() => window.__EM_DRAG__.pmState())).admission.verdict === "admitted" && await page.locator(".scn-placebar .pm-refused").count() === 0,
+    `${E.name} · scale and levelling measured, position and orientation arbitrary: admitted in the local system`);
+  await page.locator("[data-pm=step-epoch]").click();
   ok(await page.locator("[data-pm=epoch]").inputValue() === "EP-now", `${E.name} · the epoch covering the shots of 2026 proposed`);
   await page.screenshot({ path: path.join(SHOTS, `${E.name}-3-epoch.png`) });
   await page.locator("[data-pm=commit]").click();
@@ -171,12 +182,14 @@ for (const E of engines) {
   const g1 = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
   const rm = g1.nodes.find((n) => n.node_type === "representation_model");
   const rgt = g1.nodes.find((n) => n.node_type === "registration_transform" && n.id !== "SF-REG");
-  ok(rm && rgt && rgt.data.scale_origin === "prior", `${E.name} · placed: one RM, one transform, scale_origin prior`);
+  ok(rm && rgt && rgt.data.scale_origin === "prior" && rgt.data.scale_sensor === "measured_distance" && rgt.data.levelling_origin === "prior"
+    && rgt.data.orientation_origin === "arbitrary" && rgt.data.position_origin === "arbitrary", `${E.name} · placed: one RM, one transform with its four origins`);
+  ok(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-/.test(rm.id) && /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-/.test(rgt.id), `${E.name} · the RM's id is rm_id_for's, the transform's promote_model_to_rm's (uuid5)`);
+  ok(/scale: prior \(measured_distance\)/.test(rgt.description) && rgt.data.created_by !== undefined && !!rgt.data.created_at, `${E.name} · the placement's description says what each rests on; who and when`);
   const es = g1.edges.filter((e) => e.source === rm.id || e.target === rm.id || e.target === rgt.id).map((e) => `${e.source}-${e.edge_type}-${e.target}`).sort();
-  ok(rgt.id === `${rm.id}-registration-1`, `${E.name} · the transform's id is the RM's, numbered (MICRO-PT116)`);
-  ok(es.length === 5 && es.includes(`US1-has_representation_model-${rm.id}`) && es.includes(`${rm.id}-has_first_epoch-EP-now`)
+  ok(es.length === 5 && es.includes(`US1-has_representation_model-${rm.id}`) && es.includes(`EP-now-has_representation_model-${rm.id}`)
     && es.includes(`DOC-has_representation_model-${rm.id}`) && es.includes(`${rm.id}-has_linked_resource-MODEL`) && es.includes(`MODEL-has_registration_transform-${rgt.id}`),
-    `${E.name} · its five edges, in the datamodel's direction`);
+    `${E.name} · its five edges, in the datamodel's direction (the epoch as promote_model_to_rm writes it)`);
   ok(g1.nodes.some((n) => n.id === "DOC") && g1.nodes.some((n) => n.id === "MODEL"), `${E.name} · the document and the resource stay`);
   await page.waitForTimeout(800);
   await page.screenshot({ path: path.join(SHOTS, `${E.name}-4-placed.png`) });
@@ -191,59 +204,51 @@ for (const E of engines) {
   ok(await page.locator(`[data-placed="${rm.id}"]`).count() === 1, `${E.name} · the RM's Inspector: its placement, «Place again», «Back to a document»`);
   ok(await page.locator(`[data-place-model=DOC]`).count() === 0, `${E.name} · (the RM is selected, not the document)`);
   ok(await page.locator(`[data-reg-back="SF-REG"]`).count() === 1, `${E.name} · the history lists StratiField's landing, with «Go back to this one»`);
-  // MICRO-PT116 · «Place again»: a NEW transform, the earlier stays
+  // MICRO-PT132 point 6 · «Place again» declaring nothing: said first, then out of the view, in the graph
   await page.locator(`[data-place-again="${rm.id}"]`).click();
   await page.waitForFunction(() => window.__EM_DRAG__.pmState()?.drawn, null, { timeout: 30000 });
+  ok(await page.locator(".scn-placebar [data-pm-comp][data-origin=none]").count() === 4 && await page.locator(".scn-placebar .pm-before").count() === 4,
+    `${E.name} · placed again: the four start from «I don't know», the placement of before shown («before it was…»)`);
   await page.locator("[data-pm=scale-unknown]").click();
-  await page.locator("[data-pm=skip]").click();
-  await page.locator("[data-pm=skip]").click();
+  await page.locator("[data-pm=commit]").click();
+  ok(await page.locator(".scn-placebar .pm-leave").count() === 1 && await count() === n0 + 2, `${E.name} · before confirming, it is said that it leaves the view; nothing written yet`);
+  await page.screenshot({ path: path.join(SHOTS, `${E.name}-5-leaves-view.png`) });
   await page.locator("[data-pm=commit]").click();
   await page.waitForTimeout(500);
   const gA = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
   const regsA = gA.edges.filter((e) => e.source === "MODEL" && e.edge_type === "has_registration_transform").map((e) => e.target);
-  ok(regsA.join() === `SF-REG,${rgt.id},${rm.id}-registration-2` && gA.nodes.find((n) => n.id === rgt.id)?.data?.scale_origin === "prior",
-    `${E.name} · «Place again» wrote a NEW transform, last; the earlier ones stay as they were (${regsA.join(" → ")})`);
-  ok(gA.nodes.filter((n) => n.node_type === "representation_model").length === 1, `${E.name} · …still one RM`);
+  const leave = gA.nodes.find((n) => n.id === regsA.at(-1));
+  ok(regsA.length === 3 && regsA[0] === "SF-REG" && regsA[1] === rgt.id && leave && !("scale_origin" in leave.data)
+    && !["levelling_origin", "orientation_origin", "position_origin"].some((k) => k in leave.data),
+    `${E.name} · confirmed: a NEW transform, nothing declared that nobody declared; the earlier ones stay`);
+  ok(gA.nodes.filter((n) => n.node_type === "representation_model").length === 1 && gA.edges.filter((e) => e.source === rm.id || e.target === rm.id).length === 4,
+    `${E.name} · the RM and its links stay in the graph`);
   await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
   await page.waitForTimeout(400);
-  ok(await page.locator(`[data-pm-history="${rm.id}"] [data-reg]`).count() === 2, `${E.name} · the RM's Inspector lists the two earlier placements (who, when)`);
-  ok(await page.locator(`[data-placed="${rm.id}"][data-not-to-scale]`).count() === 1, `${E.name} · «not to scale»: only the placement in force speaks, the earlier measured one lends nothing (MICRO-PT120, s3Dgraphy dev240)`);
-  await page.screenshot({ path: path.join(SHOTS, `${E.name}-5-history.png`) });
+  ok(await page.locator(`[data-to-complete="${rm.id}"]`).count() === 1 && /not placed yet/.test(await page.locator(`[data-to-complete="${rm.id}"]`).textContent()),
+    `${E.name} · the RM's Inspector: «not placed yet», and «Take up the placement»`);
+  ok(await page.locator(`[data-pm-history="${rm.id}"] [data-reg]`).count() === 2, `${E.name} · …the two earlier placements in its history`);
+  await page.screenshot({ path: path.join(SHOTS, `${E.name}-6-to-complete.png`) });
   // «Go back to this one» on the first by hand: a NEW one equal to it, in force, one undo
   const xfBefore = gA.nodes.find((n) => n.id === rm.id).data.transform;
   await page.locator(`[data-reg-back="${rgt.id}"]`).click();
   await page.waitForTimeout(400);
   const gB = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
   const regsB = gB.edges.filter((e) => e.source === "MODEL" && e.edge_type === "has_registration_transform").map((e) => e.target);
-  const n3 = gB.nodes.find((n) => n.id === `${rm.id}-registration-3`);
+  const n3 = gB.nodes.find((n) => n.id === regsB.at(-1));
   const strip = (d) => JSON.stringify(Object.fromEntries(Object.entries(d).filter(([k]) => !["created_at", "created_by"].includes(k))));
-  ok(regsB.at(-1) === n3?.id && strip(n3.data) === strip(gB.nodes.find((n) => n.id === rgt.id).data), `${E.name} · «Go back to this one»: a NEW transform equal to it, last in force`);
+  ok(regsB.length === 4 && strip(n3.data) === strip(gB.nodes.find((n) => n.id === rgt.id).data), `${E.name} · «Go back to this one»: a NEW transform equal to it, last in force`);
   ok(JSON.stringify(gB.nodes.find((n) => n.id === rm.id).data.transform) === JSON.stringify(g1.nodes.find((n) => n.id === rm.id).data.transform),
     `${E.name} · …the model drawn as it was then`);
+  await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
+  await page.waitForTimeout(300);
+  ok(await page.locator(`[data-to-complete="${rm.id}"]`).count() === 0, `${E.name} · …admitted again: no longer «to be completed»`);
   await page.evaluate(() => window.__EM_DRAG__.undo());
   const gU = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
-  ok(!gU.nodes.some((n) => n.id === `${rm.id}-registration-3`) && JSON.stringify(gU.nodes.find((n) => n.id === rm.id).data.transform) === JSON.stringify(xfBefore),
+  ok(!gU.nodes.some((n) => n.id === n3.id) && JSON.stringify(gU.nodes.find((n) => n.id === rm.id).data.transform) === JSON.stringify(xfBefore),
     `${E.name} · one Undo takes the going back away`);
   await page.evaluate(() => window.__EM_DRAG__.redo());
-  ok(gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson()))).nodes.some((n) => n.id === `${rm.id}-registration-3`), `${E.name} · Redo gives it back`);
-  // MICRO «scala non nota» (E.D., 25 Dec 2026, 13:37 / 14:41, over PT120) · «Place again» inherits nothing: the scale skipped is not known
-  await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
-  await page.waitForTimeout(300);
-  ok(await page.locator(`[data-placed="${rm.id}"][data-not-to-scale]`).count() === 0, `${E.name} · gone back to the measured one: no «not to scale»`);
-  await page.locator(`[data-place-again="${rm.id}"]`).click();
-  await page.waitForFunction(() => window.__EM_DRAG__.pmState()?.drawn, null, { timeout: 30000 });
-  ok(/scale not declared/i.test(await page.locator(".scn-placebar .pm-scale").textContent()) && await page.locator(".scn-placebar .pm-scale.pm-nts").count() === 1,
-    `${E.name} · placing again over a measured one, the bar says «scale not declared» until the person declares («${(await page.locator(".scn-placebar .pm-scale").textContent()).trim()}»)`);
-  for (let i = 0; i < 3; i++) await page.locator("[data-pm=skip]").click();
-  await page.locator("[data-pm=commit]").click();
-  await page.waitForTimeout(500);
-  const gI = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
-  const reg4 = gI.nodes.find((n) => n.id === `${rm.id}-registration-4`);
-  ok(reg4 && !("scale_origin" in reg4.data) && !["levelling_origin", "orientation_origin", "position_origin"].some((k) => k in reg4.data),
-    `${E.name} · «Place again» with the scale skipped: the new transform writes no scale_origin (scale not known), and no other origin nobody declared`);
-  await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
-  await page.waitForTimeout(300);
-  ok(/scale not declared/i.test(await page.locator(`[data-placed="${rm.id}"]`).first().textContent()), `${E.name} · …the Inspector says the scale is not declared (the measured one before lends nothing)`);
+  ok(gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson()))).nodes.some((n) => n.id === n3.id), `${E.name} · Redo gives it back`);
   await page.evaluate(() => window.__EM_DRAG__.select("DOC"));
   await page.waitForTimeout(300);
   ok((await page.locator("[data-place-model=DOC]").first().textContent()).includes("Show"), `${E.name} · the document now offers «Show in the Space», no duplicate`);
@@ -254,17 +259,26 @@ for (const E of engines) {
   await page.waitForTimeout(800);
   const g2 = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
   ok(g2.nodes.some((n) => n.id === rm.id) && g2.nodes.find((n) => n.id === rgt.id)?.data?.scale_origin === "prior"
-    && g2.edges.filter((e) => e.source === "MODEL" && e.edge_type === "has_registration_transform").length === 5, `${E.name} · saved, closed, reopened: the placement and its history are there`);
+    && g2.edges.filter((e) => e.source === "MODEL" && e.edge_type === "has_registration_transform").length === 4, `${E.name} · saved, closed, reopened: the placement and its history are there`);
   // back to a document
   await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
   await page.waitForTimeout(300);
   await page.locator(`[data-unplace="${rm.id}"]`).click();
   await page.waitForTimeout(300);
   const g3 = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
-  ok(!g3.nodes.some((n) => n.id === rm.id || n.id.startsWith(`${rm.id}-registration`)) && g3.nodes.some((n) => n.id === "DOC") && g3.nodes.some((n) => n.id === "MODEL"),
-    `${E.name} · «Back to a document»: RM and its four transforms by hand gone, document and file stay`);
+  ok(!g3.nodes.some((n) => [rm.id, rgt.id, leave.id, n3.id].includes(n.id)) && g3.nodes.some((n) => n.id === "DOC") && g3.nodes.some((n) => n.id === "MODEL"),
+    `${E.name} · «Back to a document»: RM and its three transforms by hand gone, document and file stay`);
   ok(g3.nodes.some((n) => n.id === "SF-REG") && g3.edges.some((e) => e.source === "MODEL" && e.target === "SF-REG"), `${E.name} · …StratiField's placement stays, untouched`);
   const variant = (f) => { const d = fixture(); f(d.graph); return d; };
+  /** declared in words (no click on the model): scale and levelling «measured» with how, position and orientation arbitrary */
+  const declareLocal = async () => {
+    for (const [c, how] of [["scale", "tape, 1.20 m between two nails"], ["levelling", "spirit level on the slab"]]) {
+      await page.locator(`[data-pm=origin-${c}]`).selectOption("prior");
+      await page.locator(`[data-pm=how-${c}]`).fill(how);
+      await page.locator(`[data-pm=how-${c}]`).dispatchEvent("change");
+    }
+    await page.locator("[data-pm=local-arbitrary]").click();
+  };
   // MICRO-PT120 · «Back to a document» never takes a registration by control points away (with its set and its edges)
   await page.evaluate((d) => window.__EM_DRAG__.openAt(d, "/tmp/pt120/gcp.em.json"), variant((g) => {
     g.nodes.push({ id: "GCP-REG", node_type: "registration_transform", name: "Registration (control points)", description: "",
@@ -276,19 +290,20 @@ for (const E of engines) {
   await page.waitForTimeout(800);
   await page.evaluate(() => window.__EM_DRAG__.pmStart("MODEL"));
   await page.waitForFunction(() => window.__EM_DRAG__.pmState()?.drawn, null, { timeout: 30000 });
-  for (let i = 0; i < 3; i++) await page.locator("[data-pm=skip]").click();
+  await declareLocal();
   await page.locator("[data-pm=commit]").click();
   await page.waitForTimeout(500);
   const gG = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
   const rmG = gG.nodes.find((n) => n.node_type === "representation_model");
-  ok(rmG && gG.nodes.some((n) => n.id === `${rmG.id}-registration-1`), `${E.name} · a model with a registration by control points, placed by hand too`);
+  const byHandG = gG.nodes.find((n) => n.node_type === "registration_transform" && /placed by hand/.test(n.name ?? ""));
+  ok(rmG && byHandG && /«tape, 1.20 m between two nails»/.test(byHandG.description), `${E.name} · a model with a registration by control points, placed by hand too (the person's words in its description)`);
   await page.evaluate((id) => window.__EM_DRAG__.select(id), rmG.id);
   await page.waitForTimeout(300);
   ok(await page.locator(`[data-reg-back="GCP-REG"]`).count() === 1, `${E.name} · …the control points' placement in its history`);
   await page.locator(`[data-unplace="${rmG.id}"]`).click();
   await page.waitForTimeout(300);
   const gGU = gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
-  ok(!gGU.nodes.some((n) => n.id === rmG.id || n.id.startsWith(`${rmG.id}-registration`)), `${E.name} · «Back to a document»: the RM and its placement by hand gone`);
+  ok(!gGU.nodes.some((n) => n.id === rmG.id || n.id === byHandG.id), `${E.name} · «Back to a document»: the RM and its placement by hand gone`);
   ok(gGU.nodes.some((n) => n.id === "GCP-REG") && gGU.nodes.some((n) => n.id === "GSET")
     && gGU.edges.some((e) => e.source === "MODEL" && e.target === "GCP-REG" && e.edge_type === "has_registration_transform")
     && gGU.edges.some((e) => e.source === "GCP-REG" && e.target === "GSET" && e.edge_type === "has_gcp_set")
@@ -298,7 +313,8 @@ for (const E of engines) {
   const toEpochStep = async () => {
     await page.evaluate(() => window.__EM_DRAG__.pmStart("MODEL"));
     await page.waitForFunction(() => window.__EM_DRAG__.pmState()?.drawn, null, { timeout: 30000 });
-    for (let i = 0; i < 3; i++) await page.locator("[data-pm=skip]").click();
+    await declareLocal();
+    await page.locator("[data-pm=step-epoch]").click();
   };
   const dj = async () => gOf(JSON.parse(await page.evaluate(() => window.__EM_DRAG__.docJson())));
   await page.evaluate((d) => window.__EM_DRAG__.openAt(d, "/tmp/pt116/now.em.json"),
@@ -319,7 +335,7 @@ for (const E of engines) {
   const cs = gC.nodes.find((n) => n.node_type === "EpochNode" && n.name === "Current state");
   const rmC = gC.nodes.find((n) => n.node_type === "representation_model");
   ok(cs && cs.data?.start_time === 2026 && cs.data?.end_time === 2026, `${E.name} · confirmed: the epoch «Current state» created, 2026–2026`);
-  ok(rmC && gC.edges.some((e) => e.source === rmC.id && e.edge_type === "has_first_epoch" && e.target === cs.id), `${E.name} · …the model's first epoch`);
+  ok(rmC && gC.edges.some((e) => e.target === rmC.id && e.edge_type === "has_representation_model" && e.source === cs.id), `${E.name} · …the model's epoch (epoch -has_representation_model-> RM)`);
   await page.evaluate(() => window.__EM_DRAG__.undo());
   const gCU = await dj();
   ok(gCU.nodes.length === c0 && !gCU.nodes.some((n) => n.name === "Current state"), `${E.name} · ONE undo takes the placement and the epoch away`);
@@ -371,12 +387,12 @@ class G:
 doc = json.load(open(sys.argv[1]))
 g = G(doc.get("graph") or next(v for v in doc["graphs"].values() if any(n["id"] == "MODEL" for n in v["nodes"])))
 from s3dgraphy.geometry.registration import registration_of
-rgt = next(n for n in g.nodes if n.node_type == "registration_transform" and n.node_id.endswith("-registration-1"))
+rgt = next(n for n in g.nodes if n.node_type == "registration_transform" and n.data.get("scale_sensor") == "measured_distance")
 t, where = registration_of(g, "MODEL")
 print(json.dumps({"metric": is_metric(g, "MODEL"), "origin": scale_origin_of(g, rgt.node_id), "reg_of": t.node_id}))
 `, path.join(tmp, "saved.em.json")], { env: { ...process.env, PYTHONPATH: path.join(S3D, "src") } }).toString();
   const r = JSON.parse(out.trim().split("\n").pop());
-  ok(r.metric === false && r.origin === "prior", "s3Dgraphy reads the saved document: is_metric false (the placement in force has no scale: not known), the first one's scale_origin_of still prior");
-  ok(/-registration-4$/.test(r.reg_of), `s3Dgraphy's registration_of takes the last added (${r.reg_of}), the one the page draws`);
+  ok(r.metric === true && r.origin === "prior", "s3Dgraphy reads the saved document: is_metric true (the placement gone back to, in force), the first one's scale_origin_of prior");
+  ok(/-registration-1$/.test(r.reg_of), `s3Dgraphy's registration_of takes the last added (${r.reg_of}, «Go back to this one»), the one the page draws`);
 }
 console.log(`place-model-page: ${checks} checks passed`);
