@@ -4765,6 +4765,12 @@ window.__EM_SCENE__ = () => {
     return g?.regionId && store ? chain.measureOf(store.doc, g.regionId) : null;
   },
   measureRegion: (id: string) => (store ? chain.measureOf(store.doc, id) : null),
+  /** MICRO-PT131 · a volume whose shape is a .glb: read beside the em.json, measured only if closed */
+  measureVolumeFile: async (id: string) => {
+    if (!store) return null;
+    const m = await chain.measureVolumeFile(store.doc, id, (url) => readingFiles.read(url));
+    return m ? { ...m, text: m.why ? t(m.why.key, m.why.vars as Record<string, string>) : m.overlap ? t("measure.vol.overlap") : null } : null;
+  },
   /** MICRO-3DTILES · a document asked for, as «Apri» asks: the Doc that shows it */
   openDoc: (docId: string) => requestDoc(docId, { from: activeWin(), reading: null })?.id ?? null,
   /** K1/K2 · join a room with a token (as the sign-in would), the status line,

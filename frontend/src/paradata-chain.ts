@@ -32,6 +32,7 @@ import {
 import { uuid5 } from "./commands";
 import { polylineLength, pyFixed, type GlbKind, type Vec3 } from "./reading-glb";
 import { ringsArea, surfaceRegionData, surfaceRegionId, type Ring } from "./surface-rings";
+import { glbVolume, volumeOfShape, type MeshVolume, type ShapeVolume } from "./volume";
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 
 export const HAS_PROPERTY = "has_property";
@@ -389,6 +390,10 @@ export function inlineMaxVertices(): number {
 export function measureOf(doc: EmDocument, regionId: string): {
   region_id: string; geometry_kind: GeometryKind; vertex_count: number | null;
   length: number | null; unit: string | null; crs: string | null; value: string | null;
+  /** MICRO-PT131 · a volume: s3Dgraphy's `volume`, `volume_unit`, `volume_parts` */
+  volume?: number | null; volume_unit?: string; volume_parts?: ShapeVolume;
+  /** …the shape's geometry is a .glb: measured from the file (`measureVolumeFile`), only if closed */
+  volume_glb?: { shape: string; url: string };
 } | null {
   const r = nodeOf(doc, regionId);
   if (r?.node_type !== "annotation_region") return null;
@@ -403,8 +408,8 @@ export function measureOf(doc: EmDocument, regionId: string): {
   // 1.6.93): a single point's value is its elevation with its frame — «412.305 m
   // (EPSG:3844)» for a world CRS or a georeferenced graph (y + shift_z), «1.210 m
   // (local)» otherwise; a surface's is its area, every ring's (islands less
-  // holes), «0.512 m2». A volume (the SemanticShape it reaches) is not measured
-  // here yet: null, as before.
+  // holes), «0.512 m2». MICRO-PT131 · a volume: the SemanticShape it reaches,
+  // its convex hulls and spheres summed (`volume_of_shape`), «8.000 m3».
   let value: string | null = MEASURE_KINDS.includes(kind) && length != null ? `${pyFixed(length, 3)} ${unit || DEFAULT_UNIT}` : null;
   const raw = Array.isArray(d.coords) ? (d.coords as unknown[]).filter((p): p is number[] => Array.isArray(p) && p.length >= 3).map((p) => p.map(Number) as Vec3) : [];
   if ((kind as string) === "point" && raw.length === 1) {
@@ -418,10 +423,64 @@ export function measureOf(doc: EmDocument, regionId: string): {
     const rings = Array.isArray(d.rings) && (d.rings as unknown[]).length > 1 ? (d.rings as Ring[]) : [raw as Ring];
     value = `${pyFixed(ringsArea(rings), 3)} m2`;
   } else if ((kind as string) === "surface" && d.area != null) value = `${pyFixed(Number(d.area), 3)} m2`;
+  let vol: { volume?: number | null; volume_unit?: string; volume_parts?: ShapeVolume; volume_glb?: { shape: string; url: string } } = {};
+  if ((kind as string) === "volume") {
+    // s3Dgraphy `_semantic_shape_of`: the first shape the region reaches
+    const shapeId = out(doc, regionId, HAS_SEMANTIC_SHAPE).find((t) => nodeOf(doc, t)) ?? null;
+    const shape = shapeId ? nodeOf(doc, shapeId) : undefined;
+    if (shape) {
+      const sd = (shape.data ?? {}) as Record<string, unknown>;
+      const parts = volumeOfShape(sd);
+      const url = parts.hulls || parts.spheres ? null : shapeGlbUrl(doc, shape);
+      if (url) {
+        // [scelta PT131] no hull, no sphere, a .glb: the file says (closed or why not);
+        // s3Dgraphy would write «0.000 m3» here — said in the report
+        vol = { volume: null, volume_unit: "m3", volume_glb: { shape: shape.id, url } };
+      } else {
+        vol = { volume: parts.volume, volume_unit: "m3", volume_parts: parts };
+        value = `${pyFixed(parts.volume, 3)} m3`;
+      }
+    }
+  }
   return { region_id: regionId, geometry_kind: kind,
            vertex_count: coords ? coords.length : d.vertex_count == null ? null : Number(d.vertex_count),
            length, unit, crs: d.crs == null ? null : String(d.crs),
-           value };
+           value, ...vol };
+}
+
+/** MICRO-PT131 · the measure of a volume whose shape is a .glb: the file read
+ *  (`read`: project-relative url → bytes, null when unreachable) and measured
+ *  only if its surface is closed. `why` is the i18n key that says why not
+ *  (with `vars`); `overlap` is said when the parts (or the shells) are summed.
+ *  Any other region: `measureOf` as it is. */
+export async function measureVolumeFile(doc: EmDocument, regionId: string,
+                                        read: (url: string) => Promise<Uint8Array | null>): Promise<(NonNullable<ReturnType<typeof measureOf>> & {
+  volume_file?: MeshVolume | { closed: false; volume: null; why: "no_file" };
+  why?: { key: string; vars: Record<string, string | number> } | null; overlap?: boolean;
+}) | null> {
+  const m = measureOf(doc, regionId);
+  if (!m) return null;
+  if (!m.volume_glb) return { ...m, overlap: !!m.volume_parts?.overlap_not_removed, why: null };
+  const url = m.volume_glb.url;
+  const bytes = await read(url).catch(() => null);
+  if (!bytes) return { ...m, volume_file: { closed: false, volume: null, why: "no_file" }, why: { key: "measure.vol.noFile", vars: { url } } };
+  const r = glbVolume(bytes);
+  if (r.closed) return { ...m, volume: r.volume, value: `${pyFixed(r.volume, 3)} m3`, volume_file: r, overlap: r.overlap_not_removed, why: null };
+  const KEY: Record<string, string> = { open: "measure.vol.open", non_manifold: "measure.vol.nonManifold", not_oriented: "measure.vol.notOriented",
+                                        no_triangles: "measure.vol.noTriangles", unreadable: "measure.vol.unreadable" };
+  return { ...m, value: null, volume_file: r, why: { key: KEY[r.why], vars: { url, n: r.boundary_edges ?? 0, why: r.detail ?? "" } } };
+}
+
+/** MICRO-PT131 · the .glb of a SemanticShape: its `proxy_model` resource
+ *  (`has_linked_resource`, connections 1.6.28), else the legacy `data.url`. */
+export function shapeGlbUrl(doc: EmDocument, shape: EmNode): string | null {
+  for (const r of out(doc, shape.id, "has_linked_resource")) {
+    const n = nodeOf(doc, r);
+    const u = (n as { url?: unknown } | undefined)?.url ?? ((n?.data ?? {}) as Record<string, unknown>).url;
+    if (typeof u === "string" && u.trim()) return u.trim();
+  }
+  const legacy = ((shape.data ?? {}) as Record<string, unknown>).url;
+  return typeof legacy === "string" && legacy.trim() ? legacy.trim() : null;
 }
 
 /** s3Dgraphy `api._geo_anchor`: the graph's GeoPositionNode (`geo_<graph id>`

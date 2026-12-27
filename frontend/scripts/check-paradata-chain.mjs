@@ -45,6 +45,7 @@ const bundle = await esbuild.build({
       export * as rglb from "./reading-glb";
       export { ReadingFiles } from "./reading-files";
       export * as LEGACY from "./reading-files";
+      export * as vol from "./volume";
     `,
     resolveDir: SRC,
     loader: "ts",
@@ -66,7 +67,7 @@ const M = await import(
   "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64")
 );
 const { chain, DocumentStore, naming, isStratigraphicType, handleEdgeTypes, existingLinks, aiv, issues,
-        receipts, tropy, shelf, ViewerKeeper, rglb, ReadingFiles, LEGACY } = M;
+        receipts, tropy, shelf, ViewerKeeper, rglb, ReadingFiles, LEGACY, vol } = M;
 const S3D = new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = `${S3D}.venv/bin/python`;
 /** ask s3Dgraphy (when its venv is there) a question about a document */
@@ -545,6 +546,133 @@ g, w = api.load_emjson(a["doc"])
 print(json.dumps({n.node_id: api.measure(g, n.node_id)["value"] for n in g.nodes if n.node_type == "annotation_region"}))`);
       eq(mine, Object.fromEntries(Object.keys(mine).map((k) => [k, py[k]])), `measure · = api.measure (${Object.keys(mine).join(", ")})`);
     }
+  }
+}
+
+// MICRO-PT131 · measureOf for a VOLUME, as api.measure (volume_of_shape): the
+// convex hulls and the spheres of the SemanticShape the region reaches, summed,
+// the overlap said; the same cases and the same numbers as s3Dgraphy's tests
+{
+  const cubeOf = (s, o = [0, 0, 0]) => [0, s].flatMap((x) => [0, s].flatMap((y) => [0, s].map((z) => [x + o[0], y + o[1], z + o[2]])));
+  const flat = (pts) => pts.flat();
+  eq(vol.hullVolume(cubeOf(1)), 1, "volume · the hull of the unit cube: 1 (s3Dgraphy test_the_volume_of_a_hull_and_of_a_sphere)");
+  eq(vol.hullVolume(cubeOf(1).slice(0, 3)), 0, "…three points: 0");
+  const both = vol.volumeOfShape({ convexshapes: [flat(cubeOf(1))], spheres: [[5, 0, 0, 1]] });
+  ok(Math.abs(both.volume - (1 + 4 / 3 * Math.PI)) < 1e-12 && both.overlap_not_removed === true, `…a hull and a sphere summed, the overlap not removed (${both.volume})`);
+  // a cloud of points: the interior ones do not count (seeded, the same for the bridge)
+  let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const cloud = Array.from({ length: 60 }, () => [rnd() * 3 - 1, rnd() * 2, rnd() * 1.5 + 0.25]);
+  const region = (id, shape) => ({ id, node_type: "annotation_region", name: id, description: "", data: { geometry_kind: "volume", resource_id: "RM1" } });
+  const shapeN = (id, data) => ({ id, node_type: "semantic_shape", name: id, description: "", data });
+  const cases = [
+    ["v-cube2", { convexshapes: [flat(cubeOf(2))], spheres: [] }],
+    ["v-both", { convexshapes: [flat(cubeOf(1))], spheres: [[5, 0, 0, 1]] }],
+    ["v-two", { convexshapes: [flat(cubeOf(1)), flat(cubeOf(1, [0.5, 0, 0]))], spheres: [] }],
+    ["v-flat", { convexshapes: [flat([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]])], spheres: [] }],
+    ["v-cloud", { convexshapes: [flat(cloud)], spheres: [] }],
+    ["v-ball", { convexshapes: [], spheres: [[0, 0, 0, 0.5]] }],
+    ["v-empty", { convexshapes: [], spheres: [] }],
+  ];
+  const doc = { header: { format: "em.json", version: "1.1" }, graph: { id: "gv", graph_id: "gv", name: "gv",
+    nodes: [{ id: "RM1", node_type: "representation_model", name: "rm", description: "", data: {} },
+            ...cases.flatMap(([id, d]) => [region(id), shapeN(`S-${id}`, d)])],
+    edges: cases.map(([id], i) => ({ id: `ev${i}`, source: id, target: `S-${id}`, edge_type: "has_semantic_shape" })) } };
+  const mine = Object.fromEntries(cases.map(([id]) => [id, chain.measureOf(doc, id).value]));
+  eq([mine["v-cube2"], mine["v-flat"], mine["v-ball"]], ["8.000 m3", "0.000 m3", "0.524 m3"], "volume · a cube of 2 m: 8.000 m3 (test_a_volume_region_measures_its_semantic_shape); a flat hull 0; a sphere");
+  eq(chain.measureOf(doc, "v-two").volume_parts.overlap_not_removed, true, "…two hulls that overlap: summed (2.000 m3), and said");
+  eq(chain.measureOf(doc, "v-two").value, "2.000 m3", "…counted twice, as s3Dgraphy does");
+  eq(chain.measureOf(doc, "v-cube2").volume_parts.overlap_not_removed, false, "…one part: nothing to say");
+  if (existsSync(PY)) {
+    const py = pyRun({ doc }, `
+g, w = api.load_emjson(a["doc"])
+out = {}
+for n in g.nodes:
+    if n.node_type == "annotation_region":
+        m = api.measure(g, n.node_id)
+        out[n.node_id] = [m["value"], (m.get("volume_parts") or {}).get("overlap_not_removed"), m.get("volume")]
+print(json.dumps(out))`);
+    eq(mine, Object.fromEntries(Object.keys(mine).map((k) => [k, py[k][0]])), `volume · = api.measure, every case (${Object.values(mine).join(", ")})`);
+    for (const [id] of cases) {
+      const m = chain.measureOf(doc, id);
+      ok(Math.abs(m.volume - py[id][2]) <= 1e-12 * Math.max(1, py[id][2]) && m.volume_parts.overlap_not_removed === py[id][1], `…${id}: ${m.volume} = ${py[id][2]}`);
+    }
+  }
+
+  // ── a volume in a .glb: measured only if its surface is closed ──
+  const glb = (tris, { indexed = false, node = {} } = {}) => {
+    const pos = []; const idx = []; const key = new Map();
+    for (const t of tris) for (const p of t) {
+      if (indexed) { const k = p.join(); if (!key.has(k)) { key.set(k, pos.length / 3); pos.push(...p); } idx.push(key.get(k)); }
+      else pos.push(...p);
+    }
+    const pb = Buffer.from(new Float32Array(pos).buffer);
+    const ib = indexed ? Buffer.from(new Uint16Array(idx.length % 2 ? [...idx, 0] : idx).buffer) : Buffer.alloc(0);
+    const binRaw = Buffer.concat([pb, ib]);
+    const bin = Buffer.concat([binRaw, Buffer.alloc((4 - binRaw.length % 4) % 4)]);
+    const j = { asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, ...node }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, ...(indexed ? { indices: 1 } : {}), mode: 4 }] }],
+      buffers: [{ byteLength: bin.length }],
+      bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: pb.length }, ...(indexed ? [{ buffer: 0, byteOffset: pb.length, byteLength: idx.length * 2 }] : [])],
+      accessors: [{ bufferView: 0, componentType: 5126, count: pos.length / 3, type: "VEC3" },
+                  ...(indexed ? [{ bufferView: 1, componentType: 5123, count: idx.length, type: "SCALAR" }] : [])] };
+    let js = Buffer.from(JSON.stringify(j)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
+    const head = Buffer.alloc(12); head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + js.length + 8 + bin.length, 8);
+    const c1 = Buffer.alloc(8); c1.writeUInt32LE(js.length, 0); c1.writeUInt32LE(0x4e4f534a, 4);
+    const c2 = Buffer.alloc(8); c2.writeUInt32LE(bin.length, 0); c2.writeUInt32LE(0x004e4942, 4);
+    return new Uint8Array(Buffer.concat([head, c1, js, c2, bin]));
+  };
+  // a box of a × b × c, its 12 triangles facing outwards
+  const box = (a, b, c) => {
+    const v = (x, y, z) => [x * a, y * b, z * c];
+    const q = (p0, p1, p2, p3) => [[p0, p1, p2], [p0, p2, p3]];
+    return [...q(v(0,0,0), v(0,1,0), v(1,1,0), v(1,0,0)), ...q(v(0,0,1), v(1,0,1), v(1,1,1), v(0,1,1)),
+            ...q(v(0,0,0), v(1,0,0), v(1,0,1), v(0,0,1)), ...q(v(0,1,0), v(0,1,1), v(1,1,1), v(1,1,0)),
+            ...q(v(0,0,0), v(0,0,1), v(0,1,1), v(0,1,0)), ...q(v(1,0,0), v(1,1,0), v(1,1,1), v(1,0,1))];
+  };
+  const closed = vol.glbVolume(glb(box(2, 3, 0.5)));
+  eq([closed.closed, Math.round(closed.volume * 1e6) / 1e6, closed.shells, closed.overlap_not_removed], [true, 3, 1, false], "glb · a closed box 2 × 3 × 0.5 (non-indexed: welded by position): 3 m3");
+  eq(Math.round(vol.glbVolume(glb(box(2, 3, 0.5), { indexed: true })).volume * 1e6) / 1e6, 3, "…the same indexed");
+  eq(Math.round(vol.glbVolume(glb(box(1, 1, 1), { node: { scale: [2, 2, 2], translation: [10, 0, 0] } })).volume * 1e6) / 1e6, 8, "…a node's transform applied (scale 2: 8 m3)");
+  eq(Math.round(vol.glbVolume(glb(box(1, 1, 1).map((t) => [t[0], t[2], t[1]]))).volume * 1e6) / 1e6, 1, "…walked inwards: the same volume");
+  const open = vol.glbVolume(glb(box(1, 1, 1).slice(2)));
+  eq([open.closed, open.volume, open.why, open.boundary_edges], [false, null, "open", 4], "glb · a box with no bottom: open, 4 edges on its border, no number");
+  const flipped = box(1, 1, 1); flipped[3] = [flipped[3][0], flipped[3][2], flipped[3][1]];
+  eq(vol.glbVolume(glb(flipped)).why, "not_oriented", "…one triangle the wrong way: not oriented, no number");
+  eq(vol.glbVolume(glb([...box(1, 1, 1), box(1, 1, 1)[0]])).why, "non_manifold", "…an edge in three triangles: not a solid");
+  eq(vol.glbVolume(new Uint8Array([1, 2, 3])).why, "unreadable", "…not a glb: unreadable");
+  const twoBoxes = vol.glbVolume(glb([...box(1, 1, 1), ...box(1, 1, 1).map((t) => t.map((p) => [p[0] + 3, p[1], p[2]]))]));
+  eq([Math.round(twoBoxes.volume * 1e6) / 1e6, twoBoxes.shells, twoBoxes.overlap_not_removed], [2, 2, true], "…two shells: summed, the overlap said");
+  const cavity = vol.glbVolume(glb([...box(4, 4, 4), ...box(1, 1, 1).map((t) => [t[0], t[2], t[1]].map((p) => [p[0] + 1, p[1] + 1, p[2] + 1]))]));
+  eq([Math.round(cavity.volume * 1e6) / 1e6, cavity.overlap_not_removed], [63, false], "…a cavity walked inwards: taken away (64 − 1), no overlap");
+  // measureVolumeFile: the region whose shape is a .glb (its proxy_model resource)
+  const gdoc = { header: { format: "em.json", version: "1.1" }, graph: { id: "gg", graph_id: "gg", name: "gg",
+    nodes: [region("vg"), shapeN("S-vg", { convexshapes: [], spheres: [] }), { id: "R-vg", node_type: "link", name: "proxy", description: "", url: "proxies/box.glb", data: { url: "proxies/box.glb", url_type: "proxy_model" } },
+            region("vo"), shapeN("S-vo", { convexshapes: [], spheres: [], url: "proxies/open.glb" }),
+            region("vm"), shapeN("S-vm", { convexshapes: [], spheres: [], url: "proxies/missing.glb" })],
+    edges: [{ id: "g1", source: "vg", target: "S-vg", edge_type: "has_semantic_shape" },
+            { id: "g2", source: "S-vg", target: "R-vg", edge_type: "has_linked_resource" },
+            { id: "g3", source: "vo", target: "S-vo", edge_type: "has_semantic_shape" },
+            { id: "g4", source: "vm", target: "S-vm", edge_type: "has_semantic_shape" }] } };
+  const files = { "proxies/box.glb": glb(box(2, 3, 0.5)), "proxies/open.glb": glb(box(1, 1, 1).slice(2)) };
+  const read = async (u) => files[u] ?? null;
+  eq([chain.measureOf(gdoc, "vg").value, chain.measureOf(gdoc, "vg").volume_glb], [null, { shape: "S-vg", url: "proxies/box.glb" }], "measureOf · a shape that is a .glb: no number without the file, the file named");
+  const mg = await chain.measureVolumeFile(gdoc, "vg", read);
+  eq([mg.value, mg.why], ["3.000 m3", null], "measureVolumeFile · the closed .glb: 3.000 m3");
+  const mo = await chain.measureVolumeFile(gdoc, "vo", read);
+  eq([mo.value, mo.why], [null, { key: "measure.vol.open", vars: { url: "proxies/open.glb", n: 4, why: "" } }], "…the open one (legacy url): no number, and why");
+  const mm = await chain.measureVolumeFile(gdoc, "vm", read);
+  eq([mm.value, mm.why?.key], [null, "measure.vol.noFile"], "…the missing one: said");
+  const mb = await chain.measureVolumeFile(doc, "v-both", read);
+  eq([mb.value, mb.overlap, mb.why], ["5.189 m3", true, null], "…a shape of hulls and spheres: measureOf's number, the overlap said");
+  // s3Dgraphy's own .glb of a shape (geometry_to_gltf: its hulls as TRIANGLES): closed, the same volume
+  if (existsSync(PY)) {
+    const b64 = pyRun({ pts: flat(cloud) }, `
+import base64
+from s3dgraphy.nodes.semantic_shape_node import SemanticShapeNode
+s = SemanticShapeNode("S", name="s", convexshapes=[a["pts"]])
+print(json.dumps(base64.b64encode(api.geometry_to_gltf(s)).decode()))`);
+    const r = vol.glbVolume(new Uint8Array(Buffer.from(b64, "base64")));
+    eq([r.closed, `${rglb.pyFixed(r.volume, 3)} m3`], [true, mine["v-cloud"]], `glb · s3Dgraphy's .glb of the cloud's hull: closed, ${mine["v-cloud"]} as volume_of_shape`);
   }
 }
 
