@@ -24,11 +24,16 @@ export interface CardFormModel {
   units(): Array<{ id: string; name: string }>;
   /** the method is the provenance's (the ingress): said, not chosen here */
   methodFrom?: string | null;
+  /** the file's format (glb, ply, obj…), when known: a glb's unit is metres by norm */
+  format?(): string | null;
   /** why the placement cannot be declared here (placed by points, in the Space) */
   placementLocked?: string | null;
   changed(): void;
   t(key: string, vars?: Record<string, string>): string;
 }
+
+/** the units a file's coordinates are offered in (the unit is text in s3Dgraphy: another stays as it is) */
+const UNITS = ["m", "cm", "mm"];
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -125,6 +130,30 @@ export function drawCardForm(host: HTMLElement, m: CardFormModel): void {
     row(f, t(`mc.${f}`),
       input(n, `${f}.name`, t(`mc.ph.${f}`), (x) => { n = x; setSw(); }),
       input(v, `${f}.version`, t("mc.ph.version"), (x) => { v = x; setSw(); }));
+  }
+
+  // MICRO-PT133 p.6 · the unit of the file: said when the file says it (a glb is
+  // in metres by norm, glTF 2.0 §3.4; a usdz's metersPerUnit), asked when it
+  // does not (obj, ply, stl…)
+  const uv = m.get("unit");
+  if (uv.source === "file" && uv.value && !uv.varies) {
+    const said = el("span", "mc-said", String(uv.value));
+    if (m.format?.() === "glb") said.title = t("mc.unit.gltf");
+    row("unit", t("mc.field.unit"), said);
+  } else {
+    const us = el("select");
+    us.dataset.card = "unit";
+    const offered = ["", ...UNITS];
+    const cur = uv.varies ? "" : String(uv.value ?? "");
+    if (cur && !offered.includes(cur)) offered.push(cur);
+    for (const x of offered) {
+      const o = el("option", "", x ? (UNITS.includes(x) ? t(`mc.unit.${x}`) : x) : t("mc.place.unknown"));
+      o.value = x;
+      us.appendChild(o);
+    }
+    us.value = cur;
+    us.onchange = () => { m.set("unit", us.value || null); m.changed(); };
+    row("unit", t("mc.field.unit"), us);
   }
 
   // what it represents

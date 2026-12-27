@@ -217,11 +217,11 @@ export const SENSORS_FOR: Record<string, readonly string[]> = {
   position: ["gnss"],
 };
 
-/** the fields of a file's card still to be asked (s3Dgraphy `to_ask`) — but
- *  the unit: it is what the FILE says of its coordinates (kept, with the raw
- *  heading and GNSS, in the registration's `raw_values` since s3Dgraphy
- *  1.6.0.dev242), not a question for whoever imports */
-export const stillToAsk = (card: ModelCard): string[] => FIELDS.filter((f) => f !== "unit" && (card.sources[f] ?? TO_ASK) === TO_ASK);
+/** the fields of a file's card still to be asked (s3Dgraphy `to_ask`, word
+ *  for word). MICRO-PT133 p.6 · the unit among them: asked when the file does
+ *  not say it (a glb always does — metres by norm; obj, ply, stl often not),
+ *  and the form has its field (it was left out while it had none) */
+export const stillToAsk = (card: ModelCard): string[] => FIELDS.filter((f) => (card.sources[f] ?? TO_ASK) === TO_ASK);
 
 /** a person as the card writes them: a name, an ORCID iD when there is one */
 export function person(name: string, orcid: string): Person | null {

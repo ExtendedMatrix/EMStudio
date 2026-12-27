@@ -742,7 +742,7 @@ export function buildModelCardDelta(cardIn: ModelCard | Record<string, unknown>,
         return no(`the withdrawal needs an ISO 8601 instant, not ${pyRepr(at)}: its birth stamp is what puts it in force`);
       if (oldStamp !== null && newStamp <= oldStamp)
         return no(`the withdrawal (${pyStr(at)}) is not later than the placement it withdraws (${withdrawnId}): it would not be in force`);
-      const why = text(o.reason) || "the identity card was corrected: nothing is measured";
+      const why = text(o.reason) || WITHDRAWAL_FIXED_WHY;
       const oldName = text(inForce!.name as Py);
       rtName = "Placement withdrawn (identity card)";
       rtDescription = `withdraws the placement ${withdrawnId}` + (oldName ? ` (${oldName})` : "")
@@ -954,6 +954,25 @@ export function placementWithdrawnOf(g: CardGraph, modelId: string): Withdrawn |
       why: text(act.description as Py) };
   }
   return null;
+}
+
+/** s3Dgraphy's fixed reason of a withdrawal, when the person wrote none (model_card.py) */
+export const WITHDRAWAL_FIXED_WHY = "the identity card was corrected: nothing is measured";
+
+/** MICRO-PT133 p.6 · the reason inside a withdrawal's description, as
+ *  s3Dgraphy writes it («withdraws the placement <id> (<name>): <why>. Nothing
+ *  is measured; …»): the person's words (`said`), or `fixed` when they wrote
+ *  none (the page says it in the reader's language). A description of another
+ *  shape is given back whole as `said`. Read-only: the description is s3Dgraphy's. */
+export function withdrawalReason(g: CardGraph, w: Withdrawn): { said: string | null; fixed: boolean } {
+  const d = w.why ?? "";
+  if (!d) return { said: null, fixed: false };
+  const oldName = text(g.nodes.find((n) => n.id === w.placement)?.name as Py);
+  const head = `withdraws the placement ${w.placement}` + (oldName ? ` (${oldName})` : "") + ": ";
+  const tail = ". Nothing is measured; the withdrawn placement stays as provenance.";
+  if (!d.startsWith(head) || !d.endsWith(tail)) return { said: d, fixed: false };
+  const why = d.slice(head.length, d.length - tail.length);
+  return why === WITHDRAWAL_FIXED_WHY ? { said: null, fixed: true } : { said: why, fixed: false };
 }
 
 /** a card's values without the PyFloat marks (what a probe or a JSON reads) */

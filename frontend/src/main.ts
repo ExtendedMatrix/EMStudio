@@ -375,7 +375,7 @@ import {
 } from "./ingress";
 import { closeIngress, ingressIsOpen, openIngress, redrawIngress } from "./ingress-ui";
 import { applyCardDelta, cardForAsset, cardGraph, cardLine, correctionCard, correctionSaysPlacement, placementEditable, provenanceOfCard, type CardStore } from "./ingress-card";
-import { buildModelCardDelta, modelCardOf, placementWithdrawnOf, readModelCard, type CardGraph as ModelCardGraph, type ModelCard, type Withdrawn } from "./model-card";
+import { buildModelCardDelta, modelCardOf, placementWithdrawnOf, readModelCard, withdrawalReason, type CardGraph as ModelCardGraph, type ModelCard, type Withdrawn } from "./model-card";
 import { drawCardForm } from "./model-card-ui";
 import { registrationInForce, registrationsOn } from "./in-force";
 import { proposalNow, proposeConversion, renderGeorefSection, renderSitePinProposal, type GeorefDeps } from "./georef-panel";
@@ -8528,7 +8528,7 @@ function renderPlacementState(host: HTMLElement, st: DocumentStore, id: string):
     // a measured placement WITHDRAWN (s3Dgraphy placement_withdrawn_of): «to be placed», and who, when, why
     const wd = !s.placed ? placementWithdrawnOf(g as unknown as ModelCardGraph, s.resourceId) : null;
     pl.textContent = s.placed ? t("gcp.placed") : wd ? t("gcp.toPlace") : t("gcp.notPlaced");
-    pl.title = wd ? withdrawnWords(wd) : t("gcp.placedTitle");
+    pl.title = wd ? withdrawnWords(wd, g as unknown as ModelCardGraph) : t("gcp.placedTitle");
     if (wd) { pl.classList.add("gcp-withdrawn"); pl.dataset.withdrawn = wd.placement; line.dataset.toPlace = "1"; }
     line.appendChild(pl);
     if (s.rms != null) { const r = document.createElement("span"); r.className = "gcp-note"; r.textContent = t("gcp.res", { r: residualOf(s.rms) }); line.appendChild(r); }
@@ -8604,7 +8604,7 @@ function renderModelCardPanel(host: HTMLElement, st: DocumentStore, id: string):
     const w = document.createElement("div");
     w.className = "mc-withdrawn";
     w.dataset.cardWithdrawn = card.withdrawn.placement;
-    w.textContent = withdrawnWords(card.withdrawn);
+    w.textContent = withdrawnWords(card.withdrawn, g as unknown as ModelCardGraph);
     box.appendChild(w);
   }
   const regs = registrationsOn(g as unknown as PlaceGraph, m.resourceId);
@@ -8640,8 +8640,11 @@ function renderModelCardPanel(host: HTMLElement, st: DocumentStore, id: string):
 }
 
 /** a withdrawal in words: by whom, when, why (s3Dgraphy placement_withdrawn_of) */
-function withdrawnWords(w: Withdrawn): string {
-  return t("mc.withdrawn", { by: w.by || "—", at: (w.at ?? "").slice(0, 16).replace("T", " ") || "—", why: w.why || "—" });
+function withdrawnWords(w: Withdrawn, g?: ModelCardGraph): string {
+  // MICRO-PT133 p.6 · the person's reason; s3Dgraphy's fixed one only when they wrote none, in the reader's language
+  const r = withdrawalReason(g ?? (store?.doc.graph as unknown as ModelCardGraph) ?? { nodes: [], edges: [] }, w);
+  const why = r.fixed ? t("mc.withdrawnFixedWhy") : r.said || "—";
+  return t("mc.withdrawn", { by: w.by || "—", at: (w.at ?? "").slice(0, 16).replace("T", " ") || "—", why });
 }
 
 /** the checksum of a model's resource: implicit, or its entry file's */
@@ -8667,6 +8670,8 @@ function openCardCorrection(resId: string, name: string): HTMLElement | null {
   const work: ModelCard = JSON.parse(JSON.stringify(read)) as ModelCard;
   const inForce = registrationInForce(st.doc.graph as unknown as PlaceGraph, resId);
   const placementMay = placementEditable(g, inForce);
+  // MICRO-PT133 p.6 · the reason of a withdrawal, written by whoever withdraws (kept across redraws)
+  let reason = "";
   document.querySelector(".modal[data-card-correction]")?.remove();
   const modal = document.createElement("div");
   modal.className = "modal";
@@ -8692,15 +8697,33 @@ function openCardCorrection(resId: string, name: string): HTMLElement | null {
       },
       units: () => cardUnits(),
       placementLocked: placementMay ? null : t("mc.placedElsewhere"),
+      format: () => work.format,
       changed: () => draw(),
       t: (k, v) => t(k, v as never),
     });
+    // MICRO-PT133 p.6 · the save would WITHDRAW the placement in force (s3Dgraphy's own delta says so,
+    // asked dry): whoever withdraws may say why; s3Dgraphy's fixed sentence only when nothing is written
+    if (correctionWithdraws(st, resId, read, work, placementMay)) {
+      const lab = document.createElement("label");
+      lab.className = "mc-why";
+      lab.dataset.cardWhy = resId;
+      lab.append(Object.assign(document.createElement("span"), { className: "mc-label", textContent: t("mc.withdrawWhy") }));
+      const ta = document.createElement("textarea");
+      ta.rows = 2;
+      ta.value = reason;
+      ta.placeholder = t("mc.withdrawnFixedWhy");
+      ta.dataset.card = "withdraw-why";
+      ta.oninput = () => { reason = ta.value; };
+      lab.appendChild(ta);
+      lab.append(Object.assign(document.createElement("span"), { className: "mc-note", textContent: t("mc.withdrawWhyHint") }));
+      body.appendChild(lab);
+    }
     const foot = document.createElement("div"); foot.className = "modal-foot";
     const cancel = Object.assign(document.createElement("button"), { textContent: t("mc.cancel") });
     cancel.dataset.a = "cancel"; cancel.onclick = close;
     const save = Object.assign(document.createElement("button"), { textContent: t("mc.save"), className: "primary" });
     save.dataset.a = "save";
-    save.onclick = () => { if (saveCardCorrection(st, resId, name, read, work, placementMay)) close(); };
+    save.onclick = () => { if (saveCardCorrection(st, resId, name, read, work, placementMay, reason)) close(); };
     foot.append(cancel, save);
     box.append(head, body, foot);
   };
@@ -8713,12 +8736,20 @@ function openCardCorrection(resId: string, name: string): HTMLElement | null {
 
 /** the correction written: s3Dgraphy's delta of the corrected card, applied as
  *  a correction (ingress-card.ts applyCardDelta), one undo step */
-function saveCardCorrection(st: DocumentStore, resId: string, name: string, read: ModelCard, typed: ModelCard, placementMay: boolean): boolean {
+/** MICRO-PT133 p.6 · would saving this correction withdraw the placement in force? s3Dgraphy's delta, asked dry */
+function correctionWithdraws(st: DocumentStore, resId: string, read: ModelCard, typed: ModelCard, placementMay: boolean): boolean {
+  if (!correctionSaysPlacement(read, typed, placementMay)) return false;
+  const out = buildModelCardDelta(correctionCard(read, typed, placementMay), { checksum: modelChecksum(st, resId), node_id: resId,
+    author: cardAuthor(), at: new Date().toISOString(), graph: cardGraph(st.doc.graph as unknown as ModelCardGraph, resId, true) });
+  return out.ok && !!out.withdrawn_id;
+}
+
+function saveCardCorrection(st: DocumentStore, resId: string, name: string, read: ModelCard, typed: ModelCard, placementMay: boolean, reason = ""): boolean {
   if (JSON.stringify({ ...read, sources: {} }) === JSON.stringify({ ...typed, sources: {} })) { toast(t("mc.nothingChanged")); return true; }
   const card = correctionCard(read, typed, placementMay);
   const says = correctionSaysPlacement(read, typed, placementMay);
   const out = buildModelCardDelta(card, { checksum: modelChecksum(st, resId), node_id: resId, author: cardAuthor(), at: new Date().toISOString(),
-    graph: cardGraph(st.doc.graph as unknown as ModelCardGraph, resId, says) });
+    graph: cardGraph(st.doc.graph as unknown as ModelCardGraph, resId, says), reason: reason.trim() || null });
   if (!out.ok) { toast(t("mc.lineRefused", { name, why: out.message })); return false; }
   st.batch(() => { applyCardDelta(cardStore(st), out, { correct: true, previous: read }); });
   // nothing measured on a measured placement: s3Dgraphy's card WITHDRAWS it (a new registration, in force,

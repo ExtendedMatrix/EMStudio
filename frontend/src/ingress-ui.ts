@@ -610,6 +610,7 @@ export function openIngress(s: IngressState, deps: IngressDeps): HTMLElement {
       set: (f, v) => declare(s.card, f, v, it?.path),
       reset: (f) => undeclare(s.card, f, it?.path),
       units: () => deps.units?.() ?? [],
+      format: () => (it ? cardForAsset(s.card, it).format : null),
       methodFrom: t("mc.fromProvenance", { p: t(`ingress.provenance.${it ? it.provenance : s.doc.provenance}`) }),
       placementLocked: byPoints ? t("mc.byPoints") : null,
       changed: () => draw(),
