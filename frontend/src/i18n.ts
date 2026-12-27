@@ -10485,6 +10485,10 @@ const EN: Dict = {
   "gcp.origin.prior": "sensor or measure",
   "gcp.origin.arbitrary": "arbitrary",
   "gcp.origin.none": "not known",
+  // MICRO-PT133 p.7 · the variants a language with genders needs (Italian: orientamento is masculine); English the same word
+  "gcp.origin.arbitrary.orientation": "arbitrary",
+  "gcp.origin.none.orientation": "not known",
+  "mc.place.prior.orientation": "measured: {sensor}",
   "gcp.sensor.lidar": "LiDAR",
   "gcp.sensor.imu_gravity": "IMU gravity",
   "gcp.sensor.compass": "compass",
