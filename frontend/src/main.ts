@@ -14195,6 +14195,7 @@ async function openFileRepair(origin: RepairOrigin): Promise<RIP.Written | null>
     whereWords: dir ? t("rip.whereBeside", { dir }) : t("rip.whereDownload"),
     nameFor: (n) => dir ? RIP.freeRepairedName(n, async (c) => (await pathExists(`${dir}/${c}`)) === true) : Promise.resolve(RIP.repairedNames(n)[0]),
     reportByDefault: !!dir,
+    keepsCopies: isTauri(),
     write: (n, b, report) => writeRepaired(origin, dir, n, b, report),
   });
 }

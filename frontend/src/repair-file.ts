@@ -187,6 +187,9 @@ export interface RepairDeps {
   write: (name: string, bytes: Uint8Array, report: unknown | null) => Promise<Written>;
   /** the report beside, ticked by default (desktop: yes; web: one download only) */
   reportByDefault: boolean;
+  /** MICRO-PT133 p.1 · EMStudio keeps the version before at each save here
+   *  (the desktop, PT127); false on the web, where a save is a download */
+  keepsCopies: boolean;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] {
@@ -455,7 +458,7 @@ export async function openRepairWindow(src: RepairSource, deps: RepairDeps): Pro
       });
     }
     if (reference && !found.some((c) => c.id === reference!.id)) add(reference.id, reference.name, t("rip.ref.pointed"), async () => { await run(); });
-    if (!found.length) refs.appendChild(el("p", "rip-hint", t("rip.ref.noneFound")));
+    if (!found.length) refs.appendChild(el("p", "rip-hint", t(deps.keepsCopies ? "rip.ref.noneFound" : "rip.ref.noneFoundWeb")));
     refs.appendChild(list);
     refs.appendChild(button(t("rip.ref.pick"), "rip-ref-pick", async () => {
       const got = await deps.pickReference();
