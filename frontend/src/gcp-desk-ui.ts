@@ -38,6 +38,8 @@ export interface DeskOptions {
   t: (key: string, vars?: Record<string, string | number>) => string;
   modelName: string;
   state: PlacementState | null;
+  /** the judge admits it in the study's local system: placed there, never «not placed» */
+  local?: boolean;
   photos: Array<{ id: string; name: string }>;
   /** the bytes of a photograph as an URL the page can draw; a string reason when it cannot */
   photoUrl: (id: string) => Promise<{ url: string } | { why: string }>;
@@ -451,7 +453,7 @@ export function openGcpDesk(o: DeskOptions): DeskHandle {
       chip.dataset.comp = c; chip.dataset.origin = origin ?? "none";
       stateLine.appendChild(chip);
     }
-    stateLine.appendChild(el("span", `gcp-placed${s?.placed ? " on" : ""}`, s?.placed ? t("gcp.placed") : t("gcp.notPlaced")));
+    stateLine.appendChild(el("span", `gcp-placed${s?.placed || o.local ? " on" : ""}`, s?.placed ? t("gcp.placed") : o.local ? `${t("gcp.placed")} ${t("pm.admLocal")}` : t("gcp.notPlaced")));
   }
   function drawStrip(): void {
     strip.textContent = "";

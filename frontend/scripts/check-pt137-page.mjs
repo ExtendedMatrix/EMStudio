@@ -368,6 +368,8 @@ async function run(E) {
     await D("select", rm.id); await page.waitForTimeout(500);
     const lr = await lines();
     ok(lr.some((x) => w.shows.test(x)) && lr.some((x) => w.epoch.test(x)), `${tag} · the RM just placed: «${lr.join(" | ")}»`, lr);
+    const placedChip = (await page.locator(".gcp-placed").first().textContent())?.trim();
+    ok(/^(placed in the study's local system|collocato nel sistema locale dello studio)$/.test(placedChip ?? ""), `${tag} · placed in the local system, and the Inspector says it: «${placedChip}»`, placedChip);
     await shot("9-placed-shows-units");
     await D("select", "US4"); await page.waitForTimeout(400);
     ok((await lines()).some((x) => w.visible.test(x)), `${tag} · and its unit: «${(await lines()).join(" | ")}»`);

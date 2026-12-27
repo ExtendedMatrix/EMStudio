@@ -161,6 +161,7 @@ reports and grouped by stage, at the end of the file («Before 16 October
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
 ### Fixed
+- A model placed in the study's local system is called so in the Inspector and at the control points («placed in the study's local system»): it was said «not placed» beside a placement just made (PT137).
 - **The corner that flew away** (MICRO-PT137): dragged off the model where its
   plane is seen edge-on, or too far, a corner stays where it was and the page
   says why — for every tool that uses that plane.

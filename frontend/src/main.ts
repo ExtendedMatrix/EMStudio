@@ -8490,6 +8490,7 @@ function openGcpDeskFor(subject: string): DeskHandle | null {
     t: (k, v) => t(k, v as never),
     modelName: m.name,
     state: placementStateOf(g, m.rmId ?? m.resourceId),
+    local: ((a) => a?.verdict === "admitted" && a.placement === "local")(admissionOfModel(m.rmId ?? m.resourceId)),
     photos,
     photoUrl: gcpPhotoUrl,
     initial: ex ? { points: ex.points, chosen: ex.points.map((p) => p.id), crs: ex.crs ?? "" } : { crs: frame.crs ?? "" },
@@ -8730,7 +8731,11 @@ function renderPlacementState(host: HTMLElement, st: DocumentStore, id: string):
     pl.className = `gcp-placed${s.placed ? " on" : ""}`;
     // a measured placement WITHDRAWN (s3Dgraphy placement_withdrawn_of): «to be placed», and who, when, why
     const wd = !s.placed ? placementWithdrawnOf(g as unknown as ModelCardGraph, s.resourceId) : null;
-    pl.textContent = s.placed ? t("gcp.placed") : wd ? t("gcp.toPlace") : t("gcp.notPlaced");
+    // a placement the judge admits in the study's local system IS a placement: say where it holds, never «not placed»
+    const adm = !s.placed && !wd ? admissionOfModel(m.rmId ?? m.resourceId) : null;
+    const local = adm?.verdict === "admitted" && adm.placement === "local";
+    pl.textContent = s.placed ? t("gcp.placed") : wd ? t("gcp.toPlace") : local ? `${t("gcp.placed")} ${t("pm.admLocal")}` : t("gcp.notPlaced");
+    if (local) { pl.classList.add("on"); pl.dataset.local = "1"; }
     pl.title = wd ? withdrawnWords(wd, g as unknown as ModelCardGraph) : t("gcp.placedTitle");
     if (wd) { pl.classList.add("gcp-withdrawn"); pl.dataset.withdrawn = wd.placement; line.dataset.toPlace = "1"; }
     line.appendChild(pl);
