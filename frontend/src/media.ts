@@ -13,6 +13,7 @@
  * The rules are s3Dgraphy's (`resources/sets.py`, `catalog.py`,
  * `media_roles.py`), read here; `check-media.mjs` runs them in node.
  */
+import { isUnitType, visibleIndex, type VisibleIndex } from "./visible-in";
 import { resourceFiles, plainGraph, memberRows, type ResourceGraph, type MemberRow } from "./resources";
 import { unitImages, mediumOfLocator } from "./unit-images";
 import { basename, dirname } from "./paths";
@@ -385,10 +386,17 @@ function modelItems(ix: MediaIx, id: string, doc: string | null, out: MediaItem[
     for (const m of ix.out(id, et)) {
       const n = ix.byId.get(m);
       if (!n || !/representation_model/.test(str(n.node_type))) continue;
-      out.push({ key: m, id: m, isNode: true, setId: null, path: null, name: str(n.name) || m, locator: "", medium: "3d",
-                 checksum: null, sizeBytes: null, role: "model_3d", doc, folder: "", camera: "", date: "" });
+      out.push(modelItem(ix, m, doc));
     }
 }
+const modelItem = (ix: MediaIx, m: string, doc: string | null): MediaItem => ({ key: m, id: m, isNode: true, setId: null, path: null,
+  name: str(ix.byId.get(m)?.name) || m, locator: "", medium: "3d", checksum: null, sizeBytes: null, role: "model_3d", doc, folder: "", camera: "", date: "" });
+const visMemo = new WeakMap<object, VisibleIndex>();
+const visibleOfIx = (ix: MediaIx): VisibleIndex => {
+  let v = visMemo.get(ix);
+  if (!v) visMemo.set(ix, v = visibleIndex(ix.g as never));
+  return v;
+};
 
 const STRAT_LIKE = (t: string) => !["resource", "resource_file", "document", "extractor", "combiner", "property",
   "annotation_region", "EpochNode", "graph", "author", "author_ai", "license", "embargo", "geo_position"].includes(t);
@@ -424,6 +432,11 @@ export function mediaOf(g: G | MediaIx, nodeId: string): MediaItem[] {
         }
     }
     modelItems(ix, nodeId, null, out);
+    // MICRO-PT137 · a unit no longer points at the RM: the RMs of the models it is VISIBLE in (visible-in.ts), as before
+    if (isUnitType(nt)) {
+      const vis = visibleOfIx(ix);
+      for (const m of vis.modelsShowing(nodeId)) for (const rm of vis.rmsOf(m.model)) out.push(modelItem(ix, rm, null));
+    }
   }
   const seenKey = new Set<string>(), seenSum = new Set<string>();
   const uniq = out.filter((x) => {

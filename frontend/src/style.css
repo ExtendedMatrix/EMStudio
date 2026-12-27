@@ -3151,6 +3151,9 @@ body.sync-active #footer-brand #em-version {
   padding: 6px 14px;
   z-index: 25;
 }
+/* MICRO-PT137 · the strip «this file cannot be written again by the page» sat over the
+   toast, at the same place: what a gesture says is read above it */
+body:has(#wf-unsaved) #toast { bottom: 62px; }
 /* TOCCARE · «Annulla» inside a toast: the gesture it reports, taken back */
 #toast .toast-action {
   margin-left: 10px;
@@ -9364,6 +9367,12 @@ button.cw-lab:hover { text-decoration: underline; }
 .scn-placebar .pm-comp .pm-note, .scn-placebar .pm-fold-line { white-space: normal; overflow-wrap: anywhere; }
 .scn-placebar .pm-fold-line { flex: 1 1 12em; min-width: 0; }
 .scn-placebar .pm-folded { gap: 2px 8px; }
+/* MICRO-PT137 · «Shows: …» / «Visible in: …» */
+.insp-visible { margin: 6px 0; font-size: 0.8rem; }
+.insp-visible-line { overflow-wrap: anywhere; line-height: 1.5; }
+.insp-visible-none { opacity: .7; }
+.insp-visible-go { all: unset; cursor: pointer; color: var(--accent, #4a90d9); text-decoration: underline; text-underline-offset: 2px; }
+.insp-visible-go:focus-visible { outline: 2px solid var(--accent, #4a90d9); outline-offset: 1px; border-radius: 2px; }
 .insp-placed { margin: 6px 0; font-size: 0.8rem; }
 .insp-placed .pm-history { margin-top: 6px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: 4px; }
 .insp-placed .pm-history-head { opacity: .75; margin-bottom: 2px; }
@@ -15158,7 +15167,7 @@ body.training-on #ns-who-chip .who-place[data-waiting] { color: inherit; }
 .gcp-head b { flex: 1; font-size: 13px; }
 .gcp-x { min-width: 30px; }
 .gcp-state { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
-.gcp-chip { padding: 1px 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-subtle); white-space: nowrap; }
+.gcp-chip { padding: 1px 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-subtle); white-space: normal; max-width: 100%; }
 .gcp-chip.gcp-control { border-color: #2ca05a; background: #e6f5ec; color: #14532d; }
 .gcp-chip.gcp-prior { border-color: #3b82c4; background: #e8f1fa; color: #123d63; }
 .gcp-chip.gcp-arbitrary { border-color: #b26b00; background: #fbf1df; color: #6b4000; }
@@ -15229,7 +15238,7 @@ body.training-on #ns-who-chip .who-place[data-waiting] { color: inherit; }
 .ingress-cards { margin: 4px 0; padding-left: 18px; font-size: 12px; }
 .insp-model-card { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); }
 .insp-model-card .mc-head { font-weight: 600; margin-bottom: 4px; }
-.mc-read { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0 0 6px; font-size: 12px; }
+.mc-read { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); overflow-wrap: anywhere; gap: 2px 10px; margin: 0 0 6px; font-size: 12px; }
 .mc-read dt { color: var(--text-muted, inherit); }
 .mc-read dd { margin: 0; overflow-wrap: anywhere; }
 .mc-read dd.mc-missing { font-style: italic; color: var(--warn-ink); }

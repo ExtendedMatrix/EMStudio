@@ -534,7 +534,8 @@ prova("il vocabolario dtc_kind non si allarga dall'interfaccia", () => {
   const rules = codice("rules.ts");
   assert.ok(/export function dtcKindsFor/.test(rules),
     "i generi si leggono dal datamodel, per asse");
-  const src = codice("stamp-compose.ts") + codice("main.ts");
+  // (`tool("ingest", …)` è il nome di un pulsante dell'Archivio, non un genere)
+  const src = codice("stamp-compose.ts") + codice("main.ts").replace('tool("ingest", ', "tool(");
   // nessun genere scritto a mano da nessuna parte nel percorso di composizione
   for (const kind of ["photogrammetry", "transformation", "local_import",
                       "uri_reference", "download", "ingest"]) {

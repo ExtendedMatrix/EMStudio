@@ -1,7 +1,7 @@
 /**
  * MICRO «l'import di un modello chiede la sua carta d'identità» (E.D., 25 Dec
  * 2026) · THE IDENTITY CARD OF A MODEL, in the page — s3Dgraphy
- * 1.6.0.dev243 `s3dgraphy.model_card` repeated word for word, so the page
+ * 1.6.0.dev248 `s3dgraphy.model_card` repeated word for word, so the page
  * (with no bridge, on the web, on an iPad) reads a file and writes its card
  * exactly as s3Dgraphy does:
  *
@@ -29,6 +29,7 @@
  * int — said, not hidden).
  */
 import { uuid5 } from "./commands";
+import { unitsVisibleIn } from "./visible-in";
 import { PLACEMENT_COMPONENTS, birthStamp, isPlaced, placementOriginsOf, registrationInForce, registrationsOn } from "./in-force";
 
 // ── Python's spellings ───────────────────────────────────────────────────────
@@ -155,7 +156,7 @@ export const PROCESS_KIND: Record<string, string> = { photogrammetry: "photogram
 export const COMPONENTS = PLACEMENT_COMPONENTS;
 export type Component = typeof COMPONENTS[number];
 export const ORIGINS = ["control", "prior", "arbitrary"] as const;
-export const PRIOR_SENSORS = ["lidar", "imu_gravity", "compass", "gnss", "measured_distance"] as const;
+export const PRIOR_SENSORS = ["lidar", "imu_gravity", "compass", "gnss", "measured_distance", "three_point_level"] as const;
 export const FROM_FILE = "file", TO_ASK = "ask", DECLARED = "declared", FROM_GRAPH = "graph";
 export type Source = "file" | "ask" | "declared" | "graph";
 export const FIELDS = ["made_by", "date", "method", "device", "app", "software", "unit", "represents",
@@ -857,7 +858,10 @@ export function modelCardOf(g: CardGraph, modelId: string): ModelCard | null {
     }
   }
 
-  const represents: string[] = [];
+  // s3Dgraphy MICRO-COL3: the units VISIBLE in the model, one reading (visible-in.ts)…
+  const represents: string[] = unitsVisibleIn(g as never, modelId).map((r) => r.unit);
+  // …then what the card read before and that reading leaves out (another holder
+  // of the model, a sample or a bag its document documents)
   for (const sid of sourcesOf(modelId, EDGE_LINKED_RESOURCE)) {
     const holder = findNode(g, sid);
     const nt = holder?.node_type;

@@ -187,9 +187,9 @@ for (const E of engines) {
   ok(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-/.test(rm.id) && /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-/.test(rgt.id), `${E.name} · the RM's id is rm_id_for's, the transform's promote_model_to_rm's (uuid5)`);
   ok(/scale: prior \(measured_distance\)/.test(rgt.description) && rgt.data.created_by !== undefined && !!rgt.data.created_at, `${E.name} · the placement's description says what each rests on; who and when`);
   const es = g1.edges.filter((e) => e.source === rm.id || e.target === rm.id || e.target === rgt.id).map((e) => `${e.source}-${e.edge_type}-${e.target}`).sort();
-  ok(es.length === 5 && es.includes(`US1-has_representation_model-${rm.id}`) && es.includes(`EP-now-has_representation_model-${rm.id}`)
+  ok(es.length === 4 && !es.some((x) => x.startsWith("US")) && es.includes(`EP-now-has_representation_model-${rm.id}`)
     && es.includes(`DOC-has_representation_model-${rm.id}`) && es.includes(`${rm.id}-has_linked_resource-MODEL`) && es.includes(`MODEL-has_registration_transform-${rgt.id}`),
-    `${E.name} · its five edges, in the datamodel's direction (the epoch as promote_model_to_rm writes it)`);
+    `${E.name} · its four edges, as promote_model_to_rm writes them (MICRO-PT137: no unit is bound to the RM)`);
   ok(g1.nodes.some((n) => n.id === "DOC") && g1.nodes.some((n) => n.id === "MODEL"), `${E.name} · the document and the resource stay`);
   await page.waitForTimeout(800);
   await page.screenshot({ path: path.join(SHOTS, `${E.name}-4-placed.png`) });
@@ -221,7 +221,7 @@ for (const E of engines) {
   ok(regsA.length === 3 && regsA[0] === "SF-REG" && regsA[1] === rgt.id && leave && !("scale_origin" in leave.data)
     && !["levelling_origin", "orientation_origin", "position_origin"].some((k) => k in leave.data),
     `${E.name} · confirmed: a NEW transform, nothing declared that nobody declared; the earlier ones stay`);
-  ok(gA.nodes.filter((n) => n.node_type === "representation_model").length === 1 && gA.edges.filter((e) => e.source === rm.id || e.target === rm.id).length === 4,
+  ok(gA.nodes.filter((n) => n.node_type === "representation_model").length === 1 && gA.edges.filter((e) => e.source === rm.id || e.target === rm.id).length === 3,
     `${E.name} · the RM and its links stay in the graph`);
   await page.evaluate((id) => window.__EM_DRAG__.select(id), rm.id);
   await page.waitForTimeout(400);

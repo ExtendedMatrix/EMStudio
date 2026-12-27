@@ -1,3 +1,4 @@
+import { personWords } from "./person-words";
 import { LAB } from "./features";
 import { BASE_ROLES } from "./media";
 import { composeName } from "./person-name";
@@ -344,8 +345,8 @@ function renderEditorialStamps(root: HTMLElement, node: EmNode): void {
       a.href = `https://orcid.org/${String(by)}`;
       a.target = "_blank";
       a.rel = "noreferrer noopener";
-      a.textContent = String(by);
-      a.title = t("insp.stampOrcid");
+      a.textContent = personWords(by);          // MICRO-PT137 p.8 · the name; the iD in the link and its tooltip
+      a.title = a.textContent === String(by) ? t("insp.stampOrcid") : `${String(by)} — ${t("insp.stampOrcid")}`;
       row.appendChild(a);
     }
     if (how) row.appendChild(el("span", "insp-stamp-how", how));

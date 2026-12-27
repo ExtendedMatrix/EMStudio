@@ -35,7 +35,8 @@ export type StudySystem = "georeferenced" | "local";
 export type GeoState = "declared" | "undeclared" | "legacy_default";
 export type Origins = Record<Component, Origin | null>;
 export interface Missing { component: Component; origin: Origin | null; why: string }
-export type Signal = { code: "local_in_georeferenced_study"; components: Component[] } | { code: "legacy_default_frame" };
+export type Signal = { code: "local_in_georeferenced_study"; components: Component[] } | { code: "legacy_default_frame" }
+  | { code: "sensor_not_for_component"; component: Component; sensor: string; measures: string[] };
 export interface Admission {
   verdict: Verdict;
   system: StudySystem;
@@ -57,6 +58,19 @@ const WHY_LOCAL: Record<Component, string> = {
   orientation: "declare it measured or arbitrary: «I don't know» is not a local frame",
   position: "declare it measured or arbitrary: «I don't know» is not a local frame",
 };
+/** s3Dgraphy `SENSOR_COMPONENTS` (dev248, MICRO-COL2): the sensors that measure
+ *  one component only; the others are free */
+export const SENSOR_COMPONENTS: Readonly<Record<string, readonly Component[]>> = { three_point_level: ["levelling"] };
+/** s3Dgraphy `_sensor_signals`: a sensor said on a component it does not measure */
+function sensorSignals(sensors: Readonly<Record<string, unknown>>): Extract<Signal, { code: "sensor_not_for_component" }>[] {
+  const out: Extract<Signal, { code: "sensor_not_for_component" }>[] = [];
+  for (const component of [...PLACEMENT_COMPONENTS].sort()) {
+    const sensor = String(sensors[component] ?? "");
+    const allowed = SENSOR_COMPONENTS[sensor];
+    if (allowed && !allowed.includes(component)) out.push({ code: "sensor_not_for_component", component, sensor, measures: [...allowed] });
+  }
+  return out;
+}
 const alive = (n: N | undefined): n is N => !!n && !n.removed;
 const num = (v: unknown): number => { const x = Number(v ?? 0); return Number.isFinite(x) ? x : 0; };
 
@@ -134,19 +148,25 @@ export function inForceTransformOf(g: G, modelId: string): string | null {
 
 /** s3Dgraphy `space_admission(graph, model_id, transform=…)`. With `transform`
  *  (its four declared origins): a NEW placement; with `modelId`: the one in force. */
-export function spaceAdmission(g: G, o: { modelId?: string | null; transform?: { origins: Partial<Origins>; id?: string | null } | null; graphId?: string }): Admission {
+export function spaceAdmission(g: G, o: { modelId?: string | null; transform?: { origins: Partial<Origins>; sensors?: Partial<Record<Component, string>>; id?: string | null } | null; graphId?: string }): Admission {
   const sys = studySystem(g, o.graphId ?? "");
   const out: Admission = { verdict: "unsaid", system: sys.system, state: sys.state, epsg: sys.epsg, placement: null,
     origins: { scale: null, levelling: null, orientation: null, position: null }, missing: [], signals: [], transform_id: null, message: "" };
   const reading = !o.transform;
   let origins: Origins | null = null;
+  let sensors: Record<string, unknown> = {};
   if (reading) {
     const t = o.modelId ? inForceTransformOf(g, o.modelId) : null;
-    if (t) { origins = placementOriginsOf(g, t); out.transform_id = t; }
+    if (t) { 
+      origins = placementOriginsOf(g, t); out.transform_id = t;
+      const d = g.nodes.find((n) => n.id === t)?.data ?? {};
+      for (const c of PLACEMENT_COMPONENTS) sensors[c] = d[`${c}_sensor`];
+    }
   } else {
     origins = { scale: null, levelling: null, orientation: null, position: null };
     for (const c of PLACEMENT_COMPONENTS) origins[c] = (o.transform!.origins[c] ?? null) as Origin | null;
     out.transform_id = o.transform!.id ?? null;
+    sensors = { ...(o.transform!.sensors ?? {}) };
   }
   if (!origins) { out.message = sentence("unsaid", sys, [], null, false); return out; }
   out.origins = origins;
@@ -163,7 +183,10 @@ export function spaceAdmission(g: G, o: { modelId?: string | null; transform?: {
     } else { out.verdict = "refused"; out.missing = missingOf(origins, "georeferenced"); }
   }
   if (sys.state === "legacy_default") out.signals.push({ code: "legacy_default_frame" });
+  const off = sensorSignals(sensors);
+  out.signals.push(...off);
   out.message = sentence(out.verdict, sys, out.missing, out.placement, out.signals.some((s) => s.code === "local_in_georeferenced_study"));
+  for (const s of off) out.message += `. The ${s.component} says it rests on ${s.sensor}, which measures the ${s.measures.join(" and the ")}: signalled`;
   return out;
 }
 

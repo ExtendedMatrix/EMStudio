@@ -14,6 +14,8 @@
  */
 import { measuredWord, originWord } from "./component-words";
 import { METHODS, COMPONENTS, PRIOR_SENSORS, type Device, type Person, type Said, type Software } from "./model-card";
+import { SENSOR_COMPONENTS } from "./space-admission";
+import type { Component } from "./in-force";
 import { PLACE_CHOICES, SENSORS_FOR, device, person, placeChoiceOf, saidOf, software, type PlaceChoice } from "./ingress-card";
 
 export interface FieldState { value: unknown; source: string; varies?: boolean }
@@ -199,6 +201,11 @@ export function drawCardForm(host: HTMLElement, m: CardFormModel): void {
     const offered: Array<PlaceChoice | "control" | "prior"> = [...PLACE_CHOICES];
     if (!offered.includes(cur)) offered.push(cur);
     const good = new Set(SENSORS_FOR[c] ?? PRIOR_SENSORS);
+    // MICRO-PT137 p.3 · a sensor that measures ONE component is offered there only (s3Dgraphy signals it elsewhere)
+    for (let i = offered.length; i--;) {
+      const only = offered[i].startsWith("prior:") ? SENSOR_COMPONENTS[offered[i].slice(6)] : undefined;
+      if (only && !only.includes(c as Component) && offered[i] !== cur) offered.splice(i, 1);
+    }
     // the sensors that fit the component first, the others after
     offered.sort((a, b) => rank(a, good) - rank(b, good));
     for (const ch of offered) {

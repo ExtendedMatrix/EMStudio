@@ -479,4 +479,21 @@ const digest = (s) => K.contentDigest({ graphs: { [s.graph_id]: s },
   eq(C.typeConflicts(plain), {}, "PT78 · unmarked add_node (a retype, a replay): no conflict");
 }
 
+// ── MICRO-PT137 p.11 · the rebirth rule (s3Dgraphy dev248, MICRO-COL3 p.5): a
+//    node or an edge born again after its removal lives, before or at it stays
+//    dead — the SAME cases, applied in the given order, alive and digest ───────
+{
+  const F = JSON.parse(readFileSync(new URL("../testdata/crdt-parity-rebirth.json", import.meta.url), "utf8"));
+  const id = "representation_model.a1b2c3";
+  for (const c of F.cases) {
+    const s = structuredClone(c.section);
+    for (const op of structuredClone(c.ops)) C.applyOp(s, op);
+    const alive = c.of === "node" ? !C.isRemoved(s.nodes.find((n) => n.id === id))
+      : !((s.edges.find((e) => e.target === id).attributes ?? {}).removed);
+    eq(alive, c.expect.alive, `PT137 · rebirth · ${c.name}: alive or dead as in s3Dgraphy`);
+    eq(await K.contentDigest({ graphs: { [s.graph_id]: s }, active_graph_id: s.graph_id }), c.expect.digest, `PT137 · rebirth · ${c.name}: the same digest`);
+  }
+  eq(F.cases.length, 11, "PT137 · rebirth: the eleven shared cases");
+}
+
 console.log(`crdt: ${checks} checks passed`);

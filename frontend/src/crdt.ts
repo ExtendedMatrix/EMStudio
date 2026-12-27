@@ -842,6 +842,22 @@ export function applyOp(section: Section, op: CrdtOp): OpResult {
       nodes.push(payload);
       return { applied: true, reason: "added", nodeId, fields: [], ...(language ? { language } : {}) };
     }
+    // MICRO-PT137 (s3Dgraphy MICRO-COL3 point 5, crdt.py) · a STABLE id born
+    // again after its removal: the tombstone is at the millisecond, the stamps
+    // the payload carries at the second. The birth is compared with the tomb at
+    // the SAME precision, the op's clock: the fields it brings without a clock
+    // of their own take it (a newer page clocks them itself, `bornAfter`). The
+    // tie rule is the one of every resurrection: later than the tomb, or dead.
+    const mark = tombstoneOf(existing);
+    if (mark && isStamped(clock) && clockOrder(clock, mark) > 0) {
+      // on copies: the op is a message, it is not rewritten here
+      const pdata = { ...(payload.data && typeof payload.data === "object" ? payload.data as Record<string, unknown> : {}) };
+      const had = pdata[FIELD_CLOCKS_KEY];
+      const own = { ...(had && typeof had === "object" ? had as Record<string, unknown> : {}) };
+      pdata[FIELD_CLOCKS_KEY] = own;
+      payload.data = pdata;
+      for (const name of contentFields(payload)) if (!(name in own)) setFieldClock(payload, name, clock);
+    }
     const outcome = mergePayloads(existing, payload);
     const i = nodes.findIndex((n) => String(n.id) === nodeId);
     nodes[i] = outcome.payload;

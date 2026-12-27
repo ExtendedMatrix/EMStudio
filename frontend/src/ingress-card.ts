@@ -212,7 +212,7 @@ export function saidOf(ch: PlaceChoice): Said | null {
  *  person may know better, the node refuses nothing of these) */
 export const SENSORS_FOR: Record<string, readonly string[]> = {
   scale: ["lidar", "measured_distance", "gnss"],
-  levelling: ["imu_gravity", "lidar"],
+  levelling: ["three_point_level", "imu_gravity", "lidar"],
   orientation: ["compass", "gnss"],
   position: ["gnss"],
 };

@@ -101,12 +101,11 @@ def node_answers(doc, room, *, urlopen=None, transit=None):
     if not room or not room.get("base") or not room.get("room_id"):
         return None, "none"
     import urllib.request
-    if urlopen is None:
-        try:
-            import em_net
-            urlopen = em_net.urlopen
-        except ImportError:                          # pragma: no cover — the bridge has it
-            urlopen = urllib.request.urlopen
+    if urlopen is None:                              # em_net: certifi's CAs (MICRO-BRIDGE-TLS)
+        import em_net
+        opener = em_net.urlopen
+    else:                                            # a check's own answers
+        opener = urlopen
     base = str(room["base"]).rstrip("/")
     headers = {"Content-Type": "application/json"}
     if room.get("token"):
@@ -118,7 +117,7 @@ def node_answers(doc, room, *, urlopen=None, transit=None):
             page = [f"sha256:{h}" for h in refs[i:i + 2000]]
             req = urllib.request.Request(f"{base}/v1/assets/held", method="POST", headers=headers,
                                          data=json.dumps({"refs": page}).encode("utf-8"))
-            with urlopen(req, timeout=30) as res:
+            with opener(req, timeout=30) as res:
                 ans = json.loads(res.read().decode("utf-8") or "{}")
             held.update(str(r.get("ref") if isinstance(r, dict) else r).split(":", 1)[-1]
                         for r in ans.get("held") or [])
@@ -135,7 +134,7 @@ def node_answers(doc, room, *, urlopen=None, transit=None):
         req = urllib.request.Request(f"{base}/v1/rooms/{rid}/asset/sha256:{hexd}", method="HEAD",
                                      headers=head_headers)
         try:
-            with urlopen(req, timeout=10):
+            with opener(req, timeout=10):
                 return True
         except Exception as exc:  # noqa: BLE001 — 404, refused or down: not there for us
             on_way = transit_from_headers(getattr(exc, "headers", None)) if getattr(exc, "code", None) == 404 else None

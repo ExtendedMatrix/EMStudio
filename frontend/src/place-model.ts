@@ -21,9 +21,9 @@
  *    (`hat_as_representation_model` + `registration_transform`, composed — no
  *    promotion function exists there): an RM (`representation_model`, its
  *    `data.transform` the drawing's), `RM -has_linked_resource-> resource` (the
- *    SAME resource: no copy of the file), `RM -has_first_epoch-> epoch`,
- *    `document -has_representation_model-> RM` and `US -has_representation_model->
- *    RM` for the document and the units of the series present in the graph, and
+ *    SAME resource: no copy of the file), `epoch -has_representation_model-> RM`,
+ *    `document -has_representation_model-> RM` (no unit is bound to the RM since
+ *    MICRO-PT137: a unit is visible in a model, visible-in.ts), and
  *    a `registration_transform` (`resource -has_registration_transform->`)
  *    carrying rotation, translation, scale, rms, residuals, `scale_origin` and
  *    who placed it, when (`created_by`, `created_at`, as the photogrammetry's
@@ -41,6 +41,7 @@ import type { Component, Origin } from "./in-force";
 import { pyFloatRepr, pyRepr, stableId } from "./model-card";
 import { similarityFit } from "./space-pose";
 import { mediaKindOf } from "./media";
+import { isUnitType } from "./visible-in";
 import type { Xf } from "./transform3d";
 import { blenderEulerFromQuat, quatFromBlenderEuler, readTransform, transformData } from "./transform3d";
 
@@ -180,9 +181,6 @@ export function scaleOriginOf(way: ScaleWay, pairs: boolean): "control" | "prior
 const str = (v: unknown): string => (v == null ? "" : String(v));
 const alive = (n: N | undefined): n is N => !!n && !n.removed;
 const RM_TYPES = new Set(["representation_model"]);
-const NOT_UNIT = new Set(["resource", "resource_file", "document", "extractor", "combiner", "property", "EpochNode", "graph",
-  "author", "author_ai", "license", "embargo", "geo_position", "registration_transform", "gcp_set", "dtc_process",
-  "representation_model", "representation_model_doc", "representation_model_sf", "annotation_region", "semantic_shape"]);
 
 /** A 3D file the Space draws: a glTF / glb, an OBJ, a PLY, a tileset, a splat —
  *  by its locator, its media type or its declared kind. */
@@ -233,11 +231,11 @@ export function placeableOf(g: G, id: string): PlaceableVerdict {
   for (const e of into) {
     const s = byId.get(e.source);
     if (!s) { if (!g.nodes.some((x) => x.id === e.source)) absentUnits.push(e.source); continue; }
-    if (!NOT_UNIT.has(str(s.node_type)) && !units.includes(s.id)) units.push(s.id);
+    if (isUnitType(s.node_type) && !units.includes(s.id)) units.push(s.id);
   }
   const existingRm = into.map((e) => byId.get(e.source)).find((x) => x && RM_TYPES.has(str(x.node_type)))?.id ?? null;
   const documented = documentId ? g.edges.filter((e) => e.edge_type === "has_documentation" && e.target === documentId && byId.has(e.source)).map((e) => e.source)
-    .filter((u, i, a) => a.indexOf(u) === i && !NOT_UNIT.has(str(byId.get(u)?.node_type))) : [];
+    .filter((u, i, a) => a.indexOf(u) === i && isUnitType(byId.get(u)?.node_type)) : [];
   return { ok: true, placeable: { resourceId: rid, name: str(res.name) || rid, documentId, units, absentUnits: [...new Set(absentUnits)], existingRm, documented } };
 }
 
@@ -507,9 +505,11 @@ export function placementTransform(i: Omit<PlacementInput, "rmId" | "epochId">):
 /** The RM and its transform — the shape of s3Dgraphy `promote_model_to_rm`: the
  *  RM (`rm_id_for`, its `data.transform` the drawing's), `document
  *  -has_representation_model-> RM`, `RM -has_linked_resource-> model`, `model
- *  -has_registration_transform-> transform`, `unit -has_representation_model->
- *  RM` for the units of the series and those the document documents, `epoch
- *  -has_representation_model-> RM` (the canonical edge, epoch-moves.ts). */
+ *  -has_registration_transform-> transform`, `epoch -has_representation_model->
+ *  RM` (the canonical edge, epoch-moves.ts). NO unit is bound to the RM
+ *  (MICRO-PT137; s3Dgraphy MICRO-COL3, E.D. 27 Dec 2026: an RM is the model of
+ *  an EPOCH, a unit is VISIBLE in a model): the units keep their
+ *  `has_documentation` and `has_linked_resource`, read by visible-in.ts. */
 export function placementDelta(i: PlacementInput): PlacementDelta {
   const p = i.placeable;
   const rm: N = { id: i.rmId, node_type: "representation_model", name: p.name, description: "",
@@ -517,8 +517,6 @@ export function placementDelta(i: PlacementInput): PlacementDelta {
   const t = placementTransform(i);
   const edges = [edgeOf(i.rmId, p.resourceId, "has_linked_resource"), edgeOf(p.resourceId, t.id, "has_registration_transform")];
   if (p.documentId) edges.push(edgeOf(p.documentId, i.rmId, "has_representation_model"));
-  for (const u of p.units) edges.push(edgeOf(u, i.rmId, "has_representation_model"));
-  for (const u of p.documented ?? []) if (!p.units.includes(u)) edges.push(edgeOf(u, i.rmId, "has_representation_model"));
   if (i.epochId) edges.push(edgeOf(i.epochId, i.rmId, "has_representation_model"));
   return { nodes: [rm, t], edges };
 }
@@ -532,6 +530,58 @@ export function incompleteDelta(i: Omit<PlacementInput, "rmId" | "epochId">): Pl
   return { nodes: [t], edges: [edgeOf(i.placeable.resourceId, t.id, "has_registration_transform")] };
 }
 
+/** MICRO-PT137 point 10a · the same placement chosen AGAIN: its id is its
+ *  content, alive in the graph, while ANOTHER placement is in force — the old
+ *  node keeps its birth stamp and could not come back in force. As «Go back to
+ *  this one» and as the node's route (`chosen_again`): a copy born now,
+ *  `<rm>-registration-<n>`. Given back as it is when the id is new, or in force
+ *  already. */
+export function chosenAgain(g: G, delta: PlacementDelta, modelId: string, rmId: string): { delta: PlacementDelta; again: boolean } {
+  const t = delta.nodes.find((n) => n.node_type === "registration_transform");
+  const there = t && g.nodes.find((n) => n.id === t.id);
+  if (!t || !there || !alive(there) || (there.data as Record<string, unknown> | null)?.removed) return { delta, again: false };
+  // in force already, itself or as its own copy: nothing to write
+  const cur = registrationInForce(g as never, modelId);
+  if (cur === t.id || (cur && contentIdOf(g, modelId, g.nodes.find((n) => n.id === cur)) === t.id)) return { delta, again: false };
+  const id = nextRegistrationIdOf(g, rmId);
+  return { again: true, delta: {
+    nodes: delta.nodes.map((n) => (n === t ? { ...t, id } : n)),
+    edges: delta.edges.map((e) => (e.target === t.id ? edgeOf(e.source, id, e.edge_type) : e)) } };
+}
+
+/** MICRO-PT137 point 10b · where an RM is DRAWN. Its `data.transform` is the
+ *  drawing EMStudio writes; an RM born of the node's route
+ *  (`promote_model_to_rm`) has none, and one placed again by the node keeps the
+ *  drawing of an EARLIER placement: both are read from the registration in
+ *  force. A drawing that no placement explains is the person's (the gizmo moved
+ *  it) and stays. Null: nothing says where it is. */
+export function drawnXfOf(g: G, rmId: string, frame: { crs: string | null; shift: V3 } = { crs: null, shift: [0, 0, 0] }): Xf | null {
+  const rm = g.nodes.find((n) => n.id === rmId && alive(n));
+  if (!rm) return null;
+  const own = readTransform(rm.data ?? null);
+  const model = g.edges.filter((e) => e.source === rmId && e.edge_type === "has_linked_resource").map((e) => e.target).find((m) => registrationInForce(g as never, m));
+  if (!model) return own;
+  const byId = new Map(g.nodes.map((n) => [n.id, n]));
+  const cur = registrationInForce(g as never, model)!;
+  const at = (id: string): Placement | null => {
+    const d = byId.get(id)?.data ?? {};
+    // a placement in ANOTHER system than the study's cannot be laid here
+    if (d.crs && frame.crs && str(d.crs) !== frame.crs) return null;
+    return placementOfRegistration(d, frame);
+  };
+  const now = at(cur);
+  if (!now) return own;
+  if (!own) return placementToXf(now);
+  const mine = xfToPlacement(own);
+  const same = (p: Placement | null): boolean => {
+    if (!p) return false;
+    const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+    return near(p.s, mine.s) && p.t.every((v, i) => near(v, mine.t[i])) && p.R.every((r, i) => r.every((v, j) => near(v, mine.R[i][j])));
+  };
+  if (same(now)) return own;
+  return registrationsOn(g as never, model).some((id) => id !== cur && same(at(id))) ? placementToXf(now) : own;
+}
+
 /** a transform this gesture wrote on that model: the ids of before
  *  (`<rm>-registration[-n]`), or one whose id is its own numbers and origins
  *  (`placementTransformId`, as the node writes it too) — never one with a control set */
@@ -539,14 +589,18 @@ export function isGestureTransform(g: G, modelId: string, rmId: string | null, n
   if (n.node_type !== "registration_transform") return false;
   if (rmId && isByHand(rmId, n.id)) return true;
   if (g.edges.some((e) => e.edge_type === "has_gcp_set" && e.source === n.id)) return false;
-  const d = n.data ?? {};
+  return contentIdOf(g, modelId, n) === n.id;
+}
+/** the id a placement's own numbers, origins and sensors give it (null: not a placement) */
+function contentIdOf(g: G, modelId: string, n: N | undefined): string | null {
+  const d = n?.data ?? {};
   const R = d.rotation as number[][] | undefined, t = d.translation as number[] | undefined;
-  if (!Array.isArray(R) || !Array.isArray(t)) return false;
+  if (!n || !Array.isArray(R) || !Array.isArray(t)) return null;
   const origins = placementOriginsOf(g as never, n.id);
   const sensors: Partial<Record<Component, string>> = {};
   for (const c of PLACEMENT_COMPONENTS) if (d[`${c}_sensor`]) sensors[c] = str(d[`${c}_sensor`]);
-  try { return placementTransformId(modelId, R, t, Number(d.scale ?? 1), d.crs ? str(d.crs) : null, origins, sensors) === n.id; }
-  catch { return false; }
+  try { return placementTransformId(modelId, R, t, Number(d.scale ?? 1), d.crs ? str(d.crs) : null, origins, sensors); }
+  catch { return null; }
 }
 
 /** «Back to a document»: what goes — the RM and ONLY the transforms this
@@ -575,10 +629,10 @@ export function placementBefore(g: G, resourceId: string): { id: string; origins
 
 /** The placement of an RM read back: its drawing (the RM's transform) and the
  *  one in force (the last added) — its scale origin, residual, who and when. */
-export function placedOf(g: G, rmId: string): { placement: Placement | null; scaleOrigin: string | null; rms: number | null; by: string | null; at: string | null; current: string | null } | null {
+export function placedOf(g: G, rmId: string, frame?: { crs: string | null; shift: V3 }): { placement: Placement | null; scaleOrigin: string | null; rms: number | null; by: string | null; at: string | null; current: string | null } | null {
   const rm = g.nodes.find((n) => n.id === rmId && alive(n));
   if (!rm) return null;
-  const xf = readTransform(rm.data ?? null);
+  const xf = drawnXfOf(g, rmId, frame);
   const cur = inForceOf(g, rmId);
   return { placement: xf ? xfToPlacement(xf) : null, scaleOrigin: cur?.scaleOrigin ?? null,
            rms: cur?.rms ?? null, by: cur?.by ?? null, at: cur?.at ?? null, current: cur?.id ?? null };

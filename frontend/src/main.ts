@@ -210,6 +210,8 @@ import {
   entriesText,
   filterEntries,
 } from "./logpanel";
+import { authorNameIn, bareOrcid, personWords, setPersonResolver } from "./person-words";
+import { RecentMine, putBackPlan, subjectKey, type Taken, type WireOp } from "./undone-by";
 import { DocumentStore, editorHand, setRoomAuthor, stripYedDrawing } from "./model";
 import { presenceIndex } from "./epoch-presence";
 import { RAMPS, applyRamp, colourPlan, emcOfState, emcRead, hexToLinear, legendClick, legendShows, legendToggle, loadColourState, mix as colourMix,
@@ -397,9 +399,9 @@ import { farFromExpected, ghostsOf, missingOf, nextPoint, packageToolsOf, pointL
          type PackageTool, type SetPoint } from "./space-pose";
 import { blenderToThree, eulerFromUp, leftSelects, threeToBlender, type AlignedView, type CamState, type Pose, type V3 } from "./space-nav";
 import { carryXf, coordDecimals, deg, IDENTITY, isIdentity, poseToXf, rad, readTransform, transformData, withPivot, xfToPose, type Xf } from "./transform3d";
-import { applyPlacement, currentStateEpoch, dataToThree as pmToThree, drawable3d, fitPairs, IDENTITY_PLACEMENT, levelByThree, notToScale, placeableOf, placedOf, placementDelta, placementToXf, proposeEpoch,
+import { applyPlacement, chosenAgain, drawnXfOf, currentStateEpoch, dataToThree as pmToThree, drawable3d, fitPairs, IDENTITY_PLACEMENT, levelByThree, notToScale, placeableOf, placedOf, placementDelta, placementToXf, proposeEpoch,
   goBackDelta, registrationsOf, rescale, scaleByTwoPoints, threeToData, toLocal, unplaceIds, xfToPlacement,
-  incompleteDelta, placementBefore, rmIdFor, undeclared, originsOfDecl, declaredEnough,
+  incompleteDelta, placementBefore, rmIdFor, undeclared, originsOfDecl, sensorsOfDecl, declaredEnough,
   type Declaration, type EpochProposal, type G as PlaceGraph, type PairFit, type Placeable, type Placement, type ScaleWay } from "./place-model";
 import { spaceAdmission, type Admission } from "./space-admission";
 import { clusterOf, normaliseCrs, photogrammetryRequest, photosOfSeries, placementStateOf, registrationNodes, PLACEMENT_COMPONENTS,
@@ -629,6 +631,7 @@ import { fmScaleMode, fmScaleSync, fmSpaceScale, fmSyncLog, setFmScaleStep, setF
 // MICRO-PT7 · EMBARGO (functional-matrix) · the representation of a pattern in the Space
 import { inRing as ptInRing, pointWkt as ptPointWkt, polygonRingsWkt as ptPolygonRingsWkt, polygonWkt as ptPolygonWkt, repRingDiag, repScaleFromSize } from "./pattern-representation";
 import { patternRules } from "./pattern-rules";
+import { visibleIndex, type VisibleIndex } from "./visible-in";
 import { freeName as pt5FreeName, groupForm as pt5GroupForm, nestedIn as pt5NestedIn, parentChoices as pt5ParentChoices, wouldCycle as pt5WouldCycle,
          parentsOf as pt5ParentsOf, proposedScale as pt5ProposedScale, searchChoices as pt5SearchChoices } from "./pattern-create";
 // MICRO-MF04 · EMBARGO · the Cube: the real footprints of the proxies stacked by
@@ -1546,7 +1549,7 @@ import {
   DECLARED_KINDS, landStep, parentLabel, type DeclaredKind, type DeclaredLevel, type DeclaredParent,
 } from "./declared";
 import { adaptDraft } from "./views/stamps";
-import { PROXY_FAMILY as PROXY_FAMILY_PM, propertyMeasure as pmPropertyMeasure, measurePlan, measureRequest, proxyRecipe, proxyMeasureChanges, readOrigin as readPmOrigin, toMetres as toMetresPm, unitMeasures as pmUnitMeasuresOf,
+import { PROXY_FAMILY as PROXY_FAMILY_PM, propertyMeasure as pmPropertyMeasure, measurePlan, measureRequest, proxyRecipe, proxyMeasureChanges, proxyMeasureDifferences, readOrigin as readPmOrigin, toMetres as toMetresPm, unitMeasures as pmUnitMeasuresOf,
          type G as PmGraph, type IsA as PmIsA, type MeasureSource as PmSource, type Origin as PmOrigin, type Plan as PmPlan, type PlanRow as PmPlanRow,
          type Quale as PmQuale, type Recipe as PmRecipe, type UnitMeasure as PmUnitMeasure, type Way as PmWay } from "./proxy-measures";
 import { ancestorsOf, dtcFamiliesOf, dtcKindFamily, dtcKindsFor, isContinuityType, isVirtualType, propertyLabel, typeDescription, typeLabel as datamodelTypeLabel, endReasonLabel } from "./rules";
@@ -4912,6 +4915,9 @@ window.__EM_SCENE__ = () => {
   // MICRO-PT130 · the check's hands: the association revealed, a measure changed as a colleague would, what the tool knows
   pt130Reveal: () => revealAssociate(),
   pt130SetData: (id: string, patch: Record<string, unknown>) => { const st = store; const n = st?.node(id); if (!st || !n) return false; st.updateNode(id, { data: { ...((n.data ?? {}) as Record<string, unknown>), ...patch } } as Partial<EmNode>); refreshInspector(); return true; },
+  /** where a model of the Space IS (the box drawn, three's frame) */
+  pt137Box: (key: string) => { const w = windowsOf().find((x) => x.type === "scene"); return w ? sceneHandles.get(w.id)?.boxOf(key) ?? null : null; },
+  pt137Differs: (u: string | null) => pmDiffersOf(u).map((c) => ({ ...c, words: pmDiffersWords(c) })),
   pt130Changes: (u: string | null) => pmChangesOf(u).map((c) => ({ ...c, words: pmChangedWords(c) })),
   pt130Plan: (sketchId: string, unitId: string) => { const sk = sketchById(sketchId); return sk ? pmPlanOf(sk, unitId) : null; },
   pt130Recipe: (u: string) => { const g = pmGraph(); return g ? proxyRecipe(g, u, pmIsA) : null; },
@@ -6445,6 +6451,7 @@ function renderInspectorInto(host: HTMLElement): void {
     renderCatalogueLine(host, owning, selectedId);       // …and a catalogue's state
     renderPlacedLine(host, owning, selectedId);          // MICRO-PT113 · a model placed by hand: its scale, «Back to a document»
     renderPlacementState(host, owning, selectedId);      // MICRO-PT114 · scale, levelling, orientation, position; «Control points…»
+    renderVisibleLine(host, owning, selectedId);         // MICRO-PT137 · «Shows: US 1, US 2» on a model, «Visible in: …» on a unit
     renderModelCardPanel(host, owning, selectedId);     // MICRO «la carta d'identità» · who, when, with what, what it represents
     renderAltLabels(host, owning, selectedId);           // A1 · its other labels
     renderChainSection(host, chainUi(owning), selectedId); // CATENA
@@ -8017,7 +8024,7 @@ function placingRefresh(): void { refreshSurfaces("scene"); if (viewerScenes.siz
 /** MICRO-PT132 · the judge on what the person has declared so far (s3Dgraphy COL1) */
 function placingAdmission(p: Placing): Admission {
   const st = store!;
-  return spaceAdmission(st.doc.graph as unknown as PlaceGraph, { transform: { origins: originsOfDecl(p.decl) }, graphId: String((st.doc.graph as { graph_id?: unknown }).graph_id ?? "") });
+  return spaceAdmission(st.doc.graph as unknown as PlaceGraph, { transform: { origins: originsOfDecl(p.decl), sensors: sensorsOfDecl(p.decl) }, graphId: String((st.doc.graph as { graph_id?: unknown }).graph_id ?? "") });
 }
 /** the components missing, in words («scale, position») */
 /** MICRO-PT135 p.3 · the missing components, with their article where the language has one
@@ -8074,7 +8081,7 @@ function startPlacing(subject: string, o: { at?: { x: number; y: number } | null
   // incomplete placement taken up («Take up the placement»), they are the work
   // the person left, and come back with it
   const before = placementBefore(g, p.resourceId);
-  const drawnBefore = o.replace && rmNode ? placedOf(g, rmNode)?.placement ?? null : null;
+  const drawnBefore = o.replace && rmNode ? placedOf(g, rmNode, gcpStudyFrame(st))?.placement ?? null : null;
   const resumed = !!o.resume && !!before;
   const decl = undeclared();
   if (resumed) for (const c of PLACEMENT_COMPONENTS) decl[c] = { ...before!.declared[c], ...(before!.declared[c].origin ? { kept: true } : {}) };
@@ -8195,7 +8202,7 @@ function placeClick(winId: string, hit: ToolHit | null): boolean {
     p.levelPts = p.levelPts.length >= 3 ? [local] : [...p.levelPts, local];
     if (p.levelPts.length === 3) {
       const L = levelByThree(p.placement, p.levelPts[0], p.levelPts[1], p.levelPts[2]);
-      if (L) { p.placement = L; p.decl.levelling = { origin: "prior", how: t("pm.howLevel") }; logInfo(t("pm.levelled")); } else toast(t("pm.levelLine"));
+      if (L) { p.placement = L; p.decl.levelling = { origin: "prior", sensor: "three_point_level", how: t("pm.howLevel") }; logInfo(t("pm.levelled")); } else toast(t("pm.levelLine"));
       p.armed = null;
     }
   } else if (p.armed === "pairLocal") {
@@ -8302,7 +8309,7 @@ function commitPlacing(): void {
   const admitted = adm.verdict === "admitted";
   if (!admitted && !p.gcp) {
     if (p.replacing && !p.confirmLeave) { p.confirmLeave = true; logWarn(t("pm.leavesView", { name: p.placeable.name, m: missingPhrase(adm) })); placingRefresh(); return; }
-    const inc = incompleteDelta({ placeable: p.placeable, placement: p.placement, decl: p.decl, rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at, nameOf });
+    const inc = chosenAgain(g0, incompleteDelta({ placeable: p.placeable, placement: p.placement, decl: p.decl, rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at, nameOf }), p.placeable.resourceId, p.rmId).delta;
     const tr = inc.nodes[0];
     st.batch(() => {
       // the drawing of an RM placed again follows its placement, in view or not
@@ -8334,8 +8341,9 @@ function commitPlacing(): void {
     });
     return;
   }
-  const delta = placementDelta({ placeable: p.placeable, rmId: p.rmId, placement: p.placement, decl: p.decl, epochId: p.epochId,
-    rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at, nameOf });
+  // MICRO-PT137 point 10a · the numbers and origins of an EARLIER placement: a copy born now, or the one in between would stay in force
+  const { delta } = chosenAgain(g0, placementDelta({ placeable: p.placeable, rmId: p.rmId, placement: p.placement, decl: p.decl, epochId: p.epochId,
+    rms: p.fit?.rms ?? null, residuals: p.fit?.residuals ?? null, author, at, nameOf }), p.placeable.resourceId, p.rmId);
   const [rm, rgt] = delta.nodes;
   /** the epoch the person chose now: the old one goes when it changed (either edge, the canonical and the one of before) */
   const dropOldEpochs = (): void => {
@@ -8381,7 +8389,6 @@ function commitPlacing(): void {
     if (!aliveIn(st, rgt.id)) st.addNode(rgt as unknown as EmNode);
     addEdges();
   });
-  void g0;
   const words = t(adm.placement === "local" ? "pm.doneLocal" : "pm.done", { name: p.placeable.name });
   logInfo(words, [p.rmId]);
   if (p.placeable.absentUnits.length) logInfo(t("pm.absent", { units: p.placeable.absentUnits.join(", "), name: p.placeable.name }));
@@ -8540,7 +8547,7 @@ function gcpDrawnPlacement(resourceId: string): { key: string; placement: Placem
   const rm = placeableOf(st.doc.graph as unknown as PlaceGraph, resourceId);
   const rmId = rm.ok ? rm.placeable.existingRm : null;
   if (!rmId) return null;
-  const xf = readTransform((st.node(rmId)?.data ?? null) as Record<string, unknown> | null);
+  const xf = drawnXfOf(st.doc.graph as unknown as PlaceGraph, rmId, gcpStudyFrame(st));
   return { key: `rm:${rmId}`, placement: xf ? xfToPlacement(xf) : IDENTITY_PLACEMENT };
 }
 
@@ -8745,6 +8752,81 @@ function renderPlacementState(host: HTMLElement, st: DocumentStore, id: string):
   if (after) after.after(box); else host.appendChild(box);
 }
 
+/** MICRO-PT137 point 2 · which units a model shows and which models show a unit
+ *  (visible-in.ts, s3Dgraphy `units_visible_in`), indexed once per change of the document */
+let visibleMemo: { st: DocumentStore; rev: number; graph: unknown; ix: VisibleIndex } | null = null;
+function visibleOf(st: DocumentStore): VisibleIndex {
+  if (!visibleMemo || visibleMemo.st !== st || visibleMemo.rev !== st.rev || visibleMemo.graph !== st.doc.graph)
+    visibleMemo = { st, rev: st.rev, graph: st.doc.graph, ix: visibleIndex(st.doc.graph as never) };
+  return visibleMemo.ix;
+}
+/** the 3D model (its file) a node is about: itself, its RM's, its document's */
+const modelFileOf = (st: DocumentStore, id: string): string | null => {
+  const nt = String(st.node(id)?.node_type ?? "");
+  return nt === "resource" || nt === "document" || nt === "representation_model" ? gcpModelOf(st, id)?.resourceId ?? null : null;
+};
+/** …the same words in one line, for a tooltip (the Outliner's rows); "" when there is nothing to say */
+function visibleWords(st: DocumentStore, id: string): string {
+  const nt = String(st.node(id)?.node_type ?? "");
+  const few = (names: string[], more: string): string => names.length > 12 ? `${names.slice(0, 12).join(", ")} ${t(more, { n: String(names.length - 12) })}` : names.join(", ");
+  if (isStratigraphicType(nt)) {
+    const ms = visibleOf(st).modelsShowing(id);
+    return ms.length ? t("pt137.visibleIn", { list: few(ms.map((m) => m.name), "pt137.moreModels") }) : "";
+  }
+  if (nt !== "representation_model") return "";
+  const res = modelFileOf(st, id);
+  const us = res ? visibleOf(st).unitsVisibleIn(res) : [];
+  return us.length ? t("pt137.shows", { list: few(us.map((u) => u.name), "pt137.more") }) : "";
+}
+/** MICRO-PT137 point 2 (E.D., 27 Dec 2026: «RM si lega solo alla sua epoca e
+ *  l'US è visibile in un modello») · on a model the units visible in it, each a
+ *  link; on an RM its epoch too; on a unit the models it is visible in. */
+function renderVisibleLine(host: HTMLElement, st: DocumentStore, id: string): void {
+  const n = st.node(id);
+  if (!n) return;
+  const nt = String(n.node_type);
+  const box = document.createElement("div");
+  box.className = "insp-visible";
+  const line = (key: string, items: Array<{ id: string; name: string; title: string }>, more: string, mark: string): void => {
+    const p = document.createElement("div");
+    p.className = "insp-visible-line";
+    p.dataset[mark] = items.map((x) => x.id).join(" ");
+    const [pre, post] = t(key, { list: "\u0000" }).split("\u0000");
+    p.append(pre);
+    items.slice(0, 24).forEach((x, i) => {
+      if (i) p.append(", ");
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "insp-visible-go"; b.dataset.go = x.id; b.textContent = x.name; b.title = x.title;
+      b.addEventListener("click", () => select(x.id));
+      p.appendChild(b);
+    });
+    if (items.length > 24) p.append(` ${t(more, { n: String(items.length - 24) })}`);
+    p.append(post ?? "");
+    box.appendChild(p);
+  };
+  const via = (v: readonly string[]) => v.map((x) => t(`pt137.via.${x}`)).join(" · ");
+  if (isStratigraphicType(nt)) {
+    const ms = visibleOf(st).modelsShowing(id);
+    // the way in is the RM when the model has one (the Space, the epoch), else its file
+    if (ms.length) line("pt137.visibleIn", ms.map((m) => ({ id: visibleOf(st).rmsOf(m.model)[0] ?? m.model, name: m.name, title: via(m.via) })), "pt137.moreModels", "visibleIn");
+  } else {
+    const res = modelFileOf(st, id);
+    if (!res) return;
+    if (nt === "representation_model") {
+      const eps = [...new Set(st.liveEdges().flatMap((e) => (e.edge_type === "has_representation_model" && e.target === id && st.node(e.source)?.node_type === "EpochNode" ? [e.source]
+        : (e.edge_type === "has_first_epoch" || e.edge_type === "survive_in_epoch") && e.source === id && st.node(e.target)?.node_type === "EpochNode" ? [e.target] : [])))];
+      if (eps.length) line("pt137.epochOf", eps.map((e) => ({ id: e, name: String(st.node(e)?.name ?? e), title: "" })), "pt137.more", "modelEpoch");
+      else box.appendChild(Object.assign(document.createElement("div"), { className: "insp-visible-line insp-visible-none", textContent: t("pt137.epochNone") }));
+    }
+    const us = visibleOf(st).unitsVisibleIn(res);
+    if (us.length) line("pt137.shows", us.map((u) => ({ id: u.unit, name: u.name, title: via(u.via) })), "pt137.more", "shows");
+    else box.appendChild(Object.assign(document.createElement("div"), { className: "insp-visible-line insp-visible-none", textContent: t("pt137.showsNone") }));
+  }
+  if (!box.childElementCount) return;
+  const after = host.querySelector(".insp-media-strip") ?? host.querySelector(".insp-head");
+  if (after) after.after(box); else host.appendChild(box);
+}
+
 /** MICRO «la carta d'identità del modello» · the Inspector of a model: its
  *  identity card (s3Dgraphy model_card_of, in the page) beside the four chips,
  *  and «Correct the card…» — a NEW act (one undo step, signed): the steps take
@@ -8822,7 +8904,7 @@ function renderModelCardPanel(host: HTMLElement, st: DocumentStore, id: string):
       row.className = "pm-history-row";
       row.dataset.reg = r.id; row.dataset.regState = state.slice(8);
       row.textContent = [t(state), String(r.node?.name ?? r.id), String(d.created_at ?? "").slice(0, 16).replace("T", " "),
-        String(d.created_by ?? "") || "—"].filter(Boolean).join(" · ");
+        personWords(d.created_by) || "—"].filter(Boolean).join(" · ");
       hist.appendChild(row);
     }
     if (rows.length > 5) hist.appendChild(Object.assign(document.createElement("div"), { className: "pm-history-more",
@@ -8842,7 +8924,7 @@ function withdrawnWords(w: Withdrawn, g?: ModelCardGraph): string {
   // MICRO-PT133 p.6 · the person's reason; s3Dgraphy's fixed one only when they wrote none, in the reader's language
   const r = withdrawalReason(g ?? (store?.doc.graph as unknown as ModelCardGraph) ?? { nodes: [], edges: [] }, w);
   const why = r.fixed ? t("mc.withdrawnFixedWhy") : r.said || "—";
-  return t("mc.withdrawn", { by: w.by || "—", at: (w.at ?? "").slice(0, 16).replace("T", " ") || "—", why });
+  return t("mc.withdrawn", { by: personWords(w.by) || "—", at: (w.at ?? "").slice(0, 16).replace("T", " ") || "—", why });
 }
 
 /** the checksum of a model's resource: implicit, or its entry file's */
@@ -8996,7 +9078,7 @@ function renderPlacedLine(host: HTMLElement, st: DocumentStore, id: string): voi
   const nts = notToScale(g, id);
   line.textContent = [nts ? t("pm.notToScale") : t(`pm.origin.${by.scaleOrigin ?? "none"}`),
     by.rms != null ? t("pm.residual", { mm: fmtN(Math.round(by.rms * 1000)) }) : "",
-    by.at ? t("pm.placedAt", { at: by.at.slice(0, 10), who: by.by ?? "—" }) : ""].filter(Boolean).join(" · ");
+    by.at ? t("pm.placedAt", { at: by.at.slice(0, 10), who: personWords(by.by) || "—" }) : ""].filter(Boolean).join(" · ");
   if (nts) { line.classList.add("pm-nts"); box.dataset.notToScale = "1"; }
   box.appendChild(line);
   const bar = document.createElement("div");
@@ -9031,7 +9113,7 @@ function renderPlacedLine(host: HTMLElement, st: DocumentStore, id: string): voi
       row.dataset.reg = r.id;
       const words = document.createElement("span");
       words.textContent = [t(r.gcp ? "pm.hist.gcp" : r.byHand ? "pm.hist.byHand" : "pm.hist.other"),
-        r.at ? r.at.slice(0, 16).replace("T", " ") : "", r.by ?? "—",
+        r.at ? r.at.slice(0, 16).replace("T", " ") : "", personWords(r.by) || "—",
         r.rms != null ? t("pm.residual", { mm: fmtN(Math.round(r.rms * 1000)) }) : ""].filter(Boolean).join(" · ");
       const go = document.createElement("button");
       go.type = "button"; go.className = "tv-act"; go.dataset.regBack = r.id; go.textContent = t("pm.goBack"); go.title = t("pm.goBackTitle");
@@ -15160,6 +15242,91 @@ const hubUnconfirmed = new Map<string, HubOp>();
 let hubResyncPending: HubOp[] = [];
 /** The last few awareness notes ("B updated dating after you"). */
 const hubNotes: AwarenessNote[] = [];
+/** MICRO-PT137 p.8 · the people seen in this session's rooms, by iD: a stamp of
+ *  somebody who has left still reads as a name */
+const peopleSeen = new Map<string, string>();
+setPersonResolver((id) => {
+  const same = (x: string | null | undefined): boolean => !!x && bareOrcid(x) === id;
+  const named = hubPresence.members.find((m) => same(m.author) && m.display_from !== "id" && !same(m.display))?.display;
+  if (named) peopleSeen.set(id, named);
+  const local = knownIdentities().find((i) => same(i.orcid));
+  return authorNameIn((store?.doc.graph.nodes ?? []) as never, id) ?? peopleSeen.get(id)
+    ?? (same(nodeIdentity?.orcid) ? nodeIdentity!.name : null)
+    ?? (local ? composeName(local.name, local.surname) || null : null);
+});
+/** the person of a room's operation, in words */
+const opPerson = (author: unknown): string => personWords(author) || t("hub.somebody");
+
+/** MICRO-PT137 p.7 · what this session did in the room in the last 30 seconds,
+ *  and what another hand is taking away of it */
+const recentMine = new RecentMine();
+type TakenHere = Taken<EmNode, EmEdge>;
+let takenNow: { st: DocumentStore; author: unknown; items: TakenHere[] } | null = null;
+let takenTimer = 0;
+/** read BEFORE the removal lands: the node, where it sat, the relation */
+function noteTaken(target: DocumentStore, op: HubOp, graph: string): void {
+  const me = hubMyAuthor();
+  if (me && op.author === me) return;                    // my own hand, from another window
+  const kind = String(op.op);
+  if (kind !== "remove_node" && kind !== "remove_edge") return;
+  if (takenNow && (takenNow.st !== target || takenNow.author !== op.author)) sayTaken();
+  const mine = recentMine.hit(op as unknown as WireOp, graph, Date.now());
+  const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+  const alive = (x: EmNode | EmEdge): boolean => {
+    const y = x as { data?: unknown; attributes?: unknown };
+    return !((y.data ?? y.attributes ?? {}) as { removed?: unknown }).removed;
+  };
+  const items: TakenHere[] = [];
+  if (kind === "remove_node") {
+    const id = String(op.node_id ?? op.id ?? "");
+    const n = target.node(id);
+    if (!n || !alive(n)) return;
+    items.push({ mine, node: copy(n), pos: copy(target.doc.layout?.positions?.[id] ?? null) ?? undefined });
+    if (mine) for (const e of target.doc.graph.edges)
+      if ((e.source === id || e.target === id) && alive(e)) items.push({ mine: false, edge: copy(e) });
+  } else {
+    const key = subjectKey(op as unknown as WireOp);
+    const id = String((op as unknown as { edge_id?: unknown }).edge_id ?? op.id ?? "");
+    const e = target.doc.graph.edges.find((x) => alive(x)
+      && (subjectKey({ op: "add_edge", source: x.source, target: x.target, edge_type: x.edge_type }) === key || (!!id && x.id === id)));
+    if (!e) return;
+    items.push({ mine: mine || recentMine.hit({ op: "remove_edge", source: e.source, target: e.target, edge_type: e.edge_type }, graph, Date.now()), edge: copy(e) });
+  }
+  (takenNow ??= { st: target, author: op.author, items: [] }).items.push(...items);
+  window.clearTimeout(takenTimer);
+  takenTimer = window.setTimeout(sayTaken, 400);         // a gesture arrives as several operations: said once
+}
+function sayTaken(): void {
+  window.clearTimeout(takenTimer);
+  const got = takenNow;
+  takenNow = null;
+  if (!got) return;
+  const { st } = got;
+  const alive = (id: string): boolean => { const n = st.node(id); return !!n && !((n.data ?? {}) as { removed?: unknown }).removed; };
+  const edgeAlive = (e: EmEdge): boolean => st.doc.graph.edges.some((x) => x.source === e.source && x.target === e.target
+    && x.edge_type === e.edge_type && !((x.attributes ?? {}) as { removed?: unknown }).removed);
+  // still gone? A gesture that removes and writes again (a placement remade) took nothing away
+  const mine = got.items.filter((x) => x.mine && (x.node ? !alive(x.node.id) : !!x.edge && !edgeAlive(x.edge)));
+  if (!mine.length) return;
+  const nodes = mine.filter((x) => x.node).map((x) => String(x.node!.name || x.node!.id));
+  const what = opLogList(nodes.length ? nodes
+    : mine.map((x) => `${opLogName(st, x.edge!.source)} → ${opLogName(st, x.edge!.target)}`));
+  const said = t("pt137.taken", { who: opPerson(got.author), what });
+  logInfo(said, mine.flatMap((x) => x.node ? [x.node.id] : [x.edge!.source, x.edge!.target]));
+  toastAsk(said, [{ label: t("pt137.putBack"), run: () => {
+    if (refuseReadOnly()) return;
+    const plan = putBackPlan(got.items, alive);
+    st.batch(() => {
+      for (const x of plan.nodes) st.addNode(x.node, x.pos as LayoutRect | undefined);
+      for (const e of plan.edges) if (!edgeAlive(e)) {
+        const { removed: _r, ...attrs } = (e.attributes ?? {}) as Record<string, unknown>;
+        st.addEdge(e.source, e.target, String(e.edge_type ?? ""), attrs, e.id);
+      }
+    });
+    toastUndo(t("pt137.putBackDone", { what }), st);
+    if (st === store) { buildScenes(); draw(); refreshInspector(); }
+  } }], 12000);
+}
 
 /** G1 · the graphs the ROOM's study holds — from its snapshot, or from the
  *  sections it was born with. An operation names its graph only when the room
@@ -15316,6 +15483,7 @@ function hubSendLocal(ops: HubOp[], graphId = ""): void {
     // it was done — and its `op_result` never matched the waiting copy, so the
     // sync sign stayed on «⋯» for good
     if (!hubOp.ts) hubOp.ts = nowOpIso();
+    recentMine.note(hubOp as unknown as WireOp, graphId, Date.now());   // MICRO-PT137 p.7
     // G1 · the graph of the store that changed, kept with the op so a re-send
     // after a re-sync goes to the same graph
     if (graphId) (hubOp as HubOp & { graph_id?: string }).graph_id = graphId;
@@ -15454,8 +15622,7 @@ function hubApplyRemote(message: Record<string, unknown>, graphId?: string): voi
     const name = node?.name ? String(node.name) : null;
     const landed = hubWriteFieldLocally(op, target);
     if (landed === "missing") return;
-    const who = hubPresence.members.find((m) => m.author === op.author)?.display
-      ?? (op.author as string | null);
+    const who = opPerson(op.author);
     // `kept`: the field here is newer (a hand of this session the room has not
     // answered yet, or a later one) — the room decides the same way, so the
     // value stays and the note says the edit arrived and lost, not that it landed
@@ -15467,6 +15634,7 @@ function hubApplyRemote(message: Record<string, unknown>, graphId?: string): voi
     // the name BEFORE the operation: after a `remove_node` there is a tombstone
     // and the note would have nothing to point at
     const subject = structuralSubject(op, target);
+    noteTaken(target, op, String((target.doc.graph as Record<string, unknown>).graph_id ?? ""));   // MICRO-PT137 p.7
     const result = target.applyCrdtOp(message);
     if (!result.applied) {
       // not news: the room already knew, or this is older than what is here.
@@ -15474,8 +15642,7 @@ function hubApplyRemote(message: Record<string, unknown>, graphId?: string): voi
       // happened" and "it was refused" look identical on a canvas.
       logInfo(`${kind}: ${result.reason}`);
     } else {
-      const who = hubPresence.members.find((m) => m.author === op.author)?.display
-        ?? (op.author as string | null);
+      const who = opPerson(op.author);
       noteHub(noteForStructuralOp(kind, subject, who, String(op.ts ?? "")));
     }
   }
@@ -15660,8 +15827,7 @@ function hubRealignFrom(doc: unknown): void {
     const removed = crdtFieldTombstone(roomNode, field) !== null;
     const before = JSON.parse(JSON.stringify(local)) as Record<string, unknown>;
     target.adoptRoomField(nodeId, field, crdtGetField(roomNode, field), clock, removed);
-    const who = hubPresence.members.find((m) => m.author === clock.by)?.display
-      ?? clock.by ?? t("hub.somebody");
+    const who = opPerson(clock.by);
     // a rename names the node by its id: its name is the value in question
     logWarn(t("hub.roomKept", { who, when: hubWhen(clock.ts), field,
                                 node: field === "name" ? nodeId : String(local.name ?? nodeId) }));
@@ -19931,6 +20097,10 @@ function unifiedDeps(win: Win): Parameters<typeof mountUnifiedOutliner>[1] {
       return outlinerMark({ node_type: n?.node_type ?? r.glyph ?? "", data: n?.data ?? {} } as EmNode, r.icon);
     },
     // MICRO-PL02 · ◆ ◆? ◇ beside a property: the Inspector's sign, cached per node
+    visibleWords: (r) => {
+      const s = r.slot && r.slot !== emtree.activeId ? emtree.get(r.slot)?.store : store;
+      return s && r.id ? visibleWords(s, r.id) : "";
+    },
     vocabMark: (r) => outlinerVocabMark(r.slot ?? emtree.activeId ?? "", r.id ?? ""),
     word: (k) => t(k === "eye" ? "uo.eye" : k === "menu" ? "uo.menu" : k === "active" ? "src.badgeActive"
       : k === "activate" ? "src.badgeActivate" : "uo.absent"),
@@ -35389,6 +35559,8 @@ function refreshIssues(): void {
     // MICRO-PT130 (6) · a proxy drawn with a measure the unit has changed since: said, «Rifai la forma» proposed
     proxyChanged: pmChangesOf(null).map((c) => ({ node: c.unit, txt: `${String(s.node(c.unit)?.name ?? c.unit)}: ${pmChangedWords(c)}`,
       label: t("pt130.redo"), run: () => pmRedoFromIssues(c.unit) })),
+    // MICRO-PT137 p.4 · the unit's measure was kept and the box's points say another: said, nothing to redo
+    boxDiffers: pmDiffersOf(null).map((c) => ({ node: c.unit, txt: `${String(s.node(c.unit)?.name ?? c.unit)}: ${pmDiffersWords(c)}` })),
     // MICRO-U · «non controllato» and «vocabolario mancante», with their cures
     vocabulary: {
       installed: vocabState.installedIds(),
@@ -46512,12 +46684,35 @@ function transformKeyOfNode(id: string, sp: Space | null = currentSpace()): stri
   for (const [u, px] of sp.proxies) if (px.shapeId === id && !px.instanceOf) return `proxy:${u}`;
   return null;
 }
+/** MICRO-PT137 point 10b · a representation model is drawn by its placement in
+ *  force when its own `data.transform` is missing or stale (`drawnXfOf`);
+ *  memoised on the document, the scene asks for every model at every refresh */
+let drawnXfMemo: { st: DocumentStore; rev: number; graph: unknown; byId: Map<string, Xf | null>; placed: Set<string> } | null = null;
+function drawnXf(nodeId: string | null | undefined): Xf | null {
+  const st = store;
+  const n = nodeId ? st?.node(nodeId) : undefined;
+  if (!st || !n) return null;
+  if (n.node_type !== "representation_model") return readTransform(n.data as Record<string, unknown> | undefined);
+  if (!drawnXfMemo || drawnXfMemo.st !== st || drawnXfMemo.rev !== st.rev || drawnXfMemo.graph !== st.doc.graph)
+  {
+    // the RMs whose model has a placement at all: the others keep their own transform, no search
+    const models = new Set(st.doc.graph.edges.filter((e) => e.edge_type === "has_registration_transform").map((e) => e.source));
+    drawnXfMemo = { st, rev: st.rev, graph: st.doc.graph, byId: new Map(),
+      placed: new Set(models.size ? st.doc.graph.edges.filter((e) => e.edge_type === "has_linked_resource" && models.has(e.target)).map((e) => e.source) : []) };
+  }
+  if (!drawnXfMemo.placed.has(n.id)) return readTransform(n.data as Record<string, unknown> | undefined);
+  const hit = drawnXfMemo.byId.get(n.id);
+  if (hit !== undefined) return hit;
+  const xf = drawnXfOf(st.doc.graph as unknown as PlaceGraph, n.id, gcpStudyFrame(st));
+  drawnXfMemo.byId.set(n.id, xf);
+  return xf;
+}
 function nodeXf(nodeId: string | null | undefined): Xf {
-  return (nodeId ? readTransform(store?.node(nodeId)?.data as Record<string, unknown> | undefined) : null) ?? IDENTITY;
+  return drawnXf(nodeId) ?? IDENTITY;
 }
 /** The pose the scene applies over the file, or none (identity). */
 function poseOfNode(nodeId: string | null | undefined): Pose | undefined {
-  const xf = nodeId ? readTransform(store?.node(nodeId)?.data as Record<string, unknown> | undefined) : null;
+  const xf = drawnXf(nodeId);
   return xf && !isIdentity(xf) ? xfToPose(xf) : undefined;
 }
 /** s3Dgraphy 1.6.31 · the centre of an object's box in its own frame (data
@@ -51276,6 +51471,14 @@ function assocEditButton(win: Win, unitId: string): HTMLElement {
     p.textContent = pmChangedWords(c);
     box.appendChild(p);
   }
+  for (const c of pmDiffersOf(unitId)) {
+    const p = document.createElement("p");
+    p.className = "xf-note warn";
+    p.dataset.pmDiffers = c.quale;
+    p.textContent = pmDiffersWords(c);
+    p.title = t("pt137.boxDiffersTitle");
+    box.appendChild(p);
+  }
   if (pmChangesOf(unitId).length && g.ok) {
     const b = document.createElement("button");
     b.type = "button";
@@ -51300,6 +51503,19 @@ function pmChangedWords(c: ReturnType<typeof proxyMeasureChanges>[number]): stri
   const used = Number.isFinite(Number(String(c.used).replace(",", "."))) ? `${pmNum(Number(String(c.used).replace(",", ".")))} ${usedUnit}` : String(c.used);
   const cur = Number.isFinite(Number(String(c.current).replace(",", "."))) ? `${pmNum(Number(String(c.current).replace(",", ".")))} ${c.current_unit}` : String(c.current);
   return t("pt130.changed", { q: t(`pt130.art.${c.quale}`), used, now: cur }) + (c.compared === "unit_not_read" ? ` ${t("pt130.unitNotRead")}` : "");
+}
+/** MICRO-PT137 p.4 · a box whose points say another measure than the unit's (s3Dgraphy proxy_measure_differences): said, the box is not stretched */
+function pmDiffersOf(unitId: string | null): ReturnType<typeof proxyMeasureDifferences> {
+  const g = pmGraph();
+  return g ? proxyMeasureDifferences(g, unitId, pmIsA) : [];
+}
+/** «Length: the points measure 1.00 m; the unit says 1.20 m» */
+function pmDiffersWords(c: ReturnType<typeof proxyMeasureDifferences>[number]): string {
+  const two = (v: number) => v.toLocaleString(getLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+  const n = Number(String(c.unit_value).replace(",", "."));
+  const q = pmQualeWords(c.quale);
+  return t("pt137.boxDiffers", { q: q.charAt(0).toLocaleUpperCase(getLocale()) + q.slice(1), points: `${two(c.points_value)} ${c.points_unit}`,
+    unit: `${Number.isFinite(n) ? (c.unit_unit === "m" ? two(n) : pmNum(n)) : String(c.unit_value)} ${c.unit_unit}` });
 }
 /** «Rifai la forma» from the checks: the Space's window, the proxy selected, the session open */
 function pmRedoFromIssues(unitId: string): void {
@@ -52903,6 +53119,47 @@ function pmAskWays(unitName: string, rows: PmPlanRow[]): Promise<Partial<Record<
     (box.querySelector("input") as HTMLInputElement | null)?.focus();
   });
 }
+/** MICRO-PT137 p.5 (E.D., 27 Dec 2026) · a measure is declared by SOMEBODY: with
+ *  no signature «Who signs?» is asked before writing. Three ways out: sign (the
+ *  identity panel; the gesture goes on by itself once there is one), go on
+ *  unsigned — an explicit choice, «Unidentified person» —, or renounce. */
+let pmUnsignedSaid = false;
+function pmAskWhoSigns(unitName: string): Promise<boolean> {
+  return new Promise((res) => {
+    document.querySelector(".pm-who")?.remove();
+    const box = document.createElement("div");
+    box.className = "conn-panel pm-ways pm-who";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", t("who.whoSigns"));
+    box.dataset.pmWho = "1";
+    const h = document.createElement("h4");
+    h.textContent = t("who.whoSigns");
+    const p = document.createElement("p");
+    p.className = "insp-hint";
+    p.textContent = t("pt137.who.why", { unit: unitName });
+    const acts = document.createElement("div");
+    acts.className = "conn-acts";
+    let over = false;
+    const done = (v: boolean): void => { if (over) return; over = true; box.remove(); res(v); };
+    const btn = (label: string, mark: string, run: () => void, primary = false): void => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `conn-btn${primary ? " primary" : ""}`;
+      b.dataset.pmWhoAct = mark;
+      b.textContent = label;
+      b.addEventListener("click", run);
+      acts.appendChild(b);
+    };
+    btn(t("pt137.who.sign"), "sign", () => openIdentityPanel(() => done(true), { anchor: box }), true);
+    btn(t("pt137.who.unsigned"), "unsigned", () => done(true));
+    btn(t("settings.cancel"), "cancel", () => done(false));
+    box.append(h, p, acts);
+    box.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); } });
+    Object.assign(box.style, { position: "fixed", left: "50%", top: "16%", transform: "translateX(-50%)", zIndex: "72", width: "min(520px, calc(100vw - 32px))" });
+    document.body.appendChild(box);
+    acts.querySelector("button")?.focus();
+  });
+}
 /** the person who declares a number: the author node of the identity in use (made when missing, in the same step) */
 function pmDeclaringAuthor(): { id: string; node: EmNode | null } {
   const st = store!;
@@ -53003,11 +53260,14 @@ async function associateFlow(win: Win, sketchIds: string[], unitId: string): Pro
     mode = m;
   }
   let okAll = true;
-  for (const [i, id] of sketchIds.entries()) {
-    const ok = await associateSketch(win, id, unitId, i === 0 ? mode : "part");
-    okAll = okAll && ok;
-    if (!ok) break;
-  }
+  pmUnsignedSaid = false;      // MICRO-PT137 p.5 · «Who signs?» once for the whole gesture, however many the sketches
+  try {
+    for (const [i, id] of sketchIds.entries()) {
+      const ok = await associateSketch(win, id, unitId, i === 0 ? mode : "part");
+      okAll = okAll && ok;
+      if (!ok) break;
+    }
+  } finally { pmUnsignedSaid = false; }
   return okAll;
 }
 
@@ -53142,8 +53402,15 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
       let redrawn = false;
       for (const r of differ) if (ways[r.quale] === "use_unit" && (r.how === "declared" || r.how === "promote")) { pmUseUnitValue(sk, unitId, r); redrawn = true; }
       if (redrawn) plan = pmPlanOf(sk, unitId) ?? plan;
-      const author = pmDeclaringAuthor();
+      let author = pmDeclaringAuthor();
       pmReq = measureRequest(plan, kept, ways, author.id);
+      // MICRO-PT137 p.5 · a measure to declare and nobody signed: «Who signs?» first, once for the whole gesture
+      if (pmReq.needsAuthor && !currentIdentity() && !pmUnsignedSaid) {
+        if (!(await pmAskWhoSigns(unitName))) { toast(t("pt130.renounced", { unit: unitName })); return false; }
+        pmUnsignedSaid = !currentIdentity();
+        author = pmDeclaringAuthor();
+        pmReq = measureRequest(plan, kept, ways, author.id);
+      }
       if (pmReq.needsAuthor) pmAuthorNode = author.node;
     }
   }
@@ -53319,7 +53586,9 @@ async function createUnitFromSketch(win: Win, sketchId: string, type = "US", cho
     for (const r of Object.values(st.doc.layout?.positions ?? {})) if (r.y >= lane.y && r.y < lane.y + lane.height) maxX = Math.max(maxX, r.x + r.w);
     rect = { x: maxX + 60, y: lane.y + Math.max(10, lane.height / 2 - 15), w: 90, h: 30 };
   }
+  pmUnsignedSaid = false;
   const ok = await associateSketch(win, sketchId, node.id, "new", { node, epochId, rect });
+  pmUnsignedSaid = false;
   if (ok) {
     select(node.id);
     refreshInspector();
@@ -56956,7 +57225,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     hoverPlane: () => surfHoverPlane(win.id),
     onToolHover: (p, ray) => { wallHover.set(win.id, p); if (spaceCoreTools.get(win.id) === SURF_TOOL) surfHover.set(win.id, surfHoverAt(win.id, p, ray)); },
     handles: () => [...wallHandles(win.id), ...elevHandles(win.id), ...boxHandles(win.id), ...surfHandles(win.id), ...alignHandles(win.id)],
-    onHandle: (e) => { if (!alignOnHandle(win, e) && !elevOnHandle(win, e) && !boxOnHandle(win, e) && !surfOnHandle(win, e)) wallOnHandle(win, e); },
+    onHandle: (e) => { if (e.refused) toast(t(`pt137.corner.${e.refused}`)); if (!alignOnHandle(win, e) && !elevOnHandle(win, e) && !boxOnHandle(win, e) && !surfOnHandle(win, e)) wallOnHandle(win, e); },
     // MICRO-PT126 · «Modifica forma»: its clicks, its box and lasso
     editClick: (q) => shapeEditClick(win, q),
     editRegion: () => !!shapeEditOf(win.id),
@@ -89896,7 +90165,8 @@ function renderTraceBanner(host: HTMLElement, st: DocumentStore, id: string): vo
   box.dataset.trace = id;
   const mark = (n.data as Record<string, unknown>).removed as { ts?: string; by?: string } | undefined;
   const p = document.createElement("p");
-  p.textContent = t("fonte.traceNote", { when: String(mark?.ts ?? ""), by: String(mark?.by ?? "—") });
+  p.textContent = t("fonte.traceNote", { when: String(mark?.ts ?? ""), by: mark?.by ? personWords(mark.by) : "—" });   // MICRO-PT137 p.8 · the name
+  if (mark?.by) p.title = bareOrcid(mark.by);
   const b = document.createElement("button");
   b.className = "insp-btn";
   b.dataset.action = "restore";

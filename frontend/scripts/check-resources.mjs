@@ -84,6 +84,8 @@ const ALLOWED = [
     why: "MICRO-PT125 · a DELTA, s3Dgraphy's build_model_card_delta word for word (model_card.py writes the same dict), applied by the store: its parity is check-model-card's" },
   { file: "src/main.ts", text: 'iiifThumbnailUrl({ id: entry.id, node_type: "resource"',
     why: "a descriptor handed to the IIIF helper, not a node" },
+  { file: "src/main.ts", text: 'path: local?.path ?? "", sha256: f.sha256',
+    why: "MICRO-LF3 · a FileState (where a file is), not a node" },
 ];
 const LITERAL = [
   /node_type:\s*["']resource["']\s*[,}]/g,        // TS object literal

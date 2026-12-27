@@ -99,6 +99,8 @@ export interface UnifiedDeps {
   geoMark?: (id: string) => string | null;
   /** MICRO-PL02 · a property's «controlled vocabulary» mark (◆ ◆? ◇) and its
    *  words; null: none (the page's cache: `vocab-marks.ts`) */
+  /** MICRO-PT137 · «Shows: US 1, US 2» on a model, «Visible in: …» on a unit; "" when there is nothing to say */
+  visibleWords?: (row: URow) => string;
   vocabMark?: (row: URow) => { state: string; glyph: string; tip: string } | null;
   /** MICRO-PL07 p.0 · a GIS layer's tools (opacity, a DEM's surface and contours) */
   gisMenu?: (row: URow, anchor: HTMLElement) => void;
@@ -512,7 +514,10 @@ export function mountUnifiedOutliner(host: HTMLElement, d: UnifiedDeps): Unified
       // row's double click and its menu, never an icon that comes with the hover
     }
     el.appendChild(tail);
-    const tip = r.desc ? `${r.label} — ${r.desc}` : r.label;
+    let tip = r.desc ? `${r.label} — ${r.desc}` : r.label;
+    // MICRO-PT137 · a model's row says the units visible in it, a unit's the models it is visible in
+    const seen = r.id && r.kind === "node" && !r.absent ? d.visibleWords?.(r) : "";
+    if (seen) tip = `${tip}\n${seen}`;
     el.title = r.absent ? `${tip} — ${d.word("absent")}` : r.title ? `${tip} — ${r.title}` : tip;
     if (r.ghost && S) el.title = `${tip} — ${S.words.ghost}`;
     if (el.dataset.same && d.sameWord) el.title = `${el.title} — ${d.sameWord()}`;

@@ -34,6 +34,7 @@ import { fetchImageInfo, fittedUrl, imageUrl, isImageResource, regionUrl,
 import { nodeStyle } from "./palette";
 import rules from "./assets/em_visual_rules.json";
 import { typeDescription } from "./rules";
+import { visibleIndex } from "./visible-in";
 import type { EmDocument, EmEdge, EmNode } from "./types";
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
@@ -1307,6 +1308,9 @@ export function sceneContent(node: EmNode, doc: EmDocument | null): SceneContent
       }
       for (const m of incoming(doc, id, ["has_first_epoch", "survive_in_epoch", "is_in_activity"])) if (isRm(m)) addRm(m);
     }
+    // MICRO-PT137 · a unit is VISIBLE in a model, it does not point at its RM: the RMs of those models
+    const vis = doc ? visibleIndex(doc.graph as never) : null;
+    if (vis) for (const u of units) for (const m of vis.modelsShowing(u.id)) vis.rmsOf(m.model).filter(isRm).forEach(addRm);
     for (const u of units) if (hasProxy(doc, u.id, index)) out.proxies.push(u.id);
   } else if (type === RM_GROUP) {
     out.kind = "group";

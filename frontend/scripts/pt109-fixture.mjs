@@ -141,7 +141,9 @@ export function bAdditions(MODEL, scaleOrigin = "prior") {
     { id: "RM42", node_type: "representation_model", name: "US 42 · model", description: "",
       data: { transform: { location: [10, 20, 0], rotation: [0, 0, 0], scale: [1, 1, 1], pivot: [0, 0, 0] } } },
     { id: "REG42", node_type: "registration_transform", name: "Registration (site frame)", description: "",
-      data: { rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [10, 20, 0], scale: 1, crs: null, scale_origin: scaleOrigin } },
+      data: { rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [10, 20, 0], scale: 1, crs: null, scale_origin: scaleOrigin,
+        // since PT132 a placement says its four components, or it is «to be completed» and not drawn
+        levelling_origin: "prior", orientation_origin: "prior", position_origin: "prior" } },
   ];
   const edges = [
     ["DOC42", MODEL, "has_linked_resource"],

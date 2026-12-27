@@ -307,8 +307,8 @@ for (const E of engines.filter((x) => !process.env.ONLY || x.name === process.en
   ok(rgt.data.crs === "EPSG:32633" && rgt.data.method === "points" && Math.abs(rgt.data.rms - f2.fit.rms) < 1e-12, `${E.name} · the registration's CRS, method, RMS`);
   const has = (s, t, ty) => g1.edges.some((e) => e.source === s && e.target === t && e.edge_type === ty);
   ok(has("MODEL", rgt.id, "has_registration_transform") && has(rgt.id, set.id, "has_gcp_set") && has(set.id, survey.id, "has_linked_resource")
-    && has(rm.id, "MODEL", "has_linked_resource") && has("DOC", rm.id, "has_representation_model") && has(rm.id, "EP-now", "has_first_epoch"),
-    `${E.name} · the edges: model → registration → set → survey's file; RM ← document, RM → epoch`);
+    && has(rm.id, "MODEL", "has_linked_resource") && has("DOC", rm.id, "has_representation_model") && has("EP-now", rm.id, "has_representation_model"),
+    `${E.name} · the edges: model → registration → set → survey's file; RM ← document, RM ← epoch (as promote_model_to_rm)`);
   const p4 = set.data.points.find((p) => p.id === "GCP4");
   ok(set.data.points.length === 5 && p4.excluded === true && p4.local && p4.observations.length === 2, `${E.name} · the set: five points, GCP4 marked excluded, local and observations kept`);
   const xf = rm.data.transform;

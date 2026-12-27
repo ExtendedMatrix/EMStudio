@@ -327,7 +327,9 @@ try {
   ok(rmA4.length === 1 && rmB4.length === 1 && rmA4[0].id === rmB4[0].id && rmA4[0].id === rm1.id, `4 · ONE RM, the same id in both (${rmA4.map((n) => n.id)})`);
   const dupEdges = (g) => { const s = new Set(); let d = 0; for (const e of g.edges) { const k = `${e.source}|${e.edge_type}|${e.target}`; if (s.has(k)) d++; s.add(k); } return d; };
   // the placements that say what the two gestures said (an earlier gesture with the same numbers is the same node)
-  const trs4 = gA4.nodes.filter((n) => n.node_type === "registration_transform" && n.data?.orientation_origin === "arbitrary" && n.data?.levelling_origin === "prior");
+  const trs4 = gA4.nodes.filter((n) => n.node_type === "registration_transform" && n.data?.orientation_origin === "arbitrary" && n.data?.levelling_origin === "prior"
+    // …the ones these two gestures added: an earlier placement put in force again is a copy of its own (MICRO-PT137 p.10)
+    && !trsBefore4.some((x) => (x.id ?? x) === n.id));
   notes.push(`4 · placements before the two gestures: ${trsBefore4.length}, after: ${gA4.nodes.filter((n) => n.node_type === "registration_transform").length}`);
   ok(dupEdges(gA4) === 0 && dupEdges(gB4) === 0, `4 · no duplicate edge (${gA4.edges.length} edges)`);
   // the placement's id is its numbers and its origins (s3Dgraphy promote's

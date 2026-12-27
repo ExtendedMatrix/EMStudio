@@ -13,6 +13,14 @@ import * as WF from "./where-files";
 import { transitPhrase } from "./store-url";
 
 type T = (k: string, v?: Record<string, string | number>) => string;
+/** MICRO-PT137 p.9 · the kind of a place in words, never the raw key: a kind this
+ *  page does not know (a newer bridge's) is «another place» */
+export function placeKindWords(kind: string, t: T): string {
+  const w = t(`wf.kind.${kind}`);
+  return w && !w.startsWith("wf.") ? w : t("wf.kind.other");
+}
+/** …and the word of a file's place in its row */
+const placeWord = (word: string, t: T): string => { const w = t(`wf.w.${word}`); return w && !w.startsWith("wf.") ? w : placeKindWords(word, t); };
 type TN = (k: string, n: number, v?: Record<string, string | number>) => string;
 
 export interface WhereHooks {
@@ -145,7 +153,7 @@ export function whereFilesView(h: WhereHooks): HTMLElement {
     card.appendChild(el("div", "wf-card-name", c.name));
     const meta = el("div", "wf-card-meta");
     meta.appendChild(el("span", "wf-role", t(`wf.role.${c.role}`)));
-    meta.appendChild(el("span", "wf-kind", t(`wf.kind.${c.kind}`) || c.kind));
+    meta.appendChild(el("span", "wf-kind", placeKindWords(c.kind, t)));
     card.appendChild(meta);
     card.appendChild(el("div", "wf-card-count", t("wf.place.count", { n: c.files, of: c.of })));
     if (c.synced) { const s = el("span", "wf-badge synced", t("wf.place.synced")); s.title = t("wf.place.syncedTitle"); card.appendChild(s); }
@@ -284,7 +292,7 @@ function fileList(h: WhereHooks, files: WF.PlacedFile[], a: WF.WhereAnswer | nul
       ws.appendChild(w);
     } else if (!words.length) ws.appendChild(el("span", "wf-w none", t("wf.file.none")));
     for (const w of words) {
-      const s = el("span", `wf-w ${w.word}${w.counts ? "" : " nc"}`, w.counts || w.word === "page_unreachable" ? t(`wf.w.${w.word}`) : t("wf.w.differs"));
+      const s = el("span", `wf-w ${w.word}${w.counts ? "" : " nc"}`, w.counts || w.word === "page_unreachable" ? placeWord(w.word, t) : t("wf.w.differs"));
       ws.appendChild(s);
     }
     li.appendChild(ws);

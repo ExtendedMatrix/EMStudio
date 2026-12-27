@@ -10,6 +10,25 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **A model is of an epoch; a unit is visible in it** (MICRO-PT137, 27 December
+  2026; E.D., 13:00 and 13:40). Placing a model no longer writes
+  `unit -has_representation_model-> RM`: the graph is the one s3Dgraphy's
+  `promote_model_to_rm` writes, edge by edge. Which units a model shows is read
+  by s3Dgraphy's rule `units_visible_in` (`visible-in.ts`): «Shows: US1, US2» /
+  «Si vedono: …» on the model and the document, «Visible in: …» / «Visibile
+  in: …» on the unit, «Model of the epoch: …» on the RM. Files with the old edge
+  are read as before and are not rewritten.
+- **Who signs a measure** (MICRO-PT137). When a shape is given to a unit and a
+  measure is about to be declared while nobody has signed, «Who signs?» is asked
+  first, once per gesture; going on without is an explicit choice («Person not
+  identified»).
+- **«Bruno removed …, which you had just worked on» · Put it back** (MICRO-PT137).
+  In a room, when somebody else removes something you made or worked on in the
+  last 30 seconds, a short notice says who and offers **Put it back** /
+  **Rimetti**. Never for ordinary edits.
+- **The seven-point box says when the points and the unit disagree**
+  (MICRO-PT137): «Length: the points measure 1.00 m; the unit says 1.20 m». The
+  unit's measure stays; the measures read from the points are to the millimetre.
 - **Send this study to Blender** (MICRO-SC1, 25 December 2026; E.D., 23 Dec,
   00:07: in «With an app» EMStudio leads and EM Tools follows). When Blender ·
   EMtools answers that it has no graph loaded and a SAVED study is open here,
@@ -142,6 +161,12 @@ reports and grouped by stage, at the end of the file («Before 16 October
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
 ### Fixed
+- **The corner that flew away** (MICRO-PT137): dragged off the model where its
+  plane is seen edge-on, or too far, a corner stays where it was and the page
+  says why — for every tool that uses that plane.
+- **«Go back to this one» on an earlier placement** (MICRO-PT137): placing T1,
+  T2 and T1 again puts T1 back in force; a model placed by the node, with no
+  drawing of its own, is drawn from its registration in force.
 - **A removal without a stamp is never declared applied** (MICRO-RIMOZIONE-
   SENZA-TIMBRO, 15 December 2026; s3Dgraphy#47, found by Enzo Cocca, decision of
   E.D.). `crdt.applyOp` answered `removed` to a `remove_edge` without `ts` and
@@ -161,6 +186,16 @@ reports and grouped by stage, at the end of the file («Before 16 October
   `removed`. Checks: `check-crdt.mjs` (86), `check-delete-wire.mjs` (63).
 
 ### Changed
+- **s3dgraphy 1.6.0.dev248** (MICRO-PT137): pin, datamodels and parity, with the
+  rule of rebirth in the CRDT (a node or an edge born again after its removal)
+  and its eleven shared cases.
+- **Levelling by three points says so** (MICRO-PT137): the sensor written is
+  `three_point_level`, offered for levelling only.
+- **People by name** (MICRO-PT137): the card, the stamps, the Log and the history
+  of a model say the person's name; the ORCID iD stays in the link and tooltip.
+- **Words** (MICRO-PT137): every kind of place in «Where the files are» has its
+  words (disk, web, share, object store, another place); a file long on its way
+  waits for its «full delivery» / «consegna completa».
 - **No «Dev User» in a file** (MICRO-PT117, 25 December 2026; E.D. «Nessun
   Dev User»). The identities of the development stack (`TEST_ORCIDS`: «Dev
   User» `…1825-0097`, the test editors, the former Editor Uno / Due) are

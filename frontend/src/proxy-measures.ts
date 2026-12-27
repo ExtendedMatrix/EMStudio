@@ -1,6 +1,6 @@
 /**
  * MICRO-PT130 (E.D., 26 Dec 2026, 14:00 and 14:10) · THE MEASURES ARE THE
- * OBJECT'S, THE PROXY COMBINES THEM — the reading of s3Dgraphy 1.6.0.dev247
+ * OBJECT'S, THE PROXY COMBINES THEM — the reading of s3Dgraphy 1.6.0.dev248
  * `geometry.proxy_recipe` (MICRO-MIS1, with the unit read of MICRO-MIS2), in
  * the page, word for word: nothing is written here.
  *
@@ -41,6 +41,8 @@ export type Way = (typeof WAYS)[number];
 export const UNIT_METRES: Record<string, number> = { m: 1, cm: 0.01, mm: 0.001, km: 1000, ft: 0.3048 };
 /** two measures are the same below this, in metres */
 export const SAME_TOLERANCE = 1e-4;
+/** a measure COMPUTED from points is to the millimetre (s3Dgraphy MICRO-COL3 point 3); the points stay exact, a declared measure is never rounded */
+export const POINTS_PRECISION_M = 0.001;
 /** the tools, by the purpose their extractors and combiner carry */
 export const TOOLS: Record<string, Tool> = { wall_from_plan: "wall", proxy_box_creator: "box", from_elevation: "elevation", "3D drawing on surface": "areal" };
 export type Tool = "wall" | "box" | "elevation" | "areal";
@@ -84,9 +86,22 @@ export function toMetres(value: unknown, unit: string | null | undefined): numbe
   const f = UNIT_METRES[(unit || "m").trim()];
   return n === null || f === undefined ? null : n * f;
 }
-export function sameMeasure(a: unknown, aUnit: string | null | undefined, b: unknown, bUnit: string | null | undefined): boolean {
+/** s3Dgraphy `mm_digits`: the decimals that give the millimetre in a unit (m 3, cm 1, mm 0, km 6, ft 3) */
+export function mmDigits(unit: string | null | undefined): number {
+  const f = UNIT_METRES[(unit || "m").trim()];
+  return f ? Math.max(0, Math.ceil(Math.log10(f / POINTS_PRECISION_M) - 1e-9)) : 3;
+}
+/** s3Dgraphy `round_to_mm`: a measure computed from points, to the millimetre in its own unit */
+export function roundToMm(value: unknown, unit: string | null | undefined): number | null {
+  const n = num(value);
+  if (n === null) return null;
+  const k = 10 ** mmDigits(unit);
+  return Math.floor(n * k + 0.5) / k;
+}
+export function sameMeasure(a: unknown, aUnit: string | null | undefined, b: unknown, bUnit: string | null | undefined, toMm = false): boolean {
   const ma = toMetres(a, aUnit), mb = toMetres(b, bUnit);
   if (ma === null || mb === null) return String(a).trim() === String(b).trim() && (aUnit || "m") === (bUnit || "m");
+  if (toMm) return Math.floor(ma / POINTS_PRECISION_M + 0.5) === Math.floor(mb / POINTS_PRECISION_M + 0.5);
   return Math.abs(ma - mb) <= SAME_TOLERANCE;
 }
 const dataOf = (n: N | undefined | null): Record<string, unknown> => (n?.data ?? {}) as Record<string, unknown>;
@@ -254,7 +269,7 @@ export function proxyMeasureCycles(g: G, isA: IsA): CycleRecord[] {
 }
 
 // ── conflicts ────────────────────────────────────────────────────────────────
-export interface DrawingMeasure { quale: string; value: unknown; unit?: string | null }
+export interface DrawingMeasure { quale: string; value: unknown; unit?: string | null; source?: { kind?: string } | null }
 export interface Conflict { quale: string; property_id: string; unit_value: unknown; unit_unit: string; drawing_value: unknown; drawing_unit: string; ways: Way[] }
 export function measureConflicts(g: G, unitId: string, measures: DrawingMeasure[], isA: IsA): Conflict[] {
   const ix = new Ix(g, isA);
@@ -265,8 +280,11 @@ export function measureConflicts(g: G, unitId: string, measures: DrawingMeasure[
     if (!prop || m.value === null || m.value === undefined) continue;
     let [uv, uu] = propertyMeasure(prop) as [unknown, string | null];
     if (uv === null) uv = propValue(prop);
-    if (!sameMeasure(uv, uu, m.value, m.unit)) out.push({ quale: q, property_id: prop.id, unit_value: uv, unit_unit: uu || "m",
-      drawing_value: m.value, drawing_unit: m.unit || "m", ways: [...WAYS] });
+    // computed from points: to the millimetre, and compared so
+    const pts = m.source?.kind === "points";
+    const value = pts ? roundToMm(m.value, m.unit || "m") : m.value;
+    if (!sameMeasure(uv, uu, value, m.unit, pts)) out.push({ quale: q, property_id: prop.id, unit_value: uv, unit_unit: uu || "m",
+      drawing_value: value, drawing_unit: m.unit || "m", ways: [...WAYS] });
   }
   return out;
 }
@@ -471,6 +489,63 @@ export function proxyMeasureChanges(g: G, unitId: string | null, isA: IsA): Meas
   return out;
 }
 
+// ── the box and the measure it was told to keep (s3Dgraphy MICRO-COL3 point 4) ──
+/** the roles each measure of the box is born from (s3Dgraphy BOX_SOURCES) */
+export const BOX_SOURCES: Record<"length" | "thickness" | "height", readonly string[]> = {
+  length: ["Alignment Start", "Alignment End", "Length Start", "Length End"],
+  thickness: ["Alignment Start", "Alignment End", "Thickness"],
+  height: ["Quota Min", "Quota Max"],
+};
+const BOX_MIN = 0.01;
+/** s3Dgraphy `box_dimensions`: the seven points in Blender's frame (Z up), in BOX_ROLES_PM order; null when a point misses or the shape is degenerate */
+export function boxDimensions(points: Array<number[] | null | undefined>): { length: number; thickness: number; height: number } | null {
+  if (points.length !== 7 || points.some((p) => !p)) return null;
+  const [A, B, T, Zmin, Zmax, S, E] = points as number[][];
+  const sub = (a: number[], b: number[]) => a.map((c, i) => c - b[i]);
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const norm = (a: number[]) => Math.sqrt(dot(a, a));
+  const proj = (a: number[], b: number[]) => { const d = dot(b, b); return d > 0 ? b.map((c) => c * dot(a, b) / d) : [0, 0, 0]; };
+  const xy = (a: number[]) => [a[0], a[1], 0];
+  const al3 = sub(B, A), alxy = xy(al3);
+  if (norm(alxy) < BOX_MIN) return null;
+  const along = alxy.map((c) => c / norm(alxy));
+  const toT = sub(T, A), toTxy = xy(toT);
+  if (norm(sub(toTxy, proj(toTxy, along))) < BOX_MIN) return null;
+  const thickness = norm(sub(toT, proj(toT, al3)));
+  const height = Math.abs(Zmax[2] - Zmin[2]);
+  if (height < BOX_MIN) return null;
+  const a0 = xy(A);
+  const length = norm(sub(proj(sub(xy(E), a0), along), proj(sub(xy(S), a0), along)));
+  return length < BOX_MIN ? null : { length, thickness, height };
+}
+export interface MeasureDifference { code: "box_points_differ"; unit: string; unit_name: string; quale: string; property_id: string;
+  unit_value: unknown; unit_unit: string; points_value: number; points_unit: string; extractor_ids: string[]; roles: string[] }
+/** s3Dgraphy `proxy_measure_differences`: a seven-point box whose POINTS say another
+ *  measure than the one the unit keeps. The box is not stretched; the difference is
+ *  read. Not `proxyMeasureChanges`: nothing changed after, somebody kept the unit's. */
+export function proxyMeasureDifferences(g: G, unitId: string | null, isA: IsA): MeasureDifference[] {
+  // no box in the graph at all: nothing to read (asked at every edit, for the checks)
+  if (!unitId && !g.nodes.some((n) => attrs(n).point_type === "Quota Min")) return [];
+  const units = unitId ? [unitId] : unitsWithProxy(new Ix(g, isA));
+  const out: MeasureDifference[] = [];
+  for (const uid of units) {
+    const rec = proxyRecipe(g, uid, isA);
+    if (rec.tool !== "box") continue;
+    const byRole = new Map<string, RecipePoint>();
+    for (const p of rec.points) if (BOX_ROLES_PM.includes(p.role) && !byRole.has(p.role) && p.blender !== null) byRole.set(p.role, p);
+    const dims = boxDimensions(BOX_ROLES_PM.map((r) => byRole.get(r)?.blender));
+    if (!dims) continue;
+    for (const q of ["length", "thickness", "height"] as const) {
+      const value = roundToMm(dims[q], "m")!;
+      const c = measureConflicts(g, uid, [{ quale: q, value, unit: "m", source: { kind: "points" } }], isA)[0];
+      if (!c) continue;
+      out.push({ code: "box_points_differ", unit: uid, unit_name: rec.unit_name, quale: q, property_id: c.property_id, unit_value: c.unit_value, unit_unit: c.unit_unit,
+        points_value: value, points_unit: "m", extractor_ids: [...new Set(BOX_SOURCES[q].map((r) => byRole.get(r)!.extractor_id))], roles: [...BOX_SOURCES[q]] });
+    }
+  }
+  return out;
+}
+
 // ── what a tool proposes: the measures the unit has ──────────────────────────
 export type SourceKind = "document" | "points" | "author" | "property" | "none";
 export interface MeasureSource { kind: SourceKind; extractor?: string; document?: string | null; combiner?: string; extractors?: string[]; author?: string; names: string[] }
@@ -556,7 +631,9 @@ export interface Plan { rows: PlanRow[]; notes: Array<"head_points" | "semantic"
 export function measurePlan(g: G, inp: PlanInput, isA: IsA): Plan {
   const rows: PlanRow[] = [];
   const notes: Plan["notes"] = [];
-  const conflictOf = (q: Quale, v: number) => measureConflicts(g, inp.unitId, [{ quale: q, value: v, unit: "m" }], isA)[0] ?? null;
+  const conflictOf = (q: Quale, v: number, points = false) => measureConflicts(g, inp.unitId, [{ quale: q, value: v, unit: "m", ...(points ? { source: { kind: "points" } } : {}) }], isA)[0] ?? null;
+  // born from clicked points: to the millimetre, as s3Dgraphy writes them
+  const mm = (v: number) => roundToMm(v, "m")!;
   if (inp.semantic) { notes.push("semantic"); return { rows, notes, choices: inp.choices, dims: {} }; }
   const dim = (q: "height" | "thickness", d: Dim | null | undefined) => {
     if (!d) return;
@@ -572,14 +649,14 @@ export function measurePlan(g: G, inp: PlanInput, isA: IsA): Plan {
     const d = inp.depth;
     // the elevation's depth is the unit's THICKNESS (E.D.'s «È lo spessore dell'unità»)
     if (d.origin.kind === "unit") rows.push({ quale: d.origin.quale, value_m: d.value_m, how: "reuse", checked: true, removable: true, property: d.origin.property, conflict: null, fallback: "depth" });
-    else if (d.origin.kind === "point") rows.push({ quale: "thickness", value_m: d.value_m, how: "points", checked: true, removable: true, roles: ["face", "depth"], conflict: conflictOf("thickness", d.value_m), fallback: null });
+    else if (d.origin.kind === "point") rows.push({ quale: "thickness", value_m: mm(d.value_m), how: "points", checked: true, removable: true, roles: ["face", "depth"], conflict: conflictOf("thickness", d.value_m, true), fallback: null });
     else {
       rows.push({ quale: "thickness", value_m: d.value_m, how: "promote", checked: false, removable: true, conflict: conflictOf("thickness", d.value_m), fallback: "depth" });
       if (d.origin.kind === "default") notes.push("initial_depth");
     }
   } else if (inp.tool === "box" && inp.box) {
     for (const q of ["length", "thickness", "height"] as const)
-      rows.push({ quale: q, value_m: inp.box[q], how: "box", checked: true, removable: true, conflict: conflictOf(q, inp.box[q]), fallback: null });
+      rows.push({ quale: q, value_m: mm(inp.box[q]), how: "box", checked: true, removable: true, conflict: conflictOf(q, inp.box[q], true), fallback: null });
   }
   return { rows, notes, choices: inp.choices, dims: { height: inp.height, thickness: inp.thickness, depth: inp.depth } };
 }

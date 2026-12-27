@@ -195,8 +195,7 @@ eq(d.edges.map((x) => `${x.source} -${x.edge_type}-> ${x.target}`).sort(), [
   "MODEL -has_registration_transform-> RM-1-registration-1",
   "EP-now -has_representation_model-> RM-1",
   "RM-1 -has_linked_resource-> MODEL",
-  "US1 -has_representation_model-> RM-1",
-].sort(), "the edges the datamodel declares, in their direction (no edge from the absent US 42)");
+].sort(), "the edges the datamodel declares, in their direction; the RM is the epoch's, never the unit's (MICRO-PT137)");
 eq(Object.keys(d.nodes[1].data).sort(), ["created_at", "created_by", "crs", "residuals", "rms", "rotation", "scale", "scale_origin", "translation"],
   "the transform's data: the similarity, the error bar, where the scale comes from, who and when — no new field");
 eq(d.nodes[0].data.transform.angle_unit, "deg", "the RM's data.transform in the new form");
@@ -211,7 +210,7 @@ ok(!M.notToScale(placed, "RM-1"), "…a prior scale is not labelled");
 const un = M.unplaceIds(placed, "RM-1");
 eq(un.nodes, ["RM-1", "RM-1-registration-1"], "«back to a document»: RM and transform go");
 ok(!un.nodes.includes("DOC") && !un.nodes.includes("MODEL"), "…the document and the resource stay");
-eq(un.edges.length, 5, "…with their five edges");
+eq(un.edges.length, 4, "…with their four edges");
 const rb = M.placedOf(placed, "RM-1");
 eq([rb.scaleOrigin, rb.by, rb.at], ["prior", "E.D.", "2026-12-26T10:00:00Z"], "the placement read back: scale origin, who, when");
 near(rb.placement.s, placement.s, 1e-9, "…and its scale");
@@ -387,7 +386,6 @@ def build(rgt_data):
     # the edges the page adds beyond the hat, with the datamodel's validation on
     g.add_edge("MODEL__has_registration_transform__" + RID, "MODEL", RID, "has_registration_transform")
     g.add_edge("DOC__has_representation_model__RM-1", "DOC", "RM-1", "has_representation_model")
-    g.add_edge("US1__has_representation_model__RM-1", "US1", "RM-1", "has_representation_model")
     # MICRO-PT132 · the epoch as promote_model_to_rm writes it (the canonical edge), validated
     g.add_edge("EP-now__has_representation_model__RM-1", "EP-now", "RM-1", "has_representation_model")
     return g, r, t
@@ -483,10 +481,9 @@ json.dump({"ok": r["ok"], "msg": r["message"], "rm": r.get("rm_id"), "rm_for": r
     eq(full.nodes[0].id, o.rm, "PARITY · the RM the page writes is the one promote_model_to_rm writes");
     eq(full.nodes[1].id, o.t, "PARITY · the transform's id is promote_model_to_rm's (numbers, origins, sensors): written twice, one node");
     const mine = full.edges.map((x) => `${x.source} -${x.edge_type}-> ${x.target}`).sort();
-    eq(o.edges.filter((e) => !mine.includes(e)), [], "PARITY · every edge promote_model_to_rm writes, the page writes too");
-    globalThis.__pt132.extra = mine.filter((e) => !o.edges.includes(e));
+    // MICRO-PT137 p.2 · an equality: the page writes no `US -has_representation_model-> RM` any more
+    eq(mine, o.edges, "PARITY · the page writes the edges promote_model_to_rm writes, those and no other");
   }
 } else console.log("– parity with s3Dgraphy: no ../../s3Dgraphy/.venv: skipped");
 
-if (globalThis.__pt132?.extra?.length) console.log(`  the page writes beyond promote_model_to_rm: ${globalThis.__pt132.extra.join(" · ")}`);
 console.log(`place-model: ${checks} checks passed`);

@@ -247,7 +247,7 @@ if (!pw || !fs.existsSync(path.join(DIST, "index.html"))) {
     en: { fresh: "On its way from pi-campo", room: "room podere-sette there", long: "on its way for 5 days", strip: "2 on their way from pi-campo",
           lost: "not in the room's store", line: "2 files on their way from pi-campo: not here yet, not lost", log: "it arrives with the next full delivery" },
     it: { fresh: "In arrivo da pi-campo", room: "la stanza podere-sette là", long: "in viaggio da 5 giorni", strip: "2 in arrivo da pi-campo",
-          lost: "non è nel deposito della stanza", line: "2 file in arrivo da pi-campo: non ancora qui, non perduti", log: "arriva col prossimo giro pieno" },
+          lost: "non è nel deposito della stanza", line: "2 file in arrivo da pi-campo: non ancora qui, non perduti", log: "arriva con la prossima consegna completa" },
   };
   for (const E of engines) {
     console.log(`· 3 · ${E.name} (${E.engine})`);

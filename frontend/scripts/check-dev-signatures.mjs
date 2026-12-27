@@ -76,7 +76,9 @@ console.log("1 · a test identity is somebody on the chip, nobody in a file");
     "registerTilesetNow", "stampDerivedWhy", "registerVersionNow", "openDraft", "ingestDelivery", "stampOne",
     "gisContours", "stampPhotogrammetryChain", "openIngressOn"];
   const bodyOf = (name) => { const i = main.search(new RegExp(`\\n(?:async )?function ${name}\\(`)); const j = main.indexOf("\n}\n", i); return main.slice(i, j); };
-  const bad = writers.filter((f) => { const b = bodyOf(f); return !b || !/signingIdentity\(\)/.test(b) || /currentIdentity\(\)/.test(b); });
+  // placementAuthor (MICRO-PT136): the room's hand in a room, signingIdentity() outside — read here too
+  ok(/return sync\.inRoom \? editorHand\(\)\.orcid : signingIdentity\(\)\?\.orcid \|\| null;/.test(bodyOf("placementAuthor")), "placementAuthor signs with signingIdentity() outside a room");
+  const bad = writers.filter((f) => { const b = bodyOf(f); return !b || !/(?:signingIdentity|placementAuthor)\(\)/.test(b) || /currentIdentity\(\)/.test(b); });
   eq(bad, [], "placements, stamps, DTC, ingest, mapping notes read signingIdentity()");
 }
 

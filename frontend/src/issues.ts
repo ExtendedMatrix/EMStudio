@@ -180,6 +180,8 @@ export interface IssueSources {
   chainReversed?: ChainReversedRecord[];
   /** MICRO-PT130 (6) · a proxy drawn with a measure the unit has changed since (s3Dgraphy proxy_measure_changes):
    *  the sentence, and «Rifai la forma» — never redone by itself */
+  /** MICRO-PT137 · a seven-point box whose points say another measure than the unit's (`box_points_differ`) */
+  boxDiffers?: Array<{ node: string; txt: string }>;
   proxyChanged?: Array<{ node: string; txt: string; label: string; run: () => void }>;
   /** FONTE · the library's diagnostics of the reasoning between properties
    *  (`property_source.diagnose`, the `reasoning` records of the bridge's
@@ -765,6 +767,7 @@ export function issues(src: IssueSources): Issue[] {
   for (const i of reasoningIssues(src, name)) push(i);
   for (const c of src.proxyChanged ?? [])
     push({ node: c.node, sev: "warn", rule: "proxy", txt: c.txt, fix: { kind: "button" as const, label: c.label, run: c.run } });
+  for (const c of src.boxDiffers ?? []) push({ node: c.node, sev: "warn", rule: "proxy", txt: c.txt });
   // MICRO-PT98 · a changed_from drawn the other way (the library's reading,
   // with the library's rows): «turn the arrow», one undo step, the user decides
   for (const r of src.chainReversed ?? []) {

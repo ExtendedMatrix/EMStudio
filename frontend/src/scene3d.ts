@@ -44,6 +44,7 @@
  *     cursor, moved with the gizmo (TransformControls) or with G / R / S as in
  *     Blender, and exported as a glb when they become a unit's proxy.
  */
+import { landingRefused, type Refusal } from "./handle-guard";
 import { applySmooth, smoothPref } from "./smooth-normals";
 import { engine, headBytes, lodLevelOf, probeLods, tilesBarTexts } from "./embed3d-native";
 import { onFirstVisible } from "./lazy";
@@ -805,6 +806,8 @@ export interface SceneHandleEvent {
   key: string | null;
   /** MICRO-PT126 · Shift held at the press (a click adds the point to the ones chosen) */
   shift?: boolean;
+  /** MICRO-PT137 p.6 · a `cancel` because the release had nowhere sane to land (the plane seen edge-on, a point far from the models): the handle stays where it was */
+  refused?: Refusal;
 }
 
 interface Drawn {
@@ -4968,7 +4971,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         g.dispose();
       };
       (probe as Record<string, unknown>).__spacePreview = () => (previewSig ? { sig: previewSig, objects: previewGroup.children.length } : null);
-      let handleDrag: { id: string; kind: SceneHandle["kind"]; start: V3; cur: V3; key: string | null; moved: boolean; x0: number; y0: number; plane: any; pending: { x: number; y: number } | null; axis?: { o: V3; d: V3 }; shift?: boolean } | null = null;
+      let handleDrag: { id: string; kind: SceneHandle["kind"]; start: V3; cur: V3; key: string | null; moved: boolean; x0: number; y0: number; plane: any; box: [V3, V3] | null; pending: { x: number; y: number } | null; axis?: { o: V3; d: V3 }; shift?: boolean } | null = null;
       /** MICRO-PX1c · the point of an axis nearest the ray under (x, y) */
       const axisAt = (x: number, y: number, ax: { o: V3; d: V3 }): V3 | null => {
         ray.setFromCamera(ndcOf(x, y), camera);
@@ -4983,14 +4986,17 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         return [p.x, p.y, p.z];
       };
       let handlesSig = "";
-      const handleAt = (x: number, y: number, d = handleDrag): { p: V3; key: string | null } | null => {
+      const handleAt = (x: number, y: number, d = handleDrag): { p: V3; key: string | null } | { refused: Refusal } | null => {
         if (!d) return null;
         if (d.axis) { const p = axisAt(x, y, d.axis); return p ? { p, key: null } : null; }
         const h = hitsAt(x, y).find((q) => q.kind === "rm");
         if (h) return { p: arr(h.point), key: `rm:${h.id}` };
         ray.setFromCamera(ndcOf(x, y), camera);
         const p = new THREE.Vector3();
-        return ray.ray.intersectPlane(d.plane, p) ? { p: [p.x, p.y, p.z], key: null } : null;
+        const on = ray.ray.intersectPlane(d.plane, p) ? [p.x, p.y, p.z] as V3 : null;
+        // MICRO-PT137 p.6 · the plane seen edge-on, or a landing far from the models: refused
+        const no = landingRefused({ dir: arr(ray.ray.direction), normal: arr(d.plane.normal), point: on, start: d.start, eye: arr(ray.ray.origin), box: d.box });
+        return no ? { refused: no } : { p: on!, key: null };
       };
       const handleMove = (e: PointerEvent) => {
         if (!handleDrag) return;
@@ -5007,7 +5013,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           if (!d?.pending) return;
           const at = handleAt(d.pending.x, d.pending.y, d);
           d.pending = null;
-          if (!at) return;
+          // MICRO-PT137 p.6 · nowhere to land: the preview stays at the last good place
+          if (!at || "refused" in at) return;
           d.cur = at.p;
           d.key = at.key;
           opts.onHandle?.({ id: d.id, phase: "move", point: at.p, key: at.key });
@@ -5023,10 +5030,12 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         frameWin().removeEventListener("keydown", handleKey, true);
         controls.enabled = true;
         host.classList.remove("scn-handle-moving");
+        wakeScene(300);        // the draft goes (a renounced drag draws nothing else): the handles back in their place
         if (!d.moved) { if (phase === "end") opts.onHandle?.({ id: d.id, phase: "click", point: null, key: null, shift: !!d.shift }); return; }
         if (phase === "cancel") { opts.onHandle?.({ id: d.id, phase: "cancel", point: null, key: null }); return; }
         // the release's own place (the last frame's may be one behind)
         const at = e ? handleAt(e.clientX, e.clientY, d) : null;
+        if (at && "refused" in at) { opts.onHandle?.({ id: d.id, phase: "cancel", point: null, key: null, refused: at.refused }); return; }
         opts.onHandle?.({ id: d.id, phase: "end", point: at?.p ?? d.cur, key: at ? at.key : d.key });
       };
       const handleUp = (e: PointerEvent) => { if (!handleDrag) return; e.preventDefault(); e.stopImmediatePropagation(); endHandle("end", e); };
@@ -5042,7 +5051,11 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         // horizontal plane, a point of the head on the plane facing the camera
         const plane = hd.kind === "plan" || hd.kind === "mid" ? new THREE.Plane(new THREE.Vector3(0, 1, 0), -hd.p[1])
           : new THREE.Plane().setFromNormalAndCoplanarPoint(n, at);
-        handleDrag = { id: hd.id, kind: hd.kind, start: hd.p, cur: hd.p, key: null, moved: false, x0: e.clientX, y0: e.clientY, plane, pending: null, shift: e.shiftKey,
+        // the models drawn, measured once at the press (a heavy mesh at every move would stutter)
+        const all = new THREE.Box3();
+        for (const k of drawn.keys()) if (k.startsWith("rm:")) { const b = boxOfKey(k); if (b && !b.isEmpty()) all.union(b); }
+        const box: [V3, V3] | null = all.isEmpty() ? null : [arr(all.min), arr(all.max)];
+        handleDrag = { id: hd.id, kind: hd.kind, start: hd.p, cur: hd.p, key: null, moved: false, x0: e.clientX, y0: e.clientY, plane, box, pending: null, shift: e.shiftKey,
           ...(hd.axis ? { axis: hd.axis } : {}) };
         const doc = renderer.domElement.ownerDocument;
         doc.addEventListener("pointermove", handleMove, true);

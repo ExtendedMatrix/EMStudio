@@ -253,6 +253,9 @@ for (const R of runs) {
       for (const [q, w] of Object.entries(ways)) await page.locator(`[data-pm-way-opt="${q}:${w}"]`).check();
       await page.locator("[data-pm-ways-ok]").click();
     }
+    // MICRO-PT137 p.5 · nobody signed here: «Who signs?» is asked before a measure is declared; without, by choice
+    await page.waitForFunction((d) => window.__EM_DRAG__.pt129().undoDepth > d || !!document.querySelector("[data-pm-who]"), depth0, { timeout: 90000 }).catch(() => {});
+    if (await page.locator("[data-pm-who]").count()) await page.locator("[data-pm-who-act=unsigned]").click();
     await page.waitForFunction((d) => window.__EM_DRAG__.pt129().undoDepth > d, depth0, { timeout: 90000 }).catch(async () => {
       console.log((await D("logTail", 10)).join("\n"), bridgeErr.slice(-2000)); });
     await page.waitForTimeout(2000);
