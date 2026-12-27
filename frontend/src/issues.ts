@@ -25,6 +25,7 @@ import { documentDating, entityEpoch, epochBounds, topEpochOf } from "./doc-dati
 import { epochsInTreeOrder } from "./outline";
 import { RULE_MISSING, RULE_UNCONTROLLED, vocabularyRows, type VocabSection } from "./vocab-terms";
 import { absentUnits } from "./absent-units";
+import { relationKind } from "./no-cycle";
 
 export type IssueSeverity = "warn" | "info";
 
@@ -626,7 +627,10 @@ export function issues(src: IssueSources): Issue[] {
       const a = ring[i], b = ring[(i + 1) % ring.length];
       for (const e of doc.graph.edges ?? []) {
         if (!e.id || ((e.attributes ?? {}) as Record<string, unknown>).removed) continue;
-        if ((e.source === a && e.target === b) || (ring.length === 2 && e.source === b && e.target === a && i === 0))
+        // MICRO-PT133 p.8 · a relation in time between the two, either way round (an inverse — is_before,
+        // is_cut_by… — goes from the older to the newer)
+        if (((e.source === a && e.target === b) || (e.source === b && e.target === a)) && relationKind(e.edge_type) !== null
+            && (ring.length > 2 || i === 0))
           if (!options.some((o) => o.value === e.id))
             options.push({ value: e.id, label: `${name(e.source)} — ${rx.edgeLabel(String(e.edge_type ?? ""))} → ${name(e.target)}` });
       }
@@ -1014,25 +1018,22 @@ export function unitOfIssue(doc: EmDocument, isUnit: (t: string | undefined) => 
 }
 
 
-/** The relations that are not an ORDER: membership, contemporaneity, and the
- *  attribution to an epoch (the lane). Every other edge between two nodes says
- *  «the source above the target» in the Matrix — em-core's `down`. */
-const NOT_AN_ORDER = new Set([
-  "is_in_activity", "is_in_paradata_nodegroup", "is_in_location", "is_in_timebranch", "is_part_of",
-  "has_first_epoch", "survive_in_epoch", "has_sub_epoch",
-]);
-const SAME_LEVEL = new Set([
-  "has_same_time", "is_physically_equal_to", "equals", "bonded_to", "is_bonded_to", "contrasts_with",
-]);
-
 /**
- * G1 · what makes «every arrow points down» impossible, read off the data: a
- * CYCLE of relations (A after B after … after A — one of them is wrong, and the
- * Matrix draws the one that closes it upwards, in red), and a CONTEMPORANEITY
- * contradicted by an order (A same time as B, and A after … after B). The
- * layout engine breaks both the same way (`layered.rs`); this says so where a
- * person can correct it. Strongly connected components (Tarjan), deterministic:
- * a cycle is listed in node order, from its first node.
+ * G1 · a contradiction in TIME, read off the data: a CYCLE of relations (A
+ * after B after … after A — one of them is wrong), and a CONTEMPORANEITY
+ * contradicted by an order (A same time as B, and A after … after B). Strongly
+ * connected components (Tarjan), deterministic: a cycle is listed in node
+ * order, from its first node, each step «comes after».
+ *
+ * MICRO-PT133 p.8 (E.D.'s proposal, 27 Dec 2026) · time is read as the
+ * guardian reads it (`no-cycle.ts`, from the connections datamodel): an order
+ * is an edge that implies `is_after` and its reverse read the other way round
+ * («B is_before A» says what «A is_after B» says — the same fact told twice is
+ * not a cycle), a contemporaneity is `has_same_time` and what implies it;
+ * membership, epochs, paradata and `contrasts_with` order nothing. The layout
+ * engine (`layered.rs`) keeps its own reading of the DRAWING (every directed
+ * edge: source above target): where the two differ, the engine may draw an
+ * inverse upwards without this warning (the report of PT133 says the case).
  */
 export function orderContradictions(
   nodes: readonly EmNode[],
@@ -1046,10 +1047,11 @@ export function orderContradictions(
     if (((e.attributes ?? {}) as Record<string, unknown>).removed) continue;
     const a = live.get(e.source), b = live.get(e.target);
     if (a === undefined || b === undefined || a === b || isEpoch(e.source) || isEpoch(e.target)) continue;
-    const ty = e.edge_type ?? "";
-    if (NOT_AN_ORDER.has(ty)) continue;
-    if (SAME_LEVEL.has(ty)) same.push([a, b]);
-    else adj[a].push(b);
+    const k = relationKind(e.edge_type);
+    if (!k) continue;
+    if (k.kind === "same") same.push([a, b]);
+    else if (k.sourceNewer) adj[a].push(b);
+    else adj[b].push(a);
   }
   const out: Array<{ kind: "cycle" | "same_time"; nodes: string[] }> = [];
   // Tarjan, iterative

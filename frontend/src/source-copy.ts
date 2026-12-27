@@ -38,6 +38,7 @@
  *   source, its graph, its state (version, room cursor or instant), when.
  */
 import { orderContradictions } from "./issues";
+import { relationKind } from "./no-cycle";
 import { classIsA, classOf } from "./rules";
 import type { EmDocument, EmEdge, EmNode } from "./types";
 
@@ -451,9 +452,6 @@ export interface CopyProblem { kind: string; nodes: string[]; text?: string }
 
 const liveNodes = (d: EmDocument): EmNode[] => d.graph.nodes.filter((n) => !removedNode(n));
 
-/** the relations that are not an order between two units (issues.ts reads the same) */
-const NOT_AN_ORDER = new Set(["is_in_activity", "is_in_paradata_nodegroup", "is_in_location", "is_in_timebranch", "is_part_of",
-  "has_first_epoch", "survive_in_epoch", "has_sub_epoch"]);
 const isUnit = (n: EmNode | undefined): boolean => is(n, "StratigraphicNode") || is(n, "LandscapeUnitNode");
 
 /**
@@ -476,9 +474,13 @@ export function epochOrderContradictions(d: EmDocument): CopyProblem[] {
   const out: CopyProblem[] = [];
   for (const e of d.graph.edges) {
     const ty = e.edge_type ?? "";
-    if (removedEdge(e) || NOT_AN_ORDER.has(ty) || SYMMETRIC.has(ty)) continue;
+    // MICRO-PT133 p.8 · an order in time as the guardian reads it (no-cycle.ts, the datamodel): an
+    // inverse (is_before, is_cut_by…) says its TARGET is the newer; the rest orders nothing
+    const k = relationKind(ty);
+    if (removedEdge(e) || k?.kind !== "order") continue;
     if (!isUnit(byId.get(e.source)) || !isUnit(byId.get(e.target))) continue;
-    const a = span(first.get(e.source)), b = span(first.get(e.target));
+    const [newer, older] = k.sourceNewer ? [e.source, e.target] : [e.target, e.source];
+    const a = span(first.get(newer)), b = span(first.get(older));
     if (a.e !== null && b.s !== null && a.e < b.s)
       out.push({ kind: "epoch_order", nodes: [e.source, e.target], text: ty });
   }
