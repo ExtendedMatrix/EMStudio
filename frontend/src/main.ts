@@ -64001,6 +64001,7 @@ function whereHooks(win: Win): WhereHooks {
     onJump: (id) => { jumpTo(id); },
     detail: () => whereDetail,
     oldPanel: () => whereOldPanel(win),
+    onDerivation: () => { void openDerivationWindow(); },
   };
 }
 
@@ -73097,6 +73098,20 @@ function ingestLots(): HTMLElement {
     box.appendChild(row);
   }
   return box;
+}
+
+/** MICRO-PT133 p.5 · ONE door to «Declare a derivation», in «Where the files
+ *  are» (Archive): the corpus's documentation (the lots, the DAG) and the form,
+ *  in a room or not — declaring is a fact about the project, not about a
+ *  connection (it was reachable offline until PT123 folded `s3Panel` under
+ *  «In the room»). The ingestion of a room stays where it is. */
+async function openDerivationWindow(): Promise<void> {
+  const body = document.createElement("div");
+  body.className = "ing-panel ing-derivation-window";
+  body.dataset.derivationWindow = "1";
+  body.appendChild(ingestLots());
+  body.appendChild(ingestDerivation());
+  await openDialog({ title: t("assets.derivation"), body, ok: t("wf.derivationClose"), cancel: null, kind: "derivation" });
 }
 
 /**

@@ -33,6 +33,9 @@ export interface WhereHooks {
   onAddPlace: (kind: "room" | "folder" | "archive") => void;
   onPin: () => void;
   onExport: () => void;
+  /** MICRO-PT133 p.5 · «Declare a derivation…»: the corpus's documentation and
+   *  the form, with or without a room (it was reachable offline until PT123) */
+  onDerivation: () => void;
   onLinkFolder: () => void;
   onRelinkFolder: () => void;
   onJump: (resourceId: string) => void;
@@ -206,6 +209,9 @@ function footer(h: WhereHooks): HTMLElement {
   x.dataset.wf = "export";
   x.disabled = h.web();
   f.appendChild(x);
+  const d = btn(t("wf.derivation"), "wf-btn", () => h.onDerivation(), t("wf.derivationTitle"));
+  d.dataset.wf = "derivation";
+  f.appendChild(d);
   return f;
 }
 
