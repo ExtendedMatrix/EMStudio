@@ -507,3 +507,129 @@ export function unitMeasures(g: G, unitId: string, isA: IsA): UnitMeasure[] {
   }
   return out;
 }
+
+// ── MICRO-PT130 · what the association writes on the unit ────────────────────
+//
+// The number of a tool comes from somewhere, and says it (point 2): the unit's
+// measure, a clicked point, the person, or the tool's initial value — which is
+// never a measure by itself (rule 1). At the association (point 3) one row per
+// measure the unit will receive, each removable; what is not a measure stays a
+// drawing choice (a parameter of the combiner, proxy_construction).
+
+/** where a number of a drawing comes from */
+export type Origin = { kind: "unit"; property: string; quale: Quale } | { kind: "point" } | { kind: "declared" } | { kind: "default" };
+export const readOrigin = (v: unknown): Origin | null => {
+  const o = v as Record<string, unknown> | null;
+  if (!o || typeof o !== "object") return null;
+  if (o.kind === "unit" && typeof o.property === "string" && MEASURE_QUALIA.includes(o.quale as Quale)) return { kind: "unit", property: o.property, quale: o.quale as Quale };
+  if (o.kind === "point" || o.kind === "declared" || o.kind === "default") return { kind: o.kind };
+  return null;
+};
+/** a dimension of a drawing: its value in metres and its origin; `null` not used by this drawing */
+export interface Dim { value_m: number; origin: Origin }
+export interface PlanInput {
+  tool: Tool; unitId: string; semantic: boolean;
+  /** the dimensions the drawing used (wall: height without head points, thickness on an axis; elevation: depth) */
+  height?: Dim | null; thickness?: Dim | null; depth?: Dim | null;
+  /** the box's measures from its seven points (box-seven-points) */
+  box?: { length: number; thickness: number; height: number } | null;
+  /** a wall's head drawn by points: no single height (rule 3) */
+  headPoints?: boolean;
+  /** the drawing choices (pivot, head_reading, view_side, offset): their value and whether it is the tool's initial one */
+  choices: Record<string, { value: unknown; initial: boolean; note?: string }>;
+}
+export type RowHow = "reuse" | "declared" | "promote" | "points" | "box";
+export interface PlanRow {
+  /** the row's key (its quale) */
+  quale: Quale; value_m: number;
+  /** reuse: the proxy reads the unit's own measure (nothing written on it); declared: the person's number; promote: a
+   *  drawing's depth made the unit's thickness only by the explicit gesture; points / box: born from the clicked points */
+  how: RowHow; checked: boolean; removable: boolean;
+  property?: string; roles?: string[];
+  /** the unit's measure differs (rule 2: one question, three ways) */
+  conflict: Conflict | null;
+  /** the key it stays as, a drawing choice, when the row is taken away */
+  fallback: string | null;
+}
+export interface Plan { rows: PlanRow[]; notes: Array<"head_points" | "semantic" | "initial_height" | "initial_thickness" | "initial_depth">; choices: PlanInput["choices"]; dims: { height?: Dim | null; thickness?: Dim | null; depth?: Dim | null } }
+
+export function measurePlan(g: G, inp: PlanInput, isA: IsA): Plan {
+  const rows: PlanRow[] = [];
+  const notes: Plan["notes"] = [];
+  const conflictOf = (q: Quale, v: number) => measureConflicts(g, inp.unitId, [{ quale: q, value: v, unit: "m" }], isA)[0] ?? null;
+  if (inp.semantic) { notes.push("semantic"); return { rows, notes, choices: inp.choices, dims: {} }; }
+  const dim = (q: "height" | "thickness", d: Dim | null | undefined) => {
+    if (!d) return;
+    if (d.origin.kind === "unit") rows.push({ quale: d.origin.quale, value_m: d.value_m, how: "reuse", checked: true, removable: true, property: d.origin.property, conflict: null, fallback: q });
+    else if (d.origin.kind === "declared") rows.push({ quale: q, value_m: d.value_m, how: "declared", checked: true, removable: true, conflict: conflictOf(q, d.value_m), fallback: q });
+    else notes.push(q === "height" ? "initial_height" : "initial_thickness");
+  };
+  if (inp.tool === "wall") {
+    if (inp.headPoints) notes.push("head_points");
+    else dim("height", inp.height);
+    dim("thickness", inp.thickness);
+  } else if (inp.tool === "elevation" && inp.depth) {
+    const d = inp.depth;
+    // the elevation's depth is the unit's THICKNESS (E.D.'s «È lo spessore dell'unità»)
+    if (d.origin.kind === "unit") rows.push({ quale: d.origin.quale, value_m: d.value_m, how: "reuse", checked: true, removable: true, property: d.origin.property, conflict: null, fallback: "depth" });
+    else if (d.origin.kind === "point") rows.push({ quale: "thickness", value_m: d.value_m, how: "points", checked: true, removable: true, roles: ["face", "depth"], conflict: conflictOf("thickness", d.value_m), fallback: null });
+    else {
+      rows.push({ quale: "thickness", value_m: d.value_m, how: "promote", checked: false, removable: true, conflict: conflictOf("thickness", d.value_m), fallback: "depth" });
+      if (d.origin.kind === "default") notes.push("initial_depth");
+    }
+  } else if (inp.tool === "box" && inp.box) {
+    for (const q of ["length", "thickness", "height"] as const)
+      rows.push({ quale: q, value_m: inp.box[q], how: "box", checked: true, removable: true, conflict: conflictOf(q, inp.box[q]), fallback: null });
+  }
+  return { rows, notes, choices: inp.choices, dims: { height: inp.height, thickness: inp.thickness, depth: inp.depth } };
+}
+
+/** what travels to the bridge (`proxy_from_points` measures / parameters / decisions, and the measures born from
+ *  the points for `write_measure`), given the rows kept and the ways chosen. `round`: the value as written. */
+export function measureRequest(plan: Plan, kept: (r: PlanRow) => boolean, ways: Partial<Record<Quale, Way>>, authorId: string | null,
+    round = (v: number) => Math.round(v * 1e6) / 1e6): {
+    measures: Array<Record<string, unknown>>; parameters: Record<string, { value: unknown; origin: string; note?: string }>;
+    decisions: Record<string, Way>; write_measures: Array<Record<string, unknown>>; needsAuthor: boolean } {
+  const measures: Array<Record<string, unknown>> = [];
+  const write_measures: Array<Record<string, unknown>> = [];
+  const decisions: Record<string, Way> = {};
+  const parameters: Record<string, { value: unknown; origin: string; note?: string }> = {};
+  const asParam = new Map<string, { value: number; origin: string; note?: string }>();
+  let needsAuthor = false;
+  for (const r of plan.rows) {
+    const on = kept(r);
+    const way = r.conflict ? ways[r.quale] : undefined;
+    if (!on) {
+      if (r.fallback) {
+        const o = r.how === "reuse" ? "declared" : r.how === "promote" ? (plan.dims.depth?.origin.kind === "default" ? "default" : "declared") : "declared";
+        asParam.set(r.fallback, { value: round(r.value_m), origin: o });
+      }
+      continue;
+    }
+    if (r.how === "reuse") { measures.push({ quale: r.quale, source: { kind: "property", property_id: r.property } }); continue; }
+    if (r.how === "declared" || r.how === "promote") {
+      needsAuthor = true;
+      measures.push({ quale: r.quale, value: round(r.value_m), unit: "m", source: { kind: "author", author_id: authorId } });
+      if (way) decisions[r.quale] = way;
+      continue;
+    }
+    if (r.conflict && (way === "drawing_only" || !way)) continue;   // the points' measure not written: the drawing has its points
+    if (r.how === "points") write_measures.push({ quale: r.quale, value: round(r.value_m), unit: "m", roles: r.roles, ...(way ? { decision: way } : {}) });
+    else if (r.how === "box") write_measures.push({ quale: r.quale, from_box: true, ...(way ? { decision: way } : {}) });
+  }
+  // the drawing choices: the tool's initial value says «default», a value chosen «declared»
+  for (const [k, c] of Object.entries(plan.choices)) {
+    if (c.value === undefined || c.value === null) continue;
+    parameters[k] = { value: c.value, origin: c.initial ? "default" : "declared", ...(c.note ? { note: c.note } : {}) };
+  }
+  // the dimensions that are not measures: initial values (default), or numbers kept for the drawing
+  const dimsAsParams: Array<["height" | "thickness" | "depth", Dim | null | undefined]> = [["height", plan.dims.height], ["thickness", plan.dims.thickness], ["depth", plan.dims.depth]];
+  for (const [k, d] of dimsAsParams) {
+    if (!d || plan.notes.includes("head_points") && k === "height") continue;
+    if (d.origin.kind === "default" && !plan.rows.some((r) => r.fallback === k && kept(r))) parameters[k] = { value: round(d.value_m), origin: "default" };
+  }
+  for (const [k, p] of asParam) parameters[k] = p;
+  // a measure kept for the drawing alone travels as the library's drawing_only; never also a parameter
+  for (const m of measures) { const q = String(m.quale); if (decisions[q] === "drawing_only" || q in parameters && measures.some((x) => x.quale === q)) delete parameters[q]; }
+  return { measures, parameters, decisions, write_measures, needsAuthor };
+}

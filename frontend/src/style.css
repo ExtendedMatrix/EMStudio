@@ -15437,3 +15437,25 @@ body.training-on #ns-who-chip .who-place[data-waiting] { color: inherit; }
 #wf-unsaved { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 900; display: flex; gap: 10px; align-items: center; background: var(--warn-soft); color: var(--warn-ink); border: 1px solid var(--warn-border); border-radius: var(--radius); padding: 6px 10px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15); max-width: 92vw; }
 #wf-unsaved button { font-weight: 600; }
 @media (pointer: coarse) { .wf-act, .wf-btn, .wf-mini { min-height: 44px; } .wf-group { grid-template-columns: 44px 1fr; } .wf-group .wf-act { grid-column: 1 / -1; } }
+
+/* MICRO-PT130 · the measures of the unit, where a number comes from, what the association writes */
+.pm-field { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.pm-origin { font-size: 10.5px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--border, #c9cdd3); opacity: 0.9; white-space: nowrap; }
+.pm-origin.default { color: var(--muted, #7a808a); border-style: dashed; }
+.pm-origin.unit { color: #1f7a3a; border-color: #8cc79e; }
+.pm-origin.point { color: #1f5fa8; border-color: #9ec0e8; }
+.pm-origin.declared { color: #8a5a00; border-color: #e3c27f; }
+.pm-unit { margin: 4px 0 6px; padding: 4px 6px; border-left: 2px solid var(--border, #c9cdd3); }
+.pm-unit .pm-head { margin: 0 0 3px; }
+.pm-row { display: grid; grid-template-columns: auto auto 1fr auto; gap: 6px; align-items: center; font-size: 11.5px; padding: 1px 0; }
+.pm-row .pm-q { font-weight: 600; }
+.pm-row .pm-s { opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-row .pm-use { padding: 1px 8px; font-size: 11px; }
+.pm-row .pm-use.on { opacity: 0.6; }
+.pm-plan { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--border, #c9cdd3); border-radius: 6px; }
+.pm-plan-row { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; padding: 2px 0; }
+.pm-plan-row.conflict span { color: var(--warn, #b26b00); }
+.pm-plan .xf-note { margin: 2px 0 2px 20px; font-size: 11px; opacity: 0.85; }
+.pm-ways fieldset { border: 1px solid var(--border, #c9cdd3); border-radius: 6px; margin: 6px 0; padding: 4px 8px; }
+.pm-ways legend { font-weight: 600; font-size: 12px; }
+.pm-ways label { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; padding: 2px 0; }

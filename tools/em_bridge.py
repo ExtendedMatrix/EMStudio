@@ -12343,13 +12343,70 @@ def make_handler(api):
                                 raise RuntimeError("this s3dgraphy's `proxy_from_points` has no cited_extractors (MICRO-PT14): "
                                                    "point the bridge at a newer s3Dgraphy")
                             kw["cited_extractors"] = cited
+                        # MICRO-PT130 · the measures of the object the proxy reads, its drawing
+                        # choices (proxy_construction) and the answers to a conflict (MICRO-MIS1)
+                        if item.get("measures") or item.get("parameters") or item.get("decisions"):
+                            import inspect
+                            if "measures" not in inspect.signature(api.proxy_from_points).parameters:
+                                raise RuntimeError("this s3dgraphy's `proxy_from_points` has no measures (MICRO-MIS1): "
+                                                   "point the bridge at s3dgraphy 1.6.0.dev247 or newer")
+                            kw["measures"] = list(item.get("measures") or [])
+                            kw["parameters"] = dict(item.get("parameters") or {})
+                            kw["decisions"] = dict(item.get("decisions") or {})
+                            if item.get("read_at"):
+                                kw["read_at"] = str(item["read_at"])
                         pp = api.proxy_from_points(graph, uid, list(points or []),
                                                    purpose=str(item.get("purpose") or "proxy_box_creator"),
                                                    property_description=item.get("property_description") or None,
                                                    combiner_description=item.get("combiner_description") or None,
                                                    author=item.get("author") or None, **kw)
                         warnings.extend(pp.warnings)
-                        paradata.append({"unit_id": uid, **pp.as_dict()})
+                        rec = {"unit_id": uid, **pp.as_dict()}
+                        if kw.get("measures") is not None and not pp.written:
+                            # a conflict the page did not answer: nothing of the proxy's chain is written
+                            raise RuntimeError("a measure differs from the unit's and no way was chosen: "
+                                               + "; ".join(f"{c['quale']} {c['unit_value']} {c['unit_unit']} ≠ "
+                                                           f"{c['drawing_value']} {c['drawing_unit']}" for c in pp.conflicts))
+                        # MICRO-PT130 · the measures born from the points (the seven-point box's
+                        # length, thickness, height; an elevation's depth from a clicked point):
+                        # written on the unit by write_measure, each with the extractors of the
+                        # roles it comes from — never combined by the proxy (rule 7)
+                        wm = list(item.get("write_measures") or [])
+                        if wm:
+                            recipe = api.proxy_recipe(graph, uid)
+                            by_role = {}
+                            for p0 in recipe["points"]:
+                                by_role.setdefault(p0["role"], [])
+                                if p0["extractor_id"] not in by_role[p0["role"]]:
+                                    by_role[p0["role"]].append(p0["extractor_id"])
+                            box = api.box_measures(graph, uid) if any(m.get("from_box") for m in wm) else None
+                            written_m = []
+                            for m in wm:
+                                q = str(m.get("quale") or "")
+                                if m.get("from_box"):
+                                    prop = next((x for x in (box or {}).get("proposals", []) if x["quale"] == q), None)
+                                    if prop is None:
+                                        raise RuntimeError(f"the box proposes no {q}: {(box or {}).get('error')}")
+                                    meas = {k: prop[k] for k in ("quale", "value", "unit", "source")}
+                                else:
+                                    ids = []
+                                    for r in m.get("roles") or []:
+                                        ids.extend(x for x in by_role.get(r, []) if x not in ids)
+                                    if not ids:
+                                        raise RuntimeError(f"the measure {q}: no extractor of the roles {m.get('roles')}")
+                                    meas = {"quale": q, "value": m.get("value"), "unit": m.get("unit") or "m",
+                                            "source": {"kind": "points", "extractor_ids": ids}}
+                                out_m = api.write_measure(graph, uid, meas, decision=m.get("decision") or None,
+                                                          author=item.get("author") or None)
+                                if out_m.get("conflicts"):
+                                    raise RuntimeError(f"the measure {q} differs from the unit's and no way was chosen")
+                                rec["detached"] = list(rec.get("detached") or []) + list(out_m.get("detached") or [])
+                                written_m.append({"quale": q, "value": meas["value"], "unit": meas["unit"], **out_m})
+                            rec["written_measures"] = written_m
+                        # MICRO-MIS2 · the old source a correction left detached: which nodes serve nobody now
+                        if rec.get("detached") and hasattr(api, "unused_detached"):
+                            rec["unused_detached"] = api.unused_detached(graph, rec["detached"])
+                        paradata.append(rec)
                     # MICRO-PX1c · a SEMANTIC SHAPE, no document: no extractor; the
                     # unit's proxy_status says «to refine» (s3Dgraphy proxy_status,
                     # em_qualia_types 1.6.21) — a property updated is sent back too
@@ -12367,7 +12424,19 @@ def make_handler(api):
                 em = api.graph_to_emjson(graph)["graph"]
                 nodes = [n for n in em.get("nodes", []) if n.get("id") not in before_n]
                 edges = [e for e in em.get("edges", []) if e.get("id") not in before_e]
+                # MICRO-PT130 · a measure corrected: the unit's property changed in place,
+                # its old provenance's edges detached — sent back so the page applies them
+                # in the same step (the nodes stay: the person decides)
+                for pd0 in paradata:
+                    for q, pid in (pd0.get("measure_properties") or {}).items():
+                        if pid in before_n:
+                            updated_ids.add(pid)
+                    for wm0 in pd0.get("written_measures") or []:
+                        if wm0.get("property_id") in before_n:
+                            updated_ids.add(wm0["property_id"])
                 updated = [n for n in em.get("nodes", []) if n.get("id") in updated_ids]
+                after_e = {e.edge_id for e in graph.edges}
+                removed_edges = sorted(before_e - after_e)
             except Exception as exc:  # pragma: no cover — surface to the UI
                 import traceback
                 traceback.print_exc()
@@ -12375,7 +12444,7 @@ def make_handler(api):
                 return
             self._json({"ok": True, "units": done, "nodes": nodes, "edges": edges,
                         "warnings": warnings, "paradata": paradata,
-                        "semantic": semantic, "updated": updated})
+                        "semantic": semantic, "updated": updated, "removed_edges": removed_edges})
 
         def _geometry_summary(self, raw):
             # the body is parsed in the worker (a bad one is still a 400)

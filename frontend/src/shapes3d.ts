@@ -78,6 +78,11 @@ function readSurfaceStored(v: unknown): SurfaceStored | null {
 export interface ProxyDrawing {
   annotate?: boolean;
   source?: { mode: "document" | "semantic"; document?: string | null };
+  /** MICRO-PT130 · the unit the shape is for, chosen before drawing (the unit selected when the tool closed) */
+  unit?: string;
+  /** MICRO-PT130 · where each number of the drawing comes from: the unit's measure, a clicked point, the person, the
+   *  tool's initial value (proxy-measures.ts `Origin`); absent: the initial value, as before */
+  origins?: Partial<Record<"height" | "thickness" | "depth", { kind: string; property?: string; quale?: string }>>;
 }
 /** the source read back (absent: a proxy from its document, as PX1) */
 export function readProxySource(v: unknown): ProxyDrawing["source"] | undefined {
@@ -90,7 +95,16 @@ export function readProxySource(v: unknown): ProxyDrawing["source"] | undefined 
 function drawingOf(o: unknown): ProxyDrawing {
   const r = (o ?? {}) as Record<string, unknown>;
   const src = readProxySource(r.source);
-  return { annotate: r.annotate !== false, ...(src ? { source: src } : {}) };
+  // MICRO-PT130 · the shape's unit and the origins of its numbers travel with the sketch
+  const origins: NonNullable<ProxyDrawing["origins"]> = {};
+  const ro = (r.origins ?? {}) as Record<string, unknown>;
+  for (const k of ["height", "thickness", "depth"] as const) {
+    const o = ro[k] as Record<string, unknown> | undefined;
+    if (o && typeof o === "object" && typeof o.kind === "string")
+      origins[k] = { kind: o.kind, ...(typeof o.property === "string" ? { property: o.property } : {}), ...(typeof o.quale === "string" ? { quale: o.quale } : {}) };
+  }
+  return { annotate: r.annotate !== false, ...(src ? { source: src } : {}), ...(typeof r.unit === "string" && r.unit ? { unit: r.unit } : {}),
+    ...(Object.keys(origins).length ? { origins } : {}) };
 }
 
 type V3 = [number, number, number];

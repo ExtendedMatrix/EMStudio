@@ -1546,6 +1546,9 @@ import {
   DECLARED_KINDS, landStep, parentLabel, type DeclaredKind, type DeclaredLevel, type DeclaredParent,
 } from "./declared";
 import { adaptDraft } from "./views/stamps";
+import { PROXY_FAMILY as PROXY_FAMILY_PM, propertyMeasure as pmPropertyMeasure, measurePlan, measureRequest, proxyRecipe, proxyMeasureChanges, readOrigin as readPmOrigin, toMetres as toMetresPm, unitMeasures as pmUnitMeasuresOf,
+         type G as PmGraph, type IsA as PmIsA, type MeasureSource as PmSource, type Origin as PmOrigin, type Plan as PmPlan, type PlanRow as PmPlanRow,
+         type Quale as PmQuale, type Recipe as PmRecipe, type UnitMeasure as PmUnitMeasure, type Way as PmWay } from "./proxy-measures";
 import { ancestorsOf, dtcFamiliesOf, dtcKindFamily, dtcKindsFor, isContinuityType, isVirtualType, propertyLabel, typeDescription, typeLabel as datamodelTypeLabel, endReasonLabel } from "./rules";
 import { epochInstances, instanceTransform, instanceTypes, planInstance } from "./epoch-instances";
 import { continuityLinks, dropContinuity, END_REASONS, END_REASON_DEFAULT, endOfUnit, endReasonDescription, endReasonOf, endReasonPredicate, endReasonWritten, planContinuity, type EndReason } from "./continuity";
@@ -8932,7 +8935,7 @@ function renderPlacedLine(host: HTMLElement, st: DocumentStore, id: string): voi
   box.dataset.placed = id;
   const line = document.createElement("div");
   const nts = notToScale(g, id);
-  line.textContent = [nts ? t("pm.notToScale") : t(`pm.origin.${by.scaleOrigin ?? "none"}`),
+  line.textContent = [nts ? t("pm.notToScale") : t(`pt130.origin.${by.scaleOrigin ?? "none"}`),
     by.rms != null ? t("pm.residual", { mm: fmtN(Math.round(by.rms * 1000)) }) : "",
     by.at ? t("pm.placedAt", { at: by.at.slice(0, 10), who: by.by ?? "—" }) : ""].filter(Boolean).join(" · ");
   if (nts) { line.classList.add("pm-nts"); box.dataset.notToScale = "1"; }
@@ -35272,6 +35275,9 @@ function refreshIssues(): void {
     library: libraryWarningsOf(s),
     // MICRO-PT98 · the changed_from drawn the other way (the library's, with /validate)
     chainReversed: libraryChainOf(s),
+    // MICRO-PT130 (6) · a proxy drawn with a measure the unit has changed since: said, «Rifai la forma» proposed
+    proxyChanged: pmChangesOf(null).map((c) => ({ node: c.unit, txt: `${String(s.node(c.unit)?.name ?? c.unit)}: ${pmChangedWords(c)}`,
+      label: t("pt130.redo"), run: () => pmRedoFromIssues(c.unit) })),
     // MICRO-U · «non controllato» and «vocabolario mancante», with their cures
     vocabulary: {
       installed: vocabState.installedIds(),
@@ -46916,7 +46922,9 @@ interface WallTrace { phase: "plan" | "top"; plan: WallPoint[]; top: WallPoint[]
 /** the trace of each Space window */
 // eslint-disable-next-line no-var
 var wallTraces = new Map<string, WallTrace>();
-interface WallPrefs { mode: WallMode; height: number; thickness: number; annotate: boolean; headMode: HeadMode; pivot: WallPivot }
+interface WallPrefs { mode: WallMode; height: number; thickness: number; annotate: boolean; headMode: HeadMode; pivot: WallPivot;
+  /** MICRO-PT130 · where the height and the thickness come from (absent: the initial value) */
+  heightFrom?: PmOrigin; thicknessFrom?: PmOrigin }
 const WALL_PREFS_KEY = "emstudio.space.wall";
 function wallPrefs(): WallPrefs {
   const d: WallPrefs = { mode: "outline", height: WALL_TOL.height, thickness: WALL_TOL.thickness, annotate: true, headMode: "surface", pivot: "bottom" };
@@ -46927,7 +46935,9 @@ function wallPrefs(): WallPrefs {
       thickness: Number(v.thickness) > 0 ? Number(v.thickness) : d.thickness,
       annotate: v.annotate !== false,
       headMode: v.headMode === "face" ? "face" : "surface",
-      pivot: v.pivot === "center" || v.pivot === "top" ? v.pivot : "bottom" };
+      pivot: v.pivot === "center" || v.pivot === "top" ? v.pivot : "bottom",
+      ...(readPmOrigin(v.heightFrom) ? { heightFrom: readPmOrigin(v.heightFrom)! } : {}),
+      ...(readPmOrigin(v.thicknessFrom) ? { thicknessFrom: readPmOrigin(v.thicknessFrom)! } : {}) };
   } catch { return d; }
 }
 function setWallPrefs(p: Partial<WallPrefs>): void {
@@ -46988,6 +46998,123 @@ function wallWarningWords(ws: WallWarning[]): string {
 }
 /** the least clicks of the plan: three corners, or two vertices of an axis */
 const wallPlanMin = (mode: WallMode) => (mode === "axis" ? 2 : 3);
+
+// ── MICRO-PT130 (E.D., 26 Dec 2026, 14:00 · 14:10) · THE MEASURES ARE THE UNIT'S ──
+//
+// When the shape is a unit's — the unit selected when the tool closed («scelta
+// prima»), or the one picked at the association — the wall, the elevation and
+// the box show the measures that unit has already (value, unit, source: the
+// datamodel's measure qualia, read by proxy-measures.ts), and using one is ONE
+// gesture. Every number of the drawing says where it comes from, in words,
+// beside its field: the unit's measure, read from a point, declared by you, the
+// initial value — and an initial value never becomes a measure by itself.
+const pmIsA: PmIsA = (nt, cls) => ancestorsOf(nt).includes(cls);
+const pmGraph = (): PmGraph | null => (store ? store.doc.graph as unknown as PmGraph : null);
+/** the unit a sketch is for: the one picked at the association, else the one chosen before drawing */
+function pmShapeUnit(sk: Sketch | null | undefined, d?: ProxyDrawing | null): string | null {
+  const st = store;
+  if (!st || !sk) return null;
+  if (assocPick?.sketch === sk.id && assocPick.kind === "unit" && st.node(assocPick.id)) return assocPick.id;
+  const u = d?.unit;
+  return u && isStratigraphicType(st.node(u)?.node_type) ? u : null;
+}
+/** the unit chosen BEFORE drawing: the stratigraphic unit selected in the graph */
+function pmToolUnit(): string | null {
+  return selectedId && isStratigraphicType(store?.node(selectedId)?.node_type) ? selectedId : null;
+}
+const pmNum = (v: number, d = 3) => v.toLocaleString(getLocale(), { maximumFractionDigits: d });
+/** a measure in its own unit («60 cm», «0,60 m») */
+const pmValueWords = (v: number | null, unit: string, raw?: unknown) => (v === null ? String(raw ?? "—") : `${pmNum(v)} ${unit}`);
+/** the measure quale's label, from the datamodel (qualia) */
+const pmQualeWords = (q: string) => propertyLabel({ name: q, data: { property_type: q } }).label.toLocaleLowerCase(getLocale());
+function pmSourceWords(src: PmSource): string {
+  if (src.kind === "document") return t("pt130.src.document", { x: src.names[0] ?? "", doc: src.names[1] ?? "—" });
+  if (src.kind === "points") return t("pt130.src.points", { c: src.names[0] ?? "", n: String((src.extractors ?? []).length) });
+  if (src.kind === "author") return t("pt130.src.author", { who: src.names[0] ?? "" });
+  if (src.kind === "property") return t("pt130.src.property", { x: src.names[0] ?? "" });
+  return t("pt130.src.none");
+}
+/** the origin of a drawing's number, in words */
+function pmOriginWords(o: PmOrigin | null | undefined): string {
+  if (!o || o.kind === "default") return t("pt130.origin.default");
+  if (o.kind === "unit") return t("pt130.origin.unit", { unit: wallNodeName(store?.doc.graph.edges.find((e) => e.target === o.property && e.edge_type === "has_property")?.source ?? "") });
+  return t(`pt130.origin.${o.kind}`);
+}
+function pmOriginBadge(o: PmOrigin | null | undefined, probe: string): HTMLElement {
+  const s = document.createElement("span");
+  s.className = `pm-origin ${o?.kind ?? "default"}`;
+  s.dataset.pmOrigin = probe;
+  s.dataset.kind = o?.kind ?? "default";
+  s.textContent = pmOriginWords(o);
+  return s;
+}
+/** a field and the words of where its number comes from, on one row */
+function pmField(input: HTMLElement, o: PmOrigin | null | undefined, probe: string, locked = false): HTMLElement {
+  // in a «Modifica forma» session a measure of the unit is the unit's: changed on the unit, then «Rifai la forma»
+  if (locked && o?.kind === "unit" && input instanceof HTMLInputElement) { input.disabled = true; input.title = t("pt130.lockedUnit"); }
+  const w = document.createElement("span");
+  w.className = "pm-field";
+  w.append(input, pmOriginBadge(o, probe));
+  return w;
+}
+/** the stored origin as the twin's type (absent: the initial value) */
+const pmOriginOf = (o: unknown): PmOrigin => readPmOrigin(o) ?? { kind: "default" };
+/** a unit's measures, each with its value, unit and source; `use` makes one the drawing's (one gesture) */
+function pmUnitMeasures(box: HTMLElement, unitId: string | null, qualia: readonly PmQuale[], probe: string,
+    use?: (m: PmUnitMeasure) => void, inUse?: (m: PmUnitMeasure) => boolean): void {
+  const g = pmGraph();
+  const wrap = document.createElement("div");
+  wrap.className = "pm-unit";
+  wrap.dataset.pmUnit = probe;
+  if (!g || !unitId) {
+    const p = document.createElement("p");
+    p.className = "xf-note";
+    p.dataset.np = "pm-nounit";
+    p.textContent = t("pt130.noUnit");
+    wrap.appendChild(p);
+    box.appendChild(wrap);
+    return;
+  }
+  const name = wallNodeName(unitId);
+  const all = pmUnitMeasuresOf(g, unitId, pmIsA);
+  const ms = all.filter((m) => qualia.includes(m.quale));
+  const head = document.createElement("p");
+  head.className = "xf-note pm-head";
+  head.dataset.np = "pm-head";
+  head.textContent = ms.length ? t("pt130.head", { unit: name }) : t("pt130.none", { unit: name, list: qualia.map(pmQualeWords).join(", ") });
+  wrap.appendChild(head);
+  for (const m of ms) {
+    const row = document.createElement("div");
+    row.className = "pm-row";
+    row.dataset.pmMeasure = m.quale;
+    const k = document.createElement("span");
+    k.className = "pm-q";
+    k.textContent = pmQualeWords(m.quale);
+    const v = document.createElement("span");
+    v.className = "pm-v";
+    v.textContent = pmValueWords(m.value, m.unit, m.raw);
+    const s = document.createElement("span");
+    s.className = "pm-s";
+    s.textContent = pmSourceWords(m.source);
+    row.append(k, v, s);
+    if (use && m.value !== null && toMetresPm(m.value, m.unit) !== null) {
+      const on = inUse?.(m) ?? false;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `btn pm-use${on ? " on" : ""}`;
+      b.dataset.pmUse = m.quale;
+      b.textContent = on ? t("pt130.inUse") : t("pt130.use");
+      b.disabled = on;
+      b.title = t("pt130.useTitle", { q: pmQualeWords(m.quale), v: pmValueWords(m.value, m.unit), src: pmSourceWords(m.source) });
+      b.addEventListener("click", () => use(m));
+      row.appendChild(b);
+    }
+    wrap.appendChild(row);
+  }
+  box.appendChild(wrap);
+}
+const pmMetres = (m: PmUnitMeasure) => toMetresPm(m.value, m.unit) ?? 0;
+const pmUnitOrigin = (m: PmUnitMeasure): PmOrigin => ({ kind: "unit", property: m.property_id, quale: m.quale });
 /** the counter and the hint of the bar: the phase, how many points, what closes it */
 function wallPhaseWords(winId: string): { counter: string; hint: string } {
   const tr = wallTrace(winId);
@@ -47084,7 +47211,11 @@ function wallFinish(win: Win): void {
   const input = wallInputOf(tr, prefs);
   const r = buildWall(input);
   if (!r.ok) { toast(wallErrorWords(r.error)); return; }
-  const sk = addWallSketch({ ...input, annotate: prefs.annotate, source: pxSourceNow() }, r.mesh.origin, t("wall.sketchName"));
+  // MICRO-PT130 · the origins of its numbers, and the unit chosen before drawing
+  const forUnit = pmToolUnit();
+  const sk = addWallSketch({ ...input, annotate: prefs.annotate, source: pxSourceNow(),
+    origins: { height: prefs.heightFrom ?? { kind: "default" }, thickness: prefs.thicknessFrom ?? { kind: "default" } },
+    ...(forUnit ? { unit: forUnit } : {}) }, r.mesh.origin, t("wall.sketchName"));
   wallTraces.set(win.id, { phase: "plan", plan: [], top: [] });
   wallHover.delete(win.id);
   setSpaceSel({ keys: [`sketch:${sk.id}`], active: `sketch:${sk.id}` });
@@ -47500,8 +47631,12 @@ function renderWallToolTab(box: HTMLElement, win: Win): void {
     i.addEventListener("change", () => { const x = Number(i.value); if (x > 0) set(x); else i.value = String(v); });
     return i;
   };
-  row(t("wall.height"), num(prefs.height, "height", (x) => setWallPrefs({ height: x })), "height");
-  if (prefs.mode === "axis") row(t("wall.thickness"), num(prefs.thickness, "thickness", (x) => setWallPrefs({ thickness: x })), "thickness");
+  // MICRO-PT130 · each number says where it comes from; the unit's measures, one gesture to use
+  row(t("wall.height"), pmField(num(prefs.height, "height", (x) => setWallPrefs({ height: x, heightFrom: { kind: "declared" } })), prefs.heightFrom, "height"), "height");
+  if (prefs.mode === "axis") row(t("wall.thickness"), pmField(num(prefs.thickness, "thickness", (x) => setWallPrefs({ thickness: x, thicknessFrom: { kind: "declared" } })), prefs.thicknessFrom, "thickness"), "thickness");
+  pmUnitMeasures(box, pmToolUnit(), prefs.mode === "axis" ? ["height", "thickness"] : ["height"], "wall-tool",
+    (m) => setWallPrefs(m.quale === "height" ? { height: pmMetres(m), heightFrom: pmUnitOrigin(m) } : { thickness: pmMetres(m), thicknessFrom: pmUnitOrigin(m) }),
+    (m) => { const o = m.quale === "height" ? prefs.heightFrom : prefs.thicknessFrom; return o?.kind === "unit" && o.property === m.property_id; });
   // MICRO-PX6 · the axis from an alignment already read (the plan not begun)
   if (prefs.mode === "axis" && tr.phase === "plan" && !tr.plan.length) alignAxisRow(box, "wall", (xid) => alignToWall(win, xid));
   // MICRO-PX1b · how the head's points are read; the pivot (where the proxy's origin is)
@@ -47609,8 +47744,14 @@ function renderWallInputs(sect: NpSect, sk: Sketch, win: Win): void {
     l.append(s0, el);
     box.appendChild(l);
   };
-  if (!wall.top.length) line(t("wall.height"), field(wall.height, "height", (x) => { if (x > 0) regenerate({ ...wall, height: x }); }, "0.05"));
-  if (wall.mode === "axis") line(t("wall.thickness"), field(wall.thickness, "thickness", (x) => { if (x > 0) regenerate({ ...wall, thickness: x }); }, "0.05"));
+  // MICRO-PT130 · the number and where it comes from; the unit's measures (the shape's unit: chosen before, or at the association)
+  const og = wall.origins ?? {};
+  if (!wall.top.length) line(t("wall.height"), pmField(field(wall.height, "height", (x) => { if (x > 0) regenerate({ ...wall, height: x, origins: { ...og, height: { kind: "declared" } } }); }, "0.05"), pmOriginOf(og.height), "height", !!sk.editOf));
+  else note(t("pt130.headPoints"), "pm-headpoints");
+  if (wall.mode === "axis") line(t("wall.thickness"), pmField(field(wall.thickness, "thickness", (x) => { if (x > 0) regenerate({ ...wall, thickness: x, origins: { ...og, thickness: { kind: "declared" } } }); }, "0.05"), pmOriginOf(og.thickness), "thickness", !!sk.editOf));
+  if (!sk.editOf) pmUnitMeasures(box, pmShapeUnit(sk, wall), [...(wall.top.length ? [] : ["height" as const]), ...(wall.mode === "axis" ? ["thickness" as const] : [])], "wall-item",
+    (m) => regenerate(m.quale === "height" ? { ...wall, height: pmMetres(m), origins: { ...og, height: pmUnitOrigin(m) } } : { ...wall, thickness: pmMetres(m), origins: { ...og, thickness: pmUnitOrigin(m) } }),
+    (m) => { const o = pmOriginOf(m.quale === "height" ? og.height : og.thickness); return o.kind === "unit" && o.property === m.property_id; });
   line(t("wall.headMode"), wallHeadSelect(wall.headMode ?? "face", (v) => regenerate({ ...wall, headMode: v })));
   line(t("wall.pivot"), wallPivotSelect(wall.pivot ?? "bottom", (v) => regenerate({ ...wall, pivot: v })));
   line(t("px.docLabel"), pxSourceSelect(wall, (src) => regenerate({ ...wall, source: src })));
@@ -47951,12 +48092,13 @@ const ELEV_TOOL = "fromElevation";
 interface ElevTrace { phase: "face" | "depth"; front: WallPoint[]; normals: Array<V3 | null>; facing: V3 | null; snapped: number }
 // eslint-disable-next-line no-var
 var elevTraces = new Map<string, ElevTrace>();
-interface ElevPrefs { depth: number; annotate: boolean; depthTouched: boolean }
+interface ElevPrefs { depth: number; annotate: boolean; depthTouched: boolean; /** MICRO-PT130 · the depth taken from the unit's measure */ depthUnit?: PmOrigin }
 const ELEV_PREFS_KEY = "emstudio.space.elevation";
 function elevPrefs(): ElevPrefs {
   try {
     const v = JSON.parse(localStorage.getItem(ELEV_PREFS_KEY) ?? "{}") as Partial<ElevPrefs>;
-    return { depth: Number(v.depth) > 0 ? Number(v.depth) : ELEV_TOL.depth, annotate: v.annotate !== false, depthTouched: v.depthTouched === true };
+    return { depth: Number(v.depth) > 0 ? Number(v.depth) : ELEV_TOL.depth, annotate: v.annotate !== false, depthTouched: v.depthTouched === true,
+      ...(readPmOrigin(v.depthUnit)?.kind === "unit" ? { depthUnit: readPmOrigin(v.depthUnit)! } : {}) };
   } catch { return { depth: ELEV_TOL.depth, annotate: true, depthTouched: false }; }
 }
 function setElevPrefs(p: Partial<ElevPrefs>): void {
@@ -48135,8 +48277,12 @@ function elevFinish(win: Win, depth: number, from: DepthFrom, point: WallPoint |
   const tr = elevTrace(win.id);
   const facing = tr.facing ?? elevFacing(win, tr);
   if (!facing) { toast(t("elev.err.facing")); return null; }
+  // MICRO-PT130 · the depth's origin (the unit's measure when taken from it), and the unit chosen before drawing
+  const du = elevPrefs().depthUnit;
+  const forUnit = pmToolUnit();
   const input: ElevStored = { front: tr.front, depth, facing, depthFrom: from, ...(point ? { depthPoint: point } : {}),
-    annotate: elevPrefs().annotate, source: pxSourceNow() };
+    annotate: elevPrefs().annotate, source: pxSourceNow(), ...(from !== "click" && du ? { origins: { depth: du } } : {}),
+    ...(forUnit ? { unit: forUnit } : {}) };
   const r = buildElevation(input);
   if (!r.ok) { toast(elevErrorWords(r.error)); return null; }
   const sk = addElevationSketch(input, r.mesh.origin, t("elev.sketchName"));
@@ -48190,6 +48336,27 @@ function elevSeen(sk: Sketch): { input: ElevStored; built: ElevationResult } {
   return { input, built: buildElevation(input) };
 }
 /** a correction written: ONE step of the undo, the solid made again */
+/** MICRO-PT130 · where an elevation's depth comes from: the unit's measure (while the depth is still its value), a
+ *  clicked point, the person (a number, a handle), the initial value */
+function elevDepthOrigin(inp: ElevStored): PmOrigin {
+  const o = readPmOrigin(inp.origins?.depth);
+  if (o?.kind === "unit" && inp.depthFrom !== "click") {
+    const p = store?.node(o.property);
+    const g = pmGraph();
+    const m = g && p ? pmUnitMeasuresOf(g, store!.doc.graph.edges.find((e) => e.target === o.property && e.edge_type === "has_property")?.source ?? "", pmIsA).find((x) => x.property_id === o.property) : null;
+    if (m && Math.abs(pmMetres(m) - inp.depth) < 1e-6) return o;
+  }
+  if (inp.depthFrom === "click") return { kind: "point" };
+  if (inp.depthFrom === "number" || inp.depthFrom === "handle") return { kind: "declared" };
+  return { kind: "default" };
+}
+function elevWithDepthOrigin(inp: ElevStored, o: PmOrigin | null): ElevStored {
+  const og = { ...(inp.origins ?? {}) };
+  if (o) og.depth = o; else delete og.depth;
+  const out = { ...inp, origins: og };
+  if (!Object.keys(og).length) delete (out as Partial<ElevStored>).origins;
+  return out;
+}
 function elevCommit(sk: Sketch, inp: ElevStored): boolean {
   if (!sketchById(sk.id)?.elevation) return false;
   const r = buildElevation(inp);
@@ -48351,10 +48518,14 @@ function renderElevToolTab(box: HTMLElement, win: Win): void {
   i.min = "0.01";
   i.value = String(prefs.depth);
   i.dataset.elevDepth = "1";
-  i.addEventListener("change", () => { const x = Number(i.value); if (x > 0) setElevPrefs({ depth: x, depthTouched: true }); else i.value = String(prefs.depth); });
-  i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const x = Number(i.value); if (x > 0) { setElevPrefs({ depth: x, depthTouched: true }); if (elevTrace(win.id).phase === "depth") elevClose(win); } } });
-  l.append(sp, i);
+  i.addEventListener("change", () => { const x = Number(i.value); if (x > 0) setElevPrefs({ depth: x, depthTouched: true, depthUnit: undefined }); else i.value = String(prefs.depth); });
+  i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const x = Number(i.value); if (x > 0) { setElevPrefs({ depth: x, depthTouched: true, depthUnit: undefined }); if (elevTrace(win.id).phase === "depth") elevClose(win); } } });
+  // MICRO-PT130 · where the depth comes from, and the unit's thickness or depth, one gesture to use
+  l.append(sp, pmField(i, prefs.depthUnit ?? (prefs.depthTouched ? { kind: "declared" } : { kind: "default" }), "depth"));
   box.appendChild(l);
+  pmUnitMeasures(box, pmToolUnit(), ["thickness", "depth"], "elev-tool",
+    (m) => setElevPrefs({ depth: pmMetres(m), depthTouched: true, depthUnit: pmUnitOrigin(m) }),
+    (m) => prefs.depthUnit?.kind === "unit" && prefs.depthUnit.property === m.property_id);
   renderPxSourceRows(box, tr.front, prefs.annotate, (v) => setElevPrefs({ annotate: v }), true);
   const ph = elevPhaseWords(win.id);
   note(`${ph.counter} — ${ph.hint}`, "elev-phase");
@@ -48417,8 +48588,12 @@ function renderElevInputs(sect: NpSect, sk: Sketch, win: Win): void {
   dep.value = String(Math.round(inp.depth * 1000) / 1000);
   dep.dataset.elevIn = "depth";
   dep.className = "wall-num";
-  dep.addEventListener("change", () => { const x = Number(dep.value); const ed = editElevation(inp, { op: "depth", depth: x, from: "number" }); if (ed.ok) commit(ed.input); });
-  line(t("elev.depthLabel"), dep);
+  dep.addEventListener("change", () => { const x = Number(dep.value); const ed = editElevation(inp, { op: "depth", depth: x, from: "number" }); if (ed.ok) commit(elevWithDepthOrigin(ed.input, null)); });
+  // MICRO-PT130 · the depth's origin beside it; the unit's thickness or depth, one gesture to use
+  line(t("elev.depthLabel"), pmField(dep, elevDepthOrigin(inp), "depth", !!sk.editOf));
+  if (!sk.editOf) pmUnitMeasures(box, pmShapeUnit(sk, inp), ["thickness", "depth"], "elev-item",
+    (m) => { const ed = editElevation(inp, { op: "depth", depth: pmMetres(m), from: "number" }); if (ed.ok) commit(elevWithDepthOrigin(ed.input, pmUnitOrigin(m))); },
+    (m) => { const o = elevDepthOrigin(inp); return o.kind === "unit" && o.property === m.property_id; });
   const acts = document.createElement("div");
   acts.className = "xf-actions";
   const add = document.createElement("button");
@@ -48642,7 +48817,8 @@ function boxClick(win: Win, hit: ToolHit | null, dbl: boolean): boolean {
 /** the seven points there: the box is a sketch, selected; the tool stays armed for the next */
 function boxFinish(win: Win): Sketch | null {
   const tr = boxTrace(win.id);
-  const input: BoxStored = { points: tr.points, pivot: boxPrefs().pivot, annotate: boxPrefs().annotate, source: pxSourceNow() };
+  const forUnit = pmToolUnit();   // MICRO-PT130 · the unit chosen before drawing
+  const input: BoxStored = { points: tr.points, pivot: boxPrefs().pivot, annotate: boxPrefs().annotate, source: pxSourceNow(), ...(forUnit ? { unit: forUnit } : {}) };
   const r = buildBox(input);
   // refused: said in the toast and in the Log (the points stay: one of them is recorded again)
   if (!r.ok) { const why = boxErrorWords(r.error); toast(why); logInfo(why); tr.next = 7; refreshWallBars(); renderSpaceNPanels(); return null; }
@@ -48838,6 +49014,8 @@ function renderBoxToolTab(box: HTMLElement, win: Win): void {
   const prefs = boxPrefs();
   const tr = boxTrace(win.id);
   note(t("box.how"), "box-how");
+  // MICRO-PT130 · the unit's measures: the box takes its own from the points, and will propose them
+  pmUnitMeasures(box, pmToolUnit(), ["length", "thickness", "height"], "box-tool");
   // MICRO-PX6 · points 1 and 2 from an alignment already read
   alignAxisRow(box, "box", (xid) => alignToBox(win, xid));
   const table = document.createElement("table");
@@ -48924,6 +49102,10 @@ function renderBoxInputs(sect: NpSect, sk: Sketch, win: Win): void {
   };
   if (built.ok) note(boxStatsWords(built.mesh), "box-stats");
   else note(boxErrorWords(built.error), "box-error", "xf-note warn");
+  // MICRO-PT130 · the box's length, thickness and height come from its points (they will be proposed to the unit);
+  // the unit's own measures beside them
+  if (built.ok) note(t("pt130.boxFromPoints", { l: pmNum(built.mesh.dims.length), th: pmNum(built.mesh.dims.thickness), h: pmNum(built.mesh.dims.height) }), "pm-box-points");
+  pmUnitMeasures(box, pmShapeUnit(sk, inp), ["length", "thickness", "height"], "box-item");
   const warn = built.ok ? boxWarningWords(built.mesh.warnings) : "";
   if (warn) note(warn, "box-warn", "xf-note warn");
   if (built.ok && built.mesh.warnings.some((w) => w.code === "length_reversed")) {
@@ -50144,10 +50326,14 @@ interface AssocInfo {
   /** a box: its seven points' extractors, by role */
   points?: Array<{ ext: string; k: number; p: V3 | null }>;
   semantic: boolean;
+  /** MICRO-PT130 (5) · a wall or an elevation: its recipe read back (s3Dgraphy proxy_recipe, the twin) */
+  recipe?: PmRecipe;
 }
 interface AssocEdit {
   winId: string; info: AssocInfo; sketchId: string; depth0: number; preList: Sketch[];
   made: string[]; sig: string; closing: boolean; derivedFromShape: boolean;
+  /** MICRO-PT130 · the numbers completed by hand (an association of before), the measures read again («Rifai la forma») */
+  completed?: Record<string, unknown>; remeasured?: string[];
 }
 // eslint-disable-next-line no-var
 var assocEdit: AssocEdit | null = null;
@@ -50238,8 +50424,225 @@ function assocInfoOf(unitId: string): { ok: true; info: AssocInfo } | { ok: fals
     if (missing.length) return { ok: false, why: t("pt129.boxMissing", { unit: unitName, n: String(missing.length) }), info };
     return { ok: true, info };
   }
-  // the wall and the solid: their points are in the graph, their numbers are not
-  return { ok: false, why: t(kind === "wall" ? "pt129.wallMissing" : "pt129.elevMissing", { unit: unitName }), info };
+  // MICRO-PT130 (5) · the wall and the solid: rebuilt from their recipe (MICRO-MIS1) — the points (annotated or kept
+  // per role), the measures the proxy reads, the drawing choices; an association of before says what is missing
+  const rec = proxyRecipe(doc.graph as unknown as PmGraph, unitId, pmIsA);
+  info.recipe = rec;
+  for (const q of rec.points) {
+    if (!info.doc && q.document_id) info.doc = q.document_id;
+    if (!info.rm && q.on_id && st.node(q.on_id) && !/^document$/.test(String(st.node(q.on_id)?.node_type))) info.rm = q.on_id;
+  }
+  const n = (role: string) => rec.points.filter((q) => q.role === role && (q.blender || q.coords)).length;
+  const fatal = kind === "wall" ? (n("axis") ? n("axis") < 2 : n("plan") < 3) : n("face") < 3;
+  if (fatal) return { ok: false, why: t(kind === "wall" ? "pt129.wallMissing" : "pt129.elevMissing", { unit: unitName }), info };
+  return { ok: true, info };
+}
+/** MICRO-PT130 (5, 6) · at Done of a wall or a solid: the points moved written back into their extractors (one per
+ *  point, or the polyline of the points kept per role), the drawing choices changed or completed written as
+ *  parameters of the combiner (declared; the form of s3Dgraphy `readings.write_descriptor`), the measures that
+ *  changed read again (`read_value`, `read_unit`, `read_at`: `property_source.read_property`) */
+function pmWriteBack(st: DocumentStore, info: AssocInfo, sk: Sketch, completed: Record<string, unknown>, remeasured: string[]): void {
+  const rec = info.recipe!;
+  const near = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-9;
+  const roles: Array<{ role: string; list: WallPoint[] }> = sk.wall
+    ? [{ role: sk.wall.mode === "axis" ? "axis" : "plan", list: sk.wall.plan }, { role: "head", list: sk.wall.top }]
+    : [{ role: "face", list: sk.elevation!.front }, { role: "depth", list: sk.elevation!.depthPoint ? [sk.elevation!.depthPoint] : [] }];
+  const kept = new Map<string, { on: string | null; verts: V3[]; moved: boolean }>();
+  for (const { role, list } of roles) {
+    const rp = rec.points.filter((q) => q.role === role && (q.coords || q.blender)).sort((a, b) => a.order - b.order);
+    rp.forEach((q, k) => {
+      const w = list[k];
+      if (!w || q.cited) return;
+      const p0 = pmScenePoint(q);
+      if (q.annotated) {
+        if (near(w.p, p0)) return;
+        chain.setReadingGeometry(st, q.extractor_id, q.on_id, { kind: "point", vertices: [w.p] });
+        const b = blenderXYZ(w.p);
+        const xd = (st.node(q.extractor_id)?.data ?? {}) as Record<string, unknown>;
+        st.updateNode(q.extractor_id, { data: { ...xd, x: b[0], y: b[1], z: b[2] } } as Partial<EmNode>);
+      } else {
+        const g = kept.get(q.extractor_id) ?? { on: q.on_id, verts: [], moved: false };
+        g.verts.push([...w.p] as V3);
+        if (!near(w.p, p0)) g.moved = true;
+        kept.set(q.extractor_id, g);
+      }
+    });
+  }
+  for (const [x, g] of kept) if (g.moved) chain.setReadingGeometry(st, x, g.on, { kind: g.verts.length === 1 ? "point" : "polyline", vertices: g.verts });
+  // the drawing choices: changed in the session or completed by hand → declared
+  const cid = rec.combiner;
+  const want: Record<string, unknown> = {};
+  if (sk.wall) {
+    const w = sk.wall;
+    if (w.top.length) want.head_reading = w.headMode ?? "face";
+    want.pivot = w.pivot ?? "bottom";
+    if (!w.top.length && !rec.measures.height) want.height = Math.round(w.height * 1e6) / 1e6;
+    if (w.mode === "axis" && !rec.measures.thickness) want.thickness = Math.round(w.thickness * 1e6) / 1e6;
+  } else if (sk.elevation) {
+    const e = sk.elevation;
+    want.view_side = e.facing.map((c) => Math.round(c * 1e6) / 1e6);
+    if (!e.depthPoint && !rec.measures.thickness && !rec.measures.depth) want.depth = Math.round(e.depth * 1e6) / 1e6;
+  }
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  if (cid && st.node(cid)) {
+    const group = st.doc.graph.edges.find((e) => e.source === info.unitId && e.edge_type === "has_paradata_nodegroup")?.target ?? null;
+    const params = st.doc.graph.edges.filter((e) => e.target === cid && e.edge_type === "has_data_provenance").map((e) => st.node(e.source))
+      .filter((n): n is EmNode => !!n && ((n.data ?? {}) as Record<string, unknown>).family === PROXY_FAMILY_PM);
+    let order = params.reduce((m, n) => Math.max(m, Number(((n.data ?? {}) as Record<string, unknown>).order ?? -1)), -1);
+    for (const [k, v] of Object.entries(want)) {
+      const had = rec.parameters[k];
+      if (had && had.from === "parameter" && same(had.value, v) && !(k in completed)) continue;
+      if (!had && !(k in completed) && (k === "pivot" ? v === "bottom" : false)) continue;   // an initial value not recorded stays a default
+      const node = params.find((n) => String(((n.data ?? {}) as Record<string, unknown>).key ?? n.name) === k);
+      const data = { property_type: "computation_parameter", value: v, family: PROXY_FAMILY_PM, key: k, origin: "declared" };
+      if (node) st.updateNode(node.id, { description: String(Array.isArray(v) ? JSON.stringify(v) : v), data: { ...((node.data ?? {}) as Record<string, unknown>), ...data } } as Partial<EmNode>);
+      else {
+        const id = `${cid}.${PROXY_FAMILY_PM}.param.${k}`;
+        if (st.node(id)) continue;
+        st.addNode({ id, node_type: "property", name: k, description: String(Array.isArray(v) ? JSON.stringify(v) : v), data: { ...data, order: ++order } } as unknown as EmNode);
+        st.addEdge(id, cid, "has_data_provenance");
+        if (group && st.node(group)) st.addEdge(id, group, "is_in_paradata_nodegroup");
+      }
+    }
+  }
+  // the measures that changed, read again: the proxy is drawn with them now
+  const at = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  for (const q of remeasured) {
+    const m = rec.measures[q];
+    if (!m || !st.node(m.extractor_id)) continue;
+    const p = st.node(m.property_id);
+    const pd = (p?.data ?? {}) as Record<string, unknown>;
+    const val = pd.value !== undefined && pd.value !== null ? pd.value : p?.description ?? null;
+    const xd = { ...((st.node(m.extractor_id)?.data ?? {}) as Record<string, unknown>) };
+    const unit = pmPropertyMeasure(p as never)[1];
+    if (unit) xd.read_unit = unit; else delete xd.read_unit;   // a property without its unit: the reading has none
+    st.updateNode(m.extractor_id, { data: { ...xd, read_value: val, read_at: at } } as Partial<EmNode>);
+  }
+}
+/** MICRO-PT130 (7) · a drawing choice changed in a session (an areal's offset): its parameter updated when it differs */
+function pmSetParameter(st: DocumentStore, unitId: string, key: string, value: unknown): void {
+  const rec = proxyRecipe(st.doc.graph as unknown as PmGraph, unitId, pmIsA);
+  const had = rec.parameters[key];
+  if (!rec.combiner || (had?.from === "parameter" && JSON.stringify(had.value) === JSON.stringify(value))) return;
+  const id = st.doc.graph.edges.filter((e) => e.target === rec.combiner && e.edge_type === "has_data_provenance").map((e) => st.node(e.source))
+    .find((n) => { const d = (n?.data ?? {}) as Record<string, unknown>; return d.family === PROXY_FAMILY_PM && String(d.key ?? n?.name) === key; })?.id;
+  if (id) st.updateNode(id, { description: String(value), data: { ...((st.node(id)?.data ?? {}) as Record<string, unknown>), value, origin: "declared" } } as Partial<EmNode>);
+}
+/** MICRO-PT130 (5) · what an association of before misses and a person may complete by hand (origin: declared) */
+function pmCompletable(info: AssocInfo): Array<"height" | "thickness" | "depth" | "view_side"> {
+  const out: Array<"height" | "thickness" | "depth" | "view_side"> = [];
+  for (const m of info.recipe?.missing ?? []) {
+    if (m.what === "head") out.push("height");
+    else if (m.what === "thickness") out.push("thickness");
+    else if (m.what === "depth") out.push("depth");
+    else if (m.what === "view_side") out.push("view_side");
+  }
+  return out;
+}
+/** the scene point (glTF, Y up) of a recipe point: its region's coords, else its Blender x/y/z */
+const pmScenePoint = (q: { coords: number[] | null; blender: number[] | null }): V3 =>
+  q.coords ? [q.coords[0], q.coords[1], q.coords[2]] : [q.blender![0], q.blender![2], -q.blender![1]];
+/** a measure the recipe read, in metres: the unit's value of TODAY (what «Rifai la forma» draws with) */
+const pmRecipeMetres = (m: { value: unknown; unit: string } | undefined) => (m ? toMetresPm(m.value, m.unit) : null);
+const pmParamNum = (p: { value: unknown } | undefined) => (p && Number.isFinite(Number(p.value)) && typeof p.value !== "boolean" ? Number(p.value) : null);
+const pmParamOrigin = (p: { origin: string | null } | undefined): PmOrigin => (p?.origin === "default" ? { kind: "default" } : { kind: "declared" });
+/** the session's input rebuilt from the recipe and the numbers completed by hand */
+function pmInputFromRecipe(info: AssocInfo, filled: Record<string, unknown>, camera: V3 | null): { kind: "wall" | "elevation"; input: WallStored | ElevStored } | null {
+  const rec = info.recipe!;
+  const wp = (q: PmRecipe["points"][number]): WallPoint => ({ p: pmScenePoint(q), rm: q.on_id && store?.node(q.on_id)?.node_type !== "document" ? q.on_id : info.rm, doc: q.document_id ?? info.doc });
+  const pts = (role: string) => rec.points.filter((q) => q.role === role && (q.blender || q.coords)).sort((a, b) => a.order - b.order);
+  const annotated = rec.points.every((q) => q.annotated || q.cited);
+  const source = { mode: "document" as const, ...(info.doc ? { document: info.doc } : {}) };
+  const meas = (q: string) => { const m = rec.measures[q]; const v = pmRecipeMetres(m); return m && v !== null ? { v, o: { kind: "unit", property: m.property_id, quale: q } as PmOrigin } : null; };
+  const par = (k: string) => { const p = rec.parameters[k]; const v = pmParamNum(p); return v !== null ? { v, o: pmParamOrigin(p) } : null; };
+  const hand = (k: string) => (Number.isFinite(Number(filled[k])) && Number(filled[k]) > 0 ? { v: Number(filled[k]), o: { kind: "declared" } as PmOrigin } : null);
+  if (info.kind === "wall") {
+    const axis = pts("axis");
+    const plan = (axis.length ? axis : pts("plan")).map(wp);
+    const top = pts("head").map(wp);
+    const h = meas("height") ?? par("height") ?? hand("height");
+    const th = meas("thickness") ?? par("thickness") ?? hand("thickness");
+    const hr = rec.parameters.head_reading?.value;
+    const pv = rec.parameters.pivot?.value;
+    const input: WallStored = { mode: axis.length ? "axis" : "outline", plan, top, height: h?.v ?? WALL_TOL.height, thickness: th?.v ?? WALL_TOL.thickness,
+      headMode: hr === "surface" || hr === "face" ? hr : "face", pivot: pv === "center" || pv === "top" ? pv : "bottom", annotate: annotated, source,
+      origins: { ...(h ? { height: h.o } : {}), ...(th ? { thickness: th.o } : {}) } };
+    return { kind: "wall", input };
+  }
+  const front = pts("face").map(wp);
+  const dpt = pts("depth")[0] ?? null;
+  const vs = rec.parameters.view_side?.value;
+  let facing: V3 | null = Array.isArray(vs) && vs.length === 3 && vs.every((c) => Number.isFinite(Number(c))) ? [Number(vs[0]), Number(vs[1]), Number(vs[2])] : null;
+  if (!facing && Array.isArray(filled.view_side)) facing = filled.view_side as V3;
+  if (!facing) facing = pmFaceNormal(front.map((w) => w.p), camera);
+  if (!facing) return null;
+  if (dpt) {
+    const p = wp(dpt);
+    const d = depthFromPoint(front, facing, p.p);
+    if (d.ok) return { kind: "elevation", input: { front, depth: d.depth, facing, depthFrom: "click", depthPoint: p, annotate: annotated, source } };
+  }
+  const d = meas("thickness") ?? meas("depth") ?? par("depth") ?? hand("depth");
+  const input: ElevStored = { front, depth: d?.v ?? ELEV_TOL.depth, facing, depthFrom: d ? (d.o.kind === "default" ? "default" : "number") : "default",
+    annotate: annotated, source, ...(d ? { origins: { depth: d.o } } : {}) };
+  return { kind: "elevation", input };
+}
+/** the face's plane normal (Newell), turned towards the camera: the side seen, when the graph does not say it */
+function pmFaceNormal(ps: V3[], camera: V3 | null): V3 | null {
+  const n: V3 = [0, 0, 0];
+  for (let i = 0; i < ps.length; i++) {
+    const a = ps[i], b = ps[(i + 1) % ps.length];
+    n[0] += (a[1] - b[1]) * (a[2] + b[2]); n[1] += (a[2] - b[2]) * (a[0] + b[0]); n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  const l = Math.hypot(n[0], n[1], n[2]);
+  if (l < 1e-12) return null;
+  const u: V3 = [n[0] / l, n[1] / l, n[2] / l];
+  if (camera && ps.length) {
+    const c = ps.reduce((s0, p) => [s0[0] + p[0] / ps.length, s0[1] + p[1] / ps.length, s0[2] + p[2] / ps.length] as V3, [0, 0, 0] as V3);
+    if ((camera[0] - c[0]) * u[0] + (camera[1] - c[1]) * u[1] + (camera[2] - c[2]) * u[2] < 0) return [-u[0], -u[1], -u[2]];
+  }
+  return u;
+}
+/** an association of before: what is missing, completed by hand (each number declared by you); null: renounced */
+async function pmAskMissing(info: AssocInfo, need: ReturnType<typeof pmCompletable>, camera: V3 | null): Promise<Record<string, unknown> | null> {
+  const body = document.createElement("div");
+  body.className = "pm-missing";
+  const fields = new Map<string, HTMLInputElement>();
+  for (const k of need) {
+    const l = document.createElement("label");
+    l.className = "np-row";
+    l.dataset.pmMissing = k;
+    const sp = document.createElement("span");
+    sp.textContent = t(`pt130.key.${k}`);
+    l.appendChild(sp);
+    if (k === "view_side") {
+      const q = document.createElement("span");
+      q.className = "xf-note";
+      q.textContent = t("pt130.viewSideNow");
+      l.appendChild(q);
+    } else {
+      const i = document.createElement("input");
+      i.type = "number";
+      i.step = "0.01";
+      i.min = "0.01";
+      i.value = String(k === "height" ? WALL_TOL.height : k === "thickness" ? WALL_TOL.thickness : ELEV_TOL.depth);
+      i.dataset.pmMissingIn = k;
+      fields.set(k, i);
+      l.append(i, pmOriginBadge({ kind: "declared" }, `missing-${k}`));
+    }
+    body.appendChild(l);
+  }
+  const a = await openDialog({ title: t("pt129.title"), message: t("pt130.missing", { unit: info.unitName, list: need.map((k) => t(`pt130.key.${k}`)).join(", ") }),
+    body, ok: t("pt130.missingOk"), cancel: t("edit.cancel"), kind: "pt130-missing",
+    validate: () => { for (const [, i] of fields) if (!(Number(i.value) > 0)) return { message: t("pt130.missingBad"), at: i }; return null; } });
+  if (!a.ok) return null;
+  const out: Record<string, unknown> = {};
+  for (const [k, i] of fields) out[k] = Number(i.value);
+  if (need.includes("view_side")) {
+    const front = (info.recipe?.points ?? []).filter((q) => q.role === "face" && (q.coords || q.blender)).sort((x, y) => x.order - y.order).map(pmScenePoint);
+    const f = pmFaceNormal(front, camera);
+    if (f) out.view_side = f.map((c) => Math.round(c * 1e6) / 1e6);
+  }
+  return out;
 }
 
 /** the mean facing of a mesh (area-weighted normal of its triangles) */
@@ -50278,7 +50681,10 @@ function assocSurfaceStored(info: AssocInfo, world: { positions: number[]; indic
   const mm = meshMeasures(world);
   const xd = (info.whole ? st.node(info.whole)?.data ?? {} : {}) as Record<string, unknown>;
   const cls = classifySurface(contour.map((w) => w.p), contour.map(() => facing));
-  const offset = Number.isFinite(Number(xd.offset_m)) && Number(xd.offset_m) > 0 ? Number(xd.offset_m) : SURF_TOL.offset;
+  // MICRO-PT130 (7) · the offset: the parameter of the combiner (MICRO-MIS1), else the extractor's offset_m of the files of before
+  const recOff = proxyRecipe(st.doc.graph as unknown as PmGraph, info.unitId, pmIsA).parameters.offset?.value;
+  const offset = Number.isFinite(Number(recOff)) && Number(recOff) > 0 ? Number(recOff)
+    : Number.isFinite(Number(xd.offset_m)) && Number(xd.offset_m) > 0 ? Number(xd.offset_m) : SURF_TOL.offset;
   const stored: SurfStored = { contour, normals: contour.map(() => facing), offset,
     ...(outer.length > 1 ? { islands: outer.slice(1).map(toW) } : {}), ...(derived ? { derived } : {}),
     mesh: packMesh(local, world.indices), annotate: String(xd.point_type ?? "") === "surface",
@@ -50292,7 +50698,7 @@ function assocSurfaceStored(info: AssocInfo, world: { positions: number[]; indic
 const assocSig = (sk: Sketch | undefined) => (sk ? JSON.stringify(drawnOf(sk)) + JSON.stringify([sk.position, sk.rotation, sk.scale]) : "");
 
 /** «Modifica forma» on a unit's proxy: the session opens (asked first when the contour must be read off the shape) */
-async function enterAssocEdit(win: Win, unitId: string): Promise<boolean> {
+async function enterAssocEdit(win: Win, unitId: string, opts: { redo?: boolean } = {}): Promise<boolean> {
   const st = store;
   const h = sceneHandles.get(win.id);
   if (!st || !h || refuseReadOnly()) return false;
@@ -50327,13 +50733,34 @@ async function enterAssocEdit(win: Win, unitId: string): Promise<boolean> {
     const b = buildBox(input);
     if (b.ok) made = { kind: "box", input, origin: b.mesh.origin };
   }
+  // MICRO-PT130 (5) · the wall and the solid, from their recipe; what an association of before misses, completed by hand
+  let completed: Record<string, unknown> | undefined;
+  let remeasured: string[] | undefined;
+  if ((info.kind === "wall" || info.kind === "elevation") && info.recipe) {
+    const cam = h.camera()?.pos ?? null;
+    const camV: V3 | null = cam ? [cam[0], cam[1], cam[2]] : null;
+    const need = pmCompletable(info);
+    if (need.length) {
+      const f = await pmAskMissing(info, need, camV);
+      if (!f) return true;
+      completed = f;
+    }
+    const r = pmInputFromRecipe(info, completed ?? {}, camV);
+    if (r?.kind === "wall") { const b = buildWall(r.input as WallStored); if (b.ok) made = { kind: "wall", input: r.input, origin: b.mesh.origin }; }
+    else if (r?.kind === "elevation") { const b = buildElevation(r.input as ElevStored); if (b.ok) made = { kind: "elevation", input: r.input, origin: b.mesh.origin }; }
+    // «Rifai la forma»: the measures that changed are drawn with the unit's value of today, and read again at Done
+    // (any session draws with the unit's measures of today: the ones that changed are read again at Done)
+    remeasured = Object.entries(info.recipe.measures).filter(([, m]) => m.changed).map(([q]) => q);
+    if (opts.redo && !remeasured.length) toast(t("pt130.noChange", { unit: info.unitName }));
+  }
   if (!made) { toast(t("pt129.cannotRebuild", { unit: info.unitName })); return true; }
   const preList = serializeSketches();
   const sk = addDrawnSketch(made.kind, made.input as never, made.origin, info.unitName);
   const live = sketchById(sk.id)!;
   live.editOf = unitId;
   live.name = info.unitName;
-  assocEdit = { winId: win.id, info, sketchId: sk.id, depth0: st.undoDepth, preList, made: [], sig: assocSig(live), closing: false, derivedFromShape: derive };
+  assocEdit = { winId: win.id, info, sketchId: sk.id, depth0: st.undoDepth, preList, made: [], sig: assocSig(live), closing: false, derivedFromShape: derive,
+    ...(completed ? { completed } : {}), ...(remeasured?.length ? { remeasured } : {}) };
   enterShapeEdit(win, sk.id);
   spaceResident = null;
   buildScenes();
@@ -50353,7 +50780,7 @@ async function assocFinish(how: "done" | "cancel"): Promise<boolean> {
   // a cut still running (a point moved): its result first
   for (let k = 0; k < 200 && surfBusy.has(e.sketchId); k++) await surfSleep(50);
   const sk = sketchById(e.sketchId);
-  const changed = !!sk && (assocSig(sk) !== e.sig || e.made.length > 0 || e.derivedFromShape);
+  const changed = !!sk && (assocSig(sk) !== e.sig || e.made.length > 0 || e.derivedFromShape || !!e.completed || !!e.remeasured?.length);
   if (how === "cancel" || !sk || !changed) {
     st.discardStepsAbove(e.depth0);
     for (const id of [e.sketchId, ...e.made]) { removeSketch(id); surfStepIds.delete(id); }
@@ -50364,7 +50791,7 @@ async function assocFinish(how: "done" | "cancel"): Promise<boolean> {
     toast(msg);
     return true;
   }
-  const ok = await assocWrite(e.winId, e.info, sk, { depth0: e.depth0, preList: e.preList, made: e.made, edited: true });
+  const ok = await assocWrite(e.winId, e.info, sk, { depth0: e.depth0, preList: e.preList, made: e.made, edited: true, completed: e.completed, remeasured: e.remeasured });
   if (!ok) { e.closing = false; return false; }
   assocClose(e);
   return true;
@@ -50460,7 +50887,7 @@ function surfGeometryWords(sf: SurfStored, docName: string, annotated: boolean, 
  * before the session in the snapshot, the free parts a «Separate» made kept.
  */
 async function assocWrite(winId: string, info: AssocInfo, sk: Sketch, o: { depth0: number; preList: Sketch[]; made: string[]; edited: boolean;
-    absorb?: AssocInfo[]; absorbSketches?: string[] }): Promise<boolean> {
+    absorb?: AssocInfo[]; absorbSketches?: string[]; completed?: Record<string, unknown>; remeasured?: string[] }): Promise<boolean> {
   const st = store;
   const h = sceneHandles.get(winId) ?? [...sceneHandles.values()][0];
   if (!st || !h) return false;
@@ -50490,8 +50917,10 @@ async function assocWrite(winId: string, info: AssocInfo, sk: Sketch, o: { depth
       regionId = chain.setSurfaceReading(st, info.whole, info.rm, ringsOut.rings)?.regionId ?? null;
       const xd = (st.node(info.whole)?.data ?? {}) as Record<string, unknown>;
       const i = sk.surface.info;
+      // MICRO-PT130 (7) · offset_m stays where a file of before has it; written since, the offset is a parameter
       if ("area_m2" in xd) st.updateNode(info.whole, { data: { ...xd, area_m2: Math.round(i.area * 1e6) / 1e6, perimeter_m: Math.round(i.perimeter * 1e4) / 1e4,
-        triangles: i.triangles, offset_m: i.offset, coverage: Math.round(i.coverage * 1e4) / 1e4, emtools_scenario: i.scenario } } as Partial<EmNode>);
+        triangles: i.triangles, ...("offset_m" in xd ? { offset_m: i.offset } : {}), coverage: Math.round(i.coverage * 1e4) / 1e4, emtools_scenario: i.scenario } } as Partial<EmNode>);
+      if (!("offset_m" in xd)) pmSetParameter(st, info.unitId, "offset", Math.round(i.offset * 1e6) / 1e6);
       const pn = st.node(info.propertyId);
       if (pn && String(pn.description ?? "").startsWith("Drawn in EMStudio with «Annotate surface»"))
         st.updateNode(info.propertyId, { description: surfGeometryWords(sk.surface, info.doc ? String(st.node(info.doc)?.name ?? "") : "", "area_m2" in xd, ringsOut.rings.length) });
@@ -50504,6 +50933,9 @@ async function assocWrite(winId: string, info: AssocInfo, sk: Sketch, o: { depth
       const xd = (st.node(q.ext)?.data ?? {}) as Record<string, unknown>;
       st.updateNode(q.ext, { data: { ...xd, x: b[0], y: b[1], z: b[2] } } as Partial<EmNode>);
     }
+    // MICRO-PT130 (5, 6) · a wall or a solid: the moved points back into their extractors, the drawing choices
+    // changed or completed (parameters of the combiner, declared), the measures read again
+    if ((sk.wall || sk.elevation) && info.recipe) pmWriteBack(st, info, sk, o.completed ?? {}, o.remeasured ?? []);
     // ⌘J across units: the other units' proxies go, as «Elimina il proxy» takes them
     for (const a of o.absorb ?? []) {
       const parts = proxyPartsOf(st.doc.graph as never, a.unitId);
@@ -50515,6 +50947,9 @@ async function assocWrite(winId: string, info: AssocInfo, sk: Sketch, o: { depth
   const sf = sk.surface;
   const said = sf
     ? t(o.edited ? "pt129.replaced" : "pt129.joinedUnit", { unit: info.unitName, file: put.rel, a: surfM(sf.info.area, 3), n: String(ringsOut?.rings.length ?? 1) })
+    : sk.wall || sk.elevation ? t("pt130.replacedDrawn", { unit: info.unitName, file: put.rel })
+      + (o.completed ? ` · ${t("pt130.completedSaid", { list: Object.keys(o.completed).map((k) => t(`pt130.key.${k}`)).join(", ") })}` : "")
+      + (o.remeasured?.length ? ` · ${t("pt130.remeasuredSaid", { list: o.remeasured.map(pmQualeWords).join(", ") })}` : "")
     : t("pt129.replacedBox", { unit: info.unitName, file: put.rel });
   const extra = [
     ...(ringsOut?.dropped ? [t("pt129.ringsDropped", { n: String(ringsOut.dropped), why: ringsOut.why.join("; ") })] : []),
@@ -50708,7 +51143,45 @@ function assocEditButton(win: Win, unitId: string): HTMLElement {
     p.textContent = derivable ? t("pt129.noContourShort") : g.why;
     box.appendChild(p);
   }
+  // MICRO-PT130 (6) · the measure changed: said, with «Rifai la forma» — never redone by itself
+  for (const c of pmChangesOf(unitId)) {
+    const p = document.createElement("p");
+    p.className = "xf-note warn";
+    p.dataset.pmChanged = c.quale;
+    p.textContent = pmChangedWords(c);
+    box.appendChild(p);
+  }
+  if (pmChangesOf(unitId).length && g.ok) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn";
+    b.dataset.act = "pm-redo";
+    b.textContent = t("pt130.redo");
+    b.title = t("pt130.redoTitle");
+    b.disabled = !!assocEdit;
+    b.addEventListener("click", () => { void enterAssocEdit(win, unitId, { redo: true }); });
+    box.appendChild(b);
+  }
   return box;
+}
+/** MICRO-PT130 (6) · the measures a unit's proxy read whose value today is another (s3Dgraphy proxy_measure_changes) */
+function pmChangesOf(unitId: string | null): ReturnType<typeof proxyMeasureChanges> {
+  const g = pmGraph();
+  return g ? proxyMeasureChanges(g, unitId, pmIsA) : [];
+}
+/** «This shape uses a thickness of 0.60 m; today the unit says 0.55 m» */
+function pmChangedWords(c: ReturnType<typeof proxyMeasureChanges>[number]): string {
+  const usedUnit = String(c.used_unit ?? c.current_unit ?? "m");
+  const used = Number.isFinite(Number(String(c.used).replace(",", "."))) ? `${pmNum(Number(String(c.used).replace(",", ".")))} ${usedUnit}` : String(c.used);
+  const cur = Number.isFinite(Number(String(c.current).replace(",", "."))) ? `${pmNum(Number(String(c.current).replace(",", ".")))} ${c.current_unit}` : String(c.current);
+  return t("pt130.changed", { q: t(`pt130.art.${c.quale}`), used, now: cur }) + (c.compared === "unit_not_read" ? ` ${t("pt130.unitNotRead")}` : "");
+}
+/** «Rifai la forma» from the checks: the Space's window, the proxy selected, the session open */
+function pmRedoFromIssues(unitId: string): void {
+  const win = windowsOf().find((w) => w.type === "scene");
+  if (!win) { toast(t("pt130.openSpace")); return; }
+  setSpaceSel({ keys: [`proxy:${unitId}`], active: `proxy:${unitId}` });
+  void enterAssocEdit(win, unitId, { redo: true });
 }
 /** «Modifica forma» as a button (the Item tab of a drawn shape) */
 function editShapeButton(win: Win, sk: Sketch): HTMLButtonElement {
@@ -51288,10 +51761,17 @@ function proxyParadataItem(sk: Sketch): { tool: string; purpose: string; annotat
     next.set(docId, k + 1);
     return `${dn}.${ordinalTag(k)}`;
   };
-  if (annotate && !surf) for (const { w, type } of typed) {
+  if (!surf) for (const { w, type } of typed) {
     if (w.ext && out.cited.includes(w.ext)) continue;
     if (!w.doc || !st.node(w.doc)) { out.skipped++; continue; }
     const b = blenderXYZ(w.p);
+    // MICRO-PT130 · the points are kept ALWAYS (rule 8 of the note, MICRO-MIS1): not annotated, the points of one
+    // role on one document become one extractor whose place is their polyline — so the shape can be made again
+    if (!annotate) {
+      out.points.push({ document_id: w.doc, x: b[0], y: b[1], z: b[2], point_type: type, coords: w.p, annotated: false,
+        ...(w.rm && st.node(w.rm) ? { on_id: w.rm } : {}) });
+      continue;
+    }
     const name = ordinal(w.doc);
     out.points.push({ document_id: w.doc, x: b[0], y: b[1], z: b[2], point_type: type, coords: w.p,
       ...(w.rm && st.node(w.rm) ? { on_id: w.rm } : {}), ...(name ? { name } : {}), ...(w.note ? { description: w.note } : {}),
@@ -51319,7 +51799,8 @@ function proxyParadataItem(sk: Sketch): { tool: string; purpose: string; annotat
       const geometry = { geometry_kind: "surface", vertices: w.rings[0], ...(w.rings.length > 1 ? { rings: w.rings } : {}) };
       out.reading = annotate ? { point_type: "surface",
         attributes: { source_rm: rm ? wallNodeName(rm) : null, area_m2: Math.round(i.area * 1e6) / 1e6, perimeter_m: Math.round(i.perimeter * 1e4) / 1e4,
-          triangles: i.triangles, offset_m: i.offset, coverage: Math.round(i.coverage * 1e4) / 1e4, cut: "rm_triangles_clipped",
+          // MICRO-PT130 (7) · the offset is a parameter of the combiner now (proxy_construction), not an attribute
+          triangles: i.triangles, coverage: Math.round(i.coverage * 1e4) / 1e4, cut: "rm_triangles_clipped",
           emtools_scenario: i.scenario, rm_source: i.from,
           ...(i.tiles ? { rm_tiles_level: `${i.tiles.level}/${i.tiles.max}`, rm_tiles_leaves: `${i.tiles.loaded}/${i.tiles.leaves}` } : {}) },
         geometry, ...(rm && st.node(rm) ? { on_id: rm } : {}) }
@@ -52009,6 +52490,9 @@ function renderAssociateSection(host: HTMLElement, win: Win, sketchId: string, i
       txt.innerHTML = t("s3.assocConfirmNew", { shape: `<i>${escapeHtml(shapeName)}</i>`, unit: `<b>${escapeHtml(assocPick.name)}</b>`,
         what: escapeHtml([unitTypeLabel(assocPick.type), epoch ? epochName(epoch) : ""].filter(Boolean).join(", ")) });
     }
+    // MICRO-PT130 (3) · what will be written on the unit: one row per measure, each removable
+    const plannedSk = ids.length === 1 && sk ? sk : null;
+    const pb = plannedSk ? pmPlanBox(plannedSk, assocPick.kind === "unit" ? assocPick.id : "\u0000new", paintConfirm) : null;
     const acts = document.createElement("div");
     acts.className = "insp-assoc-row";
     const ok = document.createElement("button");
@@ -52024,7 +52508,7 @@ function renderAssociateSection(host: HTMLElement, win: Win, sketchId: string, i
     no.textContent = t("common.cancel");
     no.addEventListener("click", cancel);
     acts.append(ok, no);
-    confirmBox.append(txt, acts);
+    confirmBox.append(txt, ...(pb ? [pb] : []), acts);
     requestAnimationFrame(() => { if (sec.isConnected) { confirmBox.scrollIntoView({ block: "nearest" }); ok.focus({ preventScroll: true }); } });
   };
   sec.addEventListener("keydown", (e) => {
@@ -52111,6 +52595,268 @@ function askProxyConflict(unitName: string): Promise<"replace" | "part" | null> 
     document.body.appendChild(box);
     (acts.querySelector("button") as HTMLButtonElement | null)?.focus();
   });
+}
+
+// ── MICRO-PT130 (3, 4) · AT THE ASSOCIATION: WHAT WILL BE WRITTEN ON THE UNIT ──
+//
+// One row per measure the unit will receive (each removable: taken away, the
+// number stays the drawing's, a parameter of its combiner); the elevation's
+// depth written by hand stays the drawing's unless «It is the unit's thickness»
+// is ticked; a depth from a clicked point, the box's length, thickness and
+// height are proposed from the points. A value that differs from the unit's:
+// ONE question with the three ways of the note, nothing overwritten without an
+// answer; after a correction the old source stays in the graph, detached:
+// named, and its removal proposed — a gesture of the person, with Undo.
+/** the rows the person turned on or off, per sketch (the default: the plan's) */
+const pmToggled = new Map<string, Map<string, boolean>>();
+const pmKept = (sketchId: string) => (r: PmPlanRow): boolean => pmToggled.get(sketchId)?.get(r.quale) ?? r.checked;
+/** the plan of a drawn shape for a unit: its numbers, their origins, the drawing choices */
+function pmPlanOf(sk: Sketch, unitId: string): PmPlan | null {
+  const g = pmGraph();
+  if (!g) return null;
+  const choices: PmPlan["choices"] = {};
+  if (sk.shape === "wall" && sk.wall) {
+    const w = wallSeen(sk).input;
+    const og = w.origins ?? {};
+    if (w.top.length) choices.head_reading = { value: w.headMode ?? "face", initial: (w.headMode ?? "face") === "surface" };
+    choices.pivot = { value: w.pivot ?? "bottom", initial: (w.pivot ?? "bottom") === "bottom" };
+    return measurePlan(g, { tool: "wall", unitId, semantic: w.source?.mode === "semantic", headPoints: w.top.length > 0,
+      height: w.top.length ? null : { value_m: w.height, origin: pmOriginOf(og.height) },
+      thickness: w.mode === "axis" ? { value_m: w.thickness, origin: pmOriginOf(og.thickness) } : null, choices }, pmIsA);
+  }
+  if (sk.shape === "elevation" && sk.elevation) {
+    const e = elevSeen(sk).input;
+    choices.view_side = { value: e.facing.map((c) => Math.round(c * 1e6) / 1e6), initial: false, note: "the side the face was seen from: the normals of the clicked surface, else the view" };
+    return measurePlan(g, { tool: "elevation", unitId, semantic: e.source?.mode === "semantic", depth: { value_m: e.depth, origin: elevDepthOrigin(e) }, choices }, pmIsA);
+  }
+  if (sk.shape === "box" && sk.box) {
+    const b = boxSeen(sk);
+    choices.pivot = { value: b.input.pivot ?? "bottom", initial: (b.input.pivot ?? "bottom") === "bottom" };
+    return measurePlan(g, { tool: "box", unitId, semantic: b.input.source?.mode === "semantic", box: b.built.ok ? b.built.mesh.dims : null, choices }, pmIsA);
+  }
+  if (sk.shape === "surface" && sk.surface) {
+    const off = sk.surface.info.offset;
+    choices.offset = { value: Math.round(off * 1e6) / 1e6, initial: Math.abs(off - surfPrefs().offsetMm / 1000) < 1e-9 && Math.abs(off - SURF_TOL.offset) < 1e-9 };
+    return measurePlan(g, { tool: "areal", unitId, semantic: sk.surface.source?.mode === "semantic", choices }, pmIsA);
+  }
+  return null;
+}
+const pmM = (v: number) => `${pmNum(v)} m`;
+/** a conflict's values in words: the unit's (in its unit), the drawing's */
+const pmConflictWords = (c: NonNullable<PmPlanRow["conflict"]>) => t("pt130.differs", { unit: `${pmNum(Number(c.unit_value))} ${c.unit_unit}`, drawing: pmM(Number(c.drawing_value)) });
+/** «On the unit will be written»: the rows, each removable; the notes; what stays the drawing's */
+function pmPlanBox(sk: Sketch, unitId: string, repaint: () => void): HTMLElement | null {
+  const plan = pmPlanOf(sk, unitId);
+  if (!plan || sk.shape === "surface") return null;
+  const box = document.createElement("div");
+  box.className = "pm-plan";
+  box.dataset.pmPlan = sk.id;
+  const h = document.createElement("p");
+  h.className = "insp-assoc-sub";
+  h.textContent = t("pt130.planHead", { unit: wallNodeName(unitId) });
+  box.appendChild(h);
+  const kept = pmKept(sk.id);
+  for (const r of plan.rows) {
+    const l = document.createElement("label");
+    l.className = `pm-plan-row ${r.how}${r.conflict ? " conflict" : ""}`;
+    l.dataset.pmRow = r.quale;
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = kept(r);
+    cb.disabled = !r.removable;
+    cb.dataset.pmKeep = r.quale;
+    cb.addEventListener("change", () => {
+      let m = pmToggled.get(sk.id);
+      if (!m) { m = new Map(); pmToggled.set(sk.id, m); }
+      m.set(r.quale, cb.checked);
+      repaint();
+    });
+    const s = document.createElement("span");
+    const q = pmQualeWords(r.quale);
+    s.textContent = r.how === "promote" ? t("pt130.row.promote", { v: pmM(r.value_m) })
+      : t(`pt130.row.${r.how}`, { q, v: pmM(r.value_m), roles: (r.roles ?? []).join(", ") })
+      + (r.conflict ? ` — ${pmConflictWords(r.conflict)}` : "");
+    l.append(cb, s);
+    box.appendChild(l);
+    if (!kept(r) && r.fallback) {
+      const p = document.createElement("p");
+      p.className = "xf-note pm-fallback";
+      p.dataset.pmFallback = r.quale;
+      p.textContent = t("pt130.row.fallback", { q: pmQualeWords(r.fallback), v: pmM(r.value_m) });
+      box.appendChild(p);
+    }
+  }
+  for (const n of plan.notes) {
+    const p = document.createElement("p");
+    p.className = "xf-note";
+    p.dataset.pmNote = n;
+    const d = n === "initial_height" ? plan.dims.height : n === "initial_thickness" ? plan.dims.thickness : n === "initial_depth" ? plan.dims.depth : null;
+    p.textContent = t(`pt130.note.${n}`, { v: d ? pmM(d.value_m) : "" });
+    box.appendChild(p);
+  }
+  if (!plan.rows.length && !plan.notes.length) {
+    const p = document.createElement("p");
+    p.className = "xf-note";
+    p.textContent = t("pt130.planNone");
+    box.appendChild(p);
+  }
+  const ch = Object.entries(plan.choices).filter(([, c]) => c.value !== undefined);
+  if (ch.length) {
+    const p = document.createElement("p");
+    p.className = "xf-note pm-choices";
+    p.dataset.pmChoices = "1";
+    p.textContent = t("pt130.choices", { list: ch.map(([k, c]) => `${t(`pt130.key.${k}`)} ${Array.isArray(c.value) ? `[${(c.value as number[]).map((x) => pmNum(x, 2)).join(", ")}]` : String(c.value)}${c.initial ? ` (${t("pt130.origin.default")})` : ""}`).join(" · ") });
+    box.appendChild(p);
+  }
+  return box;
+}
+/** ONE question for every measure that differs: the three ways of the note, per measure; null: renounced */
+function pmAskWays(unitName: string, rows: PmPlanRow[]): Promise<Partial<Record<PmQuale, PmWay>> | null> {
+  return new Promise((res) => {
+    document.querySelector(".pm-ways")?.remove();
+    const box = document.createElement("div");
+    box.className = "conn-panel pm-ways";
+    box.setAttribute("role", "dialog");
+    box.dataset.pmWays = "1";
+    const h = document.createElement("h4");
+    h.textContent = t("pt130.waysHead", { unit: unitName });
+    box.appendChild(h);
+    const p0 = document.createElement("p");
+    p0.className = "insp-hint";
+    p0.textContent = t("pt130.waysHint");
+    box.appendChild(p0);
+    const chosen: Partial<Record<PmQuale, PmWay>> = {};
+    for (const r of rows) {
+      const c = r.conflict!;
+      const fs = document.createElement("fieldset");
+      fs.className = "pm-way";
+      fs.dataset.pmWay = r.quale;
+      const lg = document.createElement("legend");
+      lg.textContent = `${pmQualeWords(r.quale)}: ${pmConflictWords(c)}`;
+      fs.appendChild(lg);
+      const ways: PmWay[] = r.how === "box" || r.how === "points" ? ["use_unit", "correct"] : ["use_unit", "correct", "drawing_only"];
+      for (const w of ways) {
+        const l = document.createElement("label");
+        const i = document.createElement("input");
+        i.type = "radio";
+        i.name = `pm-way-${r.quale}`;
+        i.value = w;
+        i.dataset.pmWayOpt = `${r.quale}:${w}`;
+        i.addEventListener("change", () => { chosen[r.quale] = w; ok.disabled = rows.some((x) => !chosen[x.quale]); });
+        const s = document.createElement("span");
+        s.textContent = t(`pt130.way.${w}${r.how === "box" || r.how === "points" ? "Points" : ""}`, { unit: `${pmNum(Number(c.unit_value))} ${c.unit_unit}`, drawing: pmM(Number(c.drawing_value)) });
+        l.append(i, s);
+        fs.appendChild(l);
+      }
+      box.appendChild(fs);
+    }
+    const acts = document.createElement("div");
+    acts.className = "conn-acts";
+    const done = (v: Partial<Record<PmQuale, PmWay>> | null) => { box.remove(); res(v); };
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "conn-btn primary";
+    ok.dataset.pmWaysOk = "1";
+    ok.textContent = t("pt130.waysOk");
+    ok.disabled = true;
+    ok.addEventListener("click", () => done(chosen));
+    const no = document.createElement("button");
+    no.type = "button";
+    no.className = "conn-btn";
+    no.dataset.pmWaysCancel = "1";
+    no.textContent = t("settings.cancel");
+    no.addEventListener("click", () => done(null));
+    acts.append(ok, no);
+    box.appendChild(acts);
+    box.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(null); } });
+    Object.assign(box.style, { position: "fixed", left: "50%", top: "16%", transform: "translateX(-50%)", zIndex: "72", width: "min(520px, calc(100vw - 32px))" });
+    document.body.appendChild(box);
+    (box.querySelector("input") as HTMLInputElement | null)?.focus();
+  });
+}
+/** the person who declares a number: the author node of the identity in use (made when missing, in the same step) */
+function pmDeclaringAuthor(): { id: string; node: EmNode | null } {
+  const st = store!;
+  const who = currentIdentity();
+  const orcid = who?.orcid ?? "";
+  const name = String(who?.name ?? "").trim() || t("pt130.anonAuthor");
+  const have = st.doc.graph.nodes.find((n) => n.node_type === "author" && !isRemoved(n)
+    && (orcid ? String(((n.data ?? {}) as Record<string, unknown>).orcid ?? "") === orcid : String(n.name ?? "").trim() === name));
+  if (have) return { id: have.id, node: null };
+  const node = { id: st.newId(), node_type: "author", name, description: "",
+    data: { ...(orcid ? { orcid } : {}), name, surname: "nosurname", verified: false } } as unknown as EmNode;
+  return { id: node.id, node };
+}
+/** after a correction: the old source, detached, named; its removal proposed when it serves nobody — the person's gesture, with Undo */
+function pmDetachedNotice(unitName: string, unused: Array<{ id: string; name?: string | null }>, still: Array<{ id: string; name?: string | null; by?: string[] }>): void {
+  const st = store;
+  if (!st || (!unused.length && !still.length)) return;
+  document.querySelector(".pm-detached")?.remove();
+  const box = document.createElement("div");
+  box.className = "conn-panel pm-detached";
+  box.setAttribute("role", "dialog");
+  box.dataset.pmDetached = "1";
+  const h = document.createElement("h4");
+  h.textContent = t("pt130.detachedHead", { unit: unitName });
+  box.appendChild(h);
+  const p = document.createElement("p");
+  p.className = "insp-hint";
+  p.textContent = unused.length ? t("pt130.detachedUnused", { list: unused.map((x) => String(x.name ?? x.id)).join(", ") }) : "";
+  if (unused.length) box.appendChild(p);
+  if (still.length) {
+    const q = document.createElement("p");
+    q.className = "insp-hint";
+    q.textContent = t("pt130.detachedStill", { list: still.map((x) => `${String(x.name ?? x.id)} (${(x.by ?? []).map((b) => String(st.node(b)?.name ?? b)).join(", ")})`).join("; ") });
+    box.appendChild(q);
+  }
+  const acts = document.createElement("div");
+  acts.className = "conn-acts";
+  if (unused.length) {
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "conn-btn primary";
+    rm.dataset.pmDetachedRemove = "1";
+    rm.textContent = t("pt130.detachedRemove", { n: String(unused.length) });
+    rm.addEventListener("click", () => {
+      box.remove();
+      const ids = unused.map((x) => x.id).filter((id) => !!st.node(id));
+      if (!ids.length) return;
+      st.batch(() => st.deleteNodes(ids));
+      const said = t("pt130.detachedRemoved", { n: String(ids.length), unit: unitName });
+      logInfo(said, ids);
+      toastUndo(said, st);
+      refreshInspector();
+    });
+    acts.appendChild(rm);
+  }
+  const keep = document.createElement("button");
+  keep.type = "button";
+  keep.className = "conn-btn";
+  keep.dataset.pmDetachedKeep = "1";
+  keep.textContent = t("pt130.detachedKeep");
+  keep.addEventListener("click", () => box.remove());
+  acts.appendChild(keep);
+  box.appendChild(acts);
+  Object.assign(box.style, { position: "fixed", left: "50%", top: "18%", transform: "translateX(-50%)", zIndex: "72", width: "min(500px, calc(100vw - 32px))" });
+  document.body.appendChild(box);
+}
+/** «use the unit's»: the drawing takes the unit's value before its file is made (a wall's height or thickness, an
+ *  elevation's depth); the row becomes a reading of the unit's own measure */
+function pmUseUnitValue(sk: Sketch, unitId: string, r: PmPlanRow): void {
+  const g = pmGraph();
+  const m = g ? pmUnitMeasuresOf(g, unitId, pmIsA).find((x) => x.quale === r.quale) : null;
+  if (!m) return;
+  const v = pmMetres(m);
+  if (sk.shape === "wall" && sk.wall) {
+    const w = wallSeen(sk).input;
+    const og = w.origins ?? {};
+    if (r.quale === "height") wallCommit(sk, { ...w, height: v, origins: { ...og, height: pmUnitOrigin(m) } });
+    if (r.quale === "thickness") wallCommit(sk, { ...w, thickness: v, origins: { ...og, thickness: pmUnitOrigin(m) } });
+  } else if (sk.shape === "elevation" && sk.elevation) {
+    const e = elevSeen(sk).input;
+    const ed = editElevation(e, { op: "depth", depth: v, from: "number" });
+    if (ed.ok) elevCommit(sk, elevWithDepthOrigin(ed.input, pmUnitOrigin(m)));
+  }
 }
 
 /** The roads all end here: one or more sketches to one unit, the conflict asked
@@ -52253,6 +52999,25 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
   if (!st || !h || !sk) return false;
   const unitName = String(newUnit?.node.name ?? st.node(unitId)?.name ?? unitId);
   const fail = (why: string) => { toast(t("s3.associateFailed", { why })); return false; };
+  // MICRO-PT130 (3, 4) · the measures: the plan of the rows kept, ONE question for the values that differ (nothing is
+  // overwritten without an answer), «use the unit's» taken by the drawing BEFORE its file is made
+  let pmReq: ReturnType<typeof measureRequest> | null = null;
+  let pmAuthorNode: EmNode | null = null;
+  {
+    let plan = pmPlanOf(sk, unitId);
+    if (plan) {
+      const kept = pmKept(sk.id);
+      const differ = plan.rows.filter((r) => kept(r) && r.conflict);
+      const ways = differ.length ? await pmAskWays(unitName, differ) : {};
+      if (ways === null) { toast(t("pt130.renounced", { unit: unitName })); return false; }
+      let redrawn = false;
+      for (const r of differ) if (ways[r.quale] === "use_unit" && (r.how === "declared" || r.how === "promote")) { pmUseUnitValue(sk, unitId, r); redrawn = true; }
+      if (redrawn) plan = pmPlanOf(sk, unitId) ?? plan;
+      const author = pmDeclaringAuthor();
+      pmReq = measureRequest(plan, kept, ways, author.id);
+      if (pmReq.needsAuthor) pmAuthorNode = author.node;
+    }
+  }
   const made = await h.sketchGlb(sketchId);
   if (!made) return fail(t("s3.noGlb"));
   const bytes = new Uint8Array(made.glb);
@@ -52277,11 +53042,15 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
     wallEst.rule === "perpendicular" ? "the hidden side: the visible profile's height at the foot of the perpendicular"
     : wallEst.rule === "single" ? "the one point's height" : "the nearest point of the head's surface"}) — not extractors of a document.` : "";
   // the chain, by the library (a unit born now travels in the request)
-  let j: { ok?: boolean; nodes?: EmNode[]; edges?: EmEdge[]; error?: string; updated?: EmNode[];
-           paradata?: Array<{ extractor_ids?: string[]; combiner_name?: string }>; semantic?: Array<{ property_id?: string }> };
+  let j: { ok?: boolean; nodes?: EmNode[]; edges?: EmEdge[]; error?: string; updated?: EmNode[]; removed_edges?: string[];
+           paradata?: Array<{ extractor_ids?: string[]; combiner_name?: string; measure_properties?: Record<string, string>;
+             written_measures?: Array<{ quale: string; value: number; unit: string; written?: boolean }>; detached?: string[];
+             unused_detached?: { unused: Array<{ id: string; name?: string | null }>; still_used: Array<{ id: string; name?: string | null; by?: string[] }> } }>;
+           semantic?: Array<{ property_id?: string }> };
   try {
     const doc = JSON.parse(st.toJSON()) as EmDocument;
     if (newUnit) doc.graph.nodes.push(newUnit.node);
+    if (pmAuthorNode) doc.graph.nodes.push(pmAuthorNode);
     const res = await fetch(`${await bridgeUrl()}/geometry-proxies`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ doc, items: [{ unit_id: unitId, url: rel, ...(wallItem && (wallItem.points.length || wallItem.documentId || wallItem.cited.length) ? {
@@ -52293,6 +53062,9 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
             ? (wallItem.note || `3D drawing on surface — an areal of ${Math.round(sk.surface.info.area * 1000) / 1000} m² cut from ${wallNodeName(sk.surface.contour[0]?.rm)}, drawn in EMStudio with «${wallItem.tool}»`)
             : `The proxy drawn in EMStudio with «${wallItem.tool}» on this document, as a whole`,
           ...(wallItem.reading ? { document_reading: wallItem.reading } : {}) } : {}),
+        // MICRO-PT130 · the measures the proxy reads, its drawing choices, the ways chosen, the measures born from the points
+        ...(pmReq && !wallItem.semantic ? { measures: pmReq.measures, parameters: pmReq.parameters, decisions: pmReq.decisions,
+          ...(pmReq.write_measures.length ? { write_measures: pmReq.write_measures } : {}) } : {}),
         ...(sk.shape === "surface" ? { property_description: "Surface of the unit (proxy): an areal cut out of the Representation Model inside a contour drawn on it." } : {}),
         combiner_description: sk.shape === "box"
           // MICRO-PX2 · EM Tools' words for its proxy box, the tool said
@@ -52323,6 +53095,7 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
       ? `A semantic shape drawn in EMStudio with «${wallItem.tool}», without a document: no extractor; to refine from the sources (proxy status: to refine).${estSay}`
       : wallItem.annotate && wallItem.points.length && nx
       ? `Drawn in EMStudio with «${wallItem.tool}» on ${docName || "its documents"} from ${wallItem.clicks} clicked points; ${wallItem.points.length} of them are extractors of their documents (${pd?.combiner_name ?? "combiner"}).${estSay}`
+      : docName && wallItem.points.length ? `Drawn in EMStudio with «${wallItem.tool}» on ${docName}; the ${wallItem.points.length} clicked points were not annotated one by one: they are kept, per role, in extractors of their documents (their place the points' polyline), so the shape can be made again.${estSay}`
       : docName ? `Drawn in EMStudio with «${wallItem.tool}» on ${docName}; the points were not annotated as extractors: the proxy as a whole is extracted from ${docName}.${estSay}`
       : `Drawn in EMStudio with «${wallItem.tool}»; the points were not annotated as extractors.${estSay}`;
     // MICRO-PT14 · the extractors snapped to, said in the property's words and in the toast
@@ -52360,6 +53133,10 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
       st.addNode(newUnit.node, newUnit.rect);
       if (newUnit.epochId) st.setFirstEpoch([newUnit.node.id], newUnit.epochId);
     }
+    // MICRO-PT130 · the person who declared a number, when the graph had no node for them
+    if (pmAuthorNode && !st.node(pmAuthorNode.id)) st.addNode(pmAuthorNode);
+    // MICRO-PT130 (4) · a measure corrected: the old provenance's edges detached (its nodes stay: the person decides)
+    for (const eid of j.removed_edges ?? []) { const e = st.doc.graph.edges.find((x) => x.id === eid); if (e) st.deleteEdge(e); }
     if (old) for (const id of [old.propertyId, old.shapeId, old.resource?.id].filter((x): x is string => !!x)) st.deleteNode(id);
     // one step of undo, and — shared — one batch of operations to the room
     added = st.addSubgraph(nodes, j.edges ?? [], { share: true });
@@ -52367,6 +53144,17 @@ async function associateSketch(win: Win, sketchId: string, unitId: string, mode:
     for (const u of j.updated ?? []) if (st.node(u.id)) st.updateNode(u.id, { name: u.name, description: u.description, data: u.data } as Partial<EmNode>);
   });
   removeSketch(sketchId);
+  pmToggled.delete(sketchId);
+  // MICRO-PT130 · the measures now on the unit, in words; the old source a correction detached, named, its removal proposed
+  const pd0 = j.paradata?.[0];
+  if (pd0 && pmReq) {
+    const said: string[] = [];
+    for (const m of pmReq.measures) said.push(`${pmQualeWords(String(m.quale))} ${m.source && (m.source as Record<string, unknown>).kind === "property" ? t("pt130.saidRead") : pmM(Number(m.value))}`);
+    for (const m of pd0.written_measures ?? []) if (m.written) said.push(`${pmQualeWords(m.quale)} ${pmM(Number(m.value))} ${t("pt130.saidPoints")}`);
+    if (said.length) wallSaid += (wallSaid ? " · " : "") + t("pt130.said", { unit: unitName, list: said.join(", ") });
+    const ud = pd0.unused_detached;
+    if (ud && (ud.unused.length || ud.still_used.length)) setTimeout(() => pmDetachedNotice(unitName, ud.unused, ud.still_used), 0);
+  }
   const msg = t(where === "folder" ? "s3.associatedFolder" : "s3.associatedStore",
     { unit: unitName, file: rel, nodes: String(added.nodes), edges: String(added.edges) });
   logInfo(msg + (old ? ` · ${t("s3.replacedKept")}` : mode === "part" ? ` · ${t("s3.addedPart")}` : "") + (wallSaid ? ` · ${wallSaid}` : ""), [unitId]);
