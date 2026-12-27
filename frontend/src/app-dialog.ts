@@ -34,8 +34,10 @@ export interface DialogOptions {
   body?: HTMLElement;
   /** a text field, with its proposal */
   input?: { value?: string; placeholder?: string; label?: string };
-  /** the label of OK (default «OK») */
-  ok?: string;
+  /** the label of OK (default «OK»). MICRO-PT133 p.2 · `null` = no OK: the
+   *  `choices` are the answers, all equal (none drawn as the main one, none
+   *  taken by Enter), and Cancel — required then — is the secondary way out */
+  ok?: string | null;
   /** the label of Cancel; `null` = no Cancel (a notice) */
   cancel?: string | null;
   /** OK takes something away: drawn as a danger, and the focus starts on Cancel */
@@ -160,12 +162,19 @@ export function openDialog(o: DialogOptions): Promise<DialogAnswer> {
       foot.appendChild(b);
       chosen.push(b);
     }
-    const okBtn = document.createElement("button");
-    okBtn.type = "button";
-    okBtn.className = o.danger ? "primary danger" : "primary";
-    okBtn.dataset.dialogOk = "1";
-    okBtn.textContent = o.ok ?? t("dlg.ok");
-    foot.appendChild(okBtn);
+    // MICRO-PT133 p.2 · equal choices: no OK, no main button (a dialog without
+    // a way out is not allowed: then OK comes back)
+    const equal = o.ok === null && !!o.choices?.length && o.cancel !== null;
+    if (equal) back.dataset.equalChoices = "1";
+    let okBtn: HTMLButtonElement | null = null;
+    if (!equal) {
+      okBtn = document.createElement("button");
+      okBtn.type = "button";
+      okBtn.className = o.danger ? "primary danger" : "primary";
+      okBtn.dataset.dialogOk = "1";
+      okBtn.textContent = o.ok ?? t("dlg.ok");
+      foot.appendChild(okBtn);
+    }
     card.append(head, body, foot);
     back.appendChild(card);
 
@@ -218,7 +227,7 @@ export function openDialog(o: DialogOptions): Promise<DialogAnswer> {
       const tops = document.querySelectorAll(".modal.app-dialog");
       if (tops[tops.length - 1] !== back) return;
       if (e.key === "Escape") return;
-      if (e.key === "Enter" && !e.isComposing
+      if (e.key === "Enter" && okBtn && !e.isComposing
                  && !(e.target instanceof HTMLTextAreaElement)
                  && !(e.target instanceof HTMLButtonElement && e.target !== okBtn)) {
         e.preventDefault(); e.stopPropagation();
@@ -234,7 +243,7 @@ export function openDialog(o: DialogOptions): Promise<DialogAnswer> {
         e.stopPropagation();          // typing in the field reaches only the field
       }
     };
-    okBtn.addEventListener("click", () => close(true));
+    okBtn?.addEventListener("click", () => close(true));
     for (const b of chosen) b.addEventListener("click", () => close(true, b.dataset.dialogChoice));
     cancelBtn?.addEventListener("click", () => close(false));
     // MICRO-SEG13 · a WORK window once something is written in it: a press
@@ -252,13 +261,13 @@ export function openDialog(o: DialogOptions): Promise<DialogAnswer> {
     });
     document.addEventListener("keydown", onKey, true);
     if (field) { field.focus(); field.select(); }
-    else (o.danger && cancelBtn ? cancelBtn : okBtn).focus();
+    else (okBtn ? (o.danger && cancelBtn ? cancelBtn : okBtn) : (chosen[0] ?? cancelBtn))?.focus();
     // MICRO-SEG02 · a script's answer (`armDialog`): the field filled, OK pressed
     const arm = takeArm(back.dataset.appDialog!);
     if (arm) {
       back.dataset.scripted = "1";
       if (field && arm.value != null) { field.value = arm.value; field.dispatchEvent(new Event("input", { bubbles: true })); }
-      if (arm.ok) setTimeout(() => close(true, arm.choice), 0);
+      if (arm.ok) setTimeout(() => close(!!okBtn || !!arm.choice, arm.choice), 0);
     }
   });
 }

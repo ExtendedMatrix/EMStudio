@@ -49775,10 +49775,11 @@ async function surfJoin(win: Win): Promise<boolean> {
   const reads = [...new Set(order.map((s) => s.readAs?.node).filter((x): x is string => !!x))];
   let readAs = order.find((s) => s.readAs)?.readAs;
   if (reads.length > 1) {
-    const a = await openDialog({ title: t("edit.joinTitle"), message: t("edit.joinUnits"), ok: t("edit.cancel"), cancel: null,
-      choices: order.filter((s) => s.readAs).map((s) => ({ key: s.id, label: String(store?.node(s.readAs!.node)?.name ?? s.readAs!.node) })), kind: "surf-join-unit" });
-    if (!a.choice) return true;
-    readAs = order.find((s) => s.id === a.choice)?.readAs;
+    // one choice per unit (two areals read as the same unit are one answer)
+    const byUnit = [...new Map(order.filter((s) => s.readAs).map((s) => [s.readAs!.node, s] as const)).values()];
+    const choice = await askJoinUnit(byUnit.map((s) => ({ key: s.id, label: String(store?.node(s.readAs!.node)?.name ?? s.readAs!.node) })), false);
+    if (!choice) return true;
+    readAs = order.find((s) => s.id === choice)?.readAs;
   }
   const meshes = order.map((s) => surfWorldOf(s)).filter((x): x is { positions: number[]; indices: number[] } => !!x);
   if (meshes.length !== order.length) { toast(t("edit.joinBroken")); return true; }
@@ -50217,6 +50218,17 @@ async function assocWrite(winId: string, info: AssocInfo, sk: Sketch, o: { depth
   return true;
 }
 
+/** MICRO-PT133 p.2–3 · ONE question for the join among different units,
+ *  sketches or proxies: the same sentence, the units as equal choices (none
+ *  preferred), Cancel the secondary way out; the line on the proxy the others
+ *  lose only when the others have one. The kind stays the caller's door's. */
+async function askJoinUnit(choices: Array<{ key: string; label: string }>, proxies: boolean): Promise<string | null> {
+  const message = proxies ? `${t("edit.joinUnits")}\n\n${t("pt129.joinLoseProxy")}` : t("edit.joinUnits");
+  const a = await openDialog({ title: t("edit.joinTitle"), message, ok: null, cancel: t("edit.cancel"), choices,
+    kind: proxies ? "pt129-join-unit" : "surf-join-unit" });
+  return a.choice ?? null;
+}
+
 /** ⌘J with proxies among the areals selected: ONE shape, of the unit asked when there are two (or the one there is) */
 async function assocJoin(win: Win): Promise<boolean> {
   const st = store;
@@ -50240,10 +50252,9 @@ async function assocJoin(win: Win): Promise<boolean> {
   }
   let keepInfo = infos[0];
   if (infos.length > 1) {
-    const a = await openDialog({ title: t("edit.joinTitle"), message: t("pt129.joinWhich"), ok: t("edit.cancel"), cancel: null,
-      choices: infos.map((i) => ({ key: i.unitId, label: i.unitName })), kind: "pt129-join-unit" });
-    if (!a.choice) return true;
-    keepInfo = infos.find((i) => i.unitId === a.choice) ?? infos[0];
+    const choice = await askJoinUnit(infos.map((i) => ({ key: i.unitId, label: i.unitName })), true);
+    if (!choice) return true;
+    keepInfo = infos.find((i) => i.unitId === choice) ?? infos[0];
   }
   const worlds: Array<{ positions: number[]; indices: number[] }> = [];
   const pts: V3[] = [];
@@ -54649,7 +54660,7 @@ const vocabHost: VocabHost = {
   openExternal: (url) => { if (isTauri()) void openInSystemBrowser(url); else window.open(url, "_blank", "noopener"); },
   log: (m) => logInfo(m),
   nodeBase: () => servingNode() || null,   // MICRO-PT110 · on the web the node that served the page, configured or not
-  dialog: async (o) => (await openDialog({ title: o.title, body: o.body, ok: o.ok, kind: o.kind })).ok,
+  dialog: async (o) => (await openDialog({ title: o.title, body: o.body, ok: o.ok, kind: o.kind, ...(o.notice ? { cancel: null } : {}) })).ok,
   catalogUrl: () => VOCAB_CENTRAL_CATALOG,
   nodeCatalogUrl: () => {
     const hub = getSettings().sync.hubUrl.trim();
@@ -76201,7 +76212,7 @@ async function openContainerCard(gid: string, known?: CardLinks): Promise<void> 
 async function containerMenu(c: { id: string; name: string }, members: number): Promise<void> {
   const a = await openDialog({ kind: "al-container-menu", title: c.name, message: t("al.containerFilesStay"),
     choices: [{ key: "card", label: t("cc.open") }, { key: "rename", label: t("al.containerRename") }, { key: "empty", label: t("al.containerEmpty") },
-              ...(members ? [] : [{ key: "remove", label: t("al.containerRemove") }])], ok: t("al.containerClose") });
+              ...(members ? [] : [{ key: "remove", label: t("al.containerRemove") }])], ok: null, cancel: t("al.containerClose") });
   if (!a.ok || !a.choice) return;
   if (a.choice === "card") { void openContainerCard(c.id); return; }
   if (a.choice === "rename") {

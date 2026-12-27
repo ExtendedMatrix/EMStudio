@@ -60,7 +60,7 @@ export interface VocabHost {
    *  page without a bridge (MICRO-PL02; the node serves tiers A/B only) */
   nodeBase?(): string | null;
   /** the page's own dialog with a body of ours */
-  dialog(o: { title: string; body: HTMLElement; ok: string; kind: string }): Promise<boolean>;
+  dialog(o: { title: string; body: HTMLElement; ok: string; kind: string; notice?: boolean }): Promise<boolean>;
   /** the central catalogue's address (settings), default the release of ExtendedMatrix/vocabularies */
   catalogUrl(): string;
   /** the StratiGraph node's catalogue, when one is configured */
@@ -264,7 +264,7 @@ export async function linkDialog(host: VocabHost, state: VocabState, nodeId: str
     p.className = "vl-none";
     p.textContent = state.installed && state.installed.length ? t("vl.none") : t("vl.noneInstalled");
     body.appendChild(p);
-    await host.dialog({ title: t("vl.title"), body, ok: t("vl.close"), kind: "vocab-link" });
+    await host.dialog({ title: t("vl.title"), body, ok: t("vl.close"), kind: "vocab-link", notice: true });
     return false;
   }
   const list = doc.createElement("div");
