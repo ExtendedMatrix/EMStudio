@@ -29,6 +29,9 @@ export interface WhereHooks {
   focus: () => string | null;
   when: (iso: string) => string;
   onVerify: (bytes: boolean) => void;
+  /** MICRO-PT134 · a study with no file of its own: the door to bring some (the
+   *  File window, where a file is stamped into the study) */
+  onBringFiles: () => void;
   onAction: (g: WF.Group) => void;
   onAddPlace: (kind: "room" | "folder" | "archive") => void;
   onPin: () => void;
@@ -72,33 +75,49 @@ export function whereFilesView(h: WhereHooks): HTMLElement {
   // the web: the folder strip first (what the page can reach)
   if (h.web()) host.appendChild(webStrip(h));
   if (h.error()) host.appendChild(el("p", "wf-note", h.error()));
-  if (!a) {
-    host.appendChild(el("p", "wf-busy", phase ? t("wf.loading") : t("wf.none")));
-    return host;
-  }
-  if (!a.files.length) {
-    host.appendChild(el("p", "wf-busy", t("wf.none")));
-    host.appendChild(footer(h));
+  if (!a && phase) {
+    host.appendChild(el("p", "wf-busy", t("wf.loading")));
     return host;
   }
 
-  // 1 · the line that answers
-  const hl = WF.headline(a);
-  const line = el("div", `wf-line${hl.green ? " ok" : hl.single || hl.missing ? " warn" : ""}`);
+  // 1 · the line that answers — MICRO-PT134: green only when it is true
+  const L = WF.lineOf(a);
+  const hl = L.hl;
+  const line = el("div", `wf-line${L.tone === "ok" ? " ok" : L.tone === "warn" ? " warn" : ""}`);
   line.dataset.wf = "line";
+  line.dataset.state = L.state;
   line.title = t("wf.line.title");
   const main = el("div", "wf-line-main");
-  // the web with files the page cannot reach: that is the first thing to say
-  main.textContent = hl.green ? t("wf.line.green")
-    : hl.unreachable && !hl.single && !hl.multi ? tn("wf.line.unreachMain", hl.unreachable)
-    : `${tn("wf.line.single", hl.single)} · ${t("wf.line.multi", { n: hl.multi })}`;
+  main.textContent = lineWords(h, L);
   const sub = el("div", "wf-line-sub");
-  const bits = [a.check === "declared" || !hl.checkedAt ? t("wf.line.declared") : t("wf.line.checked", { when: h.when(hl.checkedAt) })];
+  const bits: string[] = [];
+  if (L.state === "no_files" || L.state === "references_only") bits.push(t(h.web() ? "wf.st.bringWeb" : "wf.st.bring"));
+  else if (L.state !== "not_asked" && L.state !== "declared")
+    bits.push(L.checked === "session" && hl.checkedAt ? t("wf.line.checked", { when: h.when(hl.checkedAt) })
+      : L.checked === "dated" && L.datedAt ? t("wf.st.checkedOn", { when: L.datedAt.slice(0, 10) })
+      : a?.check === "declared" || !hl.checkedAt ? t("wf.line.declared") : t("wf.line.checked", { when: h.when(hl.checkedAt) }));
   if (hl.syncedOnly) bits.push(t("wf.line.synced", { n: hl.syncedOnly }));
-  if (hl.unreachable) bits.push(t("wf.line.unreach", { n: hl.unreachable }));
-  if (hl.remakeable) bits.push(t("wf.line.remake", { n: hl.remakeable }));
+  if (hl.unreachable && L.state !== "unreachable") bits.push(t("wf.line.unreach", { n: hl.unreachable }));
+  if (hl.referenceOnly && L.state !== "references_only") bits.push(t("wf.st.refs", { n: hl.referenceOnly }));
+  if (hl.remakeable && L.state !== "remakeable_only") bits.push(t("wf.line.remake", { n: hl.remakeable }));
   sub.textContent = bits.join(" · ");
   line.append(main, sub);
+  if (L.action === "verify") {
+    const v = btn(t("wf.st.verify"), "wf-link", () => h.onVerify(false));
+    v.dataset.wf = "line-verify";
+    v.disabled = phase !== "";
+    line.appendChild(v);
+  }
+  if (L.action === "bring" && !h.web()) {
+    const b = btn(t("wf.st.bringDo"), "wf-link", () => h.onBringFiles(), t("wf.st.bringTitle"));
+    b.dataset.wf = "line-bring";
+    line.appendChild(b);
+  }
+  if (!a || !a.files.length) {
+    host.appendChild(line);
+    host.appendChild(footer(h));
+    return host;
+  }
   if (phase === "checking") line.appendChild(el("div", "wf-line-busy", t("wf.checking")));
   if (hl.single) {
     const open = whereUi.show === "single";
@@ -182,6 +201,25 @@ export function whereFilesView(h: WhereHooks): HTMLElement {
   if (old.open) old.appendChild(h.oldPanel());
   host.appendChild(old);
   return host;
+}
+
+/** the main words of the line, one per state (the table is in the PT134 report) */
+export function lineWords(h: { t: T; tn: TN }, L: WF.Line): string {
+  const { t, tn } = h;
+  const hl = L.hl;
+  switch (L.state) {
+    case "safe": return t("wf.line.green");
+    case "at_risk": {
+      const parts: string[] = [];
+      if (hl.single) parts.push(tn("wf.line.single", hl.single));
+      if (hl.missing) parts.push(tn("wf.st.missing", hl.missing));
+      parts.push(t("wf.line.multi", { n: hl.multi }));
+      return parts.join(" · ");
+    }
+    case "unreachable": return tn("wf.line.unreachMain", hl.unreachable);
+    case "not_asked": case "no_files": return t(`wf.st.${L.state}`);
+    default: return tn(`wf.st.${L.state}`, L.n);
+  }
 }
 
 function rerender(host: HTMLElement, h: WhereHooks): void {

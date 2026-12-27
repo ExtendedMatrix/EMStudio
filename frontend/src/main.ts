@@ -64040,6 +64040,8 @@ function whereHooks(win: Win): WhereHooks {
     focus: () => { const f = whereFocus; whereFocus = null; return f; },
     when: (iso) => { try { return new Date(iso).toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" }); } catch { return iso; } },
     onVerify: (bytes) => { void refreshWhere(bytes ? "bytes" : "size"); },
+    // MICRO-PT134 · no file of its own: the File window, where a file is stamped
+    onBringFiles: () => { setArchiveView(win, "files"); },
     onAction: (g) => whereAction(g),
     onAddPlace: (k) => {
       if (k === "room") { void bringIntoRoom(); return; }

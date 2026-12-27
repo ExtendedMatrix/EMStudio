@@ -140,8 +140,60 @@ eq(F.capability({ showDirectoryPicker() {} }, {}), "readwrite", "Chrome / Edge: 
 eq(F.capability({ navigator: { userAgent: "Firefox" } }, { webkitdirectory: false }), "read", "Firefox / Safari: read only");
 eq(F.capability({ navigator: { userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0)" } }, { webkitdirectory: false }), "none", "iPad: the way is the room");
 
+// ── MICRO-PT134 · the line says «safe» only when it is true: every state ─────
+{
+  const seen = new Map();
+  const st = (ans, want, what) => { const L = W.lineOf(ans); seen.set(want, L); eq(L.state, want, `PT134 · ${what} → ${want}`); return L; };
+  const G = { ...A, files: [A.files[0], A.files[7], A.files[5], A.files[2]], relink: undefined };   // checked, safe
+  st(null, "not_asked", "no answer yet: we have not looked");
+  st({ ...A, files: [], relink: undefined }, "no_files", "no file in the study (zero files are not safe files)");
+  // the PT133 picture: TempluMare's two web links (legacy `link` → resource), nothing else
+  const TM = W.pageAnswer([{ id: "l1", node_type: "resource", data: { url: "http://osiris.example/P01[ext].jpeg" } },
+                           { id: "l2", node_type: "resource", data: { url: "http://osiris.example/P01[ext].jpeg" } }]);
+  const LTM = st(TM, "references_only", "web references only: no file of ours (the PT133 picture)");
+  eq(W.headline(TM).green, false, "PT134 · the PT133 picture is not green");
+  st({ ...A, files: [A.files[2]], relink: undefined }, "remakeable_only", "only versions that can be made again");
+  st(A, "at_risk", "a file in one place only");
+  const LM = st({ ...A, files: [A.files[4], A.files[0]], relink: undefined }, "at_risk", "a file in no place");
+  eq([LM.hl.single, LM.hl.missing], [0, 1], "PT134 · «in no place» is said, not «0 in one place»");
+  const two = file("two", [vol({ path: "/p/EM/two" }), vol({ id: "volume:uuid:B", where: "Data", path: "/Volumes/Data/two" })]);
+  st({ ...G, files: [two, A.files[0]] }, "not_off", "two places, both on this computer");
+  st(W.pageAnswer(nodes.filter((n) => n.id === "r1" || n.id === "r2")), "unreachable", "the web, files on the computer the page cannot reach");
+  st({ ...G, unreachable: ["volume:uuid:USB"] }, "silent", "a counted disk not connected now");
+  const viaRoom = file("vr", [vol({ path: "/p/EM/vr" }), { ...room, how: "declared", verified_at: "2026-12-01T10:00:00Z" }]);
+  st({ ...G, files: [viaRoom], node: "down" }, "silent", "the node does not answer (even with a dated check of its room)");
+  const decl = (p) => ({ ...p, how: "declared", verified_at: null });
+  const D = { ...G, check: "declared", checked_at: null,
+              files: G.files.map((f) => ({ ...f, places: f.places.map(decl) })) };
+  const LD = st(D, "declared", "safe as the study says it, nobody checked");
+  eq([LD.tone, LD.action, LD.hl.green], ["neutral", "verify", false], "PT134 · «not checked yet» is neutral, with «Check», never green");
+  const cloudDecl = file("cd", [vol({ path: "/p/EM/cd" }), { ...cloud, how: "declared", verified_at: null }]);
+  st({ ...G, files: [cloudDecl] }, "declared", "checked now, but a counted place is only declared");
+  const ix0 = F.indexFiles(["TM/EM/TM.em.json", "TM/RB/c.glb"].map((p) => ({ webkitRelativePath: p, name: p.split("/").pop() })));
+  const webDecl = W.pageAnswer(nodes.filter((n) => n.id === "r3"), { inFolder: (loc) => F.lookup(ix0.index, "EM", loc), folderName: "TM" });
+  st(webDecl, "declared", "the study just opened on the web, folder linked: the room is only declared");
+  const dated = { ...D, files: D.files.map((f, i) => ({ ...f, places: f.places.map((p) => ({ ...p, verified_at: i ? "2026-12-20T09:00:00Z" : "2026-11-02T09:00:00Z" })) })) };
+  const LDa = st(dated, "safe", "nobody checked in this session, but every place has a dated check");
+  eq([LDa.checked, LDa.datedAt], ["dated", "2026-11-02T09:00:00Z"], "PT134 · a dated check says its (oldest) date");
+  st({ ...G, files: [{ ...G.files[0], sha256: "" }, G.files[1]] }, "no_print", "checked, but a file has no fingerprint");
+  const LG = st(G, "safe", "checked now, every file we answer for safe");
+  eq([LG.tone, LG.hl.green, LG.checked], ["ok", true, "session"], "PT134 · green, checked in this session");
+  eq(W.LINE_STATES.filter((s) => !seen.has(s)), [], "PT134 · the walk visits every state of the line");
+  eq(W.LINE_STATES.filter((s) => W.LINE_TONE[s] === "ok"), ["safe"], "PT134 · only «safe» is green");
+  eq(LTM.action, "bring", "PT134 · no file of ours: the door to bring some");
+  var PT134_STATES = W.LINE_STATES;
+}
+
 // ── the words (point 1: no «original», «copy» for files, no «bucket») ────────
 const i18n = readFileSync(new URL("../src/i18n.ts", import.meta.url), "utf8");
+{
+  const has = (k) => new RegExp(`^\\s*"${k.replace(/\./g, "\\.")}(\\.other)?":`, "gm");
+  const own = { safe: "wf.line.green", at_risk: "wf.line.multi", unreachable: "wf.line.unreachMain" };
+  for (const s of PT134_STATES) {
+    const k = own[s] ?? `wf.st.${s}`;
+    eq((i18n.match(has(k)) ?? []).length, 2, `PT134 · the state ${s} has its words in English and Italian (${k})`);
+  }
+}
 const wf = [...i18n.matchAll(/^\s*"((?:wf\.|mode\.graphfiles)[^"]*)":\s*("(?:[^"\\]|\\.)*")/gm)].map((m) => [m[1], JSON.parse(m[2])]);
 eq(wf.length > 150, true, "the window's words are in the dictionaries (both languages)");
 const bad = wf.filter(([, v]) => /\b(originale?|copia|copie|copy|copies|bucket)\b/i.test(v));

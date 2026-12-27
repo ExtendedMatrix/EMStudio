@@ -95,7 +95,12 @@ export interface Headline {
 const kept = (f: PlacedFile) => !f.remakeable;
 const isUnreachable = (f: PlacedFile) => f.places.some((p) => p.kind === "page_unreachable");
 
+/** the line's counts and its colour: green only when `lineOf` says `safe` */
 export function headline(a: WhereAnswer): Headline {
+  return lineOf(a).hl;
+}
+
+function headCounts(a: WhereAnswer): Headline {
   const k = a.files.filter(kept);
   const single = k.filter((f) => f.count === 1);
   const missing = k.filter((f) => f.count === 0 && !f.references && !isUnreachable(f));
@@ -107,10 +112,99 @@ export function headline(a: WhereAnswer): Headline {
     safe: safe.length, missing: missing.length, referenceOnly: refOnly.length,
     remakeable: a.files.length - k.length, syncedOnly: safe.filter((f) => f.synced_only).length,
     unreachable: unreach.length,
-    green: k.length > 0 && k.every((f) => f.safe || (f.count === 0 && f.references > 0)),
+    // MICRO-PT134 · green only when it is TRUE: the line's state says so (no file,
+    // references only, nobody checked, a place that does not answer: not green)
+    green: false,
     checkedAt: a.checked_at ?? null,
     singleIds: single.map((f) => f.key),
   };
+}
+
+// ── 1b · what the line may say (MICRO-PT134 «al sicuro solo se verificato») ─
+
+/**
+ * Every state the line can be in, in the order they are decided. Only `safe` is
+ * green; nothing that nobody checked is said in green, and zero files are not
+ * safe files. The table (state → words → colour) is in the PT134 report; the
+ * pure walk through all of them is `scripts/check-where-files.mjs`.
+ */
+export const LINE_STATES = [
+  "not_asked",        // no answer yet: we have not looked
+  "no_files",         // the study cites no file
+  "references_only",  // only web pages / someone else's shares: no file of ours
+  "remakeable_only",  // only versions that can be made again from their master
+  "at_risk",          // a file in one place only, or in none
+  "not_off",          // in two places or more, but none off this computer
+  "unreachable",      // the web: on the computer, the page cannot reach them
+  "silent",           // the places counted include one that does not answer now
+  "declared",         // safe as the study SAYS it, nobody checked (or a place only declared)
+  "no_print",         // checked, but some files have no fingerprint: known by their path only
+  "safe",             // checked: every file we answer for in two places, one off this computer
+] as const;
+export type LineState = (typeof LINE_STATES)[number];
+export type LineTone = "ok" | "warn" | "neutral";
+export const LINE_TONE: Record<LineState, LineTone> = {
+  not_asked: "neutral", no_files: "neutral", references_only: "neutral", remakeable_only: "neutral",
+  at_risk: "warn", not_off: "warn", unreachable: "neutral", silent: "neutral", declared: "neutral",
+  no_print: "neutral", safe: "ok",
+};
+/** the one gesture the line offers in that state */
+export const LINE_ACTION: Record<LineState, "verify" | "bring" | "show" | null> = {
+  not_asked: "verify", no_files: "bring", references_only: "bring", remakeable_only: null,
+  at_risk: "show", not_off: null, unreachable: null, silent: "verify", declared: "verify",
+  no_print: null, safe: null,
+};
+export interface Line {
+  state: LineState;
+  tone: LineTone;
+  action: "verify" | "bring" | "show" | null;
+  /** the number the main words speak of (files, places) */
+  n: number;
+  /** checked in this session (the answer's own check), or by dated checks only */
+  checked: "session" | "dated" | null;
+  /** the oldest dated check, when `checked` is `dated` */
+  datedAt: string | null;
+  hl: Headline;
+}
+
+/** a counted place said by the study and never checked */
+const onlyDeclared = (p: FilePlace) => p.how === "declared" && !p.verified_at;
+
+export function lineOf(a: WhereAnswer | null): Line {
+  const empty: Headline = { kept: 0, single: 0, multi: 0, safe: 0, missing: 0, referenceOnly: 0, remakeable: 0,
+    syncedOnly: 0, unreachable: 0, green: false, checkedAt: null, singleIds: [] };
+  const mk = (state: LineState, n: number, hl: Headline, extra: Partial<Line> = {}): Line => ({
+    state, tone: LINE_TONE[state], action: LINE_ACTION[state], n, checked: null, datedAt: null, hl, ...extra });
+  if (!a) return mk("not_asked", 0, empty);
+  const hl = headCounts(a);
+  if (!a.files.length) return mk("no_files", 0, hl);
+  if (hl.kept === 0) return mk("remakeable_only", hl.remakeable, hl);
+  if (hl.referenceOnly === hl.kept) return mk("references_only", hl.referenceOnly, hl);
+  if (hl.single || hl.missing) return mk("at_risk", hl.single + hl.missing, hl);
+  // what remains: every kept file has 2+ places, or is unreachable from the page, or a reference
+  const ours = a.files.filter((f) => kept(f) && f.count > 0);
+  const notOff = ours.filter((f) => !f.safe);
+  if (notOff.length) return mk("not_off", notOff.length, hl);
+  if (hl.unreachable) return mk("unreachable", hl.unreachable, hl);
+  // all safe AS COUNTED: now, is it true?
+  const unreach = new Set(a.unreachable ?? []);
+  const silent = new Set<string>();
+  for (const f of ours) for (const p of f.places) {
+    if (!p.counts) continue;
+    if (unreach.has(p.id) || (p.kind === "room" && a.node === "down")) silent.add(p.id);
+  }
+  if (silent.size) return mk("silent", silent.size, hl);
+  const session = a.check !== undefined && a.check !== "declared" && !!a.checked_at;
+  const counted = ours.flatMap((f) => f.places.filter((p) => p.counts));
+  const declaredOnly = counted.filter(onlyDeclared);
+  const dated = counted.every((p) => !!p.verified_at);
+  if (declaredOnly.length || (!session && !dated)) return mk("declared", hl.kept - hl.referenceOnly, hl);
+  const checked = session ? "session" : "dated";
+  const datedAt = session ? null
+    : counted.map((p) => String(p.verified_at)).sort()[0] ?? null;
+  const noPrint = ours.filter((f) => !f.sha256);
+  if (noPrint.length) return mk("no_print", noPrint.length, hl, { checked, datedAt });
+  return mk("safe", hl.kept - hl.referenceOnly, { ...hl, green: true }, { checked, datedAt });
 }
 
 // ── 2 · the places ──────────────────────────────────────────────────────────
