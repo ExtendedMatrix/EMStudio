@@ -164,7 +164,8 @@ export interface LcHost {
   landscape(): null | { graphId: string; sig: string; json(): string; header(): Record<string, unknown>; base: string | null };
   /** the open graphs (fresher than their files), with their paths */
   sources(): Array<{ graphId: string; sig: string; json(): string; path: string | null }>;
-  /** the lanes of the building (the horizons a Matrix reads by; null: the epochs) */
+  /** the lanes of the building (null: its epochs — MICRO-PT131: main.ts
+   *  answers null always, the building's Cube shows the building's epochs) */
   lanes(): Lanes | null;
   /** the container's horizons (the landscape's lanes) */
   landscapeLanes(): Lanes | null;
@@ -409,6 +410,27 @@ export function lcMatchLane(hz: LcHorizon | null | undefined, lanes: ReadonlyArr
     if (w > bestW) { bestW = w; best = l.id; }
   }
   return best;
+}
+
+/** MICRO-PT131 · the horizons of the landscape beside each plane of a building
+ *  (its epochs): for every plane, the horizons whose interval meets the
+ *  plane's (newest first, as the lanes), a readable reference — never a
+ *  placement (exported for the checks). A plane or a horizon with no dates
+ *  meets nothing. */
+export function lcLaneRefs(planes: ReadonlyArray<{ lane: string; start: number | null; end: number | null }>,
+                           horizons: ReadonlyArray<{ id: string; name: string; start: number | null; end: number | null }> | null): Record<string, Array<{ id: string; name: string }>> {
+  const out: Record<string, Array<{ id: string; name: string }>> = {};
+  if (!horizons?.length) return out;
+  for (const p of planes) {
+    if (p.start == null && p.end == null) continue;
+    const a0 = p.start ?? -Infinity, a1 = p.end ?? Infinity;
+    const hit = horizons.filter((h) => {
+      if (h.start == null && h.end == null) return false;
+      return Math.min(a1, h.end ?? Infinity) >= Math.max(a0, h.start ?? -Infinity);
+    }).sort((x, y) => (y.start ?? -Infinity) - (x.start ?? -Infinity));
+    if (hit.length) out[p.lane] = hit.map((h) => ({ id: h.id, name: h.name }));
+  }
+  return out;
 }
 
 /** the next scale down (entering) or up; null past the ends */
@@ -886,7 +908,8 @@ export function lcSvg(g: LcGeometry, o: LcDrawOpts): { svg: string; fit: LcFit }
 /** The screen layer for a view: the extrusions' edges, the verticals, the
  *  chains, the names of the planes and of the functional units — arithmetic
  *  on cached geometry, the only thing a turn recomputes besides the transforms. */
-function screenLayer(g: LcGeometry, f: LcFit, rot: number, tilt: number, L: Record<LcLayer, boolean>, sel: string | null, hz: string | null = null): string {
+function screenLayer(g: LcGeometry, f: LcFit, rot: number, tilt: number, L: Record<LcLayer, boolean>, sel: string | null, hz: string | null = null,
+                     refs: Record<string, Array<{ id: string; name: string }>> | null = null): string {
   const on = (l: LcLayer | "always"): boolean => l === "always" || !!L[l];
   let s = "";
   const vk = f.k * Math.sqrt(1 - tilt * tilt);
@@ -918,6 +941,13 @@ function screenLayer(g: LcGeometry, f: LcFit, rot: number, tilt: number, L: Reco
     const cs = [[-g.half[0], -g.half[1]], [g.half[0], -g.half[1]], [g.half[0], g.half[1]], [-g.half[0], g.half[1]]].map((q) => apply(m, q as P2));
     const left = cs.reduce((mm, q) => (q[0] < mm[0] ? q : mm));
     s += `<text class="lc-plane-name${hz ? (p.lane === hz ? " lc-plane-cur" : " lc-plane-dim") : ""}" data-lc-plane-name="${esc(p.lane)}" x="${(left[0] - 8).toFixed(1)}" y="${(left[1] + 4).toFixed(1)}" text-anchor="end">${esc(fit(p.name, (f.rail ?? RAIL) - 12, 6.2))}</text>`;
+    // MICRO-PT131 · under the epoch's name, the landscape's horizons it meets
+    const rf = refs?.[p.lane];
+    if (rf?.length) {
+      const txt = "≈ " + rf.map((h) => (h.name.split(" · ")[0] || h.id).trim()).join(", ");
+      s += `<text class="lc-plane-ref" data-lc-plane-ref="${esc(p.lane)}" data-lc-refs="${esc(rf.map((h) => h.id).join(" "))}" x="${(left[0] - 8).toFixed(1)}" y="${(left[1] + 16).toFixed(1)}" text-anchor="end">` +
+        `${esc(fit(txt, (f.rail ?? RAIL) - 12, 5.6))}<title>${esc(rf.map((h) => h.name).join("\n"))}</title></text>`;
+    }
     for (const lb of p.labels) {
       if (!on(lb.layer)) continue;
       const a = apply(m, lb.at);
@@ -976,6 +1006,8 @@ interface Live {
   apply(): void; renders: number; frames: number; turning: boolean;
   /** MICRO-MF08 · the plane of its horizon (its own lanes), the scope drawn */
   hz: string | null; shown: LcGeometry["shown"];
+  /** MICRO-PT131 · the landscape's horizons beside each epoch (a building) */
+  refs: Record<string, Array<{ id: string; name: string }>> | null;
   /** the cost of a frame of the turn (ms): the last, the worst */
   ms: number; maxMs: number;
   /** MICRO-PT33 · the compact distance (the planes joined: the cursor's start) */
@@ -1012,7 +1044,7 @@ function applyView(live: Live): void {
     const i = Number(el.dataset.lcPlaneIndex);
     el.setAttribute("transform", mat(lcMatrix(f, v.rot, v.tilt, i, Number(el.dataset.lcH) * vk)));
   });
-  live.screen.innerHTML = screenLayer(live.g, f, v.rot, v.tilt, v.layers, host?.selected() ?? null, live.hz);
+  live.screen.innerHTML = screenLayer(live.g, f, v.rot, v.tilt, v.layers, host?.selected() ?? null, live.hz, live.refs);
   const hh = Math.max(120, TOP + 2 * live.g.radius * f.k * v.tilt + (live.g.planes.length - 1) * f.gap + 34);
   live.svg.setAttribute("height", hh.toFixed(0));
   live.svg.setAttribute("viewBox", `0 0 ${f.width} ${hh.toFixed(0)}`);
@@ -1346,7 +1378,8 @@ export function renderLandscapeCubeInto(body: HTMLElement, winId: string, lead?:
   // MICRO-PT33 · the compact distance of this drawing: where the cursor starts
   const gap0 = compactOn.has(winId) ? lcFit(g, width, height, { tilt: v.tilt, gap: null, auto: GAP_COMPACT }).gap : undefined;
   const live: Live = { win: winId, svg: el, g, fit: f, screen, renders: (prev?.renders ?? renderCount.get(winId) ?? 0) + 1, frames: 0, turning: false,
-                       ms: 0, maxMs: 0, apply: () => applyView(live), hz: hzLane, shown: g.shown ?? null, gap0 };
+                       ms: 0, maxMs: 0, apply: () => applyView(live), hz: hzLane, shown: g.shown ?? null, gap0,
+                       refs: a.scale === "building" ? lcLaneRefs(a.planes, h.landscapeLanes()) : null };
   renderCount.set(winId, live.renders);
   lives.set(winId, live);
   live.apply();
@@ -1571,13 +1604,13 @@ export function lcBesides(winId: string): string | null {
 }
 
 /** The answer a window shows, for a test or a script. */
-export function lcAnswerOf(winId: string): { scale: LcScale; state: Readonly<Ask>; view: LcView; live: null | { renders: number; frames: number; turning: boolean; k: number; gap: number; planeH: number; outliers: string[]; ms: number; maxMs: number; hz: string | null; shown: LcGeometry["shown"]; focus: string[]; peers: string[] } } {
+export function lcAnswerOf(winId: string): { scale: LcScale; state: Readonly<Ask>; view: LcView; live: null | { renders: number; frames: number; turning: boolean; k: number; gap: number; planeH: number; outliers: string[]; ms: number; maxMs: number; hz: string | null; shown: LcGeometry["shown"]; focus: string[]; peers: string[]; refs: Live["refs"] } } {
   const scale = lcScaleOf(winId);
   const live = lives.get(winId);
   return { scale, state: asks[scale], view: lcView(winId),
            live: live ? { renders: live.renders, frames: live.frames, turning: live.turning, k: live.fit.k, gap: live.fit.gap,
                           planeH: live.fit.planeH, outliers: live.g.outliers, ms: live.ms, maxMs: live.maxMs,
-                          hz: live.hz, shown: live.shown ?? null, focus: [...focusSet(winId)], peers: peers(winId) } : null };
+                          hz: live.hz, shown: live.shown ?? null, focus: [...focusSet(winId)], peers: peers(winId), refs: live.refs } : null };
 }
 
 // ── MICRO-MF07 · the plan by horizon: the «Space» of the workspace ─────────

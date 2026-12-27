@@ -27494,9 +27494,8 @@ function lmLitOfSelection(): ReadonlySet<string> {
 // ── MICRO-MF04 · EMBARGO · the Cube ────────────────────────────────────────
 //
 // The building: the ACTIVE graph and the path of its file (the bridge reads
-// its proxies beside it); its lanes as the Functional Matrix's (the horizons a
-// Matrix reads by, else — a landscape open — the container's, else the
-// epochs). The landscape: an open graph whose header says it (kind landscape
+// its proxies beside it); its lanes are its own epochs, always (MICRO-PT131;
+// before: the Functional Matrix's, which depended on what was read first). The landscape: an open graph whose header says it (kind landscape
 // or a composition), read here without the Landscape Matrix (its own switch).
 function lcIsLandscape(sl: GraphSlot): boolean {
   const h = (sl.store.doc as { header?: Record<string, unknown> }).header;
@@ -27542,7 +27541,15 @@ if (LC_ON) {
     },
     sources: () => emtree.slots.map((sl) => ({ graphId: graphIdOfSlot(sl), sig: `${sl.id}:${sl.store.rev}`,
                                                json: () => sl.store.toJSON(), path: emtree.fileOf(sl)?.path ?? null })),
-    lanes: () => fmHorizonLanes() ?? lcContainerLanes(),
+    // MICRO-PT131 (E.D., 26 Dec 2026: «il Cubo di un edificio mostra le epoche
+    // dell'edificio, sempre») · the building is asked by ITS epochs, whatever
+    // was read first: the answer no longer depends on whether the container's
+    // horizons (or a Matrix read by horizons) were there when the question left
+    // (PT128 q.2: H2 by id or E2 by overlap, by the order of loading). The
+    // landscape's horizons are drawn beside each epoch as a reference
+    // (landscape-cube `lcLaneRefs`), and two Cubes meet by overlap
+    // (`lcMatchLane`). The Functional Matrix keeps its own rule (MF03).
+    lanes: () => null,
     landscapeLanes: () => lcContainerLanes(),
     lang: () => getLocale(),
     selected: () => selectedId,

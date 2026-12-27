@@ -86,6 +86,17 @@ const tt = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
   eq(LC.lcMatchLane({ id: "H2", name: "H2 · Adriano e Antonini", start: 117, end: 179 }, graphLanes), "E2", "…by the widest overlap (H2 117–179 → II)");
   eq(LC.lcMatchLane({ id: "H4", name: "H4", start: 300, end: 1199 }, graphLanes), "E3", "…(H4 300–1199 → Post)");
   eq(LC.lcMatchLane({ id: "H0", name: "H0", start: -200, end: 50 }, graphLanes), null, "…no overlap: none");
+  // MICRO-PT131 · the landscape's horizons beside the building's epochs: a reference, newest first
+  {
+    const H = [{ id: "H3", name: "H3 · Severi", start: 180, end: 299 }, { id: "H2", name: "H2 · Adriano e Antonini", start: 117, end: 179 },
+               { id: "H1", name: "H1", start: 106, end: 116 }, { id: "Hx", name: "undated", start: null, end: null }];
+    const P = [{ lane: "E3", start: 200, end: 1800 }, { lane: "E2", start: 100, end: 199 }, { lane: "E0", start: null, end: null }, { lane: "E9", start: 3000, end: null }];
+    const r = LC.lcLaneRefs(P, H);
+    eq(r.E2.map((h) => h.id), ["H3", "H2", "H1"], "pure · PT131: beside II every horizon it meets, newest first");
+    eq(r.E3.map((h) => h.id), ["H3"], "…beside Post the Severi");
+    eq([r.E0, r.E9], [undefined, undefined], "…an undated epoch, or one no horizon meets: nothing beside");
+    eq(LC.lcLaneRefs(P, null), {}, "…no landscape: no reference");
+  }
   eq([LC.lcStep("all", 1), LC.lcStep("territory", 1), LC.lcStep("room", 1), LC.lcStep("component", 1), LC.lcStep("territory", -1), LC.lcStep("room", -1)],
      ["territory", "settlement", "component", null, "region", "building"], "the step of the scales (region → territory → settlement → complex → building → room → component; PT6: above territory, region; PT10: «settlement» between territory and complex)");
 }
@@ -411,8 +422,11 @@ try {
   }
 
   // ── C · the territory of the landscape beside the building of the temple bound to its site ──
-  {
-    const { ctx, page, errors } = await open([TEMPLE, LAND]);
+  // MICRO-PT131 · in BOTH orders of loading: the building's Cube shows the
+  // building's epochs, the landscape's horizons beside them as a reference
+  for (const order of [[TEMPLE, LAND], [LAND, TEMPLE]]) {
+    const tag = order[0] === TEMPLE ? "temple first" : "landscape first";
+    const { ctx, page, errors } = await open(order);
     const w = await area(page, "landscape-cube");
     await waitFor(page, (sel) => !!document.querySelector(`${sel} [data-lc-unit]`), body(w), "landscape cube");
     await H(page, (x) => window.__EM_DRAG__.setCube(x, { fs: "territory" }), w);
@@ -435,12 +449,25 @@ try {
     // the horizon across different lanes: H2 of the landscape → II d.C. of the graph
     await page.click(`${body(w)} text[data-lc-plane-name="H2"]`, { force: true });
     await waitFor(page, (sel) => !!document.querySelector(`${sel} .lc-plane-cur`), body(w2), "horizon across");
-    eq((await cubeOf(page, w2)).live.hz, "E2", "H2 of the landscape is the II century of the temple's graph (by overlap)");
+    eq((await cubeOf(page, w2)).live.hz, "E2", `H2 of the landscape is the II century of the temple's graph (by overlap) · ${tag}`);
     const a0 = await tr(page, w2, "E2");
     await drag(page, w);
     ok((await tr(page, w2, "E2")) !== a0, "…and a turn of the territory turns the building");
-    await shot(page, "cs-3-territory-building");
-    eq(errors, [], "the landscape: no page error");
+    // MICRO-PT131 · the horizons ARE read now (the territory draws H2): the
+    // building still stands on its epochs, whatever was read first
+    {
+      const b = await cubeOf(page, w2);
+      const land = await cubeOf(page, w);
+      ok(land.answer.planes.some((p) => p.lane === "H2"), `PT131 · the landscape's horizons read (${tag})`);
+      ok(b.answer.planes.length > 0 && b.answer.planes.every((p) => /^E\d/.test(p.lane)),
+         `PT131 · the building's planes are its epochs (${b.answer.planes.map((p) => p.lane).join(", ")}) · ${tag}`);
+      const refs = b.live.refs ?? {};
+      ok((refs.E2 ?? []).some((h) => h.id === "H2"), `…beside the II century the landscape's H2 (${JSON.stringify(refs.E2 ?? null)})`);
+      const drawn = await H(page, (sel) => [...document.querySelectorAll(`${sel} text.lc-plane-ref`)].map((e) => [e.getAttribute("data-lc-plane-ref"), e.getAttribute("data-lc-refs")]), body(w2));
+      ok(drawn.some(([l, r]) => l === "E2" && r.split(" ").includes("H2")), `…drawn under the epoch's name (${JSON.stringify(drawn)})`);
+    }
+    await shot(page, order[0] === TEMPLE ? "cs-3-territory-building" : "cs-3b-territory-building-landfirst");
+    eq(errors, [], `the landscape: no page error · ${tag}`);
     await ctx.close();
   }
 
@@ -470,7 +497,7 @@ try {
     const handle = temple[1].handles[0].handle;
     eq([b.scale, b.view.fs], ["building", "building"], "…beside it the building scale of Templu Mare (fu-prova)");
     ok((await vols(page, w2)).includes(handle), "…the temple as a volume");
-    // the building reads by the horizons of the container when it has them (H0–H7), else by its epochs
+    // MICRO-PT131 · the building reads by its own epochs, always (the container's horizons beside them)
     const ii = b.answer.planes.find((p) => (p.symbols ?? []).some((x) => x.fu === handle && (x.children ?? []).length));
     ok(!!ii, `…the temple with its rooms on a plane (${b.answer.planes.map((p) => p.name).join(", ")})`);
     const T = ii.symbols.find((x) => x.fu === handle);

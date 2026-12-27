@@ -13610,6 +13610,8 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 .lc-ctl input { width: 110px; accent-color: var(--accent); }
 .lc-svg .lc-plane-face { fill: var(--surface-2, rgba(127,127,127,.06)); stroke: var(--border); stroke-width: 1; }
 .lc-svg .lc-plane-name { font-size: 11px; fill: var(--text-muted); }
+/* MICRO-PT131 · the landscape's horizons beside an epoch of the building */
+.lc-svg .lc-plane-ref { font-size: 9.5px; fill: var(--text-muted); opacity: .8; font-style: italic; }
 .lc-svg .lc-fp, .lc-svg .lc-sym, .lc-svg .lc-vertical { cursor: pointer; }
 .lc-svg .lc-fp:hover polygon { stroke-width: 1.8; }
 .lc-svg .lc-sel polygon { stroke-width: 2.6; fill-opacity: .32; }
