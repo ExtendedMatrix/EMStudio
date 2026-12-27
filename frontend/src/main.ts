@@ -4550,6 +4550,14 @@ window.__EM_SCENE__ = () => {
   pmClickScene: (world: V3) => { const p = placing; if (!p) return false;
     return placeClick(p.winId, { point: pmToThree(world), normal: null, key: "proxy:somewhere" }); },
   pmPose: (pose: Pose) => placingFromPose(pose),
+  // MICRO-PT132 · for the checks: where a point of the model being placed is on
+  // the page (the click is then the hand's, through the scene's raycast), and the judge
+  pt132: {
+    project: (local: V3) => { const p = placing; if (!p) return null; return placeHandle(p.winId)?.project?.(pmToThree(applyPlacement(p.placement, local))) ?? null; },
+    admission: (id: string) => admissionOfModel(id),
+    host: () => placing ? { host: placing.host, winId: placing.winId } : null,
+    space: () => { const w = spaceWindowForDoor(); refreshSurfaces("scene"); return !!w; },
+  },
   // MICRO-PT114 · the desk of the control points, for the checks: open it on a
   // model, its handle, a click on the model given by its point (the model's own
   // frame; the scene's raycast is the hand's), the state of a placement, the
@@ -7968,7 +7976,7 @@ let placing: Placing | null = null;
 /** MICRO-PT132 · the scene the gesture is in: a Space's, or a Viewer's */
 const placeHandle = (winId: string): SpaceSceneHandle | undefined => sceneHandles.get(winId) ?? viewerScenes.get(winId)?.handle;
 /** the gesture's surfaces, both places (the Space's and the Viewer's bar and scene) */
-function placingRefresh(): void { refreshSurfaces("scene"); if (placing?.host === "viewer" || [...viewerScenes.keys()].length) renderViewer(); }
+function placingRefresh(): void { refreshSurfaces("scene"); if (viewerScenes.size) renderViewer(); drawPlaceBars(); }
 /** MICRO-PT132 · the judge on what the person has declared so far (s3Dgraphy COL1) */
 function placingAdmission(p: Placing): Admission {
   const st = store!;
@@ -20005,6 +20013,7 @@ function spaceRowDeps(): SpaceRowDeps {
     altMenu: (r, at) => { const g = groupOfRow(r); if (g) spaceMenu(at.x, at.y, r.label, altMenuEntries(g)); },
     // MICRO-PT132 point 6 · an RM out of the view keeps its row: «to be completed», and the door to take it up
     failed: (r) => (r.skey?.startsWith("rm:") && rmRefused(r.skey.slice(3)) ? t("pm.toComplete") : r.skey ? modelFailureOf(r.skey) ?? null : null),
+    failLabel: (r) => (r.skey?.startsWith("rm:") && rmRefused(r.skey.slice(3)) ? t("pm.toComplete") : null),
     fileState: (r) => spaceFileStateOf(r.skey),
     failMenu: (r, at) => (r.skey?.startsWith("rm:") && rmRefused(r.skey.slice(3))
       ? spaceMenu(at.x, at.y, r.label, toCompleteMenu(r.skey.slice(3)))
@@ -81256,6 +81265,7 @@ function disposeViewerScene(winId: string): void {
   s.host.remove();
   viewerScenes.delete(winId);
   placeBarRenderers.delete(winId);
+  document.querySelector(`.vw-placebar[data-pm-bar="${CSS.escape(winId)}"]`)?.remove();
   if (placing?.winId === winId) placing = null;
 }
 
@@ -81688,7 +81698,9 @@ function vwScene(win: Win, stage: HTMLElement, target: ViewerTarget, preview: Vw
   pmBar.dataset.pmBar = win.id;
   pmBar.setAttribute("role", "dialog");
   for (const ev of ["pointerdown", "dblclick", "contextmenu", "wheel", "keydown"]) pmBar.addEventListener(ev, (e) => e.stopPropagation());
-  host.appendChild(pmBar);
+  // below the scene, not over it: the viewer is narrow, and the model is where the hand clicks
+  pmBar.classList.add("vw-placebar");
+  if (stage.parentElement) stage.parentElement.insertBefore(pmBar, stage.nextSibling); else host.appendChild(pmBar);
   placeBarRenderers.set(win.id, () => drawPlaceBar(pmBar, win.id));
   drawPlaceBar(pmBar, win.id);
   const items0 = vwSceneItems(slot);

@@ -9328,19 +9328,20 @@ button.cw-lab:hover { text-decoration: underline; }
 .scn-placebar .pm-foot { justify-content: flex-end; }
 .scn-placebar .tv-act { min-height: 30px; }
 .scn-placebar .pm-primary { background: #E8A33D; color: #1b1b1b; border-color: #C4841F; }
-/* MICRO-PT132 · the four components, the local system, the refusal */
+/* MICRO-PT132 · the four components (always in sight, compact), the local system, the refusal */
 .scn-placebar { max-height: calc(100% - 48px); overflow-y: auto; }
-.scn-placebar .pm-comps { display: grid; gap: 3px; margin: 6px 0; }
-.scn-placebar .pm-comp { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
-.scn-placebar .pm-comp-name { min-width: 7.5em; font-weight: 600; }
+.scn-placebar .pm-comps { display: flex; flex-wrap: wrap; gap: 3px 10px; margin: 4px 0; }
+.scn-placebar .pm-comp { display: flex; flex-wrap: wrap; gap: 2px 4px; align-items: center; }
+.scn-placebar .pm-comp-name { font-weight: 600; }
 .scn-placebar .pm-comp[data-origin="none"] .pm-comp-name { color: var(--warn, #b26b00); }
-.scn-placebar .pm-comp select, .scn-placebar .pm-comp input { min-height: 28px; max-width: 18em; }
+.scn-placebar .pm-comp select, .scn-placebar .pm-comp input { min-height: 26px; max-width: 15em; }
+.scn-placebar .pm-comp:has(.pm-how), .scn-placebar .pm-comp:has(.pm-rests) { flex-basis: 100%; }
 .scn-placebar .pm-how { flex: 1 1 10em; }
 .scn-placebar .pm-before { opacity: 0.75; font-style: italic; }
-.scn-placebar .pm-local { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 4px; padding: 3px 6px; border-left: 3px solid #E8A33D; }
-.scn-placebar .pm-refused, .insp-placed.pm-refused { color: var(--warn, #b26b00); margin: 4px 0; }
+.scn-placebar .pm-local { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; margin-top: 3px; padding: 2px 6px; border-left: 3px solid #E8A33D; }
+.scn-placebar .pm-refused, .insp-placed.pm-refused { color: var(--warn, #b26b00); margin: 3px 0; }
 .scn-placebar .pm-adm-admitted { color: var(--ok, #2e7d32); font-weight: 600; }
-.vw-scene .scn-placebar { bottom: 8px; }
+.scn-placebar.vw-placebar { position: static; transform: none; width: auto; margin: 4px 6px; max-height: 46%; flex: 0 0 auto; }
 .scn-placebar .pm-num { width: 78px; min-height: 26px; font: inherit; padding: 2px 4px; box-sizing: border-box; }
 .scn-placebar .pm-note { opacity: 0.85; }
 .scn-placebar .pm-epoch { min-height: 28px; font: inherit; max-width: 220px; }
@@ -12234,6 +12235,7 @@ body.al-dragging, body.al-dragging * { cursor: grabbing !important; user-select:
 .uo-arrow, .uo-fail, .uo-chip { background: none; border: 0; padding: 0 3px; cursor: pointer; color: inherit; font-size: 11.5px; line-height: 1; }
 .uo-arrow-off { opacity: 0.3; }
 .uo-fail { color: #c92a2a; }
+.uo-fail.uo-fail-words { color: var(--warn, #b26b00); font-size: 0.85em; white-space: nowrap; } /* MICRO-PT132 · «to be completed» */
 .uo-chip { border: 1px solid var(--border); border-radius: 8px; padding: 0 5px; font-size: 10px; white-space: nowrap; }
 .uo-version-row .uo-label { font-size: 11.5px; }
 .uo-version-row.uo-drawn .uo-label { font-weight: 600; }
