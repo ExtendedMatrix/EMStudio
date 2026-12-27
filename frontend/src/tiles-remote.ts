@@ -116,6 +116,14 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement, o: { full?: boo
     if (!m) { m = new THREE.MeshBasicMaterial({ colorWrite: false, side }); m.userData.ghost = true; ghostMats.set(side, m); }
     return m;
   };
+  // MICRO-PT138 · a cloud's ghost: points in the depth, points under the ray
+  const ghostPointMats = new Map<string, any>();
+  const ghostPointMat = (p: { size: number; attenuate: boolean }) => {
+    const k = `${p.size}|${p.attenuate}`;
+    let m = ghostPointMats.get(k);
+    if (!m) { m = new THREE.PointsMaterial({ colorWrite: false, size: p.size, sizeAttenuation: p.attenuate }); m.userData.ghost = true; ghostPointMats.set(k, m); }
+    return m;
+  };
   const geoms = new Map<number, any>();
   let ghostBytes = 0;
   const fail = (why: string) => {
@@ -227,6 +235,7 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement, o: { full?: boo
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(a.sphere[0], a.sphere[1], a.sphere[2]), a.sphere[3]);
     g.boundingBox = box3(THREE, a.box);
     g.userData.side = a.side;
+    g.userData.points = a.points;
     g.userData.bytes = a.array.byteLength + (a.index?.byteLength ?? 0);
     ghostBytes += g.userData.bytes;
     geoms.set(a.gid, g);
@@ -256,12 +265,12 @@ export function remoteTilesEngine(THREE: any, host: HTMLElement, o: { full?: boo
       if (!geom) return null;
       let mesh = into.get(s.mid);
       if (!mesh) {
-        mesh = new THREE.Mesh(geom, ghostMat(geom.userData.side ?? 0));
+        mesh = geom.userData.points ? new THREE.Points(geom, ghostPointMat(geom.userData.points)) : new THREE.Mesh(geom, ghostMat(geom.userData.side ?? 0));
         mesh.matrixAutoUpdate = false;
         mesh.renderOrder = -10;
         mesh.userData.ghostMid = s.mid;
         into.set(s.mid, mesh);
-      } else if (mesh.geometry !== geom) { mesh.geometry = geom; mesh.material = ghostMat(geom.userData.side ?? 0); }
+      } else if (mesh.geometry !== geom) { mesh.geometry = geom; mesh.material = geom.userData.points ? ghostPointMat(geom.userData.points) : ghostMat(geom.userData.side ?? 0); }
       mesh.userData.gid = s.gid;
       mesh.matrix.fromArray(s.m);
       mesh.matrixWorldNeedsUpdate = true;

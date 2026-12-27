@@ -252,7 +252,7 @@ function ghosts(wl: WL, adds: GhostAdd[], shows: GhostShow[], hides: number[], t
     wl.shown.set(mid, key);
     shows.push({ mid, gid, m: Array.from(inv.r.elements) });
   };
-  if (wl.pose.visible) o.traverseVisible((x: any) => { if (x.isMesh && !x.isSplatMesh && x.geometry?.attributes?.position) visit(x); });
+  if (wl.pose.visible) o.traverseVisible((x: any) => { if ((x.isMesh || x.isPoints) && !x.isSplatMesh && x.geometry?.attributes?.position) visit(x); });
   for (const mid of [...wl.shown.keys()]) if (!seen.has(mid)) { wl.shown.delete(mid); hides.push(mid); }
 }
 const idOf = (map: WeakMap<object, number>, o: object, next: () => number): number => {
@@ -280,6 +280,8 @@ function sendGeom(mesh: any, adds: GhostAdd[], transfer: Transferable[]): number
   const bs = geom.boundingSphere, bb = geom.boundingBox;
   const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
   adds.push({ gid, array, itemSize, normalized, index, side: Number(mat?.side ?? 0),
+    // MICRO-PT138 · a cloud's ghost is a cloud: a mesh made of its points had no face to hit
+    points: mesh.isPoints ? { size: Number(mat?.size ?? 1), attenuate: mat?.sizeAttenuation !== false } : null,
     sphere: [bs.center.x, bs.center.y, bs.center.z, bs.radius], box: [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z] });
   transfer.push(array.buffer);
   if (index) transfer.push(index.buffer);
@@ -429,7 +431,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
         let value: any = null;
         if (m.m === "refineAt") {
           let hit: any = null;
-          wl.layer.object.traverse((x: any) => { if (!hit && x.isMesh && meshIds.get(x) === m.args[0]) hit = x; });
+          wl.layer.object.traverse((x: any) => { if (!hit && (x.isMesh || x.isPoints) && meshIds.get(x) === m.args[0]) hit = x; });
           value = hit ? l.refineAt(hit) : "none";
         } else if (m.m === "focus") {
           wl.focusSeq = Number(m.args[1] ?? 0);

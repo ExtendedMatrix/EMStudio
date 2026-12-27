@@ -58,7 +58,7 @@ export interface ChangedField {
 export type GraphOp =
   | { op: "update_node"; node_id: string; patch: Partial<EmNode>;
       fields?: ChangedField[] }
-  | { op: "add_node"; node: EmNode; promoted_from?: string }
+  | { op: "add_node"; node: EmNode; promoted_from?: string; ts?: string }
   | { op: "delete_node"; node_id: string; ts?: string }
   | { op: "add_edge"; edge: EmEdge }
   | { op: "delete_edge"; edge: EmEdge; ts?: string };
@@ -89,8 +89,13 @@ export interface LiveHistoryNote {
   acts: number;
   /** fields not undone: somebody wrote them after this session did */
   skipped: Array<{ nodeId: string; field: string }>;
-  /** the step holds an act a room cannot take back as an operation yet */
-  refused?: string;
+  /** MICRO-PT138 · nodes this session had deleted, put back (their names) */
+  back?: string[];
+  /** …not put back: somebody else had already (`back`), or removed it again
+   *  after (`removed`) — what they did stands */
+  left?: Array<{ nodeId: string; name: string; by: string | null; why: "back" | "removed" }>;
+  /** …put back, with a field somebody wrote meanwhile kept as they wrote it */
+  kept?: Array<{ nodeId: string; name: string; field: string; by: string | null }>;
 }
 
 const MAX_UNDO = 80;
@@ -525,8 +530,8 @@ export class DocumentStore {
     if (op.op === "add_node") {
       const d = ((op.node as Record<string, unknown>).data ?? {}) as Record<string, unknown>;
       this.rememberTypeOp({ op: "add_node", id: op.node.id, node: op.node as unknown as Payload,
-                            ts: (d.modified_at ?? d.created_at) as string | undefined,
-                            author: (d.modified_by ?? d.created_by) as string | undefined,
+                            ts: op.ts ?? (d.modified_at ?? d.created_at) as string | undefined,
+                            author: (d.modified_by ?? d.created_by ?? this.editorOrcid() ?? undefined) as string | undefined,
                             ...(op.promoted_from ? { [PROMOTED_FROM]: op.promoted_from } : {}) } as CrdtOp);
     }
     // s3Dgraphy#47 · a removal leaves this store STAMPED, here where the hand
@@ -534,7 +539,10 @@ export class DocumentStore {
     // unstamped removal is refused by the CRDT on both sides (`crdt.ts`)
     if ((op.op === "delete_edge" || op.op === "delete_node") && !op.ts) op.ts = nowOpIso();
     // MICRO-PT136 · the room keeps the tombstone of what this screen takes out
-    if (op.op === "delete_node" && this.live) this.removedHere.set(op.node_id, op.ts!);
+    if (op.op === "delete_node" && this.live) {
+      this.removedHere.set(op.node_id, op.ts!);
+      this.touchedBy.delete(op.node_id); this.missed.delete(op.node_id);   // MICRO-PT138 · from here on
+    }
     // the step being recorded is the one on top of the stack (TAVOLO 2)
     if (this.recording?.ops) this.recording.ops.push(op);
     for (const fn of this.opFns) fn(op);
@@ -597,6 +605,10 @@ export class DocumentStore {
       const section = this.doc.graph as unknown as Payload;
       const result = crdtApplyOp(section, op as unknown as CrdtOp);
       this.rememberTypeOp(op as unknown as CrdtOp);
+      if (op.op === "add_node" || op.op === "remove_node") {
+        const id = String(op.id ?? op.node_id ?? (op.node as { id?: string } | undefined)?.id ?? "");
+        if (result.applied && this.removedHere.has(id)) this.touchedBy.set(id, (op.author as string | undefined) ?? null);
+      }
       if (result.applied) this.emit();
       return result;
     } finally {
@@ -1014,8 +1026,12 @@ export class DocumentStore {
    * * a node or an edge the step CREATED is removed (`remove_node` /
    *   `remove_edge`), an edge it removed is added again (a later add brings a
    *   relation back);
-   * * a node the step DELETED cannot come back as an operation yet (the room
-   *   keeps its tombstone): the step stays where it is and the Log says so;
+   * * a node the step DELETED is born again (E.D., 27 Dec 2026, MICRO-PT138:
+   *   «in a room, whoever deletes can undo their own deletion»; until then it
+   *   was refused): the same node with its author, by the rebirth of «Put it
+   *   back», and the relations that went with it whose two ends live. If
+   *   somebody put it back or removed it again meanwhile, theirs stands and it
+   *   is said; a field somebody wrote meanwhile keeps their value;
    * * a step with no operation (a position, a fold — this screen's own) puts
    *   back its layout, as outside a room.
    */
@@ -1023,11 +1039,6 @@ export class DocumentStore {
     const s = from.pop();
     if (!s) return;
     const ops = s.ops ?? [];
-    if (ops.some((op) => op.op === "delete_node")) {
-      from.push(s);
-      this.historyFn?.({ kind, fields: 0, acts: 0, skipped: [], refused: "delete_node" });
-      return;
-    }
     const before = JSON.parse(s.graph) as { nodes?: EmNode[] };
     const was = new Map((before.nodes ?? []).map((n) => [n.id, n]));
     // the LAST clock each field got in the step, and the order of the acts
@@ -1044,6 +1055,11 @@ export class DocumentStore {
     const skipped: LiveHistoryNote["skipped"] = [];
     let fields = 0;
     let acts = 0;
+    const reborn: string[] = [];
+    const left: NonNullable<LiveHistoryNote["left"]> = [];
+    const kept: NonNullable<LiveHistoryNote["kept"]> = [];
+    const theirs = new Set<string>();
+    const oldLayout = ops.some((op) => op.op === "delete_node") ? JSON.parse(s.layout) as EmDocument["layout"] | null : null;
     this.batchDepth++;
     this.recording = back;
     try {
@@ -1072,9 +1088,35 @@ export class DocumentStore {
         if (data) patch.data = data;
         if (Object.keys(patch).length) this.updateNode(nodeId, patch as Partial<EmNode>);
       }
+      // the nodes deleted first, then the relations: an end may be one of them
+      for (const op of [...ops].reverse()) {
+        if (op.op !== "delete_node") continue;
+        const old = was.get(op.node_id);
+        if (!old) continue;                // born and deleted in this same step
+        const name = String(old.name || old.id);
+        const now = this.doc.graph.nodes.find((n) => n.id === op.node_id);
+        const dead = !!now && isRemoved(now as unknown as Payload);
+        const hand = now ? tombstoneOf(now as unknown as Payload)?.by ?? null : null;
+        if (now && (!dead || (this.removedHere.has(op.node_id) && this.touchedBy.has(op.node_id) && hand !== this.editorOrcid()))) {
+          theirs.add(op.node_id);
+          left.push({ nodeId: op.node_id, name, by: this.touchedBy.get(op.node_id) ?? null, why: dead ? "removed" : "back" });
+          continue;
+        }
+        kept.push(...this.rebear(old, op.ts, oldLayout).map((k) => ({ nodeId: op.node_id, name, ...k })));
+        reborn.push(name);
+        acts += 1;
+      }
+      const stands = (id: string): boolean => {
+        const n = this.node(id);
+        return !!n && !isRemoved(n as unknown as Payload);
+      };
       for (const op of [...ops].reverse()) {
         if (op.op === "add_edge") { this.deleteEdge(op.edge); acts += 1; }
-        else if (op.op === "delete_edge") { this.reAddEdge(op.edge); acts += 1; }
+        else if (op.op === "delete_edge") {
+          // an end that is gone, or that somebody else put back as they wanted it
+          if ([op.edge.source, op.edge.target].some((id) => theirs.has(id) || !stands(id))) continue;
+          this.reAddEdge(op.edge); acts += 1;
+        }
         else if (op.op === "add_node" && this.node(op.node.id)) { this.deleteNode(op.node.id); acts += 1; }
       }
       if (!ops.length) {
@@ -1086,17 +1128,23 @@ export class DocumentStore {
       this.batchDepth--;
       this.recording = null;
     }
-    to.push(back);
+    // nothing of the step was left to take back: no opposite step either
+    if (!left.length || fields + acts) to.push(back);
     this.emit();
-    this.historyFn?.({ kind, fields, acts, skipped });
+    this.historyFn?.({ kind, fields, acts, skipped, ...(reborn.length ? { back: reborn } : {}),
+                       ...(left.length ? { left } : {}), ...(kept.length ? { kept } : {}) });
   }
 
   /** TAVOLO 2 · an edge removed by a step, put back by its undo: the same
    *  relation, sent as an `add_edge` (later than the removal, it brings it back). */
   private reAddEdge(edge: EmEdge): void {
     const g = this.doc.graph;
-    if (g.edges.some((e) => e.source === edge.source && e.target === edge.target
-                            && e.edge_type === edge.edge_type)) return;
+    const same = g.edges.findIndex((e) => e.source === edge.source && e.target === edge.target
+                                          && e.edge_type === edge.edge_type);
+    if (same >= 0) {
+      if (!((g.edges[same].attributes ?? {}) as { removed?: { ts?: string } }).removed?.ts) return;
+      g.edges.splice(same, 1);             // its tombstone: the later add brings the relation back
+    }
     g.edges.push(edge);
     this.emit();
     this.emitOp({ op: "add_edge", edge });
@@ -1296,7 +1344,7 @@ export class DocumentStore {
   }
 
   // ---------- mutations ----------
-  addNode(node: EmNode, pos?: LayoutRect): EmNode {
+  addNode(node: EmNode, pos?: LayoutRect, reborn = false): EmNode {
     const ixBefore = node.node_type !== "EpochNode" && this.timeIx && this.timeSig === this.timeSignature() ? this.timeIx : null;
     this.checkpoint();
     alignPropertyAtBirth(node); // description and data.value, one value
@@ -1309,7 +1357,7 @@ export class DocumentStore {
     const dead = this.doc.graph.nodes.findIndex((n) => n.id === node.id && isRemoved(n as unknown as Payload));
     const mark = dead >= 0 ? tombstoneOf(this.doc.graph.nodes[dead] as unknown as Payload)?.ts ?? null : this.removedHere.get(node.id) ?? null;
     if (dead >= 0) this.doc.graph.nodes.splice(dead, 1);
-    if (mark && this.live) this.bornAfter(node, mark);
+    if (mark && this.live) { if (reborn) this.aliveAfter(node, mark); else this.bornAfter(node, mark); }
     this.doc.graph.nodes.push(node);
     if (pos) {
       const layout = (this.doc.layout ??= {});
@@ -1317,8 +1365,34 @@ export class DocumentStore {
     }
     this.emit();
     if (ixBefore) this.timeSig = this.timeSignature();   // a new unit: no relation yet
-    this.emitOp({ op: "add_node", node });
+    this.emitOp(reborn ? { op: "add_node", node: this.withoutBirth(node), ts: this.lastClockOf(node) } : { op: "add_node", node });
     return node;
+  }
+
+  /** MICRO-PT138 · what a rebirth sends to the room: the node WITHOUT its
+   *  birth. The relay signs the birth an `add_node` declares with the hand that
+   *  sends it (stratigraph-server `_stamp_birth`), and the node put back would
+   *  become of who undid. An op that declares none is stamped by the CRDT from
+   *  its own clock, later than the birth every copy already has under the
+   *  tombstone: the earlier one stays, the author with it. */
+  private withoutBirth(node: EmNode): EmNode {
+    const out = JSON.parse(JSON.stringify(node)) as EmNode;
+    const data = (out.data ?? {}) as Record<string, unknown>;
+    // (the last hand too: it is the undo's, and the op's clock says when)
+    for (const k of ["created_by", "created_at", "created_auth", "modified_by", "modified_at", "modified_auth"]) delete data[k];
+    // the mode the relay writes beside the new stamp is the undoing hand's: it
+    // must lose against the author's (one millisecond before it)
+    const own = ((data.field_clocks ?? {}) as Record<string, { ts?: string; by?: string }>)["data.created_auth"];
+    const t = Date.parse(String(own?.ts ?? ""));
+    if (own && Number.isFinite(t)) own.ts = new Date(t - 1).toISOString();
+    return out;
+  }
+
+  /** …and the moment it is sent under: the latest field clock (`aliveAfter`),
+   *  not the node's old stamp */
+  private lastClockOf(node: EmNode): string {
+    const p = node as unknown as Payload;
+    return contentFields(p).map((f) => String(fieldClockOf(p, f).ts ?? "")).sort().at(-1) || nowOpIso();
   }
 
   /** MICRO-PT136 · ids this session removed in a room, with the removal's clock:
@@ -1339,6 +1413,68 @@ export class DocumentStore {
     const clocks: Record<string, { ts: string; by?: string }> = { ...((data.field_clocks ?? {}) as Record<string, { ts: string; by?: string }>) };
     for (const f of contentFields(node as unknown as Payload)) clocks[f] = by ? { ts, by } : { ts };
     data.field_clocks = clocks;
+    this.removedHere.delete(node.id);
+  }
+
+  /** MICRO-PT138 · whose hand touched, after its removal here, a node this
+   *  session removed; and the fields they wrote, which this screen could not
+   *  hold (the node is not in it) */
+  private touchedBy = new Map<string, string | null>();
+  private missed = new Map<string, CrdtOp[]>();
+
+  /** a room's `update_field` on a node this session removed: kept for its undo */
+  noteMissed(op: Record<string, unknown>): void {
+    const id = String(op.node_id ?? op.id ?? "");
+    if (op.op !== "update_field" || !this.removedHere.has(id)) return;
+    const l = this.missed.get(id) ?? [];
+    l.push(JSON.parse(JSON.stringify(op)) as CrdtOp);
+    this.missed.set(id, l);
+  }
+
+  /** …the node as it was before its deletion, born again: its author, its
+   *  place, its clocks, and on top what others wrote meanwhile (the room's own
+   *  comparison decides). Returns the fields that are theirs. */
+  private rebear(old: EmNode, ts: string | undefined, layout: EmDocument["layout"] | null): Array<{ field: string; by: string | null }> {
+    const id = old.id;
+    const node = JSON.parse(JSON.stringify(old)) as EmNode;
+    delete ((node.data ?? {}) as Record<string, unknown>).removed;
+    const p = node as unknown as Payload;
+    // each field under the clock it had: the rebirth is not an edit of all of them
+    for (const f of contentFields(p)) { const c = fieldClockOf(p, f); if (c.ts) setFieldClock(p, f, c); }
+    const kept: Array<{ field: string; by: string | null }> = [];
+    for (const op of this.missed.get(id) ?? [])
+      if (crdtApplyOp({ nodes: [p], edges: [] } as unknown as Payload, op).applied) {
+        const field = String(op.field ?? "");
+        if (!kept.some((k) => k.field === field)) kept.push({ field, by: op.author ?? null });
+      }
+    if (!this.removedHere.has(id) && ts) this.removedHere.set(id, ts);
+    this.addNode(node, layout?.positions?.[id], true);
+    this.missed.delete(id);
+    this.touchedBy.delete(id);
+    const l = this.doc.layout;
+    if (l && layout) {
+      if (layout.folded_groups?.includes(id) && !l.folded_groups?.includes(id)) (l.folded_groups ??= []).push(id);
+      for (const [g, space] of Object.entries(layout.group_spaces ?? {})) {
+        if (g === id) (l.group_spaces ??= {})[g] = space;
+        else if (space[id] && l.group_spaces?.[g]) l.group_spaces[g][id] = space[id];
+      }
+    }
+    return kept;
+  }
+
+  /** …later than its removal by ONE field (as `restoreTrace`): the others keep
+   *  their clocks, so an edit somebody made meanwhile is not covered by the
+   *  value this session had. The field is one nobody wrote meanwhile. */
+  private aliveAfter(node: EmNode, mark: string): void {
+    const p = node as unknown as Payload;
+    const now = nowOpIso();
+    const t = Date.parse(mark);
+    const ts = now > mark || !Number.isFinite(t) ? now : new Date(t + 1).toISOString();
+    const by = this.editorOrcid();
+    const wrote = new Set((this.missed.get(node.id) ?? []).map((op) => String(op.field ?? "")));
+    const all = contentFields(p);
+    const f = ["name", "description", ...all].find((x) => all.includes(x) && !wrote.has(x)) ?? "name";
+    setFieldClock(p, f, by ? { ts, by } : { ts });
     this.removedHere.delete(node.id);
   }
 

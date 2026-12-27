@@ -10,6 +10,12 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **In a room, whoever deletes can undo their own deletion** (MICRO-PT138, 27
+  December 2026; E.D., 18:21). Undo, and the «Undo» button of «Deleted …», put
+  the unit back with its author, its place and the relations whose other end is
+  still there. If somebody else already put it back, nothing is written and the
+  message says who; what somebody else wrote on it meanwhile stays. Until
+  dev.223 the undo was refused.
 - **A model is of an epoch; a unit is visible in it** (MICRO-PT137, 27 December
   2026; E.D., 13:00 and 13:40). Placing a model no longer writes
   `unit -has_representation_model-> RM`: the graph is the one s3Dgraphy's
@@ -161,6 +167,22 @@ reports and grouped by stage, at the end of the file («Before 16 October
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
 ### Fixed
+- **The wide browser suite is read again, case by case** (MICRO-PT138): the
+  cases that asked for a command moved since October look where it is now; the
+  defects of the page the others had found are corrected here:
+  - in the Inspector the keyboard stays where it was when a name is confirmed,
+    and a text not yet confirmed is not lost when the vocabularies arrive;
+  - the epoch's line in the Space keeps «why» in reach when it is narrow;
+  - «Associate to a unit» shows beside each unit the epoch it was born in;
+  - the plan of the tilesets is asked once per version of the document;
+  - the facets of the Matrix are emptied when the graph is closed;
+  - a double click on a proxy EMStudio does not draw flies to the point;
+  - «More detail here» works on a point cloud in tiles;
+  - the Outliner no longer lists a container of models under the epoch of its
+    Document (the scene already did not);
+  - a model that does not load is said with its real address;
+  - «Import with a mapping» recognises the EM source list template (header on
+    row 2) and does not propose a mapping that covers 0% of the file.
 - A model placed in the study's local system is called so in the Inspector and at the control points («placed in the study's local system»): it was said «not placed» beside a placement just made (PT137).
 - **The corner that flew away** (MICRO-PT137): dragged off the model where its
   plane is seen edge-on, or too far, a corner stays where it was and the page

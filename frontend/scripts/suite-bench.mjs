@@ -4,6 +4,7 @@
 //   node scripts/suite-bench.mjs                 # every case
 //   node scripts/suite-bench.mjs VS1 T1.root     # some cases
 //   node scripts/suite-bench.mjs --json out.json # as check-interactions
+//   node scripts/suite-bench.mjs --serve env.sh  # the bench alone, kept up
 //
 // Until 24 Oct `check-interactions.mjs` read its studies from copies a past
 // session had left in /tmp (`/tmp/dev33-banco/tempio.em.json`,
@@ -195,8 +196,20 @@ try {
   };
   if (!env.SHOTS) { env.SHOTS = `${BENCH}/shots`; mkdirSync(env.SHOTS); }
   console.log(`suite-bench: ${BENCH} · Vite ${vite} · bridge ${bridge} (fs-root) · bridge ${empty} (empty)`);
+  // MICRO-PT138 · --serve FILE: the bench stays up and its variables are written
+  // in FILE (`set -a; . FILE`), so a red case is run again in seconds:
+  //   node scripts/check-interactions.mjs A2 S3.layers
+  const serveAt = process.argv.includes("--serve") ? process.argv[process.argv.indexOf("--serve") + 1] : null;
+  if (serveAt) {
+    writeFileSync(serveAt, Object.entries(env).filter(([k, v]) => process.env[k] !== v)
+      .map(([k, v]) => `${k}='${v.replaceAll("'", "'\\''")}'`).join("\n") + "\n");
+    console.log(`suite-bench: serving, the variables are in ${serveAt} (stop with SIGTERM)`);
+    await new Promise((res) => process.once("SIGTERM", res));
+    code = 0;
+  } else {
   const run = spawn(process.execPath, [`${HERE}check-interactions.mjs`, ...process.argv.slice(2)], { stdio: "inherit", env, cwd: FE });
   code = await new Promise((res) => run.on("exit", (c) => res(c ?? 1)));
+  }
 } catch (err) {
   console.error(`suite-bench: ${err.message}`);
   for (const { tail } of children) if (tail()) console.error(tail().slice(-600));

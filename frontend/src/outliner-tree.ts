@@ -532,11 +532,12 @@ function graphKids(g: OutlinerGraphIn, b: BuildIn): TNode[] {
       const members = direct(g0.id).sort(byName);
       const deep = deepOf(g0.id);
       const alts = liveEdges.filter((e) => e.source === g0.id && e.edge_type === "has_linked_resource").map((e) => byId.get(e.target)!).filter(Boolean);
-      // its own epochs (s3Dgraphy `container_own_epochs`): an epoch reaching it,
-      // and the epochs of the Document that publishes it
+      // its own epochs (s3Dgraphy `container_own_epochs`): an epoch reaching it —
+      // never the epoch of the Document that publishes it (E.D., 15 Nov 2026,
+      // MICRO-D-GIS-DOCUMENTI p.6; MICRO-PT138: this list still read it, and named
+      // under the epoch a container the scene did not draw there)
       const docs = liveEdges.filter((e) => e.target === g0.id && e.edge_type === "has_representation_model" && byId.get(e.source)?.node_type === "document").map((e) => e.source);
       const own = new Set(epochsOfNode(g0.id));
-      for (const d0 of docs) for (const e of liveEdges) if (e.source === d0 && (e.edge_type === "has_first_epoch" || e.edge_type === "survive_in_epoch") && isEp(e.target)) own.add(e.target);
       // MICRO-TESTATE-COERENTI p.11 (E.D., 13 Nov 17:05, «come in EM Tools») · a
       // container lies where it DECLARES (s3Dgraphy `container_epoch_check`: its
       // reference is its own epochs, never its tileset's nor its members'); a

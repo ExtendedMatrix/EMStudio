@@ -150,9 +150,8 @@ for (const [what, act] of Object.entries(PATHS)) {
   eq(there, here, "traccia · …and there");
 }
 
-// ── D · undo / redo on the two corrected paths ──────────────────────────────
-for (const [what, act] of [["deleteNode", (st) => st.deleteNode("P1a")],
-                           ["deleteNodes", (st) => st.deleteNodes(["US1", "US2", "P1a"])]]) {
+// ── D · undo / redo on every path ────────────────────────────────────────────
+for (const [what, act] of Object.entries(PATHS)) {
   // a file: the snapshot comes back, whole
   const file = new M.DocumentStore(document());
   const start = JSON.stringify(file.doc.graph);
@@ -164,21 +163,34 @@ for (const [what, act] of [["deleteNode", (st) => st.deleteNode("P1a")],
   file.redo();
   eq(JSON.stringify(file.doc.graph), after, `${what} · file · redo takes them away again`);
 
-  // a room: a deletion cannot come back as an operation yet — the whole step
-  // stays, so no add_edge goes out towards a node that remains removed
+  // a room: THE DECISION CHANGED (E.D., 27 Dec 2026, 18:21 — MICRO-PT138; until dev.223 the undo of a deletion
+  // sent nothing and said why). It leaves as operations: the nodes first, then the edges (never an add_edge
+  // towards a node that is still removed), and a copy that receives them agrees with this screen
   const room = new M.DocumentStore(document());
   M.DocumentStore.liveHistory = (st) => st === room;
-  const sent = [];
-  const notes = [];
+  const sent = [], notes = [], copy = structuredClone(document().graph);
   room.onOp((op) => sent.push(...H.opsForLocalChange(op)));
   room.onHistory((x) => notes.push(x));
+  const agree = (n, step) => {
+    const ops = sent.slice(n).map((o) => (o.ts ? o : { ...o, ts: new Date().toISOString() }));
+    eq(C.applyOps(copy, ops).filter((r) => !r.applied).map((r) => r.reason), [], `${what} · room · ${step}: every operation applies`);
+    eq(liveThere(copy), liveHere(room), `${what} · room · ${step}: the copy is this screen`);
+  };
+  const was = liveHere(room);
   act(room);
-  const n0 = sent.length;
-  const shown = JSON.stringify(room.doc.graph);
+  agree(0, "the deletion");
+  let n0 = sent.length;
+  await new Promise((r) => setTimeout(r, 3));
   room.undo();
-  eq(sent.length, n0, `${what} · room · the undo sends nothing (no add_edge half-way)`);
-  eq(notes.at(-1).refused, "delete_node", `${what} · room · …and says why`);
-  eq(JSON.stringify(room.doc.graph), shown, `${what} · room · …this screen unchanged`);
+  const back = sent.slice(n0).map((o) => o.op);
+  ok(back.length && back.lastIndexOf("add_node") < (back.indexOf("add_edge") < 0 ? back.length : back.indexOf("add_edge")), `${what} · room · the undo sends the nodes, then the edges (${back.join(" ")})`);
+  eq(liveHere(room), was, `${what} · room · …nodes and edges as they were, here`);
+  agree(n0, "the undo");
+  ok(notes.at(-1).back?.length > 0, `${what} · room · …and the Log is told what came back`);
+  n0 = sent.length;
+  await new Promise((r) => setTimeout(r, 3));
+  room.redo();
+  agree(n0, "the redo");
   M.DocumentStore.liveHistory = null;
 }
 

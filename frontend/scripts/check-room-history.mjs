@@ -29,6 +29,7 @@ const eq = (got, want, what) => {
 };
 
 // MICRO-PT63 · the test editors are nobody: Test editor A and B (not real people's iDs)
+const { applyOp: crdtApply } = await load("crdt.ts");
 const ME = "0000-0000-0000-001X";
 const OTHER = "0000-0000-0000-0028";
 const document = () => ({
@@ -105,13 +106,83 @@ eq(sent.at(-1).op, "add_edge", "structure · undoing an edge's removal sends add
 ok(room.doc.graph.edges.some((e) => e.source === "US6" && e.target === "US7"),
    "structure · …and the relation is back here");
 
-// ── a deletion cannot come back as an operation yet: said, nothing changed ──
+// ── a deletion of one's own comes back: an operation too ────────────────────
+// THE DECISION CHANGED (E.D., 27 Dec 2026, 18:21 — MICRO-PT138): until dev.223 an
+// undo of a deletion in a room was refused and said («the room keeps its
+// tombstone»); since the rebirth of a stable id (MICRO-PT136/137, s3dgraphy
+// dev248) whoever deletes can undo their own deletion.
+const under7 = JSON.parse(JSON.stringify(room.node("US7")));
+const by7 = room.node("US7").data.created_by;
+room.setLayout({ positions: { US6: { x: 0, y: 0, w: 10, h: 10 }, US7: { x: 40, y: 80, w: 10, h: 10 } } }, { initial: true });
 room.deleteNode("US7");
-const before = sent.length;
+const tomb = sent.at(-1);
+eq([tomb.op, room.node("US7") === undefined], ["remove_node", true], "delete · the deletion leaves as remove_node");
+let before = sent.length;
 room.undo();
-eq(sent.length, before, "delete · undoing a node's deletion sends nothing");
-eq(notes.at(-1).refused, "delete_node", "delete · …and says why");
-ok(!room.node("US7"), "delete · …the node stays deleted, on screen as in the room");
+const came = sent.slice(before);
+eq(came.map((o) => o.op), ["add_node", "add_edge"], "delete · its undo LEAVES: the node, then the relation that went with it");
+eq([came[0].id, room.node("US7").data.created_by], ["US7", by7], "delete · …the same node, still of who made it");
+// the relay signs a DECLARED birth with the hand that sends it: the op declares none, and is dated by the undo
+eq([came[0].node.data.created_by, came[0].node.data.created_at, came[0].ts > tomb.ts], [undefined, undefined, true], "delete · …and the operation declares no birth, dated by the undo");
+{ // the room's copy (the node under its tombstone) after the two operations, signed by the relay
+  const copy = { nodes: [JSON.parse(JSON.stringify(under7))], edges: [] };
+  crdtApply(copy, { ...tomb, author: ME }); crdtApply(copy, { ...came[0], author: ME });
+  const d = copy.nodes[0].data;
+  eq([d.created_by, !!d.removed && !(Object.values(d.field_clocks).some((c) => c.ts > d.removed.ts))], [by7, false], "delete · …in the room's copy it is alive, of who made it");
+}
+ok(Object.values(came[0].node.data.field_clocks).some((c) => c.ts > tomb.ts), "delete · …later than its removal, so the room's tombstone gives way");
+eq(room.doc.layout.positions.US7, { x: 40, y: 80, w: 10, h: 10 }, "delete · …where it was");
+eq([notes.at(-1).back, notes.at(-1).acts, notes.at(-1).left], [["US 7"], 2, undefined], "delete · the Log is told what came back");
+ok(room.doc.graph.edges.some((e) => e.source === "US6" && e.target === "US7"), "delete · …the relation too, here");
+
+// the ROOM's side, the same algebra (crdt.ts = s3dgraphy crdt.py): a copy that had the tombstone
+const C = await load("crdt.ts");
+const copy = { nodes: JSON.parse(JSON.stringify(document().graph.nodes)), edges: [] };
+C.applyOp(copy, { ...tomb, author: ME });
+ok(C.isRemoved(copy.nodes.find((n) => n.id === "US7")), "room · the other copy holds the tombstone");
+for (const o of came) C.applyOp(copy, { ...o, author: ME });
+ok(!C.isRemoved(copy.nodes.find((n) => n.id === "US7")) && C.liveEdges(copy).length === 1, "room · …and the undo brings node and relation back there");
+
+room.redo();
+ok(!room.node("US7") && sent.at(-1).op === "remove_node", "redo · the deletion is done again, as an operation");
+room.undo();
+ok(!!room.node("US7"), "redo · …and undone again");
+
+// somebody puts it back first: theirs stands, said, nothing sent
+room.deleteNode("US7");
+const hers = JSON.parse(JSON.stringify(came[0].node));
+hers.description = "rimesso da un altro";
+const LATER = new Date(Date.now() + 1000).toISOString();
+hers.data.field_clocks = { name: { ts: LATER, by: OTHER }, description: { ts: LATER, by: OTHER } };
+room.applyCrdtOp({ op: "add_node", id: "US7", node: hers, ts: LATER, author: OTHER });
+before = sent.length;
+room.undo();
+eq(sent.length, before, "theirs · somebody has put it back already: the undo sends nothing");
+eq([room.node("US7").description, notes.at(-1).left], ["rimesso da un altro", [{ nodeId: "US7", name: "US 7", by: OTHER, why: "back" }]],
+   "theirs · …their node stands, and the Log is told whose it is");
+
+// somebody wrote on it meanwhile: it comes back with THEIR value
+const pause = () => new Promise((r) => setTimeout(r, 5));
+room.updateNode("US6", { data: { ...room.node("US6").data, note: "mia" } });
+await pause();
+const meanwhile = new Date().toISOString();      // after my note, BEFORE my deletion: it reaches this page late
+await pause();
+room.deleteNode("US6");
+room.noteMissed({ op: "update_field", node_id: "US6", field: "data.note", value: "scritto intanto", ts: meanwhile, author: OTHER });
+before = sent.length;
+room.undo();
+eq(room.node("US6").data.note, "scritto intanto", "meanwhile · the undo does not cover what another hand wrote");
+eq(notes.at(-1).kept, [{ nodeId: "US6", name: room.node("US6").name, field: "data.note", by: OTHER }], "meanwhile · …and says it");
+eq(sent[before].node.data.field_clocks["data.note"].by, OTHER, "meanwhile · …under their clock, on the wire too");
+
+// a relation whose other end is gone does not come back hanging
+room.addNode({ id: "US9", node_type: "US", name: "US 9" });
+room.addEdge("US9", "US7", "is_after");
+room.deleteNode("US9");
+room.applyCrdtOp({ op: "remove_node", id: "US7", ts: new Date(Date.now() + 5000).toISOString(), author: OTHER });
+before = sent.length;
+room.undo();
+eq(sent.slice(before).map((o) => o.op), ["add_node"], "ends · the node is back, the relation towards a node somebody removed is not");
 
 // ── outside a room nothing changed: a snapshot, and no operation ────────────
 const file = new M.DocumentStore(document());

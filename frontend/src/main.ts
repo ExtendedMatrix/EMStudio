@@ -4582,6 +4582,13 @@ window.__EM_SCENE__ = () => {
     /** the graph every surface draws: the tombstoned nodes and edges hidden (P4.1) */
     liveGraph: () => JSON.stringify(store ? { nodes: store.liveNodes(), edges: store.liveEdges() } : null),
   },
+  // MICRO-PT138 · the undo of a deletion in a room, for the checks: where a unit
+  // stands, one deletion with no question asked, several in one gesture
+  pt138: {
+    pos: (id: string) => { const p = store?.doc.layout?.positions?.[id]; return p ? { x: p.x, y: p.y } : null; },
+    removeNow: (id: string) => { store?.deleteNode(id); },
+    removeMany: (ids: string[]) => { const st = store; if (!st) return; st.batch(() => st.deleteNodes(ids)); },
+  },
   // MICRO-PT114 · the desk of the control points, for the checks: open it on a
   // model, its handle, a click on the model given by its point (the model's own
   // frame; the scene's raycast is the hand's), the state of a placement, the
@@ -12089,10 +12096,18 @@ function wireStore(s: DocumentStore): void {
   // TAVOLO 2 · an undo / redo in a room is operations: the Log says what left
   s.onHistory((note) => {
     const verb = t(note.kind === "undo" ? "hist.undo" : "hist.redo");
-    if (note.refused) {
-      logWarn(t("hist.roomRefusedDelete", { verb }));
-      toast(t("hist.roomRefusedDelete", { verb }));
-      return;
+    // MICRO-PT138 · a deletion of mine undone: what came back; what somebody
+    // else had already done about it stands, and is said
+    if (note.back?.length) logInfo(t("pt137.putBackDone", { what: opLogList(note.back) }));
+    for (const l of note.left ?? []) {
+      const said = t(l.why === "back" ? "hist.roomAlreadyBack" : "hist.roomRemovedAgain", { verb, what: l.name, who: opPerson(l.by) });
+      logWarn(said, [l.nodeId]);
+      toast(said);
+    }
+    for (const k of note.kept ?? []) {
+      const said = t("hist.roomKeptTheirs", { what: k.name, field: k.field, who: opPerson(k.by) });
+      logWarn(said, [k.nodeId]);
+      toast(said);
     }
     const n = note.fields + note.acts;
     if (n) logInfo(t("hist.roomSent", { verb, n: String(n) }));
@@ -15626,7 +15641,7 @@ function hubApplyRemote(message: Record<string, unknown>, graphId?: string): voi
     const node = target.node(String(op.node_id ?? op.id ?? ""));
     const name = node?.name ? String(node.name) : null;
     const landed = hubWriteFieldLocally(op, target);
-    if (landed === "missing") return;
+    if (landed === "missing") { target.noteMissed(message); return; }   // MICRO-PT138 · kept for the undo of my deletion
     const who = opPerson(op.author);
     // `kept`: the field here is newer (a hand of this session the room has not
     // answered yet, or a later one) — the room decides the same way, so the
@@ -37751,7 +37766,7 @@ async function pt83Preview(st: Pt83Studio, triples: boolean): Promise<void> {
   openStudio: (path?: string, example?: string, table?: string, win?: "a" | "b") => openMappingStudio({ path, example, table, win }),
   studio: (id: "a" | "b" = "a") => pt83Studios[id]?.s ?? null,
   importState: () => miState,
-  importFile: async (path: string) => { openMappingImport(); miState.path = path; await miRank(); },
+  importFile: async (path: string, mapping?: string) => { openMappingImport(); miState.path = path; await miRank(mapping); },
   newFrom: async (path: string, table?: string, win: "a" | "b" = "a", recordPath?: string) => { const st = pt83Studio(win); st.win.open(); await pt83NewFrom(st, path, table, recordPath); },
 };
 
@@ -37770,7 +37785,7 @@ function openMappingImport(): void {
   openFloatingTool("mapping-import", t("mi.title"));
 }
 async function miPlan(): Promise<void> {
-  if (!miState.path || !miState.mapping) { refreshMappingImport(); return; }
+  if (!miState.path || !miState.mapping || miState.recognised) { refreshMappingImport(); return; }
   miState.busy = "plan"; refreshMappingImport();
   const r = await askPt83("/mapping-plan", { path: miState.path, mapping_path: miState.mapping.path });
   miState.busy = "";
@@ -37779,13 +37794,23 @@ async function miPlan(): Promise<void> {
   refreshMappingImport();
 }
 async function miRank(extra?: string): Promise<void> {
-  miState.busy = "rank"; miState.plan = null; miState.preview = null; miState.done = null;
+  miState.busy = "rank"; miState.recognised = null; miState.plan = null; miState.preview = null; miState.done = null;
   refreshMappingImport();
   const r = await askPt83("/mapping-rank", { path: miState.path, ...(extra ? { extra_paths: [extra] } : {}) });
-  miState.busy = "";
-  if (!r.ok) { miState.note = r.error; refreshMappingImport(); return; }
+  if (!r.ok) { miState.busy = ""; miState.note = r.error; refreshMappingImport(); return; }
   miState.ranked = (r.a.ranked as Ranked[]) ?? [];
-  miState.mapping = (extra ? miState.ranked.find((x) => x.path === extra) : null) ?? miState.ranked[0] ?? null;
+  const best = miState.ranked[0] && miState.ranked[0].ratio > 0 ? miState.ranked[0] : null;
+  miState.mapping = (extra ? miState.ranked.find((x) => x.path === extra) : null) ?? best;
+  // MICRO-PT138 · nothing covers the first row: a registered format with its
+  // header further down (the EM source list) is recognised as the editor does
+  // (DEV29 B7); a mapping that covers no field is never proposed
+  if (!miState.mapping) {
+    const f = await askPt83("/mapping-fields", { path: miState.path });
+    const known = f.ok ? (f.a.header_recognised as Array<{ name: string }> | undefined)?.[0] : undefined;
+    const hit = known ? miState.ranked.find((x) => x.registered === known.name) : undefined;
+    if (hit) { miState.mapping = hit; miState.recognised = { name: hit.name ?? known!.name, row: Number(f.a.header_proposal ?? 1) }; }
+  }
+  miState.busy = "";
   miState.note = miState.mapping ? "" : t("mi.noneCovers");
   await miPlan();
 }
@@ -37802,7 +37827,7 @@ const miHandlers: ImportHandlers = {
     if (!miState.path) { miState.note = t("mi.chooseFile"); refreshMappingImport(); return; }
     await miRank(p);
   })(),
-  chooseRanked: (path) => { miState.mapping = miState.ranked?.find((x) => x.path === path) ?? null; void miPlan(); },
+  chooseRanked: (path) => { miState.recognised = null; miState.mapping = miState.ranked?.find((x) => x.path === path) ?? null; void miPlan(); },
   setTarget: (target) => { miState.target = target; if (target === "new" && miState.landing === "attached") miState.landing = "baked"; refreshMappingImport(); },
   setLanding: (l) => { miState.landing = l; refreshMappingImport(); },
   toggleChange: () => { miState.changing = !miState.changing; refreshMappingImport(); },
@@ -45539,12 +45564,15 @@ function askResident(): void {
 function askResidentNow(): void {
   if (!store || spaceAsking || residentNow()) return;
   const st = store;
-  const version = spaceVersion;
-  const key = spaceAskKey();
   spaceAsking = true;
   void (async () => {
     try {
       const base = await bridgeUrl();
+      if (st !== store) return;
+      // MICRO-PT138 · the content is named at the moment it is SENT: taken before the wait, the answer of a
+      // file whose study was born meanwhile was kept under the older content, and asked for a second time
+      const version = spaceVersion;
+      const key = spaceAskKey();
       const r = await fetch(`${base}/geometry-summary`, { method: "POST",
         headers: { "Content-Type": "application/json" }, body: st.toJSON() });
       if (!r.ok) throw new Error(String(r.status));
@@ -52710,7 +52738,8 @@ function renderAssociateSection(host: HTMLElement, win: Win, sketchId: string, i
     c.textContent = unitTypeLabel(type);
     return c;
   };
-  const epochOfUnit = (u: AssocUnit) => (u.epochs.length ? epochName(u.epochs.includes(epoch ?? "") ? epoch! : u.epochs[0]) : t("s3.noEpoch"));
+  // MICRO-PT138 · of a unit of another epoch, the one it was BORN in (`epochs` also holds those it lives on in: the newest came first)
+  const epochOfUnit = (u: AssocUnit) => (u.epochs.length ? epochName(u.epochs.includes(epoch ?? "") ? epoch! : st.firstEpochOf(u.id) ?? u.epochs[0]) : t("s3.noEpoch"));
   const detailOf = (u: AssocUnit): HTMLElement => {
     const b = unitBrief(graph, u.id, (ty) => isStratigraphicType(ty));
     const d = document.createElement("div");
@@ -56139,7 +56168,9 @@ const vocabHost: VocabHost = {
     refreshInspector();
   },
   changed: () => {
-    refreshIssues(); refreshInspector(); vocabWindow.repaint(true);
+    refreshIssues(); // MICRO-PT138 · the vocabularies answer when they answer: an Inspector somebody
+    // is writing in waits until the field is left (AUDIT N0, `shell/hold.ts`)
+    duringStoreFlush(refreshInspector); vocabWindow.repaint(true);
     // MICRO-PL02 · the marks beside the properties (their cache keys on vocabState.rev)
     for (const a of unifiedApis.values()) a.refresh();
     requestDraw();
@@ -57076,6 +57107,10 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
       }
       // MICRO-PT129 · …and on a proxy drawn in EMStudio: its edit, rebuilt from the graph
       if (dbl && hit?.key?.startsWith("proxy:") && (spaceCoreTools.get(win.id) ?? "select") === "select" && !shapeEditOf(win.id)) {
+        // MICRO-PT138 · a proxy made elsewhere (EM Tools, a hull) has no drawing to open: the double click
+        // stays the flight to the point that the «?» promises (it only wrote its refusal in the Log)
+        const drawn = assocInfoOf(hit.key.slice(6));
+        if (!drawn.ok && (!drawn.info || drawn.info.kind === "other")) return false;
         void enterAssocEdit(win, hit.key.slice(6));
         return true;
       }
@@ -58677,12 +58712,14 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     // MICRO-SEG31 B · the counts are neutral; a warning only when something does not load (why and an action in «ⓘ»)
     const trouble = loadTrouble(sum, [...modelFailed.keys()].filter((k) => k.startsWith("rm:")).map((k) => k.slice(3)));
     vpSum = { epochId: sum.epoch.id, epochName: String(sum.epoch.name), counts, trouble };
-    overlay.innerHTML = !sumOn ? "" : `<b>${escapeHtml(sum.epoch.name)}</b> · <span data-sum="counts">${escapeHtml(counts)}</span>`
+    // MICRO-PT138 · the line in its own box: its words shorten, its buttons stay whole; what is
+    // appended after it (an empty scene, out of view) is a line of its own
+    overlay.innerHTML = !sumOn ? "" : `<div class="ov-line"><b>${escapeHtml(sum.epoch.name)}</b> · <span data-sum="counts">${escapeHtml(counts)}</span>`
       + (hasTrouble(trouble) ? ` · <span class="miss" data-sum="trouble">⚠ ${escapeHtml(troubleWords(trouble))}</span> <button type="button" class="link" data-sum="why">${escapeHtml(t("vp.why"))}</button>` : "")
       + (spaceIsolated ? ` · <button type="button" class="link" data-unisolate="1">${escapeHtml(t("s3.showAll"))}</button>` : "")
       // MICRO-SPAZIO-3D-3 p.6 · the free sketches, a light warning that opens their list
       + (listSketches().length ? ` · <button type="button" class="link s3-free-shapes" data-sum="sketches">${escapeHtml(t("s3.freeShapes", { n: String(listSketches().length) }))}</button>` : "")
-      + proxyFolderOffer(sum.without) + catsOff;
+      + proxyFolderOffer(sum.without) + catsOff + "</div>";
     // MICRO-PANNELLI-LATERALI p.2 · the line may be shortened: the whole in the tooltip, and what a click does
     overlay.title = t("s3.sumGoOutliner", { line: `${sum.epoch.name} · ${counts}` });
     overlay.onclick = (e) => {
@@ -95265,6 +95302,8 @@ function pt86PaintFacets(winId: string, _cv: HTMLCanvasElement, host: HTMLElemen
   const win = windowsOf().find((w) => w.id === winId);
   const show = !!store && !!win && win.type === "graph" && !isChainWin(win) && mode !== "dtc" && mode !== "graphs" && !inContext;
   host.classList.toggle("hidden", !show);
+  // MICRO-PT138 · with no document left (out of a room, away from Blender) the row says nothing of the last one
+  if (!store && host.dataset.k) { host.replaceChildren(); emptyHost.replaceChildren(); delete host.dataset.k; }
   if (!show || !store || !win) { emptyHost.classList.add("hidden"); return false; }
   const st = store;
   const g = st.doc.graph;

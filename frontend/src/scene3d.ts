@@ -820,6 +820,10 @@ interface Drawn {
   url?: string;
 }
 
+/** MICRO-PT138 · the address a model was asked at: an OBJ's is virtual
+ *  (`representation.ts`), and a failure is said, and probed, at the real one */
+const realUrl = (u: string, obj?: { modifier?: (u: string) => string }): string => obj?.modifier?.(u) ?? u;
+
 /** The 3D cursor as Blender draws it: a ring of red and white dashes, and a
  *  crosshair in black and white. A screen element, the same size at every zoom. */
 /** MICRO-SPAZIO-3D-3 · Blender's outline colours: the active, the other selected */
@@ -3080,7 +3084,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
               if (held || gen !== generation || disposed) return;
               const got = await loadV(v);
               if (gen !== generation || disposed) return;
-              opts.onLoadOutcome?.(key, item.label, v.url, "fail" in got ? got.err ?? null : null);
+              opts.onLoadOutcome?.(key, item.label, realUrl(v.url, v.obj), "fail" in got ? got.err ?? null : null);
               if ("fail" in got) {
                 drawn.set(key, { item: failed(item, got.fail), as: "label" });
                 later.push(failed(item, got.fail));
@@ -3185,10 +3189,10 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
                 drawn.set(key, { item: failed(item, got.fail), as: "label" });
                 later.push(failed(item, got.fail));
                 if (item.resourceId) opts.onNotFound?.(item.resourceId, got.fail, got.unanswered);
-                opts.onLoadOutcome?.(key, item.label, u, got.err ?? null);
+                opts.onLoadOutcome?.(key, item.label, realUrl(u, item.obj), got.err ?? null);
                 return;
               }
-              opts.onLoadOutcome?.(key, item.label, u, null);
+              opts.onLoadOutcome?.(key, item.label, realUrl(u, item.obj), null);
               if (item.kind === "rm") smoothRoot(got.root);   // MICRO-PT28 H
               const obj = got.root.clone(true);
               // MICRO-SPAZIO-3D-2 · the model's transform, over the glb as it is
@@ -3213,10 +3217,10 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
                 drawn.set(`${item.kind}:${item.id}`, { item: failed(item, got.fail), as: "label" });
                 later.push(failed(item, got.fail));
                 if (item.resourceId) opts.onNotFound?.(item.resourceId, got.fail, got.unanswered);
-                opts.onLoadOutcome?.(`${item.kind}:${item.id}`, item.label, item.url!, got.err ?? null);
+                opts.onLoadOutcome?.(`${item.kind}:${item.id}`, item.label, realUrl(item.url!, item.obj), got.err ?? null);
                 return;
               }
-              opts.onLoadOutcome?.(`${item.kind}:${item.id}`, item.label, item.url!, null);
+              opts.onLoadOutcome?.(`${item.kind}:${item.id}`, item.label, realUrl(item.url!, item.obj), null);
               if (item.kind === "rm") smoothRoot(got.root);   // MICRO-PT28 H
               const obj = got.root.clone(true);
               if (item.pose) setPose(obj, item.pose);

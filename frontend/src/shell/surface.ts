@@ -29,7 +29,7 @@
  * thing a reviewer has to remember.
  */
 import type { Win, WindowType } from "../workspace";
-import { heldBy } from "./hold";
+import { heldBy, keepControlAcross } from "./hold";
 
 /** What a surface may legitimately declare about itself. Read by the shell, not
  *  deduced from an `if` somewhere in `main.ts` — the annotator is single-instance
@@ -146,7 +146,7 @@ export function refreshSurfaces(type?: WindowType, except: WindowType[] = []): v
     if (!host.isConnected) continue;
     // AUDIT N0 · a document change does not rebuild the window being written in
     if (heldBy(host, () => surface.refresh())) continue;
-    surface.refresh();
+    keepControlAcross(host, () => surface.refresh());
   }
 }
 

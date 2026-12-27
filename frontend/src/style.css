@@ -10194,6 +10194,13 @@ button.hdto-v {
 /* MICRO-PANNELLI-LATERALI p.2 · the summary never leaves its window: folded,
    one line shortened (the whole in its tooltip); open, it wraps and scrolls */
 .scn-ov.folded { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 20px); }
+/* MICRO-PT138 · a line too long shortens its WORDS (the counts first), never its buttons:
+   «perché», «Link n proxies…», «N sketches» and the hidden categories were cut away with the end of the line */
+.scn-ov.folded > .ov-line { display: flex; white-space: pre; min-width: 0; }
+.ov-line > * { flex: none; }
+.ov-line > b, .ov-line > .miss { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+.ov-line > [data-sum="counts"] { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ov-line > [data-sum="why"] { margin-left: 0.4em; }
 .scn-host .scn-ov:not(.folded) { max-height: calc(100% - 40px); overflow: auto; overflow-wrap: anywhere; }
 .np-fold { cursor: pointer; user-select: none; }
 .np-sect.folded > :not(h5) { display: none; }
@@ -14101,7 +14108,7 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
 /* MICRO-PT20 · the name never cut beside a long type chip («FunctionalUnitNodeGroup»): below 14em it takes a line of its own */
 .insp-head-named > .insp-name-row { flex: 1 1 14em; min-width: 8em; }
 .insp-head-named .insp-name-input { margin: 0; }
-.insp-head-named > .insp-close { margin-left: auto; flex: none; }
+.insp-head-named > .insp-close { margin-left: auto; flex: none; order: 9; }
 /* p.2 · no «?»: a title's explanation is its tooltip, a line's an (i) */
 .insp-has-tip:not(.insp-sect-toggle) { cursor: help; }
 .help-glyph.info-tip { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; }

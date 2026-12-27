@@ -284,10 +284,15 @@ test("D4.space", "Spazio 3D staccato: un contesto WebGL suo, memoria misurata", 
   const { pop } = await detach(p, ctx, sc);
   await p.waitForTimeout(1500);
   const heap1 = await p.evaluate(() => performance.memory?.usedJSHeapSize ?? 0);
-  const gl = await pop.evaluate(() => [...document.querySelectorAll(".tile-detached canvas")].map((c) => ({
-    w: c.clientWidth, h: c.clientHeight, gl: !!(c.getContext("webgl2") || c.getContext("webgl")) })));
+  // a canvas drawn by the Space's worker (MICRO-ME4) has given its context away: asking it for one
+  // throws, which says it HAS one — and what it draws is asked of the scene itself
+  const gl = await pop.evaluate(() => { const glOf = (c) => { try { return { gl: !!(c.getContext("webgl2") || c.getContext("webgl")) }; } catch (e) { return { gl: e?.name === "InvalidStateError", worker: true }; } };
+    return [...document.querySelectorAll(".tile-detached canvas")].map((c) => ({
+    w: c.clientWidth, h: c.clientHeight, ...glOf(c) })); });
   const mainGl = await p.evaluate(() => [...document.querySelectorAll(".tile-area canvas")].filter((c) => c.closest(".tile-scenebody")).length);
   ok(gl.some((c) => c.gl && c.w > 200 && c.h > 100), `canvas WebGL nella finestra staccata (${JSON.stringify(gl)})`);
+  const ready = await pop.waitForFunction(() => document.querySelector(".tile-detached .scn-host")?.dataset.ready === "1", null, { timeout: 20000 }).then(() => true, () => false);
+  ok(ready, "la scena staccata è pronta (il suo motore disegna)");
   ok(mainGl >= 1, "lo Spazio della principale resta");
   const mb = (heap1 - heap0) / 1048576;
   console.log(`    D4 heap JS: ${(heap0 / 1048576).toFixed(1)} → ${(heap1 / 1048576).toFixed(1)} MB (+${mb.toFixed(1)})`);

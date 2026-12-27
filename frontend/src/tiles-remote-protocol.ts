@@ -117,6 +117,8 @@ export interface GhostAdd {
   index: Uint16Array | Uint32Array | null;
   /** the material's side (three's FrontSide 0, BackSide 1, DoubleSide 2) */
   side: number;
+  /** MICRO-PT138 · the content is a point cloud (pnts, glTF POINTS): drawn and picked as points, at its size */
+  points: { size: number; attenuate: boolean } | null;
   sphere: number[];
   box: number[];
 }

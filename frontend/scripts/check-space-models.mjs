@@ -87,10 +87,12 @@ if (existsSync(F)) {
   const raw = JSON.parse(readFileSync(new URL("../testdata/tiles-frame.em.json", import.meta.url), "utf8"));
   // MICRO-D-GIS-DOCUMENTI p.6 (E.D. 15 Nov 2026) · the Document's epoch never passes
   // to the container: with only D.1 in Epoch 1 the container lies in no epoch…
+  // (the fixture declares it since MICRO-PT138, for the page's cases: taken away here first, put back below)
+  const g0 = raw.graph ?? Object.values(raw.graphs ?? {})[0];
+  g0.edges = g0.edges.filter((e) => !(e.edge_type === "has_representation_model" && e.target === "rmgroup_tls"));
   const sp0 = M.buildSpace(raw, { isUnit: (t) => t === "US" });
   eq(sp0.rms.find((r) => r.id === "rmgroup_tls")?.epochs, [], "the container takes no epoch from its Document");
   // …its own epoch is the one reaching it
-  const g0 = raw.graph ?? Object.values(raw.graphs ?? {})[0];
   g0.edges.push({ id: "EP1_rm_tls", source: "EP1", target: "rmgroup_tls", edge_type: "has_representation_model" });
   const sp = M.buildSpace(raw, { isUnit: (t) => t === "US" });
   const tls = sp.rms.find((r) => r.id === "rmgroup_tls");

@@ -105,6 +105,12 @@
     "target": "EP1"
    },
    {
+    "id": "EP1_has_representation_model_rmgroup_tls",
+    "edge_type": "has_representation_model",
+    "source": "EP1",
+    "target": "rmgroup_tls"
+   },
+   {
     "id": "D.1_has_representation_model_rmgroup_tls",
     "edge_type": "has_representation_model",
     "source": "D.1",

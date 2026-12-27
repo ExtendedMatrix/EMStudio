@@ -121,3 +121,27 @@ export function keepFocusAcross(host: HTMLElement, rebuild: () => void): void {
     try { again.setSelectionRange(start, end); } catch { /* not a text type */ }
   }
 }
+
+/**
+ * MICRO-PT138 · the focus on something that is NOT a field (a section's title, a
+ * button) across a document change. Such a window is repainted at once, and the
+ * element focused went with it: Tab from the Inspector's name landed on the BODY
+ * (AUDIT A2 again, since the name is followed by the warnings' title and not by
+ * the description), and the next Tab started from the top of the page. The same
+ * control is found again in the new DOM — same tag, same class, same words, or
+ * else the same place among its likes — and gets the focus back, without
+ * scrolling. Nothing is done when the focus was elsewhere, or went elsewhere.
+ */
+export function keepControlAcross(host: HTMLElement, rebuild: () => void): void {
+  const a = document.activeElement as HTMLElement | null;
+  if (!holding || !a || a === host || !host.contains(a) || isWritingField(a)) { rebuild(); return; }
+  const sel = `${a.tagName.toLowerCase()}${[...a.classList].map((c) => `.${CSS.escape(c)}`).join("")}`;
+  const words = a.textContent;
+  const index = [...host.querySelectorAll(sel)].indexOf(a);
+  rebuild();
+  if (a.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+  const likes = [...host.querySelectorAll<HTMLElement>(sel)];
+  const again = likes[index]?.textContent === words ? likes[index]
+    : likes.find((x) => x.textContent === words) ?? likes[index];
+  again?.focus({ preventScroll: true });
+}

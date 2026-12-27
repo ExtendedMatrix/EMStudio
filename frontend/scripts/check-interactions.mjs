@@ -83,9 +83,18 @@ const { chromium } = await playwright();
 const browser = withExperimental(await chromium.launch({ executablePath: existsSync(CHR) ? CHR : undefined }));
 
 /** A fresh page on a fixture, in a language, with an optional workspace. */
+/** MICRO-PT138 · a stamp wants its author since MICRO-TESTATA-CLOUD (1 Nov 2026,
+ *  16b32e46: `needSigner("stamp")`): with nobody declared, «Timbra» opens «Chi
+ *  firma?» and waits. The stamp cases prove the stamp, so a person is already
+ *  declared on this computer, as after the first answer. */
+const AUTHOR_HERE = { "emstudio.identities": JSON.stringify({ current: "0000-0002-1825-0098",
+  known: [{ orcid: "0000-0002-1825-0098", name: "Mario", surname: "Rossi", verified: false }] }) };
+
 async function open({ doc = "catena", locale = "it", w = 1600, h = 1000, ws, init, hook, query = "", route, wsRoute, emtree } = {}) {
   const d = doc ? (typeof doc === "string" ? fixture(doc) : doc) : null;
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, ignoreHTTPSErrors: true });
+  // MICRO-PT138 · CASE_TIMEOUT=ms: shorter waits while a red case is being studied
+  if (process.env.CASE_TIMEOUT) ctx.setDefaultTimeout(Number(process.env.CASE_TIMEOUT));
   // RISORSA-FILE · a simulated store, answered before the network
   if (route) await ctx.route(route.pattern, route.handler);
   // Y1 · a fake host on a WebSocket: registered BEFORE the page loads, or the
@@ -188,6 +197,90 @@ const activeDesc = (p) => p.evaluate(() => {
   if (!a || a === document.body) return "body";
   return `${a.tagName.toLowerCase()}${a.className && typeof a.className === "string" ? "." + a.className.trim().split(/\s+/).join(".") : ""}${a.dataset?.field ? `[${a.dataset.field}]` : ""}`;
 });
+// ── MICRO-PT138 · the heads give way (MICRO-SEG15), the 3D's buttons too (MICRO-SEG31) ──
+// Since 21–22 Nov 2026 a head too narrow for its controls puts them in its «⋯»,
+// and the arrangements put more windows side by side: where a case pressed a
+// button of the bar, it now goes where the PERSON finds it — the bar when it is
+// there, the «⋯» when it is not. Never a click on something hidden.
+/** the mode of the graph window `win` (default: the first): the segment, or its line in «⋯» */
+async function graphMode(p, label, win = null) {
+  const w = win ?? await winOf(p, "graph");
+  const bar = `.tile-area[data-win="${w}"] .tile-bar`;
+  const seg = p.locator(`${bar} .win-seg button`, { hasText: new RegExp(`^${label}$`) }).first();
+  if (await seg.isVisible()) await seg.click();
+  else {
+    await p.locator(`${bar} .win-menu-toggle`).first().click();
+    await p.locator(".dd-menu:not(.hidden) [data-folded-verb]", { hasText: new RegExp(`^([●○] )?${label}$`) }).first().click();
+  }
+  await p.waitForTimeout(250);
+}
+/** the epochs the Space's head offers, whatever form it has: a button each, or
+ *  one menu (MICRO-SPAZIO-RITOCCHI-2 p.3: more than five, or no room for the buttons) */
+const spaceEpochs = (p) => p.evaluate(() => {
+  const seg = [...document.querySelectorAll(".scn-seg")].find((x) => x.querySelector("[data-epoch-pick], button[data-epoch]"));
+  const o = [...(seg?.querySelectorAll("[data-epoch-pick] option") ?? [])].map((x) => ({ id: x.value, name: x.textContent.trim() }));
+  return o.length ? o : [...(seg?.querySelectorAll("button[data-epoch]") ?? [])].map((b) => ({ id: b.dataset.epoch, name: b.textContent.trim() }));
+});
+/** choose an epoch in the Space's head */
+async function spaceEpoch(p, id) {
+  const pickSel = p.locator(".scn-seg [data-epoch-pick]").first();
+  if (await pickSel.count()) {
+    // the one shown already: its choice is a click in the buttons' form, nothing in the menu's
+    if (await pickSel.inputValue() !== id) await pickSel.selectOption(id);
+  } else await p.click(`.scn-seg button[data-epoch="${id}"]`);
+}
+/** «+ ▾» of the 3D's head (MICRO-TESTATE-COERENTI p.4: it left the Outliner's), and a base shape */
+async function spaceAddShape(p, shape) {
+  const b = p.locator(".tile-area:has(.scn-host) .win-add").first();
+  if (await b.isVisible()) await b.click();
+  else {
+    await p.locator(".scn-more").first().click();
+    await p.locator('.scn-menu button[data-s3^="folded-"]', { hasText: /^(Aggiungi una forma|Add a base shape)/ }).first().click();
+  }
+  await p.waitForTimeout(250);
+  await p.click(`.scn-add button[data-s3="add:${shape}"]`);
+}
+/** a category of «Visibilità ▾» (MICRO-TESTATE-COERENTI p.1: RM and Proxies left the bar), on or off */
+async function spaceVis(p, cat, on) {
+  if (!await p.locator(`[data-vis-cb="${cat}"]`).count()) { await p.locator(".scn-vis").first().click(); await p.waitForTimeout(250); }
+  await p.locator(`[data-vis-cb="${cat}"]`).first().setChecked(on);
+  await p.waitForTimeout(250);
+  await p.keyboard.press("Escape");
+}
+/** the models over the threshold sit in a group folded by default (MICRO-UI2): open it */
+async function openGates(p, scope) {
+  const g = p.locator(`${scope} .scn-gates.folded .scn-gates-head`).first();
+  if (await g.count()) { await g.click(); await p.waitForTimeout(200); }
+}
+/** a row of the one Outliner whose key ends so: its label, and what its signs say
+ *  (MICRO-PL07 p.0: the file states and the units without a proxy left the
+ *  scene's summary for the Outliner) — the row scrolled into sight as a person would */
+async function uoSigns(p, keyEnd) {
+  await p.evaluate((k) => {
+    const rows = window.__EM_DRAG__.uoRows(); const i = rows.findIndex((r) => r.key.endsWith(k));
+    const list = [...document.querySelectorAll(".uo-row")][0]?.parentElement;
+    let box = list; while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement;
+    if (box && i >= 0) box.scrollTop = Math.max(0, i * 22 - 60);
+  }, keyEnd);
+  await p.waitForTimeout(200);
+  return p.evaluate((k) => {
+    const r = window.__EM_DRAG__.uoRows().find((x) => x.key.endsWith(k)); if (!r) return null;
+    const el = [...document.querySelectorAll(".uo-row")].find((e) => e.dataset.key === r.key);
+    return { label: r.label, titles: [...(el?.querySelectorAll("[title]") ?? [])].map((x) => x.title) };
+  }, keyEnd);
+}
+/** the units of an epoch's branch «Senza proxy (n)» of the Outliner, opened */
+async function uoWithoutProxy(p, epoch) {
+  const at = await uoSigns(p, `sp/${epoch}/nopx`);
+  if (!at) return null;
+  const open1 = await p.evaluate((k) => window.__EM_DRAG__.uoRows().find((r) => r.key.endsWith(k))?.open, `sp/${epoch}/nopx`);
+  if (!open1) {
+    await p.evaluate((k) => { const r = window.__EM_DRAG__.uoRows().find((x) => x.key.endsWith(k));
+      [...document.querySelectorAll(".uo-row")].find((e) => e.dataset.key === r.key)?.setAttribute("data-pt138", "1"); }, `sp/${epoch}/nopx`);
+    await p.click('.uo-row[data-pt138="1"]'); await p.waitForTimeout(300);
+  }
+  return p.evaluate((k) => window.__EM_DRAG__.uoRows().filter((r) => r.kind === "node" && r.key.includes(k)).map((r) => r.label), `sp/${epoch}/nopx/`);
+}
 /** the page rectangle of the first window of a type */
 const winOf = (p, type) => p.evaluate((ty) => {
   const w = window.__EM_DRAG__.wins().find((x) => x.type === ty);
@@ -282,18 +375,20 @@ test("E5.thumb", "ispettore: le immagini dell'unità con la miniatura, il clic a
   await pick(p, "USM101");
   await p.waitForTimeout(500);
   const seen = await p.evaluate(() => {
-    const sect = document.querySelector(".insp-unit-images");
+    const sect = document.querySelector(".insp-media-strip");
     const imgs = [...(sect?.querySelectorAll("img") ?? [])];
-    return { title: sect?.querySelector("h3")?.textContent ?? "", n: imgs.length,
+    return { title: sect?.textContent ?? "", n: imgs.length,
              drawn: imgs.filter((i) => i.complete && i.naturalWidth > 0).length };
   });
-  await p.locator(".insp-unit-image").first().click();
-  await p.waitForTimeout(350);
-  const opened = await p.evaluate(() => window.__EM_DRAG__.selected());
+  await p.locator(".ims-row .ims-thumb").first().click();
+  // MICRO-PT138 · the strip of the unit's media (14 Nov 2026, c2b390c9): a click opens the image in the viewer,
+  // the unit stays selected
+  await p.waitForSelector(".mv-single img, .mv-big img, img.mv-big", { timeout: 6000 }).catch(() => {});
+  const opened = await p.evaluate(() => [document.querySelector(".mv-single img, .mv-big img, img.mv-big")?.alt ?? document.querySelector(".mv-single-cap")?.textContent ?? "", window.__EM_DRAG__.selected()[0]]);
   await pick(p, "US102");
-  const none = await p.evaluate(() => !document.querySelector(".insp-unit-images"));
+  const none = await p.evaluate(() => !document.querySelector(".ims-row")?.closest("section, .insp-section, .ims"));
   await ctx.close();
-  return { pass: seen.n === 2 && seen.drawn === 2 && /· 2/.test(seen.title) && opened[0] === "IMG_1" && none
+  return { pass: seen.n === 2 && seen.drawn === 2 && /2/.test(seen.title) && /USM101_north/.test(opened[0]) && opened[1] === "USM101" && none
                  && !errors.length, detail: { seen, opened, none, errors } };
 });
 
@@ -318,7 +413,7 @@ test("A1.alt", "ispettore: «Detta anche» con le etichette alternative, lo sche
 });
 
 // A2 · Inspector: name → Tab → the focus is in the description
-test("A2", "ispettore: nome → Tab → il focus è nella descrizione", async () => {
+test("A2", "ispettore: nome → Tab → il focus resta nell'Ispettore: il titolo degli Avvisi, poi la descrizione", async () => {
   const { p, ctx } = await open({ doc: "catena" });
   await pick(p, "USM101");
   await p.click(".insp-name-input");
@@ -326,10 +421,14 @@ test("A2", "ispettore: nome → Tab → il focus è nella descrizione", async ()
   await p.keyboard.type("x");
   await p.keyboard.press("Tab");
   await p.waitForTimeout(500);
-  const focus = await activeDesc(p);
+  // MICRO-PT138 · the warnings stand before the description (a title is a button since MICRO-UI2): the first
+  // Tab is theirs, and the page's redraw after the name must not lose it; the next ones reach the description
+  const first = await activeDesc(p);
+  let focus = first;
+  for (let i = 0; i < 6 && !focus.includes("insp-desc-input"); i++) { await p.keyboard.press("Tab"); await p.waitForTimeout(120); focus = await activeDesc(p); }
   const name = await p.evaluate(() => window.__EM_DRAG__.nodeInfo("USM101").name);
   await ctx.close();
-  return { pass: focus.includes("insp-desc-input") && name === "USM101x", detail: { focus, name } };
+  return { pass: first !== "body" && focus.includes("insp-desc-input") && name === "USM101x", detail: { first, focus, name } };
 });
 
 // A3 · Backspace on a focused button does not delete the node
@@ -352,8 +451,13 @@ test("A3", "Backspace su un pulsante con il focus non cancella il nodo", async (
 // A4 · Mapping editor: the picker filter takes a whole word
 test("A4", "mapping editor: nel filtro si scrive una parola intera", async () => {
   const { p, ctx } = await open({ doc: "catena" });
-  // MICRO-UN-POSTO · the editor is reached from its one door
-  await p.evaluate(() => document.getElementById("btn-import-mapping").click());
+  // the File menu opens the small import window (PT83, 19 Dec 2026, 1ae09163): this editor is reached from
+  // the doors it still has — here StratiMiner's «converti»
+  await p.evaluate(() => document.getElementById("btn-tool-stratiminer").click());
+  await p.waitForSelector("#sm-xlsx");
+  await p.fill("#sm-xlsx", `${TAB()}/em_data.xlsx`);
+  await p.dispatchEvent("#sm-xlsx", "change");
+  await p.evaluate(() => { const b = document.getElementById("sm-transform"); b.disabled = false; b.click(); });
   await p.waitForSelector(".me-panel", { timeout: 8000 });
   // «Sfoglia…»: the picker, whose filter is the field
   await p.locator(".me-panel button", { hasText: /Sfoglia|Browse|Durchsuchen/ }).first().click();
@@ -723,7 +827,7 @@ test("4.focus", "con Tipo mancante «Timbra» mette il focus su Tipo, e l'errore
 });
 test("4.sidecar", "origine timbrata, poi un modello in /modelli apre su «Viene da altri file»; i sidecar hanno kind e ingressi", async () => {
   const root = await resetFolders();
-  const { p, ctx } = await open({ doc: "catena" });
+  const { p, ctx } = await open({ doc: "catena", init: AUTHOR_HERE });
   await openStampFor(p, "modelli", "foto1.jpg");
   const first = await roadOf(p);
   await stampHere(p, "Fotografia");
@@ -973,11 +1077,14 @@ test("7.new", "File ▸ Nuovo: niente minimappa, e ogni finestra ha la sua frase
   const after = await p.evaluate(() => ({
     minimap: [...document.querySelectorAll(".win-overview")].filter((m) => m.offsetParent && !m.classList.contains("hidden")).length,
     hint: document.querySelector(".canvas-empty-hint:not(.hidden)")?.innerText ?? "",
+    // MICRO-PT138 · a new file opens with its first epoch, and the phrase of its empty Matrix is the facet's box
+    // with «Create the first unit» (MICRO-PT86, 20 Dec 2026, 664199ac): one invitation at a time
+    facet: document.querySelector(".facet-empty-host:not(.hidden)")?.innerText ?? "",
     title: document.getElementById("ns-title")?.textContent ?? "",
   }));
   await ctx.close();
   return { pass: !before.minimap && /grafo/i.test(before.hint) && !!before.outliner && !!before.inspector
-    && !after.minimap && !!after.hint && /Senza titolo/.test(before.title), detail: { before, after } };
+    && !after.minimap && (!!after.hint || /vuota/.test(after.facet) && /prima unità/.test(after.facet)) && /Senza titolo/.test(before.title), detail: { before, after } };
 });
 test("7.title", "TempluMare mostra un titolo leggibile, mai l'UUID", async () => {
   const { p, ctx } = await open({ doc: "TempluMare" });
@@ -999,33 +1106,38 @@ test("7.dtc", "la finestra DTC vuota dice che il DTC nasce dai timbri, e offre l
 });
 
 // ── PARTE 8 · outliner e ricerca ───────────────────────────────────────────
-test("8.count", "MICRO-OUTLINER-UNICO · l'Outliner unico: la riga del grafo conta i suoi nodi (358), «Epoche» le sue epoche e fasi; la ricerca nella testata lascia le righe che la contengono", async () => {
+test("8.count", "MICRO-OUTLINER-UNICO · l'Outliner unico: la riga del grafo conta i suoi nodi, «Epoche» le sue epoche e fasi; la ricerca nella testata lascia le righe che la contengono", async () => {
   const { p, ctx } = await open({ doc: "epochs48" });
   await p.waitForSelector(".uo-row.uo-graph", { timeout: 8000 }).catch(() => {});
   const c0 = await p.evaluate(() => document.querySelector(".uo-row.uo-graph .uo-count")?.textContent ?? "");
   const epochs = await p.evaluate(() => window.__EM_DRAG__.uoRows().find((r) => r.kind === "dim" && r.key.endsWith("dim:epochs"))?.count ?? "");
   const epochNodes = await p.evaluate(() => JSON.parse(window.__EM_DRAG__.graphJson()).nodes.filter((n) => n.node_type === "EpochNode" && !n.data?.removed).length);
-  await p.fill(".tile-bar .uo-search", "USM10");
+  // (358 when written; the library writes the epochs' dates as nodes of their own: counted from the document)
+  const nodes = await p.evaluate(() => JSON.parse(window.__EM_DRAG__.graphJson()).nodes.filter((n) => !n.data?.removed).length);
+  await p.fill('.tile-area:has(.uo-row) .win-search-q', "USM10");
   await p.waitForTimeout(400);
   const hits = await p.evaluate(() => window.__EM_DRAG__.uoRows().filter((r) => r.kind === "node").map((r) => r.label));
   await ctx.close();
-  return { pass: c0 === "358" && epochs === String(epochNodes) && epochNodes >= 12 && hits.length > 0 && hits.length < 358 && hits.some((n) => /USM10/.test(n)),
-           detail: { c0, epochs, epochNodes, hits: hits.slice(0, 8), n: hits.length } };
+  return { pass: Number(c0) === nodes && nodes >= 358 && epochs === String(epochNodes) && epochNodes >= 12 && hits.length > 0 && hits.length < 358 && hits.some((n) => /USM10/.test(n)),
+           detail: { c0, nodes, epochs, epochNodes, hits: hits.slice(0, 8), n: hits.length } };
 });
 test("8.once", "un elenco solo: per epoca ogni unità compare una volta; A–Z senza proprietà temporali (l'Outliner unico, ramo «Unità»)", async () => {
   const { p, ctx } = await open({ doc: "catena" });
   await p.waitForSelector(".uo-row.uo-graph", { timeout: 8000 }).catch(() => {});
-  const units = () => p.evaluate(() => window.__EM_DRAG__.uoRows().filter((r) => r.kind === "node" && r.key.includes("|units/")).map((r) => r.label));
-  const byEpoch = await units();
+  const units = () => p.evaluate(() => window.__EM_DRAG__.uoRows().filter((r) => r.kind === "node" && r.key.includes("|units/")).map((r) => ({ label: r.label, sv: /(^|[/|])sv:/.test(r.key), key: r.key })));
+  // MICRO-PT138 · an epoch lists who was born there and, apart, who lives on in it (keys «sv:», 13 Nov 2026,
+  // 4d18424a): once is the unit's own row; a survival is never the only row of a unit nor said twice in an epoch
+  const all = await units();
+  const byEpoch = all.filter((r) => !r.sv).map((r) => r.label), sv = all.filter((r) => r.sv);
   await p.click("[data-uo-selector]");
   await p.click('[data-uo-opt="hier:alpha"]');
   await p.mouse.click(5, 990);
   await p.waitForTimeout(200);
-  const az = await units();
+  const az = (await units()).map((r) => r.label);
   await ctx.close();
   const dup = byEpoch.filter((n, i) => byEpoch.indexOf(n) !== i);
-  return { pass: !dup.length && byEpoch.includes("USM101") && az.includes("USM101") && !az.some((n) => /^absolute_time_(start|end)$/.test(n ?? "")),
-           detail: { dup, byEpoch: byEpoch.length, az: az.length, temporal: az.filter((n) => /absolute_time/.test(n ?? "")) } };
+  return { pass: !dup.length && new Set(sv.map((r) => r.key)).size === sv.length && sv.every((r) => byEpoch.includes(r.label)) && byEpoch.includes("USM101") && az.includes("USM101") && !az.some((n) => /^absolute_time_(start|end)$/.test(n ?? "")),
+           detail: { dup, sv: sv.map((r) => r.key.slice(37)), all: all.map((r) => r.key.slice(37)), byEpoch: byEpoch.length, az: az.length, temporal: az.filter((n) => /absolute_time/.test(n ?? "")) } };
 });
 test("8.search", "«USM101» + Invio seleziona l'unità, non PD_USM101; la tendina ha tipo, frecce e Invio", async () => {
   const { p, ctx } = await open({ doc: "catena" });
@@ -1085,15 +1197,16 @@ test("9.reveal", "un documento scelto in Fonti è mostrato dal grafo sotto il Vi
 test("9.read", "«Leggi» in uno spazio senza Doc apre la finestra di servizio accanto, nello stesso spazio (non più «→ Fonti»)", async () => {
   const { p, ctx } = await open({ doc: "catena" });
   await pick(p, "USM101");
-  const labels = await p.evaluate(() => [...document.querySelectorAll(".insp-chain .chain-acts button")].map((b) => b.textContent));
+  const labels = await p.evaluate(() => [...document.querySelectorAll(".insp-chain .chain-view[data-view], .insp-chain .chain-place")].map((b) => b.title));
   const ws0 = await p.evaluate(() => document.querySelector("#workspace-bar .ws-tab.active, #workspace-bar .ws-tab[aria-selected=true]")?.dataset.ws ?? null);
-  await p.locator(".insp-chain .chain-acts button", { hasText: "Leggi" }).first().click();
+  // MICRO-PT138 · «Leggi» is the reading's eye, «Mostra il passo», since MICRO-UX1 (4 Dec 2026, 7da7a4af)
+  await p.locator(".insp-chain .chain-view[data-view]").first().click();
   await p.waitForTimeout(900);
   const ws1 = await p.evaluate(() => document.querySelector("#workspace-bar .ws-tab.active, #workspace-bar .ws-tab[aria-selected=true]")?.dataset.ws ?? null);
   // MICRO-VIEWER-UNICO · the service window is a Viewer
   const docs = await p.evaluate(() => window.__EM_DRAG__.wins().filter((w) => w.type === "viewer").map((w) => w.state["current.viewer.role"] ?? null));
   await ctx.close();
-  return { pass: labels.some((l) => /^Leggi$/.test(l.trim())) && !labels.some((l) => /Fonti/.test(l)) && ws0 === ws1
+  return { pass: labels.some((l) => /^Mostra il passo/.test(l.trim())) && !labels.some((l) => /Fonti/.test(l)) && ws0 === ws1
       && docs.length === 1 && docs[0] === "service", detail: { labels, ws0, ws1, docs } };
 });
 
@@ -1107,23 +1220,25 @@ test("10.header", "l'intestazione del grafo: tipo, modo a segmenti, nessun «⋯
     const bar = document.querySelector('[data-win="canvas:1"] .tile-bar') ?? document.querySelector(".tile-active .tile-bar");
     return {
       // (the lab's Epochs ⇄ Horizons is a control of its own, `.win-bands-seg`)
-      seg: [...bar.querySelectorAll(".win-seg:not(.win-bands-seg) button")].map((b) => b.textContent),
-      menus: [...bar.querySelectorAll(".win-menu-toggle")].map((b) => b.textContent.trim()),
+      seg: [...bar.querySelectorAll(".win-seg:not(.win-bands-seg) button[data-mode]")].map((b) => b.textContent),
+      menus: [...bar.querySelectorAll(".win-menu-toggle")].filter((b) => b.offsetWidth > 0).map((b) => b.textContent.trim()),
       // MICRO-V-LAYOUT-ACCESO (E.D., 18 Nov 2026) · the Matrix's «⋯» is no longer
       // empty: «Disponi» and «Disponi riducendo gli incroci» (628d9c5). Read what it lists.
-      more: (() => { const tg = bar.querySelector(".win-menu-toggle"); if (!tg) return null; tg.click();
-        // (MICRO-TIL001 · a head too narrow puts its verbs in the «⋯» too, `[data-folded-verb]`: not the menu's own)
-        const items = [...tg.parentElement.querySelectorAll(".dd-menu button:not([data-folded-verb])")].map((b) => b.textContent.trim()); tg.click(); return items; })(),
+      // MICRO-PT138 · the two are the arrow beside the layout button since MICRO-SEG15 (21 Nov 2026, b0c95546),
+      // and a «⋯» with nothing folded in it is not drawn
+      more: (() => { const c = bar.querySelector('[data-act="layout-menu"]'); if (!c) return null; c.click();
+        const items = [...document.querySelectorAll('[data-menu="layout"] button')].map((b) => b.textContent.trim());
+        document.querySelector('[data-menu="layout"]')?.remove(); return items; })(),
       graphWords: (bar.innerText.match(/\bGrafo\b|\bGraph\b/g) ?? []).length,
       // MICRO-SEG29 · Normalise spellings… left Tools (gone) for Edit ▸ Clean up
       tools: [...document.querySelectorAll('#dd-edit [data-sub="graphCleanUp"] button')].map((b) => b.textContent.trim()),
     };
   });
   await ctx.close();
-  // one «⋯», with the two layouts of the Matrix and nothing else (never an empty one)
-  return { pass: r.seg.length === 4 && r.menus.length === 1
-    && JSON.stringify(r.more) === JSON.stringify(["Disponi", "Disponi riducendo gli incroci"]) && r.graphWords <= 2
-    && r.tools.some((i) => /grafie|spellings/i.test(i)), detail: r };
+  // no empty «⋯»; the two layouts of the Matrix behind the arrow of their button
+  return { pass: r.seg.length === 4 && r.menus.length === 0
+    && JSON.stringify(r.more) === JSON.stringify(["Disponi", "Disponi riducendo gli incroci (Alt+clic)"]) && r.graphWords <= 2
+    && r.tools.some((i) => /grafi[ae]|spellings/i.test(i)), detail: r };
 });
 test("10.warnings", "la pillola degli avvisi porta alla tabella, non apre un popover sopra l'ispettore; conta solo il grafo", async () => {
   const { p, ctx } = await open({ doc: "catena" });
@@ -1178,7 +1293,9 @@ const wsTabs = (p) => p.evaluate(() => [...document.querySelectorAll("#workspace
 test("WS1.add", "il «+» dei workspace: chiede il nome con il dialogo dell'app (non `prompt`, che nella desktop torna null), Invio crea lo spazio, lo attiva, e resta dopo il riavvio; Esc non crea nulla", async () => {
   const { p, ctx, errors } = await open({ doc: "catena", locale: "it", hook: DESKTOP_DIALOGS });
   const before = await wsTabs(p);
+  // MICRO-PT138 · the «+» opens a menu first (a copy of this arrangement, or a model)
   await p.click("#workspace-bar .ws-add");
+  await p.click(".ws-add-menu button >> nth=0");
   const dlg = await p.waitForSelector('.app-dialog[data-app-dialog="ws-add"]', { timeout: 5000 }).catch(() => null);
   const shape = await p.evaluate(() => {
     const d = document.querySelector(".app-dialog");
@@ -1193,6 +1310,7 @@ test("WS1.add", "il «+» dei workspace: chiede il nome con il dialogo dell'app 
   await p.screenshot({ path: SHOT("ws1-piu-nuovo-spazio") }).catch(() => {});
   // Escape: nothing is made
   await p.click("#workspace-bar .ws-add");
+  await p.click(".ws-add-menu button >> nth=0");
   await p.waitForSelector(".app-dialog", { timeout: 5000 }).catch(() => null);
   await p.keyboard.press("Escape");
   await p.waitForTimeout(300);
@@ -1517,8 +1635,12 @@ test("S1.decorator", "Matrix e Graph: «R» nell'angolo in basso a destra della 
   // the US's border as the vendored visual rules declare it (the canvas stroke)
   const border = JSON.parse(readFileSync(new URL("../src/assets/em_visual_rules.json", import.meta.url), "utf8"))
     .node_styles.US.style.border_color;
+  // MICRO-PT138 · the Matrix is black and white until its colour button (MICRO-PT80, 19 Dec 2026, 7e5a2c97): the
+  // letter follows the border — black there, the rules' colour once the colours are on
+  const mono = await genreDraws(p, win);
+  await p.click(`[data-win="${win}"] [data-act="certainty-colours"]`); await p.waitForTimeout(400);
   const matrix = await genreDraws(p, win);
-  await p.locator(`[data-win="${win}"] .win-seg button`).nth(1).click();
+  await graphMode(p, "Liquid Graph", win); await p.waitForTimeout(400);
   const graph = await genreDraws(p, win);
   await p.screenshot({ path: `${process.env.SHOTS ?? "."}/s1-decoratori-graph.png` }).catch(() => {});
   await ctx.close();
@@ -1537,7 +1659,7 @@ test("S1.decorator", "Matrix e Graph: «R» nell'angolo in basso a destra della 
     const deco = (x, L) => x && x.letters.length === 1 && x.letters[0].text === L && x.letters[0].fx > 0.6 && x.letters[0].fy > 0.6;
     return deco(r, "R") && deco(s, "R") && deco(w, "M") && u && !u.letters.length;
   };
-  return { pass: ok(matrix) && okDisc(graph) && matrix.mode !== graph.mode && !errors.length, detail: { border, matrix, graph, errors } };
+  return { pass: mono.out.USR201?.letters[0]?.fill === "#000000" && ok(matrix) && okDisc(graph) && matrix.mode !== graph.mode && !errors.length, detail: { border, mono: mono.out.USR201, matrix, graph, errors } };
 });
 
 // ── NIGHT-SPAZIO · parte 2 · le letture nei dati del nodo ────────────────────
@@ -1662,43 +1784,64 @@ test("S2.legacy", "un em.json del 7 ott (vertici nei glb) si apre con le coords 
 const sceneState = (p) => p.evaluate(() => {
   const h = document.querySelector(".scn-host");
   return { ready: h?.dataset.ready ?? null, items: h?.__space?.() ?? null,
-    epoch: document.querySelector('.scn-seg button[aria-pressed="true"]')?.dataset.epoch ?? null,
+    epoch: document.querySelector(".scn-seg [data-epoch-pick]")?.value ?? document.querySelector('.scn-seg button[aria-pressed="true"]')?.dataset.epoch ?? null,
     overlay: document.querySelector(".scn-ov:not(.hidden)")?.textContent ?? null,
     empty: document.querySelector(".scn-empty:not(.hidden)")?.textContent ?? null,
+    // the how of the empty state is its «?» (MICRO-CONTENTS: a help is a glyph, its text the tooltip)
+    emptyHow: document.querySelector('.scn-empty:not(.hidden) [data-help="space-empty"]')?.title ?? null,
     // MICRO-SPAZIO-3D-3 p.14 · a label carries its decorators after the name: its own text is the name
     labels: [...document.querySelectorAll(".scn-label")].map((l) => ({ t: l.firstChild?.nodeType === 3 ? l.firstChild.textContent : l.textContent, cls: l.className })),
     camera: h?.__spaceCamera?.() ?? null };
 });
+/** The column headings of the first table under `sel`, without the filter each carries since
+ *  MICRO-PANNELLI-OVERLAY-TABULAR (its select's options are not the heading) */
+const headTexts = (p, sel = ".tile-tablebody") => p.evaluate((q) => [...(document.querySelector(q)?.querySelectorAll("thead tr:first-child th") ?? [])].map((x) => {
+  return x.dataset.ttLabel ?? x.querySelector(".tt-lbl")?.textContent.trim() ?? x.textContent.trim();
+}), sel);
+/** a small 3D area keeps its buttons, its strips and the bar of a dropped
+ *  tileset behind «⋯» (MICRO-SEG31, 22 Nov 2026, 07ed920f): the click that brings them */
+async function spaceMore(p) {
+  const small = await p.evaluate(() => { const h = document.querySelector(".scn-host"); return h?.dataset.vp === "small" && !h.classList.contains("vp-cols"); });
+  if (small) { await p.click(".scn-host > [data-vp=\"more\"], .scn-host [data-vp=\"more\"]"); await p.waitForTimeout(250); }
+}
+/** «Inquadra tutto» of the 3D head: in its «⋯» since MICRO-SEG15 (21 Nov 2026, b0c95546) */
+async function spaceFrame(p) {
+  await p.locator('.tile-area:has(.scn-host) > .tile-bar [data-act="more"]').first().click(); await p.waitForTimeout(250);
+  await p.locator('[data-s3="frame"]:visible').first().click();
+}
 async function spaceOn(p, epoch) {
-  await p.click(`.scn-seg button[data-epoch="${epoch}"]`);
+  await spaceEpoch(p, epoch);
   await p.waitForTimeout(1800);
   return sceneState(p);
 }
 test("S3.layers", "Spazio · l'epoca con RM mostra i due livelli (RM e proxy), e gli interruttori li tolgono uno per volta", async () => {
-  const { p, ctx, errors } = await open({ doc: "spazio", ws: "space" });
+  const { p, ctx, errors } = await open({ doc: "spazio", ws: "space", w: 2000 });
   await p.waitForFunction(() => document.querySelector(".scn-host")?.dataset.ready === "1", null, { timeout: 20000 });
   const both = await spaceOn(p, "EP_MOD");
-  await p.click('.scn-tg[data-toggle="rm"]'); await p.waitForTimeout(900);
+  await spaceVis(p, "s3_rm", false); await p.waitForTimeout(900);
   const noRm = await sceneState(p);
-  await p.click('.scn-tg[data-toggle="rm"]'); await p.click('.scn-tg[data-toggle="px"]'); await p.waitForTimeout(900);
+  await spaceVis(p, "s3_rm", true); await spaceVis(p, "s3_proxies", false); await p.waitForTimeout(900);
   const noPx = await sceneState(p);
-  await p.click('.scn-tg[data-toggle="px"]'); await p.waitForTimeout(900);
+  await spaceVis(p, "s3_proxies", true); await p.waitForTimeout(900);
+  const inOutliner = await uoSigns(p, "sp/EP_MOD/rm/RM01");
   await p.screenshot({ path: `${process.env.SHOTS ?? "."}/s3-spazio-eta-moderna.png` }).catch(() => {});
   await ctx.close();
   const kinds = (st) => [...new Set((st.items ?? []).map((i) => i.kind))].sort().join();
   const rm01 = both.items?.find((i) => i.id === "RM01");
   return { pass: kinds(both) === "proxy,rm" && rm01?.as === "mesh" && kinds(noRm) === "proxy" && kinds(noPx) === "rm"
-      && /RM Rilievo 2026/.test(both.overlay ?? "") && !errors.length,
-    detail: { both: both.items, overlay: both.overlay, noRm: noRm.items, noPx: noPx.items, errors } };
+      // MICRO-PL07 p.0 · the summary counts, the Outliner names
+      && /^Età moderna · 4 unità su 6 .* · 2 modelli/.test(both.overlay ?? "") && /Rilievo 2026/.test(inOutliner?.label ?? "") && !errors.length,
+    detail: { both: both.items, overlay: both.overlay, inOutliner, noRm: noRm.items, noPx: noPx.items, errors } };
 });
 test("S3.empty", "Spazio · l'epoca senza nulla mostra lo stato vuoto, che dice come aggiungere (sync con Blender, un glb)", async () => {
-  const { p, ctx, errors } = await open({ doc: "spazio", ws: "space" });
+  const { p, ctx, errors } = await open({ doc: "spazio", ws: "space", w: 2000 });
   await p.waitForFunction(() => document.querySelector(".scn-host")?.dataset.ready === "1", null, { timeout: 20000 });
   const st = await spaceOn(p, "EP_ROM");
   await p.screenshot({ path: `${process.env.SHOTS ?? "."}/s3-spazio-eta-imperiale-vuota.png` }).catch(() => {});
+  const without = await uoWithoutProxy(p, "EP_ROM");
   await ctx.close();
-  return { pass: /Nessun 3D per Età imperiale/.test(st.empty ?? "") && /Blender/.test(st.empty ?? "") && /glb/.test(st.empty ?? "")
-      && !(st.items ?? []).length && /senza: SF100/.test(st.overlay ?? "") && !errors.length, detail: { ...st, errors } };
+  return { pass: /Nessun 3D per Età imperiale/.test(st.empty ?? "") && /Blender/.test(st.emptyHow ?? "") && /glb/.test(st.emptyHow ?? "")
+      && !(st.items ?? []).length && same(without, ["SF100"]) && !errors.length, detail: { ...st, without, errors } };
 });
 test("S3.pick", "Spazio · un clic su un proxy seleziona l'unità: Ispettore e Matrix la seguono", async () => {
   const { p, ctx, errors } = await open({ doc: "spazio", ws: "space" });
@@ -1779,8 +1922,9 @@ const gz = (p) => p.evaluate(() => document.querySelector(".scn-host").__spaceGi
 const camM = (p) => p.evaluate(() => document.querySelector(".scn-host").__spaceCamMatrix());
 const viewTag = (p) => p.evaluate(() => document.querySelector(".scn-host").dataset.view);
 const ballAt = async (p, axis) => (await gz(p)).balls.find((b) => b.axis === axis);
+// (2000 px: the 3D area is «mid», with its columns of buttons — under 520 px of its own they are behind its «⋯», MICRO-SEG31)
 async function gizmoScene() {
-  const { p, ctx, errors } = await open({ doc: "spazio", ws: "space" });
+  const { p, ctx, errors } = await open({ doc: "spazio", ws: "space", w: 2000 });
   await p.waitForFunction(() => document.querySelector(".scn-host")?.dataset.ready === "1", null, { timeout: 20000 });
   await spaceOn(p, "EP_MOD");
   const start = await p.evaluate(() => document.querySelector(".scn-host").__spaceCamState());
@@ -1895,9 +2039,12 @@ test("S3.labels3", "Spazio · MICRO-GIZMO-ASSI · le etichette separate: modelli
   const back = await kinds();
   // a sketch (a cube of «Forme base»): no label until its switch is on
   // MICRO-SPAZIO-COMPATTO p.2 · «Forme base» is the «+ Forma ▾» menu (Shift+A's) now
-  await p.click('.scn-outliner [data-sol="add"]'); await p.waitForTimeout(250);
-  await p.click('.scn-add button[data-s3="add:cube"]'); await p.waitForTimeout(600);
+  // MICRO-PT138 · with the panel open the first press outside only closes it (MICRO-SEG13, floating.ts):
+  // closed first by its own ×, opened again for the last switch
+  await p.click("#overlay-panel .fp-close"); await p.waitForTimeout(300);
+  await spaceAddShape(p, "cube"); await p.waitForTimeout(600);
   const sk0 = await kinds();
+  await p.click(".scn-ovbtn"); await p.waitForTimeout(300);
   await toggle("s3_labels_sketch");
   const sk1 = await kinds();
   const skName = await p.evaluate(() => [...document.querySelectorAll(".scn-label.k-sketch")].map((e) => e.firstChild?.textContent));
@@ -1905,8 +2052,8 @@ test("S3.labels3", "Spazio · MICRO-GIZMO-ASSI · le etichette separate: modelli
   const rmColour = await p.evaluate(() => { const e = [...document.querySelectorAll(".scn-label.k-rm")].find((x) => !x.classList.contains("sel")); return e ? getComputedStyle(e).backgroundColor : null; });
   await ctx.close();
   const text = groups.find(([g]) => g === "s3_text")?.[1] ?? [];
-  return { pass: both.rm > 0 && both.proxy > 0 && both.sketch === 0 && noRm.rm === 0 && noRm.proxy === both.proxy && noPx.proxy === 0 && noPx.rm === both.rm
-      && back.rm === both.rm && back.proxy === both.proxy && JSON.stringify(text) === JSON.stringify(["s3_labels_rm", "s3_labels_proxy", "s3_labels_sketch"])
+  return { pass: both.rm > 0 && both.proxy > 0 && both.sketch === 0 && noRm.rm === 0 && noRm.proxy === both.proxy && noPx.proxy === 0 && noPx.rm >= both.rm /* the labels make room for one another */
+      && back.rm === both.rm && back.proxy === both.proxy && JSON.stringify(text) === JSON.stringify(["s3_labels_rm", "s3_labels_proxy", "s3_labels_sketch", "s3_epoch_summary"])
       && sk0.sketch === 0 && sk1.sketch === 1 && skName.length === 1
       && proxyColour && rmColour && proxyColour !== rmColour && !errors.length,
     detail: { both, noRm, noPx, back, sk0, sk1, skName, groups, proxyColour, rmColour, errors } };
@@ -1933,6 +2080,9 @@ test("S3.sides", "Spazio · MICRO-PANNELLI-LATERALI · i due pannelli come Blend
   const sPersonT = await state();
   const retiringNote = await p.evaluate(() => !!document.querySelector("[data-sol-retiring], .sol-retiring"));
   // the page cases' seam draws it again (the rest of this case drives it)
+  // (its triangle stands where the person's toolbar has its own since MICRO-SEG19:
+  // that one is taken away while the retired panel is driven)
+  await p.addStyleTag({ content: ".scn-ttab { display: none !important; }" });
   await p.evaluate(() => window.__EM_DRAG__.sceneOwnOutliner(true)); await p.waitForTimeout(400);
   const s0 = await state();
   const gap0 = await gizmoGap();
@@ -2016,7 +2166,7 @@ test("S3.sides", "Spazio · MICRO-PANNELLI-LATERALI · i due pannelli come Blend
 // Inspector, not a dropdown over the scene; the right click on a sketch as
 // Blender's object menu. The spazio fixture opened FROM A FOLDER of the bridge,
 // so the proxy's glb is written beside it (FS_ROOT, a copy per case)
-async function assocScene(name, { w = 1600, h = 1000 } = {}) {
+async function assocScene(name, { w = 2000, h = 1000 } = {}) {
   const root = FS_ROOT ?? (await rootPath());
   const dir = `${root}/pannelli-${name}`;
   rmSync(dir, { recursive: true, force: true });
@@ -2032,8 +2182,7 @@ async function assocScene(name, { w = 1600, h = 1000 } = {}) {
 }
 // MICRO-SPAZIO-COMPATTO p.2 · the base shapes: «+ Forma ▾» at the head of the Outliner (Shift+A's menu)
 const addCube = async (p) => {
-  await p.click('.scn-outliner [data-sol="add"]'); await p.waitForTimeout(250);
-  await p.click('.scn-add button[data-s3="add:cube"]'); await p.waitForTimeout(700);
+  await spaceAddShape(p, "cube"); await p.waitForTimeout(700);
 };
 const assocView = (p) => p.evaluate(() => {
   const s = document.querySelector("[data-assoc]");
@@ -2068,6 +2217,15 @@ test("S3.assocInsp", "Spazio · MICRO-PANNELLI-LATERALI p.2 · «Associa a un'un
   await p.fill("[data-assoc-q]", ""); await p.selectOption("[data-assoc-type]", "SF"); await p.waitForTimeout(150);
   const filtered = await assocView(p);
   await p.selectOption("[data-assoc-type]", ""); await p.waitForTimeout(150);
+  // MICRO-PT138 · the units of an epoch are those born there AND those that live on in it (epoch_presence,
+  // MICRO-TESTATE-COERENTI p.7, 13 Nov 2026, 4d18424a): SF100, imperial, is in the Middle Ages too. The group
+  // of the other epochs, with the epoch beside the name, is read from Età imperiale, where US104 is not yet
+  const again = async () => { await p.click('.sol-row:has-text("Cubo.001") .sol-name'); await p.waitForTimeout(400); };
+  await spaceOn(p, "EP_ROM"); await again();   // choosing an epoch selects it: the shape is taken again
+  await p.fill("[data-assoc-q]", ""); await p.waitForTimeout(150);
+  const rom = await p.evaluate(() => { const l = (k) => [...document.querySelectorAll(`[data-assoc-list="${k}"] .insp-assoc-unit`)].map((b) => b.dataset.unit);
+    return { here: l("here"), elsewhere: l("elsewhere"), meta: document.querySelector('[data-assoc-list="elsewhere"] [data-unit="US104"] .insp-assoc-meta')?.textContent ?? null }; });
+  await spaceOn(p, "EP_MED"); await again();
   const n0 = await nodeCount(p), g0 = await geometryOf(p, "US104");
   await p.click('[data-assoc-list="here"] [data-unit="US104"]');
   await p.click("[data-assoc-ok]");
@@ -2076,22 +2234,23 @@ test("S3.assocInsp", "Spazio · MICRO-PANNELLI-LATERALI p.2 · «Associa a un'un
   const n1 = await nodeCount(p), g1 = await geometryOf(p, "US104");
   const selected = await p.evaluate(() => window.__EM_DRAG__.selected()[0] ?? null);
   const shown = await inspName(p);
-  const files = readdirSync(`${dir}/proxies`).filter((f) => f.endsWith(".glb"));
+  const files = readdirSync(`${dir}/proxies`, { recursive: true }).map(String).filter((f) => f.endsWith(".glb"));
   await p.evaluate(() => window.__EM_DRAG__.undo()); await p.waitForTimeout(500);
   const n2 = await nodeCount(p), g2 = await geometryOf(p, "US104");
   await ctx.close();
   const conds = {
     section: v?.head === "Associa a un'unità" && v.newFirst && v.types[0] === "US" && v.types.includes("USVs") && /^US\d+|^SU\d+/.test(v.name ?? ""),
-    groups: v?.here.includes("US104") && !v.here.includes("SF100") && v.elsewhere.includes("SF100") && /Età imperiale/.test(v.metaSF100 ?? "")
+    groups: v?.here.includes("US104") && v.here.includes("SF100") && v.elsewhere.length === 0
+      && JSON.stringify(rom.here) === JSON.stringify(["SF100"]) && rom.elsewhere.includes("US104") && /^Medioevo/.test(rom.meta ?? "")
       && v.withProxy.includes("US102") && /^Orfane di Medioevo/.test(v.groups[0]) && /\(\d+\)$/.test(v.groups[2]),
     focus: focus.q && !focus.floating,
     search: JSON.stringify([searched.here, searched.elsewhere]) === JSON.stringify([["US104"], []]) && searched.withProxy.every((u) => /us10/i.test(u)),
-    filter: filtered.here.length === 0 && JSON.stringify(filtered.elsewhere) === JSON.stringify(["SF100"]) && filtered.withProxy.length === 0,
+    filter: filtered.elsewhere.length === 0 && JSON.stringify(filtered.here) === JSON.stringify(["SF100"]) && filtered.withProxy.length === 0,
     associated: g1 === g0 + 1 && n1 > n0 && selected === "US104" && shown === "US104" && files.length === 1,
     undone: n2 === n0 && g2 === g0,
     errors: !errors.length,
   };
-  return { pass: Object.values(conds).every(Boolean), detail: { conds, v, focus, searched, filtered, n: [n0, n1, n2], g: [g0, g1, g2], selected, shown, files, errors } };
+  return { pass: Object.values(conds).every(Boolean), detail: { conds, rom, v, focus, searched, filtered, n: [n0, n1, n2], g: [g0, g1, g2], selected, shown, files, errors } };
 });
 test("S3.assocNew", "Spazio · MICRO-PANNELLI-LATERALI p.2 · «Crea una nuova unità da questa forma» nell'Inspector: il tipo dal datamodel (USV/s), il nome proposto che segue il tipo; nasce l'unità con il proxy, nell'epoca in scena; un annulla la toglie", async () => {
   const { p, ctx, errors } = await assocScene("new");
@@ -2173,7 +2332,7 @@ test("S3.assocMenu", "Spazio · MICRO-PANNELLI-LATERALI p.2 · il clic destro su
   await ctx.close();
   const conds = {
     closed,
-    menu: JSON.stringify(menu) === JSON.stringify(["associate", "create-unit", "frame", "isolate", "grab", "rotate", "scale", "delete"])
+    menu: JSON.stringify(menu) === JSON.stringify(["associate", "create-unit", "blender-detail", "proxy-detail", "frame", "isolate", "grab", "rotate", "scale", "delete"])
       && labels.includes("Sposta (G)") && labels.includes("Elimina l'abbozzo (X)"),
     grab: !!grab && !grabGone,
     opened: opened.insp && opened.q && !opened.floating,
@@ -2198,6 +2357,7 @@ const ovGeo = (p) => p.evaluate(() => [...document.querySelectorAll(".scn-host")
 }));
 test("S3.ovbtn", "Spazio · MICRO-PROVA-DEV47 p.1 · il pulsante delle sovrapposizioni è flottante in ogni finestra 3D (anche la seconda), sopra il gizmo senza toccarlo, con il pannello N aperto e chiuso, anche quando il fuoco è in un'altra finestra; apre il menu per gruppi e spegnere le etichette dei proxy funziona, in quella finestra sola (MICRO-OVERLAY-PER-FINESTRA)", async () => {
   const { p, ctx, errors } = await gizmoScene();
+  await p.setViewportSize({ width: 2600, height: 1100 }); await p.waitForTimeout(400);   // the N panel takes its width: still not «small»
   const corner = async () => p.evaluate(() => { const c = document.querySelector(".scn-host canvas").getBoundingClientRect(); return { x: c.x + 40, y: c.y + c.height - 40 }; });
   const g0 = await ovGeo(p);
   await p.click(".scn-ntab"); await p.waitForTimeout(300);
@@ -2210,6 +2370,9 @@ test("S3.ovbtn", "Spazio · MICRO-PROVA-DEV47 p.1 · il pulsante delle sovrappos
   await p.waitForTimeout(300);
   const gOther = await ovGeo(p);
   const sceneWin = await winOf(p, "scene");
+  // MICRO-PT138 · two 3D windows on 2000 px are «small» since MICRO-SEG31 (22 Nov 2026, 07ed920f): their
+  // buttons wait behind «⋯». This case is the button's: a screen where both keep it
+  await p.setViewportSize({ width: 4400, height: 1200 }); await p.waitForTimeout(400);
   const second = await p.evaluate((id) => window.__EM_DRAG__.splitDoc(id), sceneWin);
   await p.waitForTimeout(1500);
   const g2 = await ovGeo(p);
@@ -2251,14 +2414,20 @@ async function firstHits(p, kinds) {
 }
 test("S3.pickRm", "Spazio · MICRO-PROVA-DEV47 p.2, rivisto da MICRO-VIEWER-SPAZIO-EMTREE p.1 · un modello (RM) si seleziona con Alt+clic (il clic semplice è dei proxy: su un modello senza proxy sotto non seleziona niente); Outliner e Inspector lo seguono; Maiusc aggiunge; il clic destro apre il menu del modello", async () => {
   const { p, ctx, errors } = await gizmoScene();
-  const f = await firstHits(p, ["rm", "proxy"]);
+  // MICRO-PT138 · the fixture's model lies wholly under USM101's proxy: the plain click «on a model with no
+  // proxy under it» is made with the proxies off; Alt+click, with them on, goes through the proxy to the mesh
+  await spaceVis(p, "s3_proxies", false); await p.waitForTimeout(800);
+  const f = await firstHits(p, ["rm"]);
   const sel = () => p.evaluate(() => ({ sel: window.__EM_DRAG__.selected(), insp: document.querySelector(".insp-name-input")?.value ?? null,
     outl: [...document.querySelectorAll(".scn-outliner .sol-row.sel, .scn-outliner .sol-row[aria-selected=true]")].map((e) => e.dataset.key ?? e.textContent.trim().slice(0, 30)) }));
   const out = {};
   if (f.rm) { await p.mouse.click(f.rm.x, f.rm.y); await p.waitForTimeout(600); out.plain = await sel(); }
+  await spaceVis(p, "s3_proxies", true); await p.waitForTimeout(800);
+  Object.assign(f, await firstHits(p, ["proxy"]));
   if (f.rm) { await p.keyboard.down("Alt"); await p.mouse.click(f.rm.x, f.rm.y); await p.keyboard.up("Alt"); await p.waitForTimeout(600); out.rm = await sel(); }
   if (f.proxy) { await p.mouse.click(f.proxy.x, f.proxy.y); await p.waitForTimeout(600); out.proxy = await sel(); }
   if (f.rm && f.proxy) { await p.keyboard.down("Shift"); await p.keyboard.down("Alt"); await p.mouse.click(f.rm.x, f.rm.y); await p.keyboard.up("Alt"); await p.keyboard.up("Shift"); await p.waitForTimeout(600); out.shift = await sel(); }
+  await spaceVis(p, "s3_proxies", false); await p.waitForTimeout(800);   // the proxy over it has its own menu
   if (f.rm) { await p.mouse.click(f.rm.x, f.rm.y, { button: "right" }); await p.waitForTimeout(400);
     out.menu = await p.evaluate(() => [...document.querySelectorAll(".scn-menu button")].map((b) => b.dataset.s3)); await p.keyboard.press("Escape"); }
   await p.screenshot({ path: `${process.env.SHOTS ?? "."}/s3-pickrm.png` }).catch(() => {});
@@ -2280,8 +2449,8 @@ async function templuSpace(epochPrefix, { use = "realtime", w = 1600, h = 1000 }
   return { p, ctx, errors };
 }
 async function templuEpoch(p, epochPrefix) {
-  const ep = await p.evaluate((pre) => [...document.querySelectorAll(".scn-seg button[data-epoch]")].find((b) => b.textContent.trim().startsWith(pre))?.dataset.epoch, epochPrefix);
-  if (ep) await p.click(`.scn-seg button[data-epoch="${ep}"]`);
+  const ep = (await spaceEpochs(p)).find((e) => e.name.startsWith(epochPrefix))?.id;
+  if (ep) await spaceEpoch(p, ep);
   for (let i = 0; i < 400; i++) {
     const st = await p.evaluate(() => { const s = document.querySelector(".scn-host")?.__space?.() ?? []; return { pending: s.filter((x) => x.as === "pending").length, gates: document.querySelectorAll("[data-gate=load]").length }; });
     if (st.gates) { await p.click("[data-gate=load]"); continue; }
@@ -2762,7 +2931,7 @@ if (process.env.TEMPLU) test("S3.proxyDel", "Spazio · MICRO-PROVA-DEV47 p.5 · 
 });
 test("S3.oneLine", "Spazio · MICRO-PROVA-DEV47 p.6 · le intestazioni delle finestre (la riga EPOCA / Modelli / Proxy / ⤢ dello Spazio e le barre di ogni finestra: Tabular, Graph, Inspector) restano su UNA riga a 1100, 800 e 500 px con due finestre 3D affiancate; MICRO-SEG15: la testata dello Spazio non scorre più, cede (etichette → icone, verbi nel «⋯»), Colori, Visibilità e l'epoca sempre in vista; scorre solo, ultima risorsa, sotto la larghezza delle tre zone fisse; il menu del tipo di finestra si apre ancora intero", async () => {
   const out = {};
-  for (const w of [1100, 800, 500]) {
+  for (const w of [1640, 1100, 800, 500]) {
     const { p, ctx, errors } = await open({ doc: "spazio", w, h: 800 });
     // at 500 px the workspace's tab is past the top bar's edge: clicked from the page
     await p.evaluate(() => document.querySelector('#workspace-bar .ws-tab[data-ws="space"]').click()); await p.waitForTimeout(700);
@@ -2776,7 +2945,8 @@ test("S3.oneLine", "Spazio · MICRO-PROVA-DEV47 p.6 · le intestazioni delle fin
       return { cls: b.className, win: b.closest(".tile-area")?.dataset.win, h: Math.round(b.getBoundingClientRect().height), lines, over: b.scrollWidth > b.clientWidth + 1, fadeR: b.classList.contains("ol-right") };
     }));
     const r = { bars, errors: errors.length };
-    if (w === 1100) {
+    // MICRO-PT138 · two 3D windows are ~330 px each at 1640 now (221 at 1100: the graph keeps its half of the Space)
+    if (w === 1640) {
       // MICRO-SEG15 · a Space head does not scroll sideways any more: it gives way
       // (labels → icons, verbs → «⋯»), the epoch selector always in sight
       const wheel = await p.evaluate(() => [...document.querySelectorAll(".scn-host")].map((h) => {
@@ -2800,18 +2970,23 @@ test("S3.oneLine", "Spazio · MICRO-PROVA-DEV47 p.6 · le intestazioni delle fin
     await ctx.close();
   }
   const ok = (r) => r.bars.length >= 4 && r.bars.every((b) => b.lines <= 1 && b.h <= 46) && !r.errors;
-  const conds = { w1100: ok(out[1100]), w800: ok(out[800]), w500: ok(out[500]),
+  const conds = { w1640: ok(out[1640]), w1100: ok(out[1100]), w800: ok(out[800]), w500: ok(out[500]),
     fadeRight: [1100, 800, 500].every((w) => out[w].bars.filter((b) => b.over).every((b) => b.fadeR)) && out[800].bars.some((b) => b.over),
-    // (two 3D windows side by side at 1100: ~330 px each, below what the three
+    // (two 3D windows side by side at 1640: ~330 px each, below what the three
     // fixed zones need — the head has taken every step, «Colori», «Visibilità»
     // and the epoch still in sight; what is left over scrolls, the last resort)
-    spaceFits: (out[1100].wheel ?? []).length > 0 && out[1100].wheel.every((x) => x.epochIn && x.leftIn && (x.over <= 1 || x.fit === "fold-late")) && out[1100].fadeL, menu: !!out[1100].menu?.own && out[1100].menu.h > 40 };
+    spaceFits: (out[1640].wheel ?? []).length > 0 && out[1640].wheel.every((x) => x.epochIn && x.leftIn && (x.over <= 1 || x.fit === "fold-late")) && out[1640].fadeL, menu: !!out[1640].menu?.own && out[1640].menu.h > 40 };
   return { pass: Object.values(conds).every(Boolean), detail: { conds, out } };
 });
 test("S3.files", "Spazio · un file solo referenziato è un contorno con l'etichetta; uno dichiarato e assente, l'etichetta; il riepilogo li conta", async () => {
-  const { p, ctx, errors } = await open({ doc: "spazio", ws: "space" });
+  const { p, ctx, errors } = await open({ doc: "spazio", ws: "space", w: 2000 });
   await p.waitForFunction(() => document.querySelector(".scn-host")?.dataset.ready === "1", null, { timeout: 20000 });
   const med = await spaceOn(p, "EP_MED");
+  const signs = { US103: await uoSigns(p, "sp/EP_MED/px/US103"), RSF100b: await uoSigns(p, "sp/EP_MED/px/RSF100b"), without: await uoWithoutProxy(p, "EP_MED") };
+  // the reason of what does not load: «perché» on the line, always in reach (MICRO-PT138)
+  await p.click('.scn-ov [data-sum="why"]'); await p.waitForTimeout(300);
+  const why = await p.evaluate(() => document.querySelector(".scn-vp-pop:not(.hidden)")?.innerText ?? null);
+  await p.keyboard.press("Escape");
   const mod = await spaceOn(p, "EP_MOD");
   await ctx.close();
   const by = (st, id) => st.items?.find((i) => i.id === id);
@@ -2819,15 +2994,19 @@ test("S3.files", "Spazio · un file solo referenziato è un contorno con l'etich
       && by(med, "USM101")?.as === "mesh" && by(mod, "RM02")?.as === "contour" && by(mod, "US102")?.as === "mesh"
       && med.labels.some((l) => /RSF100b: file solo referenziato/.test(l.t) && /ref/.test(l.cls))
       && med.labels.some((l) => /US103: dichiarato, file assente/.test(l.t))
-      && /senza: US104/.test(med.overlay) && /file mancante: US103/.test(med.overlay) && /solo referenziato: RSF100b/.test(med.overlay)
+      // MICRO-PL07 p.0 · who is missing what is on the Outliner's rows, the line counts
+      && signs.without?.includes("US104") && signs.US103?.titles.some((x) => /^File: manca il file/.test(x)) && signs.RSF100b?.titles.some((x) => /^File: solo referenziato/.test(x))
+      && /1 proxy non si carica/.test(med.overlay) && !!why
       && !errors.length,
-    detail: { med: med.items, mod: mod.items, overlay: med.overlay, labels: med.labels, errors } };
+    detail: { signs, why, med: med.items, mod: mod.items, overlay: med.overlay, labels: med.labels, errors } };
 });
 test("S3.shared", "Spazio · l'epoca è condivisa con la Cronologia: sceglierla in una la sceglie nell'altra; ⤢ reinquadra, cambiare epoca no", async () => {
-  const { p, ctx, errors } = await open({ doc: "spazio", ws: "space" });
+  const { p, ctx, errors } = await open({ doc: "spazio", ws: "space", w: 2000 });
   await p.waitForFunction(() => document.querySelector(".scn-host")?.dataset.ready === "1", null, { timeout: 20000 });
   // the epoch's Inspector opens the Chronology (one of its four doors)
   await spaceOn(p, "EP_MOD");
+  // MICRO-PT138 · the Space opens on this epoch already, so picking it again selects nothing: its node is, as from its lane
+  await p.evaluate(() => window.__EM_DRAG__.select("EP_MOD")); await p.waitForTimeout(500);
   await p.click('.insp-chrono [data-action="check-chronology"]');
   await p.waitForTimeout(900);
   await spaceOn(p, "EP_MED");
@@ -2844,7 +3023,7 @@ test("S3.shared", "Spazio · l'epoca è condivisa con la Cronologia: sceglierla 
   await p.mouse.move(r.x, r.y); await p.mouse.down(); await p.mouse.move(r.x + 120, r.y + 30, { steps: 6 }); await p.mouse.up();
   await p.waitForTimeout(400);
   const moved = (await sceneState(p)).camera;
-  await p.click('.scn-tg[data-frame]'); await p.waitForTimeout(500);
+  await spaceFrame(p); await p.waitForTimeout(500);
   const framed = (await sceneState(p)).camera;
   await ctx.close();
   return { pass: chrMarks.includes("EP_MED") && sceneEpoch === "EP_ROM" && JSON.stringify(cam0) === JSON.stringify(cam1)
@@ -3056,7 +3235,9 @@ test("S6.sheets", "Tabella · due gruppi (Schede, Viste calcolate), ogni voce co
   const counted = items.every((i) => i.count != null && i.note && Number(i.count) === shown[i.sheet]);
   return { pass: groups.join() === "Schede,Viste calcolate" && ["Unità", "Epoche", "Documenti", "Claims", "Autori"].every((x) => sheets.includes(x))
       // MICRO-VIEWER-UNICO p.6 · and the three new ones: the resources, the extractors, the combiners
-      && views.join() === "Datazioni,Avvisi,Modelli e proxy,Risorse,Interpretazioni,Combinatori" && !items.some((i) => i.label === "Cronologia") && counted && !errors.length,
+      && views.join() ===
+        // MICRO-PT138 · «Avvisi» is «Revisione» (8 Dec 2026, b102da1d); «Da disegnare» came with MICRO-LG12
+        "Datazioni,Revisione,Modelli e proxy,Da disegnare,Risorse,Interpretazioni,Combinatori" && !items.some((i) => i.label === "Cronologia") && counted && !errors.length,
     detail: { items, shown, errors } };
 });
 test("S6.datings", "Tabella · «Datazioni» (già «Cronologia») ha i dati di prima: una riga per unità, TPQ/TAQ e datazioni", async () => {
@@ -3064,6 +3245,7 @@ test("S6.datings", "Tabella · «Datazioni» (già «Cronologia») ha i dati di 
   const { bar } = await sheetMenu(p);
   await p.locator(".dd-menu:not(.hidden) button", { hasText: /^(Datazioni|Cronologia)/ }).first().click();
   await p.waitForTimeout(1500);
+  const head = await headTexts(p);
   const r = await p.evaluate(() => {
     const b = document.querySelector(".tile-tablebody");
     return { head: [...(b?.querySelectorAll("thead th") ?? [])].map((x) => x.textContent.trim()),
@@ -3076,9 +3258,9 @@ test("S6.datings", "Tabella · «Datazioni» (già «Cronologia») ha i dati di 
   const beforeAt = process.env.DATINGS_BEFORE;
   const before = beforeAt && existsSync(beforeAt) ? JSON.parse(readFileSync(beforeAt, "utf8")) : null;
   if (process.env.DATINGS_WRITE) writeFileSync(process.env.DATINGS_WRITE, JSON.stringify(r, null, 1));
-  return { pass: r.label === "Datazioni" && r.rows.length === 5 && ["Scritta", "Dai reperti", "Propagata"].every((h) => r.head.includes(h))
+  return { pass: r.label === "Datazioni" && r.rows.length === 5 && ["Scritta", "Dai reperti", "Propagata"].every((h) => head.includes(h))
       && (!before || JSON.stringify(before.rows) === JSON.stringify(r.rows)) && !errors.length,
-    detail: { ...r, sameAsBefore: before ? JSON.stringify(before.rows) === JSON.stringify(r.rows) : "not measured", errors } };
+    detail: { ...r, head, sameAsBefore: before ? JSON.stringify(before.rows) === JSON.stringify(r.rows) : "not measured", errors } };
 });
 
 // ── NIGHT-SPAZIO · parte 7 · la barra ───────────────────────────────────────
@@ -3115,7 +3297,7 @@ test("S7.bar", "la barra: la versione esce (tooltip del marchio, barra di stato,
     await ctx.close();
   }
   const good = (b) => b.rows === 1 && b.overflow <= 0 && !b.cut.length && !b.verInBar.length && /EMStudio 1\.6/.test(b.brandTitle ?? "")
-    && /Extended Matrix 1\.6/.test(b.brandTitle ?? "") && /Extended Matrix 1\.6 · EMStudio 1\.6/.test(b.status ?? "") && !b.errors.length;
+    && /Extended Matrix 1\.6/.test(b.brandTitle ?? "") && /Extended Matrix 1\.6 · EMStudio (lab )?1\.6/.test(b.status ?? "") && !b.errors.length;
   return { pass: good(out[1024]) && good(out[1600]) && out[1024].h === out[1600].h && /1\.6\.0/.test(out.about ?? ""), detail: out };
 });
 
@@ -3157,7 +3339,7 @@ const doorState = (p) => p.evaluate(() => {
   };
 });
 const fileMenuDoor = (p) => p.evaluate(() => document.getElementById("btn-import-mapping").click());
-test("U1.door", "File ▸ Importa ▸ Tabella con mappatura apre il Mapping editor; tre scelte con un vocabolario; Strumenti non ha una seconda porta", async () => {
+test("U1.door", "File ▸ Importa ▸ Tabella con mappatura apre la finestrella «Importa con una mappatura» (PT83); tre scelte con un vocabolario; Strumenti non ha una seconda porta", async () => {
   const { p, ctx } = await open({ doc: "catena" });
   const inImport = await p.evaluate(() => {
     const b = document.getElementById("btn-import-mapping");
@@ -3167,12 +3349,16 @@ test("U1.door", "File ▸ Importa ▸ Tabella con mappatura apre il Mapping edit
   });
   await fileMenuDoor(p);
   await p.waitForTimeout(400);
-  const st = await doorState(p);
+  // PT83 (19 Dec 2026, 1ae09163): the import is a window of its own, the desk with the bands is for who writes a mapping
+  const st = await p.evaluate(() => { const m = document.getElementById("mapping-import"); m?.querySelector('[data-mi="change"]')?.click();
+    return { open: !!m?.querySelector(".mi-root") && !!m.offsetParent, rows: [...m.querySelectorAll("[data-mi-row]")].map((r) => r.dataset.miRow),
+      editor: !document.getElementById("mapping-editor")?.classList.contains("hidden") && !!document.getElementById("mapping-editor")?.offsetParent,
+      landings: [...m.querySelectorAll('[data-mi="landing"] option')].map((o) => ({ v: o.value, label: o.textContent })) }; });
   await ctx.close();
   const labels = st.landings.map((l) => l.label);
   return { pass: /^Importa/.test(inImport.sub ?? "") && inImport.text === "Tabella con mappatura…" && inImport.graphml && !inImport.tools
-      && st.open && st.from === "file"
-      && JSON.stringify(labels) === JSON.stringify(["Provvisoria", "Scritta nel grafo", "Allegata come file ausiliario"]),
+      && st.open && !st.editor && JSON.stringify(st.rows) === JSON.stringify(["file", "mapping", "where"])
+      && JSON.stringify([...labels].sort()) === JSON.stringify(["Allegata come file ausiliario", "Provvisoria", "Scritta nel grafo"]),
     detail: { inImport, st } };
 });
 test("U1.aux", "EMtree ▸ «Allega…» su un file ausiliario apre lo STESSO editor, con quel file, su questo grafo, «Allegata»", async () => {
@@ -3204,20 +3390,18 @@ test("U1.sm", "StratiMiner ▸ «converti» apre lo STESSO editor con le propost
 });
 /** fill the door by hand: a csv, its mapping file, the graph open now, a landing */
 async function doorApply(p, landing) {
+  // PT83 (19 Dec 2026): the import window — «this graph» and the landing are behind «Cambia…»
   await fileMenuDoor(p);
   await p.waitForTimeout(400);
-  await p.fill('#mapping-editor [data-field="source-path"]', `${TAB()}/usm.csv`);
-  await p.dispatchEvent('#mapping-editor [data-field="source-path"]', "change");
-  await p.check('#mapping-editor input[name=me-mapping][value=file]');
-  await p.waitForTimeout(150);
-  await p.fill('#mapping-editor [data-field="mapping-ref"]', `${TAB()}/usm_mapping.json`);
-  await p.dispatchEvent('#mapping-editor [data-field="mapping-ref"]', "change");
-  await p.check('#mapping-editor input[name=me-target][value=this]');
-  await p.check(`#mapping-editor input[name=me-landing][value=${landing}]`);
-  await p.waitForTimeout(150);
+  const file = `${TAB()}/usm.csv`, map = `${TAB()}/usm_mapping.json`;
+  await p.evaluate(async ([f, m]) => { await window.__EM_PT83__.importFile(f, m); }, [file, map]);
+  await p.waitForFunction(() => { const s = window.__EM_PT83__.importState(); return s.busy === "" && !!s.mapping; }, null, { timeout: 20000 });
+  await p.click('#mapping-import [data-mi="change"]');
+  await p.check('#mapping-import input[name=mi-target][value=this]');
+  await p.selectOption('#mapping-import [data-mi="landing"]', landing);
   const u0 = await p.evaluate(() => window.__EM_DRAG__.undoDepth());
   const n0 = await p.evaluate(() => JSON.parse(window.__EM_DRAG__.graphJson()).nodes.length);
-  await p.click('#mapping-editor [data-action="apply"]');
+  await p.click('#mapping-import [data-mi="import"]');
   await p.waitForTimeout(2500);
   const u1 = await p.evaluate(() => window.__EM_DRAG__.undoDepth());
   const g = await p.evaluate(() => JSON.parse(window.__EM_DRAG__.graphJson()));
@@ -3240,6 +3424,14 @@ test("U1.undo", "un'applicazione sul grafo aperto = UN passo di undo (scritta ne
 // ── MICRO-UN-POSTO · parte 2 · la posizione del sito: un posto solo ─────────
 /** the selector, filled with numbers and confirmed */
 async function placeSite(p, from, lat, lon) {
+  // the button may sit in a section folded, or in a part of the Study not shown: what a person opens first
+  await p.evaluate((q) => { const b = document.querySelector(`${q} [data-action="site-set"]`);
+    for (let e = b?.parentElement; e; e = e.parentElement) {
+      if (e.tagName === "DETAILS") e.open = true;
+      // the Study's folded section (the file's, PT92): a click on its head
+      else if (e.classList.contains("study-sect-closed")) e.querySelector(":scope > .study-sect-head, :scope > button, :scope > h3")?.click();
+    } }, from);
+  await p.waitForTimeout(200);
   await p.locator(`${from} [data-action="site-set"]`).first().click();
   await p.waitForSelector(".site-picker", { timeout: 5000 });
   await p.fill('.site-picker [data-field="lat"]', String(lat));
@@ -3485,10 +3677,11 @@ test("U4.lanemenu", "TempluMare: clic destro sull'intestazione di corsia (fermo,
 // `.rd-3d-host`, that no window draws any more, and timed out).
 /** open a document of `tiles.em.json` in the Viewer (the Fonti space), and wait
  *  for its scene; `fetched()` lists every file the page asked for under testdata/ or /fs/at/ */
-async function openTilesDoc(docId, { doc = "tiles", mutate, at } = {}) {
+async function openTilesDoc(docId, { doc = "tiles", mutate, at, onPage } = {}) {
   let d = fixture(doc);
   if (mutate) d = mutate(d);
   const o = await open({ doc: d, ws: "provenance" });
+  onPage?.(o.p);
   // a tileset ON THE DISK belongs to a document on the disk: opened at `at`, its
   // locators are read beside it, through the bridge (a document from nowhere
   // has no folder, and its locators stay what they are — `spaceFileUrl`)
@@ -3673,7 +3866,7 @@ test("T1.disk", "3D Tiles · un tileset su disco passa dal bridge per percorso (
 });
 
 test("T1.space", "3D Tiles · nella Scena 3D dello Spazio: il tileset dell'RM nasce «Automatico» (MICRO-TILE-METASHAPE: come quello di un contenitore); in «Manuale» torna alla radice e si raffina su richiesta; il set LOD al più leggero, col selettore; il glb oltre la soglia chiede e propone il tileset", async () => {
-  const { p, ctx, errors } = await open({ doc: "tiles", ws: "space" });
+  const { p, ctx, errors } = await open({ doc: "tiles", ws: "space", w: 2000 });
   await p.waitForFunction(() => document.querySelector(".scn-host")?.dataset.ready === "1", null, { timeout: 20000 });
   const sc = () => p.evaluate(() => {
     const h = document.querySelector(".scn-host");
@@ -3696,8 +3889,13 @@ test("T1.space", "3D Tiles · nella Scena 3D dello Spazio: il tileset dell'RM na
   await p.click(".scn-tchip", { modifiers: ["Alt"] }); await p.waitForTimeout(200);
   // «Manuale», and back to the root («Meno dettaglio» while there is something asked)
   await p.click('.scn-strips .v3d-strip[data-id="RM1"] .tl-seg [data-mode="manual"]');
-  for (let i = 0; i < 8 && await p.evaluate(() => !document.querySelector('.scn-strips .v3d-strip[data-id="RM1"] .tl-less')?.disabled); i++)
-    await p.click('.scn-strips .v3d-strip[data-id="RM1"] .tl-less');
+  // the worker draws the tiles (MICRO-ME4) and its status comes back five times a second: each click
+  // waits for the button to answer, and the root is where it stops
+  for (let i = 0; i < 12; i++) {
+    const less = p.locator('.scn-strips .v3d-strip[data-id="RM1"] .tl-less:not([disabled])');
+    if (!(await less.waitFor({ timeout: 1500 }).then(() => true, () => false))) break;
+    await less.click({ timeout: 1500 }).catch(() => {}); await p.waitForTimeout(350);
+  }
   // (the children stay in the cache, not shown: the level and the tiles visible say it)
   const sRoot = await settle((s) => same(rm1(s)?.status?.level, [0, 0]) && rm1(s)?.status?.visible === 1);
   // «Più dettaglio qui» on RM1's strip, then a click on its root
@@ -3988,6 +4186,7 @@ test("T2.gate", "Soglia · un glb oltre la soglia (le Preferenze) non si carica 
   // (the Fonti Doc showed D.1 before D.3 was asked for: only D.3's glb counts)
   const before = (await fetched()).filter((r) => /catena-muro/.test(r));
   await p.screenshot({ path: `${process.env.SHOTS ?? "."}/t2-soglia.png` }).catch(() => {});
+  await openGates(p, `.tile-area[data-win="${win}"]`);
   await p.click(`.tile-area[data-win="${win}"] [data-gate="tileset"]`);
   const t = await tilesSettle(p, win, (s) => (s.files ?? []).length >= 1);
   await ctx.close();
@@ -4009,6 +4208,7 @@ test("T2.gateLoad", "Soglia · nel Viewer «Caricalo comunque» carica il glb ol
   const a = await open({ doc: fixture("tiles"), ws: "provenance" });
   const w1 = await gateIn(a);
   const gated = await a.p.evaluate((w) => !!document.querySelector(`.tile-area[data-win="${w}"] .vw-scene [data-gate="load"]`), w1);
+  await openGates(a.p, `.tile-area[data-win="${w1}"]`);
   await a.p.click(`.tile-area[data-win="${w1}"] .vw-scene [data-gate="load"]`).catch(() => {});
   await a.p.waitForFunction((w) => (window.__EM_DRAG__.viewerState(w)?.scene?.events ?? []).some((e) => e.what === "drawn"), w1, { timeout: 15000 }).catch(() => {});
   const loaded = (await a.p.evaluate((w) => window.__EM_DRAG__.viewerState(w)?.scene?.events ?? [], w1)).filter((e) => e.what === "drawn").map((e) => e.url);
@@ -4028,7 +4228,7 @@ test("T3.column", "Unità · la colonna «First epoch» (già della Vista US) è
   const { items } = await sheetMenu(p);
   await p.locator('.dd-menu:not(.hidden) button[data-sheet="Units"]').first().click();
   await p.waitForTimeout(600);
-  const head = await p.evaluate(() => [...document.querySelectorAll(".tile-tablebody thead th")].map((x) => x.textContent.trim()));
+  const head = await headTexts(p);
   const sel = 'select[data-col="EPOCH"][data-row="US102"]';
   const before = await p.evaluate(() => window.__EM_DRAG__.nodeInfo("US102").edges.filter((e) => e.type === "has_first_epoch").map((e) => e.target));
   await p.selectOption(sel, "EP_MED");
@@ -4061,6 +4261,7 @@ test("T3.saved", "Unità · uno spazio salvato con una Tabella sulla «US view»
     stored: JSON.parse(localStorage.getItem("emstudio.windows") ?? "{}"),
     head: [...document.querySelectorAll(".tile-tablebody thead th")].map((x) => x.textContent.trim()),
     label: [...document.querySelectorAll("[data-win] .win-mode-label")].map((x) => x.textContent) }));
+  r.head = await headTexts(p);
   await ctx.close();
   const storedSheets = Object.values(r.stored).flatMap((ws) => (ws.wins ?? []).filter((w) => w.type === "table").map((w) => w.state?.["current.table.sheet"]));
   return { pass: turned > 0 && r.sheets.length > 0 && r.sheets.every((s) => s === "Units") && !storedSheets.includes("US")
@@ -4073,7 +4274,7 @@ const SHOT = (name) => `${process.env.SHOTS ?? "."}/${name}.png`;
 /** «Fonti», its graph window turned to DTC: the DTC with the inspector beside it */
 const openDtcWithInspector = async (doc) => {
   const o = await open({ doc, ws: "provenance" });
-  await o.p.locator('button[aria-pressed]', { hasText: /^DTC$/ }).first().click();
+  await graphMode(o.p, "DTC");
   await o.p.waitForTimeout(600);
   return o;
 };
@@ -4216,7 +4417,7 @@ test("R2.folder", "maniglia · la cartella LOD1/ dà 11 risorse (non 22 uscite),
 });
 test("R2.declared", "padre dichiarato · una tile timbrata col padre datablock (e la catena fino alle foto) si salva, si riapre, e il DTC mostra la catena", async () => {
   const root = await cleanTileStamps();
-  const { p, ctx, errors } = await open({ doc: "catena" });
+  const { p, ctx, errors } = await open({ doc: "catena", init: AUTHOR_HERE });
   await workspace(p, "assets");
   await storageInto(p, [root.split("/").pop(), ...TILES, "LOD1"]);
   await storageClick(p, "OB_PODIO_LOD1.obj");
@@ -4262,12 +4463,12 @@ test("R2.declared", "padre dichiarato · una tile timbrata col padre datablock (
   const toasts = await p.evaluate(() => [...document.querySelectorAll(".toast, #toast, [data-toast]")].map((x) => x.textContent).slice(-4));
   const savedKeys = (() => { try { const d = JSON.parse(saved); return { graphs: Object.keys(d.graphs ?? {}), declared: saved.includes("declared_only") }; } catch { return null; } })();
   await ctx.close();
-  const b = await open({ doc: "catena" });
+  const b = await open({ doc: "catena", init: AUTHOR_HERE });
   await b.p.evaluate((d) => window.__EM_DRAG__.openAt(JSON.parse(d), "/tmp/tile.em.json"), saved);
   await b.p.waitForTimeout(800);
   await b.p.click(`#workspace-bar .ws-tab[data-ws="provenance"]`);
   await b.p.waitForTimeout(600);
-  await b.p.locator('button[aria-pressed]', { hasText: /^DTC$/ }).first().click();
+  await graphMode(b.p, "DTC");
   await b.p.waitForTimeout(900);
   const dtc = await b.p.evaluate(() => {
     const w = window.__EM_DRAG__.wins().find((x) => x.type === "graph").id;
@@ -4303,7 +4504,7 @@ test("R2.declared", "padre dichiarato · una tile timbrata col padre datablock (
 /** the risorsa-file fixture, opened as if from `fs/base/` (its files beside it) */
 async function openBaseDoc(docId, opts = {}) {
   const root = await rootPath();
-  const o = await open({ doc: "catena", ws: "provenance", ...opts });
+  const o = await open({ doc: "catena", ws: "provenance", init: AUTHOR_HERE, ...opts });
   await o.p.evaluate(([d, path]) => window.__EM_DRAG__.openAt(d, path),
     [fixture("risorsa-file"), `${root}/base/risorsa-file.em.json`]);
   await o.p.waitForTimeout(800);
@@ -4423,13 +4624,17 @@ test("R3.cache", "MICRO-OTTIMIZZA-3 p.6 · le tile non si riscaricano a ogni rit
   const root = await rootPath();
   const url = `${root}/base/RM/TempluMare_cesium.3tz`;
   const mutate = (d) => { for (const n of d.graph.nodes) if (n.id === "RES_TS") n.data.url = url; return d; };
-  const o = await openTilesDoc("D1", { at: `${root}/tiles.em.json`, mutate });
+  // MICRO-PT138 · the tiles are read by a worker now, out of the page's Resource Timing: the requests are taken
+  // from the browser, by the range each asks (the archive's end and its directory, or a tile)
+  const ranges = [];
+  const o = await openTilesDoc("D1", { at: `${root}/tiles.em.json`, mutate, onPage: (p) => p.on("request", (r) => {
+    if (/TempluMare_cesium\.3tz/.test(decodeURIComponent(r.url()))) ranges.push(r.headers().range ?? "whole"); }) });
   const first = await tilesSettle(o.p, o.win, (s) => (s.files ?? []).length >= 1, 30000);
   // the archive's requests (Resource Timing: the bridge is another origin, the
   // sizes of its bodies are not said — the requests are counted)
   const archiveReads = () => o.p.evaluate(() => performance.getEntriesByType("resource")
     .filter((e) => /TempluMare_cesium\.3tz/.test(decodeURIComponent(e.name))).length);
-  const reads1 = await archiveReads();
+  const reads1 = (await archiveReads(), ranges.length);
   await o.p.waitForTimeout(4500);                       // the cache's index saved (3 s after the last change)
   const kept = await o.p.evaluate(async () => (await (await caches.open("em-tiles-v1")).keys()).length);
   await o.p.reload();
@@ -4438,7 +4643,8 @@ test("R3.cache", "MICRO-OTTIMIZZA-3 p.6 · le tile non si riscaricano a ogni rit
   await o.p.waitForTimeout(800);
   const win2 = await o.p.evaluate((id) => window.__EM_DRAG__.openDoc(id), "D1");
   const second = await tilesSettle(o.p, win2, (s) => (s.files ?? []).length >= (first.files ?? []).length, 30000);
-  const reads2 = await archiveReads();
+  await o.p.waitForTimeout(800);
+  const again = ranges.slice(reads1), once = ranges.slice(0, reads1), reads2 = again.length;
   await o.p.evaluate(() => document.getElementById("btn-settings").click());
   await o.p.waitForSelector("#settings-modal:not(.hidden)");
   await o.p.click('#settings-tabs [data-tab-target="viewers"]');
@@ -4457,14 +4663,16 @@ test("R3.cache", "MICRO-OTTIMIZZA-3 p.6 · le tile non si riscaricano a ogni rit
   const conds = {
     opened: (first.files ?? []).length >= 1 && (second.files ?? []).length >= (first.files ?? []).length,
     kept: kept > (first.files ?? []).length,
-    // the second opening: the tail of the archive (1–2 requests), no tile
-    noTiles: reads2 >= 1 && reads2 <= 2 && reads1 > reads2,
+    // the second opening: the archive's end, its directory and its index (as at the first), and none of the
+    // ranges that were tiles
+    noTiles: reads2 >= 1 && once.includes("bytes=-262144") && again.includes("bytes=-262144") && again.every((x) => once.includes(x))
+      && once.some((x) => !again.includes(x)),
     prefs: prefs.mb === "1.024" || prefs.mb === "1024" || prefs.mb === "1 024",
     hint: /Ora: [\d.]+ tile/.test(prefs.hint) && prefs.btn === "Svuota la cache delle tile" && prefs.beside,
     cleared: /Ora: 0 tile/.test(after.hint) && after.held === 0,
     noErrors: !o.errors.length,
   };
-  return { pass: Object.values(conds).every(Boolean), detail: { conds, first: first.files?.length, second: second.files?.length, kept, reads1, reads2, prefs, after, errors: o.errors } };
+  return { pass: Object.values(conds).every(Boolean), detail: { conds, once, again, first: first.files?.length, second: second.files?.length, kept, reads1, reads2, prefs, after, errors: o.errors } };
 });
 
 // ── NIGHT-RISORSA-FILE · parte 4: impacchettare un tileset ─────────────────
@@ -4474,7 +4682,9 @@ test("R4.pack", "impacchettare · nella finestra File il pulsante è acceso anch
   // a fresh copy (APFS clone): the archive is really written beside it
   execFileSync("rm", ["-rf", copy, `${copy}.3tz`]);
   execFileSync("cp", ["-cR", `${root}/base/RM/TempluMare_cesium`, copy]);
-  const { p, ctx, errors } = await open({ doc: "catena" });
+  const { p, ctx, errors } = await open({ doc: "catena", // MICRO-PT138 · the textures as they are: KTX2 (MICRO-ME3, on by default) wants gltfpack, which a
+    // machine may not have, and changes the archive whose bytes this case knows; and the pack signs its stamp
+    init: { ...AUTHOR_HERE, "emstudio.pack3tz.textures": JSON.stringify({ ktx2: false }) } });
   await workspace(p, "assets");
   await storageInto(p, [root.split("/").pop(), "pack-test", "TempluMare_cesium"]);
   // MICRO-ARCHIVIO-2 · the pack is in the Ottimizza tab of the panel (acceso)
@@ -4547,7 +4757,7 @@ test("R5.statusbar", "sul computer la barra di stato dice «Sul computer · ness
   // …then a graph window turned to DTC (Fonti, its mode button): the DTC reads
   // the selected file, and asks the node for its chain — there is no node
   await workspace(p, "provenance");
-  await p.locator('button[aria-pressed]', { hasText: /^DTC$/ }).first().click();
+  await graphMode(p, "DTC");
   await p.waitForTimeout(900);
   const bar = await p.evaluate(() => { const i = document.getElementById("info"); return { text: i?.textContent ?? "", title: i?.title ?? "" }; });
   await p.screenshot({ path: SHOT("r5-barra-standalone") }).catch(() => {});
@@ -4585,7 +4795,7 @@ test("V5.oneact", "«un atto per N file»: il nome dell'atto è proposto («Down
     writeFileSync(`${dir}/${f}`, `dev29 ${f}\n`);
     try { execFileSync("rm", ["-f", `${dir}/${f}.stamp.json`]); } catch { /* none */ }
   }
-  const { p, ctx, errors } = await open({ doc: "catena", locale: "en" });
+  const { p, ctx, errors } = await open({ doc: "catena", locale: "en", init: AUTHOR_HERE });
   await workspace(p, "assets");
   await storageInto(p, [root.split("/").pop(), "zenodo-1234567"]);
   await p.click("button[data-action=compose-folder]");
@@ -4652,7 +4862,7 @@ test("V8.warnings", "avvisi nuovi: due documenti sullo stesso file, un url con /
 
 test("V2.dtc", "il DTC che si legge: un'acquisizione di N foto è UN blocco («▸ 8 photos») che si apre col clic, i processi dicono la tecnica, le corsie il passo, le etichette ci sono alla scala di adattamento; i due eventi dello stesso lotto (DEV30 D3) si collegano e restano due", async () => {
   const { p, ctx, errors } = await open({ doc: "dev29-segni-lite", locale: "en", ws: "provenance" });
-  await p.locator('button[aria-pressed]', { hasText: /^DTC$/ }).first().click();
+  await graphMode(p, "DTC");
   await p.waitForTimeout(900);
   const win = await winOf(p, "graph");
   const sc = await p.evaluate((w) => window.__EM_DRAG__.winScene(w), win);
@@ -4788,50 +4998,41 @@ test("V6.resources", "MICRO-COR06 · «Leggi come DosCo»: due file con lo stess
     detail: { gone, door, errors } };
 });
 
-test("V7.mapping", "Mapping editor: il primo clic su «Leggi i campi» funziona; il template sourcelist di EM è riconosciuto (em_sourcelist_it, riga 2); «Una mappa registrata» mostra l'elenco; l'errore si legge nella finestra; il primo clic su «Applica» funziona", async () => {
+test("V7.mapping", "«Importa con una mappatura» (PT83; era il Mapping editor): il template sourcelist di EM è riconosciuto (em_sourcelist_it, riga 2) e proposto, le altre registrate si scelgono; un file che non c'è lo dice nella finestra; un file che nessuna legge non ha proposte; il primo clic su «Importa» funziona", async () => {
   mkdirSync(TAB(), { recursive: true });
   copyFileSync(`${TD}dev29-em-sourcelist-lite.xlsx`, `${TAB()}/dev29-em-sourcelist-lite.xlsx`);
+  writeFileSync(`${TAB()}/nessuna.csv`, "zeta,eta\n1,2\n");
   const { p, ctx, errors } = await open({ doc: "catena", locale: "en" });
   await fileMenuDoor(p);
   await p.waitForTimeout(500);
-  // type the path and click «Read the fields» ONCE, without leaving the field first
-  await p.click('#mapping-editor [data-field="source-path"]');
-  await p.keyboard.type(`${TAB()}/dev29-em-sourcelist-lite.xlsx`);
-  await p.click('#mapping-editor [data-action="read-fields"]');
-  await p.waitForFunction(() => document.querySelector("#mapping-editor .me-recognised, #mapping-editor .me-muted"), null, { timeout: 15000 }).catch(() => {});
-  await p.waitForTimeout(1500);
-  const read = await p.evaluate(() => ({
-    format: [...document.querySelectorAll("#mapping-editor .me-muted")].map((x) => x.textContent).find((x) => /read as/.test(x)) ?? null,
-    recognised: document.querySelector("#mapping-editor .me-recognised")?.dataset.recognised ?? null,
-    mapping: document.querySelector("#mapping-editor input[name=me-mapping]:checked")?.value ?? null,
-    ref: document.querySelector('#mapping-editor [data-field="mapping-ref"]')?.value ?? null,
-    registered: [...document.querySelectorAll("#mapping-editor .me-registered [data-mapping]")].map((b) => b.dataset.mapping),
-  }));
+  const opened = await p.evaluate(() => !!document.querySelector("#mapping-import .mi-root")?.getClientRects().length);
+  // the file's choice is the system's or the bridge's dialog: the probes' hook hands the path as they do
+  const pick = async (f) => { await p.evaluate((x) => window.__EM_PT83__.importFile(x), f);
+    await p.waitForFunction(() => window.__EM_PT83__.importState().busy === "", null, { timeout: 20000 }).catch(() => {}); await p.waitForTimeout(200);
+    return p.evaluate(() => ({ mapping: window.__EM_PT83__.importState().mapping?.registered ?? null,
+      row: document.querySelector('#mapping-import [data-mi-row="mapping"] .mi-value')?.textContent ?? "", info: document.querySelector('#mapping-import [data-mi="info"]')?.textContent ?? "",
+      note: document.querySelector('#mapping-import [data-mi="note"]')?.textContent ?? "", ranked: document.querySelectorAll('#mapping-import [data-mi="ranked"]').length,
+      go: !document.querySelector('#mapping-import [data-mi="import"]')?.disabled })); };
+  const gone = await pick(`${TAB()}/no_such_file.xlsx`);
+  const none = await pick(`${TAB()}/nessuna.csv`);
+  const read = await pick(`${TAB()}/dev29-em-sourcelist-lite.xlsx`);
   await p.screenshot({ path: SHOT("v7-mapping-riconosciuto") }).catch(() => {});
-  // the error: a name the registry does not know, then ONE click on Apply
-  await p.click('#mapping-editor [data-field="mapping-ref"]', { clickCount: 3 });
-  await p.keyboard.type("no_such_mapping");
-  await p.click('#mapping-editor [data-action="apply"]');
-  await p.waitForTimeout(2500);
-  const note = await p.evaluate(() => document.querySelector("#mapping-editor .me-note, #mapping-editor [class*=note]")?.textContent ?? "");
-  // …and the good one, one click: a new graph with the three documents
-  await p.click('#mapping-editor .me-registered [data-mapping="em_sourcelist_it"]');
-  await p.waitForTimeout(300);
+  // one click: a new graph with the three documents
   const slotsBefore = await p.evaluate(() => window.__EM_DRAG__.slots().length);
-  await p.click('#mapping-editor [data-action="apply"]');
+  await p.click('#mapping-import [data-mi="import"]');
   await p.waitForFunction((n) => window.__EM_DRAG__.slots().length > n, slotsBefore, { timeout: 15000 }).catch(() => {});
+  await p.waitForTimeout(500);
   const docs = await p.evaluate(() => window.__EM_DRAG__.idsOfType("document").length);
   await ctx.close();
-  return { pass: !!read.format && read.recognised === "em_sourcelist_it" && read.mapping === "registry" && read.ref === "em_sourcelist_it"
-      && read.registered.includes("em_sourcelist_it") && read.registered.length >= 2
-      && /no_such_mapping|not|unknown|non/i.test(note) && note !== "It did not work — the message says why."
+  return { pass: opened && /no such file/.test(gone.note) && !gone.go && none.mapping === null && !none.go && /No registered mapping/.test(none.note)
+      && read.mapping === "em_sourcelist_it" && /proposed/.test(read.row) && !/0%/.test(read.row) && /row 2/.test(read.info) && read.ranked >= 2 && read.go
       && docs === 3 && !errors.length,
-    detail: { read, note: note.slice(0, 200), docs, errors } };
+    detail: { opened, gone, none, read, docs, errors } };
 });
 
 test("V1.addlinked", "DTC: tasto destro su un'acquisizione ▸ «Add linked» offre risorse e processi (non «0 types allowed»), e la stessa risposta del «+» col nodo selezionato", async () => {
   const { p, ctx, errors } = await open({ doc: "dev29-segni-lite", locale: "en", ws: "provenance" });
-  await p.locator('button[aria-pressed]', { hasText: /^DTC$/ }).first().click();
+  await graphMode(p, "DTC");
   await p.waitForTimeout(800);
   const win = await winOf(p, "graph");
   const sc = await p.evaluate((w) => window.__EM_DRAG__.winScene(w), win);
@@ -5003,6 +5204,8 @@ test("W08.save", "U8 · nel desktop, dopo «Salva come» e un cambio di grafo, �
   const { p, ctx, errors } = await open({ emtree: true, doc: LITE(), locale: "en", hook: tauriHook(),
     init: undefined });
   await p.evaluate(([b, sp]) => { window.__BRIDGE__ = b; window.__SAVE_PATH__ = sp; }, [BRIDGE, "/tmp/dev30-u8/study.em.json"]);
+  // what the page asks in its own window (no prompt of the browser) is answered yes, and read below
+  await answerAppDialogs(p, true);
   await p.keyboard.press("Meta+s");
   await p.waitForTimeout(700);
   await p.setInputFiles("#file-input", `${TD}TempluMare.em.json`);
@@ -5014,8 +5217,9 @@ test("W08.save", "U8 · nel desktop, dopo «Salva come» e un cambio di grafo, �
   await p.keyboard.press("Meta+s");
   await p.waitForTimeout(700);
   const calls = await p.evaluate(() => window.__CALLS__.filter((c) => /dialog\|save|write_text_file/.test(c.cmd)).map((c) => c.cmd));
+  const asked = await p.evaluate(() => window.__EM_DIALOG_SEEN__);
   await ctx.close();
-  return { pass: calls.length === 1 && calls[0] === "plugin:fs|write_text_file" && !errors.length, detail: { calls, errors } };
+  return { pass: calls.length === 1 && calls[0] === "plugin:fs|write_text_file" && !errors.length, detail: { calls, asked, errors } };
 });
 
 test("W09.shift", "U9 · «Leggi uno SHIFT.txt…» contro un bridge più vecchio (404 senza CORS) dice quale bridge e perché, non «Load failed»", async () => {
@@ -5100,7 +5304,7 @@ test("W13.compose", "D1/D2 · il compositore: per un Download «da dove» è obb
   mkdirSync(dir, { recursive: true });
   const files = Array.from({ length: 32 }, (_, i) => `f${String(i).padStart(2, "0")}.txt`);
   for (const f of files) { writeFileSync(`${dir}/${f}`, `dev30 ${f}\n`); try { execFileSync("rm", ["-f", `${dir}/${f}.stamp.json`]); } catch { /* none */ } }
-  const { p, ctx, errors } = await open({ doc: "catena", locale: "en" });
+  const { p, ctx, errors } = await open({ doc: "catena", locale: "en", init: AUTHOR_HERE });
   await workspace(p, "assets");
   await storageInto(p, [root.split("/").pop(), "zenodo-7654321"]);
   await p.click("button[data-action=compose-folder]");
@@ -5146,7 +5350,7 @@ test("W14.lot", "D3 · i due eventi dello stesso lotto: l'avviso dice che non si
   const label = (await fix.count()) ? await fix.textContent() : null;
   if (label) await fix.click();
   await p.waitForTimeout(800);
-  await p.locator('button[aria-pressed]', { hasText: /^DTC$/ }).first().click();
+  await graphMode(p, "DTC");
   await p.waitForTimeout(900);
   const win = await winOf(p, "graph");
   const sc = await p.evaluate((w) => window.__EM_DRAG__.winScene(w), win);
@@ -5235,8 +5439,11 @@ const OF_FILES = () => ({
   B: { header: { format: "em.json", version: "1.0" }, active_graph_id: "gB1",
        graphs: { gB1: OF_GRAPH("gB1", ["B1", "B2"], 1207) } },
 });
-const ofContent = (section) => JSON.stringify((section.nodes ?? []).map((n) => [n.id, n.node_type, n.name, n.description ?? ""])
-  .concat((section.edges ?? []).map((e) => [e.source, e.edge_type, e.target])));
+// MICRO-PT138 · a graph with no study gets its own at the opening («Lo studio è nato con il file»: a `graph` and
+// a `study` node, joined): they are added, never in place of what the file held
+const ofBorn = (section) => new Set((section.nodes ?? []).filter((n) => n.node_type === "graph" || n.node_type === "study").map((n) => n.id));
+const ofContent = (section) => { const b = ofBorn(section); return JSON.stringify((section.nodes ?? []).filter((n) => !b.has(n.id)).map((n) => [n.id, n.node_type, n.name, n.description ?? ""])
+  .concat((section.edges ?? []).filter((e) => !b.has(e.source) || !b.has(e.target)).map((e) => [e.source, e.edge_type, e.target]))); };
 const ofPositions = (section) => Object.fromEntries(Object.entries(section.layout?.positions ?? {})
   .filter(([id]) => (section.nodes ?? []).some((n) => n.id === id && n.node_type === "US"))
   .map(([id, r]) => [id, [Math.round(r.x), Math.round(r.y)]]));
@@ -5614,7 +5821,7 @@ test("X1.blocked", "X1 · in Standalone, Inspector di un'unità: «Model the pro
     const b = [...document.querySelectorAll(".insp-btn")].find((x) => /Model the proxy in Blender/.test(x.textContent));
     const why = document.querySelector(".insp-blocked");
     return b && { disabled: b.disabled, aria: b.getAttribute("aria-disabled"), cls: b.className,
-      border: getComputedStyle(b).borderStyle, why: why?.querySelector("span")?.textContent ?? null,
+      border: getComputedStyle(b).borderStyle, /* MICRO-UX1 p.5 (4 Dec 2026, 7da7a4af) · the reason is the «!» beside the button, whole in its popover and for a screen reader */ why: why?.parentElement?.querySelector("[data-blocked-why]")?.getAttribute("aria-label") ?? null,
       inProxy: !!b.closest(".insp-proxy") && !!why?.closest(".insp-proxy"),
       fix: why?.querySelector(".insp-blocked-fix")?.textContent ?? null,
       connectBtn: [...document.querySelectorAll("#inspector button")].some((x) => /Connect to Blender/.test(x.textContent)) };
@@ -5643,8 +5850,9 @@ test("IS1.sections", "MICRO-INSPECTOR-SEZIONI · Inspector di USM101 (catena): o
     };
     const btn = (re) => [...root.querySelectorAll("button")].find((x) => re.test(x.textContent));
     const under = (re) => { const b = btn(re); return b ? sectOf(b) : null; };
-    const contHead = heads.find((h) => /Continuity$/.test(h.textContent.trim()));
-    const contButtons = [...root.querySelectorAll("button")].filter((b) => !b.closest("h3") && sectOf(b) === "Continuity").map((b) => b.textContent.trim());
+    // MICRO-PT138 · «Continuity» is a row of «Time» now, not a section: it still holds only the unit's end
+    const contHead = root.querySelector('[data-time="continuity"]');
+    const contButtons = [...(contHead?.querySelectorAll("button") ?? [])].map((b) => b.textContent.trim());
     const pg = document.querySelector(".insp-pdgroup-state")?.textContent ?? null;
     const time = [...document.querySelectorAll(".insp-time .insp-prop-row")].map((x) => ({ side: x.dataset.time, rule: x.dataset.rule,
       value: x.querySelector(".insp-prop-value")?.textContent, from: x.querySelector(".insp-prop-source")?.textContent, go: x.querySelector("[data-go]")?.dataset.go ?? null }));
@@ -5655,14 +5863,16 @@ test("IS1.sections", "MICRO-INSPECTOR-SEZIONI · Inspector di USM101 (catena): o
   await pick(p, "US102");
   const cont2 = await p.evaluate(() => {
     const root = document.querySelector("#inspector") ?? document.body;
-    const heads = [...root.querySelectorAll("h3.insp-sect")];
-    const i = heads.findIndex((h) => /Continuity$/.test(h.textContent.trim()));
-    if (i < 0) return null;
-    const next = heads[i + 1] ?? null;
-    return [...root.querySelectorAll("button")].filter((b) => !b.closest("h3") && (heads[i].compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-      && (!next || (b.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING))).map((b) => b.textContent.trim());
+    const row = root.querySelector('[data-time="continuity"]');
+    return row && [...row.querySelectorAll("button")].map((b) => b.textContent.trim());
   });
-  await pick(p, "USM101"); await p.waitForTimeout(300);
+  // MICRO-PT138 · a US lives on to the latest epoch (s3Dgraphy's persistent types), so USM101 has no end to say;
+  // USV106, a virtual, is born and ends in Medioevo: its end is the epoch's
+  await pick(p, "USV106");
+  await p.waitForFunction(() => document.querySelector('.insp-time [data-time="end"]'), null, { timeout: 15000 }).catch(() => {});
+  r.time = await p.evaluate(() => [...document.querySelectorAll(".insp-time .insp-prop-row")].map((x) => ({ side: x.dataset.time, rule: x.dataset.rule,
+    value: x.querySelector(".insp-prop-value")?.textContent, from: x.querySelector(".insp-prop-source")?.textContent, go: x.querySelector("[data-go]")?.dataset.go ?? null })));
+  await p.waitForTimeout(300);
   const endRow = r.time.find((x) => x.side === "end");
   let jumped = null;
   if (endRow?.go) {
@@ -5674,7 +5884,7 @@ test("IS1.sections", "MICRO-INSPECTOR-SEZIONI · Inspector di USM101 (catena): o
   return { pass: r.cont && r.contButtons.length >= 1 && r.contButtons.every((x) => /End in|Survives until/.test(x))
       && !!cont2 && cont2.length >= 1 && cont2.every((x) => /End in|Survives until/.test(x))
       && r.dissolve === "Paradata group" && r.model === "Proxy" && /PD_USM101/.test(r.pg ?? "") && /member/.test(r.pg ?? "")
-      && /propagative/i.test(r.timeSect ?? "") && endRow?.rule === "epoch" && /Medioevo/.test(endRow?.from ?? "") && endRow?.value === "1300"
+      && r.timeSect === "Time" && endRow?.rule === "epoch" && /Medioevo/.test(endRow?.from ?? "") && endRow?.value === "1300"
       && jumped === "Medioevo" && !errors.length, detail: { r, cont2, jumped, errors } };
 });
 
@@ -5707,7 +5917,7 @@ test("IS2.blender", "MICRO-INSPECTOR-SEZIONI p.2 · «Model the proxy in Blender
     await p.waitForTimeout(300);
     return p.evaluate(() => {
       const b = document.querySelector('.insp-proxy [data-cmd="create_proxy_for_unit"]');
-      return b && { disabled: b.disabled, why: document.querySelector(".insp-proxy .insp-blocked span")?.textContent ?? null,
+      return b && { disabled: b.disabled, why: document.querySelector(".insp-proxy [data-blocked-why]")?.getAttribute("aria-label") ?? null,
         fix: document.querySelector(".insp-proxy .insp-blocked-fix")?.textContent ?? null, title: b.title };
     });
   };
@@ -6093,16 +6303,16 @@ test("S6.frame", "S6 · Tempio (copia), Fonti › «Show in the Matrix» su D.02
 test("P1.3dobj", "P1 · Tempio (copia con 3d_obj/ accanto), Spazio: «Link n proxies from 3d_obj/ by name…» per le unità senza proxy, l'anteprima elenca le coppie unità ← file, «Link them» scrive le catene (s3Dgraphy, via bridge) in un passo annullabile, e lo dice nel Log", async () => {
   if (!FS_ROOT) return { pass: false, detail: { why: "FS_ROOT not set" } };
   const em = `${FS_ROOT}/dev33/tempio/EM`;
-  const { p, ctx, errors } = await open({ doc: null, locale: "en" });
+  const { p, ctx, errors } = await open({ doc: null, locale: "en", w: 2000 });
   await p.waitForFunction(() => !!window.__EM_DRAG__, null, { timeout: 20000 });
   await p.evaluate(([d, at]) => window.__EM_DRAG__.openAt(d, at), [JSON.parse(readFileSync(`${em}/Tempio_Giunone_Moneta.em.json`, "utf8")), `${em}/Tempio_Giunone_Moneta.em.json`]);
   await p.waitForTimeout(2500);
   await workspace(p, "space");
   // the epoch whose units are the masonry ones (USM02…): try every epoch until the offer shows
-  const epochs = await p.evaluate(() => [...document.querySelectorAll(".scn-seg button[data-epoch]")].map((b) => b.dataset.epoch));
+  const epochs = (await spaceEpochs(p)).map((e) => e.id);
   let offer = null;
   for (const ep of epochs) {
-    await p.click(`.scn-seg button[data-epoch="${ep}"]`);
+    await spaceEpoch(p, ep);
     await p.waitForTimeout(1500);
     offer = await p.evaluate(() => document.querySelector("[data-action=link-3dobj]")?.textContent ?? null);
     if (offer) break;
@@ -6335,6 +6545,8 @@ const fakeNode = (seen) => ({ pattern: "https://nodo.test/**", handler: async (r
     const good = body.code === "C0DE" && body.redirect_uri === "org.extendedmatrix.emstudio:/oidc-return" && !!body.code_verifier && !body.client_secret;
     return r.fulfill({ status: good ? 200 : 400, headers: h, json: good ? { access_token: "AT-nodo", refresh_token: "RT", expires_in: 900 } : { error: "invalid_grant" } });
   }
+  // MICRO-PT30 · the door asks the node whether this person may open the room
+  if (/\/v1\/rooms\/[^/]+\/open$/.test(u)) return r.fulfill({ status: 200, headers: h, json: { ok: true } });
   if (u.endsWith("/v1/whoami")) {
     seen.whoamiAuth = r.request().headers().authorization ?? null;
     return r.fulfill({ status: 200, headers: h, json: { orcid: ORCID_ID, name: "Test editor A", enforcing: true, auth_mode: "node_password", attested_by: "Nodo di prova" } });
@@ -6431,6 +6643,11 @@ test("AE2.signin", "APRI-IN-EMSTUDIO · desktop senza sessione: lo stesso link a
   p.on("framenavigated", (f) => { if (f === p.mainFrame()) navs.push(f.url()); });
   await p.evaluate((u) => window.__DEEPLINK__(u), APRI());
   await p.waitForTimeout(1200);
+  // MICRO-PT138 · the room's door asks first, in the panel, with the two ways of the node («with ORCID or with
+  // the node's password»); the browser opens on the person's choice, and never by itself
+  const early = await p.evaluate(() => window.__OPENED__.length);
+  await p.locator("#who-menu button", { hasText: /^Log in with ORCID$/ }).first().click();
+  await p.waitForTimeout(1200);
   const opened = await p.evaluate(() => window.__OPENED__.slice());
   const url = opened[0] ? new URL(opened[0]) : null;
   if (url) {
@@ -6439,7 +6656,7 @@ test("AE2.signin", "APRI-IN-EMSTUDIO · desktop senza sessione: lo stesso link a
   }
   const r = await p.evaluate(() => ({ href: location.href, sel: window.__EM_DRAG__.selected(), line: window.__EM_DRAG__.statusLine() }));
   await ctx.close();
-  return { pass: opened.length === 1 && url?.origin === "https://nodo.test" && /\/protocol\/openid-connect\/auth$/.test(url?.pathname ?? "")
+  return { pass: early === 0 && opened.length === 1 && url?.origin === "https://nodo.test" && /\/protocol\/openid-connect\/auth$/.test(url?.pathname ?? "")
       && url?.searchParams.get("redirect_uri") === "org.extendedmatrix.emstudio:/oidc-return"
       && r.href === href0 && !navs.length && n.seen.exchange?.redirect_uri === "org.extendedmatrix.emstudio:/oidc-return"
       && n.seen.sockets.length === 1 && n.seen.sockets[0].includes(ROOM) && !errors.length,
@@ -7091,7 +7308,7 @@ function leftoversOf(says, words, baseline) {
 // spaces that have one, on arrival and after «↺» (which re-makes the windows of
 // a space under the same ids: the surface stayed on the old window object and
 // went on drawing its sheet while the header followed the menu)
-test("TT2.sheets", "MICRO T2 · Tabular: ogni foglio scelto dal menu mostra il SUO contenuto (Warnings → Units → Documents → Warnings e ritorno), nelle finestre Tabular di Stratigrafia, Fonti e Spazio, all'arrivo e dopo «↺»", async () => {
+test("TT2.sheets", "MICRO T2 · Tabular: ogni foglio scelto dal menu mostra il SUO contenuto (Review → Units → Documents → Warnings e ritorno), nelle finestre Tabular di Stratigrafia, Fonti e Spazio, all'arrivo e dopo «↺»", async () => {
   const { p, ctx, errors } = await open({ doc: "TempluMare", locale: "en" });
   await answerAppDialogs(p, true);
   const read = (win) => p.evaluate((w) => {
@@ -7099,10 +7316,10 @@ test("TT2.sheets", "MICRO T2 · Tabular: ogni foglio scelto dal menu mostra il S
     const body = a?.querySelector(".tile-tablebody");
     return { head: a?.querySelector(".win-mode .dd-toggle")?.textContent.replace("▾", "").trim() ?? "",
              issues: !!body?.querySelector("[data-issues-tab]"),
-             th: [...(body?.querySelectorAll("thead th") ?? [])].map((x) => x.textContent.trim()).filter(Boolean).slice(0, 2).join("|") };
+             th: [...(body?.querySelectorAll("thead th") ?? [])].map((x) => x.dataset.ttLabel ?? x.textContent.trim()).filter(Boolean).slice(0, 2).join("|") };
   }, win);
   // what each sheet's OWN content looks like (the first two column heads)
-  const own = { Warnings: (r) => r.issues && r.th === "Severity|Rule",
+  const own = { Review: (r) => r.issues && r.th === "Severity|Rule",
                 Units: (r) => !r.issues && r.th === "ID|Type",
                 Documents: (r) => !r.issues && r.th === "ID|Filename" };
   const pick = async (win, label) => {
@@ -7111,7 +7328,7 @@ test("TT2.sheets", "MICRO T2 · Tabular: ogni foglio scelto dal menu mostra il S
     await p.locator(`.tile-area[data-win="${win}"] .win-mode .dd-menu button`, { hasText: label }).first().click();
     await p.waitForTimeout(400);
   };
-  const tour = ["Warnings", "Units", "Documents", "Warnings", "Documents", "Units", "Warnings"];
+  const tour = ["Review", "Units", "Documents", "Review", "Documents", "Units", "Review"];
   const wrong = [];
   let steps = 0;
   const walk = async (ws, when) => {
@@ -7126,15 +7343,19 @@ test("TT2.sheets", "MICRO T2 · Tabular: ogni foglio scelto dal menu mostra il S
   };
   for (const ws of ["canvas", "provenance", "space"]) {
     await workspace(p, ws);
+    // MICRO-PT138 · «Fonti» is born without a Tabular now: one is put there (in place of its Outliner), as a person does
+    const tab = () => p.evaluate(() => { const D = window.__EM_DRAG__, w = D.wins(); if (!w.some((x) => x.type === "table")) D.retype(w.find((x) => x.type === "outliner").id, "table"); });
+    await tab(); await p.waitForTimeout(300);
     await walk(ws, "arrival");
     // reshape the space (a graph window to DTC), then «↺» puts it back
     const g = await p.evaluate(() => window.__EM_DRAG__.wins().find((x) => x.type === "graph")?.id);
-    await p.locator(`.tile-area[data-win="${g}"] button`, { hasText: /^DTC$/ }).first().click();
+    await graphMode(p, "DTC", g);
     await p.waitForTimeout(400);
     const reset = p.locator(`#workspace-bar .ws-tab[data-ws="${ws}"] .ws-reset`);
     if (!(await reset.count())) { wrong.push(`${ws}: no ↺ after the reshape`); continue; }
     await reset.click();
     await p.waitForTimeout(700);
+    await tab(); await p.waitForTimeout(300);
     await walk(ws, "after ↺");
   }
   await p.screenshot({ path: SHOT("tt2-tabular-dopo-reset") }).catch(() => {});
@@ -7222,16 +7443,18 @@ test("DC1.menu", "DOVE-CHI-MENU p.1 · il File della pagina viene dalla tabella:
   // MICRO-ARCHIVIO-2 · the project's four together under New: Nuovo progetto, Apri progetto, Riordina, Chiudi il progetto
   // MICRO-TIL003 · File on Blender's model: 18 entries in six groups (Open's box is not a command)
   // MICRO-PT57 · «Nuovo progetto ▸» (the EM folders, Oggetto…, Collezione…)
-  const want = ["new", "newKinds", "open", "openReplaceBox", "openProject", "openRecent", "—", "save", "saveAs", "saveAll", "pin", "—",
-    "bringIn", "integrate", "import", "export", "—", "externalData", "cleanUp", "—", "room", "—", "close", "closeProject"];
-  return { pass: JSON.stringify(file) === JSON.stringify(want) && JSON.stringify(edit) === JSON.stringify(["undo", "redo"])
+  // MICRO-PT138 · since then: «Che cosa vuoi fare?…» (MICRO-PT86), «Controlla e ripara…» (MICRO-RIP3), Clean up in Edit
+  // (4 Dec 2026, 2a1f4299: only «Togli dal file gli schemi colori…» stays), the georeference back in File
+  const want = ["new", "doors", "newKinds", "open", "openReplaceBox", "openProject", "openRecent", "checkRepair", "—", "save", "saveAs", "saveAll", "pin", "—",
+    "bringIn", "integrate", "import", "export", "—", "externalData", "cleanFile", "—", "georef", "room", "—", "close", "closeProject"];
+  return { pass: JSON.stringify(file) === JSON.stringify(want) && JSON.stringify(edit) === JSON.stringify(["undo", "redo", "commandSearch"])
       && help.includes("settingsHelp") && help.includes("aboutHelp") && !help.includes("updatesHelp")
       && labels[0] === "Nuovo" && labels.includes("Chiudi") && !errors.length,
     detail: { file, edit, help, labels, errors } };
 });
 
 // ── MICRO-TIL003 (20 nov 2026) · il menù File riordinato sul modello di Blender ─
-test("TIL3.file", "TIL003 · File: «Porta dentro…» apre UNA finestra con tre scelte (file, cartella, DosCo) e Annulla non apre niente; la casella «Sostituisci i file aperti» sotto Apri si spunta senza chiudere il menù; File esterni ▸, Pulizia ▸, Stanza ▸; Esporta ▸ ha la scena Blender, Consolida e Stampa schede; Georeferenziazione è in Strumenti e non più in File (it + en)", async () => {
+test("TIL3.file", "TIL003 · File: «Porta dentro…» apre UNA finestra con tre scelte (file, cartella, DosCo) e Annulla non apre niente; la casella «Sostituisci i file aperti» sotto Apri si spunta senza chiudere il menù; File esterni ▸, Stanza ▸; Esporta ▸ ha la scena Blender, Consolida e Stampa schede; Georeferenziazione è in Strumenti e non più in File (it + en)", async () => {
   const out = {};
   for (const locale of ["it", "en"]) {
     const { p, ctx, errors } = await open({ doc: "catena", locale });
@@ -7279,10 +7502,9 @@ test("TIL3.file", "TIL003 · File: «Porta dentro…» apre UNA finestra con tre
   const pass = it.boxText === "Sostituisci i file aperti" && en.boxText === "Replace the open files"
     && it.afterBox.menuOpen && it.afterBox.ticked && it.roadTicked === "replace" && it.roadUnticked === "open"
     && it.subs.externalData.label === "File esterni" && en.subs.externalData.label === "External data"
-    && it.subs.cleanUp.label === "Pulizia" && en.subs.room.label === "Room"
-    && JSON.stringify(it.subs.externalData.cmds) === JSON.stringify(["relocate", "collect", "revealDoc"])
-    && JSON.stringify(it.subs.cleanUp.cmds) === JSON.stringify(["cleanFile", "reorderProject"])
-    && JSON.stringify(it.subs.room.cmds) === JSON.stringify(["createRoom", "bringIntoRoom"])
+    && /* MICRO-PT138 · «Pulizia ▸» left File on 4 Dec 2026 (2a1f4299): its one command for the file is a line of its own */ it.tools.includes("btn-clean-file") && !it.subs.cleanUp.cmds.length && en.subs.room.label === "Room"
+    && JSON.stringify(it.subs.externalData.cmds) === JSON.stringify(["relocate", "collect", "reorderProject"])
+    && JSON.stringify(it.subs.room.cmds) === JSON.stringify(["createRoom", "bringIntoRoom", "bucketIngest"])
     && JSON.stringify(it.subs.export.cmds) === JSON.stringify(["exportSvg", "exportTtl", "composeFromGraph", "consolidate", "printSheets"])
     && it.blend === "Scena Blender (.blend)…" && en.blend === "Blender scene (.blend)…"
     && it.tools[ix + 1] === "room" && it.geoInFile
@@ -7395,7 +7617,7 @@ test("DC5.settings", "DOVE-CHI-MENU p.5 · Impostazioni per argomento: Generale 
   await ctx.close();
   // «Componenti aggiuntivi» joined the tabs with MICRO-PREPARA-RITOCCHI; MICRO-SEG08: «Estensioni» and
   // «Strumenti di terze parti» (it was «Componenti aggiuntivi») a group of their own, before «Avanzate»
-  return { pass: JSON.stringify(tabs) === JSON.stringify(["Generale", "Identità", "Visualizzatori", "Connessioni", "Estensioni", "Strumenti di terze parti", "Avanzate"])
+  return { pass: JSON.stringify(tabs) === JSON.stringify(["Generale", "Identità", "Visualizzatori", "Connessioni", "Colori", "Vocabolari", "Estensioni", "Strumenti di terze parti", "Avanzate"])
       && ident.advOpen === false && ident.client === "APP-SANDBOX0001" && ident.base === "https://sandbox.orcid.org"
       && JSON.stringify(conn.nodes) === JSON.stringify(["https://em.localhost:8443/em"]) && conn.acts.join("|") === "Rendi predefinito|Modifica|Prova|Rimuovi"
       && !conn.room && !conn.signin && conn.host === "192.168.1.5" && conn.port === "8790"
@@ -7456,6 +7678,7 @@ test("DC6.num", "DOVE-CHI-MENU p.6 · il campo numerico di Blender, con eventi s
   r.column = { n: all.length - n0, last: all.at(-1), vals: [await val("p.x"), await val("p.y"), await val("p.z")] };
   r.commits = all;
   // the N panel's 3D cursor is the same field
+  await p.setViewportSize({ width: 2400, height: 1100 });   // MICRO-PT138 · the N tab waits behind «⋯» in a small 3D view (MICRO-SEG31)
   await workspace(p, "space");
   await p.waitForTimeout(1200);
   if (!await p.$('.scn-npanel:not(.hidden) [data-field^="cursor."]')) { await p.click(".scn-ntab").catch(() => {}); await p.waitForTimeout(600); }
@@ -7509,7 +7732,7 @@ test("DC7.updates", "DOVE-CHI-MENU p.7 · «Controlla aggiornamenti…» chiede 
 });
 
 // ── MICRO-PULIZIA-INTERFACCIA (20 ott 2026) ─────────────────────────────────
-test("PU1.strip", "PULIZIA p.1 · barra del nome: niente «em.json»; un pallino accanto al nome quando ci sono modifiche (tooltip «Modifiche non salvate · ⌘S»), il pallino salva e il salvataggio lo dice; «Pubblica…» grigio con il perché; «Progetto vN» senza impronta, l'impronta nel tooltip", async () => {
+test("PU1.strip", "PULIZIA p.1 · barra del nome: niente «em.json»; un pallino accanto al nome quando ci sono modifiche (tooltip «Modifiche non salvate · ⌘S»), il pallino salva e il salvataggio lo dice; «Pubblica…» grigio con il perché; «Versione N» senza impronta, l'impronta nel tooltip", async () => {
   const { p, ctx, errors } = await open({ doc: "catena", locale: "it" });
   const st = () => p.evaluate(() => { const d = document.getElementById("dirty-dot"), v = document.getElementById("project-version"), pub = document.getElementById("ns-publish");
     return { save: !!document.getElementById("ns-save"), dot: !!d && !d.classList.contains("hidden"), tip: d?.title ?? "", aria: d?.getAttribute("aria-label") ?? "",
@@ -7527,11 +7750,12 @@ test("PU1.strip", "PULIZIA p.1 · barra del nome: niente «em.json»; un pallino
   const toast = await p.evaluate(() => document.getElementById("toast").innerText);
   await ctx.close();
   const pass = !r0.save && r1.dot && r1.inStrip && /Modifiche non salvate · (⌘S|Ctrl\+S)/.test(r1.tip) && r1.aria === r1.tip
-    && !!file && !r2.dot && /^Salvato: /.test(toast)
+    && !!file && !r2.dot && // MICRO-PT138 · a page that cannot write the file says a copy was downloaded, never «Salvato»
+    /^È stata scaricata una copia «.+» — il file aperto NON è stato sovrascritto/.test(toast)
     // MICRO-UI3 E · «Pubblica…» is an action now (its own flow), not a grey door:
     // its tooltip still says what is missing, or that the delivery is phase 2
     && r0.pub === null && /serve: |fase 2/.test(r0.pubTip)
-    && (!r2.ver || (/^Progetto v\d+$/.test(r2.ver) && /sha256:/.test(r2.verTip) && /Fissa versione/.test(r2.verTip)))
+    && (!r2.ver || (/^Versione \d+$/.test(r2.ver) && /sha256:/.test(r2.verTip) && /Fissa versione/.test(r2.verTip)))
     && !errors.length;
   return { pass, detail: { r0, r1, r2, file, toast, errors } };
 });
@@ -7644,7 +7868,7 @@ test("PU4.header", "PULIZIA p.4 · testata del grafo: Ricalcola layout è un'ico
     return { acts, more: !!tg, items, caretItems, text: b.innerText };
   });
   const matrix = await bar();
-  await p.evaluate(() => [...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar button')].find((b) => b.offsetParent && !b.closest(".dd-menu") && b.textContent.trim() === "Grafo")?.click());
+  await graphMode(p, "Liquid Graph", "canvas:1");   // MICRO-PT138 · «Grafo» is «Liquid Graph»
   await p.waitForTimeout(800);
   const graph = await bar();
   await p.evaluate(() => [...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar button')].find((b) => b.offsetParent && !b.closest(".dd-menu") && b.textContent.trim() === "Matrix")?.click());
@@ -7712,7 +7936,7 @@ test("PU6.inspector", "PULIZIA p.6 · Inspector: ogni sezione si chiude col tria
   r.toggles = await p.evaluate((I) => [...document.querySelector(I).querySelectorAll("h3.insp-sect")].every((h) => !!h.querySelector("button.insp-sect-toggle[aria-expanded]")), I);
   r.openWith = await p.evaluate((I) => [...document.querySelector(I).querySelectorAll(".insp-openwith [data-openwith]")].map((b) => ({ svg: !!b.querySelector("svg"), aria: b.getAttribute("aria-disabled"), disabled: b.disabled, tip: b.title })), I);
   // close «Connections» on a unit; another unit shows it closed, a property does not
-  await p.evaluate((I) => [...document.querySelector(I).querySelectorAll(".insp-sect-toggle")].find((b) => /Connections/.test(b.textContent))?.click(), I);
+  await p.evaluate((I) => [...document.querySelector(I).querySelectorAll(".insp-sect-toggle")].find((b) => /Connessioni|Connections/.test(b.textContent))?.click(), I);
   const sameType = await p.evaluate(() => { const g = JSON.parse(window.__EM_DRAG__.graphJson()); const t0 = g.nodes.find((n) => n.id === "USM101")?.node_type;
     return g.nodes.find((n) => n.id !== "USM101" && n.node_type === t0)?.id ?? null; });
   if (sameType) await pick(p, sameType);
@@ -7720,13 +7944,13 @@ test("PU6.inspector", "PULIZIA p.6 · Inspector: ogni sezione si chiude col tria
   r.otherUnitClosed = await p.evaluate((I) => [...document.querySelector(I).querySelectorAll("h3.insp-sect.closed")].map((h) => h.textContent.replace(/[▾▸]/, "").trim()), I);
   // the search opens the closed section holding a match, and hides the rest
   // a word that only the closed «Connections» holds: its first relation's name
-  r.word = await p.evaluate((I) => { const h = [...document.querySelector(I).querySelectorAll("h3.insp-sect")].find((x) => /Connections/.test(x.textContent));
+  r.word = await p.evaluate((I) => { const h = [...document.querySelector(I).querySelectorAll("h3.insp-sect")].find((x) => /Connessioni|Connections/.test(x.textContent));
     return h?.nextElementSibling?.querySelector(".insp-group-title")?.textContent.replace(/\s*\(\d+\)$/, "") ?? "is after"; }, I);
-  await p.fill(`${I} .insp-search-input`, r.word);
+  await p.fill(`${I} .win-search-q`, r.word);
   await p.waitForTimeout(200);
   r.search = await p.evaluate((I) => ({ visible: [...document.querySelector(I).querySelectorAll("h3.insp-sect")].filter((h) => h.offsetParent).map((h) => h.textContent.replace(/[▾▸]/, "").trim()),
     opened: document.querySelector(I).querySelectorAll(".insp-sect-body[data-search-open]:not([hidden])").length }), I);
-  await p.fill(`${I} .insp-search-input`, "");
+  await p.fill(`${I} .win-search-q`, "");
   await p.evaluate(() => localStorage.removeItem("emstudio.inspSections"));
   // a property without a reading: «Interpretazione» with the extractor's glyph; the buttons at 280 / 400 px
   const prop = await p.evaluate(() => { const g = JSON.parse(window.__EM_DRAG__.graphJson());
@@ -7745,8 +7969,8 @@ test("PU6.inspector", "PULIZIA p.6 · Inspector: ogni sezione si chiude col tria
   const interp = (r.acts[280] ?? []).find((a) => /Interpretazione/.test(a.t));
   const pass = r.toggles && hist >= 0 && dz === r.order.length - 1 && dz > hist
     && r.openWith.length === 3 && r.openWith.every((x) => x.svg && x.aria === "true" && !x.disabled && / — .{10,}/.test(x.tip))
-    && !!sameType && r.otherUnitClosed.some((x) => /Connections/.test(x))
-    && r.search.visible.length === 1 && /Connections/.test(r.search.visible[0]) && r.search.opened === 1
+    && !!sameType && r.otherUnitClosed.some((x) => /Connessioni|Connections/.test(x))
+    && r.search.visible.length === 1 && /Connessioni|Connections/.test(r.search.visible[0]) && r.search.opened === 1
     && (!prop || (!!interp && interp.glyph && [280, 400].every((w) => r.acts[w].every((a) => a.h <= 34))))
     && !errors.length;
   return { pass, detail: { ...r, prop, sameType, errors } };
@@ -7944,17 +8168,23 @@ test("NB3.index", "NARRATIVA-BLOCCHI p.3 · una narrativa esistente non si tocca
   await p.waitForTimeout(600);
   const state = () => p.evaluate(() => JSON.stringify(JSON.parse(window.__EM_DRAG__.graphJson()).nodes.find((n) => n.node_type === "narrative").data));
   const before = await state();
-  const btn = p.locator('[data-nidxact="standard"]').first();
-  const r = { offered: await btn.count(), tip: await btn.getAttribute("title").catch(() => null) };
+  // MICRO-PT138 · behind the Index's one «+ Aggiungi…» since 13 Nov 2026 (a2b6fad6)
+  const menu = async () => { await p.click('[data-nidxact="add"]'); await p.waitForTimeout(250); };
+  const item = () => p.locator("button:visible, [role=menuitem]:visible", { hasText: "Blocchi standard" });
+  await menu();
+  const btn = item().first();
+  const r = { offered: await item().count(), tip: await btn.getAttribute("title").catch(() => null), text: await btn.textContent().catch(() => null) };
   await btn.click();
   await p.waitForTimeout(600);
   r.blocks = await p.evaluate(() => [...document.querySelectorAll(".nv-query")].map((b) => b.dataset.query));
-  r.offeredAfter = await p.locator('[data-nidxact="standard"]').count();
+  await menu();
+  r.offeredAfter = await item().filter({ hasNot: p.locator("[aria-disabled=true]") }).and(p.locator(":not([aria-disabled=true]):not(:disabled)")).count();
+  await p.keyboard.press("Escape");
   await p.evaluate(() => window.__EM_DRAG__.undo());
   await p.waitForTimeout(500);
   r.restored = (await state()) === before;
   await ctx.close();
-  const pass = r.offered === 1 && /Storia delle ricerche/.test(r.tip ?? "") && r.blocks.length === 3 && r.offeredAfter === 0 && r.restored && !errors.length;
+  const pass = r.offered === 1 && /Storia delle ricerche/.test(`${r.tip} ${r.text}`) && r.blocks.length === 3 && r.offeredAfter === 0 && r.restored && !errors.length;
   return { pass, detail: { ...r, errors } };
 });
 
@@ -8055,15 +8285,26 @@ test("VU2.versions", "VIEWER-SPAZIO-EMTREE p.2 · nessuna versione alta da sola:
 
 test("VS2.viewer-gestures", "VIEWER-SPAZIO-EMTREE p.2 · Viewer: il clic semplice non seleziona (è degli strumenti), Alt+clic seleziona la mesh e il Viewer resta sul documento intero, il doppio clic porta centro e zoom sul punto senza selezionare né isolare", async () => {
   const { p, ctx, errors } = await openV33();
-  const w = await viewerIn(p, "inspector");
+  const w = await viewerIn(p, "graph");
   const d01 = await v33Id(p, "D.01");
   await p.evaluate((d) => window.__EM_DRAG__.select(d), d01);
   await p.waitForFunction((x) => window.__EM_DRAG__.viewerState(x)?.scene?.framed, w, { timeout: 60000 }).catch(() => {});
   await p.waitForTimeout(2500);
+  // MICRO-PT138 · D.01 opens on its tileset, whose tiles a pick does not name (one mesh is not one model): the
+  // lightest models are chosen in «Versions», as VU3 does
+  const area = `.tile-area[data-win="${w}"]`;
+  const light = await p.evaluate((a) => [...document.querySelectorAll(`${a} select[data-vw-versions] option`)].map((o) => o.value).find((v) => !v.startsWith("tileset:")) ?? null, area);
+  if (light) {
+    await p.selectOption(`${area} select[data-vw-versions]`, light);
+    await p.waitForFunction((x) => (window.__EM_DRAG__.viewerState(x)?.scene?.events ?? []).some((e) => e.what === "drawn"), w, { timeout: 60000 }).catch(() => {});
+    await p.click(`${area} [data-vw-fit]`).catch(() => {});
+    await p.waitForTimeout(1500);
+  }
   const at = await p.evaluate((x) => {
-    const host = document.querySelector(`.tile-area[data-win="${x}"] .vw-scene`), cv = host?.querySelector("canvas");
+    const host = document.querySelector(`.tile-area[data-win="${x}"] .vw-scene`), cv = host?.querySelector("canvas.scn-canvas") /* the worker's own lies under it */;
     if (!cv) return null; const b = cv.getBoundingClientRect();
-    for (const fy of [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65]) for (const fx of [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65]) {
+    const fs = [0.5]; for (let d = 0.03; d <= 0.45; d += 0.03) fs.push(0.5 - d, 0.5 + d);
+    for (const fy of fs) for (const fx of fs) {
       const px = Math.round(b.x + b.width * fx), py = Math.round(b.y + b.height * fy);
       if (document.elementFromPoint(px, py) !== cv) continue;
       const h = host.__spaceHit?.(px, py); if (h) return { px, py, h };
@@ -8116,8 +8357,10 @@ test("VS3.tools", "VIEWER-SPAZIO-EMTREE p.3 · gli strumenti di annotazione a sc
   await look(alone, "D.01", "aloneD01"); await look(alone, "D.11", "aloneD11");
   await p.screenshot({ path: SHOT("vs3-alone-d11") }).catch(() => {});
   await ctx.close();
-  const T3 = "elevation,impost,plane3,planeFace,line,polyline", TI = "rect,polygon";
-  const pass = String(r.fontiD01) === T3 && String(r.aloneD01) === T3 && String(r.fontiD11) === TI && String(r.aloneD11) === TI
+  // MICRO-PT138 · after the six of the case: the alignment (MICRO-PX6) and the tools of the packages in use (`pkg:…`)
+  const six = (l) => String((l ?? []).filter((x) => !x.startsWith("pkg:")));
+  const T3 = "elevation,impost,plane3,planeFace,line,polyline,alignment", TI = "rect,polygon";
+  const pass = six(r.fontiD01) === T3 && six(r.aloneD01) === T3 && String(r.fontiD11) === TI && String(r.aloneD11) === TI
     && String(r.fontiPdf) === "rect:off,polygon:off" && /PDF/.test(r.pdfNote ?? "") && !errors.length;
   return { pass, detail: { ...r, errors } };
 });
@@ -8212,7 +8455,7 @@ test("VS6.emtree", "VIEWER-SPAZIO-EMTREE p.6 · l'EMtree: un file per riga col s
 
 test("VU3.quota", "VIEWER-UNICO p.4 · un punto quota sul 3D di D.01 crea l'estrattore del documento (coordinate del documento, il valore letto), il segno nella scena, la riga in «Estrazioni da questo documento»; «Interpretazione» lo collega a una proprietà; un annulla per gesto", async () => {
   const { p, ctx, errors } = await openV33();
-  const w = await viewerIn(p, "outliner");
+  const w = await viewerIn(p, "graph") /* the wide window: in the narrow one the tools leave the scene 31 px (PT138) */;
   const d01 = await v33Id(p, "D.01");
   await p.evaluate((d) => window.__EM_DRAG__.select(d), d01);
   await p.waitForFunction((x) => window.__EM_DRAG__.viewerState(x)?.scene?.framed, w, { timeout: 60000 }).catch(() => {});
@@ -8233,9 +8476,9 @@ test("VU3.quota", "VIEWER-UNICO p.4 · un punto quota sul 3D di D.01 crea l'estr
   // suite's load that came after the fixed 3 s (MICRO-SUITE-VERDE)
   await p.waitForSelector(`${area} [data-tool="elevation"]`, { state: "visible", timeout: 90000 }).catch(() => {});
   await p.click(`${area} [data-tool="elevation"]`);
-  const box = await p.locator(`${area} .vw-scene canvas`).first().boundingBox();
+  const box = await p.locator(`${area} .vw-scene canvas`).last().boundingBox();
   const at = await p.evaluate(([x, b]) => {
-    const host = document.querySelector(`.tile-area[data-win="${x}"] .vw-scene`), cv = host.querySelector("canvas");
+    const host = document.querySelector(`.tile-area[data-win="${x}"] .vw-scene`), cv = host.querySelector("canvas.scn-canvas");
     // the whole canvas, from its centre out: in this small Viewer the tileset is
     // framed by its root volume and the model may lie at its lower edge, with
     // only air in the middle band (measured, MICRO-SUITE-VERDE)
@@ -8425,8 +8668,8 @@ test("VU6.tables", "VIEWER-UNICO p.6 · Risorse, Interpretazioni, Combinatori ne
 async function spaceV33(p, epoch = "II") {
   await p.click(`#workspace-bar .ws-tab[data-ws="space"]`);
   await p.waitForFunction(() => document.querySelector(".scn-host")?.dataset.ready === "1", null, { timeout: 60000 });
-  const ep = await p.evaluate((pre) => [...document.querySelectorAll(".scn-seg button[data-epoch]")].find((b) => b.textContent.trim().startsWith(pre))?.dataset.epoch, epoch);
-  if (ep) await p.click(`.scn-seg button[data-epoch="${ep}"]`);
+  const ep = (await spaceEpochs(p)).find((e) => e.name.startsWith(epoch))?.id;
+  if (ep) await spaceEpoch(p, ep);
   for (let i = 0; i < 200; i++) {
     const n = await p.evaluate(() => (document.querySelector(".scn-host")?.__space?.() ?? []).filter((x) => x.as === "pending").length);
     if (!n) break;
@@ -8435,16 +8678,16 @@ async function spaceV33(p, epoch = "II") {
   await p.evaluate(() => document.querySelector("[data-frame]")?.click());
   await p.waitForTimeout(1500);
 }
-const spaceHitOf = (p, kind) => p.evaluate((k) => {
+const spaceHitOf = (p, kind, under = false) => p.evaluate(([k, under]) => {
   const h = document.querySelector(".scn-host"); const r = h.querySelector("canvas").getBoundingClientRect();
   for (let gy = 0.3; gy <= 0.8; gy += 0.03) for (let gx = 0.25; gx <= 0.75; gx += 0.03) {
     // whole pixels: a page event's coordinates are, and a grazing roof is a metre deep in 0.3 px
     const x = Math.round(r.left + r.width * gx), y = Math.round(r.top + r.height * gy);
     if (document.elementFromPoint(x, y)?.tagName !== "CANVAS") continue;
-    const hit = h.__spaceHit(x, y); if (hit && hit.kind === k) return { x, y, hit };
+    const hit = h.__spaceHit(x, y); if (hit && hit.kind === k && (!under || h.__spaceHitsAll(x, y).some((q) => q.kind === "proxy"))) return { x, y, hit };
   }
   return null;
-}, kind);
+}, [kind, under]);
 
 test("VS1.gestures", "VIEWER-SPAZIO-EMTREE p.1 · Spazio: il clic seleziona il proxy (anche sotto la mesh), Alt+clic la mesh, il doppio clic porta centro e zoom sul punto senza selezionare né isolare (rapido e lento); il «?» e la mappa dei tasti dicono la regola", async () => {
   const { p, ctx, errors } = await openV33();
@@ -8453,7 +8696,7 @@ test("VS1.gestures", "VIEWER-SPAZIO-EMTREE p.1 · Spazio: il clic seleziona il p
   const cam = () => p.evaluate(() => document.querySelector(".scn-host").__spaceCamState());
   const home = await cam();
   const r = {};
-  const px = await spaceHitOf(p, "proxy"), rm = await spaceHitOf(p, "rm");
+  const px = await spaceHitOf(p, "proxy"), rm = await spaceHitOf(p, "rm", true);   // a mesh with a proxy UNDER it: a roof with none selects nothing
   // Escape redraws the scene: a click before it answers again hits nothing (measured on a loaded run)
   const reset = async () => { await p.evaluate((c) => document.querySelector(".scn-host").__spaceSetCam(c), home); await p.keyboard.press("Escape"); await p.waitForTimeout(300);
     await p.waitForFunction(([a, b]) => { const h = document.querySelector(".scn-host"); return h.__spaceHit(a.x, a.y)?.kind === "rm" && h.__spaceHit(b.x, b.y)?.kind === "proxy"; }, [rm, px], { timeout: 10000 }).catch(() => {});
@@ -8576,7 +8819,7 @@ test("WP1.windows", "PERCORSI-WINDOWS p.1/p.2 · Templu Mare v4 aperto da C:\\�
   const at = asked.filter((a) => a.url.startsWith("/fs/at/"));
   const doc = asked.find((a) => a.url === "/fs/doc");
   const pass = doc?.status === 200 && at.length > 0 && at.every((a) => a.url.startsWith(`/fs/at/${WIN_STUDY}/`) && a.status >= 200 && a.status < 300)
-    && drawn["rm/mesh"] === 10 && drawn["rm/tiles"] === 1 && drawn["proxy/mesh"] === 5 && !drawn["rm/label"] && !drawn["proxy/label"]
+    && drawn["rm/mesh"] === 10 && drawn["rm/tiles"] === 1 && drawn["proxy/mesh"] === 13 /* born ∪ survived in the epoch (13 Nov 2026, 4d18424a): 5 born, 8 surviving */ && !drawn["rm/label"] && !drawn["proxy/label"]
     && !miss.some((m) => /mancante/.test(m)) && !errors.length;
   return { pass, detail: { doc, asked: at.length, notOk: at.filter((a) => !(a.status >= 200 && a.status < 300)).slice(0, 3), first: at[0], drawn, miss, errors } };
 });
@@ -8756,26 +8999,31 @@ async function wmOpen({ tauri = false, refuse = false } = {}) {
   return { p, ctx, errors, asked, drawn, bport };
 }
 
-test("WM1.loadfail", "WINDOWS-MODELLI p.1 · un modello che non arriva lo dice: con il bridge che non serve le cartelle dello studio (/fs/doc rifiutato, ogni modello 403) il Log ha una riga per i 10 RM, i 5 proxy e il tileset del XX sec — nome, url con la base del bridge, HTTP 403, «il bridge non serve la cartella» — più la riga di /fs/doc; nell'Outliner i modelli hanno il segno ⚠ con il motivo", async () => {
+test("WM1.loadfail", "WINDOWS-MODELLI p.1 · un modello che non arriva lo dice: con il bridge che non serve le cartelle dello studio (/fs/doc rifiutato, ogni modello 403) il Log ha una riga per i 10 RM, i 13 proxy e il tileset del XX sec — nome, url con la base del bridge, HTTP 403, «il bridge non serve la cartella» — più la riga di /fs/doc; nell'Outliner i modelli hanno il segno ⚠ con il motivo", async () => {
   const { p, ctx, errors, drawn } = await wmOpen({ refuse: true });
-  await p.waitForTimeout(6000);   // the tileset's root waits 8 s before it is given up on
+  await p.waitForFunction(() => document.querySelector(".scn-host").__space().filter((x) => x.kind === "rm" && x.as === "label").length >= 10,
+    null, { timeout: 60000 }).catch(() => {});
+  await p.waitForFunction(() => document.querySelectorAll(".uo-fail, .sol-fail").length >= 10, null, { timeout: 20000 }).catch(() => {});
+  const marks = await p.evaluate(() => [...document.querySelectorAll(".uo-fail, .sol-fail")].map((e) => e.title));
+  const drawnNow = await p.evaluate(() => { const c = {}; for (const x of document.querySelector(".scn-host").__space()) c[`${x.kind}/${x.as}`] = (c[`${x.kind}/${x.as}`] ?? 0) + 1; return c; });
+  // a container's tileset is asked when it is to be drawn (MICRO-TIL08): chosen here, «Tileset», and its
+  // file refused is said as the others' (its root waits 8 s before it is given up on)
+  await p.evaluate(() => window.__EM_DRAG__.select("rmgroup_Survey2015")); await p.waitForTimeout(800);
+  await p.locator('.alt-seg[data-alt-mode="rmgroup_Survey2015"] button[data-v="tileset"]').first().click();
+  await p.waitForFunction(() => window.__EM_DRAG__.log().some((e) => /Modello non caricato.*TempluMare\.3tz/.test(e.message)), null, { timeout: 40000 }).catch(() => {});
   const log = await p.evaluate(() => window.__EM_DRAG__.log().map((e) => `${e.level} ${e.message}`));
   // MICRO-SEG14 p.2 · the marks are the one Outliner's (the scene's own panel is retired)
-  const marks = await p.evaluate(() => [...document.querySelectorAll(".uo-fail, .sol-fail")].map((e) => e.title));
   // a refused model is marked, the scene is drawn again and asks again before
   // it settles on the label: what is drawn is read when the ten labels are
   // there (measured: read at the opening, some were still «pending» — they all
   // became labels a few seconds later; MICRO-SUITE-VERDE)
-  await p.waitForFunction(() => document.querySelector(".scn-host").__space().filter((x) => x.kind === "rm" && x.as === "label").length >= 10,
-    null, { timeout: 60000 }).catch(() => {});
   const later = await p.evaluate(() => document.querySelector(".scn-host").__space().filter((x) => x.kind === "rm").map((x) => `${x.as}:${x.state}`));
-  const drawnNow = await p.evaluate(() => { const c = {}; for (const x of document.querySelector(".scn-host").__space()) c[`${x.kind}/${x.as}`] = (c[`${x.kind}/${x.as}`] ?? 0) + 1; return c; });
   await p.screenshot({ path: SHOT("wm1-loadfail") }).catch(() => {});
   await ctx.close();
   const lines = log.filter((l) => /^warn Modello non caricato: /.test(l));
   const base = WP_BRIDGE.replace("127.0.0.1", "127.0.0.1");
-  const pass = lines.length === 16 && lines.every((l) => l.includes(`${base}/fs/at/C:/Users/Utente/`) && /· HTTP 403 · il bridge non serve la cartella di questo file \(403\)$/.test(l))
-    && lines.some((l) => /tileset\.json/.test(l)) && log.some((l) => /^warn Il bridge non ha servito le cartelle del documento aperto .*404\) not an em\.json/.test(l))
+  const pass = lines.length === 24 /* 10 RM, 13 proxies (born ∪ survived, 4d18424a), the tileset */ && lines.every((l) => l.includes(`${base}/fs/at/C:/Users/Utente/`) && /· HTTP 403 · il bridge non serve la cartella di questo file \(403\)$/.test(l))
+    && lines.some((l) => /TempluMare\.3tz/.test(l)) && log.some((l) => /^warn Il bridge non ha servito le cartelle del documento aperto .*404\) not an em\.json/.test(l))
     && marks.length >= 10 && marks.every((m) => /il bridge non serve la cartella/.test(m)) && drawnNow["rm/label"] === 10 && !errors.length;
   return { pass, detail: { lines: lines.length, first: lines[0], doc: log.find((l) => /fs\/doc/.test(l)), marks: marks.length, drawn, drawnNow, later, errors } };
 });
@@ -8787,8 +9035,8 @@ test("WM2.port", "WINDOWS-MODELLI p.2 · la pagina come il desktop (IPC simulato
   await ctx.close();
   const at = asked.filter((a) => a.path.startsWith("/fs/at/"));
   const pass = asked.length > 0 && asked.every((a) => a.port === bport) && at.length > 0 && at.every((a) => a.path.startsWith(`/fs/at/${WM_STUDY}/`))
-    && at.some((a) => /cesium\/TempluMare\/(tileset\.json|Data\/)/.test(a.path))
-    && drawn["rm/mesh"] === 10 && drawn["rm/tiles"] === 1 && drawn["proxy/mesh"] === 5 && !marks && !warn && !errors.length;
+    && at.some((a) => /cesium\/TempluMare(\.3tz$|\/(tileset\.json|Data\/))/.test(a.path))
+    && drawn["rm/mesh"] === 10 && drawn["rm/tiles"] === 1 && drawn["proxy/mesh"] === 13 /* born ∪ survived in the epoch (13 Nov 2026, 4d18424a): 5 born, 8 surviving */ && !marks && !warn && !errors.length;
   return { pass, detail: { ports: [...new Set(asked.map((a) => a.port))], bport, asked: asked.length, fsAt: at.length, drawn, marks, warn, errors } };
 });
 
@@ -8903,7 +9151,7 @@ test("IP2.failmenu", "INSTALLER-PULSANTE p.2 · nell'Outliner dello Spazio il se
   return { pass, detail: { mark, menu, asked, rowCount, ctxMenu: ctxMenu.slice(0, 4), errors } };
 });
 
-test("IP3.level", "INSTALLER-PULSANTE p.3 · il bridge che risponde è di un livello diverso da BRIDGE_LEVEL_WANTED: una riga nel Log (con url, PID e da quando) e un avviso — sul desktop «Il bridge che risponde è di una versione diversa (33 invece di 35): chiudi i processi em-bridge e riapri EMStudio», nel browser «…rilancialo (./dev.sh)»; detto una volta; il bridge di questo albero non dice niente", async () => {
+test("IP3.level", "INSTALLER-PULSANTE p.3 · il bridge che risponde è di un livello diverso da BRIDGE_LEVEL_WANTED: una riga nel Log (con url, PID e da quando) e un avviso — sul desktop «Il bridge che risponde è di una versione diversa (33 invece di 35): chiudi i processi em-bridge e riapri EMStudio», nel browser «…ricarica la pagina; se resta, avvisa chi amministra il nodo» (testi per chi usa l'app: MICRO-COR03, 19 nov 2026, c8a4422d); detto una volta; il bridge di questo albero non dice niente", async () => {
   const wanted = Number(/const BRIDGE_LEVEL_WANTED = (\d+)/.exec(readFileSync(new URL("../src/main.ts", import.meta.url), "utf8"))[1]);
   const old = { pattern: `${BRIDGE}/health`, handler: (route) => route.fulfill({ status: 200,
     headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
@@ -8957,7 +9205,7 @@ test("IP3.level", "INSTALLER-PULSANTE p.3 · il bridge che risponde è di un liv
   await c.ctx.close();
   const desk = `Il bridge che risponde è di una versione diversa (33 invece di ${wanted}): chiudi i processi em-bridge e riapri EMStudio`;
   const pass = wd.log.length === 1 && wd.log[0].startsWith(`warn ${desk} (${BRIDGE} · PID 4242 · acceso da 2026-10-20T08:00:00)`) && (wd.toast ?? "").startsWith(desk)
-    && wa.log.length === 1 && /^warn Il bridge che risponde è di una versione diversa \(33 invece di \d+\): rilancialo \(\.\/dev\.sh\)/.test(wa.log[0])
+    && wa.log.length === 1 && /^warn Il servizio che risponde è di una versione diversa \(33 invece di \d+\): ricarica la pagina; se resta, avvisa chi amministra il nodo/.test(wa.log[0])
     && wc.log.length === 0 && !errors.length && !a.errors.length && !c.errors.length;
   return { pass, detail: { wanted, desktop: wd, browser: wa, thisTree: wc, errors: [...errors, ...a.errors, ...c.errors] } };
 });
@@ -9098,7 +9346,7 @@ test("PO2.head", "PANNELLI-OVERLAY p.2 · il Tabular ha una sola riga di testa (
 /** the Tabular's «⋯»: absent, or the items it lists when opened */
 async function poMenu(p) {
   const T = '.tile-area[data-win="space:models"] > .tile-bar';
-  if (!(await p.locator(`${T} .win-more`).count())) return null;
+  if (!(await p.locator(`${T} .win-more:visible`).count())) return null;   // drawn only when it has something
   await p.click(`${T} .win-more`); await p.waitForTimeout(200);
   const items = await p.evaluate((T) => [...document.querySelectorAll(`${T} .win-menu .dd-menu button`)].map((b) => b.textContent.trim()), T);
   await p.keyboard.press("Escape"); await p.evaluate((T) => document.querySelector(`${T} .win-menu .dd-menu`)?.classList.add("hidden"), T);
@@ -9125,13 +9373,16 @@ test("PO3.menu", "PANNELLI-OVERLAY p.3 · il «⋯» del Tabular: senza em.json 
   await a.ctx.close();
   const b = await poOpen({ doc: "TempluMare", locale: "it" });
   await poSheet(b.p, "Units"); out.itUnits = await poMenu(b.p);
-  out.itHeads = await b.p.evaluate(() => [...document.querySelectorAll('.tile-area[data-win="space:models"] table.emdata-table thead tr:first-child th')].map((th) => th.textContent.trim()).filter(Boolean));
+  out.itHeads = await headTexts(b.p, '.tile-area[data-win="space:models"] table.emdata-table');
   await poSheet(b.p, "Claims"); out.itClaims = await poMenu(b.p);
   await b.ctx.close();
   const eq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
-  const pass = empty === null && eq(opened, ["Add row"]) && eq(out.units, ["Add row"]) && eq(out.unitsRow, ["Add row", "Delete the current row"])
-    && eq(out.claims, ["Add a claim"]) && out.models === null && out.issues === null
-    && eq(out.itUnits, ["Aggiungi riga"]) && eq(out.itClaims, ["Aggiungi claim"]) && out.itHeads.includes("Nome") && out.itHeads.includes("Prima epoca")
+  // MICRO-PT138 · «Comfortable rows», the density of every sheet, joined the «⋯» with MICRO-SPAZIO-COMPATTO
+  // (30 Oct 2026, 42d67abc): it is there everywhere, the rest is as before
+  const D = "Comfortable rows", Di = "Righe comode";
+  const pass = empty === null && eq(opened, ["Add row", D]) && eq(out.units, ["Add row", D]) && eq(out.unitsRow, ["Add row", "Delete the current row", D])
+    && eq(out.claims, ["Add a claim", D]) && eq(out.models, [D]) && eq(out.issues, [D])
+    && eq(out.itUnits, ["Aggiungi riga", Di]) && eq(out.itClaims, ["Aggiungi claim", Di]) && out.itHeads.includes("Nome") && out.itHeads.includes("Prima epoca")
     && !a.errors.length && !b.errors.length;
   return { pass, detail: { ...out, errors: [...a.errors, ...b.errors] } };
 });
@@ -9238,7 +9489,7 @@ test("GL1.glyphs", "GLIFI-OVERLAY p.1 · i glifi decorativi non superano 0,75 de
   await glFrame(p, 0.6); out.mid = await read();
   const rect = await glFrame(p, 0.4); out.between = await read();
   // a chip still answers a click: it solos its group
-  const chip = await p.evaluate(() => window.__EM_DRAG__.pdChips()[0] ?? null);
+  const chip = await p.evaluate((r) => window.__EM_DRAG__.pdChips().find((c) => c.x > 80 && c.y > 80 && c.x + c.w < r.w - 80 && c.y + c.h < r.h - 80) ?? null, rect);   // one in view: the first drawn may lie off the canvas since engine v5
   if (chip) {
     await p.mouse.click(rect.x + chip.x + chip.w / 2, rect.y + chip.y + chip.h / 2);
     await p.waitForTimeout(800);
@@ -9948,6 +10199,7 @@ const geoOpen = async () => {
   return { p, ctx, errors, asked };
 };
 const geoOn = async (p) => {
+  await spaceMore(p);
   await p.click('.scn-geo-col [data-geo="toggle"]');
   await p.waitForFunction(() => document.querySelector(".scn-host")?.__geo?.()?.ready, null, { timeout: 30000 });
 };
@@ -10002,7 +10254,9 @@ test("GG1.globe", "GEOGLOBO p.1 · il GT16 sul globo: «Territory» misura l'anc
     await p.waitForTimeout(40);
   }
   out.up = (await geoState(p)).lastSwitch;
-  await p.click('.scn-geo-col [data-geo="site"]');
+  // «Vai al sito»: in the head's «⋯» since MICRO-SEG15 (21 Nov 2026, b0c95546)
+  await p.locator('.tile-area:has(.scn-host) > .tile-bar [data-act="more"]').first().click(); await p.waitForTimeout(250);
+  await p.locator('[data-s3="go-site"]:visible').first().click();
   await p.waitForTimeout(300);
   g = await geoIdle(p);
   out.landed = { mode: g.mode, alt: Math.round(g.altitude) };
@@ -10171,17 +10425,20 @@ test("GG6.hands", "GLOBO-INTERAZIONE p.2 · le mani di Google Earth nel Globo e 
   // the page per event (the state and where the site is), not three — under the
   // whole suite's load four round trips per event made gaps of more than 300 ms,
   // the burst ended early and the hand-off came above 2.5 km (MICRO-SUITE-VERDE)
-  let at = s3;
-  for (let i = 0; i < 200; i++) {
-    const q = await p.evaluate(() => { const h = document.querySelector(".scn-host"); const g = h.__geo();
-      return { altitude: g.altitude, mode: g.mode, site: h.__spaceProject([0, 0, 0]) }; });
-    if (q.altitude < 2500 || q.mode !== "globe") break;
-    if (q.site && Math.hypot(q.site.x - at.x, q.site.y - at.y) > 2) { at = q.site; await p.mouse.move(at.x, at.y); }
-    await p.mouse.wheel(0, q.altitude > 10000 ? -300 : -60);
-    await p.waitForTimeout(30);
-  }
-  g = await geoState(p);
-  burst.push({ alt: Math.round(g.altitude), mode: g.mode, busy: g.hands.busy });
+  // MICRO-PT138 · the page's own frames carry the wheel (an event a frame, dispatched on the canvas): a round
+  // trip and a software frame together took 580 ms, alone on the machine, and the burst ended by itself
+  const half = await p.evaluate(async () => {
+    const h = document.querySelector(".scn-host"), cv = h.querySelector("canvas.scn-canvas") ?? h.querySelector("canvas");
+    for (let i = 0; i < 400; i++) {
+      const g = h.__geo(); if (g.altitude < 2500 || g.mode !== "globe") return { alt: Math.round(g.altitude), mode: g.mode, busy: g.hands.busy };
+      const s = h.__spaceProject([0, 0, 0]), r = cv.getBoundingClientRect();
+      const x = s ? s.x : r.left + r.width / 2, y = s ? s.y : r.top + r.height / 2;
+      cv.dispatchEvent(new WheelEvent("wheel", { deltaY: g.altitude > 10000 ? -300 : -60, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+      await new Promise((ok) => requestAnimationFrame(ok));
+    }
+    return null;
+  });
+  burst.push(half);
   await p.waitForTimeout(700);
   g = await geoState(p);
   burst.push({ alt: Math.round(g.altitude), mode: g.mode, hands: g.hands.enabled });
@@ -10265,8 +10522,8 @@ test("GG3.viewer", "GEOGLOBO p.4 · il raster come documento nel Viewer: «Apri 
 
 // ── MICRO-SERVSF-FINE-ISTANZE ───────────────────────────────────────────────
 const SV_V4 = benchFile("SERVSF_V4");
-const svOpen = async (path = SV_V4) => {
-  const o = await open({ doc: null, locale: "en", w: 1728, h: 1000 });
+const svOpen = async (path = SV_V4, init) => {
+  const o = await open({ doc: null, locale: "en", w: 1728, h: 1000, init });
   await o.p.evaluate(([d, path]) => window.__EM_DRAG__.openAt(d, path), [JSON.parse(readFileSync(path, "utf8")), path]);
   await o.p.waitForFunction(() => (window.__EM_SCENE__?.()?.nodes?.length ?? 0) > 50, null, { timeout: 60000 });
   await o.p.waitForTimeout(1500);
@@ -10318,7 +10575,7 @@ test("SV1.servsf", "SERVSF-FINE-ISTANZE p.1 · la serie di VSF nell'interfaccia:
 
 test("SV2.endtype", "SERVSF-FINE-ISTANZE p.2 · il tipo di fine: GT16, «End in…» dall'Inspector su cinque unità, una per tipo (SU003 destroyed, SU004 transformed, SU007 ignota e poi «removed» dall'Inspector del BR, RSF001 relocated, SU020 lasciata «unknown»): il modulo offre i cinque tipi del datamodel con le etichette tradotte, «unknown» scelto di default e non scritto; un annulla ciascuno; nella Matrix il BR dice il tipo accanto al rombo (non per «unknown»); l'Inspector del BR dice classe CIDOC, epoca «ereditata»; una data propria (1960) lo porta in XX sec con la regola «dalla sua data», l'unità sopravvive fino a lì; salva e riapri: i tipi restano; «Esporta RDF» dall'interfaccia (il bridge, s3Dgraphy) scrive per ciascuno la sua classe (E6, E81, E80, E9, E64) e la sua proprietà", async () => {
   if (!existsSync(SV_V4)) return { pass: false, detail: { missing: SV_V4 } };
-  const { p, ctx, errors } = await svOpen();
+  const { p, ctx, errors } = await svOpen(SV_V4, { "emstudio.embargo": "1" });   // MICRO-PT138 · «transformed» is offered with its function (end-transformed, under embargo since MICRO-PT106, 23 Dec 2026, a1c9acc1): the switch of the lab on
   const D = (f, a) => p.evaluate(f, a);
   const out = {};
   const g = await D(() => { const g = window.__EM_DRAG__.matrixGeom(); for (const n of g.nodes) n.name = window.__EM_DRAG__.node(n.id)?.name; return g; });
@@ -10373,7 +10630,8 @@ test("SV2.endtype", "SERVSF-FINE-ISTANZE p.2 · il tipo di fine: GT16, «End in�
   await p.waitForFunction(() => (window.__EM_SCENE__?.()?.nodes?.length ?? 0) > 50, null, { timeout: 60000 }); await p.waitForTimeout(1500);
   out.reopened = await D((ids) => ids.map((id) => window.__EM_DRAG__.continuityOf(id)?.reason ?? null), ["SU003", "SU004", "SU007", "RSF001", "SU020"].map((k) => out[k].id));
   // «Export RDF» from the interface: the bridge's s3Dgraphy
-  const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 60000 }).catch(() => null), D(() => document.getElementById("btn-ttl")?.click())]);
+  const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 150000 /* 26 s alone for 2 MB of Turtle, more under load */ }).catch(() => null), D(() => document.getElementById("btn-ttl")?.click())]);
+  if (!dl) out.toast = await D(() => document.getElementById("toast")?.textContent ?? null);
   const ttl = dl ? readFileSync(await dl.path(), "utf8") : "";
   out.ttlBytes = ttl.length;
   // each BR's block: its rdf:type and the property to its unit (prefixed or full IRIs)
@@ -10410,9 +10668,9 @@ test("SV3.instances", "SERVSF-FINE-ISTANZE p.3 · le istanze per epoca: GT16, Sp
   const wait = async () => { for (let i = 0; i < 200; i++) { const n = await D(() => (document.querySelector(".scn-host")?.__space?.() ?? []).filter((x) => x.as === "pending").length); if (!n) break; await p.waitForTimeout(250); } };
   await p.click(`#workspace-bar .ws-tab[data-ws="space"]`);
   await p.waitForFunction(() => document.querySelector(".scn-host")?.dataset.ready === "1", null, { timeout: 60000 });
-  const epochBtn = (name) => D((n) => [...document.querySelectorAll(".scn-seg button[data-epoch]")].find((b) => b.textContent.trim() === n)?.dataset.epoch, name);
+  const epochBtn = async (name) => (await spaceEpochs(p)).find((e) => e.name === name)?.id;
   const II = await epochBtn("II A.D."), XX = await epochBtn("XX sec");
-  await p.click(`.scn-seg button[data-epoch="${II}"]`); await wait();
+  await spaceEpoch(p, II); await wait();
   await D(() => document.querySelector("[data-frame]")?.click()); await p.waitForTimeout(1500);
   const T21 = await D(() => window.__EM_DRAG__.viewNodeIds("matrix").find((id) => window.__EM_DRAG__.node(id)?.name === "T21") ?? null);
   await D((id) => window.__EM_DRAG__.select(id), T21); await p.waitForTimeout(800);
@@ -10459,7 +10717,7 @@ test("SV3.instances", "SERVSF-FINE-ISTANZE p.3 · le istanze per epoca: GT16, Sp
   if (fresh) await p.click(`${IN} .insp-inst-row[data-inst-row="${fresh.id}"] .insp-inst-ep`);
   await p.waitForTimeout(1500); await wait(); await p.waitForTimeout(800);
   out.after = fresh ? await D(([id]) => ({ selected: window.__EM_DRAG__.selected?.() ?? null,
-    epoch: [...document.querySelectorAll(".scn-seg button[data-epoch]")].find((b) => b.getAttribute("aria-pressed") === "true")?.textContent.trim(),
+    epoch: (document.querySelector(".scn-seg [data-epoch-pick]")?.selectedOptions[0] ?? [...document.querySelectorAll(".scn-seg button[data-epoch]")].find((b) => b.getAttribute("aria-pressed") === "true"))?.textContent.trim(),
     drawn: (document.querySelector(".scn-host").__space() ?? []).find((x) => x.id === id)?.as ?? null,
     centre: window.__EM_DRAG__.spaceCentre(`proxy:${id}`) }), [fresh.id]) : null;
   await p.screenshot({ path: SHOT("sv3-instance-XX") }).catch(() => {});
@@ -10580,7 +10838,7 @@ test("GR1.level", "GEOREF-GRAFO p.0a · l'orbita del Sito resta in bolla: GT16, 
   await go("plan");
   await go("site");
   out.steps.push({ after: "globe(hands)→plan→site", mode: (await geoState(p)).mode, ...(await grLevel(p)) });
-  await p.click(".scn-bar [data-frame]");
+  await spaceFrame(p);
   await p.waitForTimeout(600);
   out.steps.push({ after: "home", ...(await grLevel(p)) });
   out.orbitWorst = await orbit();
@@ -10597,7 +10855,7 @@ test("GR1.level", "GEOREF-GRAFO p.0a · l'orbita del Sito resta in bolla: GT16, 
   return { pass, detail: out };
 });
 
-test("GR2.clip", "GEOREF-GRAFO p.0b · il terreno non copre il rilievo: GT16 (EPSG:3844, shift z 0), «Territory», modo Sito — il terreno globale si ritaglia sull'impronta dei modelli più 10 m (i quattro piani su ogni materiale delle tessere), il GT16 si posa sul terreno senza sommare z (il terreno sopra il rilievo di pochi decimetri, misurato su una griglia sotto il tileset del rilievo); «Ritaglia il terreno sotto il sito» spento lo ridà intero, il margine a 25 m allarga il ritaglio di 15 m per lato, la scelta resta nelle preferenze locali (non nell'em.json); in Pianta il terreno è intero", async () => {
+test("GR2.clip", "GEOREF-GRAFO p.0b · il terreno non copre il rilievo: GT16 (EPSG:3844, shift z 0), «Territory», modo Sito — il terreno globale si ritaglia sull'impronta dei modelli più 1 m (i quattro piani su ogni materiale delle tessere), il GT16 si posa sul terreno senza sommare z (il terreno sopra il rilievo di pochi decimetri, misurato su una griglia sotto il tileset del rilievo); «Ritaglia il terreno sotto il sito» spento lo ridà intero, il margine a 25 m allarga il ritaglio di 24 m per lato, la scelta resta nelle preferenze locali (non nell'em.json); in Pianta il terreno è intero", async () => {
   if (!existsSync(GEOREF_V4)) return { pass: false, detail: { missing: GEOREF_V4 } };
   const { p, ctx, errors } = await grOpen();
   await grSpace(p);
@@ -10611,12 +10869,13 @@ test("GR2.clip", "GEOREF-GRAFO p.0b · il terreno non copre il rilievo: GT16 (EP
     quiet = g.tiles.downloading === 0 && g.tiles.parsing === 0 && g.terrainAsked > 0 ? quiet + 1 : 0;
   }
   const out = { height: (await st()).height, content: await H(() => document.querySelector(".scn-host").__geoContent()), on: (await st()).clip };
-  // the terrain against the survey, on a grid under its tileset
-  const box = await H(() => document.querySelector(".scn-host").__spaceBoxOf("rmgroup_Survey2015"));
+  // the terrain against the survey, on a grid under what draws it: its models since near they are the
+  // default («Automatico», TILESET-ALTERNATIVA), its tileset from afar
+  const box = await H(() => { const c = document.querySelector(".scn-host").__geoContent(); return c && [...c[0], ...c[1]]; });
   const ds = [];
   for (let i = 0; i <= 8 && box; i++) for (let j = 0; j <= 8; j++) {
     const x = box[0] + ((box[3] - box[0]) * i) / 8, z = box[2] + ((box[5] - box[2]) * j) / 8;
-    const r = await H(([x, z]) => { const h = document.querySelector(".scn-host"); return { t: h.__geoGround(x, z), s: h.__spaceDown(x, z, "Survey2015") }; }, [x, z]);
+    const r = await H(([x, z]) => { const h = document.querySelector(".scn-host"); return { t: h.__geoGround(x, z), s: h.__spaceDown(x, z, "rm:") }; }, [x, z]);
     if (r.t !== null && r.s) ds.push(r.t - r.s.y);
   }
   ds.sort((a, b) => a - b);
@@ -10645,10 +10904,10 @@ test("GR2.clip", "GEOREF-GRAFO p.0b · il terreno non copre il rilievo: GT16 (EP
   const near = (a, b) => Math.abs(a - b) < 1e-6;
   const b10 = out.on.box, b25 = out.m25.box;
   const pass = out.height?.h === 0 && out.height?.shiftZ === 0
-    && !!c && !!b10 && near(b10[0], c[0][0] - 10) && near(b10[1], c[0][2] - 10) && near(b10[2], c[1][0] + 10) && near(b10[3], c[1][2] + 10) && out.on.materials > 0
+    && !!c && !!b10 && near(b10[0], c[0][0] - 1) && near(b10[1], c[0][2] - 1) && near(b10[2], c[1][0] + 1) && near(b10[3], c[1][2] + 1) && out.on.materials > 0
     && /cut: \d+ × \d+ m/.test(out.panelOn)
     && out.off.on === false && out.off.box === null && out.off.materials === 0
-    && !!b25 && near(b25[0], b10[0] - 15) && near(b25[3], b10[3] + 15) && out.m25.materials > 0
+    && !!b25 && /* the margin is 1 m by default (1 Dec 2026, MICRO-TR1, b84c4ba3) */ near(b25[0], b10[0] - 24) && near(b25[3], b10[3] + 24) && out.m25.materials > 0
     && JSON.stringify(out.saved) === JSON.stringify([[true, 25]]) && out.docSays === false
     && out.plan.box === null && out.plan.materials === 0
     && !!out.terrainOverSurvey && out.terrainOverSurvey.n >= 20 && Math.abs(out.terrainOverSurvey.median) < 2 && !errors.length;
@@ -10682,8 +10941,10 @@ test("GR3.node", "GEOREF-GRAFO p.1 · il georiferimento è un nodo esposto del g
   await D(() => window.__EM_DRAG__.setGraphMode("graph"));
   await p.waitForTimeout(800);
   const text = await D(() => window.__EM_DRAG__.docJson());
-  await D(() => window.__EM_DRAG__.undo());
-  await p.waitForTimeout(400);
+  // «Lo studio è nato con il file» (the graph and the study, 19 Dec 2026) is on top of
+  // it: steps of their own, taken back first; the correction goes with ONE step, no other touches it
+  out.byStep = [];
+  for (let i = 0; i < out.undo; i++) { await D(() => window.__EM_DRAG__.undo()); await p.waitForTimeout(400); out.byStep.push((await geoEdges()).length); }
   out.afterUndo = await geoEdges();
   // saved (the text before the undo) and reopened
   await D(([d, path]) => window.__EM_DRAG__.openAt(d, path), [JSON.parse(text), GEOREF_V4]);
@@ -10693,7 +10954,7 @@ test("GR3.node", "GEOREF-GRAFO p.1 · il georiferimento è un nodo esposto del g
   await ctx.close();
   const PD = "6af9866e-96a9-5c99-a6b1-78524ae2e2c2_graph_paradata";
   const V = JSON.stringify([3844, 327372.56, 448682.65, 0]);
-  const pass = JSON.stringify(out.edges) === JSON.stringify([PD]) && out.said === 1 && out.undo === 1 && out.dirty === false && JSON.stringify(out.data) === V
+  const pass = JSON.stringify(out.edges) === JSON.stringify([PD]) && out.said === 1 && out.undo >= 1 && out.undo <= 3 && out.byStep.filter((n, i) => n !== (i ? out.byStep[i - 1] : 1)).length === 1 && out.dirty === false && JSON.stringify(out.data) === V
     && out.inGraph && out.inGraphs.geo && out.inGraphs.lic && out.afterUndo.length === 0
     && JSON.stringify(out.reopened.edges) === JSON.stringify([PD]) && out.reopened.said === 1 && JSON.stringify(out.reopened.data) === V && !errors.length;
   return { pass, detail: out };
@@ -10918,7 +11179,8 @@ test("FD1.panel", "FILTRI-DETTAGLIATI · il livello di dettaglio a due livelli (
   await p.screenshot({ path: SHOT("fd1-matrix-chrono") }).catch(() => {});
   // the Graph keeps its own choice (everything: «Full detail»), the Matrix its own
   await p.keyboard.press("Escape");
-  await p.evaluate(() => [...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar button')].find((b) => b.offsetParent && b.textContent.trim() === "Graph")?.click());
+  // MICRO-PT138 · «Graph» is «Liquid Graph», in the bar or in its «⋯» (MICRO-SEG15)
+  await graphMode(p, "Liquid Graph", "canvas:1");
   await p.waitForTimeout(1200);
   await p.click("#btn-view-props"); await p.waitForTimeout(300);
   r.graphSel = await D(() => document.querySelector('#filter-panel [data-fp="template"]').value);
@@ -10927,7 +11189,7 @@ test("FD1.panel", "FILTRI-DETTAGLIATI · il livello di dettaglio a due livelli (
   r.graphEpochs = await D(() => [...document.querySelectorAll('#filter-panel .fp-fam[data-fam="e:epochs"] .fp-subfam')].map((x) => x.dataset.subfam));
   r.graphTotal = (await fdPanel(p)).filter((x) => x.fam.startsWith("e:")).reduce((a, x) => a + Number(x.count.split("/")[1]), 0);
   await p.keyboard.press("Escape");
-  await p.evaluate(() => [...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar button')].find((b) => b.offsetParent && b.textContent.trim() === "Matrix")?.click());
+  await graphMode(p, "Matrix", "canvas:1");
   await p.waitForTimeout(1200);
   await p.click("#btn-view-props"); await p.waitForTimeout(300);
   r.matrixSel = await D(() => document.querySelector('#filter-panel [data-fp="template"]').value);
@@ -11186,7 +11448,7 @@ test("TD1.viewer", "tileset trascinato · uno zip dal sistema sul Viewer: si ved
     // (MICRO-F: the door's document publishes it too — the EPOCH's edge is wanted)
     const ep = rm ? D.edgesOf("has_representation_model").find((e) => e.target === rm.id && D.node(e.source)?.node_type === "EpochNode")?.source : null;
     const link = rm ? D.edgesOf("has_linked_resource").find((e) => e.source === rm.id)?.target : null;
-    return { rm: rms.length, res: D.idsOfType("resource").length, url: rm?.data?.url ?? null, ep, res0: link ? D.node(link)?.data ?? null : null };
+    return { rm: rms.length, res: D.idsOfType("resource").length, url: (link ? D.node(link)?.data?.url : null) ?? null, rmUrl: rm?.data?.url ?? null, ep, res0: link ? D.node(link)?.data ?? null : null };
   });
   const line = await tsdBar(p, win);
   await p.evaluate(() => window.__EM_DRAG__.undo?.());
@@ -11195,7 +11457,7 @@ test("TD1.viewer", "tileset trascinato · uno zip dal sistema sul Viewer: si ved
   await ctx.close();
   return { pass: prevented && bar?.form === "package" && !bar.warn && !bar.recentred && (tiles?.files ?? []).length >= 1
       && door?.row?.form === "package" && door.row.nameOnly && door.kind === "tileset" && door.epochShown && !!epoch
-      && after.rm === before.rm + 1 && after.res === before.res + 1 && after.url === "disco.zip" && after.ep === epoch
+      && after.rm === before.rm + 1 && after.res === before.res + 1 && /* the address is the resource's alone (MICRO-RS1, 4 Dec 2026, feef4546) */ after.url === "disco.zip" && after.rmUrl === null && after.ep === epoch
       && after.res0?.packaging === "archive" && line?.door.disabled === true
       && undone.rm === before.rm && undone.res === before.res && !errors.length,
     detail: { prevented, bar, door, tiles, before, after, undone, errors } };
@@ -11402,7 +11664,10 @@ test("COR5.chapter", "MICRO-COR05 E12 · una riga dell'Outliner trascinata con i
 test("COR5.extdrop", "MICRO-COR05 E12 · un .zip lasciato sulla finestra Estensioni parte come «Installa .zip…» (l'anteprima del pacchetto chiesta al bridge); un file che non è un .zip è detto", async () => {
   const previews = [];
   const { p, ctx, errors } = await open({ doc: "catena", route: { pattern: `${BRIDGE}/extensions/preview`, handler: (route) => {
-    previews.push(route.request().postDataJSON()?.name ?? null);
+    // MICRO-PT138 · the window also asks about the archives this computer keeps (`~/.s3dgraphy/extensions/archives`,
+    // by their path): not the ones dropped
+    const nm = route.request().postDataJSON()?.name ?? null;
+    if (!/[\\/]/.test(nm ?? "")) previews.push(nm);
     return route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ ok: false, error: "not a package (test)" }) });
   } } });
   await p.evaluate(() => document.getElementById("btn-tool-extensions")?.click());
@@ -11549,7 +11814,7 @@ test("COR8.modes", "MICRO-COR08 · i vecchi bottoni Standalone · Sidecar · Hub
   await p.click("#mode-indicator");
   await p.click('#who-menu .conn-mode[data-mode="hub"]');
   await p.waitForTimeout(600);
-  const hub = await p.evaluate(() => document.getElementById("toast")?.textContent ?? "");
+  const hub = await p.evaluate(() => document.querySelector("#who-menu")?.innerText ?? "");   // MICRO-PT138 · said in the panel itself now, over the list of the nodes
   await p.keyboard.press("Escape");
   await p.click("#mode-indicator");
   await p.click('#who-menu .conn-mode[data-mode="sidecar"]');
@@ -11560,7 +11825,7 @@ test("COR8.modes", "MICRO-COR08 · i vecchi bottoni Standalone · Sidecar · Hub
   await p.waitForTimeout(500);
   const back = await p.evaluate(() => window.__EM_DRAG__.statusLine());
   await ctx.close();
-  const conds = { gone, hub: /Scegli prima un nodo e una stanza/.test(hub), waiting: /Blender/.test(waiting),
+  const conds = { gone, hub: /scegli prima un nodo/i.test(hub) && /elenco dei nodi/i.test(hub), waiting: /Blender/.test(waiting),
     back: !/Blender/.test(back), noErrors: !pageErrors(errors).length };
   return { pass: Object.values(conds).every(Boolean), detail: { conds, hub, waiting, back, errors } };
 });
@@ -11591,9 +11856,10 @@ test("COR8.pack", "MICRO-COR08 · «Impacchetta in .3tz» dove non risponde il s
 test("SEG3.pair", "MICRO-SEG03 · Files senza studio: la coppia RealityScan (X/ con X.json accanto, e la cartella che la contiene) mostra «Pack this tileset into a .3tz»; il clic scrive X.3tz accanto — gli stessi byte di 3DSC — e X.3tz.stamp.json accanto (genitore la cartella), il messaggio dice dove, nessun grafo toccato", async () => {
   const { dir } = await tsdBench("seg3");
   const root = FS_ROOT ?? (await rootPath());
-  const ID = "0000-0000-0000-001X";
+  const ID = "0000-0002-1825-0098";
   const { p, ctx, errors } = await open({ doc: null, locale: "en",
-    init: { "emstudio.identities": JSON.stringify({ current: ID, known: [{ orcid: ID, name: "Josiah", surname: "Carberry", verified: false }] }) } });
+    // plain, as 3DSC writes it: KTX2 is the default since MICRO-ME3 and wants gltfpack, a separate tool
+    init: { "emstudio.pack3tz.textures": JSON.stringify({ ktx2: false, side: 4096 }), "emstudio.identities": JSON.stringify({ current: ID, known: [{ orcid: ID, name: "Josiah", surname: "Carberry", verified: false }] }) } });
   const noStudyBefore = await p.evaluate(() => window.__EM_DRAG__.docJson() === "null");
   await workspace(p, "assets");
   await p.evaluate(() => window.__EM_DRAG__.archiveView("files"));
@@ -11657,9 +11923,10 @@ test("SEG3.study", "MICRO-SEG03 p.2–3 · con uno studio aperto, la strada dell
   // a second pair beside the first: the folder now holds two
   execFileSync("cp", ["-cR", `${dir}/disco_rs`, `${dir}/altro_rs`]);
   writeFileSync(`${dir}/altro_rs.json`, readFileSync(`${dir}/disco_rs.json`, "utf8").replaceAll("disco_rs/", "altro_rs/"));
-  const ID = "0000-0000-0000-001X";
+  const ID = "0000-0002-1825-0098";
   const { p, ctx, errors } = await open({ doc: "catena", locale: "en",
-    init: { "emstudio.identities": JSON.stringify({ current: ID, known: [{ orcid: ID, name: "Josiah", surname: "Carberry", verified: false }] }) } });
+    // plain, as 3DSC writes it: KTX2 is the default since MICRO-ME3 and wants gltfpack, a separate tool
+    init: { "emstudio.pack3tz.textures": JSON.stringify({ ktx2: false, side: 4096 }), "emstudio.identities": JSON.stringify({ current: ID, known: [{ orcid: ID, name: "Josiah", surname: "Carberry", verified: false }] }) } });
   const viaJson = await p.evaluate((f) => window.__EM_DRAG__.packTileset(f), `${dir}/disco_rs.json`);
   const two = await p.evaluate((f) => window.__EM_DRAG__.packTileset(f), dir);
   await p.waitForTimeout(500);
@@ -11701,7 +11968,7 @@ test("TD3.pack", "tileset trascinato · «Prepara il pacchetto» sulla forma Rea
   const { dir } = await tsdBench("td3");
   const listing = () => execFileSync("find", [dir, "-type", "f"], { encoding: "utf8" }).split("\n").filter(Boolean).sort();
   const before = listing();
-  const { p, ctx, errors } = await open({ doc: "catena", ws: "provenance" });
+  const { p, ctx, errors } = await open({ doc: "catena", ws: "provenance", init: { "emstudio.pack3tz.textures": JSON.stringify({ ktx2: false, side: 4096 }) } /* KTX2, the default since MICRO-ME3, wants gltfpack */ });
   await answerAppDialogs(p, "2015");
   const win = await winOf(p, "viewer");
   await tsdDropPath(p, win, { path: `${dir}/disco_rs.json`, type: "file", name: "disco_rs.json", ext: "json" });
@@ -11713,7 +11980,7 @@ test("TD3.pack", "tileset trascinato · «Prepara il pacchetto» sulla forma Rea
   let names = [];
   try { names = execFileSync("unzip", ["-Z1", `${dir}/disco_rs.3tz`], { encoding: "utf8" }).split("\n").filter(Boolean); } catch { /* not written */ }
   await p.click(`.tile-area[data-win="${win}"] [data-tsp-door]`);
-  const rm = await tsdWait(p, () => p.evaluate(() => { const D = window.__EM_DRAG__; const n = D.idsOfType("representation_model").map((id) => D.node(id)).find((x) => x?.data?.is_tileset); return n?.data?.url ?? null; }), 15000);
+  const rm = await tsdWait(p, () => p.evaluate(() => { const D = window.__EM_DRAG__; const n = D.idsOfType("representation_model").map((id) => D.node(id)).find((x) => x?.data?.is_tileset); const l = n && D.edgesOf("has_linked_resource").find((e) => e.source === n.id)?.target; return (l && D.node(l)?.data?.url) || null; /* the address is the resource's alone (MICRO-RS1, 4 Dec 2026) */ }), 15000);
   await p.screenshot({ path: SHOT("td3-pacchetto-preparato") }).catch(() => {});
   await ctx.close();
   return { pass: bar0?.form === "pair" && bar1?.form === "package" && added.length === 1 && added[0] === `${dir}/disco_rs.3tz`
@@ -11735,6 +12002,7 @@ test("TD4.scene", "tileset trascinato · sulla Scena 3D (X.json dallo Storage): 
     return l && l.files.length ? { id: l.id, files: l.files.length, box: l.box } : null;
   }), 40000);
   await p.screenshot({ path: SHOT("td4-scena-anteprima") }).catch(() => {});
+  await spaceMore(p);
   await p.click(`.tile-area[data-win="${win}"] [data-tsp-close]`);
   await p.waitForTimeout(600);
   const closed = await tsdBar(p, win);
@@ -11829,6 +12097,7 @@ async function td8DropAndAttach(p, win, dir) {
   await p.waitForTimeout(400);
   const bar = await tsdBar(p, win);
   await answerAppDialogs(p, "2015");
+  await spaceMore(p);
   await p.click(`.tile-area[data-win="${win}"] [data-tsp-door]`);
   return { preview, bar };
 }
@@ -11983,7 +12252,7 @@ test("TD6.basilica", "tileset trascinato · la Basilica Iulia (RealityScan 2.2, 
 });
 
 // ── MICRO tileset, shift e epoche (E.D. 25 Oct 2026) ──────────────────────────
-test("TF1.frame", "tileset · il caso di E.D.: un contenitore RM senza mesh (tls), il suo Documento D.1 in Epoch 1, l'alternativa un tileset scritto in EPSG:6708 meno SHIFT6708 (all'equatore) — Epoch 1 lo mostra nella scena e nell'Outliner; il frame lo ricolloca (bridge, residuo < 1 mm) alle coordinate del file; la sezione «Frame» dell'Inspector lo dice, «Togli» è un passo di annulla", async () => {
+test("TF1.frame", "tileset · il caso di E.D.: un contenitore RM senza mesh (tls), dichiarato in Epoch 1 (l'epoca del Documento non passa al contenitore: E.D., 15 nov 2026), l'alternativa un tileset scritto in EPSG:6708 meno SHIFT6708 (all'equatore) — Epoch 1 lo mostra nella scena e nell'Outliner; il frame lo ricolloca (bridge, residuo < 1 mm) alle coordinate del file; la sezione «Frame» dell'Inspector lo dice, «Togli» è un passo di annulla", async () => {
   const { p, ctx, errors } = await open({ doc: "tiles-frame", ws: "space" });
   const asked = [];
   p.on("response", (r) => { if (/tileset-frame|tiles-frame|tiles-prova/.test(r.url())) asked.push(`${r.status()} ${r.url().replace(/^.*?\/\/[^/]+/, "")}`); });
@@ -12002,7 +12271,7 @@ test("TF1.frame", "tileset · il caso di E.D.: un contenitore RM senza mesh (tls
   // the study declares no CRS: the file's own grid — the box centre (34.73, 14.34, 0.39) Z-up, (x, z, −y) in three
   const near = !!c && Math.abs(c[0] - 34.73) < 3 && Math.abs(c[1] - 0.39) < 3 && Math.abs(c[2] + 14.34) < 3;
   await p.screenshot({ path: SHOT("tf1-frame-scena") }).catch(() => {});
-  await p.click('.scn-outliner .sol-row[data-key="rm:rmgroup_tls"] .sol-name'); await p.waitForTimeout(800);
+  await p.click('.uo-row[data-key$="/EP1/grp/rmgroup_tls"] .uo-label'); await p.waitForTimeout(800);
   const insp = () => p.evaluate(() => {
     const f = document.querySelector(".insp-frame");
     return f ? { crs: f.querySelector('input[data-frame="crs"]')?.value, x: f.querySelector('input[data-frame="x"]')?.value,
@@ -12056,7 +12325,7 @@ test("TN1.lab", "tileset dritto · il caso di E.D. con il bridge della Lab (senz
   const s = await ttSpace(p, "rmgroup_tls");
   const c = s?.box ? [0, 1, 2].map((k) => (s.box[k] + s.box[k + 3]) / 2) : null;
   await p.screenshot({ path: SHOT("tt1-lab-dritto") }).catch(() => {});
-  await p.click('.scn-outliner .sol-row[data-key="rm:rmgroup_tls"] .sol-name'); await p.waitForTimeout(800);
+  await p.click('.uo-row[data-key$="/EP1/grp/rmgroup_tls"] .uo-label'); await p.waitForTimeout(800);
   const states = await p.evaluate(() => [...document.querySelectorAll(".insp-frame [data-frame-state]")].map((e) => `${e.dataset.frameState}:${e.textContent}`));
   await ctx.close();
   const conds = {
@@ -12341,7 +12610,9 @@ test("AR1.project", "un em.json senza `shelf` apre uno Scaffale vuoto; la chiave
 
 test("AR1.save-asks", "uno Scaffale senza file non entra nel file salvato senza chiedere: «Salva» su un grafo senza file chiede, e «Lascialo fuori» lo lascia fuori", async () => {
   const { p, ctx, errors } = await open({ doc: "catena", ws: "assets" });
-  await p.evaluate(async () => { const m = await import("/em/studio/src/shelf.ts"); m.addToShelf({ locator: "https://example.org/a.jpg", name: "a.jpg" }); });
+  // MICRO-PT138 · the module the PAGE loaded: after an edit Vite serves it as `shelf.ts?t=…`, and the plain
+  // address would be a second shelf, one nobody reads
+  await p.evaluate(async () => { const m = await import(performance.getEntriesByType("resource").find((e) => /\/src\/shelf\.ts(\?|$)/.test(e.name))?.name ?? "/em/studio/src/shelf.ts"); m.addToShelf({ locator: "https://example.org/a.jpg", name: "a.jpg" }); });
   await answerAppDialogs(p, false);
   await p.evaluate(() => document.getElementById("btn-save").click());
   await p.waitForTimeout(1200);
@@ -12934,7 +13205,7 @@ test("SR2.ritocchi", "MICRO-SPAZIO-RITOCCHI-2 · il nome dell'em.json nella barr
   await p.waitForTimeout(300);
   out.head200 = await head();
   await p.locator(".sol-head").first().screenshot({ path: SHOT("sr2-outliner-200") }).catch(() => {});
-  out.bar3 = await p.evaluate(() => ({ menu: !!document.querySelector(".scn-seg-menu"), buttons: document.querySelectorAll(".scn-seg button[data-epoch]").length }));
+  out.bar3 = await p.evaluate(() => ({ menu: !!document.querySelector(".scn-seg-menu"), buttons: document.querySelectorAll(".scn-seg button[data-epoch]").length, epochs: document.querySelectorAll(".scn-seg [data-epoch-pick] option").length }));
   // p.3 · seven epochs
   const d7 = fixture("TempluMare");
   let y = Math.max(...d7.layout.swimlanes.map((l) => l.y + l.height));
@@ -12965,7 +13236,7 @@ test("SR2.ritocchi", "MICRO-SPAZIO-RITOCCHI-2 · il nome dell'em.json nella barr
     p1root: out.roots[0] === false && out.roots[1] === true && /\/tmp\/emfs-sr2(?!\/TempluMare)/.test(out.toastRoot),
     p1noDesktop: /copiato/.test(out.toastNoDesktop) && (out.clip === at || out.clip === ""),
     p2: !!out.head?.oneRow && !!out.head200?.oneRow && out.head200.inside && out.head200.titles.includes("Isola") && out.head200.titles.includes("Inquadra"),
-    p3: !out.bar3.menu && out.bar3.buttons === 3 && out.menu?.options === 7 && out.menu.prevDisabled === true
+    /* one menu whatever the epochs (30 Oct 2026, 0c6ba2ed): with three, the same menu names three */ p3: out.bar3.menu && out.bar3.epochs === 3 && out.menu?.options === 7 && out.menu.prevDisabled === true
       && out.menuNext?.value !== out.menu.value && out.menuPick?.value === "Republic",
     p4off: out.offDisc === out.before.epochs,
     p4on: out.onDisc.epochs === out.before.epochs + 1 && out.onDisc.lanes === out.before.lanes + 1 && /Annulla/.test(out.onDisc.toast),
@@ -13412,7 +13683,14 @@ for (const c of chosen) {
   // the error's first line, and Playwright's call log after it (which element,
   // what intercepted the click): «Timeout 30000ms exceeded» alone names nothing
   try { r = await c.fn(); } catch (err) { const lines = String(err.message ?? err).split("\n");
-    r = { pass: false, detail: { error: lines[0].slice(0, 240), log: lines.slice(1).filter((l) => l.trim()).slice(-6).map((l) => l.trim().slice(0, 200)) } }; }
+    r = { pass: false, detail: { error: lines[0].slice(0, 240), log: lines.slice(1).filter((l) => l.trim()).slice(0, 9).map((l) => l.trim().slice(0, 200)) } }; }
+  // MICRO-PT138 · a case that threw left its pages open: a picture of each one (what
+  // the case was looking at), then they are closed, so a red case does not slow the next
+  for (const [i, ctx] of browser.contexts().entries()) {
+    if (!r.pass && process.env.SHOTS)
+      for (const [j, pg] of ctx.pages().entries()) await pg.screenshot({ path: `${process.env.SHOTS}/red-${c.id}-${i}${j}.png`, timeout: 5000 }).catch(() => {});
+    await ctx.close().catch(() => {});
+  }
   results.push({ id: c.id, what: c.what, ...r });
   console.log(`${r.pass ? "✓" : "✗"} ${c.id} ${c.what}${r.pass && !process.env.DETAIL ? "" : "  " + JSON.stringify(r.detail)}`);
 }

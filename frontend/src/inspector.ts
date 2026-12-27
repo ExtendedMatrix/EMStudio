@@ -668,6 +668,9 @@ export function renderInspector(
   const close = el("button", "insp-close", "×");
   close.title = t("l.closeEsc");
   close.addEventListener("click", cb.onClose);
+  // MICRO-PT138 · the × comes before the name in the DOM and is drawn at the row's
+  // end by CSS `order`: Tab from the name goes to the description (AUDIT A2; since
+  // MICRO-UX1 it went to the ×, and the name's own commit then lost the focus)
   head.appendChild(close);
   root.appendChild(head);
   // MICRO-PT66 · a CIDOC entity says its class in clear, its family, what the
@@ -757,11 +760,11 @@ export function renderInspector(
     nameRow.appendChild(hex);
     hex.dataset.multiField = t("multi.f.colour");
     const ch = multiHint(scope, hasColour);
-    head.insertBefore(nameRow, close);
+    head.appendChild(nameRow);
     if (ch) root.appendChild(ch);
   } else {
     nameRow.appendChild(nameInput);
-    head.insertBefore(nameRow, close);
+    head.appendChild(nameRow);
   }
   // MICRO-UX1 p.1 (E.D., dev.163 p.01/06: «va nella stessa riga della label») ·
   // the type's chip, the name and the × are ONE row: the chip said its row

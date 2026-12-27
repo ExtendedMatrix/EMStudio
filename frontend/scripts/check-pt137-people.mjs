@@ -9,7 +9,7 @@
 //   3 · B removes the RM A has just placed: A reads who did it and «Put it back»; B does not;
 //   4 · A puts it back: the RM is there in both, still A's, the two graphs equal;
 //   5 · an ordinary edit (B changes a description A has just written): no notice;
-//   6 · B undoes a removal of its own: `created_by` of what comes back is its author's.
+//   6 · B undoes an edit, then a removal of its own: `created_by` of what comes back is its author's.
 // Screenshots: .claude/wip/reports/pt137/people-*.png
 //
 //   npm run build && node scripts/check-pt137-people.mjs
@@ -260,15 +260,12 @@ try {
   await B.evaluate(() => window.__EM_DRAG__.undo());
   ok(await until(async () => !(await noteOf(A)) && !(await noteOf(B))) && await converge(), "6 · Bruno undoes: the words are gone in both", { a: await noteOf(A), b: await noteOf(B) });
   ok(await allHers(), "6 · created_by is Anna's, not the hand of the Undo", { a: rmOf(await G(A))?.data, b: rmOf(await G(B))?.data });
-  // a removal is not undone by its own hand in a room (check-room-history): it is SAID, and Anna can put it back
+  // THE DECISION CHANGED (E.D., 27 Dec 2026, MICRO-PT138): whoever deletes can undo their own deletion in a room
+  // (until dev.223 it was refused and said) — check-pt138-undo proves it whole
   await remove(B, back.id);
   await until(async () => !rmOf(await G(A)));
   await B.evaluate(() => window.__EM_DRAG__.undo()); await sleep(800);
-  const undoSaid = await log(B, 4);
-  ok(!rmOf(await G(B)) && undoSaid.some((x) => /eliminat|annull|undo|undone/i.test(String(x))), "6 · Bruno's Undo of the removal is refused, and the Log says so", undoSaid);
-  ok(await until(async () => /Put it back/.test(await toast(A))), "6 · Anna, who has just put it back, is told", await toast(A));
-  await A.locator("#toast .toast-action", { hasText: "Put it back" }).click();
-  ok(await until(async () => !!rmOf(await G(A)) && !!rmOf(await G(B))) && await converge() && await allHers(), "6 · put back by Anna: in both, still hers");
+  ok(await until(async () => !!rmOf(await G(A)) && !!rmOf(await G(B))) && await converge() && await allHers(), "6 · Bruno's Undo of his own removal: the RM is back in both, still Anna's", { a: await log(A, 5), b: await log(B, 5) });
   ok(!errors.A.length && !errors.B.length, "no page error in either page", errors);
 } catch (e) { ok(false, "the check went to its end", String(e?.stack ?? e).slice(0, 700)); }
 finally { await stopAll(); }
