@@ -255,6 +255,21 @@ select,
 textarea {
   font-family: inherit;
 }
+/* MICRO-PT133 p.11 · no button drawn raw by the browser (the grey 2px outset
+   box, the same in the dark theme): what a component does not say of its
+   button — background, ink, border, corners — comes from the theme. `:where`
+   has no specificity: every component rule still wins, property by property;
+   padding stays the browser's (the icon buttons measured on it).
+   check-pt133 §11 probes the windows since PT126 in light and dark. */
+:where(button) {
+  background-color: var(--bg-panel);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+:where(button):where(:hover:not(:disabled)) { background-color: var(--bg-hover); }
+:where(button):where(:disabled) { opacity: .55; cursor: default; }
 /* PELLE · the design system's focus: 2px ochre, offset 2px — --accent-ink in
    light (the fill ochre is 2.8:1 on white), the bright ochre in dark. A floor:
    any component rule that draws its own focus still wins by specificity. */
@@ -15380,6 +15395,14 @@ body.training-on #ns-who-chip .who-place[data-waiting] { color: inherit; }
 .wf-why { color: var(--text-muted); }
 .wf-act, .wf-btn { padding: 6px 12px; border-radius: var(--radius-sm); font-weight: 600; min-height: 32px; }
 .wf-act { background: var(--brand); color: var(--on-brand); border: 1px solid var(--brand); }
+/* MICRO-PT133 p.11 · in the dark theme the brand navy is the panel's colour: a group's one action takes the ochre of the main buttons */
+[data-theme="dark"] .wf-act { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.wf-act:hover:not(:disabled) { filter: brightness(1.08); }
+.wf-btn { background: var(--bg-panel); color: var(--text); border: 1px solid var(--border-strong); cursor: pointer; }
+.wf-btn:hover:not(:disabled) { background: var(--bg-hover); }
+.wf-btn:disabled { opacity: .55; cursor: default; }
+.wf-mini { background: var(--bg-panel); color: var(--text); border: 1px solid var(--border-strong); cursor: pointer; }
+.wf-mini:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--accent); }
 .wf-btn.quiet { font-weight: 400; }
 .wf-foot { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; }
 .wf-files { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-sunken); max-height: 260px; overflow: auto; }
