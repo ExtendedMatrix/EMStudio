@@ -1181,6 +1181,10 @@ function openReview(from: Win, tab: "warnings" | "proposals"): void {
 const foScenes = new WeakMap<Scene, { answer: unknown; scene: Scene | null }>();
 import { betaMark } from "./beta";
 import { BUCKET_MIME, bucketView, bucketViewState } from "./bucket-view";
+// MICRO-LF3 · «Dove sono i file»: the window, its shape, the linked folder of the web
+import * as WF from "./where-files";
+import { whereFilesView, whereUi, type WhereHooks } from "./where-files-ui";
+import * as PF from "./project-folder";
 import { NODE_FILES_MIME, forgetNodeFiles, nodeFilesState, nodeFilesView, otherSite, readersLine, type NodeScope, type ShelfInput } from "./node-files";
 import { initSiteDoor, onSiteMark, siteChip, siteDoorState, siteMarks, spaceButtons } from "./site-door";
 import "./site-door.css";
@@ -4733,6 +4737,18 @@ window.__EM_SCENE__ = () => {
   /** MICRO-PERCORSI-WINDOWS p.3 · «Ritrova i file…» in a named folder (no dialog
    *  for the folder), and what its window shows */
   relocate: (folder: string) => relocateFiles(folder),
+  /** MICRO-LF3 · «Dove sono i file»: open it from a door of before, and what it holds */
+  openWhere: (door: string) => { openWhereFiles(door); },
+  whereState: () => ({ phase: wherePhase, error: whereError, page: !!whereAnswer?.page, check: whereAnswer?.check ?? null,
+    headline: whereAnswer ? WF.headline(whereAnswer) : null, groups: whereAnswer ? WF.groups(whereAnswer).map((g) => [g.key, g.n]) : [],
+    cards: whereAnswer ? WF.placeCards(whereAnswer).map((c) => [c.kind, c.role, c.files, c.of]) : [] }),
+  whereLinkFolderFiles: (files: Array<{ webkitRelativePath: string; name: string }>) => {
+    const { name, index } = PF.indexFiles(files);
+    if (PF.chosenEM(name, index)) return "chosen_em";
+    PF.setLinkedFolder({ name, emDir: PF.emDirOf(index), index, handle: null, writable: false });
+    whereAnswer = wherePageAnswer(); renderStorage();
+    return "linked";
+  },
   relocateState: () => relocateLast,
   // MICRO-WINDOWS-MODELLI p.5 · «Raccogli le risorse…»: the window, and what it did
   collect: () => collectResources(),
@@ -9827,6 +9843,31 @@ function updateToolbar(): void {
   if (!store && filterPanelOpen()) closeFilterPanel();
 
   updateWindowTitle();
+  paintWebUnsaved();
+}
+
+/** MICRO-LF3 p.4 · a fixed line while the page works on a file it cannot write
+ *  again and there are changes not downloaded (the closing asks too) */
+function paintWebUnsaved(): void {
+  let strip = document.getElementById("wf-unsaved");
+  const lf = PF.linkedFolder();
+  const af = emtree.activeFile();
+  const show = !isTauri() && !!store && !!(store.dirty || (af && emtree.fileDirty(af.id)))
+    && !(af?.room && !af.path) && !(lf?.writable && lf.emDir);
+  if (!show) { strip?.remove(); return; }
+  if (!strip) {
+    strip = document.createElement("div");
+    strip.id = "wf-unsaved";
+    strip.setAttribute("role", "status");
+    const say = document.createElement("span");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.onclick = () => { void saveDocument(); };
+    strip.append(say, b);
+    document.body.appendChild(strip);
+  }
+  (strip.firstChild as HTMLElement).textContent = t("wf.web.unsaved");
+  (strip.lastChild as HTMLElement).textContent = t("wf.web.download");
 }
 
 // On desktop, reflect the open file + dirty state in the OS window title
@@ -17251,6 +17292,19 @@ async function saveFile(file: OpenFile): Promise<boolean> {
     }
   }
   const doc = fileContainer(file);
+  // MICRO-LF3 p.4 · a project folder linked with the right to write (Chrome,
+  // Edge): the study is written back into its EM/ there; otherwise downloaded
+  const lf = PF.linkedFolder();
+  const inFolder = lf?.writable && lf.emDir
+    ? await PF.writeInFolder(lf, `${lf.emDir}/${downloadNameFor(file)}`, JSON.stringify(doc, null, 1)).catch(() => false)
+    : false;
+  if (inFolder) {
+    markFileSaved(file, doc);
+    toast(t("wf.web.linked", { name: `${lf!.name}/${lf!.emDir}/${downloadNameFor(file)}` }));
+    updateToolbar();
+    refreshEMTree();
+    return true;
+  }
   browserDownload(JSON.stringify(doc, null, 1), downloadNameFor(file));
   markFileSaved(file, doc);
   sayWebSave(file);
@@ -23906,8 +23960,10 @@ document.getElementById("btn-quit")?.addEventListener("click", () => {
 document
   .getElementById("btn-pin-version")
   ?.addEventListener("click", () => { void pinProjectVersion(); });
-document.getElementById("btn-relocate-files")?.addEventListener("click", () => { void relocateFiles(); });
-document.getElementById("btn-collect-files")?.addEventListener("click", () => { void collectResources(); });
+// MICRO-LF3 p.2 · one door: the commands of before stay in the menus and lead to
+// «Dove sono i file», already on their group; their engines are behind its gestures
+document.getElementById("btn-relocate-files")?.addEventListener("click", () => { openWhereFiles("find_missing"); });
+document.getElementById("btn-collect-files")?.addEventListener("click", () => { openWhereFiles("collect_outside"); });
 // MICRO-ARCHIVE-ASSET · «Consolida per…» goes to Archive › Asset, the target chosen
 document.getElementById("btn-consolidate")?.addEventListener("click", () => { openAssetList(); });
 document.getElementById("btn-compose-graph")?.addEventListener("click", () => { void composeFromGraphDialog(); });
@@ -24017,7 +24073,7 @@ async function bridgeUrl(): Promise<string> {
 /** The bridge level this editor expects (`BRIDGE_LEVEL` in tools/em_bridge.py). */
 // 93 = /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02)
 // 105 = POST /work-lives, the works in time for the Work facet's bands (MICRO-PT92)
-const BRIDGE_LEVEL_WANTED = 118;   // 118 = POST /repair/check and /repair/make, s3Dgraphy's repairer on a file's bytes (MICRO-RIP3); 117 = the model's key, address and node written with the bridge's secret when it has one; the AI routes stop the work of a page that has gone (MICRO-PT119); 116 = the bridge's texts on screen say «log in» for the node, never «sign in» (llm_provider, em_ai: MICRO-PT117); 115 = /training/open takes {id}, the training answers say their engine (tools/em_training.py ENGINE_VERSION, the same file the node runs: MICRO-PT110); 114 = /training/check reads the relation that implies the one asked, answers drawn (MICRO-PT105); 113 = the person's «yes» to a third party's service: the AI routes take ai_consent (with the secret), a 409 carries the question as `consent`, POST /ai-consent/no, /py/* take consents (MICRO-PT101); 112 = POST /graph/source-list, the list of the sources read against the graph and imported as one step (MICRO-PT99); 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
+const BRIDGE_LEVEL_WANTED = 119;   // 119 = POST /places/where, /places/pin-file, /places/export — «Dove sono i file», the fixed version of a file, the export to a folder (tools/em_places.py, MICRO-LF3); 118 = POST /repair/check and /repair/make, s3Dgraphy's repairer on a file's bytes (MICRO-RIP3); 117 = the model's key, address and node written with the bridge's secret when it has one; the AI routes stop the work of a page that has gone (MICRO-PT119); 116 = the bridge's texts on screen say «log in» for the node, never «sign in» (llm_provider, em_ai: MICRO-PT117); 115 = /training/open takes {id}, the training answers say their engine (tools/em_training.py ENGINE_VERSION, the same file the node runs: MICRO-PT110); 114 = /training/check reads the relation that implies the one asked, answers drawn (MICRO-PT105); 113 = the person's «yes» to a third party's service: the AI routes take ai_consent (with the secret), a 409 carries the question as `consent`, POST /ai-consent/no, /py/* take consents (MICRO-PT101); 112 = POST /graph/source-list, the list of the sources read against the graph and imported as one step (MICRO-PT99); 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
 /** MICRO-INSTALLER-PULSANTE p.3 · the bridge that answers says its level; one
  *  that differs from BRIDGE_LEVEL_WANTED is said in the Log (its url, pid, since
  *  when) and in a notice — once per bridge. Asked at start, while the sidecar
@@ -28458,7 +28514,7 @@ document.getElementById("btn-create-room")
 document.getElementById("btn-bring-into-room")
   ?.addEventListener("click", () => void bringIntoRoom());
 document.getElementById("btn-bucket-ingest")
-  ?.addEventListener("click", () => void openBucketIngest());
+  ?.addEventListener("click", () => { openWhereFiles("upload_cited"); });
 
 // «Zoom to selection» · the toolbar's switch: on by default, remembered
 const zoomSelBtn = document.getElementById("btn-zoom-sel");
@@ -63578,6 +63634,389 @@ function graphFilesPanel(win: Win): HTMLElement {
   return box;
 }
 
+// ── MICRO-LF3 · «DOVE SONO I FILE» ───────────────────────────────────────────
+// The rules are s3Dgraphy's (places.count / relink / manifest, MICRO-LF1) asked
+// through the bridge (`/places/where`, tools/em_places.py); the shape is
+// where-files.ts's; the window is where-files-ui.ts's. Here: the state, the
+// question, and what each gesture does — with the engines of before (upload,
+// keep here, find missing, collect, free, the room's store) behind them.
+let whereAnswer: WF.WhereAnswer | null = null;
+let wherePhase = "";
+let whereError = "";
+let whereFocus: string | null = null;
+let whereDetail: HTMLElement | null = null;
+let whereFor: DocumentStore | null = null;
+/** the bridge did not answer the last question: the page answered alone */
+let whereNoBridge = false;
+
+/** the web (or a desktop whose service is down): the page reads the addresses only */
+function wherePageAnswer(onComputer = false): WF.WhereAnswer {
+  const f = PF.linkedFolder();
+  const nodes = store ? [...store.liveNodes()] as unknown as WF.PageNode[] : [];
+  const src = inventorySources();
+  return WF.pageAnswer(nodes, { inFolder: f ? (loc) => PF.lookup(f.index, f.emDir, loc) : null,
+    folderName: f?.name ?? (src.emJson ? paths.dirname(paths.dirname(src.emJson)) : undefined), onComputer });
+}
+
+async function refreshWhere(check: "size" | "bytes" = "size"): Promise<void> {
+  if (!store) return;
+  if (whereFor !== store) { whereAnswer = null; whereDetail = null; whereFor = store; }
+  const doc = store.doc;
+  const src = inventorySources();
+  const body = { doc, em_json: src.emJson ?? "", folders: fileFolders(), room: fileRoom(),
+                 ...(oneDriveRoot() ? { onedrive_root: oneDriveRoot() } : {}) };
+  const ask = async (c: string, relink: boolean): Promise<WF.WhereAnswer | null> => {
+    const r = await fetch(`${await bridgeUrl()}/places/where`, { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, check: c, relink }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(String(j.error ?? `bridge ${r.status}`));
+    return j as WF.WhereAnswer;
+  };
+  whereError = "";
+  // first what the study says (no disk touched: the window opens at once), then
+  // the places verified — the window stays usable meanwhile
+  // the first line is the page's own reading of the addresses (instant, «not
+  // checked yet»); the bridge then checks the places — measured on Great Temple
+  // v17 (963 files): the line at once, the places in ~10 s, the window usable
+  if (!whereAnswer) whereAnswer = wherePageAnswer(!webPage());
+  wherePhase = "checking";
+  renderStorage();
+  try {
+    const full = await ask(check, true);
+    if (whereFor === store) whereAnswer = full;
+    whereNoBridge = false;
+  } catch (e) {
+    whereNoBridge = true;
+    whereAnswer = wherePageAnswer();
+    if (isTauri()) whereError = t("wf.noBridge");
+    logInfo(`places: ${errorText(e) ?? String(e)}`);
+  }
+  wherePhase = "";
+  renderStorage();
+}
+
+/** a page served from the web (no desktop shell): the folder strip, the page's own answer */
+function webPage(): boolean {
+  return !isTauri() && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.protocol !== "file:";
+}
+
+/** a door of before → the window, already on its group (MICRO-LF3 p.2) */
+function openWhereFiles(door: string): void {
+  whereFocus = WF.doorGroup(door);
+  whereUi.show = whereFocus === "all" || whereFocus === "footer" ? null : whereFocus;
+  let st = windowsOf().find((w) => w.type === "storage");
+  if (!st) { setWorkspace("assets"); st = windowsOf().find((w) => w.type === "storage"); }
+  if (!st) { toast(t("blend.prepareNoArchive")); return; }
+  selectWindow(st.id);
+  setArchiveView(st, "graphfiles");
+  void refreshWhere();
+}
+
+/** a placed file → the FileState the engines of before take */
+function fileStateOfPlaced(f: WF.PlacedFile): FileState {
+  const local = f.places.find((p) => p.kind === "volume" && p.counts && p.path);
+  const id = f.resources[0];
+  return fileStateOf(id) ?? { id, name: f.names[0] ?? id, state: local ? "on_disk" : "on_node",
+    path: local?.path ?? "", sha256: f.sha256.replace(/^sha256:/, ""), note: "", node_type: "resource" };
+}
+
+function whereAction(g: WF.Group): void {
+  const a = whereAnswer;
+  if (!a || !store) return;
+  const files = WF.filesOf(a, g.keys);
+  whereDetail = null;
+  if (g.action === "bring_to_room") {
+    if (!fileRoom()) { void bringIntoRoom(); return; }
+    void uploadFiles(files.map(fileStateOfPlaced)).then(() => refreshWhere());
+    return;
+  }
+  if (g.action === "keep_here") { void keepFiles(files.map(fileStateOfPlaced)).then(() => refreshWhere()); return; }
+  if (g.action === "search") { void relocateFiles().then(() => refreshWhere()); return; }
+  if (g.action === "review_relink") { whereDetail = relinkReview(a); renderStorage(); return; }
+  if (g.action === "compare") { whereDetail = compareView(a, files); renderStorage(); return; }
+}
+
+/** «Rivedi e ricollega»: the proposals of `propose_relinks`, the sure ones
+ *  ticked; the chosen paths written again, relative to the em.json, one undo */
+function relinkReview(a: WF.WhereAnswer): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "wf-detail";
+  box.dataset.wf = "relink";
+  const props = (a.relink?.proposals ?? []).filter((p) => p.kind === "moved" || p.kind === "renamed" || p.kind === "rebase");
+  const h = document.createElement("p");
+  h.className = "wf-note";
+  h.textContent = t("wf.relink.head");
+  box.appendChild(h);
+  const chosen = new Set(props.filter((p) => p.sure).map((p) => p.id));
+  const ul = document.createElement("ul");
+  ul.className = "wf-flist";
+  for (const p of props) {
+    const li = document.createElement("li");
+    li.className = "wf-file";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = chosen.has(p.id);
+    cb.onchange = () => { if (cb.checked) chosen.add(p.id); else chosen.delete(p.id); };
+    const lab = document.createElement("label");
+    lab.append(cb, ` ${p.name ?? p.id}: ${p.locator ?? ""} → ${p.to_locator ?? p.to_path ?? ""}`);
+    const how = document.createElement("span");
+    how.className = "wf-w";
+    how.textContent = t(`wf.relink.how.${p.how ?? "exact"}`);
+    li.append(lab, how);
+    ul.appendChild(li);
+  }
+  box.appendChild(ul);
+  const go = document.createElement("button");
+  go.type = "button";
+  go.className = "wf-btn";
+  go.textContent = t("wf.relink.apply");
+  go.onclick = () => {
+    if (!store) return;
+    let n = 0;
+    store.batch(() => {
+      for (const p of props) {
+        if (!chosen.has(p.id) || !p.to_locator) continue;
+        const st = storeOfNode(p.id) ?? store!;
+        const node = st.node(p.id);
+        if (!node) continue;
+        const d = (node.data ?? {}) as Record<string, unknown>;
+        const addresses = Array.isArray(d.addresses)
+          ? (d.addresses as Array<Record<string, unknown>>).map((x) => (x?.locator === p.locator ? { ...x, locator: p.to_locator } : x))
+          : d.addresses;
+        st.updateNode(p.id, { data: { ...d, ...(d.url === p.locator || !d.url ? { url: p.to_locator } : {}),
+          ...(addresses !== undefined ? { addresses } : {}) } } as Partial<EmNode>);
+        n += 1;
+      }
+    });
+    toast(tn("wf.relink.done", n));
+    logInfo(tn("wf.relink.done", n));
+    whereDetail = null;
+    void refreshWhere();
+  };
+  box.appendChild(go);
+  return box;
+}
+
+/** «Confronta»: the fingerprint the stamp recorded and the one here now, and
+ *  the place that holds other bytes. Nothing is written: a new version is decided */
+function compareView(a: WF.WhereAnswer, files: WF.PlacedFile[]): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "wf-detail";
+  box.dataset.wf = "compare";
+  const h = document.createElement("p");
+  h.className = "wf-note";
+  h.textContent = t("wf.cmp.head");
+  box.appendChild(h);
+  const byId = new Map((a.relink?.proposals ?? []).filter((p) => p.kind === "changed").map((p) => [p.id, p]));
+  const table = document.createElement("table");
+  table.className = "files-prev";
+  for (const f of files.slice(0, 300)) {
+    const p = f.resources.map((r) => byId.get(r)).find(Boolean);
+    const tr = document.createElement("tr");
+    const short = (x?: string) => (x ?? "").replace(/^sha256:/, "").slice(0, 12);
+    const diffPlaces = f.places.filter((q) => q.counts === false).map((q) => t("wf.cmp.place", { place: q.where || q.id }));
+    for (const txt of [f.names[0] ?? f.key, p ? `${t("wf.cmp.was")} ${short(p.sha256_was)}` : "",
+                       p ? `${t("wf.cmp.now")} ${short(p.sha256_now)}` : "", diffPlaces.join(" · ")]) {
+      const td = document.createElement("td");
+      td.textContent = txt;
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  }
+  box.appendChild(table);
+  return box;
+}
+
+/** «Fissa una versione»: in a room, on the node (LF2); on a file, beside it */
+async function whereFixVersion(): Promise<void> {
+  if (!store) return;
+  const room = fileRoom();
+  const form = document.createElement("div");
+  form.className = "wf-pinform";
+  const name = document.createElement("input");
+  name.type = "text"; name.dataset.wf = "pin-name"; name.placeholder = t("wf.pin.name");
+  const note = document.createElement("textarea");
+  note.rows = 2; note.dataset.wf = "pin-note"; note.placeholder = t("wf.pin.note");
+  form.append(name, note);
+  const where = document.createElement("p");
+  where.className = "wf-note";
+  let localOnly = 0;
+  if (room) {
+    localOnly = WF.groups(whereAnswer ?? WF.pageAnswer([])).find((g) => g.key === "local_only")?.n ?? 0;
+    where.textContent = t("wf.pin.roomHead") + (localOnly ? ` ${t("wf.pin.roomUpload", { n: localOnly })}` : "");
+  } else where.textContent = t("wf.pin.besides");
+  form.appendChild(where);
+  const choices = room ? [] : [{ key: "elsewhere", label: t("wf.pin.elsewhere") }, { key: "package", label: t("wf.pin.withFiles") }];
+  const ans = await openDialog({ title: t("wf.pin.head"), body: form, ok: t("wf.pin.do"), kind: "wf-pin", choices,
+    validate: () => (name.value.trim() ? null : { message: t("wf.pin.name"), at: name }) });
+  if (!ans.ok) return;
+  const nm = name.value.trim();
+  if (room) { await roomFixVersion(room, nm, note.value.trim()); return; }
+  const emJson = inventorySources().emJson;
+  if (!emJson) { toast(t("wf.pin.needsPath")); return; }
+  let dest = "";
+  if (ans.choice === "elsewhere" || ans.choice === "package") {
+    const picked = isTauri() ? await pickFolder().catch(() => null) : null;
+    if (!picked) return;
+    dest = picked;
+  }
+  try {
+    if (ans.choice === "package") {
+      const r = await bridgePost("/places/export", { doc: store.doc, em_json: emJson, dest_dir: dest, name: nm, note: note.value.trim(), fixed: true });
+      toast(t("wf.export.done", { path: paths.toNative(String(r.root)), n: String(r.files) }));
+      logInfo(t("wf.export.done", { path: String(r.root), n: String(r.files) }));
+      return;
+    }
+    const r = await bridgePost("/places/pin-file", { doc: store.doc, em_json: emJson, dest_dir: dest || undefined, name: nm, note: note.value.trim() });
+    const said = t("wf.pin.done", { path: paths.toNative(String(r.em_json)), n: String(r.files) })
+      + (Number(r.rebased) ? ` · ${t("wf.pin.doneLinks", { n: String(r.rebased) })}` : "");
+    toast(said);
+    logInfo(said);
+  } catch (e) { toast(errorText(e) ?? String(e)); }
+}
+
+async function bridgePost(route: string, body: unknown): Promise<Record<string, unknown>> {
+  const r = await fetch(`${await bridgeUrl()}${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(String(j.error ?? `bridge ${r.status}`));
+  return j;
+}
+
+/** LF2 · `POST /v1/rooms/{room}/versions` (name, note); an older node says so */
+async function roomFixVersion(room: { base: string; room_id: string; token?: string | null }, name: string, note: string): Promise<void> {
+  try {
+    const r = await nodeAuthFetch(`${room.base}/v1/rooms/${encodeURIComponent(room.room_id)}/versions`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, note }) });
+    if (r.status === 404 || r.status === 405) { toast(t("wf.pin.oldNode")); return; }
+    const j = await r.json().catch(() => ({})) as { detail?: string };
+    if (!r.ok) { toast(`${r.status} ${j.detail ?? ""}`.trim()); return; }
+    toast(t("wf.pin.doneRoom", { name }));
+    logInfo(t("wf.pin.doneRoom", { name }));
+  } catch (e) { toast(errorText(e) ?? String(e)); }
+}
+
+/** «Esporta in una cartella»: the study and its files into a new folder, in the
+ *  standard tree; from a room through `room_export` (LF1), from a folder by copy */
+async function whereExport(): Promise<void> {
+  if (!store) return;
+  const dest = isTauri() ? await pickFolder().catch(() => null) : null;
+  if (!dest) { if (!isTauri()) toast(t("wf.export.chooseEmpty")); return; }
+  const room = fileRoom();
+  try {
+    const r = await bridgePost("/places/export", { doc: store.doc, em_json: inventorySources().emJson ?? "",
+      dest_dir: dest, room, name: defaultFileName().replace(/\.em\.json$/i, "") });
+    const said = t("wf.export.done", { path: paths.toNative(String(r.root)), n: String(r.files) });
+    toast(said);
+    logInfo(said);
+  } catch (e) { toast(errorText(e) ?? String(e)); }
+}
+
+/** «Collega la cartella del progetto…» (the web) */
+async function linkProjectFolder(): Promise<void> {
+  const w = window as unknown as { showDirectoryPicker?: (o?: unknown) => Promise<unknown> };
+  if (typeof w.showDirectoryPicker === "function") {
+    let h: unknown;
+    try { h = await w.showDirectoryPicker({ id: "em-project", mode: "readwrite" }); } catch { return; }
+    const f = await PF.fromHandle(h as Parameters<typeof PF.fromHandle>[0], true);
+    if (typeof f === "string") { toast(t("wf.web.readOnly")); return; }
+    if (PF.chosenEM(f.name, f.index)) { await tell(t("wf.web.chosenEM"), { kind: "wf-chosen-em" }); return; }
+    PF.setLinkedFolder(f);
+    void PF.rememberHandle(h as Parameters<typeof PF.rememberHandle>[0]);
+  } else {
+    const input = document.createElement("input");
+    input.type = "file";
+    (input as unknown as { webkitdirectory: boolean }).webkitdirectory = true;
+    input.multiple = true;
+    const files = await new Promise<FileList | null>((res) => { input.onchange = () => res(input.files); input.click(); });
+    if (!files?.length) return;
+    const { name, index } = PF.indexFiles(files as unknown as ArrayLike<{ webkitRelativePath?: string; name: string }>);
+    if (PF.chosenEM(name, index)) { await tell(t("wf.web.chosenEM"), { kind: "wf-chosen-em" }); return; }
+    PF.setLinkedFolder({ name, emDir: PF.emDirOf(index), index, handle: null, writable: false });
+  }
+  whereFolderNeedsPermission = false;
+  whereAnswer = wherePageAnswer();
+  renderStorage();
+}
+let whereFolderNeedsPermission = false;
+/** on the way back: the folder remembered, the permission asked again with one click */
+async function rememberedProjectFolder(ask: boolean): Promise<void> {
+  const h = await PF.rememberedHandle().catch(() => null);
+  if (!h) return;
+  const f = await PF.fromHandle(h, ask).catch(() => "denied" as const);
+  if (f === "needs_permission") { whereFolderNeedsPermission = true; PF.setLinkedFolder({ name: (h as { name: string }).name, emDir: "", index: new Map(), handle: h, writable: false }); return; }
+  if (typeof f === "string") return;
+  whereFolderNeedsPermission = false;
+  PF.setLinkedFolder(f);
+  if (whereAnswer?.page) { whereAnswer = wherePageAnswer(); renderStorage(); }
+}
+
+function whereHooks(win: Win): WhereHooks {
+  return {
+    t, tn,
+    answer: () => (whereFor === store ? whereAnswer : null),
+    phase: () => wherePhase,
+    error: () => whereError,
+    inRoom: () => !!fileRoom(),
+    web: () => whereNoBridge && !isTauri(),
+    folder: () => { const f = PF.linkedFolder(); return f ? { name: f.name, writable: f.writable, needsPermission: whereFolderNeedsPermission } : null; },
+    folderCapability: () => PF.capability(window as never, document.createElement("input") as never),
+    focus: () => { const f = whereFocus; whereFocus = null; return f; },
+    when: (iso) => { try { return new Date(iso).toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" }); } catch { return iso; } },
+    onVerify: (bytes) => { void refreshWhere(bytes ? "bytes" : "size"); },
+    onAction: (g) => whereAction(g),
+    onAddPlace: (k) => {
+      if (k === "room") { void bringIntoRoom(); return; }
+      if (k === "folder") { void whereExport(); return; }
+      void whereArchive();
+    },
+    onPin: () => { void whereFixVersion(); },
+    onExport: () => { void whereExport(); },
+    onLinkFolder: () => { void linkProjectFolder(); },
+    onRelinkFolder: () => { void rememberedProjectFolder(true).then(() => { whereAnswer = wherePageAnswer(); renderStorage(); }); },
+    onJump: (id) => { jumpTo(id); },
+    detail: () => whereDetail,
+    oldPanel: () => whereOldPanel(win),
+  };
+}
+
+/** the list of before, and the tools of the four old doors above it — so no
+ *  function is lost (MICRO-LF3 p.2): the engines are those of before */
+function whereOldPanel(win: Win): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "wf-oldbox";
+  const bar = document.createElement("div");
+  bar.className = "wf-tools";
+  const tool = (key: string, run: () => void): void => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "wf-mini"; b.dataset.wfTool = key;
+    b.textContent = t(`wf.tool.${key}`); b.title = t(`wf.tool.${key}Title`);
+    b.onclick = () => run();
+    bar.appendChild(b);
+  };
+  tool("relocate", () => { void relocateFiles().then(() => refreshWhere()); });
+  tool("collect", () => { void collectResources().then(() => refreshWhere()); });
+  if (fileRoom()) tool("ingest", () => { void openBucketIngest(); });
+  tool("free", () => { void freeOpen(); });
+  box.append(bar, graphFilesPanel(win));
+  return box;
+}
+
+/** «Un archivio (Zenodo)»: for now the package from a fixed version, no deposit */
+async function whereArchive(): Promise<void> {
+  if (!store) return;
+  const emJson = inventorySources().emJson;
+  if (!emJson) { toast(t("wf.pin.needsPath")); return; }
+  const dest = isTauri() ? await pickFolder().catch(() => null) : null;
+  if (!dest) return;
+  try {
+    const r = await bridgePost("/places/export", { doc: store.doc, em_json: emJson, dest_dir: dest,
+      name: defaultFileName().replace(/\.em\.json$/i, ""), fixed: true, zenodo: true });
+    const said = t("wf.export.done", { path: paths.toNative(String(r.root)), n: String(r.files) });
+    toast(said);
+    logInfo(said);
+  } catch (e) { toast(errorText(e) ?? String(e)); }
+}
+
 function renderStorageInto(host: StorageHost): void {
   const { win, body, crumb, up } = host;
   if (win.type !== "storage") return;
@@ -63608,11 +64047,14 @@ function renderStorageInto(host: StorageHost): void {
   // («Dove sono i file», which sat in the head of the disk and took a quarter
   // of it, and the Shelf's «Risorse», its double). One home.
   if (winModeOf(win) === "graphfiles") {
+    // MICRO-LF3 · the mode is «Dove sono i file» now: the line, the places, the
+    // groups, the gestures — and the list of before, closed, at the bottom
     paintSurface(win, body, () => {
       body.textContent = "";
       body.classList.remove("storage-split");
-      body.appendChild(store ? graphFilesPanel(win) : storageEmpty(t("storage.graphFilesNoGraph")));
+      body.appendChild(store ? whereFilesView(whereHooks(win)) : storageEmpty(t("storage.graphFilesNoGraph")));
     });
+    if (store && !whereAnswer && !wherePhase) void refreshWhere();
     return;
   }
 
@@ -89349,8 +89791,12 @@ window.addEventListener("keyup", (e) => {
 });
 
 window.addEventListener("beforeunload", (e) => {
-  if (store?.dirty) e.preventDefault();
+  // MICRO-LF3 p.4 · the browser shows its own words; returnValue is what older ones read
+  if (store?.dirty) { e.preventDefault(); e.returnValue = t("wf.web.leave"); }
 });
+// MICRO-LF3 p.4 · on the way back, the project folder remembered (its permission
+// is asked again with one click in «Dove sono i file»)
+if (!isTauri()) void rememberedProjectFolder(false);
 
 // ONE SURFACE · the arrangement is coordinates now, so the browser no longer
 // reflows it on its own: when the shell changes size the rectangles are
