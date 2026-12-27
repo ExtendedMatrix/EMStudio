@@ -273,7 +273,7 @@ import { installHelpTips } from "./help-tip";
 // MICRO-OUTLINER-EPOCHE-TOOLTIP p.3 · every «?» of the app opens beside itself
 installHelpTips();
 import { gisLayersOf, surfacesOf, fileOf as gisFileOf, frameOf as gisFrameOf, toThree as gisToThree } from "./gis-scene";
-import { connectorProbe, cycleWords, isTimeRelation, roadUnits, type CycleRefusal } from "./no-cycle";
+import { connectorProbe, cycleWords, isTimeRelation, knotRoad, roadUnits, type CycleRefusal } from "./no-cycle";
 import { issues as computeIssues, unitOfIssue, type Issue, type IssueFixers, type IssueSources } from "./issues";
 import { CARD_VIEWS, COMPUTED_VIEWS, EMDB_SHEETS, type TableView, type ViewCtx } from "./table-views";
 import { iconUrlFor, styleKeyFor } from "./icons";
@@ -21592,6 +21592,20 @@ function timeRefusal(st: DocumentStore, source: string, target: string, edgeType
   return st.checkTime([{ source, target, edge_type: edgeType }]);
 }
 
+/** MICRO-PT133 p.9 · the two ends already tied in one cycle (the relation passes, §4): the road, or null */
+function timeKnot(st: DocumentStore, source: string, target: string, edgeType: string): CycleRefusal | null {
+  if (!st.guarding) return null;
+  return knotRoad(st.timeIndex(), { source, target, edge_type: edgeType });
+}
+
+/** «Written — these two units are already in a cycle», with «Show the road» */
+function sayInKnot(st: DocumentStore, k: CycleRefusal, written: string): void {
+  const msg = t("cycle.inKnot", { rel: written });
+  logWarn(msg, [k.edge.source, k.edge.target]);
+  lastCycleSaid = { msg, units: roadUnits(k), at: Date.now() };
+  toastAsk(msg, [{ label: t("cycle.show"), run: () => showCycleRoad(st, k) }], 15000);
+}
+
 /** «US63-39 cannot come after US63-55: …» — in the Log, on the toast, with
  *  «Show the road» and, when one relation contradicts, «Turn it round». */
 function sayCycleRefused(st: DocumentStore, r: CycleRefusal, invert?: () => void): void {
@@ -21699,6 +21713,8 @@ function createEdge(source: string, target: string, edgeType: string): void {
       return;
     }
   }
+  // MICRO-PT133 p.9 · between two units already in one cycle: written, as before, and said
+  const knot = timeKnot(store, source, target, edgeType);
   store.addEdge(source, target, edgeType);
   // PDMEM1 · attaching an ornament (author/license/embargo) also makes it a
   // MEMBER of the referent's ParadataNodeGroup (created on demand): the badge
@@ -21711,7 +21727,8 @@ function createEdge(source: string, target: string, edgeType: string): void {
   // MICRO-PT105 (E.D., 23 Dec 2026: the Abuts drawn and not seen) · a gesture
   // never looks failed: an edge the window's filter hides is said at once, «Show»
   const hiddenBy = edgeHiddenHere(edgeType);
-  if (hiddenBy) toastAsk(t("pt105.edgeHidden", { rel: drawnWords, by: t("pt105.filterWord") }), [{ label: t("pt105.show"), run: hiddenBy }], 9000);
+  if (knot) sayInKnot(store, knot, drawnWords);
+  else if (hiddenBy) toastAsk(t("pt105.edgeHidden", { rel: drawnWords, by: t("pt105.filterWord") }), [{ label: t("pt105.show"), run: hiddenBy }], 9000);
   else toast(drawnWords);
   // NAME1 · attaching an extractor to a document is what NAMES it. EMStudio has
   // no "create from the document's handle and name it on the way" path — the
@@ -58268,9 +58285,11 @@ function sheetRefAdd(fid: string, text: string): boolean {
       return false;
     }
   }
+  const knot = add && !plan.refused ? timeKnot(st, add.source, add.target, add.edgeType) : null;
   if (!applySheetPlan(plan)) return false;
   const nm = (x: string) => String(store!.node(x)?.name ?? x);
-  if (add) toast(t("sheet.added", { s: nm(add.source), edge: add.edgeType, t: nm(add.target) }));
+  if (add && knot) sayInKnot(st, knot, t("sheet.added", { s: nm(add.source), edge: add.edgeType, t: nm(add.target) }));
+  else if (add) toast(t("sheet.added", { s: nm(add.source), edge: add.edgeType, t: nm(add.target) }));
   refollowNeighbourhood();
   return true;
 }

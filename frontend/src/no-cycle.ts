@@ -341,6 +341,31 @@ export function checkRelations(ix: CycleIndex, rels: ReadonlyArray<{ source: str
 }
 
 /**
+ * MICRO-PT133 p.9 (E.D.'s proposal, 27 Dec 2026) · a relation in time between
+ * two units ALREADY tied in the same contradictory knot is written (§4: it
+ * creates nothing new) — and said: «these two units are already in a cycle»,
+ * with the road that ties them (order: older … newer; contemporaneity: either
+ * way), shaped as a refusal so «Show the road» reads it. Null when the relation
+ * says nothing in time or the two are not in one knot.
+ */
+export function knotRoad(ix: CycleIndex, rel: { source: string; target: string; edge_type: string }): CycleRefusal | null {
+  const k = relationKind(rel.edge_type);
+  if (!k || rel.source === rel.target || ix.isEpoch(rel.source) || ix.isEpoch(rel.target)) return null;
+  if (!ix.sameKnot(rel.source, rel.target)) return null;
+  const a = ix.idx.get(rel.source)!, b = ix.idx.get(rel.target)!;
+  const edge = { source: rel.source, target: rel.target, edge_type: rel.edge_type };
+  if (k.kind === "order") {
+    const [n, o] = k.sourceNewer ? [a, b] : [b, a];
+    const back = road(ix, null, o, n, false) ?? [];
+    return { edge, kind: "order", newer: ix.ids[n], older: ix.ids[o], road: back, direct: null };
+  }
+  const ab = road(ix, null, a, b, false);
+  const back = ab ?? road(ix, null, b, a, false) ?? [];
+  const [n, o] = ab ? [rel.source, rel.target] : [rel.target, rel.source];
+  return { edge, kind: "same", newer: n, older: o, road: back, direct: null };
+}
+
+/**
  * MICRO §3 · the connector in the hand: from the unit it leaves, who already
  * comes after it (reaches it going down) and who it already comes after —
  * computed ONCE when the drag starts, then each target under the pointer is a
