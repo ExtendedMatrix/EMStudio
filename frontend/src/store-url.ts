@@ -133,7 +133,7 @@ export function locatorOf(data: Record<string, unknown> | null | undefined): str
  *  answer: the token is over (401), an embargo (403 that says it), the room
  *  does not open them to this person (403), not in the store — withdrawn or
  *  never arrived (404/410) — or the node did not answer (0). */
-export type AssetWhy = "expired" | "embargo" | "refused" | "missing" | "unreachable";
+export type AssetWhy = "expired" | "embargo" | "refused" | "missing" | "unreachable" | "transit";
 export function assetWhy(status: number, detail = ""): AssetWhy {
   if (status === 401) return "expired";
   if (status === 403) return /embargo/i.test(detail) ? "embargo" : "refused";
@@ -144,4 +144,64 @@ export function assetWhy(status: number, detail = ""): AssetWhy {
 export function embargoUntil(detail: string): string {
   const m = /embargo until ([^\s—,;]+)/i.exec(detail);
   return m ? m[1] : "";
+}
+
+/**
+ * MICRO-PT136 · THE FILE ON ITS WAY (stratigraph-server dev181, handoff of 27 Dec
+ * 2026). With the policy «only the graph, with little line» a node gets the room
+ * and its graph first and the bytes of its files at the next full delivery: in
+ * between the room CITES a file this node does not have yet. The node still
+ * answers 404 — the byte is not here, the status does not lie — but the body
+ * says what is happening: `state: "in_transit"`, `room` (this node's room that
+ * waits), `home: {node, room, since}` (`room` may be null, `since` empty). HEAD
+ * has no body: `X-EM-State`, `X-EM-From-Node`, `X-EM-From-Room`, `X-EM-Since`.
+ * The prose of `detail` is NOT read: it may change. A file truly missing, held
+ * or in the bin answers the 404 of always, without `state`.
+ */
+export interface Transit {
+  /** the node that has the bytes now (as this node names it) */
+  node: string;
+  /** their room there, or null when the sender did not say it */
+  room: string | null;
+  /** since when (UTC, ISO 8601), "" when not known */
+  since: string;
+  /** this node's room that waits for them */
+  waiting: string | null;
+}
+type HeaderBag = { get(name: string): string | null } | null | undefined;
+/** a 404 that says «on its way» → where the bytes are; null for any other answer */
+export function transitOf(status: number, body: unknown, headers?: HeaderBag): Transit | null {
+  if (status !== 404) return null;
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  if (b.state === "in_transit") {
+    const home = (b.home && typeof b.home === "object" ? b.home : {}) as Record<string, unknown>;
+    const node = typeof home.node === "string" ? home.node : "";
+    return { node, room: typeof home.room === "string" && home.room ? home.room : null,
+             since: typeof home.since === "string" ? home.since : "", waiting: typeof b.room === "string" ? b.room : null };
+  }
+  if (headers && (headers.get("X-EM-State") ?? "").trim() === "in_transit") {
+    return { node: headers.get("X-EM-From-Node") ?? "", room: headers.get("X-EM-From-Room") || null,
+             since: headers.get("X-EM-Since") ?? "", waiting: null };
+  }
+  return null;
+}
+/** beyond this many days on its way the words change: the full delivery is not passing */
+export const TRANSIT_LONG_DAYS = 3;
+/** how long it has been on its way: whole days (null when `since` is not known), and whether it is long */
+export function transitAge(since: string, now = Date.now()): { days: number | null; long: boolean } {
+  const t = since ? Date.parse(since) : NaN;
+  if (!Number.isFinite(t)) return { days: null, long: false };
+  const days = Math.max(0, Math.floor((now - t) / 86400000));
+  return { days, long: days > TRANSIT_LONG_DAYS };
+}
+/** the words of a file on its way, as keys and values for `t`: the line
+ *  («On its way from {node}») and the smaller one under it (the room there,
+ *  since when — or «on its way for N days» when it is long) */
+export function transitPhrase(tr: Transit, now = Date.now()): { head: [string, Record<string, string | number>]; sub: Array<[string, Record<string, string | number>]>; long: boolean } {
+  const age = transitAge(tr.since, now);
+  const sub: Array<[string, Record<string, string | number>]> = [];
+  if (tr.room) sub.push(["pt136.transit.room", { room: tr.room }]);
+  if (age.long) sub.push(["pt136.transit.long", { n: age.days! }]);
+  else if (age.days !== null) sub.push(["pt136.transit.since", { date: tr.since.slice(0, 10) }]);
+  return { head: ["pt136.transit.from", { node: tr.node || "?" }], sub, long: age.long };
 }

@@ -156,6 +156,10 @@ eq(F.capability({ navigator: { userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0)" } },
   st(A, "at_risk", "a file in one place only");
   const LM = st({ ...A, files: [A.files[4], A.files[0]], relink: undefined }, "at_risk", "a file in no place");
   eq([LM.hl.single, LM.hl.missing], [0, 1], "PT134 · «in no place» is said, not «0 in one place»");
+  // MICRO-PT136 · the same file, said by the node to be on its way: apart, never missing, never green
+  const away = { [A.files[4].sha256.replace(/^sha256:/, "")]: { node: "pi-campo", room: null, since: "" } };
+  const LT = st({ ...A, files: [A.files[4], A.files[0]], relink: undefined, transit: away }, "in_transit", "a file in no place, on its way from another node");
+  eq([LT.hl.missing, LT.hl.transit, LT.hl.green, LT.tone], [0, 1, false, "neutral"], "PT136 · on its way: not missing, not green");
   const two = file("two", [vol({ path: "/p/EM/two" }), vol({ id: "volume:uuid:B", where: "Data", path: "/Volumes/Data/two" })]);
   st({ ...G, files: [two, A.files[0]] }, "not_off", "two places, both on this computer");
   st(W.pageAnswer(nodes.filter((n) => n.id === "r1" || n.id === "r2")), "unreachable", "the web, files on the computer the page cannot reach");

@@ -10,6 +10,7 @@
  * Words: «place», «here too», «only here». Never «original», «copy», «bucket».
  */
 import * as WF from "./where-files";
+import { transitPhrase } from "./store-url";
 
 type T = (k: string, v?: Record<string, string | number>) => string;
 type TN = (k: string, n: number, v?: Record<string, string | number>) => string;
@@ -98,6 +99,8 @@ export function whereFilesView(h: WhereHooks): HTMLElement {
       : a?.check === "declared" || !hl.checkedAt ? t("wf.line.declared") : t("wf.line.checked", { when: h.when(hl.checkedAt) }));
   if (hl.syncedOnly) bits.push(t("wf.line.synced", { n: hl.syncedOnly }));
   if (hl.unreachable && L.state !== "unreachable") bits.push(t("wf.line.unreach", { n: hl.unreachable }));
+  // MICRO-PT136 · on their way, said beside whatever the line says first
+  if (hl.transit && L.state !== "in_transit") bits.push(tn("wf.line.transit", hl.transit, { node: hl.transitFrom.join(", ") }));
   if (hl.referenceOnly && L.state !== "references_only") bits.push(t("wf.st.refs", { n: hl.referenceOnly }));
   if (hl.remakeable && L.state !== "remakeable_only") bits.push(t("wf.line.remake", { n: hl.remakeable }));
   sub.textContent = bits.join(" · ");
@@ -172,11 +175,17 @@ export function whereFilesView(h: WhereHooks): HTMLElement {
       if (g.key === "local_only" && g.notRemakeable)
         say.appendChild(el("span", "wf-why", ` — ${t("wf.g.local_only.why", { k: g.notRemakeable })}`));
       r.appendChild(say);
-      const label = g.action === "bring_to_room" && !h.inRoom() ? t("wf.a.bring_to_roomNew") : t(`wf.a.${g.action}`);
-      r.appendChild(btn(label, "wf-act", () => h.onAction(g)));
+      if (g.key === "in_transit") {
+        // MICRO-PT136 · no button: the bytes come with the next full delivery,
+        // which the node's policy decides, not the person — the sign of waiting
+        say.appendChild(el("span", "wf-why", ` — ${t("wf.g.in_transit.why", { node: WF.headline(a).transitFrom.join(", ") })}`));
+      } else {
+        const label = g.action === "bring_to_room" && !h.inRoom() ? t("wf.a.bring_to_roomNew") : t(`wf.a.${g.action}`);
+        r.appendChild(btn(label, "wf-act", () => h.onAction(g)));
+      }
       r.onclick = () => { whereUi.show = whereUi.show === g.key ? null : g.key; rerender(host, h); };
       sec.appendChild(r);
-      if (whereUi.show === g.key) sec.appendChild(fileList(h, WF.filesOf(a, g.keys)));
+      if (whereUi.show === g.key) sec.appendChild(fileList(h, WF.filesOf(a, g.keys), a));
     }
     host.appendChild(sec);
     if (focus && focus !== "all")
@@ -217,6 +226,7 @@ export function lineWords(h: { t: T; tn: TN }, L: WF.Line): string {
       return parts.join(" · ");
     }
     case "unreachable": return tn("wf.line.unreachMain", hl.unreachable);
+    case "in_transit": return tn("wf.st.in_transit", hl.transit, { node: hl.transitFrom.join(", ") });
     case "not_asked": case "no_files": return t(`wf.st.${L.state}`);
     default: return tn(`wf.st.${L.state}`, L.n);
   }
@@ -253,7 +263,7 @@ function footer(h: WhereHooks): HTMLElement {
   return f;
 }
 
-function fileList(h: WhereHooks, files: WF.PlacedFile[]): HTMLElement {
+function fileList(h: WhereHooks, files: WF.PlacedFile[], a: WF.WhereAnswer | null = null): HTMLElement {
   const { t } = h;
   const box = el("div", "wf-files");
   const ul = el("ul", "wf-flist");
@@ -266,7 +276,13 @@ function fileList(h: WhereHooks, files: WF.PlacedFile[]): HTMLElement {
     li.appendChild(nm);
     const ws = el("span", "wf-fplaces");
     const words = WF.placeWords(f);
-    if (!words.length) ws.appendChild(el("span", "wf-w none", t("wf.file.none")));
+    // MICRO-PT136 · on its way: the node it comes from, with the sign of waiting — not «in no place»
+    const tr = WF.transitOf(a, f);
+    if (tr) {
+      const w = el("span", "wf-w transit", `⧗ ${t("pt136.transit.from", { node: tr.node })}`);
+      w.title = transitTitle(t, tr);
+      ws.appendChild(w);
+    } else if (!words.length) ws.appendChild(el("span", "wf-w none", t("wf.file.none")));
     for (const w of words) {
       const s = el("span", `wf-w ${w.word}${w.counts ? "" : " nc"}`, w.counts || w.word === "page_unreachable" ? t(`wf.w.${w.word}`) : t("wf.w.differs"));
       ws.appendChild(s);
@@ -277,6 +293,12 @@ function fileList(h: WhereHooks, files: WF.PlacedFile[]): HTMLElement {
   box.appendChild(ul);
   if (files.length > 400) box.appendChild(el("p", "wf-note", `+ ${files.length - 400}`));
   return box;
+}
+
+/** «room X there, travelling since …» (or «on its way for N days») */
+function transitTitle(t: T, tr: WF.Transit): string {
+  const ph = transitPhrase({ node: tr.node, room: tr.room ?? null, since: tr.since ?? "", waiting: null });
+  return ph.sub.map(([k, v]) => t(k, v)).join(", ");
 }
 
 function webStrip(h: WhereHooks): HTMLElement {

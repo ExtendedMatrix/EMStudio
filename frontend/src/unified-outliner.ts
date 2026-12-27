@@ -133,6 +133,8 @@ export interface SpaceRowDeps {
   failed: (row: URow) => string | null;
   /** MICRO-PT132 · a failure said in words on the row too («to be completed»), not only in the tooltip */
   failLabel?: (row: URow) => string | null;
+  /** MICRO-PT136 · the model is ON ITS WAY from another node: the sign of waiting (⧗), not of error */
+  failWait?: (row: URow) => boolean;
   failMenu: (row: URow, at: { x: number; y: number }) => void;
   /** MICRO-PL07 p.0 · the state of a model's (or a proxy's) FILE when it is not
    *  resident — «nessun file», «manca il file», «solo referenziato» — said by a
@@ -480,10 +482,12 @@ export function mountUnifiedOutliner(host: HTMLElement, d: UnifiedDeps): Unified
         f.type = "button";
         f.className = "uo-fail";
         f.dataset.sp = "fail";
-        f.textContent = "⚠";
+        const sign = S.failWait?.(r) ? "⧗" : "⚠";
+        if (sign === "⧗") { f.classList.add("uo-wait"); f.dataset.wait = "1"; }
+        f.textContent = sign;
         f.title = failed;
         const words = S.failLabel?.(r);
-        if (words) { f.textContent = `⚠ ${words}`; f.classList.add("uo-fail-words"); f.dataset.failLabel = words; }
+        if (words) { f.textContent = `${sign} ${words}`; f.classList.add("uo-fail-words"); f.dataset.failLabel = words; }
         tail.appendChild(f);
       }
       const chip = S.chip(r);

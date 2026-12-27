@@ -71,7 +71,27 @@ def _store_refs(doc):
     return out
 
 
-def node_answers(doc, room, *, urlopen=None):
+#: MICRO-PT136 · at most this many files not held are asked one by one whether
+#: they are on their way (a HEAD each): the room of a big study with a field
+#: node's whole campaign in transit is said by its first ones, not by thousands
+TRANSIT_ASK_MAX = 300
+
+
+def transit_from_headers(headers):
+    """The node's «on its way» on a 404 (stratigraph-server dev181,
+    ``_in_transit_404``): ``X-EM-State: in_transit`` with ``X-EM-From-Node``,
+    ``X-EM-From-Room`` (absent when not said) and ``X-EM-Since`` (absent when
+    not known) → ``{node, room, since}``; None for the 404 of always."""
+    if headers is None:
+        return None
+    get = getattr(headers, "get", None)
+    if get is None or str(get("X-EM-State") or "").strip() != "in_transit":
+        return None
+    return {"node": str(get("X-EM-From-Node") or ""), "room": (str(get("X-EM-From-Room") or "") or None),
+            "since": str(get("X-EM-Since") or "")}
+
+
+def node_answers(doc, room, *, urlopen=None, transit=None):
     """``(node_has, said)``: the node asked ONCE for the digests the document
     sends to its store (``POST /v1/assets/held``, 2000 a page). A node older
     than LF2 (404/405) is asked file by file with ``HEAD`` (the bridge's
@@ -105,23 +125,36 @@ def node_answers(doc, room, *, urlopen=None):
     except Exception as exc:  # noqa: BLE001
         code = getattr(exc, "code", None)
         mode = "head" if code in (404, 405) else "down"
-    if mode == "held":
-        return (lambda node, rm, hexd: hexd.lower() in held), "held"
     if mode == "down":
         return None, "down"
     rid = urllib.parse.quote(str(room["room_id"]), safe="")
+    head_headers = {k: v for k, v in headers.items() if k != "Content-Type"}
+
+    def head(hexd):
+        """True: here · False: not here (a transit noted in ``transit``) · None: no answer"""
+        req = urllib.request.Request(f"{base}/v1/rooms/{rid}/asset/sha256:{hexd}", method="HEAD",
+                                     headers=head_headers)
+        try:
+            with urlopen(req, timeout=10):
+                return True
+        except Exception as exc:  # noqa: BLE001 — 404, refused or down: not there for us
+            on_way = transit_from_headers(getattr(exc, "headers", None)) if getattr(exc, "code", None) == 404 else None
+            if on_way is not None and transit is not None:
+                transit[hexd.lower()] = on_way
+            return False
+
+    if mode == "held":
+        # MICRO-PT136 · «held» does not say «on its way»: the files not held are
+        # asked by their HEAD, the first TRANSIT_ASK_MAX of them
+        if transit is not None:
+            for hexd in [h for h in refs if h.lower() not in held][:TRANSIT_ASK_MAX]:
+                head(hexd)
+        return (lambda node, rm, hexd: hexd.lower() in held), "held"
     asked = {}
 
     def by_head(node, rm, hexd):
-        if hexd in asked:
-            return asked[hexd]
-        req = urllib.request.Request(f"{base}/v1/rooms/{rid}/asset/sha256:{hexd}", method="HEAD",
-                                     headers={k: v for k, v in headers.items() if k != "Content-Type"})
-        try:
-            with urlopen(req, timeout=10):
-                asked[hexd] = True
-        except Exception:  # noqa: BLE001 — 404, refused or down: not there for us
-            asked[hexd] = False
+        if hexd not in asked:
+            asked[hexd] = bool(head(hexd))
         return asked[hexd]
     return by_head, "head"
 
@@ -153,7 +186,8 @@ def where(body, *, cloud_fn=None, with_onedrive=None):
     check = body.get("check") if body.get("check") in ("declared", "size", "bytes") else "size"
     study = _graph_of(doc)
     room = body.get("room") or None
-    node_has, node_said = (None, "none") if check == "declared" else node_answers(doc, room)
+    transit = {}
+    node_has, node_said = (None, "none") if check == "declared" else node_answers(doc, room, transit=transit)
     opened = None
     if room and room.get("base") and room.get("room_id"):
         opened = {"kind": "room", "node": str(room["base"]).rstrip("/"), "room": str(room["room_id"])}
@@ -168,6 +202,10 @@ def where(body, *, cloud_fn=None, with_onedrive=None):
     answer = api.file_places(study, **kw)
     out = {"ok": True, **trim(answer), "node": node_said, "seconds": round(time.time() - t0, 2),
            "em_json": em_json or "", "unreachable": _unreachable(places)}
+    if transit:
+        # MICRO-PT136 · by digest (lowercase hex): the files the room cites and
+        # whose bytes are still at another node — said apart, never «missing»
+        out["transit"] = transit
     if body.get("relink") and em_json and os.path.isfile(em_json):
         rl = api.propose_relinks(study, em_json, folders=folders or None)
         out["relink"] = {"summary": rl.get("summary") or {}, "rebase": rl.get("rebase"),

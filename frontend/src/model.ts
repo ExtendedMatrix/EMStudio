@@ -33,7 +33,7 @@ import type { Conflict } from "./container";
 import {
   applyOp as crdtApplyOp,
   canonicalValue, clearField, contentFields, fieldClock as fieldClockOf, getField,
-  isRemoved,
+  isRemoved, tombstoneOf,
   liveEdges as crdtLiveEdges, liveNodes as crdtLiveNodes, nowIso, nowOpIso,
   setFieldClock, unstampedFields, writeField,
   PROMOTED_FROM, typeConflicts as crdtTypeConflicts,
@@ -119,9 +119,17 @@ const RM_EPOCH_EDGE = "has_representation_model";
  */
 let roomAuthor: string | null = null;
 let roomAuth: SignatureAuth | null = null;
-export function setRoomAuthor(orcid: string | null, auth: SignatureAuth | null = null): void {
+/** MICRO-PT136 · in a room that has SAID its author is nobody (a node running
+ *  open, dev-no-auth: no token, no hand): this session signs nothing either.
+ *  Measured with two pages: the page signed with this computer's identity, the
+ *  relay took it away (`ws._stamp_birth`, the op's author), and on a tie at the
+ *  millisecond this screen kept a placement the room and the other page had
+ *  deleted — the local clock was not the clock the room compares. */
+let roomNobody = false;
+export function setRoomAuthor(orcid: string | null, auth: SignatureAuth | null = null, saidNobody = false): void {
   roomAuthor = orcid || null;
   roomAuth = roomAuthor ? auth : null;
+  roomNobody = !roomAuthor && saidNobody;
 }
 
 /** The hand that signs an edit made now: in a room the session's on the node
@@ -129,6 +137,7 @@ export function setRoomAuthor(orcid: string | null, auth: SignatureAuth | null =
  *  ONE source of `created_by`, `modified_by`, the field clocks and `*_auth`. */
 export function editorHand(): { orcid: string | null; auth: SignatureAuth | null } {
   if (roomAuthor) return { orcid: roomAuthor, auth: roomAuth };
+  if (roomNobody) return { orcid: null, auth: null };
   const me = currentIdentity();
   // MICRO-PT58 · a test iD of the dev stack («Dev User») left as this
   // computer's identity is nobody: out of a room it does not sign
@@ -524,6 +533,8 @@ export class DocumentStore {
     // acts: the room stamped it at the door, the Sidecar never did — and an
     // unstamped removal is refused by the CRDT on both sides (`crdt.ts`)
     if ((op.op === "delete_edge" || op.op === "delete_node") && !op.ts) op.ts = nowOpIso();
+    // MICRO-PT136 · the room keeps the tombstone of what this screen takes out
+    if (op.op === "delete_node" && this.live) this.removedHere.set(op.node_id, op.ts!);
     // the step being recorded is the one on top of the stack (TAVOLO 2)
     if (this.recording?.ops) this.recording.ops.push(op);
     for (const fn of this.opFns) fn(op);
@@ -1290,6 +1301,15 @@ export class DocumentStore {
     this.checkpoint();
     alignPropertyAtBirth(node); // description and data.value, one value
     this.stampNew(node);
+    // MICRO-PT136 · a STABLE id born again in a room (rm_id_for, the placement's
+    // stable_id): the room still holds its tombstone, and the birth must be
+    // later than it at the millisecond, as the tombstone is — the editorial
+    // stamps are at the second, and a re-creation in the same second as the
+    // removal stayed dead in the room while it lived on this screen
+    const dead = this.doc.graph.nodes.findIndex((n) => n.id === node.id && isRemoved(n as unknown as Payload));
+    const mark = dead >= 0 ? tombstoneOf(this.doc.graph.nodes[dead] as unknown as Payload)?.ts ?? null : this.removedHere.get(node.id) ?? null;
+    if (dead >= 0) this.doc.graph.nodes.splice(dead, 1);
+    if (mark && this.live) this.bornAfter(node, mark);
     this.doc.graph.nodes.push(node);
     if (pos) {
       const layout = (this.doc.layout ??= {});
@@ -1299,6 +1319,27 @@ export class DocumentStore {
     if (ixBefore) this.timeSig = this.timeSignature();   // a new unit: no relation yet
     this.emitOp({ op: "add_node", node });
     return node;
+  }
+
+  /** MICRO-PT136 · ids this session removed in a room, with the removal's clock:
+   *  the room keeps their tombstone, this screen does not (`deleteNode` takes
+   *  the node out) — a stable id born again must be later than it */
+  private removedHere = new Map<string, string>();
+
+  /** …the node's fields clocked after `mark` (one millisecond at least): the
+   *  room reads the birth as later than the removal, as this screen does */
+  private bornAfter(node: EmNode, mark: string): void {
+    let ts = nowOpIso();
+    if (!(ts > mark)) {
+      const t = Date.parse(mark);
+      ts = Number.isFinite(t) ? new Date(t + 1).toISOString() : ts;
+    }
+    const by = this.editorOrcid();
+    const data = ((node as Record<string, unknown>).data ??= {}) as Record<string, unknown>;
+    const clocks: Record<string, { ts: string; by?: string }> = { ...((data.field_clocks ?? {}) as Record<string, { ts: string; by?: string }>) };
+    for (const f of contentFields(node as unknown as Payload)) clocks[f] = by ? { ts, by } : { ts };
+    data.field_clocks = clocks;
+    this.removedHere.delete(node.id);
   }
 
   /** Create an epoch: an EpochNode in the graph PLUS a swimlane in the layout
@@ -2466,6 +2507,15 @@ export class DocumentStore {
     }
     const ixBefore = this.timeIx && this.timeSig === this.timeSignature() ? this.timeIx : null;
     this.checkpoint();
+    // MICRO-PT136 · the same relation removed in a room (its tombstone kept, P4.1):
+    // written again under its own id — a later add brings a relation back — and
+    // never as a second edge beside its tombstone
+    const dead = this.doc.graph.edges.findIndex((e) => e.source === source && e.target === target && e.edge_type === edgeType
+      && !!((e.attributes ?? {}) as { removed?: { ts?: string } }).removed?.ts);
+    if (dead >= 0) {
+      wantId ??= this.doc.graph.edges[dead].id;
+      this.doc.graph.edges.splice(dead, 1);
+    }
     const ids = new Set(this.doc.graph.edges.map((e) => e.id));
     // `wantId`: an id the caller derives (resources.ts writes s3Dgraphy's own
     // edge ids, `<res>~>…`, so both tools land on the same edge)

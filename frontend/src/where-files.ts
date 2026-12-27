@@ -62,7 +62,13 @@ export interface WhereAnswer {
   relink?: { summary: Record<string, unknown>; proposals: RelinkProposal[]; em_dir?: string };
   /** the page answered alone (web, no bridge) */
   page?: boolean;
+  /** MICRO-PT136 · the files the room cites whose bytes are still at another
+   *  node (the node's 404 `state: in_transit`), by digest (lowercase hex) */
+  transit?: Record<string, Transit>;
 }
+/** where the bytes of a file on its way are now (stratigraph-server dev181):
+ *  `room` may be null, `since` empty */
+export interface Transit { node: string; room?: string | null; since?: string }
 
 // ── 1 · the line ────────────────────────────────────────────────────────────
 
@@ -85,6 +91,11 @@ export interface Headline {
   syncedOnly: number;
   /** on this computer only, from the page (web): not reachable, never «missing» */
   unreachable: number;
+  /** MICRO-PT136 · kept, in no place yet and ON ITS WAY from another node: never
+   *  «missing», never «safe» */
+  transit: number;
+  /** …the nodes they come from */
+  transitFrom: string[];
   /** green: every file we answer for is safe */
   green: boolean;
   checkedAt: string | null;
@@ -94,6 +105,12 @@ export interface Headline {
 
 const kept = (f: PlacedFile) => !f.remakeable;
 const isUnreachable = (f: PlacedFile) => f.places.some((p) => p.kind === "page_unreachable");
+/** MICRO-PT136 · a file the room cites whose bytes are on their way (and in no place counted here) */
+export function transitOf(a: WhereAnswer | null, f: PlacedFile): Transit | null {
+  const hex = f.sha256.replace(/^sha256:/i, "").toLowerCase();
+  return (hex && a?.transit?.[hex]) || null;
+}
+const onWay = (a: WhereAnswer, f: PlacedFile) => f.count === 0 && !!transitOf(a, f);
 
 /** the line's counts and its colour: green only when `lineOf` says `safe` */
 export function headline(a: WhereAnswer): Headline {
@@ -103,8 +120,9 @@ export function headline(a: WhereAnswer): Headline {
 function headCounts(a: WhereAnswer): Headline {
   const k = a.files.filter(kept);
   const single = k.filter((f) => f.count === 1);
-  const missing = k.filter((f) => f.count === 0 && !f.references && !isUnreachable(f));
-  const refOnly = k.filter((f) => f.count === 0 && f.references > 0);
+  const transit = k.filter((f) => onWay(a, f));
+  const missing = k.filter((f) => f.count === 0 && !f.references && !isUnreachable(f) && !onWay(a, f));
+  const refOnly = k.filter((f) => f.count === 0 && f.references > 0 && !onWay(a, f));
   const unreach = k.filter((f) => f.count === 0 && isUnreachable(f));
   const safe = k.filter((f) => f.safe);
   return {
@@ -112,6 +130,8 @@ function headCounts(a: WhereAnswer): Headline {
     safe: safe.length, missing: missing.length, referenceOnly: refOnly.length,
     remakeable: a.files.length - k.length, syncedOnly: safe.filter((f) => f.synced_only).length,
     unreachable: unreach.length,
+    transit: transit.length,
+    transitFrom: [...new Set(transit.map((f) => transitOf(a, f)!.node).filter(Boolean))].sort(),
     // MICRO-PT134 · green only when it is TRUE: the line's state says so (no file,
     // references only, nobody checked, a place that does not answer: not green)
     green: false,
@@ -134,6 +154,7 @@ export const LINE_STATES = [
   "references_only",  // only web pages / someone else's shares: no file of ours
   "remakeable_only",  // only versions that can be made again from their master
   "at_risk",          // a file in one place only, or in none
+  "in_transit",       // MICRO-PT136 · files on their way from another node: not here yet, not lost
   "not_off",          // in two places or more, but none off this computer
   "unreachable",      // the web: on the computer, the page cannot reach them
   "silent",           // the places counted include one that does not answer now
@@ -145,13 +166,13 @@ export type LineState = (typeof LINE_STATES)[number];
 export type LineTone = "ok" | "warn" | "neutral";
 export const LINE_TONE: Record<LineState, LineTone> = {
   not_asked: "neutral", no_files: "neutral", references_only: "neutral", remakeable_only: "neutral",
-  at_risk: "warn", not_off: "warn", unreachable: "neutral", silent: "neutral", declared: "neutral",
+  at_risk: "warn", in_transit: "neutral", not_off: "warn", unreachable: "neutral", silent: "neutral", declared: "neutral",
   no_print: "neutral", safe: "ok",
 };
 /** the one gesture the line offers in that state */
 export const LINE_ACTION: Record<LineState, "verify" | "bring" | "show" | null> = {
   not_asked: "verify", no_files: "bring", references_only: "bring", remakeable_only: null,
-  at_risk: "show", not_off: null, unreachable: null, silent: "verify", declared: "verify",
+  at_risk: "show", in_transit: null, not_off: null, unreachable: null, silent: "verify", declared: "verify",
   no_print: null, safe: null,
 };
 export interface Line {
@@ -172,7 +193,7 @@ const onlyDeclared = (p: FilePlace) => p.how === "declared" && !p.verified_at;
 
 export function lineOf(a: WhereAnswer | null): Line {
   const empty: Headline = { kept: 0, single: 0, multi: 0, safe: 0, missing: 0, referenceOnly: 0, remakeable: 0,
-    syncedOnly: 0, unreachable: 0, green: false, checkedAt: null, singleIds: [] };
+    syncedOnly: 0, unreachable: 0, transit: 0, transitFrom: [], green: false, checkedAt: null, singleIds: [] };
   const mk = (state: LineState, n: number, hl: Headline, extra: Partial<Line> = {}): Line => ({
     state, tone: LINE_TONE[state], action: LINE_ACTION[state], n, checked: null, datedAt: null, hl, ...extra });
   if (!a) return mk("not_asked", 0, empty);
@@ -181,6 +202,8 @@ export function lineOf(a: WhereAnswer | null): Line {
   if (hl.kept === 0) return mk("remakeable_only", hl.remakeable, hl);
   if (hl.referenceOnly === hl.kept) return mk("references_only", hl.referenceOnly, hl);
   if (hl.single || hl.missing) return mk("at_risk", hl.single + hl.missing, hl);
+  // MICRO-PT136 · on their way: said apart, never as lost and never as safe
+  if (hl.transit) return mk("in_transit", hl.transit, hl);
   // what remains: every kept file has 2+ places, or is unreachable from the page, or a reference
   const ours = a.files.filter((f) => kept(f) && f.count > 0);
   const notOff = ours.filter((f) => !f.safe);
@@ -292,13 +315,14 @@ function cloudName(w: string): string {
 // ── 3 · the groups ──────────────────────────────────────────────────────────
 
 /** the five groups of the MICRO, in its order, each with its ONE action */
-export const GROUPS = ["local_only", "room_only", "relink", "differs", "missing"] as const;
+export const GROUPS = ["local_only", "room_only", "relink", "differs", "in_transit", "missing"] as const;
 export type GroupKey = (typeof GROUPS)[number];
 export const GROUP_ACTION: Record<GroupKey, string> = {
   local_only: "bring_to_room",   // «Porta nella stanza»
   room_only: "keep_here",        // «Tieni anche qui»
   relink: "review_relink",       // «Rivedi e ricollega»
   differs: "compare",            // «Confronta»
+  in_transit: "none",            // MICRO-PT136 · nothing to press: they come with the next full delivery
   missing: "search",             // «Cerca»
 };
 export interface Group {
@@ -342,7 +366,8 @@ export function groups(a: WhereAnswer): Group[] {
   const changedIds = new Set(props.filter((p) => p.kind === "changed").map((p) => p.id));
   const diff = a.files.filter((f) => differsHere(f) || f.resources.some((r) => changedIds.has(r)));
   push("differs", diff);
-  push("missing", a.files.filter((f) => kept(f) && f.count === 0 && !f.references && !isUnreachable(f)));
+  push("in_transit", a.files.filter((f) => kept(f) && onWay(a, f)));
+  push("missing", a.files.filter((f) => kept(f) && f.count === 0 && !f.references && !isUnreachable(f) && !onWay(a, f)));
   return out;
 }
 

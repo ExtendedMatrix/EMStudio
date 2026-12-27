@@ -448,7 +448,7 @@ import { httpSource } from "./tiles3tz";
 import { attachDigestPath, bridgeTree, isArchiveName, openArchive, position, recognise, servedSource, treeOfDrop, unionTree,
   type Position, type Recognised, type TreeSource } from "./tileset-drop";
 import { nodeBlobReady, nodeBlobUrl, ownedByNode, setNodeRoad, type FetchFailure } from "./node-road";
-import { assetWhy, digestLocator, embargoUntil as embargoUntilOf, isDigestOnly, isRoomUrl, normDigest, rebaseRoomUrl, roomStoreBase, storeAddress, storeUrlOf, type AssetWhy } from "./store-url";
+import { assetWhy, digestLocator, embargoUntil as embargoUntilOf, isDigestOnly, isRoomUrl, normDigest, rebaseRoomUrl, roomStoreBase, storeAddress, storeUrlOf, transitOf, transitPhrase, type AssetWhy, type Transit } from "./store-url";
 import { isRef3D, resolve3d } from "./embed3d";
 import { KEYMAP, filterKeymap, keysText, touchText } from "./keymap";
 import { routeScene as pt115RouteScene } from "./routing";
@@ -4561,6 +4561,24 @@ window.__EM_SCENE__ = () => {
     host: () => placing ? { host: placing.host, winId: placing.winId } : null,
     space: () => { const w = spaceWindowForDoor(); refreshSurfaces("scene"); return !!w; },
   },
+  // MICRO-PT136 · two people in one room, for the checks: the four components
+  // declared as the bar would write them (the hand's gestures are PT132's
+  // proof; here the point is what the OTHER page sees), the epoch confirmed,
+  // and where the page is (its room, whether the socket is up)
+  pt136: {
+    declare: (d: Declaration, o: { confirmEpoch?: boolean } = {}) => {
+      const p = placing; if (!p) return false;
+      p.decl = JSON.parse(JSON.stringify(d)) as Declaration;
+      if (o.confirmEpoch) p.epochConfirmed = true;
+      placingRefresh();
+      return true;
+    },
+    room: () => ({ connected: sync.connected, room: sync.room ?? null, rev: store?.rev ?? 0 }),
+    /** the Delete key on the selection (the person's gesture, with its toast) */
+    deleteSelected: () => deleteSelectedNodes(),
+    /** the graph every surface draws: the tombstoned nodes and edges hidden (P4.1) */
+    liveGraph: () => JSON.stringify(store ? { nodes: store.liveNodes(), edges: store.liveEdges() } : null),
+  },
   // MICRO-PT114 · the desk of the control points, for the checks: open it on a
   // model, its handle, a click on the model given by its point (the model's own
   // frame; the scene's raycast is the hand's), the state of a placement, the
@@ -7213,7 +7231,7 @@ function loadMediaThumb(pic: HTMLImageElement, fig: HTMLElement, st: DocumentSto
     g.className = "insp-ui-glyph";
     g.textContent = it.medium === "pdf" ? "PDF" : "▧";
     fig.prepend(g);
-    if (refused) markUnreadable(fig, refused.why, { until: refused.until });
+    if (refused) markUnreadable(fig, refused.why, { until: refused.until, transit: refused.transit });
     else if (isDigestOnly(src)) markUnreadable(fig, "inRoom", { room: roomNameOfNode(null) });
   });
 }
@@ -7259,7 +7277,7 @@ function loadUnitThumb(pic: HTMLImageElement, fig: HTMLElement, st: DocumentStor
     if (isNodeAsset(src) && img.medium !== "pdf") {
       // MICRO-PT109 · drawn small, the full bytes let go; a refusal said by its cause
       try { pic.src = await nodeAssetThumbUrl(src); unitThumbStats.file++; }
-      catch (e) { glyph(); const r = e instanceof AssetRefused ? e : null; markUnreadable(fig, r?.why ?? "unreachable", { until: r?.until }); }
+      catch (e) { glyph(); const r = e instanceof AssetRefused ? e : null; markUnreadable(fig, r?.why ?? "unreachable", { until: r?.until, transit: r?.transit }); }
       return;
     }
     if (viewerIsFetchable(src)) { if (img.medium === "pdf") glyph(); else { unitThumbStats.file++; pic.src = src; } return; }
@@ -7648,6 +7666,13 @@ function mediaSingle(win: Win, stage: HTMLElement, st: DocumentStore, list: Medi
         const say = document.createElement("div");
         say.className = "mv-unread";
         say.textContent = unreadablePhrase(r.why, { until: r.until });
+        // MICRO-PT136 · on its way: the line, and under it the smaller one — no «retry»
+        if (r.why === "transit" && r.transit) {
+          const [head, ...sub] = transitWords(r.transit);
+          say.className = `mv-unread mv-transit${transitPhrase(r.transit).long ? " long" : ""}`;
+          say.textContent = `⧗ ${head}`;
+          if (sub.length) say.appendChild(Object.assign(document.createElement("small"), { textContent: sub.join(" · ") }));
+        }
         box.appendChild(say);
         return;
       }
@@ -8243,6 +8268,22 @@ function cancelPlacing(quiet = false): void {
  *  let the model in writes NO RM — the work is kept as an incomplete placement
  *  on the model, which stays a document; an RM placed again that way stays in
  *  the graph with its links and its history and leaves the view, said first. */
+/** MICRO-PT136 · in a room a removed node stays as a tombstone (P4.1) and an
+ *  edge of it as a removed edge: «is it there?» is asked of the LIVE graph —
+ *  the placement written again after somebody deleted it (a stable id) is
+ *  born again, never skipped because its tombstone answered «already there» */
+function placementAuthor(): string | null {
+  return sync.inRoom ? editorHand().orcid : signingIdentity()?.orcid || null;
+}
+function aliveIn(st: DocumentStore, id: string): boolean {
+  const n = st.node(id);
+  return !!n && !isRemoved(n as unknown as Parameters<typeof isRemoved>[0]);
+}
+function edgeAliveIn(st: DocumentStore, source: string, target: string, type: string): boolean {
+  return st.doc.graph.edges.some((x) => x.source === source && x.target === target && x.edge_type === type
+    && !((x as { attributes?: { removed?: { ts?: string } } }).attributes?.removed?.ts));
+}
+
 function commitPlacing(): void {
   const p = placing;
   const st = store;
@@ -8255,7 +8296,9 @@ function commitPlacing(): void {
   const g0 = st.doc.graph as unknown as PlaceGraph;
   const nameOf = (id: string) => String(st.node(id)?.name ?? id);
   const at = new Date().toISOString();
-  const author = signingIdentity()?.orcid || null;
+  // MICRO-PT136 · in a room the placement is signed by the room's hand (the
+  // token's iD, or nobody on an open node): what the room will keep
+  const author = placementAuthor();
   const admitted = adm.verdict === "admitted";
   if (!admitted && !p.gcp) {
     if (p.replacing && !p.confirmLeave) { p.confirmLeave = true; logWarn(t("pm.leavesView", { name: p.placeable.name, m: missingPhrase(adm) })); placingRefresh(); return; }
@@ -8263,10 +8306,10 @@ function commitPlacing(): void {
     const tr = inc.nodes[0];
     st.batch(() => {
       // the drawing of an RM placed again follows its placement, in view or not
-      if (p.replacing && st.node(p.rmId)) st.setField(p.rmId, "data.transform", transformData(placementToXf(p.placement)));
-      if (!st.node(tr.id)) st.addNode(tr as unknown as EmNode);
+      if (p.replacing && aliveIn(st, p.rmId)) st.setField(p.rmId, "data.transform", transformData(placementToXf(p.placement)));
+      if (!aliveIn(st, tr.id)) st.addNode(tr as unknown as EmNode);
       for (const e of inc.edges)
-        if (!st.doc.graph.edges.some((x) => x.source === e.source && x.target === e.target && x.edge_type === e.edge_type))
+        if (!edgeAliveIn(st, e.source, e.target, e.edge_type))
           st.addEdge(e.source, e.target, e.edge_type, undefined, e.id);
     });
     const words = p.replacing ? t("pm.leftView", { name: p.placeable.name, c: missingWords(adm) }) : t("pm.keptIncomplete", { name: p.placeable.name, m: missingPhrase(adm) });
@@ -8302,7 +8345,7 @@ function commitPlacing(): void {
   };
   const addEdges = (): void => {
     for (const e of delta.edges)
-      if (!st.doc.graph.edges.some((x) => x.source === e.source && x.target === e.target && x.edge_type === e.edge_type))
+      if (!edgeAliveIn(st, e.source, e.target, e.edge_type))
         st.addEdge(e.source, e.target, e.edge_type, undefined, e.id);
   };
   // MICRO-PT114 · placed by control points: the registration of the desk (a NEW
@@ -8311,10 +8354,10 @@ function commitPlacing(): void {
     delta.edges = delta.edges.filter((e) => !(e.edge_type === "has_registration_transform" && e.target === rgt.id));
     const g = p.gcp;
     st.batch(() => {
-      if (p.replacing && st.node(p.rmId)) {
+      if (p.replacing && aliveIn(st, p.rmId)) {
         st.setField(p.rmId, "data.transform", (rm.data as Record<string, unknown>).transform);
         dropOldEpochs();
-      } else if (!st.node(p.rmId)) st.addNode(rm as unknown as EmNode);
+      } else if (!aliveIn(st, p.rmId)) st.addNode(rm as unknown as EmNode);
       writeGcp(st, g, p.placeable.resourceId);
       addEdges();
     });
@@ -8329,13 +8372,13 @@ function commitPlacing(): void {
     return;
   }
   st.batch(() => {
-    if (st.node(p.rmId)) {
+    if (aliveIn(st, p.rmId)) {
       st.setField(p.rmId, "data.transform", (rm.data as Record<string, unknown>).transform);
       dropOldEpochs();
     } else st.addNode(rm as unknown as EmNode);
     // the placement of before stays, as provenance: the new one is added after it
     // (the same placement written twice — by the node, by EMStudio — is one node)
-    if (!st.node(rgt.id)) st.addNode(rgt as unknown as EmNode);
+    if (!aliveIn(st, rgt.id)) st.addNode(rgt as unknown as EmNode);
     addEdges();
   });
   void g0;
@@ -8570,7 +8613,7 @@ function gcpSave(s: DeskState, fit: DeskFit | null): boolean {
   const survey = gcpSurveyNode(st, s);
   const surveyId = survey?.id ?? d.surveyId ?? s.survey?.resourceId ?? null;
   const at = new Date().toISOString();
-  const author = signingIdentity()?.orcid || null;
+  const author = placementAuthor();
   if (fit && fit.ok) {
     const tid = st.newId(), gid = st.newId();
     const rn = registrationNodes(fit.fit, chosen, { crs, transformId: tid, gcpId: gid, name: t("gcp.regName", { name: d.name }), gcpName: t("gcp.setName", { name: d.name }) });
@@ -8951,7 +8994,7 @@ function renderPlacedLine(host: HTMLElement, st: DocumentStore, id: string): voi
   box.dataset.placed = id;
   const line = document.createElement("div");
   const nts = notToScale(g, id);
-  line.textContent = [nts ? t("pm.notToScale") : t(`pt130.origin.${by.scaleOrigin ?? "none"}`),
+  line.textContent = [nts ? t("pm.notToScale") : t(`pm.origin.${by.scaleOrigin ?? "none"}`),
     by.rms != null ? t("pm.residual", { mm: fmtN(Math.round(by.rms * 1000)) }) : "",
     by.at ? t("pm.placedAt", { at: by.at.slice(0, 10), who: by.by ?? "—" }) : ""].filter(Boolean).join(" · ");
   if (nts) { line.classList.add("pm-nts"); box.dataset.notToScale = "1"; }
@@ -9015,7 +9058,7 @@ function goBackToPlacement(rmId: string, fromId: string): void {
   if (!st || refuseReadOnly()) return;
   const g = st.doc.graph as unknown as PlaceGraph;
   const at = new Date().toISOString();
-  const d = goBackDelta(g, rmId, fromId, { author: signingIdentity()?.orcid || null, at, frame: gcpStudyFrame(st) });
+  const d = goBackDelta(g, rmId, fromId, { author: placementAuthor(), at, frame: gcpStudyFrame(st) });
   if (!d) return;
   const when = String(st.node(fromId)?.data?.created_at ?? "").slice(0, 10) || fromId;
   st.batch(() => {
@@ -15176,7 +15219,10 @@ function roomHandAuth(author: string): SignatureAuth | null {
 }
 function syncRoomHand(): void {
   const author = sync.inRoom ? hubMyAuthor() : null;
-  setRoomAuthor(author, author ? roomHandAuth(author) : null);
+  // MICRO-PT136 · the room has spoken and named nobody (a node running open):
+  // nobody signs here either — the relay would take the hand away
+  const saidNobody = sync.inRoom && !author && "author" in (hostInfo as Record<string, unknown>);
+  setRoomAuthor(author, author ? roomHandAuth(author) : null, saidNobody);
   // MICRO-PT58 · a room entered as a test iD of the dev stack («Dev User»):
   // its edits carry that iD (the relay stamps them so) — said once per iD
   if (author && isTestOrcid(author) && !testHandSaid.has(author)) {
@@ -20079,7 +20125,9 @@ function spaceRowDeps(): SpaceRowDeps {
     altMenu: (r, at) => { const g = groupOfRow(r); if (g) spaceMenu(at.x, at.y, r.label, altMenuEntries(g)); },
     // MICRO-PT132 point 6 · an RM out of the view keeps its row: «to be completed», and the door to take it up
     failed: (r) => (r.skey?.startsWith("rm:") && rmRefused(r.skey.slice(3)) ? t("pm.toComplete") : r.skey ? modelFailureOf(r.skey) ?? null : null),
-    failLabel: (r) => (r.skey?.startsWith("rm:") && rmRefused(r.skey.slice(3)) ? t("pm.toComplete") : null),
+    failLabel: (r) => (r.skey?.startsWith("rm:") && rmRefused(r.skey.slice(3)) ? t("pm.toComplete")
+      : r.skey && modelFailures.byKey.get(r.skey)?.cause === "transit" ? t(modelTransitHead(r.skey)[0], modelTransitHead(r.skey)[1]) : null),
+    failWait: (r) => !!r.skey && modelFailures.byKey.get(r.skey)?.cause === "transit",
     fileState: (r) => spaceFileStateOf(r.skey),
     failMenu: (r, at) => (r.skey?.startsWith("rm:") && rmRefused(r.skey.slice(3))
       ? spaceMenu(at.x, at.y, r.label, toCompleteMenu(r.skey.slice(3)))
@@ -45401,11 +45449,16 @@ let modelFailuresOf = "";
 const modelFailed = new Map<string, string>();   // key → the url that failed, until it is drawn
 const failureProbes: Probes = {
   // MICRO-DROP-3TZ-GRANDE · the bridge's cloud mark rides with the status
-  head: (u) => fetch(u, { method: "HEAD" }).then((r) => ({ status: r.status, cloud: r.headers.get("X-EM-File") === "cloud-only" }), () => null),
+  // MICRO-PT136 · …and a node's «on its way» (X-EM-State on the HEAD); a file of
+  // the session's node is asked signed, as its bytes are
+  head: (u) => (isNodeAsset(u) ? nodeAuthFetch(u, { method: "HEAD" }) : fetch(u, { method: "HEAD" }))
+    .then((r) => ({ status: r.status, cloud: r.headers.get("X-EM-File") === "cloud-only", transit: transitOf(r.status, null, r.headers) }), () => null),
   health: (b) => fetch(`${b}/health`).then((r) => (r.ok ? r.json() : null), () => null),
   wanted: BRIDGE_LEVEL_FS_DOC,
 };
 function failureWords(f: LoadFailure): string {
+  // MICRO-PT136 · on its way: its own words, not a failure's
+  if (f.cause === "transit" && f.transit) return transitWords({ ...f.transit, waiting: null }).join(" — ");
   let base = "";
   try { base = new URL(f.url).origin; } catch { /* not a URL */ }
   return t(`load.cause.${f.cause}`, { base, name: f.name, range: f.range ?? t("load.someRange") });
@@ -45440,13 +45493,22 @@ function noteModelLoad(key: string | null, name: string, url: string, error: unk
       if (modelFailed.get(k) !== url || docKey !== modelFailuresOf) return;
       if (modelFailures.note(k, f)) {
         const ids = key && /^(rm|proxy):/.test(key) ? [key.slice(key.indexOf(":") + 1)] : undefined;
+        // MICRO-PT136 · on its way is not a failure: said as news, once
+        // (the Outliner repainted too: its row's mark is the cause, and it waited for another repaint)
+        if (f.cause === "transit") { logInfo(t("pt136.transit.log", { name, words: failureWords(f) }), ids); refreshSpaceSoon(false); refreshSurfaces("outliner"); return; }
         logWarn(t("load.failed", { name, url: shownUrl(url),
           answer: f.status != null ? `HTTP ${f.status}` : (f.error ?? t("load.noAnswer")), cause: failureWords(f) }), ids);
+        refreshSurfaces("outliner");
       }
       refreshSpaceSoon(false);
     });
   };
   if (isNetworkError(error)) setTimeout(() => { void say(); }, 4000); else void say();
+}
+/** MICRO-PT136 · «On its way from {node}» of a model whose bytes are still at another node */
+function modelTransitHead(key: string): [string, Record<string, string | number>] {
+  const f = modelFailures.byKey.get(key);
+  return f?.transit ? transitPhrase({ ...f.transit, waiting: null }).head : ["pt109.why.missing", {}];
 }
 /** the Outliner's mark of an object that did not come: the cause, for its tooltip */
 function modelFailureOf(key: string): string | undefined {
@@ -81862,12 +81924,16 @@ function isNodeAsset(src: string): boolean {
 /** MICRO-PT109 · why a file of the room did not come, said in the node's own
  *  terms (`store-url.ts assetWhy`): its status, the embargo's date. */
 class AssetRefused extends Error {
-  constructor(readonly why: AssetWhy, readonly until = "", readonly status = 0) { super(`asset: ${why}${status ? ` (HTTP ${status})` : ""}`); }
+  constructor(readonly why: AssetWhy, readonly until = "", readonly status = 0, readonly transit: Transit | null = null) { super(`asset: ${why}${status ? ` (HTTP ${status})` : ""}`); }
 }
 async function assetRefusalOf(r: Response): Promise<AssetRefused> {
   let detail = "";
-  try { const j = await r.clone().json() as { detail?: unknown }; detail = typeof j?.detail === "string" ? j.detail : ""; }
+  let body: unknown = null;
+  try { body = await r.clone().json(); const j = body as { detail?: unknown }; detail = typeof j?.detail === "string" ? j.detail : ""; }
   catch { try { detail = await r.text(); } catch { /* no body */ } }
+  // MICRO-PT136 · a 404 that says «on its way» (state: in_transit, never the prose)
+  const tr = transitOf(r.status, body, r.headers);
+  if (tr) return new AssetRefused("transit", "", r.status, tr);
   return new AssetRefused(assetWhy(r.status, detail), embargoUntilOf(detail), r.status);
 }
 async function nodeAssetFetch(src: string): Promise<Blob> {
@@ -81939,17 +82005,21 @@ async function shrinkPicture(blob: Blob, px: number): Promise<{ blob: Blob; pxIn
 
 /** MICRO-PT109 · the phrase of a file that cannot be read here: one per cause,
  *  never a broken frame. `room` names the room the file is in, when known. */
-function unreadablePhrase(why: AssetWhy | "inRoom", o: { until?: string; room?: string | null } = {}): string {
+function unreadablePhrase(why: AssetWhy | "inRoom", o: { until?: string; room?: string | null; transit?: Transit | null } = {}): string {
+  if (why === "transit") return o.transit ? transitWords(o.transit).join(" — ") : t("pt109.why.missing");
   if (why === "embargo") return o.until ? t("pt109.why.embargoUntil", { until: o.until }) : t("pt109.why.embargo");
   if (why === "inRoom") return o.room ? t("pt109.why.inRoomNamed", { room: o.room }) : t("pt109.why.inRoom");
   return t(`pt109.why.${why}`);
 }
 /** …said on a thumbnail (its title, its mark), and counted in its strip:
  *  «24 media · 24 not readable here» instead of a strip of broken frames */
-function markUnreadable(fig: HTMLElement, why: AssetWhy | "inRoom", o: { until?: string; room?: string | null } = {}): void {
+function markUnreadable(fig: HTMLElement, why: AssetWhy | "inRoom", o: { until?: string; room?: string | null; transit?: Transit | null } = {}): void {
   const say = unreadablePhrase(why, o);
   fig.dataset.unreadable = why;
   fig.title = fig.title ? `${say}\n${fig.title}` : say;
+  // MICRO-PT136 · on its way: the sign of waiting in place of the broken file,
+  // and counted apart in its strip — not «not readable here»
+  if (why === "transit" && o.transit) { markOnItsWay(fig, o.transit); return; }
   const strip = fig.closest<HTMLElement>(".insp-media-strip");
   if (!strip) return;
   const n = Number(strip.dataset.unreadableN ?? "0") + 1;
@@ -81964,6 +82034,38 @@ function markUnreadable(fig: HTMLElement, why: AssetWhy | "inRoom", o: { until?:
     strip.querySelector(".ims-head")?.after(line);
   }
   line.textContent = t("pt109.unreadable", { n: fmtN(n), why: whys.size === 1 ? say : t("pt109.why.several") });
+}
+
+/** MICRO-PT136 · the words of a file on its way: «On its way from {node}» and,
+ *  smaller, the room there and since when — or «on its way for N days» */
+function transitWords(tr: Transit): string[] {
+  const ph = transitPhrase(tr);
+  return [t(ph.head[0], ph.head[1]), ...ph.sub.map(([k, v]) => t(k, v))];
+}
+/** …on a thumbnail: the waiting sign (⧗) in place of its glyph, its words, its
+ *  count in the strip («2 on their way from pi-campo»), never a «retry» */
+function markOnItsWay(fig: HTMLElement, tr: Transit): void {
+  const [head, ...sub] = transitWords(tr);
+  fig.classList.add("on-its-way");
+  if (transitPhrase(tr).long) fig.classList.add("long");
+  const g = fig.querySelector<HTMLElement>(".insp-ui-glyph");
+  if (g) { g.textContent = "⧗"; g.dataset.wait = "1"; }
+  fig.title = [head, ...sub].join("\n");
+  const strip = fig.closest<HTMLElement>(".insp-media-strip");
+  if (!strip) return;
+  const n = Number(strip.dataset.transitN ?? "0") + 1;
+  strip.dataset.transitN = String(n);
+  const nodes = new Set((strip.dataset.transitFrom ?? "").split("\u0000").filter(Boolean));
+  nodes.add(tr.node || "?");
+  strip.dataset.transitFrom = [...nodes].join("\u0000");
+  let line = strip.querySelector<HTMLElement>(".ims-transit");
+  if (!line) {
+    line = document.createElement("div");
+    line.className = "ims-transit";
+    (strip.querySelector(".ims-unread") ?? strip.querySelector(".ims-head"))?.after(line);
+  }
+  line.textContent = `⧗ ${tn("pt136.transit.strip", n, { node: [...nodes].join(", ") })}`;
+  if (transitPhrase(tr).long) { line.classList.add("long"); line.title = sub.join(" · "); }
 }
 
 /** MICRO-PT109 · the room a node's file lives in, said by name when the

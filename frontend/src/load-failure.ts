@@ -30,6 +30,7 @@ export type LoadCause =
   | "folder"       // 403 from the bridge: the file's folder is not served
   | "refused"      // 401/403 from a node: access
   | "missing"      // 404
+  | "transit"      // MICRO-PT136 · 404 with `X-EM-State: in_transit`: on its way from another node, not lost
   | "cloud-only"   // 409 from the bridge: in OneDrive, online only
   | "older"        // the bridge at that base is of an older level
   | "down"         // nothing answers at that base (the bridge on another port, not started)
@@ -47,11 +48,13 @@ export interface LoadFailure {
   cause: LoadCause;
   /** the byte range the page had asked and not read (`bytes=a-b`), when known */
   range: string | null;
+  /** MICRO-PT136 · where its bytes are now, when the node said «on its way» */
+  transit?: { node: string; room: string | null; since: string } | null;
 }
 
 /** What a HEAD said: its status and whether the bridge marked the file as
  *  in the cloud (`X-EM-File: cloud-only`). A bare number is a status alone. */
-export type HeadAnswer = number | { status: number; cloud?: boolean } | null;
+export type HeadAnswer = number | { status: number; cloud?: boolean; transit?: { node: string; room: string | null; since: string } | null } | null;
 
 export interface Probes {
   /** HEAD the URL: its status (and the bridge's cloud mark), or null when
@@ -138,11 +141,15 @@ export async function diagnose(name: string, url: string, error: unknown, probes
   }
   const silent = status == null;
   let cloud = false;
-  if (status == null && base) {
+  let transit: LoadFailure["transit"] = null;
+  // MICRO-PT136 · a node's 404 may say «on its way» — read on its HEAD (X-EM-State), never guessed
+  if ((status == null || (status === 404 && !bridge)) && base) {
     const h = await probes.head(url).catch(() => null);
-    status = typeof h === "number" ? h : h?.status ?? null;
+    if (status == null) status = typeof h === "number" ? h : h?.status ?? null;
     cloud = typeof h === "object" && !!h?.cloud;
+    transit = typeof h === "object" && h?.status === 404 ? h.transit ?? null : null;
   }
+  if (status === 404 && transit) return { ...out("transit", 404), transit };
   if (status != null) {
     // there, and its bytes did not come: not a decoding (nothing was read) —
     // OneDrive only when the bridge says the file is in the cloud
