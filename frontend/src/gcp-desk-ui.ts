@@ -17,6 +17,7 @@
  * stays in main.ts), and so is everything that reaches the graph, the Space or
  * the node.
  */
+import { componentChip } from "./component-words";
 import type { DeskFit, GcpPoint, PlacementState, V2, V3, View } from "./gcp-desk";
 import {
   DeskHistory, PLACEMENT_COMPONENTS, fingerTarget, fitDesk, fitView, gcpSetFromSurvey, lensRect, normaliseCrs, nudge,
@@ -445,7 +446,7 @@ export function openGcpDesk(o: DeskOptions): DeskHandle {
     for (const c of PLACEMENT_COMPONENTS) {
       const origin = s?.origins[c] ?? null;
       const sensor = s?.sensors[c];
-      const words = t("gcp.comp." + c) + ": " + t("gcp.origin." + (origin ?? "none")) + (sensor ? " (" + t("gcp.sensor." + sensor) + ")" : "");
+      const words = componentChip(t, c, origin, sensor);
       const chip = el("span", "gcp-chip gcp-" + (origin ?? "none"), words);
       chip.dataset.comp = c; chip.dataset.origin = origin ?? "none";
       stateLine.appendChild(chip);

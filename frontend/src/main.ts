@@ -573,6 +573,7 @@ import {
   removeOwnFile,
 } from "./tauri";
 import * as RIP from "./repair-file";
+import { componentChip } from "./component-words";
 import * as KEEP from "./save-keep";
 import * as ROOMDOOR from "./room-door";
 import * as ERR from "./error-report";
@@ -8378,8 +8379,7 @@ function gcpMarks(winId: string): SceneMark[] {
 }
 /** a component's chip: «Scale: control points», a prior's sensor in brackets */
 function chipWords(c: string, o: string | null, sensor: string | undefined): string {
-  const base = t("gcp.comp." + c) + ": " + t("gcp.origin." + (o ?? "none"));
-  return sensor ? base + " (" + t("gcp.sensor." + sensor) + ")" : base;
+  return componentChip((k, v) => t(k, v), c, o, sensor);   // MICRO-PT133 p.7 · the words agree
 }
 const residualOf = (m: number): string => (Math.abs(m) < 1 ? `${(m * 1000).toFixed(1)} mm` : `${m.toFixed(3)} m`);
 
@@ -8577,10 +8577,12 @@ function renderModelCardPanel(host: HTMLElement, st: DocumentStore, id: string):
     ["app", [card.app?.name, card.app?.version].filter(Boolean).join(" ")],
     ["software", [card.software?.name, card.software?.version].filter(Boolean).join(" ")],
     ["represents", card.represents.map((u) => units.get(u) ?? st.node(u)?.name ?? u).join(", ")],
+    // MICRO-PT133 p.6 · the unit of the file: a field of its own, read from the file or declared (or to be asked)
+    ["unit", card.unit ?? ""],
   ];
   // what the file said of itself, kept on the registration in force (s3Dgraphy raw_values)
   const h = card.file_hints;
-  const raw = [card.unit ?? "", h.heading != null ? t("mc.raw.heading", { v: String(h.heading) }) : "",
+  const raw = [h.heading != null ? t("mc.raw.heading", { v: String(h.heading) }) : "",
     h.latitude != null && h.longitude != null ? t("mc.raw.gps", { lat: String(h.latitude), lon: String(h.longitude) }) : "",
     h.altitude != null ? t("mc.raw.altitude", { v: String(h.altitude) }) : ""].filter(Boolean).join(" · ");
   if (raw) rows.push(["raw", raw]);
@@ -8591,7 +8593,7 @@ function renderModelCardPanel(host: HTMLElement, st: DocumentStore, id: string):
     const dd = document.createElement("dd"); dd.textContent = v || t("mc.src.ask"); dd.dataset.cardField = f;
     if (!v) dd.classList.add("mc-missing");
     // where the value came from: read from the file, declared (s3Dgraphy field_sources), or only in the graph
-    const src = f === "raw" ? (card.sources.unit === "ask" ? "file" : card.sources.unit) : card.sources[f];
+    const src = f === "raw" ? "file" : card.sources[f];
     if (v && src && src !== "ask") {
       dd.dataset.cardSource = src;
       dd.appendChild(Object.assign(document.createElement("span"), { className: "mc-src", textContent: t(`mc.src.${src}`) }));

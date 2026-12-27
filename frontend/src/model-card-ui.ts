@@ -12,6 +12,7 @@
  * `control`: the control points are a registration (the frame «by points», the
  * desk), not a declaration.
  */
+import { measuredWord, originWord } from "./component-words";
 import { METHODS, COMPONENTS, PRIOR_SENSORS, type Device, type Person, type Said, type Software } from "./model-card";
 import { PLACE_CHOICES, SENSORS_FOR, device, person, placeChoiceOf, saidOf, software, type PlaceChoice } from "./ingress-card";
 
@@ -53,12 +54,11 @@ function input(value: string, field: string, placeholder: string, onChange: (v: 
 }
 
 /** the label of a component's choice */
-export function placeWords(t: CardFormModel["t"], ch: PlaceChoice | "control" | "prior"): string {
+export function placeWords(t: CardFormModel["t"], ch: PlaceChoice | "control" | "prior", comp = ""): string {
+  // MICRO-PT133 p.7 · agreeing with the component («Orientamento — arbitrario»)
   if (ch === "unknown") return t("mc.place.unknown");
-  if (ch === "arbitrary") return t("gcp.origin.arbitrary");
-  if (ch === "control") return t("gcp.origin.control");
-  if (ch === "prior") return t("gcp.origin.prior");
-  return t("mc.place.prior", { sensor: t(`gcp.sensor.${ch.slice(6)}`) });
+  if (ch === "arbitrary" || ch === "control" || ch === "prior") return originWord(t, ch, comp);
+  return measuredWord(t, ch.slice(6), comp);
 }
 
 /** the form, drawn into `host` (redrawn by the caller after `changed`) */
@@ -202,7 +202,7 @@ export function drawCardForm(host: HTMLElement, m: CardFormModel): void {
     // the sensors that fit the component first, the others after
     offered.sort((a, b) => rank(a, good) - rank(b, good));
     for (const ch of offered) {
-      const o = el("option", "", placeWords(t, ch));
+      const o = el("option", "", placeWords(t, ch, c));
       o.value = ch;
       if (ch === "control" || ch === "prior") o.disabled = true;
       sl.appendChild(o);
