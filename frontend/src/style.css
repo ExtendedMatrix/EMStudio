@@ -9371,8 +9371,8 @@ button.cw-lab:hover { text-decoration: underline; }
 .insp-visible { margin: 6px 0; font-size: 0.8rem; }
 .insp-visible-line { overflow-wrap: anywhere; line-height: 1.5; }
 .insp-visible-none { opacity: .7; }
-.insp-visible-go { all: unset; cursor: pointer; color: var(--accent, #4a90d9); text-decoration: underline; text-underline-offset: 2px; }
-.insp-visible-go:focus-visible { outline: 2px solid var(--accent, #4a90d9); outline-offset: 1px; border-radius: 2px; }
+.insp-visible-go { all: unset; cursor: pointer; color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.insp-visible-go:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; border-radius: 2px; }
 .insp-placed { margin: 6px 0; font-size: 0.8rem; }
 .insp-placed .pm-history { margin-top: 6px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: 4px; }
 .insp-placed .pm-history-head { opacity: .75; margin-bottom: 2px; }
