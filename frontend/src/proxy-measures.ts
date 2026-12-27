@@ -1,0 +1,509 @@
+/**
+ * MICRO-PT130 (E.D., 26 Dec 2026, 14:00 and 14:10) · THE MEASURES ARE THE
+ * OBJECT'S, THE PROXY COMBINES THEM — the reading of s3Dgraphy 1.6.0.dev247
+ * `geometry.proxy_recipe` (MICRO-MIS1, with the unit read of MICRO-MIS2), in
+ * the page, word for word: nothing is written here.
+ *
+ *  · `measureConflicts` — a measure already written is never overwritten: the
+ *    three ways (use the unit's, correct it, keep the value for the drawing);
+ *  · `measureCycle` / `proxyMeasureCycles` — a measure drawn from the proxy is
+ *    not one of the measures the proxy comes from;
+ *  · `proxyRecipe` — the recipe of a proxy read back: the tool, the points with
+ *    their role and order, the measures it read, the drawing choices with
+ *    their origin, what is missing to make it again;
+ *  · `proxyMeasureChanges` — a measure the proxy read whose value today is not
+ *    the one it was drawn with (`read_value` in `read_unit`, 1.6.95).
+ *
+ * The cases are shared: `s3Dgraphy/tests/fixtures/proxy-measures-parity.json`,
+ * run by `scripts/check-proxy-measures.mjs`. The writing stays the library's
+ * (`proxy_from_points`, `write_measure`, through the bridge).
+ *
+ * Besides the twin, `unitMeasures` / `measureSourceOf`: what a tool proposes
+ * (the measures the unit already has, each with its value, unit and source).
+ */
+import qualiaRaw from "./assets/em_qualia_types.json";
+
+interface N { id: string; node_type?: string; name?: string; description?: string; data?: Record<string, unknown> | null; attributes?: Record<string, unknown> | null; removed?: unknown }
+interface E { id?: string; source: string; target: string; edge_type: string }
+export interface G { nodes: N[]; edges: E[] }
+/** the class test of a node_type (rules.ts `ancestorsOf`), injected so the twin stays pure */
+export type IsA = (nodeType: string | undefined, className: string) => boolean;
+
+/** the family of computation_parameter that holds a proxy's drawing choices */
+export const PROXY_FAMILY = "proxy_construction";
+/** the measures of the object a proxy may combine */
+export const MEASURE_QUALIA = ["height", "thickness", "depth", "length"] as const;
+export type Quale = (typeof MEASURE_QUALIA)[number];
+/** the three ways out of a conflict */
+export const WAYS = ["use_unit", "correct", "drawing_only"] as const;
+export type Way = (typeof WAYS)[number];
+/** metres per unit (s3Dgraphy UNIT_METRES: the units the qualia declare) */
+export const UNIT_METRES: Record<string, number> = { m: 1, cm: 0.01, mm: 0.001, km: 1000, ft: 0.3048 };
+/** two measures are the same below this, in metres */
+export const SAME_TOLERANCE = 1e-4;
+/** the tools, by the purpose their extractors and combiner carry */
+export const TOOLS: Record<string, Tool> = { wall_from_plan: "wall", proxy_box_creator: "box", from_elevation: "elevation", "3D drawing on surface": "areal" };
+export type Tool = "wall" | "box" | "elevation" | "areal";
+const WHOLE_ROLES = ["proxy", "surface"];
+/** EM Tools' point_type of the seven points, in its order */
+export const BOX_ROLES_PM = ["Alignment Start", "Alignment End", "Thickness", "Quota Min", "Quota Max", "Length Start", "Length End"];
+
+// ── the datamodel ────────────────────────────────────────────────────────────
+interface KeySpec { values?: unknown[]; data_type?: string; unit?: string; note?: string }
+function families(): Record<string, { keys?: Record<string, KeySpec> }> {
+  const cats = (qualiaRaw as unknown as { qualia_categories?: Array<{ subcategories?: Record<string, { qualia?: Array<Record<string, unknown>> }> }> }).qualia_categories ?? [];
+  for (const c of cats) for (const sc of Object.values(c.subcategories ?? {})) for (const q of sc.qualia ?? [])
+    if (q.id === "computation_parameter") return (q.families ?? {}) as Record<string, { keys?: Record<string, KeySpec> }>;
+  return {};
+}
+/** the keys of proxy_construction, in the datamodel's order */
+export function proxyParameterKeys(): string[] { return Object.keys(families()[PROXY_FAMILY]?.keys ?? {}); }
+export function proxyParameterSpec(key: string): KeySpec | null { return families()[PROXY_FAMILY]?.keys?.[key] ?? null; }
+/** the units a measure quale declares (em_qualia_types `units`) */
+export function qualeUnits(quale: string): string[] {
+  const cats = (qualiaRaw as unknown as { qualia_categories?: Array<{ subcategories?: Record<string, { qualia?: Array<Record<string, unknown>> }> }> }).qualia_categories ?? [];
+  for (const c of cats) for (const sc of Object.values(c.subcategories ?? {})) for (const q of sc.qualia ?? [])
+    if (q.id === quale && Array.isArray(q.units)) return q.units as string[];
+  return ["m"];
+}
+
+// ── values and units ─────────────────────────────────────────────────────────
+export function num(v: unknown): number | null {
+  if (typeof v === "boolean") return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string") {
+    const head = v.trim().split(" ")[0].replace(",", ".");
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(head) && !/^[+-]?(inf|infinity|nan)$/i.test(head)) return null;
+    const x = Number(head);
+    return Number.isNaN(x) && !/nan/i.test(head) ? null : x;
+  }
+  return null;
+}
+export function toMetres(value: unknown, unit: string | null | undefined): number | null {
+  const n = num(value);
+  const f = UNIT_METRES[(unit || "m").trim()];
+  return n === null || f === undefined ? null : n * f;
+}
+export function sameMeasure(a: unknown, aUnit: string | null | undefined, b: unknown, bUnit: string | null | undefined): boolean {
+  const ma = toMetres(a, aUnit), mb = toMetres(b, bUnit);
+  if (ma === null || mb === null) return String(a).trim() === String(b).trim() && (aUnit || "m") === (bUnit || "m");
+  return Math.abs(ma - mb) <= SAME_TOLERANCE;
+}
+const dataOf = (n: N | undefined | null): Record<string, unknown> => (n?.data ?? {}) as Record<string, unknown>;
+/** the library's PropertyNode.value: `data.value`, else the description */
+export function propValue(p: N | undefined | null): unknown {
+  const v = dataOf(p).value;
+  if (v !== undefined && v !== null) return v;
+  return p?.description ?? null;
+}
+/** `(value, unit)` of a measure property, as the combiners read it (`data.measure`, `data.unit`, «0,60 m») */
+export function propertyMeasure(p: N | undefined | null): [number | null, string | null] {
+  const d = dataOf(p);
+  const m = (d.measure ?? {}) as Record<string, unknown>;
+  const v = "value_number" in m ? m.value_number : propValue(p);
+  let unit = (m.value_unit as string | undefined) || (d.unit as string | undefined) || null;
+  if (typeof v === "string") {
+    const head = v.trim().split(" ");
+    const x = num(head[0]);
+    if (x === null) return [null, unit];
+    if (unit === null && head.length > 1) unit = head[1];
+    return [x, unit];
+  }
+  if (typeof v === "number") return [v, unit];
+  return [null, unit];
+}
+
+// ── the graph around a unit ──────────────────────────────────────────────────
+class Ix {
+  nodes = new Map<string, N>();
+  constructor(public g: G, public isA: IsA) { for (const n of g.nodes) this.nodes.set(n.id, n); }
+  node(id: string | null | undefined): N | undefined { return id ? this.nodes.get(id) : undefined; }
+  out(id: string, t: string): string[] { return this.g.edges.filter((e) => e.source === id && e.edge_type === t).map((e) => e.target); }
+  in(id: string, t: string): string[] { return this.g.edges.filter((e) => e.target === id && e.edge_type === t).map((e) => e.source); }
+}
+const typeOf = (n: N | undefined) => String(n?.node_type ?? "");
+const ptype = (n: N | undefined) => String(dataOf(n).property_type ?? "");
+
+export function unitMeasurePropertyId(g: G, unitId: string, quale: string, isA: IsA): string | null {
+  const ix = new Ix(g, isA);
+  return measureProp(ix, unitId, quale)?.id ?? null;
+}
+function measureProp(ix: Ix, unitId: string, quale: string): N | null {
+  for (const pid of ix.out(unitId, "has_property")) {
+    const p = ix.node(pid);
+    if (p && typeOf(p) === "property" && ptype(p) === quale) return p;
+  }
+  return null;
+}
+function unitsWithProxy(ix: Ix): string[] {
+  const out: string[] = [];
+  for (const e of ix.g.edges) if (e.edge_type === "has_property" && !out.includes(e.source) && ptype(ix.node(e.target)) === "proxy_geometry") out.push(e.source);
+  return out;
+}
+function proxyProperty(ix: Ix, unitId: string): N | null {
+  for (const e of ix.g.edges) if (e.source === unitId && e.edge_type === "has_property") {
+    const n = ix.node(e.target);
+    if (n && ptype(n) === "proxy_geometry") return n;
+  }
+  return null;
+}
+function proxyCombiner(ix: Ix, unitId: string): string | null {
+  const p = proxyProperty(ix, unitId);
+  if (!p) return null;
+  let found: string | null = null;
+  for (const t of ix.out(p.id, "has_data_provenance")) if (typeOf(ix.node(t)) === "combiner") found = t;
+  return found;
+}
+function paradataGroup(ix: Ix, unitId: string): N | null {
+  for (const e of ix.g.edges) if (e.source === unitId && e.edge_type === "has_paradata_nodegroup") {
+    const n = ix.node(e.target);
+    if (n && ix.isA(n.node_type, "ParadataNodeGroup")) return n;
+  }
+  return null;
+}
+
+// ── no cycle ─────────────────────────────────────────────────────────────────
+function kind(ix: Ix, n: N | undefined): string {
+  const nt = n?.node_type;
+  if (nt === "property") return "property";
+  if (nt === "extractor" || nt === "combiner") return nt;
+  if (n && ix.isA(nt, "DocumentNode")) return "document";
+  if (nt === "annotation_region") return "region";
+  if (n && ix.isA(nt, "StratigraphicNode")) return "unit";
+  return String(nt ?? "node");
+}
+function propKey(p: N | undefined): string {
+  const t = ptype(p);
+  return !t || t === "string" ? String(p?.name ?? "") : t;
+}
+function fedProperties(ix: Ix, head: string): N[] {
+  const out: N[] = [], seen = new Set<string>(), todo = [head];
+  while (todo.length) {
+    const cur = todo.pop()!;
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    for (const s of ix.in(cur, "has_data_provenance")) { const p = ix.node(s); if (typeOf(p) === "property") out.push(p!); }
+    for (const s of ix.in(cur, "combines")) todo.push(s);
+  }
+  return out;
+}
+/** the property's original owner, when only one unit holds it (the common case of ownership.original_owner) */
+function ownProperties(ix: Ix, unitId: string): string[] {
+  const out: string[] = [];
+  for (const pid of ix.out(unitId, "has_property")) {
+    if (out.includes(pid)) continue;
+    const owners = [...new Set(ix.in(pid, "has_property"))];
+    if (owners.length === 1 && owners[0] === unitId) out.push(pid);
+  }
+  return out;
+}
+function basedOn(ix: Ix, id: string): string[] {
+  const n = ix.node(id);
+  const k = kind(ix, n);
+  if (k === "property") return ix.out(id, "has_data_provenance");
+  if (k === "combiner") return ix.out(id, "combines");
+  if (k === "extractor") {
+    const out: string[] = [];
+    const keys = new Set(fedProperties(ix, id).map(propKey));
+    for (const t of ix.out(id, "extracted_from")) {
+      out.push(t);
+      if (kind(ix, ix.node(t)) === "unit") out.push(...ownProperties(ix, t).filter((p) => keys.has(propKey(ix.node(p)))));
+    }
+    return out;
+  }
+  if (k === "region") return ix.out(id, "is_on_resource");
+  return [];
+}
+export function measureCycle(g: G, unitId: string, startId: string, isA: IsA): string[] | null {
+  const ix = new Ix(g, isA);
+  return cycleOf(ix, unitId, startId);
+}
+function cycleOf(ix: Ix, unitId: string, startId: string): string[] | null {
+  const prop = proxyProperty(ix, unitId);
+  if (!prop || !ix.node(startId)) return null;
+  const goal = prop.id;
+  const prev = new Map<string, string | null>([[startId, null]]);
+  const todo = [startId];
+  while (todo.length) {
+    const cur = todo.shift()!;
+    if (cur === goal && cur !== startId) {
+      const path = [cur];
+      while (prev.get(path[path.length - 1]) != null) path.push(prev.get(path[path.length - 1])!);
+      return path.reverse();
+    }
+    for (const nx of basedOn(ix, cur)) if (!prev.has(nx)) { prev.set(nx, cur); todo.push(nx); }
+  }
+  return null;
+}
+export interface CycleRecord { code: "proxy_measure_cycle"; unit: string; unit_name: string; quale: string; property: string; extractor: string; path: string[]; names: string[] }
+export function proxyMeasureCycles(g: G, isA: IsA): CycleRecord[] {
+  const ix = new Ix(g, isA);
+  const out: CycleRecord[] = [];
+  for (const uid of unitsWithProxy(ix)) {
+    const cid = proxyCombiner(ix, uid);
+    if (!cid) continue;
+    for (const xid of ix.out(cid, "combines")) for (const pid of ix.out(xid, "extracted_from")) {
+      const p = ix.node(pid);
+      if (typeOf(p) !== "property") continue;
+      const path = cycleOf(ix, uid, pid);
+      if (path) out.push({ code: "proxy_measure_cycle", unit: uid, unit_name: String(ix.node(uid)?.name ?? uid), quale: ptype(p), property: pid, extractor: xid, path,
+        names: path.map((i) => String(ix.node(i)?.name ?? i)) });
+    }
+  }
+  return out;
+}
+
+// ── conflicts ────────────────────────────────────────────────────────────────
+export interface DrawingMeasure { quale: string; value: unknown; unit?: string | null }
+export interface Conflict { quale: string; property_id: string; unit_value: unknown; unit_unit: string; drawing_value: unknown; drawing_unit: string; ways: Way[] }
+export function measureConflicts(g: G, unitId: string, measures: DrawingMeasure[], isA: IsA): Conflict[] {
+  const ix = new Ix(g, isA);
+  const out: Conflict[] = [];
+  for (const m of measures ?? []) {
+    const q = String(m.quale ?? "");
+    const prop = measureProp(ix, unitId, q);
+    if (!prop || m.value === null || m.value === undefined) continue;
+    let [uv, uu] = propertyMeasure(prop) as [unknown, string | null];
+    if (uv === null) uv = propValue(prop);
+    if (!sameMeasure(uv, uu, m.value, m.unit)) out.push({ quale: q, property_id: prop.id, unit_value: uv, unit_unit: uu || "m",
+      drawing_value: m.value, drawing_unit: m.unit || "m", ways: [...WAYS] });
+  }
+  return out;
+}
+
+// ── the recipe ───────────────────────────────────────────────────────────────
+export interface RecipePoint { extractor_id: string; name: string; role: string; order: number; document_id: string | null; blender: number[] | null;
+  coords: number[] | null; region_id: string | null; on_id: string | null; annotated: boolean; cited: boolean }
+export interface RecipeMeasure { value: unknown; unit: string; property_id: string; extractor_id: string; read_value: unknown; read_unit: unknown; read_at: unknown; changed: boolean; compared: "quantity" | "unit_not_read" }
+export interface RecipeParameter { value: unknown; origin: string | null; note?: string; from: "parameter" | "extractor attribute" }
+export interface Recipe {
+  unit: string; unit_name: string; proxy_property: string | null; combiner: string | null; tool: Tool | null; purpose: string | null;
+  points: RecipePoint[];
+  whole: { extractor_id: string; name: string; role: string; document_id: string | null; region_id: string | null; on_id: string | null;
+    geometry_kind: unknown; coords: unknown; rings: unknown; area: unknown; perimeter: unknown; attributes: Record<string, unknown> } | null;
+  measures: Record<string, RecipeMeasure>; parameters: Record<string, RecipeParameter>;
+  missing: Array<{ what: string; why: string }>; defaults: string[]; ready: boolean;
+}
+function attrs(n: N | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(dataOf(n))) if (!["read_value", "read_unit", "read_at", "author"].includes(k)) out[k] = v;
+  Object.assign(out, n?.attributes ?? {});
+  return out;
+}
+function regionOf(ix: Ix, xid: string): N | null {
+  for (const t of ix.out(xid, "extracted_from")) { const n = ix.node(t); if (typeOf(n) === "annotation_region") return n!; }
+  return null;
+}
+function documentOf(ix: Ix, xid: string): string | null {
+  for (const t of ix.out(xid, "extracted_from")) if (ix.isA(ix.node(t)?.node_type, "DocumentNode") && ix.node(t)) return t;
+  return null;
+}
+function xyzOf(n: N | undefined): number[] | null {
+  const a = attrs(n);
+  const c = [a.x, a.y, a.z].map((v) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : NaN));
+  return c.some((v) => !Number.isFinite(v)) || [a.x, a.y, a.z].some((v) => v === undefined || v === null || typeof v === "boolean") ? null : c;
+}
+/** glTF (Y up) → Blender (Z up): [x, −z, y] */
+export const sceneToBlender = (p: number[]): number[] => [Number(p[0]), p[2] ? 0 - Number(p[2]) : 0, Number(p[1])];
+/** the parameters of a family, as `readings.read_descriptor` reads them */
+function readDescriptor(ix: Ix, cid: string, family: string): Record<string, unknown> | null {
+  const c = ix.node(cid);
+  if (!c || typeOf(c) !== "combiner") return null;
+  const legacy = dataOf(c)[family];
+  const ids = ix.in(cid, "has_data_provenance").filter((pid) => {
+    const p = ix.node(pid);
+    return p && ["computation_parameter", "computation_descriptor"].includes(ptype(p)) && dataOf(p).family === family;
+  });
+  if (!ids.length) return legacy && typeof legacy === "object" ? { ...(legacy as Record<string, unknown>) } : null;
+  const ord = (pid: string): [number, string] => { const o = dataOf(ix.node(pid)).order; return [typeof o === "number" && Number.isInteger(o) ? o : 1e6, pid]; };
+  ids.sort((a, b) => { const [oa, ia] = ord(a), [ob, ib] = ord(b); return oa - ob || (ia < ib ? -1 : ia > ib ? 1 : 0); });
+  const out: Record<string, unknown> = {};
+  const params: Record<string, unknown> = {}, origins: Record<string, Record<string, unknown>> = {};
+  for (const pid of ids) {
+    const p = ix.node(pid)!;
+    const d = dataOf(p);
+    const k = String(d.key || p.name);
+    const v = d.value ?? null;
+    if (ptype(p) === "computation_parameter") {
+      params[k] = v;
+      if (d.origin) {
+        const o: Record<string, unknown> = { origin: d.origin };
+        for (const kk of ["remembered", "note", "calibration"]) if (d[kk] !== undefined && d[kk] !== null) o[kk] = d[kk];
+        origins[k] = o;
+      }
+    } else out[k] = v;
+  }
+  if (Object.keys(params).length) out.params = params;
+  if (Object.keys(origins).length) out.params_origin = origins;
+  return out;
+}
+
+export function proxyRecipe(g: G, unitId: string, isA: IsA): Recipe {
+  const ix = new Ix(g, isA);
+  const unit = ix.node(unitId);
+  const out: Recipe = { unit: unitId, unit_name: String(unit?.name ?? unitId), proxy_property: null, combiner: null, tool: null, purpose: null,
+    points: [], whole: null, measures: {}, parameters: {}, missing: [], defaults: [], ready: false };
+  const prop = proxyProperty(ix, unitId);
+  if (!prop) { out.missing.push({ what: "proxy", why: "the unit has no «Proxy Geometry»" }); return out; }
+  out.proxy_property = prop.id;
+  const cid = proxyCombiner(ix, unitId);
+  out.combiner = cid;
+  const xids = cid ? ix.out(cid, "combines") : ix.out(prop.id, "has_data_provenance").filter((t) => typeOf(ix.node(t)) === "extractor");
+  const grp = paradataGroup(ix, unitId);
+  const members = new Set(grp ? ix.in(grp.id, "is_in_paradata_nodegroup") : []);
+  let purpose: string | null = cid ? ((attrs(ix.node(cid)).purpose as string | undefined) ?? null) : null;
+  let order = 0;
+  for (const xid of xids) {
+    const x = ix.node(xid);
+    if (!x) continue;
+    const a = attrs(x);
+    purpose = purpose || ((a.purpose as string | undefined) ?? null);
+    const read = ix.out(xid, "extracted_from").filter((t) => typeOf(ix.node(t)) === "property");
+    if (read.length) {
+      const p = ix.node(read[0])!;
+      const q = ptype(p);
+      const [v, u] = propertyMeasure(p);
+      const d = dataOf(x);
+      const used = d.read_value ?? null;
+      const ru = d.read_unit ?? null;
+      const cur = v !== null ? v : propValue(p);
+      out.measures[q] = { value: cur, unit: u || "m", property_id: p.id, extractor_id: xid, read_value: used, read_unit: ru, read_at: d.read_at ?? null,
+        changed: used !== null && !sameMeasure(used, (ru as string | null) || u, cur, u), compared: ru ? "quantity" : "unit_not_read" };
+      continue;
+    }
+    const role = String(a.point_type || "");
+    const region = regionOf(ix, xid);
+    const rd = dataOf(region);
+    let on: string | null = null;
+    if (region) { const ons = ix.out(region.id, "is_on_resource"); on = ons[0] ?? null; }
+    const doc = documentOf(ix, xid);
+    const xyz = xyzOf(x);
+    if (WHOLE_ROLES.includes(role) && xyz === null) {
+      const at: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(a)) if (k !== "point_type" && k !== "purpose") at[k] = v;
+      out.whole = { extractor_id: xid, name: String(x.name ?? xid), role, document_id: doc, region_id: region?.id ?? null, on_id: on,
+        geometry_kind: rd.geometry_kind ?? null, coords: rd.coords ?? null, rings: rd.rings ?? null, area: rd.area ?? null, perimeter: rd.perimeter ?? null, attributes: at };
+      continue;
+    }
+    const cited = !members.has(xid);
+    if (xyz !== null) {
+      const c0 = rd.geometry_kind === "point" ? ((rd.coords as number[][] | undefined) ?? [null])[0] ?? null : null;
+      out.points.push({ extractor_id: xid, name: String(x.name ?? xid), role: role || "point", order, document_id: doc, blender: xyz, coords: c0,
+        region_id: region?.id ?? null, on_id: on, annotated: true, cited });
+      order++;
+      continue;
+    }
+    const verts = (rd.coords as number[][] | undefined) ?? [];
+    if ((rd.geometry_kind === "point" || rd.geometry_kind === "polyline") && verts.length) {
+      for (const v of verts) {
+        out.points.push({ extractor_id: xid, name: String(x.name ?? xid), role: role || "point", order, document_id: doc, blender: sceneToBlender(v),
+          coords: v.map(Number), region_id: region!.id, on_id: on, annotated: cited, cited });
+        order++;
+      }
+      continue;
+    }
+    out.points.push({ extractor_id: xid, name: String(x.name ?? xid), role: role || "point", order, document_id: doc, blender: null, coords: null,
+      region_id: region?.id ?? null, on_id: on, annotated: true, cited });
+    order++;
+  }
+  out.purpose = purpose;
+  out.tool = TOOLS[String(purpose ?? "")] ?? null;
+  if (cid) {
+    const d = readDescriptor(ix, cid, PROXY_FAMILY) ?? {};
+    const origins = (d.params_origin ?? {}) as Record<string, Record<string, unknown>>;
+    for (const [k, v] of Object.entries((d.params ?? {}) as Record<string, unknown>)) {
+      const o = origins[k] ?? {};
+      const rec: RecipeParameter = { value: v, origin: (o.origin as string | undefined) ?? null, from: "parameter" };
+      if (o.note) rec.note = String(o.note);
+      out.parameters[k] = rec;
+    }
+  }
+  const w = out.whole;
+  if (w && !("offset" in out.parameters) && w.attributes.offset_m !== undefined && w.attributes.offset_m !== null)
+    out.parameters.offset = { value: num(w.attributes.offset_m), origin: null, from: "extractor attribute" };
+  whatIsMissing(out);
+  out.ready = !out.missing.length;
+  return out;
+}
+function whatIsMissing(rec: Recipe): void {
+  const roles: Record<string, number> = {};
+  for (const p of rec.points) if (p.blender !== null) roles[p.role] = (roles[p.role] ?? 0) + 1;
+  const known = (q: string) => q in rec.measures || q in rec.parameters;
+  const miss = rec.missing, dflt = rec.defaults, par = rec.parameters;
+  const tool = rec.tool;
+  if (tool === null) { miss.push({ what: "tool", why: `the purpose ${pyRepr(rec.purpose)} names no tool of a proxy` }); return; }
+  if (tool === "wall") {
+    const axis = roles.axis ?? 0, plan = roles.plan ?? 0;
+    if (axis) {
+      if (axis < 2) miss.push({ what: "axis", why: "an axis needs two points at least" });
+      if (!known("thickness")) miss.push({ what: "thickness", why: "a wall drawn on its axis needs its thickness" });
+    } else if (plan < 3) miss.push({ what: "plan", why: "an outline in plan needs three corners at least" });
+    if (!roles.head && !known("height")) miss.push({ what: "head", why: "no point of the head and no height" });
+    for (const k of ["head_reading", "pivot"]) if (!(k in par)) dflt.push(k);
+  } else if (tool === "box") {
+    for (const r of BOX_ROLES_PM) if (!roles[r]) miss.push({ what: r, why: "a point of the seven-point box" });
+    if (!("pivot" in par)) dflt.push("pivot");
+  } else if (tool === "elevation") {
+    if ((roles.face ?? 0) < 3) miss.push({ what: "face", why: "an outline on the face needs three points at least" });
+    if (!roles.depth && !known("depth") && !known("thickness")) miss.push({ what: "depth", why: "no depth point, no depth or thickness" });
+    if (!("view_side" in par)) miss.push({ what: "view_side", why: "the side the face was seen from decides where the depth goes" });
+    if (!("pivot" in par)) dflt.push("pivot");
+  } else if (tool === "areal") {
+    const w = rec.whole;
+    if (!w || !(w.coords || w.rings)) miss.push({ what: "contour", why: w ? "the areal's contour is not in the graph (or only in a .glb)" : "no extractor of the whole surface" });
+    if (!("offset" in par)) dflt.push("offset");
+  }
+}
+const pyRepr = (v: unknown) => (v === null || v === undefined ? "None" : `'${String(v)}'`);
+
+// ── the measure that changed ─────────────────────────────────────────────────
+export interface MeasureChange { code: "proxy_measure_changed"; unit: string; unit_name: string; quale: string; property_id: string; extractor_id: string;
+  used: unknown; used_unit: unknown; current: unknown; current_unit: string; compared: "quantity" | "unit_not_read" }
+export function proxyMeasureChanges(g: G, unitId: string | null, isA: IsA): MeasureChange[] {
+  const ix = new Ix(g, isA);
+  const units = unitId ? [unitId] : unitsWithProxy(ix);
+  const out: MeasureChange[] = [];
+  for (const uid of units) {
+    const rec = proxyRecipe(g, uid, isA);
+    for (const [q, m] of Object.entries(rec.measures)) if (m.changed) out.push({ code: "proxy_measure_changed", unit: uid, unit_name: rec.unit_name, quale: q,
+      property_id: m.property_id, extractor_id: m.extractor_id, used: m.read_value, used_unit: m.read_unit, current: m.value, current_unit: m.unit, compared: m.compared });
+  }
+  return out;
+}
+
+// ── what a tool proposes: the measures the unit has ──────────────────────────
+export type SourceKind = "document" | "points" | "author" | "property" | "none";
+export interface MeasureSource { kind: SourceKind; extractor?: string; document?: string | null; combiner?: string; extractors?: string[]; author?: string; names: string[] }
+export interface UnitMeasure { quale: Quale; property_id: string; value: number | null; unit: string; raw: unknown; source: MeasureSource }
+/** where a measure property's value comes from: an extractor (and its document), a combiner of points, a person */
+export function measureSourceOf(g: G, propertyId: string, isA: IsA): MeasureSource {
+  const ix = new Ix(g, isA);
+  const nm = (id: string | null | undefined) => (id ? String(ix.node(id)?.name ?? id) : "");
+  for (const t of ix.out(propertyId, "has_data_provenance")) {
+    const n = ix.node(t);
+    if (typeOf(n) === "extractor") {
+      const doc = documentOf(ix, t);
+      const readsProp = ix.out(t, "extracted_from").find((x) => typeOf(ix.node(x)) === "property");
+      if (readsProp) return { kind: "property", extractor: t, names: [nm(t), nm(readsProp)] };
+      return { kind: "document", extractor: t, document: doc, names: [nm(t), ...(doc ? [nm(doc)] : [])] };
+    }
+    if (typeOf(n) === "combiner") {
+      const xs = ix.out(t, "combines");
+      return { kind: "points", combiner: t, extractors: xs, names: [nm(t), ...xs.map(nm)] };
+    }
+  }
+  const a = ix.out(propertyId, "has_author")[0];
+  if (a) return { kind: "author", author: a, names: [nm(a)] };
+  return { kind: "none", names: [] };
+}
+export function unitMeasures(g: G, unitId: string, isA: IsA): UnitMeasure[] {
+  const ix = new Ix(g, isA);
+  const out: UnitMeasure[] = [];
+  for (const q of MEASURE_QUALIA) {
+    const p = measureProp(ix, unitId, q);
+    if (!p) continue;
+    const [v, u] = propertyMeasure(p);
+    out.push({ quale: q, property_id: p.id, value: v, unit: u || "m", raw: propValue(p), source: measureSourceOf(g, p.id, isA) });
+  }
+  return out;
+}
