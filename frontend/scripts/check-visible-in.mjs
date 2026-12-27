@@ -1,5 +1,5 @@
-// MICRO-PT137 p.2 · src/visible-in.ts against s3Dgraphy dev248 `visible_in`
-// (units_visible_in, models_showing): the same graphs, every resource and every
+// MICRO-PT137 p.2 · src/visible-in.ts against s3Dgraphy dev249 `visible_in`
+// (units_visible_in, units_visible_in_rm, models_showing): the same graphs, every resource and every
 // unit — a synthetic one with the four ways, a tombstone, an absent unit and a
 // property on the RM; the shapes s3Dgraphy's tests build; Templu Mare.
 //   node scripts/check-visible-in.mjs   (needs ../../s3Dgraphy/.venv, read only)
@@ -39,13 +39,13 @@ try {
   execFileSync(PY, ["-c", `
 import json, sys
 from s3dgraphy.importer.emjson_importer import parse_emjson
-from s3dgraphy.visible_in import units_visible_in, models_showing
+from s3dgraphy.visible_in import units_visible_in, units_visible_in_rm, models_showing
 out = []
 for name, g in json.load(open(sys.argv[1] + "/in.json")):
     graph, _ = parse_emjson({"header": {"format": "em.json", "version": "1.0"}, "graphs": {str(g.get("graph_id") or "g"): g}})
     ids = [n["id"] for n in g["nodes"]]
     res = [n["id"] for n in g["nodes"] if n.get("node_type") == "resource"]
-    out.append({"models": {i: units_visible_in(graph, i) for i in res}, "units": {i: models_showing(graph, i) for i in ids}})
+    out.append({"models": {i: units_visible_in(graph, i) for i in res}, "units": {i: models_showing(graph, i) for i in ids}, "rms": {i: units_visible_in_rm(graph, i) for i in ids}})
 json.dump(out, open(sys.argv[1] + "/out.json", "w"))
 `, tmp], { env: { ...process.env, PYTHONPATH: path.join(S3D, "src"), PYTHONDONTWRITEBYTECODE: "1" }, stdio: ["ignore", "ignore", "inherit"] });
   const out = JSON.parse(fs.readFileSync(path.join(tmp, "out.json"), "utf8"));
@@ -53,6 +53,7 @@ json.dump(out, open(sys.argv[1] + "/out.json", "w"))
   docs.forEach(([name, g], i) => {
     const ix = V.visibleIndex(g);
     for (const [id, want] of Object.entries(out[i].models)) eq(ix.unitsVisibleIn(id).map(row), want.map(row), `${name} · units visible in ${id}`);
+    for (const [id, want] of Object.entries(out[i].rms)) eq(ix.unitsVisibleInRm(id), want, `${name} · units visible in the RM ${id}`);
     for (const [id, want] of Object.entries(out[i].units)) eq(ix.modelsShowing(id), want, `${name} · models showing ${id}`);
   });
   const seen = V.unitsVisibleIn(synth, "M").map((x) => `${x.unit}: ${x.via.join("+")}`);

@@ -32,7 +32,7 @@ import { alternativeSets, iterSets, type AlternativesRule, type AltResult } from
 import { frameAmong, type FileFrame } from "./file-frame";
 import visualRules from "./assets/em_visual_rules.json";
 import { basename } from "./paths";
-import { epochInstances } from "./epoch-instances";
+import { epochInstances, isPoseOnly } from "./epoch-instances";
 import { presenceIndex } from "./epoch-presence";
 import { epochNewestFirst } from "./outline";
 import { splatKindOf, splatKindOfName, type SplatKind } from "./splat-rules";
@@ -179,9 +179,9 @@ export interface SpaceProxy {
    *  the unit of the chain whose proxy it is (`geometry_from`) — its property,
    *  shape and file are that unit's, never this one's to change */
   instanceOf?: string;
-  /** …and the node whose `data.transform` places it: its first model (RM /
-   *  RMSF) — the one with a transform, else the first; null = none yet (it
-   *  stands where the shared proxy stands) */
+  /** …and the node whose `data.transform` places it: the pose on its proxy
+   *  (MICRO-PT139), a find's RMSF, the RM of an older file — the first with a
+   *  transform, else the first; null = none yet */
   xfNode?: string | null;
 }
 
@@ -600,7 +600,10 @@ export function buildSpace(
     for (const pid of outOf(u.id, "has_property")) {
       const p = byId.get(pid);
       if (p?.node_type !== "property" || str(dataOf(p).property_type) !== GEOMETRY_PROPERTY_TYPE) continue;
-      const sid = outOf(pid, "has_semantic_shape").find((x) => byId.get(x)?.node_type === "semantic_shape");
+      // MICRO-PT139 · a shape with only a pose is the position of a moved unit, not a proxy of its own:
+      // the unit is drawn below, with the chain's geometry at that pose
+      const sid = outOf(pid, "has_semantic_shape").find((x) => byId.get(x)?.node_type === "semantic_shape"
+        && !isPoseOnly(byId.get(x), () => outOf(x, "has_linked_resource").some((r) => byId.has(r))));
       if (!sid) continue;
       const sd = dataOf(byId.get(sid));
       const convexshapes = Array.isArray(sd.convexshapes)
@@ -619,8 +622,9 @@ export function buildSpace(
   // MICRO-SERVSF-FINE-ISTANZE p.3 · the INSTANCES of an object in the other
   // epochs (the chain of `changed_from`, s3Dgraphy `epoch_instances`): one
   // without a geometry of its own is drawn with the chain's ONE proxy (its
-  // `geometry_from`), at its OWN position — the transform of its model —
-  // never a copy of the geometry. An instance with no model has no position of
+  // `geometry_from`), at its OWN position — the pose on its proxy, a find's
+  // model, the RM of an older file (MICRO-PT139) — never a copy of the
+  // geometry. An instance with none of them has no position of
   // its own and is NOT drawn: standing where the other instance stands would
   // say a place nobody gave (the capital reused in a wall today was not in the
   // wall in Roman times); the panel lists it and «⌖» gives it one. Only the

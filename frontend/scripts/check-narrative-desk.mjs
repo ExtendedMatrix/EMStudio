@@ -300,4 +300,43 @@ print(json.dumps(out, default=str))
      "fedeltà · ciò che resta fuori è narrative_unvalidated");
 }
 
+// ── MICRO-PT139 · a model is explained by a unit VISIBLE in it (s3Dgraphy dev249, MICRO-COL5) ──
+{
+  const base = fixture();
+  // RM2 is of an epoch the story does not cite (an epoch cited explains its models, in s3Dgraphy too); US101 (cited by the story) and US102 (not cited) are seen in its model, each its own way
+  const withModel = (extraNodes, extraEdges) => { const d = structuredClone(base);
+    d.graph.nodes.push(N("EP2", "EpochNode", { name: "Oggi", data: { start_time: 1950, end_time: 2026 } }), N("RM2", "representation_model", { name: "RM scavo" }), N("M2", "resource", { data: { url: "scavo.glb", resource_type: "3d_model" } }), ...extraNodes);
+    d.graph.edges.push(Ed("EP2", "has_representation_model", "RM2"), Ed("RM2", "has_linked_resource", "M2"), ...extraEdges);
+    return d; };
+  const chain = (u, on) => [[N("pv", "property", { name: "length" }), N("xv", "extractor"), N("rv", "annotation_region")],
+    [Ed(u, "has_property", "pv"), Ed("pv", "has_data_provenance", "xv"), Ed("xv", "extracted_from", "rv"), Ed("rv", "is_on_resource", on)]];
+  const cases = {
+    "nobody seen in it": [withModel([], []), true, ["EP2"]],
+    "US101 read on the model": [withModel(...chain("u1", "M2")), false],
+    "US101 read on the RM itself": [withModel(...chain("u1", "RM2")), false],
+    "US101 linked to the model": [withModel([], [Ed("u1", "has_linked_resource", "M2")]), false],
+    "US101 documented by the document of the model": [withModel([], [Ed("D02", "has_linked_resource", "M2"), Ed("u1", "has_documentation", "D02")]), false],
+    "US101 bound in the old form": [withModel([], [Ed("u1", "has_representation_model", "RM2")]), false],
+    "US102, that no story cites": [withModel(...chain("u2", "M2")), true, ["EP2", "u2"]],
+  };
+  const PY = ["../../s3Dgraphy/.venv/bin/python"].map((x) => new URL(`../${x}`, import.meta.url).pathname).find((x) => existsSync(x));
+  let want = null;
+  if (PY) {
+    const f = join(mkdtempSync(join(tmpdir(), "nd-visible-")), "cases.json");
+    writeFileSync(f, JSON.stringify(Object.values(cases).map((c) => c[0])));
+    want = JSON.parse(execFileSync(PY, ["-c", `
+import json, sys
+from s3dgraphy import api
+from s3dgraphy.narrative import query as q
+print(json.dumps([q.unexplained_reconstructions(api.load_emjson(d)[0]) for d in json.load(open(sys.argv[1]))]))`, f],
+      { encoding: "utf8", env: { ...process.env, PYTHONPATH: new URL("../../../s3Dgraphy/src", import.meta.url).pathname } }).trim().split("\n").pop());
+  }
+  Object.entries(cases).forEach(([what, [d, left, represents]], i) => {
+    const rows = C.unexplainedReconstructions(d), mine = rows.find((r) => r.id === "RM2");
+    eq(!!mine, left, `visibile in · ${what}: ${left ? "still to explain" : "explained"}`);
+    if (left) eq(mine.represents, represents, `visibile in · ${what}: represents`);
+    if (want) eq(rows, want[i], `visibile in · ${what}: the rows of s3Dgraphy`);
+  });
+}
+
 console.log(`narrative-desk: ${checks} checks ✓`);

@@ -20,6 +20,7 @@ import visualRules from "./assets/em_visual_rules.json";
 import { isRemoved } from "./crdt";
 import { ownersOf } from "./paradata-chain";
 import { classIsA, classOf } from "./rules";
+import { geometrySource, isPoseOnly } from "./epoch-instances";
 import { entityEpoch, epochBounds, type EpochBounds } from "./doc-dating";
 import type { EmDocument, EmEdge, EmNode } from "./types";
 
@@ -313,6 +314,10 @@ function placeOf(ix: ViewIndex, owner: string, prop: string | null, membership: 
   return null;
 }
 
+/** MICRO-PT139 · a shape with only the pose of a moved unit (s3Dgraphy `is_pose_only`) */
+const poseShape = (ix: ViewIndex, shape: EmNode): boolean => isPoseOnly(shape, () => (ix.out.get(shape.id) ?? [])
+  .some((e) => { const r = e.edge_type === "has_linked_resource" ? ix.node.get(e.target) : undefined; return !!r && !removed(r); }));
+
 /** The proxies and the representation models as the view draws them. Pure. */
 export function threedInstances(doc: EmDocument, ix: ViewIndex = viewIndex(doc)): ThreedInstance[] {
   const out: ThreedInstance[] = [];
@@ -322,6 +327,7 @@ export function threedInstances(doc: EmDocument, ix: ViewIndex = viewIndex(doc))
   const membership = ps.membership ?? "is_in_paradata_nodegroup";
   const groupEdge = ps.group_edge ?? "has_paradata_nodegroup";
   const seen = new Set<string>();
+  let drawn: Set<string> | null = null;
   for (const unit of doc.graph.nodes) {
     if (!isUnitNode(unit)) continue;
     for (const pid of outOf(unit.id, ps.owner_edge ?? "has_property")) {
@@ -337,10 +343,13 @@ export function threedInstances(doc: EmDocument, ix: ViewIndex = viewIndex(doc))
         const pay = proxyPayload(ix, shape);
         const group = placeOf(ix, unit.id, pid, membership, groupEdge);
         const place = group ?? unit.id;
+        // a pose alone is empty only when no instance of the chain has the geometry to draw there
+        let empty = !pay.files.length && !pay.hulls;
+        if (empty && poseShape(ix, shape)) empty = !(drawn ??= new Set(unitsWithout3d(doc, ix).with)).has(unit.id);
         out.push({ id: threedInstanceId(sid, place), kind: "proxy", master: sid, node_type: shape.node_type,
                    name: String(shape.name ?? sid), owner: unit.id, owner_kind: "unit",
                    owner_name: String(unit.name ?? unit.id), beside: pid, group, place,
-                   files: pay.files, empty: !pay.files.length && !pay.hulls, removed: removed(shape) });
+                   files: pay.files, empty, removed: removed(shape) });
       }
     }
   }
@@ -378,12 +387,15 @@ export function threedInstances(doc: EmDocument, ix: ViewIndex = viewIndex(doc))
   return out;
 }
 
-/** `units_without_3d`: the units with a proxy, with an empty geometry, with none. */
+/** `units_without_3d`: the units with a proxy (a pose alone counts when an instance
+ *  of the chain has the geometry, MICRO-PT139), with an empty geometry, with none. */
 export function unitsWithout3d(doc: EmDocument, ix: ViewIndex = viewIndex(doc)):
     { with: string[]; empty: string[]; none: string[]; without: string[] } {
   const ps = THREED.proxy ?? {};
   const res = { with: [] as string[], empty: [] as string[], none: [] as string[], without: [] as string[] };
   const outOf = (id: string, type: string) => (ix.out.get(id) ?? []).filter((e) => e.edge_type === type).map((e) => e.target);
+  const fullOf = new Map<string, boolean>();
+  const posed = new Set<string>();
   for (const unit of doc.graph.nodes) {
     if (!isUnitNode(unit)) continue;
     const props = outOf(unit.id, ps.owner_edge ?? "has_property").map((p) => ix.node.get(p))
@@ -395,9 +407,13 @@ export function unitsWithout3d(doc: EmDocument, ix: ViewIndex = viewIndex(doc)):
       if (!shape || removed(shape)) continue;
       const pay = proxyPayload(ix, shape);
       if (pay.files.length || pay.hulls) full = true;
+      else if (poseShape(ix, shape)) posed.add(unit.id);
     }
-    (full ? res.with : res.empty).push(unit.id);
+    fullOf.set(unit.id, full);
   }
+  const own = new Map(fullOf);
+  for (const u of posed) fullOf.set(u, !!own.get(u) || !!own.get(geometrySource(doc, u) ?? ""));
+  for (const [u, full] of fullOf) (full ? res.with : res.empty).push(u);
   res.without = [...res.empty, ...res.none];
   return res;
 }

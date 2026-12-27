@@ -12,6 +12,7 @@
  * from the folder or from the room's store by digest.
  */
 import type { EmNode } from "./types";
+import { isPoseOnly } from "./epoch-instances";
 
 /** A file name from a unit's name: what a file system takes, nothing else. */
 export function proxyFileName(name: string): string {
@@ -205,6 +206,8 @@ export interface ProxyParts {
  * resources no other shape links (the edges go with their nodes). The unit
  * stays, and the files: a glb in `proxies/` is left as an orphan asset (the
  * rule of the rooms of 16 Oct: the bytes are never taken away with the graph).
+ * A shape with only a pose (MICRO-PT139) is where a moved unit stands, not a
+ * proxy: it is not among the parts.
  */
 export function proxyPartsOf(g: GraphLike, unitId: string): ProxyParts {
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
@@ -213,7 +216,8 @@ export function proxyPartsOf(g: GraphLike, unitId: string): ProxyParts {
   const parts: ProxyParts = { propertyIds: [], shapeIds: [], resourceIds: [], files: [], fromEmTools: false };
   for (const p of out(unitId, "has_property")) {
     if (byId.get(p)?.node_type !== "property" || data(p).property_type !== "geometry") continue;
-    const shapes = out(p, "has_semantic_shape").filter((s) => byId.get(s)?.node_type === "semantic_shape");
+    const shapes = out(p, "has_semantic_shape").filter((s) => byId.get(s)?.node_type === "semantic_shape"
+      && !isPoseOnly(byId.get(s), () => out(s, "has_linked_resource").some((r) => byId.has(r))));
     if (!shapes.length) continue;
     parts.propertyIds.push(p);
     for (const s of shapes) {

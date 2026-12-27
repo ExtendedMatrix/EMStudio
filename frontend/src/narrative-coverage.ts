@@ -11,7 +11,9 @@
  *   · `interpretiveCoverage`: per epoch, the narratives that touch it directly or
  *     through a member (`has_first_epoch` / `survive_in_epoch` / `is_in_epoch`);
  *   · `unexplainedReconstructions`: a representation model with a scene that no
- *     narrative cites — nor the unit it represents.
+ *     narrative cites — nor a unit it represents or that is VISIBLE in it
+ *     (MICRO-PT139, s3Dgraphy dev249: an RM is of an epoch, a unit is visible in
+ *     a model; the old `unit → RM` family is still read).
  *
  * Not a port for its own sake: `check-narrative-desk.mjs` runs s3Dgraphy on a
  * fixture and asserts these return the same rows. The day the library changes
@@ -19,6 +21,7 @@
  */
 import type { EmDocument, EmNode } from "./types";
 import { narratedParts } from "./narrative-lanes";
+import { visibleIndex, type VisibleIndex } from "./visible-in";
 
 const MENTION = /\[\[\s*([^[\]\n]+?)\s*\]\]/g;
 const EPOCH_TYPES = ["EpochNode", "epoch"];
@@ -165,6 +168,7 @@ export function unexplainedReconstructions(doc: EmDocument | null): { id: string
     const d = (n?.data ?? {}) as Record<string, unknown>;
     return SCENE_KEYS.some((k) => !!d[k]);
   };
+  let visible: VisibleIndex | null = null;
   const represents = new Map<string, Set<string>>();
   for (const e of edges) {
     const k = String(e.edge_type ?? "");
@@ -177,11 +181,14 @@ export function unexplainedReconstructions(doc: EmDocument | null): { id: string
     const scene = hasSceneData(n) || edges.some((e) => e.source === n.id
       && MODEL_LINKS.includes(String(e.edge_type ?? "")) && hasSceneData(index.get(e.target)));
     if (!scene) continue;
+    visible ??= visibleIndex({ nodes, edges } as never);
+    const units = represents.get(n.id) ?? represents.set(n.id, new Set()).get(n.id)!;
+    for (const u of visible.unitsVisibleInRm(n.id)) units.add(u);
     const touching = new Set(cited.get(n.id) ?? []);
-    for (const u of represents.get(n.id) ?? []) for (const x of cited.get(u) ?? []) touching.add(x);
+    for (const u of units) for (const x of cited.get(u) ?? []) touching.add(x);
     if (touching.size) continue;
     rows.push({ id: n.id, name: String(n.name ?? n.id), node_type: n.node_type,
-                represents: [...(represents.get(n.id) ?? [])].sort(pyCmp) });
+                represents: [...units].sort(pyCmp) });
   }
   return rows.sort((a, b) => pyCmp(a.name, b.name));
 }

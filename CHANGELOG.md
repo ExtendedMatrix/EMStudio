@@ -10,6 +10,26 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **A unit that moved has its position on its own proxy** (MICRO-PT139, 27
+  December 2026; E.D., 18:21; s3Dgraphy 1.6.0.dev249). A US that stands elsewhere
+  in another epoch is another unit (US12b), `changed_from` the original. Its
+  position is a SemanticShape with only `data.transform`, reached by its
+  `geometry` property; the geometry stays the original's, and no representation
+  model is bound to the unit. «New instance…», «⌖», the numbers of the
+  transformation and G / R / S in the Space all write there. **Instances in the
+  epochs** now opens on any unit with a proxy, not only on finds and on units
+  already in a chain. The finds (SF, VSF, RSF, serVSF) keep their position on
+  their model (`has_representation_model_sf`). Files with the position on an RM
+  bound to the unit are read as before and not rewritten; moving such a unit by
+  hand makes the pose on its proxy and leaves the RM as it was. A moved unit
+  counts as drawn when a unit of its chain has the geometry (Space, Narrative,
+  «Proxy not drawn yet», Outliner, Matrix), and «Delete the proxy» does not take
+  its pose for a proxy. The twelve cases shared with s3Dgraphy are in
+  `testdata/epoch-instances-parity.json`.
+- **The Narrative knows which units are visible in a model** (MICRO-PT139). A
+  model is explained when a story cites a unit visible in it — annotated,
+  measured, documented or linked — as in s3Dgraphy's
+  `unexplained_reconstructions`.
 - **In a room, whoever deletes can undo their own deletion** (MICRO-PT138, 27
   December 2026; E.D., 18:21). Undo, and the «Undo» button of «Deleted …», put
   the unit back with its author, its place and the relations whose other end is
@@ -167,6 +187,9 @@ reports and grouped by stage, at the end of the file («Before 16 October
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
 ### Fixed
+- **An excluded control point does not count** (MICRO-PT139), also when it was
+  seen on photographs: not among the points needed for a solution, not in the
+  `gcp_list` for the engine, not in the numbers of the control set.
 - **The wide browser suite is read again, case by case** (MICRO-PT138): the
   cases that asked for a command moved since October look where it is now; the
   defects of the page the others had found are corrected here:

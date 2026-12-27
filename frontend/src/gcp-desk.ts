@@ -198,9 +198,10 @@ export function setExcluded(points: readonly GcpPoint[], pointId: string, exclud
   });
 }
 
-/** s3Dgraphy `GCPSetNode.solvable` (ground control) */
+/** s3Dgraphy `GCPSetNode.solvable` (ground control): an excluded point does not
+ *  count, also when it was seen on photographs (MICRO-CAP1, dev249) */
 export function solvable(points: readonly GcpPoint[]): boolean {
-  return points.filter((p) => p.observations.length || (p.local && !p.excluded)).length >= 3;
+  return points.filter((p) => !p.excluded && (p.observations.length || p.local)).length >= 3;
 }
 /** points seen on the photographs at least once, the engine's road */
 export const seenOnPhotos = (points: readonly GcpPoint[]): GcpPoint[] => points.filter((p) => p.observations.length > 0 && !p.excluded);
@@ -516,13 +517,14 @@ export function clusterOf(g: G, resourceId: string, units: readonly string[]): s
   return units[0] ?? null;
 }
 
-/** s3Dgraphy `GCPSetNode.gcp_list` — the ODM file, for the report and a download */
+/** s3Dgraphy `GCPSetNode.gcp_list` — the ODM file, for the report and a
+ *  download; an excluded point is not written (the engine must not be registered on it) */
 export function gcpList(points: readonly GcpPoint[], crs: string | null): string {
   if (!crs) throw new GcpError("a gcp_list.txt needs a CRS on its first line: this set has none, which means it is a local grid — pass one explicitly if the engine should treat it as absolute");
   // Python's repr of a float: an integral value keeps its «.0»
   const f = (x: number): string => (Number.isInteger(x) && Math.abs(x) < 1e16 ? x.toFixed(1) : String(x));
   const lines = [crs];
-  for (const p of points) for (const o of p.observations) lines.push(`${f(p.world[0])} ${f(p.world[1])} ${f(p.world[2])} ${f(o.pixel[0])} ${f(o.pixel[1])} ${o.image} ${p.id}`);
+  for (const p of points) if (!p.excluded) for (const o of p.observations) lines.push(`${f(p.world[0])} ${f(p.world[1])} ${f(p.world[2])} ${f(o.pixel[0])} ${f(o.pixel[1])} ${o.image} ${p.id}`);
   return lines.join("\n") + "\n";
 }
 

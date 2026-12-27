@@ -180,6 +180,8 @@ ok(v3.ok && v3.body.mode === "absolute" && v3.body.gcps.points.length === 3 && v
 eq(Object.keys(v3.body.gcps.points[0]).sort(), ["id", "observations", "world"], "…each point the fields of the node's GCPPoint");
 throws(() => M.gcpList(ep, null), /needs a CRS/, "gcp_list without a CRS: refused");
 
+const epX = M.setExcluded(ep, "GCP2", true);
+
 // ── 5 · the precision of the click, the history ─────────────────────────────
 let V = M.fitView(4000, 3000, 800, 600);
 eq([V.k, V.x, V.y], [0.2, 0, 0], "the photograph fitted to the box");
@@ -212,7 +214,7 @@ const S3D = path.resolve(SRC, "../../../s3Dgraphy");
 const PY = path.join(S3D, ".venv/bin/python");
 if (fs.existsSync(PY) && fs.existsSync(path.join(S3D, "src/s3dgraphy/geometry/registration.py"))) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pt114-"));
-  fs.writeFileSync(path.join(tmp, "page.json"), JSON.stringify({ texts: TEXTS, LOCAL, WORLD, WRONG, IDS, f3, pts, ep, G1, rnNoScaleFit: M.fitPoints(LOCAL, WORLD, { ids: IDS }) }));
+  fs.writeFileSync(path.join(tmp, "page.json"), JSON.stringify({ texts: TEXTS, LOCAL, WORLD, WRONG, IDS, f3, pts, ep, epX, G1, rnNoScaleFit: M.fitPoints(LOCAL, WORLD, { ids: IDS }) }));
   fs.writeFileSync(path.join(tmp, "make.py"), `
 import json, sys
 from s3dgraphy import Graph, api
@@ -240,6 +242,10 @@ g = GCPSetNode("X", points=page["ep"], crs="EPSG:32633")
 out["ep_valid"] = g.to_dict()["data"]["points"]
 out["solvable"] = g.solvable
 out["gcp_list"] = g.gcp_list()
+# MICRO-PT139 · an excluded point seen on the photographs (MICRO-CAP1): not counted, not written
+gx = GCPSetNode("Y", points=page["epX"], crs="EPSG:32633")
+out["solvable_x"] = gx.solvable
+out["gcp_list_x"] = gx.gcp_list()
 g.add_observation("GCP1", "IMG_0001.JPG", [100, 200])
 out["dup_obs"] = len([p for p in g.points if p["id"] == "GCP1"][0]["observations"])
 # the four components on the page's graph G1
@@ -289,6 +295,9 @@ json.dump(out, open(sys.argv[1] + "/py.json", "w"))
   eq(ep, py.ep_valid, "PARITY · the page's points with observations pass GCPSetNode's validation unchanged");
   eq(M.solvable(ep), py.solvable, "PARITY · solvable");
   eq(M.gcpList(ep, "EPSG:32633"), py.gcp_list, "PARITY · gcp_list, the ODM file");
+  eq([M.solvable(epX), py.solvable_x], [false, false], "PT139 · three seen, one excluded: two count, as in s3Dgraphy");
+  eq(M.gcpList(epX, "EPSG:32633"), py.gcp_list_x, "PT139 · gcp_list: the excluded point is not written, as in s3Dgraphy");
+  ok(!/GCP2/.test(M.gcpList(epX, "EPSG:32633")) && M.seenOnPhotos(epX).length === 2, "PT139 · …neither in the file nor among the points for the engine");
   eq(py.dup_obs, 1, "PARITY · add_observation: the same one twice is one there too");
   for (const t of ["RGT-1", "RGT-2", "OLD", "LIDAR"]) eq(M.placementOriginsOf(G1, t), py.origins[t], `PARITY · placement_origins_of(${t})`);
   eq([M.isPlaced(G1, "MODEL"), M.isMetric4(G1, "MODEL")], [py.placed, py.metric], "PARITY · is_placed, is_metric");

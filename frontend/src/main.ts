@@ -405,7 +405,7 @@ import { applyPlacement, chosenAgain, drawnXfOf, currentStateEpoch, dataToThree 
   type Declaration, type EpochProposal, type G as PlaceGraph, type PairFit, type Placeable, type Placement, type ScaleWay } from "./place-model";
 import { spaceAdmission, type Admission } from "./space-admission";
 import { clusterOf, normaliseCrs, photogrammetryRequest, photosOfSeries, placementStateOf, registrationNodes, PLACEMENT_COMPONENTS,
-  type DeskFit, type GcpPoint, type PlacementState } from "./gcp-desk";
+  seenOnPhotos, type DeskFit, type GcpPoint, type PlacementState } from "./gcp-desk";
 import { openGcpDesk, type DeskHandle, type DeskState } from "./gcp-desk-ui";
 import { renderTransformForm, type TransformFormTexts } from "./transform-ui";
 import { NumGroup, numField } from "./num-field";
@@ -1553,7 +1553,7 @@ import { PROXY_FAMILY as PROXY_FAMILY_PM, propertyMeasure as pmPropertyMeasure, 
          type G as PmGraph, type IsA as PmIsA, type MeasureSource as PmSource, type Origin as PmOrigin, type Plan as PmPlan, type PlanRow as PmPlanRow,
          type Quale as PmQuale, type Recipe as PmRecipe, type UnitMeasure as PmUnitMeasure, type Way as PmWay } from "./proxy-measures";
 import { ancestorsOf, dtcFamiliesOf, dtcKindFamily, dtcKindsFor, isContinuityType, isVirtualType, propertyLabel, typeDescription, typeLabel as datamodelTypeLabel, endReasonLabel } from "./rules";
-import { epochInstances, instanceTransform, instanceTypes, planInstance } from "./epoch-instances";
+import { epochInstances, instanceTransform, instanceTypes, modelSfFor, planInstance, planPosition, positionNode, type InstancePlan } from "./epoch-instances";
 import { continuityLinks, dropContinuity, END_REASONS, END_REASON_DEFAULT, endOfUnit, endReasonDescription, endReasonOf, endReasonPredicate, endReasonWritten, planContinuity, type EndReason } from "./continuity";
 import { followersOf } from "./followers";
 import { documentRmDocs, epochRmCounts } from "./rm-chips";
@@ -8673,7 +8673,7 @@ function gcpSave(s: DeskState, fit: DeskFit | null): boolean {
   });
   d.setId = gid;
   if (survey) d.surveyId = survey.id;
-  const words = t("gcp.savedSet", { name: d.name, n: clean.filter((p) => p.observations.length).length });
+  const words = t("gcp.savedSet", { name: d.name, n: seenOnPhotos(clean).length });
   logInfo(words, [gid]);
   toastUndo(words, st);
   refreshInspector();
@@ -8752,7 +8752,7 @@ function renderPlacementState(host: HTMLElement, st: DocumentStore, id: string):
   if (isSet) {
     const pts = ((n.data ?? {}) as { points?: GcpPoint[] }).points ?? [];
     box.appendChild(Object.assign(document.createElement("div"), { className: "gcp-note",
-      textContent: t("gcp.setLine", { n: pts.length, seen: pts.filter((p) => p.observations?.length).length, model: pts.filter((p) => p.local).length }) }));
+      textContent: t("gcp.setLine", { n: pts.length, seen: pts.filter((p) => p.observations?.length && !p.excluded).length, model: pts.filter((p) => p.local && !p.excluded).length }) }));
   }
   if (m) {
     const b = document.createElement("button");
@@ -46701,7 +46701,7 @@ function spaceHide(mode: "selected" | "unselected" | "reveal"): void {
 function transformNodeOfKey(key: string, sp: Space | null = currentSpace()): string | null {
   if (key.startsWith("rm:")) return key.slice(3);
   if (key.startsWith("proxy:")) {
-    // MICRO-SERVSF-FINE-ISTANZE p.3 · an instance is placed by ITS model, never
+    // MICRO-SERVSF-FINE-ISTANZE p.3 · an instance is placed by ITS pose or model, never
     // by the shared proxy's shape (that would move the other instances too)
     const px = sp?.proxies.get(key.slice(6));
     return px ? (px.instanceOf ? px.xfNode ?? null : px.shapeId) : null;
@@ -46761,10 +46761,22 @@ function localCentreOfKey(key: string | null | undefined): V3 | null {
 function editXf(key: string | null, before: Xf, after: Xf): Xf {
   return withPivot(before, after, localCentreOfKey(key));
 }
-function writeXf(nodeId: string, xf: Xf): void {
-  const st = storeOfNode(nodeId) ?? store;
-  if (!st || refuseReadOnly()) return;
+/** The transform of a Space key written, inside a batch; returns the node written.
+ *  MICRO-PT139 · an instance's goes where its position is written today: moving
+ *  by hand a unit an older file placed on its RM makes the pose on its proxy, and
+ *  the RM stays as it is */
+function writeKeyXf(st: DocumentStore, key: string | null, nodeId: string, xf: Xf): string {
+  const unit = key?.startsWith("proxy:") && currentSpace()?.proxies.get(key.slice(6))?.instanceOf ? key.slice(6) : null;
+  const r = unit ? epochInstances(st.doc, unit).find((x) => x.id === unit) : undefined;
+  if (r) return writeInstancePosition(st, r, transformData(xf));
   st.setField(nodeId, "data.transform", transformData(xf));
+  return nodeId;
+}
+function writeXf(target: string, xf: Xf, key: string | null = null): void {
+  const st = storeOfNode(target) ?? store;
+  if (!st || refuseReadOnly()) return;
+  let nodeId = target;
+  st.batch(() => { nodeId = writeKeyXf(st, key, target, xf); });
   logInfo(t("xf.written", { x: String(st.node(nodeId)?.name ?? nodeId) }), [nodeId]);
   refreshSurfaces("scene");
   refreshInspector();
@@ -46780,8 +46792,9 @@ function writePoses(poses: Array<{ key: string; pose: Pose; pivot?: V3 | null }>
   for (const p of poses) if (p.key.startsWith("sketch:")) updateSketch(p.key.slice(7), p.pose);
   if (nodes.length && store && !refuseReadOnly()) {
     const st = store;
-    st.batch(() => { for (const n of nodes) (storeOfNode(n.target) ?? st).setField(n.target, "data.transform", transformData(n.xf)); });
-    logInfo(t("xf.writtenMany", { n: String(nodes.length) }), nodes.map((n) => n.target));
+    const written: string[] = [];
+    st.batch(() => { for (const n of nodes) written.push(writeKeyXf(storeOfNode(n.target) ?? st, n.key, n.target, n.xf)); });
+    logInfo(t("xf.writtenMany", { n: String(nodes.length) }), written);
   }
   refreshSurfaces("scene");
   refreshInspector();
@@ -46815,7 +46828,7 @@ function renderTransformInto(host: HTMLElement, nodeId: string): boolean {
   const { note, readOnly } = xfNote(key, sp);
   const before = nodeXf(target);
   renderTransformForm(host, { xf: before, texts: xfTexts(), note, readOnly, probe: `insp:${key}`,
-    onCommit: (xf) => writeXf(target, editXf(key, before, xf)), onReset: () => writeXf(target, IDENTITY) });
+    onCommit: (xf) => writeXf(target, editXf(key, before, xf), key), onReset: () => writeXf(target, IDENTITY, key) });
   return true;
 }
 
@@ -53288,7 +53301,8 @@ async function associateFlow(win: Win, sketchIds: string[], unitId: string): Pro
   if (!st || !sp || !sketchIds.length) return false;
   if (!isStratigraphicType(st.node(unitId)?.node_type)) { toast(t("s3.notAUnit")); return false; }
   let mode: "new" | "replace" | "part" = "new";
-  if (unitsWithout3d(st.doc).with.includes(unitId)) {
+  // MICRO-PT139 · a moved unit drawn with another's geometry has no proxy of its own to replace
+  if (!sp.proxies.get(unitId)?.instanceOf && unitsWithout3d(st.doc).with.includes(unitId)) {
     const m = await askProxyConflict(String(st.node(unitId)?.name ?? unitId));
     if (!m) return false;
     mode = m;
@@ -57208,7 +57222,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     onTransform: (key, pose, pivot) => {
       if (placing && key === placeKey()) { placingFromPose(pose); return; }
       const target = transformNodeOfKey(key);
-      if (target && !xfNote(key, currentSpace()).readOnly) writeXf(target, poseToXf(pose, pivot ?? localCentreOfKey(key)));
+      if (target && !xfNote(key, currentSpace()).readOnly) writeXf(target, poseToXf(pose, pivot ?? localCentreOfKey(key)), key);
     },
     // MICRO-3DTILES · the threshold and the tiles' memory (Preferences)
     limit: { bytes: getSettings().viewer.lodLimitMB * 1024 * 1024, points: getSettings().viewer.lodLimitPoints },
@@ -90508,28 +90522,23 @@ function openContinuityForm(unitId: string, x: number, y: number): void {
 }
 
 // ── MICRO-SERVSF-FINE-ISTANZE p.3 · the instances of an object in the epochs ──
-/** MICRO-PT98 · does the datamodel give this unit type a special-find model
- *  (`has_representation_model_sf` → RMSF)? SF, and since connections 1.6.80 VSF,
- *  RSF and serVSF — read from the datamodel, never listed here. */
-function modelSfFor(nodeType: string | null | undefined): boolean {
-  return allowedEdgeTypes(nodeType ?? undefined, "representation_model_sf").map(canonicalEdgeType).includes("has_representation_model_sf");
-}
-
 // For an SF / RSF / VSF (and any unit in a chain of `changed_from`), the panel
 // reads s3Dgraphy's `epoch_instances` (`epoch-instances.ts`): epoch → position →
 // state, one row per instance, oldest first. A click on a row selects that
 // instance: the Space goes to its epoch and frames it (the rule of
 // `showInSpace`). In the Space a dashed line joins the instances of the unit
 // selected, through their positions. The gestures are the minimal ones:
-//   · «⌖» puts the instance's CENTRE at the 3D cursor — written as the
-//     transform of ITS model (an RM, an RMSF for an SF, created when it has
-//     none, hatted to the same asset), or of the proxy's shape for the
-//     instance that owns the geometry; rotation and scale are kept;
+//   · «⌖» puts the instance's CENTRE at the 3D cursor — written as the pose on
+//     ITS proxy (a shape with only the transform, made when it has none:
+//     MICRO-PT139), a find's on its model (an RMSF, hatted to the same asset),
+//     or on the proxy's own shape for the instance that owns the geometry;
+//     rotation and scale are kept. The gizmo and the numbers write there too:
+//     the RM an older file keeps for a unit is read, never written;
 //   · the state is the instance's `conservation_state` property (made when
 //     written the first time);
 //   · «New instance…»: an epoch, a type, a name, a state, the position at the
-//     cursor or none: the unit, its epoch, the `changed_from`, the state, the
-//     model with only the transform — no geometry copied, one step of undo.
+//     cursor or none: the unit, its epoch, the `changed_from`, the state, its
+//     position — no geometry copied, one step of undo.
 // Where the centre is: the box of any instance of the chain drawn in a Space
 // window, less its translation — the geometry is one, so the file's centre is
 // the same for all. Rotation and scale are not accounted for in that centre:
@@ -90568,6 +90577,27 @@ function chainResource(chain: InstRow[]): string | null {
   for (const r of chain) { const px = sp?.proxies.get(r.id); if (px?.resource?.id) return px.resource.id; }
   return null;
 }
+/** the nodes and edges of a plan, born (inside a batch); the ids by key */
+function bearPlan(st: DocumentStore, plan: InstancePlan, rectOf?: (key: string) => LayoutRect | undefined): Map<string, string> {
+  const ids = new Map(plan.nodes.map((x) => [x.key as string, st.newId()]));
+  for (const x of plan.nodes) {
+    // a value that names another node of the plan (the pose's property → its shape)
+    const d = x.node.data as Record<string, unknown> | undefined;
+    const ref = ids.get(String(d?.value ?? ""));
+    st.addNode({ id: ids.get(x.key)!, ...x.node, ...(ref ? { data: { ...d, value: ref } } : {}) } as EmNode, rectOf?.(x.key));
+  }
+  for (const e of plan.edges) st.addEdge(ids.get(e.source) ?? e.source, ids.get(e.target) ?? e.target, e.edge_type);
+  return ids;
+}
+/** MICRO-PT139 · a new position of an instance, inside a batch: on the node that
+ *  holds it, or on one made now; returns that node */
+function writeInstancePosition(st: DocumentStore, r: InstRow, transform: Record<string, unknown>): string {
+  const at = positionNode(r);
+  if (at) { st.setField(at, "data.transform", transform); return at; }
+  const sf = modelSfFor(r.node_type);
+  const ids = bearPlan(st, planPosition(r.id, r.name, sf, transform, sf ? chainResource(epochInstances(st.doc, r.id)) : null));
+  return ids.get(sf ? "$model" : "$shape")!;
+}
 /** «⌖» · the instance's centre at the 3D cursor, one step of undo */
 function placeInstanceAtCursor(unitId: string): void {
   if (!store || refuseReadOnly()) return;
@@ -90577,25 +90607,14 @@ function placeInstanceAtCursor(unitId: string): void {
   const cur = spaceCursorData();
   if (!r) return;
   if (!cur) { toast(t("inst.noSpace")); return; }
+  if (r.geometry && !r.shape) { toast(t("inst.notDrawn")); return; }   // an empty geometry of its own: nothing to place
   const c0 = chainFileCentre(st, chain);
   if (!c0) { toast(t("inst.notDrawn")); return; }
   const pos: V3 = [cur[0] - c0[0], cur[1] - c0[1], cur[2] - c0[2]];
   const own = instanceTransform(st.doc, r);
   const base = (own ? readTransform({ transform: own.transform }) : null) ?? IDENTITY;
   const xf: Xf = { ...base, position: pos };
-  st.batch(() => {
-    if (r.placements.length) st.setField(r.placements.find((p) => p.transform)?.model ?? r.placements[0].model, "data.transform", transformData(xf));
-    else if (r.geometry === null || r.geometry_from !== r.id) {
-      // an instance without a model: one, with only the transform, on the same asset
-      // (an RMSF where the datamodel gives one: SF, VSF, RSF, serVSF — MICRO-PT98)
-      const sf = modelSfFor(r.node_type);
-      const m = st.addNode({ id: st.newId(), node_type: sf ? "representation_model_sf" : "representation_model",
-        name: `${r.name}_position`, description: "", data: { transform: transformData(xf) } } as EmNode);
-      st.addEdge(unitId, m.id, sf ? "has_representation_model_sf" : "has_representation_model");
-      const res = chainResource(chain);
-      if (res) st.addEdge(m.id, res, "has_linked_resource");
-    } else if (r.shape) st.setField(r.shape, "data.transform", transformData(xf));
-  });
+  st.batch(() => { writeInstancePosition(st, r, transformData(xf)); });
   toastUndo(t("inst.posWritten", { name: r.name, x: pos.map((v) => v.toFixed(2)).join(", ") }), st);
   refreshSurfaces("scene");
   refreshInspector();
@@ -90647,16 +90666,11 @@ function createInstance(from: string, o: { epoch: string; node_type: string; nam
   const plan = planInstance({ from, fromEpoch: top(src.first_epoch), epoch: o.epoch, chrono: st.topEpochIdsChrono(),
     node_type: o.node_type, name: o.name, state: o.state, transform, resource: transform ? chainResource(chain) : null,
     modelSf: modelSfFor(o.node_type) });
-  const ids = new Map<string, string>();
+  let ids = new Map<string, string>();
   st.batch(() => {
     const at = st.doc.layout?.positions?.[from];
     const lane = scenes.matrix?.lanes.find((l) => l.id === o.epoch);
-    for (const x of plan.nodes) {
-      const rect = x.key === "$unit" && at && lane ? { x: at.x + at.w + 40, y: lane.y + lane.height / 2 - at.h / 2, w: at.w, h: at.h } : undefined;
-      const n = st.addNode({ id: st.newId(), ...x.node } as EmNode, rect);
-      ids.set(x.key, n.id);
-    }
-    for (const e of plan.edges) st.addEdge(ids.get(e.source) ?? e.source, ids.get(e.target) ?? e.target, e.edge_type);
+    ids = bearPlan(st, plan, (key) => (key === "$unit" && at && lane ? { x: at.x + at.w + 40, y: lane.y + lane.height / 2 - at.h / 2, w: at.w, h: at.h } : undefined));
   });
   const unit = ids.get("$unit") ?? null;
   toastUndo(t("inst.created", { name: o.name, epoch: String(st.node(o.epoch)?.name ?? o.epoch) }), st);
@@ -90670,7 +90684,8 @@ function renderInstancesSection(unitId: string): HTMLElement | null {
   const node = st.node(unitId);
   if (!node || !isStratigraphicType(node.node_type) || isContinuityType(node.node_type) || isGroupType(node.node_type)) return null;
   const chain = epochInstances(st.doc, unitId);
-  if (!/SpecialFind/.test(classOf(node.node_type)) && chain.length < 2) return null;
+  // MICRO-PT139 · a unit with a proxy too: a US moved in an epoch is another unit, born here
+  if (!/SpecialFind/.test(classOf(node.node_type)) && chain.length < 2 && !chain.some((r) => r.shape)) return null;
   const sec = document.createElement("section");
   sec.className = "insp-inst";
   sec.dataset.inst = unitId;

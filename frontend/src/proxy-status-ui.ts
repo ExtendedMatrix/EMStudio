@@ -40,6 +40,7 @@ import type { EmDocument, EmNode } from "./types";
 import { allowedEdgeTypes, isStratigraphicType } from "./rules";
 import { addReading } from "./paradata-chain";
 import { signingIdentity } from "./identity";
+import { geometrySource, isPoseOnly } from "./epoch-instances";
 
 export const PXS_PROPERTY = "proxy_status";
 // MICRO-PX1c · "to_refine": the unit HAS a proxy, a semantic shape drawn without a
@@ -91,11 +92,17 @@ export function isProxyUnit(n: EmNode | undefined): boolean {
 }
 
 /** the unit IS drawn: its geometry property reaches a semantic shape (or, in
- *  an old file, the unit reaches one itself) — s3Dgraphy `has_proxy` */
+ *  an old file, the unit reaches one itself) — s3Dgraphy `has_proxy`. A shape
+ *  with only a pose (MICRO-PT139, a moved unit) is no geometry of its own: drawn
+ *  when an instance of its chain has the geometry */
 export function hasProxy(doc: EmDocument, unit: string, ix: Ix = new Ix(doc)): boolean {
   if (ix.targets(unit, "has_semantic_shape").length) return true;
-  return ix.targets(unit, "has_property").some((p) => propType(ix.byId.get(p)) === "geometry"
-    && ix.targets(p, "has_semantic_shape").length > 0);
+  const shapes = ix.targets(unit, "has_property").filter((p) => propType(ix.byId.get(p)) === "geometry")
+    .flatMap((p) => ix.targets(p, "has_semantic_shape"));
+  if (!shapes.length) return false;
+  if (shapes.some((s) => !isPoseOnly(ix.byId.get(s), () => ix.targets(s, "has_linked_resource").length > 0))) return true;
+  const source = geometrySource(doc, unit);
+  return !!source && source !== unit && hasProxy(doc, source, ix);
 }
 
 export interface PxsSource {

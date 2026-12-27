@@ -4,6 +4,10 @@
 // s3Dgraphy venv is there — a synthetic chain and every special find of the
 // GT16 when its copy is given), the geometry ONE and the position per instance,
 // and what «a new instance in an epoch» writes.
+// MICRO-PT139 (E.D., 27 Dec 2026, 18:21; s3Dgraphy dev249): a unit that moved has
+// its position on ITS PROXY — a shape with only the transform, a pose and not a
+// geometry; the RM of an older file is read, never written; the finds as before.
+// The shared cases `testdata/epoch-instances-parity.json` are s3Dgraphy's own.
 //
 //   node scripts/check-epoch-instances.mjs [GT16.em.json]
 import * as esbuild from "esbuild";
@@ -15,7 +19,7 @@ const SRC = new URL("../src/", import.meta.url).pathname;
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 const bundle = await esbuild.build({
-  stdin: { contents: `export * from "./epoch-instances"; export { buildSpace } from "./space"; export { isStratigraphicType, allowedEdgeTypes } from "./rules";`, resolveDir: SRC, loader: "ts" },
+  stdin: { contents: `export * from "./epoch-instances"; export { hasProxy } from "./proxy-status-ui"; export { unitsWithout3d, threedInstances } from "./paradata-view"; export { sceneContent } from "./narrative-embeds"; export { proxyPartsOf } from "./proxy-association"; export { buildSpace } from "./space"; export { isStratigraphicType, allowedEdgeTypes } from "./rules";`, resolveDir: SRC, loader: "ts" },
   bundle: true, format: "esm", write: false });
 const I = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
 
@@ -54,7 +58,7 @@ const graph = {
   graph_id: "g1", name: "g",
   nodes: [ep("II", 100, 199), ep("PA", 200, 1800), ep("XX", 1801, 2013),
     n("SF1", "SF"), n("USD1", "USD"), n("VSF1", "VSF"), n("US9", "US"),
-    n("P_geo", "property", { property_type: "geometry" }), n("S1", "semantic_shape", { transform: XF(9) }),
+    n("P_geo", "property", { property_type: "geometry" }), n("S1", "semantic_shape", { transform: XF(9), spheres: [[0, 0, 0, 1]] }),
     n("P_st1", "property", { property_type: "conservation_state", value: "fragmentary" }),
     n("P_st3", "property", { property_type: "conservation_state", value: "whole" }),
     n("RM1", "representation_model_sf", { transform: XF(5) }), n("RM3", "representation_model", { transform: XF(1) }),
@@ -124,7 +128,13 @@ const doc = { graph };
   eq(q.edges, [{ source: "$unit", target: "II", edge_type: "has_first_epoch" }, { source: "SF1", target: "$unit", edge_type: "changed_from" }],
     "an older epoch: the old one is what the SF changed from; no state, no position: nothing else");
   const r = I.planInstance({ from: "SF1", fromEpoch: "XX", epoch: "PA", chrono, node_type: "USD", name: "USD7", state: "", transform: XF(0), resource: null });
-  eq(r.edges.find((x) => x.target === "$model").edge_type, "has_representation_model", "a non-SF unit's position: an RM");
+  eq([r.nodes.map((x) => [x.key, x.node.node_type]), r.edges.slice(2)],
+    [[["$unit", "USD"], ["$shape", "semantic_shape"], ["$pose", "property"]],
+     [{ source: "$unit", target: "$pose", edge_type: "has_property" }, { source: "$pose", target: "$shape", edge_type: "has_semantic_shape" }]],
+    "PT139 · a non-find's position: the pose on its proxy — no RM, no has_representation_model");
+  eq([r.nodes[1].node.data, r.nodes[2].node.data], [{ transform: XF(0) }, { property_type: "geometry", value: "$shape" }], "…the shape holds only the transform; the property names it");
+  const rr = I.planInstance({ from: "SF1", fromEpoch: "XX", epoch: "PA", chrono, node_type: "US", name: "US7", state: "", transform: XF(0), resource: "R1" });
+  eq(rr.edges.some((x) => x.edge_type === "has_linked_resource"), false, "PT139 · a pose is never linked to the asset: with a resource it would be a geometry");
   eq(I.instanceTypes("RSF"), ["RSF", "SF", "VSF"], "the types offered: its own first, then the special finds");
   // MICRO-PT98 · connections 1.6.80: has_representation_model_sf also from VSF, RSF, serVSF —
   // the position of such an instance goes on an RMSF, asked of the datamodel (main.ts modelSfFor)
@@ -139,7 +149,46 @@ const doc = { graph };
   }
   const u = I.planInstance({ from: "SF1", fromEpoch: "XX", epoch: "PA", chrono, node_type: "USD", name: "USD8", state: "",
                              transform: XF(0), resource: null, modelSf: sfModel("USD") });
-  eq(u.edges.find((x) => x.target === "$model").edge_type, "has_representation_model", "PT98 · …a USD's still an RM");
+  eq(u.nodes.some((x) => x.key === "$model"), false, "PT98, PT139 · …a USD's no model: the pose on its proxy");
+}
+
+// ── MICRO-PT139 · the shared cases of s3Dgraphy (MICRO-COL5) ─────────────────
+{
+  const mine = readFileSync(new URL("../testdata/epoch-instances-parity.json", import.meta.url), "utf8");
+  const theirs = `${S3D}tests/fixtures/epoch-instances-parity.json`;
+  if (existsSync(theirs)) ok(mine === readFileSync(theirs, "utf8"), "the shared cases are s3Dgraphy's, byte for byte");
+  const { cases } = JSON.parse(mine);
+  eq(cases.length, 12, "the twelve shared cases");
+  for (const c of cases) {
+    const d = { graph: c.graph };
+    const units = Object.keys(c.has_proxy);
+    eq(pick(I.epochInstances(d, c.ask)), pick(c.expect), `parity · ${c.name}`);
+    eq(Object.fromEntries(units.map((u) => [u, I.hasProxy(d, u)])), c.has_proxy, `parity · ${c.name}: has_proxy`);
+    eq(I.unitsWithout3d(d), c.units_without_3d, `parity · ${c.name}: units_without_3d`);
+    // the Space draws who stands somewhere: every unit drawn has a proxy by s3Dgraphy or an old RM / a find's model
+    const sp = I.buildSpace(d, { isUnit: I.isStratigraphicType });
+    for (const r of c.expect) {
+      const px = sp.proxies.get(r.id), at = r.placements.find((p) => p.transform)?.model ?? r.placements[0]?.model ?? null;
+      const want = r.geometry_from === r.id ? "own" : r.geometry_from && at ? at : null;
+      eq(px ? (px.instanceOf ? px.xfNode : "own") : null, want, `the Space · ${c.name}: ${r.id}`);
+    }
+    // the Narrative's scene of the whole graph counts the same units
+    const g = { id: "G", node_type: "graph", name: "g" };
+    eq([...(I.sceneContent(g, d)?.proxies ?? [])].sort(), units.filter((u) => c.has_proxy[u]).sort(), `the Narrative · ${c.name}`);
+    // «Elimina il proxy» never takes a pose for a proxy
+    for (const r of c.expect) for (const p of r.placements.filter((x) => x.node_type === "semantic_shape"))
+      ok(!I.proxyPartsOf(d.graph, r.id).shapeIds.includes(p.model), `the proxy's parts · ${c.name}: the pose of ${r.id} is not one`);
+  }
+  // where a new position is written
+  const at = (i, u) => I.positionNode(I.epochInstances({ graph: cases[i].graph }, u).find((r) => r.id === u));
+  const byName = (s) => cases.findIndex((c) => c.name.startsWith(s));
+  eq(at(0, "US12b"), "US12b_posed", "written on · the pose, when there is one");
+  eq(at(0, "US12"), "US12_shape", "written on · the original's own shape");
+  eq(at(byName("an older file"), "US12b"), null, "written on · an older file: never the RM, a pose is to be made");
+  eq(at(byName("both forms"), "US12b"), "US12b_posed", "written on · both forms: the pose");
+  const sf = cases[byName("a chain of finds")];
+  const find = sf.expect.find((r) => r.placements.length);
+  eq(at(byName("a chain of finds"), find.id), find.placements[0].model, "written on · a find: its model, as before");
 }
 
 // ── the GT16: every special find read as s3Dgraphy reads it ──────────────────

@@ -1,6 +1,6 @@
 /**
  * MICRO-PT137 (E.D., 27 Dec 2026, 13:00) · THE UNITS VISIBLE IN A MODEL — the
- * reading of s3Dgraphy 1.6.0.dev248 `s3dgraphy.visible_in` (MICRO-COL3), word
+ * reading of s3Dgraphy 1.6.0.dev249 `s3dgraphy.visible_in` (MICRO-COL3), word
  * for word: «RM si lega solo alla sua epoca e l'US è visibile in un modello,
  * microrilievo incluso».
  *
@@ -54,6 +54,10 @@ const uniq = <T,>(a: T[]): T[] => [...new Set(a)];
 export interface VisibleIndex {
   unitsVisibleIn(modelId: string): VisibleUnit[];
   modelsShowing(unitId: string): ShowingModel[];
+  /** the ids of the units visible in the model of a representation model (of an
+   *  epoch, or of a find): those of each resource it holds and those bound to the
+   *  RM itself — it may keep its file in its own `url` — `units_visible_in_rm` */
+  unitsVisibleInRm(rmId: string): string[];
   /** the representation models whose file is that model */
   rmsOf(modelId: string): string[];
 }
@@ -79,7 +83,11 @@ export function visibleIndex(g: G): VisibleIndex {
     const hit = memo.get(modelId);
     if (hit) return hit;
     if (!nodes.has(modelId)) return [];
-    const rms = sources(modelId, LINKED).filter(isRm);
+    const list = visible(modelId, sources(modelId, LINKED).filter(isRm));
+    memo.set(modelId, list);
+    return list;
+  };
+  const visible = (modelId: string, rms: string[]): VisibleUnit[] => {
     const docs = uniq([...sources(modelId, LINKED).filter(isDoc), ...rms.flatMap((r) => sources(r, RM).filter(isDoc))]);
     const rows = new Map<string, VisibleUnit>();
     const add = (unit: string, via: Via, key?: "properties" | "documents" | "rms", value?: string): void => {
@@ -97,8 +105,12 @@ export function visibleIndex(g: G): VisibleIndex {
     for (const r of rms) for (const u of sources(r, RM)) add(u, "representation_model", "rms", r);
     const list = [...rows.values()];
     for (const row of list) row.via = VIA.filter((v) => row.via.includes(v));
-    memo.set(modelId, list);
     return list;
+  };
+  const unitsVisibleInRm = (rmId: string): string[] => {
+    if (!isRm(rmId) && type(rmId) !== "representation_model_sf") return [];
+    const models = targets(rmId, LINKED).filter((x) => !isDoc(x) && !isRm(x));
+    return uniq([...visible(rmId, [rmId]), ...models.flatMap(unitsVisibleIn)].map((r) => r.unit));
   };
 
   const modelsShowing = (unitId: string): ShowingModel[] => {
@@ -126,7 +138,7 @@ export function visibleIndex(g: G): VisibleIndex {
     }
     return res;
   };
-  return { unitsVisibleIn, modelsShowing, rmsOf: (m) => uniq(sources(m, LINKED).filter(isRm)) };
+  return { unitsVisibleIn, unitsVisibleInRm, modelsShowing, rmsOf: (m) => uniq(sources(m, LINKED).filter(isRm)) };
 }
 export const unitsVisibleIn = (g: G, modelId: string): VisibleUnit[] => visibleIndex(g).unitsVisibleIn(modelId);
 export const modelsShowing = (g: G, unitId: string): ShowingModel[] => visibleIndex(g).modelsShowing(unitId);

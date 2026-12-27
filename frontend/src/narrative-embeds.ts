@@ -35,6 +35,7 @@ import { nodeStyle } from "./palette";
 import rules from "./assets/em_visual_rules.json";
 import { typeDescription } from "./rules";
 import { visibleIndex } from "./visible-in";
+import { geometrySource, isPoseOnly } from "./epoch-instances";
 import type { EmDocument, EmEdge, EmNode } from "./types";
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
@@ -1260,13 +1261,16 @@ const RM_FAMILY = /^representation_model/;
 const RM_GROUP = "RepresentationModelNodeGroup";
 const RM_GROUP_EDGE = "is_in_representation_model_group";
 
-/** Does this unit have a proxy — a geometry property with a semantic shape? */
+/** Does this unit have a proxy — a geometry property with a semantic shape? One
+ *  with only a pose (MICRO-PT139, a moved unit) has the proxy of its chain. */
 function hasProxy(doc: EmDocument | null, unitId: string, index: Map<string, EmNode>): boolean {
-  return outgoing(doc, unitId, ["has_property"]).some((pid) => {
-    const p = index.get(pid);
-    if (!p || String(((p.data ?? {}) as Record<string, unknown>)["property_type"] ?? "") !== "geometry") return false;
-    return outgoing(doc, pid, ["has_semantic_shape"]).length > 0;
-  });
+  const shapes = outgoing(doc, unitId, ["has_property"]).filter((pid) =>
+    String(((index.get(pid)?.data ?? {}) as Record<string, unknown>)["property_type"] ?? "") === "geometry")
+    .flatMap((pid) => outgoing(doc, pid, ["has_semantic_shape"]));
+  if (!doc || !shapes.length) return false;
+  if (shapes.some((s) => !isPoseOnly(index.get(s), () => outgoing(doc, s, ["has_linked_resource"]).some((r) => index.has(r))))) return true;
+  const source = geometrySource(doc, unitId);
+  return !!source && source !== unitId && hasProxy(doc, source, index);
 }
 
 export function sceneContent(node: EmNode, doc: EmDocument | null): SceneContent | null {

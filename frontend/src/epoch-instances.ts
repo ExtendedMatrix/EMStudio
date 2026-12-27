@@ -7,27 +7,37 @@
  * that the graph already says it (`spatiotemporal.epoch_instances`, connections
  * 1.6.46 on `changed_from`): the same object in several epochs is an INSTANCE
  * CHAIN — one unit per epoch linked by `changed_from` (or `changed_to`), each a
- * unit with what a unit has: its epochs, its representation models (RM / RMSF)
- * with their own `transform` — the position for that epoch — and its
+ * unit with what a unit has: its epochs, its own POSITION for that epoch and its
  * `conservation_state` property. The proxy's GEOMETRY is ONE (the `geometry`
  * property of one instance); every other instance is drawn with it
  * (`geometry_from`: its own, else the nearest in the chain that has one).
  *
+ * WHERE THE POSITION IS (E.D., 27 Dec 2026, 18:21 · MICRO-PT139, s3Dgraphy
+ * 1.6.0.dev249): a unit that moved is another unit (US12b `changed_from` US12),
+ * and an RM is of an epoch, never of a unit. The pose is on ITS PROXY: its
+ * `geometry` property reaches a SemanticShape with `data.transform` and nothing
+ * else (`isPoseOnly`) — a pose, not a geometry. A find (SF, VSF, RSF, serVSF)
+ * has it on its model (`has_representation_model_sf`). `unit
+ * -has_representation_model-> RM` with a transform is the form of the older
+ * files: read (after the pose, when both are there), never written.
+ *
  * `epochInstances` is that reader, record for record (the check compares it
  * with s3Dgraphy's on the same documents). Beside s3Dgraphy's fields each
  * record carries what EMStudio needs to WRITE: the conservation property's id,
- * the model that holds the position (the first placement), and the proxy shape
+ * and the proxy shape
  * — whose `data.transform` is where EMStudio keeps a proxy's pose
  * (MICRO-SPAZIO-3D-2) — when the instance has a geometry of its own.
  *
  * `planInstance` is the minimal gesture «a new instance in an epoch»: the unit,
  * its epoch, the `changed_from` (the newer changed from the older), its state,
- * and a model with only the transform, hatted to the same asset — no geometry
- * is copied.
+ * and its position: the pose on its proxy, or — a find — a model with only the
+ * transform, hatted to the same asset. No geometry is copied.
  */
 import type { EmDocument, EmEdge, EmNode } from "./types";
+import { allowedEdgeTypes, canonicalEdgeType } from "./rules";
 
 export interface InstancePlacement {
+  /** the node that holds it: a find's model, the shape of the pose, an old RM */
   model: string;
   node_type: string | null;
   transform: Record<string, unknown> | null;
@@ -57,6 +67,25 @@ const CHAIN_EDGES = new Set(["changed_from", "changed_to"]);
 
 const goneN = (n: EmNode | undefined): boolean => !!(n?.data as { removed?: unknown } | undefined)?.removed;
 const goneE = (e: EmEdge): boolean => !!((e as { attributes?: unknown }).attributes as { removed?: unknown } | undefined)?.removed;
+
+/** the datamodel gives this unit type a special-find model
+ *  (`has_representation_model_sf` → RMSF)? SF, and since connections 1.6.80 VSF,
+ *  RSF and serVSF (MICRO-PT98) — read from the datamodel, never listed here */
+export function modelSfFor(nodeType: string | null | undefined): boolean {
+  return allowedEdgeTypes(nodeType ?? undefined, "representation_model_sf").map(canonicalEdgeType).includes("has_representation_model_sf");
+}
+
+/** s3Dgraphy `geometry.proxy.is_pose_only`: a SemanticShape with `data.transform`
+ *  and nothing else — no hull, no sphere, no url, no resource linked. `linked`:
+ *  whether the shape reaches a live resource */
+export function isPoseOnly(shape: EmNode | undefined, linked: () => boolean): boolean {
+  if (shape?.node_type !== "semantic_shape") return false;
+  const d = (shape.data ?? {}) as Record<string, unknown>;
+  const x = d.transform;
+  if (!x || typeof x !== "object" || Array.isArray(x) || !Object.keys(x).length) return false;
+  if ([d.convexshapes, d.spheres, d.url].some((v) => (Array.isArray(v) ? v.length > 0 : !!v))) return false;
+  return !linked();
+}
 
 const yearOf = (v: unknown): number | null => {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
@@ -102,19 +131,32 @@ export function epochInstances(doc: EmDocument, nodeId: string): EpochInstance[]
   const propsOf = (id: string, quale: string): EmNode[] => out(id, "has_property").map((e) => byId.get(e.target))
     .filter((p): p is EmNode => !!p && !goneN(p) && p.node_type === "property"
       && ((p.data as Record<string, unknown> | undefined)?.property_type === quale || p.name === quale));
+  const isPose = (id: string): boolean => isPoseOnly(byId.get(id),
+    () => out(id, "has_linked_resource").some((e) => byId.has(e.target) && !goneN(byId.get(e.target))));
   const records: EpochInstance[] = chainOf(doc, nodeId).filter((id) => byId.has(id)).map((id) => {
     const node = byId.get(id)!;
     const first = out(id, "has_first_epoch").map((e) => e.target);
     const surv = out(id, "survive_in_epoch").map((e) => e.target);
     const states = propsOf(id, "conservation_state");
-    const geoms = propsOf(id, "geometry");
-    const placements: InstancePlacement[] = edges.filter((e) => e.source === id && RM_EDGES.has(e.edge_type ?? "")).map((e) => {
+    const all = propsOf(id, "geometry");
+    const shapesOf = (p: EmNode): string[] => out(p.id, "has_semantic_shape").map((e) => e.target);
+    // a pose is for the geometry of another instance: with a geometry of its own it does not count
+    const geoms = all.filter((p) => { const s = shapesOf(p); return !s.length || !s.every(isPose); });
+    const poses = geoms.length ? [] : [...new Set(all.flatMap(shapesOf))].filter(isPose);
+    let placements: InstancePlacement[] = edges.filter((e) => e.source === id && RM_EDGES.has(e.edge_type ?? "")).map((e) => {
       const rm = byId.get(e.target);
       const raw = (rm?.data as Record<string, unknown> | undefined)?.transform;
       return { model: e.target, node_type: rm?.node_type ?? null,
         transform: raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : null };
     });
-    const shape = geoms.length ? out(geoms[0].id, "has_semantic_shape")[0]?.target ?? null : null;
+    if (poses.length) {
+      // the find's model, then the pose, then the RM of an older file
+      const finds = placements.filter((p) => p.node_type === "representation_model_sf");
+      placements = [...finds, ...poses.map((s) => ({ model: s, node_type: "semantic_shape",
+        transform: (byId.get(s)!.data as Record<string, unknown>).transform as Record<string, unknown> })),
+        ...placements.filter((p) => !finds.includes(p))];
+    }
+    const shape = geoms.length ? shapesOf(geoms[0]).find((s) => !isPose(s)) ?? null : null;
     return {
       id, name: String(node.name ?? id), node_type: node.node_type ?? null,
       first_epoch: first[0] ?? null, epochs: [...new Set([...first, ...surv])],
@@ -139,16 +181,32 @@ export function epochInstances(doc: EmDocument, nodeId: string): EpochInstance[]
   return records;
 }
 
+/** the unit whose geometry draws `unitId` (`geometry_from` of its record) —
+ *  s3Dgraphy `spatiotemporal.geometry_source` */
+export function geometrySource(doc: EmDocument, unitId: string): string | null {
+  return epochInstances(doc, unitId).find((r) => r.id === unitId)?.geometry_from ?? null;
+}
+
 /** the position an instance stands at: the first placement with a transform,
  *  else its own proxy's (`data.transform` of the shape); null = where the file
- *  puts it */
+ *  puts it. A unit (not a find) with a geometry of its own stands where that
+ *  geometry is — an old RM bound to it does not move it, as the Space draws it */
 export function instanceTransform(doc: EmDocument, r: EpochInstance): { node: string; transform: Record<string, unknown> } | null {
-  for (const p of r.placements) if (p.transform) return { node: p.model, transform: p.transform };
+  if (!r.shape || modelSfFor(r.node_type)) for (const p of r.placements) if (p.transform) return { node: p.model, transform: p.transform };
   if (r.shape) {
     const t = (doc.graph.nodes.find((n) => n.id === r.shape)?.data as Record<string, unknown> | undefined)?.transform;
     if (t && typeof t === "object") return { node: r.shape, transform: t as Record<string, unknown> };
   }
   return null;
+}
+
+/** the node a new position of this instance is WRITTEN on; null = none yet, a
+ *  node is to be made (`planPosition`). A find: its model, as before. A unit: its
+ *  own proxy's shape, else its pose — never the RM of an older file, which stays
+ *  as it is while the pose made beside it is the one in force (MICRO-PT139 p.3) */
+export function positionNode(r: EpochInstance): string | null {
+  if (modelSfFor(r.node_type)) return (r.placements.find((p) => p.transform) ?? r.placements[0])?.model ?? r.shape;
+  return r.shape ?? r.placements.find((p) => p.node_type === "semantic_shape")?.model ?? null;
 }
 
 /** the unit types the instance gesture offers: the source's own first, then
@@ -169,24 +227,41 @@ export interface InstanceRequest {
   name: string;
   /** MICRO-PT98 · the datamodel admits `has_representation_model_sf` from this
    *  type (an SF, and since connections 1.6.80 a VSF, an RSF, a serVSF): the
-   *  position goes on an RMSF; else on an RM. Asked of the datamodel by the
-   *  caller (`rules.allowedEdgeTypes`); absent = an SF alone, as before. */
+   *  position goes on an RMSF; else on the unit's proxy (MICRO-PT139). Absent =
+   *  asked of the datamodel here (`modelSfFor`). */
   modelSf?: boolean;
   /** the conservation state, "" = none */
   state: string;
-  /** the transform the new model holds (s3Dgraphy's form), null = none */
+  /** the transform of the new position (s3Dgraphy's form), null = none */
   transform: Record<string, unknown> | null;
-  /** the resource the geometry instance's proxy is drawn from (the same asset) */
+  /** the resource the geometry instance's proxy is drawn from (the same asset):
+   *  a find's model is hatted to it; a pose never is — with a resource it would
+   *  be a geometry */
   resource: string | null;
 }
 
 export interface InstancePlan {
-  nodes: Array<{ key: "$unit" | "$state" | "$model"; node: Omit<EmNode, "id"> }>;
+  nodes: Array<{ key: "$unit" | "$state" | "$model" | "$pose" | "$shape"; node: Omit<EmNode, "id"> }>;
   edges: Array<{ source: string; target: string; edge_type: string }>;
 }
 
-/** what «a new instance in an epoch» writes: `$unit`, `$state`, `$model` stand
- *  for the nodes born */
+/** the position of a unit that has none of its own yet: a find's model (`$model`,
+ *  hatted to the same asset), else the pose on its proxy (`$pose` the `geometry`
+ *  property, `$shape` the SemanticShape with only the transform) */
+export function planPosition(unit: string, name: string, modelSf: boolean, transform: Record<string, unknown>, resource: string | null): InstancePlan {
+  if (modelSf) return {
+    nodes: [{ key: "$model", node: { node_type: "representation_model_sf", name: `${name}_position`, description: "", data: { transform } } as Omit<EmNode, "id"> }],
+    edges: [{ source: unit, target: "$model", edge_type: "has_representation_model_sf" },
+      ...(resource ? [{ source: "$model", target: resource, edge_type: "has_linked_resource" }] : [])] };
+  return {
+    // the property's value is the shape's id (s3Dgraphy `create_geometry_proxy`): given when the nodes are born
+    nodes: [{ key: "$shape", node: { node_type: "semantic_shape", name: `${name}_position`, description: "", data: { transform } } as Omit<EmNode, "id"> },
+      { key: "$pose", node: { node_type: "property", name: "geometry", description: "", data: { property_type: "geometry", value: "$shape" } } as Omit<EmNode, "id"> }],
+    edges: [{ source: unit, target: "$pose", edge_type: "has_property" }, { source: "$pose", target: "$shape", edge_type: "has_semantic_shape" }] };
+}
+
+/** what «a new instance in an epoch» writes: `$unit`, `$state`, … stand for the
+ *  nodes born */
 export function planInstance(req: InstanceRequest): InstancePlan {
   const nodes: InstancePlan["nodes"] = [
     { key: "$unit", node: { node_type: req.node_type, name: req.name, description: "", data: {} } as Omit<EmNode, "id"> },
@@ -202,15 +277,11 @@ export function planInstance(req: InstanceRequest): InstancePlan {
       data: { property_type: "conservation_state", value: req.state.trim() } } as Omit<EmNode, "id"> });
     edges.push({ source: "$unit", target: "$state", edge_type: "has_property" });
   }
-  // the position: a model with ONLY the transform, hatted to the same asset —
-  // an RMSF for a find the datamodel gives one (has_representation_model_sf:
-  // SF, VSF, RSF, serVSF since connections 1.6.80), an RM for the others
+  // the position: the pose on the unit's proxy, or a find's model (planPosition)
   if (req.transform) {
-    const sf = req.modelSf ?? req.node_type === "SF";
-    nodes.push({ key: "$model", node: { node_type: sf ? "representation_model_sf" : "representation_model",
-      name: `${req.name}_position`, description: "", data: { transform: req.transform } } as Omit<EmNode, "id"> });
-    edges.push({ source: "$unit", target: "$model", edge_type: sf ? "has_representation_model_sf" : "has_representation_model" });
-    if (req.resource) edges.push({ source: "$model", target: req.resource, edge_type: "has_linked_resource" });
+    const p = planPosition("$unit", req.name, req.modelSf ?? modelSfFor(req.node_type), req.transform, req.resource);
+    nodes.push(...p.nodes);
+    edges.push(...p.edges);
   }
   return { nodes, edges };
 }
