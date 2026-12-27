@@ -181,8 +181,9 @@ export interface PyPage {
   /** MICRO-PT101 · a run met the node's question nobody answered (a 409):
    *  the page opens its window with it */
   consentAsked?(question: unknown): void;
-  /** apply ONE step in ONE batch (one undo); the revision after it */
-  applyStep(step: PyStep): number;
+  /** apply ONE step in ONE batch (one undo); the revision after it. MICRO-PT133
+   *  p.4 · refused whole (the guardian): -1, or `{ refused: why }` in words */
+  applyStep(step: PyStep): number | { refused: string };
   host: PyAppHost;
   log(level: "info" | "warn" | "error", message: string, ids?: string[]): void;
   /** the page's words (i18n `t`) */
@@ -400,8 +401,11 @@ export class PySession {
 
   private applyStep(run: string, step: PyStep, out: PyOutcome): void {
     this.applying = true;
+    let whole: string | null = null;
     try {
-      const revision = this.page.applyStep(step);
+      const r = this.page.applyStep(step);
+      const revision = typeof r === "number" ? r : -1;
+      if (revision === -1) whole = typeof r === "object" ? r.refused : "";
       // MICRO-PT124 · a step refused (-1) leaves the run's ack matching nothing:
       // the bridge's copy holds what the page refused, so it is sent the document
       const poisoned = this.ack?.run === run && this.ack.revision === -1;
@@ -409,10 +413,19 @@ export class PySession {
     } finally {
       this.applying = false;
     }
+    // MICRO-PT133 p.4 · a step refused is written as refused, with its reason,
+    // never as applied (and it is not among the run's steps)
+    if (whole !== null) {
+      this.page.log("warn", this.page.t("py.stepRefused", { label: step.label, why: whole || this.page.t("py.stepRefusedWhy") }), step.ids);
+      return;
+    }
     out.steps.push(step);
-    const refused = step.refused?.length ? ` · ${this.page.t("py.partial", { n: String(step.refused.length) })}` : "";
-    this.page.log(refused ? "warn" : "info",
-      this.page.t(step.volatile ? "py.stepProposal" : "py.step", { label: step.label }) + refused, step.ids);
+    // …and a step applied in part says so, with the reasons of what was not written
+    const parts = step.refused ?? [];
+    const whys = [...new Set(parts.map((p) => (p && typeof p === "object" && typeof (p as { why?: unknown }).why === "string" ? (p as { why: string }).why : "")).filter(Boolean))];
+    const partial = parts.length ? ` · ${this.page.t("py.partial", { n: String(parts.length) })}${whys.length ? `: ${whys.slice(0, 3).join("; ")}${whys.length > 3 ? "…" : ""}` : ""}` : "";
+    this.page.log(partial ? "warn" : "info",
+      this.page.t(step.volatile ? "py.stepProposal" : partial ? "py.stepPartial" : "py.step", { label: step.label }) + partial, step.ids);
   }
 
   /** One request of `em.app`; for the waiting ones, the answer to resume with. */

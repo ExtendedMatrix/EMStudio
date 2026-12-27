@@ -91479,7 +91479,9 @@ function pySessionFor(st: DocumentStore): PySession {
     consentAsked: (q) => { void askAiConsent(q, "em.ai").then((yes) => { if (yes) toast(t("ai.consent.runAgain")); }); },
     // MICRO-PT124 · a step the guardian refused: an ack that matches nothing, so
     // the bridge answers «stale» and is sent the document as it is (never a guess)
-    applyStep: (step: PyStep) => (applyDelta(st, step.delta, { renameCopies: true }).refused ? -1 : st.rev),
+    // MICRO-PT133 p.4 · …and the Log writes it refused, with the guardian's sentence
+    applyStep: (step: PyStep) => (applyDelta(st, step.delta, { renameCopies: true }).refused
+      ? { refused: st.lastCycleRefusal ? cycleWords(st.lastCycleRefusal, cycleName(st), (k, p) => t(k, p)) : "" } : st.rev),
     log: (level, message, ids) => (level === "error" ? logError : level === "warn" ? logWarn : logInfo)(message, ids),
     t: (key, vars) => t(key, vars),
     host: {
