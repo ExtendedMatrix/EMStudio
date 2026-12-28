@@ -13705,6 +13705,10 @@ if (process.env.TEMPLU_V4) test("PP.templu", "Proprietà e paradati · MICRO-PRO
 if (EXPERIMENTAL_ON)
   (await import("./cases-site-door.mjs")).register({ test, browser, PORT, BRIDGE, benchFile, workspace, readFileSync, existsSync });
 
+// `--list` · the cases as the suite registers them, one JSON array, and nothing is run: the
+// release's gate deals these (a case made in a loop has no id to read in the source)
+if (args.includes("--list")) { console.log(JSON.stringify(cases.map((c) => c.id))); await browser.close(); process.exit(0); }
+
 // ── run ─────────────────────────────────────────────────────────────────────
 const chosen =cases.filter((c) => !only.length || only.includes(c.id) || only.some((o) => c.id.startsWith(o + ".")));
 for (const c of chosen) {

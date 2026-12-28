@@ -14,7 +14,7 @@ let checks = 0;
 const ok = (c, what, d) => { assert.ok(c, `${what}${d === undefined ? "" : ` — ${String(d).slice(0, 900)}`}`); checks++; };
 const TMP = mkdtempSync(join(tmpdir(), "suite-gate-check-"));
 process.on("exit", () => rmSync(TMP, { recursive: true, force: true }));
-writeFileSync(join(TMP, "cases.mjs"), ["A1", "A2", "B1", "B2", "B3", "C1", "C2", "C3"].map((id) => `test("${id}", "x", async () => {});`).join("\n"));
+writeFileSync(join(TMP, "cases.mjs"), ["A1", "A2", "B1", "B2", "B3", "C1", "C2", "C3"].reduce((s, id) => `${s}cases.push(${JSON.stringify(id)});\n`, "const cases = [];\n") + 'if (process.argv.includes("--list")) console.log(JSON.stringify(cases));');
 // a pretend bench: FAKE says who is red (always), who only under load (beside others), who breaks the run
 writeFileSync(join(TMP, "runner.mjs"), `
 import { appendFileSync, writeFileSync } from "node:fs";

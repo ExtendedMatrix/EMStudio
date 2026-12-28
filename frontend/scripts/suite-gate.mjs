@@ -14,7 +14,7 @@
 //
 // Exit: 0 green (or only explained reds) · 1 a red stays · 2 the suite could not run.
 // The last line, «suite: …», is what the release writes in its commit.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,7 +35,12 @@ for (const r of explained)
   if (!r?.case || !String(r.reason ?? "").trim() || !/^\d{4}-\d{2}-\d{2}$/.test(r.date ?? ""))
     stop(2, `an explained red needs its case, its reason and its date (YYYY-MM-DD): ${JSON.stringify(r)}`);
 
-const every = [...new Set([...readFileSync(CASES, "utf8").matchAll(/^\s*test\("([^"]+)"/gm)].map((m) => m[1]))];
+// asked to the suite itself, never read from its source: `11.shelf1280` and `11.shelf1600`, made
+// in a loop, were not dealt to any part, and nobody said so (28 Dec 2026: 314 cases of 316)
+const listed = spawnSync(process.execPath, [CASES, "--list"], { encoding: "utf8" });
+let every;
+try { every = [...new Set(JSON.parse(listed.stdout.trim().split("\n").pop()))]; }
+catch { stop(2, `the suite did not say its cases: ${(listed.stderr || listed.stdout).trim().slice(-600)}`); }
 if (!every.length) stop(2, `no case found in ${CASES}`);
 const asked = process.argv.slice(2);
 const cases = asked.length ? every.filter((id) => asked.some((a) => id === a || id.startsWith(`${a}.`))) : every;
