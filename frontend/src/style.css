@@ -14898,6 +14898,23 @@ body.training-front #ns-publish { display: none; }
 .doors-recent-meta { font-size: 11px; color: var(--text-faint); }
 .doors-training { margin-top: 14px; }
 .doors-training-link { border: 0; background: none; padding: 0; color: var(--text-muted); text-decoration: underline; cursor: pointer; font: inherit; font-size: 12px; text-align: left; }
+/* MICRO-PT142 · the first screen of a node's page: «Your rooms on <node>» */
+.doors.nstart { grid-template-columns: minmax(0, 1fr); width: min(620px, 94vw); }
+.nstart-lead { margin: 0 0 12px; font-size: 13px; color: var(--text-muted); }
+.nstart-open { margin: 0 0 12px; font-size: 12px; background: var(--warn-soft); color: var(--warn-ink); border-radius: var(--radius); padding: 6px 10px; }
+.nstart-rooms { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); padding: 10px 14px; min-height: 64px; max-height: 46vh; overflow: auto; }
+.nstart-rooms h5 { margin: 6px 0 4px; font-size: 12px; color: var(--text-muted); }
+.nstart-rooms ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.nstart-rooms li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.nstart-rooms .conn-room-pick { border: 0; background: none; color: var(--brand-ink); cursor: pointer; font: inherit; font-size: 14px; padding: 3px 0; text-align: left; }
+.nstart-rooms .conn-room-pick:hover { text-decoration: underline; }
+.nstart-enter-line { margin: 4px 0 10px; font-size: 13px; }
+.nstart-err { margin: 4px 0 10px; font-size: 13px; color: var(--danger-ink, var(--text)); }
+.nstart-dim { margin: 4px 0; font-size: 12px; color: var(--text-muted); }
+.nstart-acts { display: flex; gap: 10px; margin-top: 14px; }
+.nstart-local { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.nstart-local .nstart-dim { margin-top: 6px; }
+.conn-local-online { margin-top: 6px; }
 .have-door { font-size: 12px; color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; }
 .have-from { background: var(--info-soft); color: var(--info-ink); border-radius: var(--radius); padding: 8px 12px; font-size: 13px; margin-bottom: 6px; }
 .have-dropped { background: var(--warn-soft); color: var(--warn-ink); }

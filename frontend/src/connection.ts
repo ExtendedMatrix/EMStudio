@@ -78,6 +78,14 @@ export interface ConnectionState {
   /** MICRO-COR05 E10 · the service that answers this page's bridge calls (the
    *  disk, s3Dgraphy, the jobs): its address and what its `/health` says */
   service?: ServiceSeen | null;
+  /** MICRO-PT142 · the page is served by a node (`/em/studio/` beside a
+   *  `/v1/node` that answers): «With an app» is not offered (it looks for an
+   *  app on `localhost`, which Safari refuses from a node's page), the room
+   *  comes first and «On this computer» says what it means online */
+  onNode?: boolean;
+  /** MICRO-PT142 p.4 · the local service is not needed here and does not
+   *  answer: its box is not drawn (nor its line in the tooltip) */
+  serviceQuiet?: boolean;
 }
 
 /** E10 · what the service at the bridge's address answered, last time asked */
@@ -269,7 +277,7 @@ export function whereDetails(s: ConnectionState): string[] {
     out.push(`${shortNode(s.node)} · ${t(`conn.reach.${s.reach}`)}`);
     if (s.mode === "hub") out.push(accessLine(s.access));
   }
-  if (s.service) out.push(serviceLine(s.service));
+  if (s.service && !s.serviceQuiet) out.push(serviceLine(s.service));
   return out;
 }
 
@@ -486,6 +494,9 @@ export interface ConnectionGestures {
   shareWith?(): void;
   /** MICRO-UI3 · in the room mode with no room yet: «Il mio spazio», where the rooms are */
   openMyRooms?(): void;
+  /** MICRO-PT142 p.3 · «Open in Blender» from a node's page: the room's link
+   *  for EM Tools, as the node gives it (`GET /v1/rooms/{id}/open`) */
+  roomToBlender?(): void;
 }
 
 /** FIRMA DELLA NASCITA · «Who you are» — the person and the role this session
@@ -622,7 +633,9 @@ export function renderWhereSection(host: HTMLElement, s: ConnectionState, g: Con
   const row = el("div", "conn-modes");
   row.setAttribute("role", "radiogroup");
   row.setAttribute("aria-label", t("conn.modeHead"));
-  for (const m of ["standalone", "sidecar", "hub"] as SessionMode[]) {
+  // MICRO-PT142 · on a node's page: the room first, then this computer; no app
+  const choices: SessionMode[] = s.onNode ? ["hub", "standalone"] : ["standalone", "sidecar", "hub"];
+  for (const m of choices) {
     const b = btn(t(`conn.modeChoice.${m}`), "conn-btn conn-mode" + (s.mode === m ? " on" : ""));
     b.dataset.mode = m;
     b.title = t(`mode.${m}Title`);
@@ -632,10 +645,16 @@ export function renderWhereSection(host: HTMLElement, s: ConnectionState, g: Con
     row.appendChild(b);
   }
   modes.appendChild(row);
+  // MICRO-PT142 p.2 · what «On this computer» means online, said under the choice
+  if (s.onNode) {
+    const local = el("p", "conn-line conn-dim conn-local-online", t("nstart.localWhy"));
+    local.dataset.sect = "local-online";
+    modes.appendChild(local);
+  }
   host.appendChild(modes);
 
   // 2a · on the computer: the local service that does the work (level, version)
-  if (s.mode === "standalone") {
+  if (s.mode === "standalone" && !s.serviceQuiet) {
     const svcSect = el("div", "conn-sect");
     svcSect.dataset.sect = "service";
     svcSect.appendChild(el("h6", "", t("conn.serviceHead")));
@@ -754,6 +773,15 @@ function roomPart(host: HTMLElement, s: ConnectionState, g: ConnectionGestures, 
       res.dataset.act = "room-resources";
       res.addEventListener("click", () => g.roomResources!());
       acts.appendChild(res);
+    }
+    // MICRO-PT142 p.3 · from a node's page the way to Blender is the room's
+    // own link (the node's `tools.blender`), never an app on `localhost`
+    if (s.onNode && g.roomToBlender) {
+      const bl = btn(t("nstart.blender"));
+      bl.dataset.act = "room-to-blender";
+      bl.title = t("nstart.blenderTitle");
+      bl.addEventListener("click", () => g.roomToBlender!());
+      acts.appendChild(bl);
     }
     if (g.openOther) {
       const other = btn(t("roundtrip.item"));

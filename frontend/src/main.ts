@@ -1246,7 +1246,7 @@ import type {
 import { choose, confirmLot, engineChoices, humanBytes, INV_GROUPS, inventoryFromPlan, movePlan, reportOf, toMove,
   toUpload, type EnginePlan, type EngineReport, type HomeView, type InvChoice, type Inventory } from "./room-inventory";
 import { type HostInfo, type LayoutPayload, SyncClient, SYNC_ACCEPTS, type SyncAccept, ROOM_REPAIRED_CLOSE } from "./sync";
-import { type Access, type ConnectionGestures, type ConnectionState, type NodeApi, type ServiceSeen, type NodeEntry, type Reach, nodeAccessOf, nodeApi,
+import { type Access, type ConnectionGestures, type ConnectionState, type NodeApi, type ServiceSeen, type NodeEntry, type Reach, nodeAccessOf, nodeApi, NodeError,
   renderMyRooms, renderNodeAccess, renderRoomPanel, renderWhereSection, roleBadge, roomStateId, shortNode, unreachableError, whereDetails, whereHealth, wherePhrase,
   whereSteps,
   type OrphanAsset, type RoomInfo } from "./connection";
@@ -1506,6 +1506,7 @@ import {
 import {
   doorTo, fallbackPage, otherSurface, roomHandoff, RoundTripError,
 } from "./roundtrip";
+import * as NSTART from "./node-start";
 import {
   authorizeUrl, completeSignIn, loadAuthConfig, refresh as refreshSession,
   returningFromIdp, signOutUrl,
@@ -2633,7 +2634,15 @@ function connectionState(): ConnectionState {
     notice: hostNotice, misaligned, reconnecting: hubReconnecting,
     waitingOps: room ? hubWaitingCount() : 0,
     readOnly: hubReadOnly(), role: hostInfo.role ?? null, sync: room ? roomSyncState() : null,
-    who: connectionWho(), nodes: knownNodes(), appUrl: getSyncUrl(), service: serviceSeen ?? null };
+    who: connectionWho(), nodes: knownNodes(), appUrl: getSyncUrl(), service: serviceSeen ?? null,
+    onNode: !!nodePage, serviceQuiet: serviceQuietHere() };
+}
+/** MICRO-PT142 p.4 · the local service's box only where that service serves:
+ *  on a node's page the work is in the node's rooms, and a bridge on this
+ *  computer that does not answer is not a fault to read (Safari does not even
+ *  let the page ask it). It answers → it is said, as before. */
+function serviceQuietHere(): boolean {
+  return !!nodePage && serviceSeen?.reach !== "reachable";
 }
 /** MICRO-COR05 E10 · who answers this page's service calls: `/health` at the
  *  bridge's address, asked at start and every 30 s, said in the status bar's
@@ -2920,6 +2929,8 @@ function connectionGestures(): ConnectionGestures {
     shareWith: sync.connected && sync.room ? () => openRoomPanel(sync.room!) : undefined,
     // MICRO-UI3 · the room mode with no room yet: the rooms are in «Il mio spazio»
     openMyRooms: () => { whoMenuTab = "space"; whoMenuFocus = null; repaintWhoMenu(); },
+    // MICRO-PT142 p.3 · on a node's page, in a room: the room's link for EM Tools
+    roomToBlender: nodePage && sync.room && sync.connected ? away(() => void roomToBlender()) : undefined,
   };
 }
 /** MICRO-CHIP-UNICO p.5 · THE node selector's hooks, for its two hosts: the
@@ -16202,6 +16213,7 @@ async function roomDoorCheck(node: string, room: string): Promise<DoorVerdict> {
     return verdict;
   }
   if (verdict === "sign-in") {
+    if (await silentEntryForRoom(base, room, true)) return verdict;
     logInfo(`room: «${room}» — the node refused this access: its sign-in again`);
     openWhoMenu("node", t("where.enterNodeFirst", { room, node: shortNode(base) }));
     roomAfterEntry = room;
@@ -16454,13 +16466,143 @@ function reflectRoundTrip(): void {
  * that can only be spent once.
  */
 async function bootSession(): Promise<void> {
+  // 0 · MICRO-PT142 · is this page served by a node? (asked before anything
+  // decides where to go: the handoff, the room's door, the first screen)
+  await detectNodePage();
   // 1 · the round trip lands, and the address it started from comes back
   await followHandoff();
   // 2 · now the link is readable
   const pendingStudy = readStudyLinkOrSay();
-  if (!pendingStudy) return;
+  if (!pendingStudy) { await silentEntryAtStart(); return; }
   // 3 · and it opens over the restored arrangement
   await openStudyFromLink(pendingStudy);
+}
+
+// ── MICRO-PT142 · opened from a node, EMStudio starts from the rooms ─────────
+// (node-start.ts says the why; here: the node asked, the markers, the gestures)
+
+/** the node this page is served by, when one answers at `/v1/node`; null on
+ *  the desktop and on a web page with no node behind it. `var`: read by the
+ *  status line, which is first drawn while the module is still evaluated */
+var nodePage: { base: string; enforcing: boolean } | null = null;
+/** a silent sign-in of this page is under way: the page is about to leave */
+var silentNavigating = false;
+
+async function detectNodePage(): Promise<void> {
+  const base = NSTART.nodePageBase(window.location, isTauri());
+  if (!base) return;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 4000);
+  let card: unknown = null;
+  try {
+    const r = await fetch(`${base}/v1/node`, { signal: ctl.signal, cache: "no-store", headers: { Accept: "application/json" } });
+    card = r.ok ? await r.json().catch(() => null) : null;
+  } catch { card = null; } finally { clearTimeout(timer); }
+  if (!NSTART.isNodeCard(card)) { logInfo(`node page: nobody answers at ${base}/v1/node — the page works as a web page without a node`); return; }
+  const config = await loadAuthConfig(base);
+  const enforcing = !!config && config.enforcing !== false && !!config.authorization_endpoint;
+  nodePage = { base, enforcing };
+  logInfo(`node page: served by ${base} (${enforcing ? "it asks a sign-in" : "open, no sign-in"})`);
+  // the page's node is the active node, unless a link names another one (a
+  // handoff's `server=` sets it itself)
+  if (!new URLSearchParams(window.location.search).has("server")) {
+    const s = getSettings();
+    if (s.sync.hubUrl.trim().replace(/\/+$/, "") !== base) {
+      if (s.sync.hubUrl.trim()) logInfo(`node page: the active node was ${s.sync.hubUrl.trim()} — now ${base}, the one that served this page`);
+      useNodeAddress(base);
+    }
+  }
+  renderStatusLine();
+}
+function sessionFlag(key: string): boolean {
+  try { return sessionStorage.getItem(key) === "1"; } catch { return true; }   // no storage → no attempt (no loop)
+}
+function setSessionFlag(key: string, on: boolean): void {
+  try { if (on) sessionStorage.setItem(key, "1"); else sessionStorage.removeItem(key); } catch { /* nothing kept */ }
+}
+function silentFacts(node: string, tokenCounts: boolean): NSTART.SilentFacts {
+  const here = !!nodePage && sameNode(node, nodePage.base);
+  return { onNode: here, token: tokenCounts && !!hubToken, enforcing: !!nodePage?.enforcing,
+           tried: sessionFlag(NSTART.silentKey(nodePage?.base ?? node)),
+           leftByChoice: sessionFlag(NSTART.leftKey(nodePage?.base ?? node)), navigating: silentNavigating };
+}
+/** P1 · at the opening, with no study asked: the realm's session, silently, once */
+async function silentEntryAtStart(): Promise<void> {
+  if (!nodePage || !NSTART.silentEntryWanted(silentFacts(nodePage.base, true))) return;
+  setSessionFlag(NSTART.silentKey(nodePage.base), true);
+  logInfo(`identity: opened from ${nodePage.base} — asking the node's session once, silently`);
+  silentNavigating = await signIntoNode({ silent: true });
+}
+/** P1 · at a room's door: the same attempt (the same marker: once per node and
+ *  tab), the room opened on the way back (`rejoin`). `refused`: the node
+ *  refused the token in hand — a fresh one is what is asked. True → the page
+ *  is leaving, nothing else to do. */
+async function silentEntryForRoom(node: string, room: string, refused: boolean): Promise<boolean> {
+  if (!NSTART.silentEntryWanted(silentFacts(node, !refused))) return false;
+  setSessionFlag(NSTART.silentKey(nodePage!.base), true);
+  logInfo(`room: «${room}» — asking the node's session once, silently, before the question`);
+  silentNavigating = await signIntoNode({ silent: true, rejoin: room });
+  return silentNavigating;
+}
+
+/** P2 · the first screen of a node's page: «Your rooms on <node>» */
+function openNodeStart(): void {
+  if (!nodePage) return;
+  const o = pt86EnsureOverlay();
+  o.classList.remove("hidden");
+  const base = nodePage.base;
+  const paint = (state: NSTART.StartState): void => {
+    // an answer that arrives after the screen was closed (a room chosen, a file
+    // opened, Esc) paints nothing
+    if (o.classList.contains("hidden")) return;
+    NSTART.renderRoomsStart(o, {
+      t: (k, v) => t(k, v as Record<string, string>), node: shortNode(base), state, open: !nodePage?.enforcing,
+      joinRoom: (id) => { pt86CloseDoors(); enterRoom(id); },
+      createRoom: () => { pt86CloseDoors(); void createRoomHere(); },
+      enterNode: () => { pt86CloseDoors(); openWhoMenu("node", t("nstart.enterWhy")); },
+      openLocalFile: () => { pt86CloseDoors(); document.getElementById("btn-open")?.click(); },
+      retry: () => openNodeStart(),
+      close: () => pt86CloseDoors(),
+    });
+    (o.querySelector("[data-nstart-enter], .conn-room-pick, [data-nstart-create]") as HTMLElement | null)?.focus();
+  };
+  // no session and the node asks one: the ONE question, here (the silent
+  // attempt has been spent, or was refused, or the person left on purpose)
+  if (nodePage.enforcing && !hubToken) { paint({ kind: "enter" }); return; }
+  paint({ kind: "loading" });
+  nodeHttp(base).rooms().then(
+    (rooms) => paint({ kind: "rooms", rooms }),
+    (error) => {
+      if (error instanceof NodeError && error.status === 401) { paint({ kind: "enter" }); return; }
+      paint({ kind: "error", text: unreachableError(error)
+        ? t("rooms.unreachable", { node: shortNode(base) }) : t("rooms.cannotList", { why: (error as Error).message }) });
+    });
+}
+
+/** P3 · «Open in Blender»: the room's link for EM Tools, as the node gives it.
+ *  EM Tools registers no handler for `stratigraph://` (the node says so:
+ *  `tools.blender.paste`), so the link is COPIED and the sentence says where
+ *  it goes — nothing is opened that would not open. */
+async function roomToBlender(): Promise<void> {
+  const base = getSettings().sync.hubUrl.trim().replace(/\/+$/, "");
+  const room = sync.room;
+  if (!base || !room) { toast(t("roundtrip.noRoom")); return; }
+  let link = "";
+  try {
+    const h = await roomHandoff(base, room, hubToken);
+    const b = h.tools?.blender as { paste?: string; scheme?: string } | undefined;
+    link = b?.scheme || b?.paste || "";
+  } catch (error) {
+    const why = String((error as Error).message);
+    logWarn(t("roundtrip.failed", { why })); toast(t("roundtrip.failed", { why }));
+    return;
+  }
+  if (!link) { const w = t("nstart.blenderNone"); logWarn(w); toast(w); return; }
+  let copied = false;
+  try { await navigator.clipboard.writeText(link); copied = true; } catch { copied = false; }
+  const said = t(copied ? "nstart.blenderCopied" : "nstart.blenderCopyBy", { link });
+  logInfo(said);
+  toastAsk(said, copied ? [] : [{ label: t("nstart.blenderCopy"), run: () => { void navigator.clipboard.writeText(link).catch(() => undefined); } }], 20000);
 }
 
 /** At boot: a handoff on the URL, or a sign-in coming back from one. */
@@ -29226,6 +29368,9 @@ function modeStandalone(): void {
  *  room the room is left first (dev.165: the click from a connected room did
  *  nothing, from a reconnecting one it replaced the room without saying so). */
 function modeSidecar(): void {
+  // MICRO-PT142 p.3 · from a node's page «With an app» looks for an app on
+  // `localhost`: Safari refuses it, and online one works in a room
+  if (nodePage) { const w = t("nstart.noApp"); logInfo(w); toast(w); return; }
   const steps = whereSteps(whereNow(), "sidecar");
   if (steps.includes("leave")) leavePlace();
   if (steps.includes("pair-app")) btnSync.click();
@@ -29306,6 +29451,9 @@ async function joinHubRoom(roomId?: string): Promise<void> {
     return;
   }
   if (steps[0] === "enter-node") {
+    // MICRO-PT142 p.1 · who arrives from the console is already signed in at
+    // the realm: asked silently, once, before the question
+    if (await silentEntryForRoom(node, room, false)) return;
     logInfo(`room: «${room}» waits for an access to ${node}`);
     openWhoMenu("node", t("where.enterNodeFirst", { room, node: shortNode(node) }));
     roomAfterEntry = room;   // after openWhoMenu: opening the menu clears it
@@ -30402,6 +30550,14 @@ async function completeNodeSignIn(search?: string): Promise<boolean> {
     // exactly as designed — the study fetch will now ask properly.
     if (wasSilent) {
       logInfo(`identity: no session on this node yet (${result.error})`);
+      // MICRO-PT142 p.1 · the silent attempt was for a room: the node answered
+      // that there is no session, so NOW the question — once, the room opened
+      // after it (`roomAfterEntry` → `rejoin`)
+      if (remembered.rejoin) {
+        const node = remembered.server.replace(/\/+$/, "");
+        openWhoMenu("node", t("where.enterNodeFirst", { room: remembered.rejoin, node: shortNode(node) }));
+        roomAfterEntry = remembered.rejoin;
+      }
       return true;
     }
     toast(t("ident.signInFailed", { why: String(result.error ?? "") }));
@@ -30412,6 +30568,8 @@ async function completeNodeSignIn(search?: string): Promise<boolean> {
   hubRefreshToken = result.refresh_token || null;
   hubIdToken = result.id_token || null;
   hubAuthConfig = config ?? null;
+  // MICRO-PT142 · entered again by choice: «left on purpose» is over
+  setSessionFlag(NSTART.leftKey(remembered.server), false);
   // A MARKER BELONGS TO THE IDENTITY THAT FAILED, and this session has just
   // stopped being that identity.
   //
@@ -31388,6 +31546,8 @@ async function signOutIdentity(): Promise<void> {
   forgetIdentity(me.orcid);
   useNoIdentity();
   hubToken = null;
+  // MICRO-PT142 · left on purpose: a node's page does not enter again by itself
+  if (nodePage) setSessionFlag(NSTART.leftKey(nodePage.base), true);
   nodeIdentity = null;
   nodeIdentityLost = null;
   refreshIdentityPanel();
@@ -31453,6 +31613,9 @@ async function signOutOfNode(opts: { other?: boolean } = {}): Promise<void> {
   const idToken = hubIdToken;
   // 1 · the tokens: from here on nothing this session sends carries them
   forgetNodeSession();
+  // MICRO-PT142 · left on purpose: this tab does not enter again by itself
+  // (not when the exit is the first half of «another user»: that asks at once)
+  if (server && !opts.other) setSessionFlag(NSTART.leftKey(server), true);
   logInfo(`identity: signed out of ${server || "the node"}`
           + (self?.orcid ? ` (was ${who})` : ""));
   // 2 · the realm's session, where it lives
@@ -95949,6 +96112,14 @@ async function pt86DoorsAtStart(): Promise<void> {
   if (store || trainingSlots.size) return;
   const sess = (window as unknown as { __EM_SESSION__?: { decided?: string } }).__EM_SESSION__;
   if (sess?.decided === "ask" && !forced) return;
+  // MICRO-PT142 p.2 · served by a node: the rooms first (not the last local
+  // study, not the doors) — unless the page is leaving for a silent sign-in, a
+  // room is being entered, or the chip's menu is already asking something
+  if (nodePage) {
+    if (silentNavigating || sync.inRoom || roomAfterEntry || document.getElementById("who-menu")) return;
+    openNodeStart();
+    return;
+  }
   if (localStorage.getItem("emstudio.openLast") === "1") {
     const r = getRecents().find((x) => recentReopenable(x));
     if (r) { await openRecentFile(r); pt86ArrangeOpened(); return; }
