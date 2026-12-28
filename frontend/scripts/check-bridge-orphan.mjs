@@ -13,13 +13,15 @@
 //
 //   node scripts/check-bridge-orphan.mjs
 import { spawn } from "node:child_process";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { skip } from "./esito.mjs";
 
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = process.env.PYTHON ?? "python3";
+if (!existsSync(`${S3D}src`)) skip("venv", "the whole check");
 let checks = 0;
 const fails = [];
 const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };

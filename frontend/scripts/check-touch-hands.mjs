@@ -27,6 +27,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
+import { part } from "./esito.mjs";
 
 const FE = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -118,7 +119,7 @@ for (const t of tries) {
   if (!t) continue;
   try { const m = t.startsWith("/") ? await import(t) : require(t); pw = m.chromium ? m : m.default; break; } catch { /* next */ }
 }
-if (!pw) { console.log(`check-touch-hands: ${checks} checks passed (no playwright-core: the page skipped)`); rmSync(tmp, { recursive: true, force: true }); process.exit(0); }
+if (!pw) { part("playwright", "the page"); console.log(`check-touch-hands: ${checks} checks passed`); rmSync(tmp, { recursive: true, force: true }); process.exit(0); }
 
 const out = process.env.BUILT ?? join(tmp, "build");
 if (!process.env.BUILT) {
@@ -495,7 +496,7 @@ async function rows(engine, kind) {
     const got = await sel(p);
     ok(got.includes(nA.id), `…released: what it covers is selected (${got.length} nodes, ${nA.id} among them)`);
     eq(await undoN(p), u3, "…nothing in Undo");
-  } else console.log("    (the marquee's start not empty: skipped)");
+  } else ok(false, "an empty point to start the marquee from");
 
   // 13 · a long press on a node: its handle (selected), as today
   await sleep(400);
@@ -658,7 +659,7 @@ for (const [engine, kind] of [["chromium", "desktop"], ["webkit", "ipad"], ["web
     const c3 = await cam();
     ok(dist(c3) < dist(c2) * 0.8, `the pinch opened zooms in (distance ${dist(c2).toFixed(2)} → ${dist(c3).toFixed(2)})`);
     await shot(p, "space-touch");
-  } else console.log("    (the Space did not get ready in this browser: skipped)");
+  } else ok(false, "the Space gets ready in this browser");
   eq(errors, [], "the Space: no page error");
   await browser.close();
 }
@@ -714,7 +715,7 @@ if (existsSync(BAS)) {
     eq(errors, [], `${engine}: no page error`);
     await browser.close();
   }
-} else console.log(`  (the real case skipped: no ${BAS})`);
+} else part("private", "the real case: the Basilica's study");
 
 server.close();
 rmSync(tmp, { recursive: true, force: true });

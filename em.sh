@@ -76,11 +76,21 @@
 #                                six parts side by side, the reds again alone,
 #                                then the explained reds
 #                                (frontend/scripts/suite-explained.json). ~22 min.
+#   ./em.sh battery [names…] [--jobs N] [--json F] [--live]
+#                                Every check-*.mjs, seven side by side, and the
+#                                count: green · red · skipped, with the reason of
+#                                each skip (playwright, the s3Dgraphy venv, a
+#                                private file…: frontend/scripts/esito.mjs). A
+#                                check that skipped something is never green.
+#                                Read-only on the repository; `--live` adds the
+#                                ones that WRITE on the development stack.
 #   ./em.sh devrel [--dry-run] [--yes] [--if-changed] [--skip-suite "<reason>"]
 #                                A dev release: gates (s3dgraphy pin · the app
 #                                opens · the wide suite is green) → inc → commit
 #                                → tag → push. `--skip-suite` needs its reason:
 #                                it is said, and written in the release's commit.
+#                                Here playwright-core and the s3Dgraphy venv are
+#                                obligatory: a skip for want of one is red.
 #                                GitHub Actions then builds the three installers.
 #   ./em.sh ghrelease <x.y.z> [--skip-suite "<reason>"]
 #                                A stable release at an exact version.
@@ -1021,6 +1031,7 @@ do_devrel() {
     shift
   done
   require_release_branch
+  export EM_REQUIRE="playwright,venv"   #: a release: their skip is red (esito.mjs)
 
   local branch current next tag
   branch="$(git -C "$ROOT" branch --show-current)"
@@ -1117,6 +1128,7 @@ x.y.z — a dev build is what ./em.sh devrel is for"
     skip_suite="$(skip_reason "${2:-}")" || exit 1
   fi
   require_release_branch
+  export EM_REQUIRE="playwright,venv"   #: a release: their skip is red (esito.mjs)
   require_clean_tree
   s3d_gate
   do_apertura
@@ -1170,6 +1182,7 @@ case "$cmd" in
   bridge-check) PYTHON="${PYTHON:-$ROOT/../s3Dgraphy/.venv/bin/python}" "$ROOT/apps/desktop/check-bridge.sh" "$@" ;;
   apertura) do_apertura ;;
   suite) node "$FE/scripts/suite-gate.mjs" "$@" ;;
+  battery) node "$FE/scripts/battery.mjs" "$@" ;;
   embargo-guard) do_embargo_guard "$@" ;;
   install-lab) do_install_lab "$@" ;;
   devrel) do_devrel "$@" ;;

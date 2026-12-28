@@ -19,6 +19,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import * as Sorg from "./sorgenti.mjs";
 import { readFile } from "node:fs/promises";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -424,7 +425,7 @@ function xmlState(overrides = {}) {
   const PROP = "PropertyNode";      // the library's answer (api.mapping_property_node_type)
   const files = [];
   if (existsSync(PYA)) files.push(["pyarchinit_us_mapping.json", JSON.parse(await readFile(PYA, "utf8"))]);
-  else console.log("  (PT68: the sibling s3Dgraphy checkout is absent — the pyArchInit file is not checked)");
+  else part("venv", "PT68: s3Dgraphy's pyArchInit mapping");
   files.push(["minimal", {
     name: "mini", version: "1.0", table_settings: { format_type: "sqlite", table_name: "t", node_name_template: "{a}" },
     column_mappings: {
@@ -565,7 +566,7 @@ function xmlState(overrides = {}) {
     notes: [{ text: "round 1", status: "certain" }],
   }]];
   if (existsSync(DERYNIA)) pkgs.push(["derynia_object.json", JSON.parse(await readFile(DERYNIA, "utf8"))]);
-  else console.log("  (PT67: the sibling em-profiles checkout is absent — Derynia is not checked)");
+  else part("sibling", "PT67: em-profiles' Derynia package");
   for (const [label, file] of pkgs) {
     const st = M.openMapping({ ...M.EMPTY_STATE }, file, `/x/${label}`, "PropertyNode");
     eq(st.records.map((r) => r.key), [...file.records.map((r) => r.key), M.PACKAGE_EXCLUDED],

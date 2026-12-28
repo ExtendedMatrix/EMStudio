@@ -29,6 +29,7 @@ import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { roomBytes, stateA, opsAtoB, container, sha, png } from "./pt109-fixture.mjs";
+import { skip } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist");
@@ -47,7 +48,7 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(path.join(DIST, "index.html"))) { console.log("– check-room-media-page: no playwright-core or no dist: skipped"); process.exit(0); }
+if (!pw || !fs.existsSync(path.join(DIST, "index.html"))) skip([!pw && "playwright", !fs.existsSync(path.join(DIST, "index.html")) && "build"], "the whole check");
 
 // ── the page, served as the node serves it (/em/studio/) ─────────────────────
 const server = createServer((req, res) => {

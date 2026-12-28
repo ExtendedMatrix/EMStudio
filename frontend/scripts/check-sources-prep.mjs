@@ -30,6 +30,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { part } from "./esito.mjs";
 
 const FE = fileURLToPath(new URL("..", import.meta.url));
 const SRC = join(FE, "src");
@@ -71,7 +72,7 @@ const pwMod = await (async () => {
   }
   return null;
 })();
-if (!pwMod) { console.log(`sources-prep: ${checks} checks passed (page part SKIPPED: playwright-core not found)`); process.exit(0); }
+if (!pwMod) { part("playwright", "the page"); console.log(`sources-prep: ${checks} checks passed`); process.exit(0); }
 const CHR = process.env.CHR ?? [1248, 1243].map((v) => `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-${v}/chrome-headless-shell-mac-arm64/chrome-headless-shell`).find((p) => existsSync(p));
 const freePort = () => new Promise((res, rej) => { const s = createServer(); s.once("error", rej); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => res(port)); }); });
 const PORT = process.env.PORT ?? String(await freePort());

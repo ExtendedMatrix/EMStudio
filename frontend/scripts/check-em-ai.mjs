@@ -36,6 +36,7 @@ import path from "node:path";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { part } from "./esito.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 let checks = 0;
@@ -92,12 +93,14 @@ for (const f of ["docs/em-ai.md", "docs/em-ai.it.md"]) ok(fs.existsSync(path.joi
 
 const S3D = process.env.S3D ?? path.resolve(ROOT, "../s3Dgraphy");
 const py = path.join(S3D, ".venv/bin/python");
-{ const em = fs.readFileSync(path.join(S3D, "src/s3dgraphy/em/__init__.py"), "utf8");
+if (fs.existsSync(path.join(S3D, "src"))) {
+  const em = fs.readFileSync(path.join(S3D, "src/s3dgraphy/em/__init__.py"), "utf8");
   const host = fs.readFileSync(path.join(S3D, "src/s3dgraphy/em/host.py"), "utf8");
   ok(/class _AI:/.test(em) && /^ai = _AI\(\)/m.test(em) && /class AI\(Protocol\)/.test(host), "s3Dgraphy declares em.ai (the interface, host.AI)");
   ok(!/urllib|socket|requests/.test(em + host), "…and makes no network call"); }
 if (!fs.existsSync(py)) {
-  console.log(`check-em-ai: ${checks} checks passed (no s3Dgraphy venv at ${py}: the live part skipped)`);
+  part("venv", "the live part");
+  console.log(`check-em-ai: ${checks} checks passed`);
   process.exit(0);
 }
 

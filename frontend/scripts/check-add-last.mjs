@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { skip } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist/index.html");
@@ -30,7 +31,7 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST)) { console.log("– check-add-last: no playwright-core or no dist: skipped"); process.exit(0); }
+if (!pw || !fs.existsSync(DIST)) skip([!pw && "playwright", !fs.existsSync(DIST) && "build"], "the whole check");
 const html = fs.readFileSync(DIST);
 const server = createServer((req, res) => { res.writeHead(200, { "Content-Type": "text/html" }); res.end(html); });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));

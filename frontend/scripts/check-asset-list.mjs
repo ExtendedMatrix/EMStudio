@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
@@ -380,7 +381,7 @@ ok(dv.length === 1 && dv[0].version.id === "Column1.v0", "the versions on disk o
     const want = JSON.parse(py.stdout || "[]");
     const got = names.flatMap((n) => [A.versionFileName(n, "lod1", "mobile"), A.versionFileName(n, "lod0", "aton-heriverse", "gltf_separate")]);
     ok(want.length === got.length && want.every((x, i) => x === got[i]), `the page's names are s3Dgraphy's (${got.length}: ${got[0]} …)`);
-  }
+  } else part("venv", "the page's name is s3Dgraphy's version_file_name");
 }
 
 // ── MICRO-VERSIONI-PER-USO (E.D., 2 Nov 2026) · versions named by their use ──
@@ -502,7 +503,7 @@ ok(dv.length === 1 && dv[0].version.id === "Column1.v0", "the versions on disk o
 
 // ── the bridge ──────────────────────────────────────────────────────────────
 if (!existsSync(PY)) {
-  console.log(`asset-list: ${checks} page checks; no s3Dgraphy venv — bridge SKIPPED`);
+  part("venv", "the bridge");
   process.exit(fails.length ? 1 : 0);
 }
 const dir = realpathSync(mkdtempSync(`${tmpdir()}/asset-list-`));

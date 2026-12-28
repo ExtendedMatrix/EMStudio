@@ -15,6 +15,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const ROOT = new URL("../../", import.meta.url).pathname;
@@ -88,7 +89,7 @@ eq(G.fileOf("plans/a.geojson", "/w/site.em.json"), "/w/plans/a.geojson", "gis: a
 // ── 4 · the bridge: /gis/store, by sha256, checked; the pipeline reads from it ─
 const py = process.env.PYTHON || path.join(ROOT, "../s3Dgraphy/.venv/bin/python");
 if (!fs.existsSync(py)) {
-  console.log(`(no python at ${py}: the bridge's part skipped)`);
+  part("venv", "the bridge");
 } else {
   const cache = fs.mkdtempSync(path.join(os.tmpdir(), "em-gis-store-"));
   const port = 18000 + Math.floor(Math.random() * 1000);

@@ -16,6 +16,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { parseHTML } from "linkedom";
+import { studioFile } from "./studio-generico.mjs";
 
 const mem = new Map();
 globalThis.localStorage = {
@@ -311,8 +312,8 @@ s4.undo();
 eq(JSON.stringify(s4.node("N").data), nBefore, "one undo step");
 
 // ── the GT16 copy ────────────────────────────────────────────────────────────
-const V33 = process.env.NARR_V33 ?? "/tmp/narrblocchi/EM/TempluMare_v3.3.em.json";
-if (existsSync(V33)) {
+const V33 = process.env.NARR_V33 ?? studioFile().file;   // the generic study, or a real copy
+{
   console.log(`\nV33 · the three blocks on ${V33} (read only)`);
   const raw = readFileSync(V33, "utf8");
   const file = JSON.parse(raw);

@@ -28,6 +28,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import * as esbuild from "esbuild";
+import { skip } from "./esito.mjs";
 
 const BASE = process.env.EM_HUB_BASE ?? "http://localhost:8000";
 const STUDY = process.env.STUDY
@@ -44,7 +45,7 @@ function token() {
   catch { return null; }
 }
 const TOKEN = token();
-if (!TOKEN) { console.log("study-room: no token — is the stack up? SKIPPED"); process.exit(0); }
+if (!TOKEN) skip("stack", "the whole check");
 
 globalThis.window = globalThis;
 const load = async (entry) => import("data:text/javascript;base64," + Buffer.from(

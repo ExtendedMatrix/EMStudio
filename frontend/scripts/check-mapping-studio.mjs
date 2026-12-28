@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import * as Sorg from "./sorgenti.mjs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (file) => {
@@ -30,13 +31,17 @@ const eq = (got, want, what) => { assert.deepEqual(got, want, `${what} — got $
 
 const S3D = new URL("../../../s3Dgraphy/src/s3dgraphy/mappings/pyarchinit/pyarchinit_us_mapping.json", import.meta.url);
 const DER = new URL("../../../em-profiles/profiles/starc/data/mappings/derynia_object.json", import.meta.url);
-const OLD = process.env.PT83_PYA_169 ?? "/tmp/pt83/pyarchinit_us_mapping_1.6.9.json";
 
 // ── the counters ──
-if (existsSync(OLD)) {
-  const old = JSON.parse(await readFile(OLD, "utf8"));
-  eq(M.countNotes(old), { certain: 9, uncertain: 44, to_validate: 15, missing: 31 }, "pyArchInit 1.6.9: 9 · 44 · 15 · 31");
-} else console.log("  (the 1.6.9 copy is absent: PT83_PYA_169)");
+{
+  // a small mapping, invented (it was a copy of pyArchInit's 1.6.9, left in /tmp)
+  const note = (status, closed) => ({ text: "a note", status, date: "2026-12-01", ...(closed ? { closed } : {}) });
+  const small = { column_mappings: {
+    a: { notes: [note("uncertain"), note("to_validate")] },
+    b: { notes: [note("uncertain", "2026-12-02")], voices: { "Covers": { notes: [note("missing")] } } },
+    c: { notes: [note("certain")] } }, excluded_columns: { d: { notes: [note("missing"), note("uncertain")] } } };
+  eq(M.countNotes(small), { certain: 1, uncertain: 2, to_validate: 1, missing: 2 }, "a small mapping: the notes not closed, by state");
+}
 if (existsSync(S3D)) {
   const pya = JSON.parse(await readFile(S3D, "utf8"));
   // MICRO-PT94 · 1.7.0: Enzo Cocca's description on the 131 columns (certain),
@@ -108,7 +113,7 @@ if (existsSync(S3D)) {
   ok(page.includes("open items for the table") && page.includes("Uguale a") && page.includes("to validate") && page.includes('lang="en"'),
      "the page for the table is in English, with the voice to validate");
   ok(!page.includes(">certain</span></td>"), "…and lists no certain entry");
-} else console.log("  (the sibling s3Dgraphy checkout is absent)");
+} else part("venv", "s3Dgraphy's pyArchInit mapping");
 if (existsSync(DER)) {
   const der = JSON.parse(await readFile(DER, "utf8"));
   eq(M.countNotes(der), { certain: 67, uncertain: 90, to_validate: 38, missing: 1 }, "Derynia (starc 0.4.3): the notes not closed, as the library counts them");
@@ -118,7 +123,7 @@ if (existsSync(DER)) {
   const st = { ...M.emptyStudio("a"), file: { path: "d.json", mapping: der, saved: JSON.stringify(der) }, desk };
   const c = M.connect(st, "decoration::DecorationType", "class:crm:E55_Type");
   ok(c.mapping && c.mapping.records[1].column_mappings["DecorationType#2"]?.source_path === "DecorationType", "an XML field reaches a second arrival: a second entry on its path");
-}
+} else part("sibling", "em-profiles' Derynia package");
 
 // ── MICRO-PT91 · «Collega a…», the arrival read backwards, the searches ──
 {
@@ -240,7 +245,7 @@ if (existsSync(DER)) {
     const r9 = M.renderStudio(doc, pk, h);
     ok(r9.querySelector("[data-ms=picker] [data-ms-pick]")?.dataset.msPick.startsWith("prop:crmarchaeo:AP11"), "PT91 · the selector draws its hits, grouped, the best first");
     ok(r9.querySelector("[data-ms-pick-group]"), "…under their family");
-  }
+  } else part("venv", "s3Dgraphy's pyArchInit mapping");
   if (existsSync(DER)) {
     // a link between records of an XML package: its property really changes
     const der = JSON.parse(await readFile(DER, "utf8"));
@@ -255,7 +260,7 @@ if (existsSync(DER)) {
       ok(!r.proposal && e.cidoc === "crm:P46_is_composed_of" && !("edge_type" in e), "PT91 · a relation's arrival changed (a link between records): its property written");
       eq(M.statusOf(e), "to_validate", "…to validate, with a note");
     }
-  }
+  } else part("sibling", "em-profiles' Derynia package");
   const i18nSrc = await readFile(new URL("../src/i18n.ts", import.meta.url), "utf8");
   for (const k of ["ms.linkTo", "ms.changeArrival", "ms.arrivingHere", "ms.pickSearch", "ms.bandVoiceTip", "ms.propNeedsClass", "ms.pg.crmarchaeo", "ms.pg.props", "ms.arrivalSearch", "ms.bandSearch"])
     eq((i18nSrc.match(new RegExp('"' + k.replace(/\./g, "\\.") + '"', "g")) ?? []).length, 2, `PT91 · ${k} in EN and IT`);
@@ -289,8 +294,8 @@ eq(I.whereText({ ...I.EMPTY_IMPORT, plan: { per_site: true, graphs: [{}, {}, {}]
     const r = spawnSync(PY, ["-c", code], { input: JSON.stringify({ label: LABEL, more: MORE, bare: LABEL, rows: ROWS, p: P }),
                                             env: { ...process.env, PYTHONPATH: SRCPY }, encoding: "utf8" });
     if (r.status === 0) eq(JSON.parse(r.stdout.trim().split("\n").at(-1)), ts, "PT94 · the mirror gives the library's values (s3dgraphy.mappings.compose)");
-    else console.log("  (s3Dgraphy's python did not answer: " + (r.stderr || "").slice(-200) + ")");
-  } else console.log("  (s3Dgraphy's .venv is absent: the mirror is not compared)");
+    else ok(false, "PT94 · s3Dgraphy's Python answers: " + (r.stderr || "").slice(-300));
+  } else part("venv", "the mirror of compose against the library");
   ok(K.checkCompose({ parts: [{ column: "us", eval: "1" }] }).some((e) => e.includes("unknown operation 'eval'")), "PT94 · an unknown operation is refused");
   ok(K.checkCompose({ parts: [{ param: "anno" }] }).length > 0, "…and an unknown parameter");
   eq(K.fromTemplate("{area}.{settore}.{unita_tipo}{us}"), { parts: [{ column: "area" }, { column: "settore" },
@@ -338,7 +343,7 @@ eq(I.whereText({ ...I.EMPTY_IMPORT, plan: { per_site: true, graphs: [{}, {}, {}]
     eq(K.composeValue(calls.at(-1)[1], ROWS[0], P), "GT16.1.1.usm102", "PT94 · a case chosen on a chip");
     const none = M.renderStudio(doc, { ...st, selection: null }, h);
     ok(none.querySelector("[data-ms=label]"), "…and with nothing selected too");
-  }
+  } else part("venv", "s3Dgraphy's pyArchInit mapping");
   // window 2: the site's code asked once at import
   const plan = { format: "sqlite", per_site: true, graphs: [{ name: "Scavo A", id: "scavo_a" }, { name: "Scavo B", id: "scavo_b" }],
                  coverage: { covered: [], excluded: [], out: [], total: 0, ratio: 1 }, asks: ["site_code"], label_sample: ["1.1.US1"] };

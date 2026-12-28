@@ -18,6 +18,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -188,4 +189,5 @@ print(json.dumps([t.transform(*p) for p in ${JSON.stringify(P)}]))`);
   near(M.crsScale(a), 1.0000337 * (1 + 493.25 / 6378137), 1e-9, "the CRS's metres scaled at the site's height, not the origin's");
 }
 
-console.log(`geoglobe: ${checks} checks passed${py ? "" : " (no s3Dgraphy venv: PROJ comparisons skipped)"}`);
+if (!py) part("venv", "the comparisons with PROJ");
+console.log(`geoglobe: ${checks} checks passed`);

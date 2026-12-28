@@ -27,6 +27,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const ROOT = path.resolve(SRC, "../..");
@@ -95,7 +96,7 @@ if (fs.existsSync(py)) {
 from s3dgraphy.extensions.slots import when_holds
 print(json.dumps([when_holds(w, document=True, selected_types=t) for w, t in json.loads(sys.argv[1])]))`, JSON.stringify(CASES)], { encoding: "utf8" });
   eq(JSON.parse(r.stdout), CASES.map(([w, t]) => holds(w, t)), "`when`: the page and s3Dgraphy agree on every case");
-}
+} else part("venv", "when_holds, s3Dgraphy's against ours");
 
 // ── the wiring ──────────────────────────────────────────────────────────────
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -121,7 +122,8 @@ for (const k of keys) ok((i18n.match(new RegExp(`"${k.replace(".", "\\.")}":`, "
 
 // ── a real bridge ───────────────────────────────────────────────────────────
 if (!fs.existsSync(py)) {
-  console.log(`check-plugins: ${checks} checks passed (no s3Dgraphy venv at ${py}: the live part skipped)`);
+  part("venv", "the live part");
+  console.log(`check-plugins: ${checks} checks passed`);
   process.exit(0);
 }
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });

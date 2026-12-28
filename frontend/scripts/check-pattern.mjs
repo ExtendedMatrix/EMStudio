@@ -36,6 +36,7 @@ import os from "node:os";
 import path from "node:path";
 // MICRO-PT37 · the Palimpsest and the Landscape Matrix are read from their scene (lab hooks), no longer from an SVG
 import { clickHit, count, find, geoms, has, lm, waitHits, waitLm } from "./scene-probe.mjs";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -93,7 +94,8 @@ for (const t of [process.env.PLAYWRIGHT_CORE, "playwright-core",
   try { const m = await import(t); pw = m.chromium ? m : m.default; break; } catch { /* next */ }
 }
 if (!fs.existsSync(py) || !pw) {
-  console.log(`check-pattern: ${checks} checks passed (${!pw ? "no playwright-core" : `no s3Dgraphy venv at ${py}`}: the page skipped)`);
+  part([!pw && "playwright", !fs.existsSync(py) && "venv"], "the page");
+  console.log(`check-pattern: ${checks} checks passed`);
   process.exit(0);
 }
 const CHR = process.env.CHR ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
@@ -117,6 +119,7 @@ if (fs.existsSync(SARMI) && fs.existsSync(TEMPLU_FU)) {
 const PORTA = process.env.PORTA ?? path.join(DS, "Sarmizegetusa/06_EM/PortaNord/stratiminer_2026-11-21_run1/porta-nord-funzionale.em.json");
 let PORTA_COPY = null;
 if (fs.existsSync(PORTA)) { PORTA_COPY = path.join(dir, "porta-nord-funzionale.em.json"); fs.copyFileSync(PORTA, PORTA_COPY); }
+else part("private", "the North Gate of Sarmizegetusa");
 const SHOTS = process.env.SHOTS ?? null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const machine = { S3DGRAPHY_CONSOLE_DIR: path.join(dir, "m/console"), S3DGRAPHY_PROFILES_DIR: path.join(dir, "m/profiles"),
@@ -413,7 +416,7 @@ try {
     eq(r.errors, [], "the real case: no page error");
     await r.ctx.close();
   } else {
-    console.log("  (the real case skipped: the datasets are not on this machine)");
+    part("private", "the real case: the datasets");
   }
 
   // ── 4 · MICRO-PT2 ──

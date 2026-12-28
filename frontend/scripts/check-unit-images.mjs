@@ -9,6 +9,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { NAME, graphOf, studio } from "./studio-generico.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -94,8 +95,16 @@ eq(U.unitImages(camp, "T12").map((x) => [x.route, x.via?.name, x.items.map((i) =
    "a reading that cites the CAMPAIGN brings the one photo it looked at, never the whole set");
 
 // the v9 copy: what it has today
-const V9 = process.env.FDB_V9 || "/tmp/fdb/T/EM/TempluMare_v9.em.json";
-if (fs.existsSync(V9)) {
+// (MICRO-PT141 · its measures when it is given; the same roads on the generic study, always)
+{
+  const gr = graphOf(studio());
+  const su3 = gr.nodes.find((n) => n.name === "SU003").id;
+  eq(U.unitImages(gr, su3).map((x) => [x.route, x.via?.name, x.items.map((i) => i.name)]), [["reading", NAME.papersDoc, ["relazione.pdf", "prospetto.jpg"]]],
+     "the study: SU003 → the reading of its definition → D.70 → its PDF and its picture");
+  eq(gr.nodes.filter((n) => n.node_type === "US" && U.unitImages(gr, n.id).some((x) => x.route === "direct")).length, 0, "…no unit takes its proxy for a picture");
+}
+const V9 = process.env.FDB_V9;
+if (V9) {
   const d = JSON.parse(fs.readFileSync(V9, "utf8"));
   const gr = d.graphs[d.active_graph_id] ?? Object.values(d.graphs)[0];
   const UT = new Set(["US", "USVs", "USVn", "SF", "VSF", "USD", "serUSVn", "RSF", "USN", "USNt", "BR", "USM"]);
@@ -114,6 +123,6 @@ if (fs.existsSync(V9)) {
   const g15 = U.unitImages(gr, t15.id);
   eq(g15.map((x) => [x.route, x.via?.name, x.items.map((i) => i.name)]), [["reading", "TM015", ["TM015.pdf (tavola)"]]],
      "v9: SF T15 → its readings → TM015 → «TM015.pdf (tavola)»");
-} else console.log(`(no v9 at ${V9}: its measures skipped)`);
+}
 
 console.log(`unit-images: ${checks} checks passed`);

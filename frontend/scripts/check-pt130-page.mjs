@@ -40,6 +40,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { skip, part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist/index.html");
@@ -66,7 +67,7 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST)) { console.log("– check-pt130-page: no playwright-core or no dist: skipped"); process.exit(0); }
+if (!pw || !fs.existsSync(DIST)) skip([!pw && "playwright", !fs.existsSync(DIST) && "build"], "the whole check");
 
 // ── the facing: x 0..4, y 0..3 (up), the relief along +z (glTF, Y up); a pillar x 3.0..3.8 stands 0.50 out ──
 const N = 200, M = 150, W = 4, H = 3, PILLAR = [3.0, 3.8], OUT = 0.5;
@@ -497,7 +498,7 @@ print(json.dumps({"recipes": out, "changes": api.proxy_measure_changes(g, None)}
 // ════ THE ROOM: a server of this check, a test room of its own ════
 if (!NO_ROOM) {
   const SPY = `${SRV}.venv/bin/python`;
-  if (!fs.existsSync(SPY)) { console.log(`– the room: no stratigraph-server at ${SRV}: not run`); }
+  if (!fs.existsSync(SPY)) part("sibling", "the room: stratigraph-server with its .venv");
   else {
     console.log("· the room");
     const RD = fs.mkdtempSync(path.join(os.tmpdir(), "pt130-room-"));

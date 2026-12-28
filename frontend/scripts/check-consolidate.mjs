@@ -15,6 +15,7 @@ import { spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
@@ -80,7 +81,7 @@ ok(JSON.stringify(C.rowActions(rr).map((a) => a.kind)) === JSON.stringify(["regi
 
 // ── the bridge ──────────────────────────────────────────────────────────────
 if (!existsSync(PY)) {
-  console.log(`consolidate: ${checks} page checks; no s3Dgraphy venv — bridge SKIPPED`);
+  part("venv", "the bridge");
   process.exit(fails.length ? 1 : 0);
 }
 const dir = realpathSync(mkdtempSync(`${tmpdir()}/consolidate-`));

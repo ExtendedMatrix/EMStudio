@@ -22,10 +22,12 @@ import { createServer } from "node:net";
 import { tmpdir, homedir } from "node:os";
 import { createHash } from "node:crypto";
 import http from "node:http";
+import { part, skip } from "./esito.mjs";
 
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = process.env.PYTHON ?? (existsSync(`${S3D}.venv/bin/python`) ? `${S3D}.venv/bin/python` : "python3");
+if (!existsSync(`${S3D}src`)) skip("venv", "the whole check");
 const V11 = process.env.S3D_TEMPLUMARE_V11 ?? `${homedir()}/Documents/GitHub/_datasets/templumare-v11/TempluMare_v11.em.json`;
 // /fs/* answers a local page only (MICRO-PERCORSI): the Origin of a Vite
 const ORIGIN = "http://localhost:5173";
@@ -111,7 +113,7 @@ try {
     ok(rw.perS >= 1000, `tiles during the request ≥ 1000/s (${rw.perS.toFixed(0)}/s)`);
     ok(rw.perS >= 5 * rn.perS, `tiles during the request ≥ 5× the inline bridge (${rw.perS.toFixed(0)} vs ${rn.perS.toFixed(0)}/s)`);
   } else {
-    console.log(`  TempluMare v11 not on this machine (${V11}): the rate is not measured`);
+    part("private", "the rate of the tiles during a request, on Templu Mare v11");
   }
   // the worker killed under the bridge: started again, the same answer
   const old = w.h?.graph_worker;

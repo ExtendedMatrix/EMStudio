@@ -37,7 +37,7 @@ const V = await load("table-views.ts");
 const R = await load("rules.ts");
 
 const fx = JSON.parse(await readFile(new URL(
-  "../../.claude/wip/design/paradata-in-pancia/pancia_A_estrattore_su_RSF.em.json",
+  "../testdata/estrattore-su-rsf.em.json",
   import.meta.url), "utf8"));
 const doc = { graph: structuredClone(fx.graph) };
 

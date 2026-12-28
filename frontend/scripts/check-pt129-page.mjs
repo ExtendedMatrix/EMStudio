@@ -30,6 +30,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { skip } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist/index.html");
@@ -53,7 +54,7 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST)) { console.log("– check-pt129-page: no playwright-core or no dist: skipped"); process.exit(0); }
+if (!pw || !fs.existsSync(DIST)) skip([!pw && "playwright", !fs.existsSync(DIST) && "build"], "the whole check");
 
 // ── the facing: x 0..4, y 0..3 (up), the relief along +z (glTF, Y up) ───────
 const N = 200, M = 150, W = 4, H = 3;

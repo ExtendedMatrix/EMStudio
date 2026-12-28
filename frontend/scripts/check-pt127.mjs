@@ -28,6 +28,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const SRC = path.join(FE, "src");
@@ -163,7 +164,7 @@ const dm192 = path.join(S3D, "src/s3dgraphy/JSON_config/s3Dgraphy_node_datamodel
 if (fs.existsSync(dm192)) {
   const dm = JSON.parse(fs.readFileSync(dm192, "utf8"));
   eq(SITE.originSiteField(dm), "origin_site", `site · s3Dgraphy ${dm.s3Dgraphy_data_model_version} declares it: data.origin_site`);
-}
+} else part("venv", "s3Dgraphy's datamodel declares origin_site");
 eq(SITE.originSiteData(" Sarmizegetusa ", true), { origin_site: "Sarmizegetusa" }, "site · written trimmed, for another site (vendored datamodel)");
 eq(SITE.originSiteData("Sarmizegetusa", false), {}, "site · …never the own site");
 eq(SITE.originSiteData("", true), {}, "site · …never a default when not known");
@@ -181,7 +182,7 @@ g, w = api.load_emjson(json.loads(sys.stdin.read()))
 out = api.graph_to_emjson(g)["graph"]
 n = [x for x in out["nodes"] if x["id"] == "r-sarm"][0]
 print(json.dumps({"data": n.get("data", {}), "type": n.get("node_type") or n.get("type"), "w": [x for x in w if "origin" in x]}))`], { input: JSON.stringify(doc), env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } })));
-  } catch (e) { console.log(`  (s3Dgraphy round trip skipped: ${String(e.message).split("\n")[0]})`); }
+  } catch (e) { part("venv", `the round trip through s3Dgraphy: ${String(e.message).split("\n")[0]}`); }
   if (back) {
     eq(back.data.origin_site, "Sarmizegetusa", "site · s3Dgraphy reads data.origin_site and writes it again (round trip)");
     eq(SITE.originSiteOf(back.data), "Sarmizegetusa", "site · …and EMStudio reads it back from what s3Dgraphy wrote");
@@ -532,9 +533,10 @@ if (pw && fs.existsSync(DIST)) {
   server.close();
 }
 
+if (!pageChecks) part(process.env.PT127_PURE ? "option" : [!pw && "playwright", !fs.existsSync(DIST) && "build"], "the page");
 if (fails.length) {
   console.log(`check-pt127: ${fails.length} of ${checks} FAILED`);
   for (const f of fails) console.log(`  ✗ ${f}`);
   process.exit(1);
 }
-console.log(`check-pt127: ${checks} checks OK (${pure} pure, ${pageChecks} page${pw ? "" : " — skipped: no playwright-core"})`);
+console.log(`check-pt127: ${checks} checks OK (${pure} pure, ${pageChecks} page)`);

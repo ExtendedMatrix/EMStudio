@@ -30,6 +30,7 @@ import * as Sorg from "./sorgenti.mjs";
 import { readFileSync } from "node:fs";
 import * as esbuild from "esbuild";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 // A DOM before the module loads: `narrative-embeds.ts` calls
 // `document.createElement` at render time, so the global has to be there.
@@ -522,8 +523,7 @@ eq(doc.graph.nodes.filter(
   } catch {
     // Not built here. Said out loud rather than passed silently: a check that
     // reports success for work it did not do is worse than no check.
-    console.log("reader: dist/reader.html absent — served-reader checks SKIPPED "
-                + "(npm run build:reader)");
+    part("build", "the served reader: dist/reader.html (npm run build:reader)");
   }
   if (shell) {
     const refs = [...shell.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]);

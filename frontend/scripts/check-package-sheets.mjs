@@ -30,6 +30,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { skip, part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -43,8 +44,7 @@ const eq = (a, b, what) => { assert.deepEqual(a, b, what); checks++; };
 const PROFILES = process.env.EM_PROFILES ?? path.resolve(SRC, "../../../em-profiles");
 const EX = path.join(PROFILES, "examples", "esempio-statuaria");
 if (!fs.existsSync(path.join(EX, "profile.json"))) {
-  console.log("check-package-sheets: em-profiles is not beside EMStudio — skipped");
-  process.exit(0);
+  skip("sibling", "the whole check");
 }
 const IRI = "https://w3id.org/extendedmatrix/profile/esempio-statuaria";
 const compiled = JSON.parse(fs.readFileSync(path.join(EX, "forms/stat-scheda-superficie/0.1.0.json"), "utf8"));
@@ -235,7 +235,7 @@ print(json.dumps(out))`;
   ok(/not a definition compiled by stratigraph-templates|not a compiled/.test(out.ph_install[3]), "…said in English");
   fs.rmSync(dir, { recursive: true, force: true });
 } else {
-  console.log("  (s3Dgraphy's .venv not found: the bridge part skipped)");
+  part("venv", "the bridge");
 }
 
 console.log(`check-package-sheets: ${checks} checks green`);

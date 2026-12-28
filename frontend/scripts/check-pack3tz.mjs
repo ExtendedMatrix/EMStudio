@@ -16,8 +16,10 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
+import { ponte, PY as PONTE_PY } from "./ponte.mjs";
 
 const HERE = new URL("../", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
@@ -25,7 +27,6 @@ const SRC = `${HERE}src/`;
 const CONF = process.env.DTCSTAMP_CONFORMANCE ?? new URL("../../../dtcstamp/conformance/", import.meta.url).pathname;
 const DSC = process.env.DSC_ARCHIVE ?? new URL("../../../3D-survey-collection/cesium_exporter/archive_3tz.py", import.meta.url).pathname;
 const REPORT_FS = process.env.FS_ROOT ?? new URL("../../.claude/wip/reports/2026-10-22-risorsa-file/fs", import.meta.url).pathname;
-const BRIDGE = process.env.BRIDGE ?? "http://localhost:8791";
 
 let checks = 0;
 const fails = [];
@@ -72,7 +73,7 @@ print(json.dumps({"sha256": sha, "content_digest": r["content_digest"]["digest"]
 // ── the conformance cases ───────────────────────────────────────────────────
 const TMP = `${tmpdir()}/emstudio-pack3tz-${process.pid}`;
 for (const [file, forms] of [["20-tileset-folder-and-3tz.json", ["NFC"]], ["23-tileset-non-ascii-name.json", ["NFC", "NFD"]]]) {
-  if (!existsSync(CONF + file)) { console.log(`  (skipped: ${CONF}${file})`); continue; }
+  if (!existsSync(CONF + file)) { part("sibling", `dtcstamp's conformance case ${file}`); continue; }
   const c = JSON.parse(readFileSync(CONF + file, "utf8"));
   for (const form of forms) {
     const dir = `${TMP}/${file.slice(0, 2)}-${form}/tileset`;
@@ -80,20 +81,23 @@ for (const [file, forms] of [["20-tileset-folder-and-3tz.json", ["NFC"]], ["23-t
     const got = pack(dir, `${dir}.3tz`);
     eq([got.sha256, got.content_digest, got.files], [c.expect.archive_sha256, c.expect.content_digest, c.expect.files],
       `case ${file.slice(0, 2)} (${form} on disk): dtcstamp's writer gives the case's sha256 and content_digest`);
-    if (existsSync(DSC)) eq(pack(dir, `${dir}.dsc.3tz`, DSC).sha256, got.sha256,
+    if (!existsSync(DSC)) part("sibling", "3D Survey Collection's own writer");
+    else eq(pack(dir, `${dir}.dsc.3tz`, DSC).sha256, got.sha256,
       `case ${file.slice(0, 2)} (${form}): …and 3D Survey Collection's own writer the same bytes`);
   }
 }
 
 // ── through the bridge ──────────────────────────────────────────────────────
-let up = false;
-try { up = (await fetch(`${BRIDGE}/health`)).ok; } catch { /* not here */ }
+const WORKFS = realpathSync(mkdtempSync(`${tmpdir()}/em-pack3tz-fs-`));
+mkdirSync(`${WORKFS}/vuota`, { recursive: true });
+const live = existsSync(`${CONF}20-tileset-folder-and-3tz.json`) ? await ponte([WORKFS], { PYTHONPATH: PYENV.PYTHONPATH }) : null;
+const BRIDGE = live?.url;
 const post = (route, body) => fetch(`${BRIDGE}${route}`, { method: "POST",
   headers: { "content-type": "application/json", origin: "http://localhost:5231" }, body: JSON.stringify(body) })
   .then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
-if (up && existsSync(REPORT_FS)) {
+if (live) {
   const c20 = JSON.parse(readFileSync(CONF + "20-tileset-folder-and-3tz.json", "utf8"));
-  const dir = `${REPORT_FS}/pack-test/conf20/tileset`;
+  const dir = `${WORKFS}/conf20/tileset`;
   materialise(c20, dir);
   rmSync(`${dir}.3tz`, { force: true });
   const a = await post("/fs/pack-3tz", { folder: dir });
@@ -105,12 +109,12 @@ if (up && existsSync(REPORT_FS)) {
   writeFileSync(`${dir}/tileset.json`, "{\"asset\":{\"version\":\"1.0\"},\"changed\":1}");
   const d = await post("/fs/pack-3tz", { folder: dir });
   ok(d.status === 409 && /not overwritten/.test(JSON.stringify(d.body)), "…the folder changed: the old archive is not overwritten (409)");
-  const nt = await post("/fs/pack-3tz", { folder: `${REPORT_FS}/vuota` });
+  const nt = await post("/fs/pack-3tz", { folder: `${WORKFS}/vuota` });
   eq(nt.status, 400, "a folder without tileset.json is not a tileset");
   // TempluMare, into a fresh copy (APFS clone) so the archive is really written
   const tm = `${REPORT_FS}/base/RM/TempluMare_cesium`;
   if (existsSync(tm)) {
-    const copy = `${REPORT_FS}/pack-test/TempluMare_cesium`;
+    const copy = `${WORKFS}/TempluMare_cesium`;
     rmSync(copy, { recursive: true, force: true }); rmSync(`${copy}.3tz`, { force: true });
     execFileSync("cp", ["-cR", tm, copy]);
     const t0 = Date.now();
@@ -121,8 +125,10 @@ if (up && existsSync(REPORT_FS)) {
        "sha256:8aa6fbd3e5847e9f8c2e219fb4305d9a3ad52e41135120e79bb8c3d18b67caed", 7302, true],
       `TempluMare_cesium packed through the bridge (dtcstamp): 3DSC's sha256 (232dfcbc…) and content_digest (${ms} ms, ${r.body?.seconds} s in the writer)`);
     console.log(`  TempluMare: ${r.body?.bytes} B, ${r.body?.entries} entries, ${r.body?.seconds} s in the writer, ${ms} ms round trip`);
-  }
-} else console.log(`  (skipped: no bridge at ${BRIDGE})`);
+  } else part("private", "TempluMare_cesium packed through the bridge");
+  live.stop();
+  rmSync(WORKFS, { recursive: true, force: true });
+} else part([!existsSync(PONTE_PY) && "venv", !existsSync(`${CONF}20-tileset-folder-and-3tz.json`) && "sibling"], "the bridge's route, on dtcstamp's case 20");
 
 // ── the graph: two forms of one content ─────────────────────────────────────
 {

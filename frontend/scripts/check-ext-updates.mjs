@@ -30,6 +30,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const ROOT = path.resolve(SRC, "../..");
@@ -284,7 +285,8 @@ print(json.dumps(out))`;
   eq(out.after1, [["0.1.0", "0.1.1"], fmv], "the data 0.1.1 beside 0.1.0 (W-4); nothing of the plugin written");
   eq(out.newer.slice(0, 2), [200, [["esempio-statuaria", "0.1.0", "0.1.1", "patch", false]]], "the overlay: «questo file usa 0.1.0, c'è la 0.1.1» — a patch, no CHANGELOG asked");
   eq(out.newer[2], "questo file usa esempio-statuaria 0.1.0, c'è la 0.1.1: aggiornare la dichiarazione?", "…the question, in Italian");
-  eq(out.redeclare, [200, [{ iri: IRI, version: "0.1.1" }]], "/profiles/redeclare: the answer «sì»");
+  // MICRO-EXT2 (s3Dgraphy) · the declaration may carry its prefix too
+  eq([out.redeclare[0], out.redeclare[1].map(({ iri, version }) => ({ iri, version }))], [200, [{ iri: IRI, version: "0.1.1" }]], "/profiles/redeclare: the answer «sì»");
   eq(out.redeclare_absent, [422, "ext_not_installed"], "…to a version not here: refused");
   eq(out.newer_after, [], "declared 0.1.1: no question");
   eq(out.all2, [200, ["facemesh_fit"], []], "«Aggiorna tutto, fidandoti anche di queste»: the plugin updated");
@@ -299,6 +301,6 @@ print(json.dumps(out))`;
   eq(out.clean, [200, true, false], "…then removed");
   eq(out.removed, [200, false, true, ["enabled.json"]], "the package removed: nothing of it left in the plugins' folder (only the machine's enabled.json), the plugin's own state kept (unticked)");
   fs.rmSync(dir, { recursive: true, force: true });
-} else console.log("  (s3Dgraphy .venv or em-profiles not found: the bridge part skipped)");
+} else part([!fs.existsSync(py) && "venv", !fs.existsSync(path.join(PROFILES, "examples/facemesh_fit")) && "sibling"], "the bridge part");
 
 console.log(`check-ext-updates: ${checks} checks passed`);

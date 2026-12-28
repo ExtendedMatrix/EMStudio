@@ -14,6 +14,8 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { studioFile } from "./studio-generico.mjs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const mem = new Map();
@@ -31,7 +33,7 @@ const S3D = new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = `${S3D}.venv/bin/python`;
 /** s3Dgraphy's epoch_instances for each id, on a whole em.json */
 function oracle(em, ids) {
-  if (!existsSync(PY)) return null;
+  if (!existsSync(PY)) { part("venv", "s3Dgraphy's epoch_instances beside ours"); return null; }
   const script = `
 import json,sys
 from s3dgraphy import api
@@ -93,7 +95,7 @@ const doc = { graph };
     for (const id of ["SF1", "USD1", "US9"]) eq(pick(I.epochInstances(doc, id)), pick(ora[id]), `${id}: EMStudio reads the chain as s3Dgraphy does`);
     const ora2 = oracle({ version: "1.0", graphs: { g1: d2.graph }, active_graph_id: "g1" }, ["SF1"]);
     eq(pick(I.epochInstances(d2, "SF1")), pick(ora2.SF1), "…the walk and the order too (changed_to, a unit without epoch)");
-  } else console.log("  (s3Dgraphy venv not found: the oracle is skipped)");
+  } else part("venv", "the oracle");
 }
 
 // ── the Space: one geometry, a position per instance ─────────────────────────
@@ -157,6 +159,7 @@ const doc = { graph };
   const mine = readFileSync(new URL("../testdata/epoch-instances-parity.json", import.meta.url), "utf8");
   const theirs = `${S3D}tests/fixtures/epoch-instances-parity.json`;
   if (existsSync(theirs)) ok(mine === readFileSync(theirs, "utf8"), "the shared cases are s3Dgraphy's, byte for byte");
+  else part("venv", "the shared cases are s3Dgraphy's, byte for byte");
   const { cases } = JSON.parse(mine);
   eq(cases.length, 12, "the twelve shared cases");
   for (const c of cases) {
@@ -193,8 +196,9 @@ const doc = { graph };
 
 // ── the GT16: every special find read as s3Dgraphy reads it ──────────────────
 {
-  const path = process.argv[2] ?? "/tmp/servsf/EM/TempluMare_v4.em.json";
-  if (existsSync(path)) {
+  // (the file given; else the generic study: 50 finds of the repository's TempluMare, MICRO-PT141)
+  const path = process.argv[2] ?? studioFile().file;
+  {
     const em = JSON.parse(readFileSync(path, "utf8"));
     const g = em.graphs[em.active_graph_id];
     const ids = g.nodes.filter((x) => ["SF", "RSF", "VSF", "serVSF"].includes(x.node_type)).map((x) => x.id);
@@ -202,7 +206,7 @@ const doc = { graph };
     const mine = Object.fromEntries(ids.map((id) => [id, pick(I.epochInstances({ graph: g }, id))]));
     if (ora) for (const id of ids) eq(mine[id], pick(ora[id]), `GT16 ${g.nodes.find((x) => x.id === id).name}: the same chain`);
     ok(ids.length > 40, `the GT16's special finds (${ids.length})`);
-  } else console.log(`  (${path} not found: the GT16 is skipped)`);
+  }
 }
 
 console.log(`check-epoch-instances: ${checks} checks ✓`);

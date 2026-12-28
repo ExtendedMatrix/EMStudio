@@ -17,6 +17,7 @@ import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { skip } from "./esito.mjs";
 
 const FE = fileURLToPath(new URL("..", import.meta.url));
 const CHR = process.env.CHR ??
@@ -30,7 +31,7 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw) { console.log("– check-multigraph-notice: playwright-core not found (PLAYWRIGHT_CORE): skipped"); process.exit(0); }
+if (!pw) skip("playwright", "the whole check");
 const freePort = () => new Promise((res, rej) => {
   const s = createServer(); s.once("error", rej);
   s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => res(port)); });

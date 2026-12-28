@@ -5,8 +5,9 @@
 //   node scripts/check-visible-in.mjs   (needs ../../s3Dgraphy/.venv, read only)
 import * as esbuild from "esbuild"; import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { skip } from "./esito.mjs";
 const FE = new URL("..", import.meta.url).pathname, S3D = path.join(FE, "../../s3Dgraphy"), PY = path.join(S3D, ".venv/bin/python");
-if (!fs.existsSync(PY)) { console.log("– check-visible-in: no ../../s3Dgraphy/.venv: skipped"); process.exit(0); }
+if (!fs.existsSync(PY)) skip("venv", "the whole check");
 const b = await esbuild.build({ entryPoints: [path.join(FE, "src/visible-in.ts")], bundle: true, format: "esm", write: false, logLevel: "silent", loader: { ".json": "json" } });
 const V = await import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
 let bad = 0, n = 0;

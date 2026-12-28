@@ -25,6 +25,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -288,6 +289,6 @@ print(json.dumps(out))`;
   const realQ = S.qualiaOf(out.overlay_full, "it");
   eq(realQ.length, 6, "the real overlay: its six qualia in the catalogue");
   ok(realQ.every((x) => x.categoryLabel === "Lettura stratigrafica della statuaria (ESEMPIO)"), "…under the package's title");
-} else console.log("  (s3Dgraphy .venv or em-profiles not found: the bridge part skipped)");
+} else part([!fs.existsSync(py) && "venv", !fs.existsSync(path.join(PROFILES, "examples/esempio-statuaria-misto")) && "sibling"], "the bridge part");
 
 console.log(`check-extensions: ${checks} checks passed`);

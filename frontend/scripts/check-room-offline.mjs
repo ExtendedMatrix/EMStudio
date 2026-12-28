@@ -24,6 +24,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import * as esbuild from "esbuild";
+import { skip } from "./esito.mjs";
 
 const BASE = process.env.EM_HUB_BASE ?? "https://em.localhost:8443/em";
 const ROOM = process.env.EM_ROOM ?? "basilica-demo";
@@ -35,7 +36,7 @@ if (BASE.startsWith("https://") && !process.env.NODE_EXTRA_CA_CERTS) {
   if (!existsSync(CA)) {
     console.log(`room-offline: no CA at ${CA} — the https base cannot be verified.`);
     console.log("      EM_HUB_BASE=http://localhost:8000 node scripts/check-room-offline.mjs");
-    process.exit(0);
+    skip("stack", `the stack's certificate (${CA})`);
   }
   const { spawnSync } = await import("node:child_process");
   const self = new URL(import.meta.url).pathname;
@@ -59,9 +60,7 @@ function token() {
 
 const TOKEN = token();
 if (!TOKEN) {
-  console.log("room-offline: no token (EM_TOKEN unset and dev-stack/token.sh did not "
-              + "answer) — is the stack up? checks SKIPPED");
-  process.exit(0);
+  skip("stack", "a token (EM_TOKEN, dev-stack/token.sh)");
 }
 
 globalThis.window = globalThis;   // sync.ts schedules its reconnect on `window`

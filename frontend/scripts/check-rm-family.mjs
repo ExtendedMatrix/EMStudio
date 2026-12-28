@@ -16,6 +16,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -58,7 +59,7 @@ const vg = (doc) => {
   if (existsSync(PY)) {
     const py = execFileSync(PY, ["-c", "import sys;from s3dgraphy.resources.rm_addresses import resource_id_for as f;print(f(sys.argv[1],sys.argv[2]))", "m2", "models/podio.glb"]).toString().trim();
     eq(rid, py, "the resource id is s3Dgraphy's");
-  } else console.log("· s3Dgraphy's venv not beside: the id cross-check skipped");
+  } else part("venv", "the id cross-check");
 }
 
 // 2 · the density rule
@@ -124,7 +125,7 @@ const DATA = process.env.RS1_DATA;
 if (DATA) {
   for (const name of ["TempluMare_v13.em.json", "Basilica.em.json"]) {
     const p = `${DATA}/${name}`;
-    if (!existsSync(p)) { console.log(`· ${p}: not here`); continue; }
+    if (!existsSync(p)) { part("private", name); continue; }
     assert.ok(!p.includes("OneDrive"), "copies only");
     const raw = JSON.parse(readFileSync(p, "utf8"));
     for (const g of Object.values(raw.graphs)) {

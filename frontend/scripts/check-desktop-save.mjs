@@ -34,10 +34,11 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { skip } from "./esito.mjs";
 
 // the real path: a sidecar is not found through a symlink (/tmp → /private/tmp)
 const BIN = process.env.DESKTOP_BIN && fs.existsSync(process.env.DESKTOP_BIN) ? fs.realpathSync(process.env.DESKTOP_BIN) : null;
-if (!BIN) { console.log("– check-desktop-save: no DESKTOP_BIN (a debug test build): skipped"); process.exit(0); }
+if (!BIN) skip("option", "the installed app: DESKTOP_BIN, a debug test build");
 const ID = "org.extendedmatrix.emstudio.test";
 const APP = path.join(os.homedir(), "Library/Application Support", ID);
 const KEEP = path.join(APP, "save-keep");

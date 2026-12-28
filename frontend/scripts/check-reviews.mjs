@@ -29,6 +29,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const ROOT = path.resolve(SRC, "../..");
@@ -213,6 +214,6 @@ print(json.dumps(out))`;
   eq(out.after, ["installed", false, true], "…the plugin still installed and active, not verified");
   eq(out.off, [200, false], "the switch off again");
   fs.rmSync(dir, { recursive: true, force: true });
-} else console.log("  (s3Dgraphy .venv or em-profiles not found: the bridge part skipped)");
+} else part([!fs.existsSync(py) && "venv", !fs.existsSync(path.join(PROFILES, "examples/facemesh_fit")) && "sibling"], "the bridge part");
 
 console.log(`check-reviews: ${checks} checks passed`);

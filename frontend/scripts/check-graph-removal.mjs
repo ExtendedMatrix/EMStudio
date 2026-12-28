@@ -9,6 +9,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ entryPoints: [`${SRC}graph-removal.ts`], bundle: true, format: "esm", write: false });
@@ -22,6 +23,7 @@ const FIX = new URL("../testdata/graph-removal-parity.json", import.meta.url);
 const text = readFileSync(FIX, "utf8");
 const sibling = new URL("../../../s3Dgraphy/tests/fixtures/graph-removal-parity.json", import.meta.url);
 if (existsSync(sibling)) eq(readFileSync(sibling, "utf8") === text, true, "testdata/graph-removal-parity.json is a byte copy of s3Dgraphy's");
+else part("venv", "the shared cases are s3Dgraphy's, byte for byte");
 const fx = JSON.parse(text);
 
 const after = (doc) => {

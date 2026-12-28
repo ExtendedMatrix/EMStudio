@@ -33,6 +33,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as esbuild from "esbuild";
+import { skip, part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist/index.html");
@@ -56,7 +57,7 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST) || !fs.existsSync(PY)) { console.log("– check-model-card-page: no playwright-core, no dist or no s3Dgraphy .venv: skipped"); process.exit(0); }
+if (!pw || !fs.existsSync(DIST) || !fs.existsSync(PY)) skip([!pw && "playwright", !fs.existsSync(DIST) && "build", !fs.existsSync(PY) && "venv"], "the whole check");
 
 const bM = await esbuild.build({ stdin: { contents: `export * from "./model-card";`, resolveDir: path.join(FE, "src"), loader: "ts" }, bundle: true, format: "esm", write: false, logLevel: "silent" });
 const MC = await import("data:text/javascript;base64," + Buffer.from(bM.outputFiles[0].text).toString("base64"));
@@ -297,7 +298,7 @@ try {
   await run(pw.chromium, { name: "Chromium 1440×900", shot: "mac", viewport: { width: 1440, height: 900 } });
   if (pw.webkit) {
     try { await run(pw.webkit, { name: "WebKit iPad 1180×820", shot: "ipad", viewport: { width: 1180, height: 820 }, touch: true }); }
-    catch (e) { if (/Executable doesn't exist|browserType.launch/.test(String(e.message))) console.log("– WebKit not installed: skipped"); else throw e; }
+    catch (e) { if (/Executable doesn't exist|browserType.launch/.test(String(e.message))) part("tool", "WebKit: the iPad's run"); else throw e; }
   }
   ok(!errors.length, `no page error${errors.length ? `: ${errors.join(" | ")}` : ""}`);
 } finally {

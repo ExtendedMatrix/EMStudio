@@ -18,6 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -154,6 +155,6 @@ save_container_file(c, ${JSON.stringify(theirs)}, bump=False)
   const t = K.parseContainer(JSON.parse(fs.readFileSync(theirs, "utf8")));
   eq([P.schemeNames(t.presentation), t.presentation.active_colour_scheme, t.warnings], [["material", "material (2)"], { g1: "material" }, []], "EMStudio reads s3Dgraphy's section");
   eq(t.presentation.colour_schemes.material, doc1.presentation.colour_schemes.material, "…the same scheme");
-} else console.log("check-colours-in-file: s3Dgraphy (with presentation.py and .venv) not found, parity skipped");
+} else part("venv", "s3Dgraphy (with presentation.py and .venv) not found, parity");
 
 console.log(`check-colours-in-file: ${checks} checks passed`);

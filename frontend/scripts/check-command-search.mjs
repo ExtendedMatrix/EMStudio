@@ -1,7 +1,7 @@
 // MICRO-SEG29 (E.D., 22 Nov 2026) · THE MENU «TOOLS» REDISTRIBUTED, AND F3.
 //
 //   node scripts/check-command-search.mjs
-//   (page part: EM_V9=<a Templu Mare copy>, CHR / PLAYWRIGHT_CORE as page-bench.mjs)
+//   (page part: EM_V9=<a real copy instead of the generic study>, CHR / PLAYWRIGHT_CORE as page-bench.mjs)
 //
 // Node (no browser): `command-search.ts` over the one table of commands —
 //   · NO COMMAND LOST: every command of before (the table at 7c2cdbd, and the
@@ -223,7 +223,7 @@ console.log(`check-command-search (node): ${checks} checks passed`);
 
 // ── 6 · the page ────────────────────────────────────────────────────────────
 const { bench } = await import("./page-bench.mjs");
-const B = await bench("check-command-search (page)");
+const B = await bench("check-command-search", { only: "the page" });
 if (B) {
   let pageChecks = 0;
   const pok = (c, w) => { assert.ok(c, w); pageChecks++; };
@@ -283,7 +283,7 @@ if (B) {
     // Window and Edit
     await page.click("#dd-window .dd-toggle");
     const win = await page.evaluate(() => [...document.querySelectorAll("#dd-window .dd-menu > *")].map((n) => n.dataset.cmd ?? n.dataset.sub ?? n.className));
-    peq(win.filter((x) => x !== "dd-sep"), ["workspaces", "scripting", "console", "detachWindow", "returnWindows", "maximizeArea", "areaHeaders"], "Window's items");
+    peq(win.filter((x) => x !== "dd-sep"), ["workspaces", "inspect", "scripting", "console", "detachWindow", "returnWindows", "maximizeArea", "areaHeaders"], "Window's items");
     await page.click('#dd-window .dd-sub[data-sub="workspaces"] .dd-sub-toggle');
     const wss = await page.evaluate(() => [...document.querySelectorAll('#dd-window [data-sub="workspaces"] .dd-dyn')].map((b) => b.dataset.dyn));
     pok(wss.includes("scripting") && wss.length >= 5, `Window ▸ Workspaces lists the workspaces (${wss.length})`);

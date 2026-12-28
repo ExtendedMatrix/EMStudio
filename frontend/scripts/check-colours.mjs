@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -94,5 +95,5 @@ print(json.dumps(out))`;
   eq([0, 2.5, 7, 10].map((x) => C.continuousColour(x, 0, 10, "sequential", "heat")), py.cont, "parity: continuous");
   eq(C.emcDocument("material", { stone: "#E41A1C", brick: "#7AD151" }, "x"), py.emc, "parity: the .emc written");
   eq(Object.fromEntries(C.emcRead({ metadata: { property_name: "f" }, color_mapping: { a: [0.267004, 0.004874, 0.329415, 1.0], b: [1.0, 0.5, 0.0] } }).scheme), py.read, "parity: an EM Tools file read");
-} else console.log("check-colours: s3Dgraphy not next door, parity skipped");
+} else part("venv", "parity with s3Dgraphy's color_schemes");
 console.log(`check-colours: ${checks} checks passed`);

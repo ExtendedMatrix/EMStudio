@@ -14,6 +14,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -28,6 +29,7 @@ const eq = (g, e, w) => { assert.deepEqual(g, e, `${w} — got ${JSON.stringify(
 const VENDOR = new URL("../src/assets/version_for_cases.json", import.meta.url).pathname;
 const S3D = new URL("../../../s3Dgraphy/src/s3dgraphy/JSON_config/version_for_cases.json", import.meta.url).pathname;
 if (existsSync(S3D)) eq(readFileSync(VENDOR, "utf8"), readFileSync(S3D, "utf8"), "the vendored table is s3Dgraphy's");
+else part("venv", "the vendored tables are s3Dgraphy's");
 const table = JSON.parse(readFileSync(VENDOR, "utf8"));
 for (const c of table.cases) {
   const got = M.chooseVersion(c.entries, c.use, c.prefer_level ?? null);
@@ -41,6 +43,7 @@ for (const c of table.cases) {
   const HV = new URL("../src/assets/version_for_hardware_cases.json", import.meta.url).pathname;
   const HS = new URL("../../../s3Dgraphy/src/s3dgraphy/JSON_config/version_for_hardware_cases.json", import.meta.url).pathname;
   if (existsSync(HS)) eq(readFileSync(HV, "utf8"), readFileSync(HS, "utf8"), "the vendored hardware table is s3Dgraphy's");
+  else part("venv", "the vendored tables are s3Dgraphy's");
   for (const c of JSON.parse(readFileSync(HV, "utf8")).cases) {
     const got = M.chooseForHardware(c.entries, c.hardware);
     if (c.expect.id === null) { eq(got, null, c.name); continue; }

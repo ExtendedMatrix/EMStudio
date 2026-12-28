@@ -27,6 +27,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const ROOT = path.resolve(SRC, "../..");
@@ -203,6 +204,6 @@ print(json.dumps(out))`;
   eq(out.bad_key, [422, ["sign_key_bad"]], "a key that is not one: refused");
   eq(out.cleared, [200, false, []], "the keys taken away: no longer signed");
   fs.rmSync(dir, { recursive: true, force: true });
-} else console.log("  (s3Dgraphy .venv or em-profiles not found: the bridge part skipped)");
+} else part([!fs.existsSync(py) && "venv", !fs.existsSync(path.join(PROFILES, "examples/facemesh_fit")) && "sibling"], "the bridge part");
 
 console.log(`check-signing: ${checks} checks passed`);

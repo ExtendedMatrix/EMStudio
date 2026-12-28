@@ -14,6 +14,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
 
 const mem = new Map();
 globalThis.localStorage = {
@@ -57,7 +58,7 @@ const S3D = new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = `${S3D}.venv/bin/python`;
 /** s3Dgraphy's `api.validate` on a document: issues + paradata_group_incoherences */
 function validate(doc) {
-  if (!existsSync(PY)) return null;
+  if (!existsSync(PY)) { part("venv", "s3Dgraphy's validate, before and after"); return null; }
   const script = `
 import json,sys
 from s3dgraphy import api
@@ -71,7 +72,7 @@ print(json.dumps({"ok": v["ok"], "issues": v["issues"], "incoherences": len(para
 
 /** FONTE · s3Dgraphy's `property_source.diagnose` on a document */
 function libDiagnose(doc) {
-  if (!existsSync(PY)) return null;
+  if (!existsSync(PY)) { part("venv", "s3Dgraphy's property_source.diagnose"); return null; }
   const script = `
 import json,sys
 from s3dgraphy import api
@@ -325,7 +326,7 @@ if (existsSync(PY)) {
   if (v) eq(v.incoherences, 0, "no paradata_group_incoherences after Duplicate");
   // and now nothing is skipped
   eq(C.compactProperties(st).skipped, [], "after Duplicate, Compact skips nothing");
-}
+} else part("venv", "the library's diagnosis and its cure");
 
 // ── a room: templu-mare-v2 ───────────────────────────────────────────────────
 const ROOM = process.argv[2];
@@ -361,4 +362,4 @@ if (ROOM) {
 }
 
 if (process.env.NUMBERS) writeFileSync(process.env.NUMBERS, JSON.stringify(report, null, 1));
-console.log(`compact: ${checks} checks passed${existsSync(PY) ? "" : " (s3Dgraphy venv absent: validate skipped)"}`);
+console.log(`compact: ${checks} checks passed`);

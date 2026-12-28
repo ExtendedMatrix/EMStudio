@@ -26,6 +26,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
+import { skip } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = new URL("../..", import.meta.url).pathname;
@@ -40,8 +41,8 @@ const ok = (c, what) => { checks++; if (!c) fails.push(what); };
 const eq = (a, b, what) => { checks++; if (JSON.stringify(a) !== JSON.stringify(b)) fails.push(`${what}\n      got  ${JSON.stringify(a)}\n      want ${JSON.stringify(b)}`); };
 const sha = (file) => "sha256:" + createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
-for (const [p, what] of [[PY, "the s3Dgraphy venv"], [DSC, "3DSC's archive_3tz.py"], [path.join(DTC, "dtcstamp.py"), "dtcstamp"]])
-  if (!fs.existsSync(p)) { console.log(`check-pack3tz-pair: skipped (no ${what} at ${p})`); process.exit(0); }
+for (const [p, what] of [[PY, "venv"], [DSC, "3DSC's archive_3tz.py"], [path.join(DTC, "dtcstamp.py"), "dtcstamp"]])
+  if (!fs.existsSync(p)) skip(what === "venv" ? "venv" : "sibling", what === "venv" ? "the whole check" : what);
 const PYENV = { ...process.env, PYTHONPATH: `${DTC}${path.delimiter}${process.env.PYTHONPATH ?? ""}` };
 
 // ── the bench: a pair of proof, and the other shapes ────────────────────────

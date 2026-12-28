@@ -1,6 +1,6 @@
 // MICRO-PT124 · NO CYCLE IN TIME FROM A GESTURE — executable check.
 //
-//   node scripts/check-no-cycle.mjs            (pure + store + Basilica)
+//   node scripts/check-no-cycle.mjs            (pure + store + a big study)
 //   npm run build && node scripts/check-no-cycle.mjs   (+ the built page, EN and IT)
 //
 //  1 · the relations that count are the datamodel's, the twin of s3Dgraphy's
@@ -20,7 +20,7 @@
 //      blocked, the index followed in place, `addSubgraph({guard})`, the sheet's
 //      `applyPlan` answers false;
 //  4 · the warning of a cycle from outside leads to its relations, one taken away;
-//  5 · the Basilica (/private/tmp/bas.em.json, read only): times of the index,
+//  5 · a big study made here (BASILICA=<a real copy>): times of the index,
 //      of a check, of the probe, of 300 relations written in one batch;
 //  6 · the built page (dist/index.html), EN and IT: the connector dragged on a
 //      target that closes a cycle (⊘ before letting go, nothing written, the
@@ -34,6 +34,7 @@ import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { part, skip } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const SRC = path.join(FE, "src/");
@@ -67,8 +68,8 @@ dm = g(); print(json.dumps({"ord": dm.ordering_edges(), "same": sorted(dm.same_t
     const py = JSON.parse(out.trim().split("\n").pop());
     eq(ord, py.ord, "parity with s3Dgraphy ordering_edges()");
     eq(N.sameTimeEdges().filter((x) => x !== "has_same_time"), py.same, "parity with s3Dgraphy same_time_edges() (+ has_same_time)");
-  } catch (e) { console.log(`– s3Dgraphy not readable here (${String(e).slice(0, 120)}): parity skipped`); }
-} else console.log("– s3Dgraphy not next door: parity skipped");
+  } catch (e) { part("venv", `parity with s3Dgraphy: ${String(e.message).split("\n")[0]}`); }
+} else part("venv", "parity with s3Dgraphy");
 
 // ── 2 · the guardian ─────────────────────────────────────────────────────────
 const U = (id, t = "US") => ({ id, name: id, node_type: t });
@@ -169,7 +170,7 @@ ok(!!chk([E("A", "B", "overlies")], [["A", "B", "is_overlain_by"]]), "overlies /
   const theirs = path.resolve(FE, "../../s3Dgraphy/tests/fixtures/no-cycle-parity.json");
   const sha = (b) => createHash("sha256").update(b).digest("hex");
   if (fs.existsSync(theirs)) eq(sha(mine), sha(fs.readFileSync(theirs)), "parity cases · the copy is byte-identical to s3Dgraphy's tests/fixtures/no-cycle-parity.json");
-  else console.log("– s3Dgraphy not next door: the copy of the parity cases is read as it is");
+  else part("venv", "the shared cases are s3Dgraphy's, byte for byte");
   const fx = JSON.parse(String(mine));
   const answer = (r) => r === null ? null : { kind: r.kind, newer: r.newer, older: r.older,
     edge: [r.edge.source, r.edge.target, r.edge.edge_type],
@@ -285,19 +286,28 @@ Mo.DocumentStore.onCycleRefused = (st, r) => said.push(r);
   ok(removed === cyc?.fix.options[1].value, "…and one is taken away");
 }
 
-// ── 5 · the Basilica ─────────────────────────────────────────────────────────
-const BAS = "/private/tmp/bas.em.json";
+// ── 5 · a big study ──────────────────────────────────────────────────────────
+// (it was a copy of the Basilica left in /tmp; MICRO-PT141: made here, invented —
+// 3000 units on 60 levels, 9000 relations each from a newer level to an older one,
+// and ONE knot already in the data. A real copy: BASILICA=<em.json>, its knot too)
 const times = {};
-if (fs.existsSync(BAS)) {
-  const d = JSON.parse(fs.readFileSync(BAS, "utf8"));
+{
+  let d;
+  if (process.env.BASILICA) d = JSON.parse(fs.readFileSync(process.env.BASILICA, "utf8"));
+  else {
+    const L = 60, W = 50, nodes = [], edges = [];
+    const at = (l, i) => `u${l}_${((i % W) + W) % W}`;
+    for (let l = 0; l < L; l++) for (let i = 0; i < W; i++) nodes.push({ id: at(l, i), node_type: "US", name: `US${l}-${i}`, data: {} });
+    const rel = (s, t) => edges.push({ id: `e${edges.length}`, source: s, target: t, edge_type: "is_after" });
+    for (let l = 1; l < L; l++) for (let i = 0; i < W; i++) { rel(at(l, i), at(l - 1, i)); rel(at(l, i), at(l - 1, i * 7 + 3)); if (l > 4) rel(at(l, i), at(l - 5, i * 13 + 1)); }
+    rel(at(30, 1), at(30, 2)); rel(at(30, 2), at(30, 1));
+    d = { header: { id: "big", name: "big" }, active_graph_id: "g", graphs: { g: { graph_id: "g", name: "big", nodes, edges } } };
+  }
   const gid = d.active_graph_id ?? Object.keys(d.graphs)[0];
   const g = d.graphs[gid];
   const st = new Mo.DocumentStore({ header: d.header, graph: g, layout: d.layout });
   let t0 = performance.now(); const ix = st.timeIndex(); times.index = performance.now() - t0;
-  eq(ix.knots(), 1, "Basilica: one knot in the data (US63-39 ⇄ US63-55)");
-  const id = (nm) => g.nodes.find((n) => n.name === nm)?.id;
-  const a = id("US63-39"), b = id("US63-55");
-  ok(a && b && g.edges.some((e) => e.source === a && e.target === b) && g.edges.some((e) => e.source === b && e.target === a), "Basilica: the two relations of E.D.'s case");
+  eq(ix.knots(), 1, "a big study: one knot in the data");
   const ids = [...ix.idx.keys()];
   t0 = performance.now();
   let refusedB = 0;
@@ -310,10 +320,10 @@ if (fs.existsSync(BAS)) {
   t0 = performance.now();
   st.batch(() => { for (let i = 0; i < 300; i++) { const s = ids[(i * 31) % ids.length], tt = ids[(i * 31 + 1) % ids.length]; if (!st.checkTime([{ source: s, target: tt, edge_type: "is_after" }])) st.addEdge(s, tt, "is_after"); } });
   times.batch300 = performance.now() - t0;
-  ok(st.doc.graph.edges.length > before, "Basilica: relations written in one gesture");
-  ok(times.index < 50 && times.check < 2 && times.probe < 20 && times.hover < 0.05, "Basilica: fast (no stutter)", times);
-  console.log(`  Basilica: ${g.nodes.length} nodes, ${before} edges; index ${times.index.toFixed(1)} ms, a check ${(times.check * 1000).toFixed(1)} µs, probe ${times.probe.toFixed(2)} ms, hover ${(times.hover * 1000).toFixed(2)} µs, 300 in one gesture ${times.batch300.toFixed(0)} ms; ${refusedB}/2000 random relations refused`);
-} else console.log("– the Basilica copy is not at /private/tmp/bas.em.json: §5 skipped");
+  ok(st.doc.graph.edges.length > before, "a big study: relations written in one gesture");
+  ok(times.index < 50 && times.check < 2 && times.probe < 20 && times.hover < 0.05, "a big study: fast (no stutter)", times);
+  console.log(`  a big study: ${g.nodes.length} nodes, ${before} edges; index ${times.index.toFixed(1)} ms, a check ${(times.check * 1000).toFixed(1)} µs, probe ${times.probe.toFixed(2)} ms, hover ${(times.hover * 1000).toFixed(2)} µs, 300 in one gesture ${times.batch300.toFixed(0)} ms; ${refusedB}/2000 random relations refused`);
+}
 
 console.log(`check-no-cycle · pure + store: ${checks} checks ✓`);
 
@@ -328,7 +338,11 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST) || process.env.NO_PAGE) { console.log("– no playwright-core or no dist: the page skipped"); process.exit(0); }
+if (!pw || !fs.existsSync(DIST) || process.env.NO_PAGE) {
+  part([!pw && "playwright", !fs.existsSync(DIST) && "build", process.env.NO_PAGE && "option"], "the page");
+  console.log(`check-no-cycle · ${checks} checks ✓`);
+  process.exit(0);
+}
 const { pageChecks } = await import("./check-no-cycle-page.mjs");
 const n = await pageChecks({ pw, DIST, FE, ok, eq });
 console.log(`check-no-cycle · ${checks} checks ✓ (page: ${n})`);

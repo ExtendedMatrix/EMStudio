@@ -18,14 +18,15 @@ import { spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { cpus, tmpdir } from "node:os";
+import { skip, part } from "./esito.mjs";
+import { addon } from "./ponte.mjs";
 
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const DTC = new URL("../../../dtcstamp/", import.meta.url).pathname;
 const PY = process.env.PYTHON ?? `${S3D}.venv/bin/python`;
 if (!existsSync(PY)) {
-  console.log("tileset bridge: no s3Dgraphy checkout with its venv — SKIPPED");
-  process.exit(0);
+  skip("venv", "the whole check");
 }
 const REAL = process.env.EM_OBJ2TILES && existsSync(process.env.EM_OBJ2TILES) ? process.env.EM_OBJ2TILES : "";
 const REAL_OBJ = process.env.O2T_OBJ && existsSync(process.env.O2T_OBJ) ? process.env.O2T_OBJ : "";
@@ -320,15 +321,16 @@ try {
   ok(steps9.length === 1 && ins9.join(",") === "res-0,res-1,res-2", "ONE step with the three parts as its inputs");
 
   // ── the validator of Cesium, when it is here (EM_TILES_VALIDATOR + Node) ──
-  if (process.env.CESIUM_VALIDATOR && existsSync(process.env.CESIUM_VALIDATOR)) {
+  const VALIDATOR = process.env.CESIUM_VALIDATOR ?? addon("tiles-validator");
+  if (VALIDATOR && existsSync(VALIDATOR)) {
     bridge.proc.kill();
-    bridge = await start({ EM_NODE: process.execPath, EM_TILES_VALIDATOR: process.env.CESIUM_VALIDATOR });
+    bridge = await start({ EM_NODE: process.execPath, EM_TILES_VALIDATOR: VALIDATOR });
     const c6 = call(bridge.B);
     const j7 = await c6.post("/jobs", { kind: "tileset", sources: [obj("OB_cesium")] });
     const v7 = await until(c6.get, j7.j.job, 120000);
     const o7 = v7.result?.outputs?.[0];
     ok(/^3d-tiles-validator/.test(o7?.validation?.validator ?? "") && existsSync(o7.validation.report ?? ""), "Cesium's validator judges, its report beside the tileset");
-  } else console.log("  · CESIUM_VALIDATOR not given: Cesium's validator is not run here");
+  } else part("tool", "Cesium's validator (Settings › Add-ons, CESIUM_VALIDATOR)");
 
   // ── one real tileset ──
   if (REAL && REAL_OBJ) {
@@ -350,7 +352,7 @@ try {
       + `${o8?.validation?.validator}: ${o8?.validation?.errors} errors · progress estimated: ${o8?.progress_estimated}`);
     ok(o8?.state === "done" && o8.validation?.ok, `a real tileset by ${REAL}, validated and packed`);
     if (p8.tool?.progress) ok(o8?.progress_estimated === false, "the real build writes its JSON progress lines, and they are read");
-  }
+  } else part("option", "a real tileset by Obj2Tiles: EM_OBJ2TILES, O2T_OBJ");
 } finally {
   try { bridge?.proc.kill(); } catch { /* gone */ }
 }

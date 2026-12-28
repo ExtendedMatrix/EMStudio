@@ -13,6 +13,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { skip } from "./esito.mjs";
 
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
@@ -49,8 +50,8 @@ const ok = (c, what) => { assert.ok(c, what); checks++; };
 const eq = (got, want, what) => { assert.deepEqual(got, want, `${what} — got ${JSON.stringify(got)}`); checks++; };
 
 const ONEDRIVE = `${homedir()}/Library/CloudStorage/OneDrive-CNR/Dottorato Bucarest/14_EM_1.6_lavoro/TempluMare_v2_for_3DR_2026-10-06/EM/TempluMare_v4.em.json`;
-const PATH = process.env.TEMPLU ?? (existsSync("/tmp/pdfix/TempluMare_v4.em.json") ? "/tmp/pdfix/TempluMare_v4.em.json" : ONEDRIVE);
-if (!existsSync(PATH)) { console.log(`SKIP check-proprieta-paradati: no Templu Mare at ${PATH}`); process.exit(0); }
+const PATH = process.env.TEMPLU ?? ONEDRIVE;
+if (!existsSync(PATH)) skip("private", "Templu Mare v4 (TEMPLU)");
 const RAW = readFileSync(PATH, "utf8");
 /** the active graph of the em.json as the document the store holds */
 function fresh() {

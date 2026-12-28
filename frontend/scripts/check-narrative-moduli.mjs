@@ -17,6 +17,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { parseHTML } from "linkedom";
+import { N as SIZE, NAME, studioFile } from "./studio-generico.mjs";
 
 const mem = new Map();
 globalThis.localStorage = {
@@ -348,8 +349,9 @@ console.log("\nT8 · the Index (one «+ Aggiungi…», coverage closed) and the 
 }
 
 // ── Templu Mare v9 (a COPY) ──────────────────────────────────────────────────
-const V9 = process.env.NARR_V9 ?? "/tmp/nvmod/T/EM/TempluMare_v9.em.json";
-if (existsSync(V9)) {
+const REAL = !!process.env.NARR_V9;
+const V9 = process.env.NARR_V9 ?? studioFile().file;   // the generic study, or a real copy
+{
   console.log(`\nV9 · ${V9} (read only)`);
   const file = JSON.parse(readFileSync(V9, "utf8"));
   const gid = file.active_graph_id;
@@ -361,26 +363,24 @@ if (existsSync(V9)) {
   ok(lanes.length >= 1 && lanes.every((l) => l !== "II A.D."), `p.7 · Post antiquity's matrix: no «II A.D.» lane (lanes: ${lanes.join(", ")})`);
   const reused = [...m.querySelectorAll(".nv-chip-reused")].map(text);
   ok(reused.some((r) => r.includes("RSF")), `p.7 · …the RSF reused are in it, marked (${reused.join(", ")})`);
-  const rec = by((n) => n.node_type === "RepresentationModelNodeGroup" && n.name === "Reconstruction II AC");
-  const sv = by((n) => n.node_type === "RepresentationModelNodeGroup" && n.name === "Survey2015");
-  const d01 = by((n) => n.node_type === "document" && n.name === "D.01");
+  const rec = by((n) => n.node_type === "RepresentationModelNodeGroup" && n.name === (REAL ? "Reconstruction II AC" : NAME.reconstruction));
+  const sv = by((n) => n.node_type === "RepresentationModelNodeGroup" && n.name === (REAL ? "Survey2015" : NAME.survey));
+  const d01 = by((n) => n.node_type === "document" && n.name === (REAL ? "D.01" : NAME.surveyDoc));
   const iiad = by((n) => n.node_type === "EpochNode" && n.name === "II A.D.");
   const cRec = E.sceneContent(rec, doc), cSv = E.sceneContent(sv, doc), cD01 = E.sceneContent(d01, doc), cII = E.sceneContent(iiad, doc);
-  ok(cRec.models.length >= 80, `p.12 · Reconstruction II AC: ${cRec.models.length} models`);
+  ok(cRec.models.length >= (REAL ? 80 : SIZE.reconstruction), `p.12 · the reconstruction: ${cRec.models.length} models`);
   ok(cSv.models.length >= 9 && cSv.alternatives.length === 1, `p.12 · Survey2015: ${cSv.models.length} models and its tileset as the alternative`);
   ok(cD01.models.length >= 9, `p.12 · D.01 publishes ${cD01.models.length} models`);
-  ok(cII.models.length >= 80 && cII.proxies.length > 0, `p.12 · the epoch II A.D.: ${cII.models.length} models, ${cII.proxies.length} unit proxies`);
+  ok(cII.models.length >= (REAL ? 80 : SIZE.reconstruction) && cII.proxies.length > 0, `p.12 · the epoch II A.D.: ${cII.models.length} models, ${cII.proxies.length} unit proxies`);
   const refs = P.refsForViewType("scene3d", doc, isStrat);
   const proposed = refs.filter((n) => P.scene3dRefKind(n) !== "model");
-  ok(proposed.length < 20 && refs.length > 90, `p.12 · the scene's menu proposes ${proposed.length} scopes (not the ${refs.length - proposed.length} models one by one)`);
+  ok(proposed.length < 20 && refs.length > (REAL ? 90 : SIZE.survey + SIZE.reconstruction), `p.12 · the scene's menu proposes ${proposed.length} scopes (not the ${refs.length - proposed.length} models one by one)`);
   const du = E.sourceUse(d01, doc);
-  ok(du.extractors.length >= 50, `p.13 · D.01 as Source: ${du.extractors.length} extractors, ${du.properties} properties, ${du.units.length} units`);
+  ok(du.extractors.length >= (REAL ? 50 : 1), `p.13 · D.01 as Source: ${du.extractors.length} extractors, ${du.properties} properties, ${du.units.length} units`);
   const t = E.tableRows(by((n) => n.node_type === "graph"), doc, { scope: iiad.id, types: ["USVn"], sort: { key: "name" } });
   ok(t.units.length > 0 && t.units.every((u) => u.node_type === "USVn"), `p.18 · a table of II A.D., USVn only: ${t.units.length} rows`);
   const nar = by((n) => n.node_type === "narrative");
-  eq(ED.narrativeLang(nar.data, nar.data.chapters).lang, "en", "p.16 · the v9 story is in English (declared)");
-} else {
-  console.log(`\nV9 · skipped: no copy at ${V9}`);
+  eq(ED.narrativeLang(nar.data, nar.data.chapters).lang, "en", "p.16 · the story is in English (declared)");
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

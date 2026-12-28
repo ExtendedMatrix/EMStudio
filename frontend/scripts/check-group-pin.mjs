@@ -1,6 +1,6 @@
 // MICRO-Q p.1 (E.D., 17 Nov 2026, on dev.128: «trascinando un gruppo, torna da
 // solo al suo posto al ridisegno successivo») · a group dragged by the hand, in a
-// real page on Templu Mare (EM_V9 = a copy of the v10, or the v9):
+// real page on the generic study (EM_V9 = a real copy instead):
 //
 //   node scripts/check-group-pin.mjs        (PORT=<a Vite of this tree>, EM_V9=…)
 //
@@ -19,7 +19,6 @@
 import { bench } from "./page-bench.mjs";
 
 const B = await bench("check-group-pin");
-if (!B) process.exit(0);
 let checks = 0;
 const fails = [];
 const ok = (c, what) => { if (c) checks++; else fails.push(what); };
@@ -71,7 +70,7 @@ const intruders = (id) => H((gid) => {
 // ── Matrix: drag, stay, pinned ────────────────────────────────────────────
 const all = await groups();
 const target = all.find((g) => g.title === "VSF155") ?? all.find((g) => g.w > 150 && g.h < 200);
-ok(!!target, "a group to drag (VSF155 on Templu Mare)");
+ok(!!target, "a group to drag (VSF155)");
 await frame(target);
 await page.waitForTimeout(400);
 const g0 = await box(target.id);
@@ -144,27 +143,35 @@ ok((await pinned()).includes(target.id), "undo of «Riordina»: fixed again");
 const lanes = await H(() => window.__EM_DRAG__.lanes());
 const gb = await box(target.id);
 const mine = lanes.find((l) => gb.y >= l.y - 1 && gb.y < l.y + l.h);
-// the band below it, else the one above
-const below = lanes.filter((l) => l.y > (mine?.y ?? 0)).sort((a, b) => a.y - b.y)[0]
-  ?? lanes.filter((l) => l.y < (mine?.y ?? 0)).sort((a, b) => b.y - a.y)[0];
-if (mine && below) {
-  const top = Math.min(mine.y, below.y), bottom = Math.max(mine.y + mine.h, below.y + below.h);
+// the band above it: the one below is pushed down by the group's own, which grows to hold
+// it (MICRO-PT141: measured with a band under it, no warning then — said to E.D.)
+const next = lanes.filter((l) => l.y < (mine?.y ?? 0)).sort((a, b) => b.y - a.y)[0];
+if (mine && next) {
+  const top = Math.min(mine.y, next.y), bottom = Math.max(mine.y + mine.h, next.y + next.h);
   await H(([x, y, w, h]) => window.__EM_DRAG__.frameWorld(x, y, w, h), [gb.x - 200, top, gb.w + 400, bottom - top]);
   await page.waitForTimeout(400);
   const gs = await box(target.id);
   const vp = await H(() => window.__EM_SCENE__().vp);
-  await drag(gs, 0, (below.y + below.h / 2 - gs.y) * vp.scale);
+  await drag(gs, 0, (next.y + next.h / 2 - gs.y - gs.h / 2) * vp.scale);
   const gx = await box(target.id);
-  ok(gx.y + gx.h / 2 > below.y && gx.y + gx.h / 2 < below.y + below.h, "dragged into another epoch's band: allowed (it stays there)");
+  ok(gx.y + gx.h / 2 > next.y && gx.y + gx.h / 2 < next.y + next.h, "dragged into another epoch's band: allowed (it stays there)");
   ok(!!gx.outOfLane, `…the border warns: out of its epoch's band (${gx.outOfLane})`);
-  await page.mouse.move(cv.x + gx.sx + Math.min(18, gx.sw / 3), cv.y + gx.sy + 4);
+  // along its header, seen close: an edge may pass over a point of it
+  await frame(gx);
   await page.waitForTimeout(400);
-  const tip = await H(() => document.getElementById("tooltip")?.textContent ?? "");
+  const gh = await box(target.id);
+  cv = await cvNow();
+  let tip = "";
+  for (let i = 1; i < 10 && !/Fissato/.test(tip); i++) {
+    await page.mouse.move(cv.x + gh.sx + (gh.sw * i) / 10, cv.y + gh.sy + 4 + i * 1.6);
+    await page.waitForTimeout(400);
+    tip = await H(() => document.getElementById("tooltip")?.textContent ?? "");
+  }
   ok(/Fuori dalla fascia/.test(tip) && /Fissato/.test(tip), `…and the tooltip says it («${tip.slice(0, 120)}»)`);
 } else ok(false, "two lanes to test the band");
 
 // ── «Riordina tutto» frees every group fixed ──────────────────────────────
-const second = (await groups()).find((g) => g.id !== target.id && g.w > 80 && !g.folded);
+const second = (await groups()).find((g) => g.id !== target.id && g.w > 80 && !g.folded && !/_PD$/.test(g.title));   // (a paradata group is a unit's tablet)
 await frame(second);
 await page.waitForTimeout(400);
 await drag(await box(second.id), 60, 0);

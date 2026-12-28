@@ -21,6 +21,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openAsBlob, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (what) => {
@@ -161,7 +162,7 @@ const A3 = new URL("../../../3D-survey-collection/cesium_exporter/archive_3tz.py
 // Python has it (an editable install of the dtcstamp beside), the system's may not — asked, else skipped and said
 const A3PY = [new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname, "python3"]
   .find((p) => { try { execFileSync(p, ["-I", "-c", "import dtcstamp; dtcstamp.write_canonical_3tz"], { stdio: "ignore" }); return true; } catch { return false; } });
-if (existsSync(A3) && !A3PY) console.log("· no Python here with dtcstamp ≥ 0.1.5: the canonical .3tz case skipped");
+if (existsSync(A3) && !A3PY) part("venv", "the canonical .3tz: a Python with dtcstamp ≥ 0.1.5");
 if (existsSync(A3) && A3PY) {
   const dir = `${WORK}/canon`;
   mkdirSync(`${dir}/Geometry`, { recursive: true });
@@ -180,7 +181,7 @@ m.write_3tz(sys.argv[2],sys.argv[3])`, A3, dir, `${WORK}/canon.3tz`]);
   const c = counted(D.blobSource(await fileBlob(`${WORK}/canon.3tz`)));
   const r2 = await D.recognise(await D.openArchive(c), "canon.3tz", true);
   eq([r2.form, c.reads()], ["package", 2], "…recognised with 2 reads (the tail, tileset.json), not its directory read twice");
-} else if (!existsSync(A3)) console.log("· 3DSC's archive_3tz.py not beside: the canonical .3tz case skipped");
+} else if (!existsSync(A3)) part("sibling", "the canonical .3tz: 3DSC's archive_3tz.py");
 
 // MICRO-DROP-3TZ-GRANDE · E.D.'s 6.5 GB archive (236 607 entries, ZIP64, its
 // directory 16.8 MB: opened by the index), read in place when it is here
@@ -204,7 +205,7 @@ if (existsSync(BIG)) {
   ok(openReads <= 3 && openBytes < 7e6, `…opened and recognised by the index: ${openReads} reads, ${openBytes} B (the tail, the index, tileset.json; not the 16.8 MB directory)`);
   eq([!!tile, c.reads() - r0], [true, 1], "…its root tile in ONE read");
   closeSync(fd);
-} else console.log(`· ${BIG}: not here, the 6.5 GB case skipped`);
+} else part("private", "the 6.5 GB archive");
 
 {
   const gz = new Uint8Array(execFileSync("python3", ["-I", "-c", "import gzip,sys;sys.stdout.buffer.write(gzip.compress(b'b3dm-plain'))"]));
@@ -362,7 +363,10 @@ print(json.dumps(out))
 `;
   let out = null;
   try { out = JSON.parse(execFileSync(PY, ["-c", py], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim().split("\n").pop()); }
-  catch (e) { console.log(`· the bridge's relocation: not run here (${String(e.message ?? e).split("\n")[0]})`); }
+  catch (e) {
+    if (existsSync(PY)) ok(false, `the bridge's relocation answers (${String(e.stderr || e.message).trim().split("\n").pop()})`);
+    else part("venv", "the bridge's relocation");
+  }
   if (out) {
     const r = out.ecef;
     ok(r.ok && r.transform?.length === 16, `numpy blocked: a true ECEF root still placed (${r.error ?? "ok"})`);
@@ -414,7 +418,7 @@ if (existsSync(`${BAS}/tileset_Basilica_TLS_ED.json`)) {
   const ra = await D.recognise(ar.tree, ar.label, ar.zipped);
   console.log(`· Archivio.zip: ${ra.form} in ${Math.round(performance.now() - z0)} ms — ${ra.says}`);
   ok(["zip_pair", "zip_no_root"].includes(ra.form), "Archivio.zip recognised (its root inside or beside)");
-} else console.log(`· ${BAS}: not here, the Basilica's pair skipped`);
+} else part("private", "the Basilica's pair");
 if (existsSync(FIXED)) {
   const z0 = performance.now();
   const d = await D.treeOfDrop([{ path: "BasilicaTLS_tileset.zip", blob: await openAsBlob(FIXED) }]);
@@ -424,7 +428,7 @@ if (existsSync(FIXED)) {
   const tile = await s.readEntry(doc.root.content.url);
   console.log(`· BasilicaTLS_tileset.zip (${(statSync(FIXED).size / 2 ** 20).toFixed(0)} MB): ${r.form}, root tile ${tile?.length} B in ${Math.round(performance.now() - z0)} ms`);
   eq(r.form, "package", "E.D.'s fixed zip: a package (a plain zip, no 3tz index)");
-} else console.log(`· ${FIXED}: not here, skipped`);
+} else part("private", "E.D.'s fixed zip");
 
 console.log(`check-tileset-drop: ${checks - fails.length}/${checks}`);
 for (const f of fails) console.log(`  ✗ ${f}`);

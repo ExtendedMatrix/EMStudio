@@ -17,11 +17,13 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { skip } from "./esito.mjs";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const ROOT = path.resolve(HERE, "../..");
 const S3D = path.resolve(ROOT, "../s3Dgraphy");
 const PY = process.env.PYTHON ?? (fs.existsSync(path.join(S3D, ".venv/bin/python")) ? path.join(S3D, ".venv/bin/python") : "python3");
+if (!fs.existsSync(path.join(S3D, "src"))) skip("venv", "the whole check");
 let n = 0;
 const ok = (c, m) => { if (!c) { console.error(`check-bridge-gone: FAIL ${m}`); process.exit(1); } n++; console.log(`  ✓ ${m}`); };
 

@@ -8,6 +8,7 @@
 // exactly what makes this possible.
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -339,7 +340,7 @@ class G:
     def __init__(s, names, data): s.nodes = [type("N", (), {"node_type": "document", "name": n})() for n in names]; s.data = data or {}
 print(json.dumps([next_document_name(G(n, d), after=a) for n, d, a in json.loads(${JSON.stringify(JSON.stringify(CASES))})]))`], { encoding: "utf8" }));
     eq(page, py, "PARITY with s3dgraphy.document_names.next_document_name");
-  } else console.log("naming: s3Dgraphy not next door — parity skipped");
+  } else part("venv", "parity with s3Dgraphy");
 }
 
 console.log(`naming: ${checks} checks passed`);

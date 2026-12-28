@@ -15,6 +15,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { graphOf, N, NAME, studio } from "./studio-generico.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -53,8 +54,32 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, `${m} — got ${JSON.stringify(
 }
 
 // 2 · Templu Mare v3.2
-const F = process.argv[2] ?? process.env.EM_TEMPLU_V32 ?? "/tmp/gizmo/templu-mare/EM/TempluMare_v3.2.em.json";
-if (existsSync(F)) {
+// (MICRO-PT141 · the measures of the real one only when it is given; the same reading, always,
+// on the generic study)
+{
+  const doc = { graph: graphOf(studio()) };
+  const sp = M.buildSpace(doc, { isUnit: (t) => ["US", "USVs", "USVn", "SF", "RSF", "VSF", "USD", "USM"].includes(t) });
+  const per = Object.fromEntries(sp.epochs.map((e) => [e.name, sp.summary(e.id).rms.map((r) => r.name)]));
+  const parts = Array.from({ length: N.reconstruction }, (_, i) => `Parte_${i}`);
+  eq(per["II A.D."].filter((x) => x.startsWith("Parte_")).sort(), parts.sort(), `the study: the ${N.reconstruction} models of «${NAME.reconstruction}» in II A.D.`);
+  eq(per["2015"].filter((x) => /^Muro_\d/.test(x)).length, N.survey, `…the ${N.survey} of «${NAME.survey}» in 2015`);
+  const mine = sp.rms.filter((r) => /^(Parte|Muro)_\d/.test(r.name));
+  eq(mine.length, N.survey + N.reconstruction, "…each once");
+  eq(mine.filter((r) => r.resource?.state !== "resident").map((r) => r.name), [], "…every one with a resident resource (offline, the recorded state)");
+  const byId = new Map(doc.graph.nodes.map((x) => [x.id, x]));
+  let moved = 0;
+  for (const r of mine) {
+    const xf = M.readTransform(byId.get(r.id)?.data);
+    if (!xf || M.isIdentity(xf)) continue;
+    moved++;
+    const pose = M.xfToPose(xf);
+    eq([...pose.position, ...pose.rotation, ...pose.scale].every(Number.isFinite), true, `${r.name}: a finite pose`);
+    eq(Math.max(...pose.position.map(Math.abs)), byId.get(r.id).data.transform.position[0], `${r.name}: moved by what it declares`);
+  }
+  eq(moved, N.survey + N.reconstruction - 2, "…all moved but the first of each");
+}
+const F = process.argv[2] ?? process.env.EM_TEMPLU_V32;
+if (F) {
   const raw = JSON.parse(readFileSync(F, "utf8"));
   const doc = { ...raw, graph: raw.graph ?? Object.values(raw.graphs).find((g) => g.nodes.length > 100) };
   const UNITS = new Set(["US", "USVs", "USVn", "SF", "RSF", "VSF", "USD", "USM"]);
@@ -78,7 +103,7 @@ if (existsSync(F)) {
   }
   const identities = sp.rms.filter((r) => { const xf = M.readTransform(byId.get(r.id)?.data); return !xf || M.isIdentity(xf); }).length;
   console.log(`  Templu Mare v3.2: buildSpace in ${ms.toFixed(0)} ms, ${identities}/99 with the identity`);
-} else console.log(`  (Templu Mare v3.2 not at ${F}: skipped)`);
+}
 // 3 · MICRO tileset, shift e epoche (E.D. 25 Oct 2026) · E.D.'s case: the
 //     container tls with NO mesh, its Document D.1 in Epoch 1, its alternative a
 //     tileset with a frame (EPSG:6708 minus SHIFT6708) — before, its alternative

@@ -12,20 +12,22 @@
 //   · the global slider multiplies: s3_opacity_proxy changed → each type keeps its ratio;
 //   · the Space's Outliner shows USN and USNt with their graph glyphs.
 //
-//   PORT=5173 SHOTS=<dir> node scripts/check-threed-browser.mjs
+//   SHOTS=<dir> node scripts/check-threed-browser.mjs
 //
-// Needs a Vite of this tree on PORT. The study is built here, in memory.
+// A Vite of its own (PORT: one already up). The study is built here, in memory.
 import { mkdirSync, existsSync } from "node:fs";
+import { skip } from "./esito.mjs";
+import { vite } from "./ponte.mjs";
 
-const PORT = process.env.PORT ?? "5173";
 const SHOTS = process.env.SHOTS ?? null;
 const PW = process.env.PLAYWRIGHT_CORE
   ?? `${process.env.HOME}/Documents/GitHub/EMStudio/.claude/wip/reports/2026-10-08-audit-interazioni/node_modules/playwright-core/index.js`;
 const CHR = process.env.CHR
   ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing`;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-if (!existsSync(PW)) { console.error(`no playwright-core at ${PW}`); process.exit(2); }
+if (!existsSync(PW)) skip("playwright", "the page");
 const { chromium } = (await import(PW)).default ?? await import(PW);
+const PORT = await vite();
 
 // ── the study: three's axes (y up), metres ──────────────────────────────────
 const box = (x0, y0, z0, x1, y1, z1) => [x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1];
@@ -126,10 +128,12 @@ try {
     if (SHOTS) await p.locator(".scn-host").first().screenshot({ path: `${SHOTS}/6-origine-centro.png` });
   } else ok(false, "the fill and the cut on the screen (probe __spaceUnitScreen)", [fill0, cut0]);
   // the global slider multiplies: the proxies' opacity at 0.8 → US 0.8, USN 0.24
+  // MICRO-PT141 · the slider is in the Space's Visibility menu, which nobody opened here
+  await p.locator("[data-vis]").first().click();
+  await p.waitForSelector('input[data-vis-opacity="s3_proxies"]', { timeout: 10000 }).catch(() => null);
   const moved = await p.evaluate(() => {
-    const r = [...document.querySelectorAll("input[type=range]")].find((x) => /Proxy/.test(x.closest("label, div, li")?.textContent ?? "")
-      && Math.abs(Number(x.value) - 0.42) < 0.011);
-    if (!r) return false;
+    const r = document.querySelector('input[data-vis-opacity="s3_proxies"]');
+    if (!r || Math.abs(Number(r.value) - 0.42) > 0.011) return false;
     r.value = "0.8"; r.dispatchEvent(new Event("input", { bubbles: true })); r.dispatchEvent(new Event("change", { bubbles: true }));
     return true;
   });
@@ -139,7 +143,7 @@ try {
     ok(Math.abs(u.US1.opacity - 0.8) < 1e-3 && Math.abs(u.USN2.opacity - 0.24) < 1e-3,
       "the global slider at 0.8: the US at 0.8, the USN at 0.3 × 0.8 = 0.24 (it multiplies)", [u.US1.opacity, u.USN2.opacity]);
     await shot(p, "4-cursore-0.8");
-  } else console.log("  (the proxies' slider was not found: the multiplication is checked by check-threed-style only)");
+  } else ok(false, "the proxies' slider is found in the panel");
   if (Object.keys(got.units).length) {
     const u = got.units;
     ok(u.US1.visible && u.US1.edges[0] === "solid" && u.US1.segments[0] === 12, "US: faces, and its thin solid edges (the 12 of the box)", u.US1);

@@ -28,6 +28,7 @@ import http from "node:http";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { repoFile, part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const SRC = path.join(FE, "src");
@@ -69,6 +70,11 @@ eq(M.whereWords({ line: 37, graph_id: "g", item_id: "us3" }), "line 37 · graph 
 eq(M.cleanChoices({ a: "", b: "keep_first" }), { b: "keep_first" }, "«leave it» is no choice");
 eq(M.holdsTotal({ g: { name: "", nodes: 3, edges: 2, unnamed: 1 }, h: { name: "", nodes: 1, edges: 0, unnamed: 0 } }), { nodes: 4, edges: 2, unnamed: 1 }, "the sum of what is saved");
 eq(Array.from(M.b64ToBytes(M.bytesToB64(new Uint8Array([0, 255, 10, 13])))), [0, 255, 10, 13], "bytes there and back");
+if (!fs.existsSync(path.join(S3D, "src"))) {
+  part("venv", "the repairer's codes, the bridge and the page");
+  console.log(`check-repair-file: ${checks} checks OK`);
+  process.exit(fails.length ? 1 : 0);
+}
 const codes = JSON.parse(execFileSync(PY, ["-c", `import sys,json; sys.path.insert(0, ${JSON.stringify(path.join(S3D, "src"))}); from s3dgraphy.repair import CODES; print(json.dumps(sorted(CODES)))`]).toString());
 const EN = M.dictionaryOf("en"), IT = M.dictionaryOf("it");
 eq(codes.filter((c) => !EN[`rip.code.${c}`] || !IT[`rip.code.${c}`]), [], `every code of the repairer (${codes.length}) has its words in EN and IT`);
@@ -86,10 +92,10 @@ const dangling = copy("graph-dangling_edge.em.json", "Scavo_relazione.em.json");
 const conflict = copy("graph-node_id_conflict.em.json", "Scavo_doppio.em.json");
 const markers = copy("file-conflict_markers.em.json", "Scavo_git.em.json");
 const before = Object.fromEntries([truncated, sound, dangling, conflict, markers].map((p) => [p, sha(p)]));
-// a real file cut in half, when the copy RIP1 left is there (read only)
-const REAL = "/tmp/rip1/orig/sacello.em.json";
+// a whole study cut in half: the repository's Templu Mare
+const REAL = repoFile(new URL("../testdata/TempluMare.em.json", import.meta.url));
 let realCut = null;
-if (fs.existsSync(REAL)) {
+{
   const b = fs.readFileSync(REAL);
   realCut = path.join(dir, "Sacello_vero_tagliato.em.json");
   fs.writeFileSync(realCut, b.subarray(0, Math.floor(b.length / 2)));
@@ -337,10 +343,11 @@ if (pw && fs.existsSync(DIST)) {
 }
 br.kill();
 
+if (!pageChecks) part(process.env.RF_PURE ? "option" : [!pw && "playwright", !fs.existsSync(DIST) && "build"], "the page");
 if (fails.length) {
   console.log(`check-repair-file: ${fails.length} of ${checks} FAILED`);
   for (const f of fails) console.log(`  ✗ ${f}`);
   if (!up) console.log(blog.slice(-1500));
   process.exit(1);
 }
-console.log(`check-repair-file: ${checks} checks OK (${pure} pure, ${bridgeChecks} bridge, ${pageChecks} page${pw ? "" : " — skipped: no playwright-core"})`);
+console.log(`check-repair-file: ${checks} checks OK (${pure} pure, ${bridgeChecks} bridge, ${pageChecks} page)`);

@@ -278,6 +278,33 @@ today). `./em.sh suite [cases]` runs it by itself; `--dry-run` does not run it.
 The only way without it is `--skip-suite "<reason>"`: it warns, and the reason is
 written in the release's commit.
 
+**A check that could not look is not green** (MICRO-PT141, 28 December 2026).
+Every `frontend/scripts/check-*.mjs` ends with one of these exits, the same for all:
+
+| exit | meaning |
+|---|---|
+| 0 | green: everything it says was looked at |
+| 77 | skipped: it looked at nothing, and says what was missing |
+| 78 | skipped in part: what it looked at is right, the rest is named |
+| other | red |
+
+The words and the exits live in `frontend/scripts/esito.mjs` (`skip`, `part`,
+`repoFile`); `check-esito.mjs` refuses a check that says «skipped» on its own. Only
+what depends on the machine may be skipped: playwright, the s3Dgraphy venv, a
+sibling repository, a build, the running stack, private files, a tool. A file the
+repository should give is **red** when it is missing, by its name; and no check
+reads a copy in `/tmp`: the fixture is `frontend/testdata/TempluMare.em.json`, or a
+small invented case.
+
+```bash
+./em.sh battery               # every check: green · red · skipped · skipped in part
+./em.sh battery sheet passi   # some of them
+```
+
+In a release playwright and the s3Dgraphy venv are **obligatory**: `devrel` and
+`ghrelease` export `EM_REQUIRE=playwright,venv`, which turns those skips red, and
+the suite's gate stops at once without them.
+
 The push of the tag is the whole trigger: `.github/workflows/release.yml` then
 builds the desktop app on **three** runners — macOS arm64 (`macos-14`), Windows
 and Linux (`ubuntu-22.04`) — and attaches the installers (`.dmg` ·

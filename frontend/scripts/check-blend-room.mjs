@@ -10,6 +10,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ entryPoints: [`${SRC}blend-room.ts`], bundle: true, format: "esm", write: false });
@@ -112,6 +113,6 @@ print(json.dumps({
   eq(out.ids, R.idsOfObjects(objs, ["GT16.SU001", "Architrave"], names), "py: ids");
   eq(out.objs, R.objectsOfIds(objs, ["rm1", "walls"]), "py: objects");
   eq(out.release, [true, false, true], "py: release");
-} else console.log("(s3Dgraphy's Python not here: the mirror is checked alone)");
+} else part("venv", "the same answers from s3Dgraphy");
 
 console.log(`check-blend-room: ${checks} checks ✓`);

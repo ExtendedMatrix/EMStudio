@@ -23,6 +23,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { part } from "./esito.mjs";
 
 const FE = new URL("../", import.meta.url).pathname;
 const SRC = `${FE}src/`;
@@ -120,6 +121,6 @@ if (existsSync(`${FE}dist/splat3d.js`)) {
   const js = readFileSync(`${FE}dist/splat3d.js`, "utf8");
   const froms = [...new Set([...js.matchAll(/from\s*"(\.\/[^"]+|three[^"]*)"/g)].map((m) => m[1]))];
   eq(froms, ["./engine3d.js"], "dist/splat3d.js imports only ./engine3d.js");
-}
+} else part("build", "dist/splat3d.js (npm run build:web)");
 
 console.log(`check-splats: ${checks} checks passed`);

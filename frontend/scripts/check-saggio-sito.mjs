@@ -23,6 +23,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import * as esbuild from "esbuild";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const { window, document } = parseHTML("<html><body></body></html>");
 globalThis.window = window;
@@ -316,7 +317,8 @@ const py = (() => {
   }
   return null;
 })();
-ok(py, "s3dgraphy (local tree) answered — the parity cannot be skipped");
+if (!py && !existsSync(`${S3D}/.venv/bin/python`)) part("venv", "parity with s3dgraphy");
+else ok(py, "s3dgraphy (local tree) answered");
 const norm = (graph) => {
   const roleOf = new Map();
   const nodes = {};

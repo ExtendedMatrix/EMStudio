@@ -20,6 +20,8 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { graphOf, studio } from "./studio-generico.mjs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const globPlugin = {
@@ -51,7 +53,7 @@ const eq = (a, b, w) => { assert.deepEqual(a, b, `${w} — got ${JSON.stringify(
 const PY = process.env.PYTHON ?? new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname;
 const py = existsSync(PY) ? (code) => JSON.parse(execFileSync(PY, ["-c", code], { encoding: "utf8" })) : null;
 
-const V4 = process.env.GEOREF_V4 ?? "/tmp/georef/pkg/EM/TempluMare_v4.em.json";
+const V4 = process.env.GEOREF_V4 ?? null;
 const strip = (d) => { const { field_clocks: _f, ...rest } = d ?? {}; return rest; };
 const PDG = "g_graph_paradata";
 const synthetic = () => ({ graph: { graph_id: "g", name: "g", data: {}, nodes: [
@@ -95,7 +97,17 @@ const one = (doc, label) => {
   eq(st.doc.graph.edges.length, edgesBefore, `${label}: …and only it`);
 };
 one(synthetic(), "synthetic");
-if (existsSync(V4)) {
+{
+  // a whole study with its georeference outside the group
+  const g = graphOf(studio());
+  const geo = g.nodes.find((n) => n.node_type === "geo_position");
+  g.edges = g.edges.filter((e) => e.source !== geo.id && e.target !== geo.id);
+  const root = g.nodes.find((n) => n.node_type === "graph"), pdg = `${g.graph_id}_graph_paradata`;
+  g.nodes.push({ id: pdg, node_type: "ParadataNodeGroup", name: "Graph paradata", description: "" });
+  g.edges.push({ id: `${root.id}__has_paradata_nodegroup__${pdg}`, source: root.id, target: pdg, edge_type: "has_paradata_nodegroup" });
+  one({ graph: g, layout: g.layout }, "the generic study");
+}
+if (V4) {   // a real copy, when who runs it gives one
   const f = JSON.parse(readFileSync(V4, "utf8"));
   const gid = Object.keys(f.graphs).find((k) => (f.graphs[k].nodes ?? []).length > 100);
   const doc = { graph: f.graphs[gid], layout: f.graphs[gid].layout };
@@ -103,7 +115,7 @@ if (existsSync(V4)) {
   eq([g.id, g.data.epsg, g.data.shift_x, g.data.shift_y, g.data.shift_z], ["geo_TempluMare_v2", 3844, 327372.56, 448682.65, 0], "GT16: the anchor as corrected on 23 Oct (EPSG:3844, z 0)");
   eq(doc.graph.edges.filter((e) => e.source === g.id || e.target === g.id).length, 0, "GT16: 0 edges on disk");
   one(doc, "GT16");
-} else console.log(`  (the GT16 copy is not at ${V4}: the synthetic graph only)`);
+}
 
 // ── 2 · a graph without one: nothing invented; «Georeference…» makes it ────
 {
@@ -166,7 +178,7 @@ g = Graph("g"); api.declare_georeference(g, 3844, 327372.56, 448682.65, 0, rotat
 a = api._geo_anchor(g); th = math.radians(a["rotation"])
 print(json.dumps([[x*math.cos(th)+y*math.sin(th)+a["shift_x"], -x*math.sin(th)+y*math.cos(th)+a["shift_y"]] for x, y in ${JSON.stringify(pts)}]))`);
     pts.forEach((p, i) => { const got = M.localToCrs({ ...g, rotation: 30 }, p[0], p[1]); ok(Math.hypot(got[0] - want[i][0], got[1] - want[i][1]) < 1e-6, `a scene point → the CRS as s3Dgraphy turns it (${p})`); });
-  } else console.log("  (no s3Dgraphy venv: the comparison with read_shift and georeference_scene is skipped)");
+  } else part("venv", "the comparison with read_shift and georeference_scene");
   eq(M.localToCrs(g, 0, 0), [327372.56, 448682.65], "the scene's origin is the shift");
   eq(M.boxCentreData([[-50, 489, -63], [66, 587, 53]]), [8, 5], "a box of the Space (three's z = −y) → the data's x, y");
   eq(Math.round(M.distanceFromShift(g, 327372.56 + 300, 448682.65 + 400)), 500, "the distance from the shift");

@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 let checks = 0;
 const fails = [];
@@ -238,7 +239,7 @@ const DTC = new URL("../../../dtcstamp/", import.meta.url).pathname;
 const dir = realpathSync(mkdtempSync(`${tmpdir()}/campagna-`));
 let proc = null;
 let base = null;
-if (!existsSync(PY)) console.log("  (s3Dgraphy venv not found: the bridge cases are skipped)");
+if (!existsSync(PY)) part("venv", "the bridge cases");
 else {
   const port = await new Promise((res) => { const srv = createServer(); srv.listen(0, () => {
     const pt = srv.address().port; srv.close(() => res(pt)); }); });

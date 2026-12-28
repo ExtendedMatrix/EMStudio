@@ -33,6 +33,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as esbuild from "esbuild";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -183,7 +184,8 @@ for (const t of [process.env.PLAYWRIGHT_CORE, "playwright-core",
   try { const m = await import(t); pw = m.chromium ? m : m.default; break; } catch { /* next */ }
 }
 if (!fs.existsSync(py) || !pw) {
-  console.log(`check-cube-scale: ${checks} checks passed (${!pw ? "no playwright-core" : `no s3Dgraphy venv at ${py}`}: the bridge and the page skipped)`);
+  part([!pw && "playwright", !fs.existsSync(py) && "venv"], "the bridge and the page");
+  console.log(`check-cube-scale: ${checks} checks passed`);
   process.exit(0);
 }
 const CHR = process.env.CHR ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
@@ -314,6 +316,15 @@ async function drag(page, w, n = 12, dx = 10) {
   await page.mouse.down();
   for (let i = 1; i <= n; i++) await page.mouse.move(bx.x + bx.width / 2 + i * dx, bx.y + 24 + i);
   await page.mouse.up();
+  // after the release the turn glides and slows down: read when it is still
+  // (two readings of one glide are of two moments)
+  let was = null;
+  for (let i = 0; i < 60; i++) {
+    await page.evaluate(async () => { for (let k = 0; k < 6; k++) await new Promise((r) => requestAnimationFrame(r)); });
+    const v = (await cubeOf(page, w)).view, now = JSON.stringify([v.rot, v.tilt]);
+    if (now === was) return;
+    was = now;
+  }
 }
 const tr = (page, w, lane) => H(page, ([sel, l]) => document.querySelector(`${sel} [data-lc-plane="${l}"]`)?.getAttribute("transform") ?? null, [body(w), lane]);
 /** a screen point where the volume of `fu` is the element under the pointer
@@ -351,7 +362,16 @@ try {
     // a double click on the temple ENTERS it: one scale down, its rooms; the selection kept
     const p = await labelAt(page, w, "T");
     ok(!!p, "the temple's name on its volume");
-    await page.mouse.dblclick(p.x, p.y);
+    // the cube tells a double click by the time of its two clicks (450 ms), and
+    // the first one redraws it: on a loaded machine the pair is read as two
+    // single clicks. So up to three pairs, each well apart from the last.
+    for (let i = 0, at = p; i < 3; i++) {
+      await page.mouse.dblclick(at.x, at.y);
+      const entered = await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("data-lc-fs") === "room", body(w), { timeout: 3000 }).then(() => true, () => false);
+      if (entered) break;
+      console.log(`    (double click ${i + 1} was read as two clicks)`);
+      at = (await labelAt(page, w, "T")) ?? at;
+    }
     await waitFor(page, (sel) => document.querySelector(sel)?.getAttribute("data-lc-fs") === "room", body(w), "entered");
     st = await cubeOf(page, w);
     eq([st.view.fs, st.view.focus], ["room", "T"], "a double click on the temple enters it: the room scale, the focus the temple");
@@ -385,7 +405,6 @@ try {
     const a0 = await tr(page, w2, "E2");
     const r1 = s1.live.renders, r2 = s2.live.renders;
     await drag(page, w);
-    await page.waitForTimeout(200);
     s1 = await cubeOf(page, w); s2 = await cubeOf(page, w2);
     ok((await tr(page, w2, "E2")) !== a0, "a drag on the first turns the second");
     eq([s2.view.rot, s2.view.tilt], [s1.view.rot, s1.view.tilt], "…to the same turn and tilt");
@@ -524,7 +543,7 @@ try {
     eq(errors, [], "the real case: no page error");
     await ctx.close();
   } else {
-    console.log("  (the real case skipped: Sarmizegetusa, fu-prova or the proxies are not on this machine)");
+    part("private", "the real case: Sarmizegetusa, fu-prova and the proxies");
   }
 } finally {
   await browser.close();

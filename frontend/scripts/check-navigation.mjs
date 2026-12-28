@@ -1,7 +1,7 @@
 // G5 · «Navigazione» (MICRO grafo reattivo, 9 ott 2026) — the gestures of a
 // graph canvas, measured in a real browser on the camera they move.
 //
-//   PORT=5173 node scripts/check-navigation.mjs
+//   node scripts/check-navigation.mjs      (PORT: a server already up)
 //
 // Pan: the right button held, the middle button, Space + drag, a two-finger
 // trackpad scroll (a wheel without ctrlKey, in pixels, with a horizontal
@@ -11,9 +11,10 @@
 // (under 4 px), and a right drag opens none.
 import { createRequire } from "node:module";
 import { readFileSync, existsSync } from "node:fs";
+import { skip } from "./esito.mjs";
+import { vite } from "./ponte.mjs";
 
 const require = createRequire(import.meta.url);
-const PORT = process.env.PORT ?? "5173";
 const CHR = process.env.CHR ??
   `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
 async function playwright() {
@@ -26,9 +27,10 @@ async function playwright() {
       return m.chromium ? m : m.default;
     } catch { /* next */ }
   }
-  throw new Error("playwright-core not found: set PLAYWRIGHT_CORE");
+  skip("playwright", "the page");
 }
 const { chromium } = await playwright();
+const PORT = await vite();
 const browser = await chromium.launch({ executablePath: existsSync(CHR) ? CHR : undefined });
 const doc = JSON.parse(readFileSync(new URL("../testdata/TempluMare.em.json", import.meta.url), "utf8"));
 

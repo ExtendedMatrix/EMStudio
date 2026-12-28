@@ -13,6 +13,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { part } from "./esito.mjs";
 
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null),
@@ -126,7 +127,7 @@ for (const f of process.argv.slice(2)) {
   M.C.compactProperties(st);
   const usv = st.doc.graph.nodes.find((n) => n.name === "USV132");
   const pd = usv && st.doc.graph.edges.find((e) => e.source === usv.id && e.edge_type === "has_paradata_nodegroup")?.target;
-  if (!pd) { console.log(`  ${f}: no USV132 group, skipped`); continue; }
+  if (!pd) { part("option", `${f}: no USV132 group in it`); continue; }
   const r = checkGroup(st.doc, pd, `${f.split("/").pop()} USV132`);
   ok(r.box[0] < 2000, `USV132's open group is compact (${r.box[0]} wide; 7993 before)`);
 }

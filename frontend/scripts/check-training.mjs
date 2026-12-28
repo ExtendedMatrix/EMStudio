@@ -33,6 +33,7 @@ import os from "node:os";
 import path from "node:path";
 import * as esbuild from "esbuild";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const { window, document } = parseHTML("<html><body></body></html>");
 globalThis.window = window;
@@ -328,7 +329,7 @@ console.log("\n3a · the wiring");
 const S3D = process.env.S3D ?? path.resolve(ROOT, "../s3Dgraphy");
 const PY = path.join(S3D, ".venv/bin/python");
 if (!fs.existsSync(PY)) {
-  console.log(`\n2–3b · SKIPPED: no s3Dgraphy venv at ${PY} (S3D=…)`);
+  part("venv", "2–3b · the bridge on s3Dgraphy");
 } else {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "training-"));
   const helper = path.join(dir, "helper.py");

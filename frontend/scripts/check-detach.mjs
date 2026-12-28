@@ -2,13 +2,13 @@
 // (E.D., 24 Oct 2026: Shift + a corner dragged, as in Blender).
 //
 //   node scripts/check-detach.mjs                 # the pure part + the browser
-//   PORT=5199 node scripts/check-detach.mjs D3    # some browser cases
+//   node scripts/check-detach.mjs D3              # some browser cases (PORT: a server already up)
 //   NO_BROWSER=1 node scripts/check-detach.mjs    # the pure part only
 //
 // PURE (`src/shell/detach.ts`): the records per document, the copy of a
 // window's state, the place near the cursor, the features, when the gesture
 // is possible, `instanceof` across two realms (jsdom-free: two vm contexts).
-// BROWSER (the dev server on PORT, Playwright's headless shell): two system
+// BROWSER (a dev server of its own, Playwright's headless shell): two system
 // windows of one page — the gesture, the menu item, ONE document seen and
 // edited from both (selection, rename, undo pressed in the detached window),
 // the latency measured, the Space and its WebGL context, the Matrix's overlay
@@ -20,6 +20,8 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { readFileSync, existsSync } from "node:fs";
+import { part } from "./esito.mjs";
+import { vite } from "./ponte.mjs";
 
 const require = createRequire(import.meta.url);
 const SRC = new URL("../src/", import.meta.url).pathname;
@@ -96,10 +98,9 @@ const { D } = await import("data:text/javascript;base64," + Buffer.from(bundle.o
 }
 console.log(`check-detach (pure): ${checks} checks OK`);
 
-if (process.env.NO_BROWSER) process.exit(0);
+if (process.env.NO_BROWSER) { part("option", "the page: NO_BROWSER"); process.exit(0); }
 
 // ── browser ─────────────────────────────────────────────────────────────────
-const PORT = process.env.PORT ?? "5199";
 const CHR = process.env.CHR ??
   `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
 async function playwright() {
@@ -112,15 +113,17 @@ async function playwright() {
       return m.chromium ? m : m.default;
     } catch { /* next */ }
   }
-  throw new Error("playwright-core not found: set PLAYWRIGHT_CORE");
+  part("playwright", "the page");
+  process.exit(0);
 }
 const only = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const { chromium } = await playwright();
+const PORT = await vite();
 const browser = await chromium.launch({ executablePath: existsSync(CHR) ? CHR : undefined,
   args: ["--enable-precise-memory-info", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const fixture = (name) => JSON.parse(readFileSync(name.startsWith("/") ? name : `${TD}${name}.em.json`, "utf8"));
 // MICRO-OVERLAY-PER-FINESTRA · the GT16 (a copy: never the original), when there is one
-const GT16 = process.env.GT16 ?? "/tmp/overlay-finestra/GT16.em.json";
+const GT16 = process.env.GT16 ?? null;
 
 async function open({ doc = "catena", ws, keep } = {}) {
   const ctx = keep?.ctx ?? await browser.newContext({ viewport: { width: 1600, height: 1000 } });
@@ -439,7 +442,7 @@ test("D10.frame", "web dentro un riquadro: il gesto è spento, col perché", asy
 });
 
 test("D11.lens", "due Matrix staccate con overlay, filtro e monocromo diversi; Esc chiude il pannello; una rinomina in tutte e due; ricordati e riportati", async () => {
-  const doc = existsSync(GT16) ? GT16 : "catena";
+  const doc = GT16 ?? "catena";
   console.log(`    D11 documento: ${doc === GT16 ? "GT16 (copia)" : "catena"}`);
   const { p, ctx, errors } = await open({ doc });
   const g = await winOf(p, "graph");

@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const b = await esbuild.build({ entryPoints: [`${SRC}bucket-view.ts`], bundle: true, format: "esm", write: false, logLevel: "silent" });
@@ -51,8 +52,9 @@ eq(B.bucketBytes(2048), "2.0 KB", "sizes");
 const S3D = path.resolve(new URL("../../../s3Dgraphy", import.meta.url).pathname);
 const PY = path.join(S3D, ".venv/bin/python");
 const TOOLS = path.resolve(new URL("../../tools", import.meta.url).pathname);
-let live = "skipped (no s3Dgraphy venv with moto)";
-if (fs.existsSync(PY)) {
+let live = "";
+if (!fs.existsSync(PY)) part("venv", "the bridge's route on a fake S3");
+else {
   let out = null;
   try {
     out = execFileSync(PY, ["-c", `import json,os,sys,time
@@ -77,7 +79,11 @@ print(json.dumps({"top": [top["folders"], [o["name"] for o in top["objects"]]], 
   "p2": [len(p2["objects"]), p2["next_token"]], "addr": p1["objects"][0]["address"], "s": [o["key"] for o in s["objects"]],
   "gone": [gone["ok"], gone.get("configured"), gone.get("reachable")], "none": [none["ok"], none["configured"], "S3_ENDPOINT" in none["where"]],
   "secret": "test" in json.dumps([top, p1, gone, none])}))`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  } catch (e) { live = `skipped (${String(e.stderr || e.message).trim().split("\n").pop()})`; }
+  } catch (e) {
+    const why = String(e.stderr || e.message).trim().split("\n").pop();
+    if (!/No module named/.test(why)) throw e;      // the bridge's own error is red, not a skip
+    part("venv", `the bridge's route on a fake S3: ${why}`);
+  }
   if (out) {
     const r = JSON.parse(out.trim().split("\n").pop());
     eq(r.top, [["foto/", "rilievi/"], []], "the bridge: the top level, folders only");

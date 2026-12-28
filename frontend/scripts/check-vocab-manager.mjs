@@ -20,6 +20,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -184,6 +185,6 @@ print(json.dumps(out))`;
   eq(out.hand, [200, "ready", true], "the file downloaded by hand: ready, a local copy");
   eq(out.al, [200, { name: "prova", rows: 1, verified: 1 }], "alignments installed");
   eq(out.aligned, ["https://example.org/iaa/p1"], "/vocab/concepts answers the verified aligned concepts");
-} else console.log("  (s3Dgraphy .venv not found: the bridge part skipped)");
+} else part("venv", "the bridge part");
 
 console.log(`check-vocab-manager: ${checks} checks passed`);

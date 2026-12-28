@@ -22,6 +22,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { roomBytes, stateA, stateB, opsAtoB } from "./pt109-fixture.mjs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const b = await esbuild.build({
@@ -115,7 +116,7 @@ print(json.dumps({"ok": d.get("ok"), "nodes": nodes, "edges": edges}, default=st
 `;
   let out = null;
   try { out = JSON.parse(execFileSync(PY, ["-I", "-c", code, bytes.model], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim().split("\n").pop()); }
-  catch (e) { console.log(`  · s3Dgraphy parity not run: ${String(e.stderr ?? e.message).split("\n").filter(Boolean).pop()}`); }
+  catch (e) { ok(false, `s3Dgraphy's Python answers: ${String(e.stderr ?? e.message).split("\n").filter(Boolean).pop()}`); }
   if (out) {
     ok(out.ok, "s3Dgraphy builds the delta of the series");
     const mn = out.nodes.find((n) => n.node_type === "resource" && /model/i.test(String(n.data?.resource_type ?? n.data?.dtc_kind ?? n.name)));
@@ -131,6 +132,6 @@ print(json.dumps({"ok": d.get("ok"), "nodes": nodes, "edges": edges}, default=st
     const rmIn = out.nodes.some((n) => /representation_model/.test(n.node_type)) || out.edges.some((e) => e.edge_type === "has_representation_model");
     console.log(`  · today's delta writes ${rmIn ? "an RM" : "NO RM, no document, no epoch"}: state (b) is the shape of PT113 / hat_as_representation_model`);
   }
-} else console.log("  · s3Dgraphy venv not found: parity skipped");
+} else part("venv", "parity");
 
 console.log(`check-room-media: ${checks} checks passed`);

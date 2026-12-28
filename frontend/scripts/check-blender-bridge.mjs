@@ -17,14 +17,14 @@ import { spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { skip } from "./esito.mjs";
 
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const DTC = new URL("../../../dtcstamp/", import.meta.url).pathname;
 const PY = process.env.PYTHON ?? `${S3D}.venv/bin/python`;
 if (!existsSync(PY)) {
-  console.log("blender bridge: no s3Dgraphy checkout with its venv — SKIPPED");
-  process.exit(0);
+  skip("venv", "the whole check");
 }
 const REAL = process.env.EM_BLENDER_REAL && existsSync(process.env.EM_BLENDER_REAL) ? process.env.EM_BLENDER_REAL : "";
 

@@ -14,6 +14,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
 
 const mem = new Map();
 globalThis.localStorage = {
@@ -55,7 +56,7 @@ const PY = `${S3D}.venv/bin/python`;
 /** s3Dgraphy's reading of a document: the diagnostics of property_source,
  *  validate's ok/issues, and the instances of the view */
 export function library(doc) {
-  if (!existsSync(PY)) return null;
+  if (!existsSync(PY)) { part("venv", "s3Dgraphy's reading beside ours"); return null; }
   const script = `
 import json,sys
 from s3dgraphy import api
@@ -167,6 +168,7 @@ print(json.dumps(em_bridge.property_source_op(body["doc"], body["op"], body["arg
   return JSON.parse(execFileSync(PY, ["-c", script], { input: JSON.stringify({ doc, op, args }), maxBuffer: 1 << 28,
     env: { ...process.env, PYTHONPATH: `${S3D}src` } }).toString().trim().split("\n").pop());
 }
+if (!existsSync(PY)) part("venv", "s3Dgraphy's reading beside ours");
 if (existsSync(PY)) {
   const s7 = fresh();
   const rr = PS.readFromProperty(s7, "P40", "P12");

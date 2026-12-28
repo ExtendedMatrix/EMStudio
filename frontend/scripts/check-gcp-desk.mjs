@@ -27,6 +27,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const b = await esbuild.build({
@@ -302,6 +303,6 @@ json.dump(out, open(sys.argv[1] + "/py.json", "w"))
   for (const t of ["RGT-1", "RGT-2", "OLD", "LIDAR"]) eq(M.placementOriginsOf(G1, t), py.origins[t], `PARITY · placement_origins_of(${t})`);
   eq([M.isPlaced(G1, "MODEL"), M.isMetric4(G1, "MODEL")], [py.placed, py.metric], "PARITY · is_placed, is_metric");
   eq(py.surveys, ["SURVEY"], "PARITY · has_linked_resource gcp_set → resource accepted by the datamodel, surveys_of reads it");
-} else console.log("– parity with s3Dgraphy: no ../../s3Dgraphy/.venv: skipped");
+} else part("venv", "parity with s3Dgraphy");
 
 console.log(`gcp-desk: ${checks} checks passed`);

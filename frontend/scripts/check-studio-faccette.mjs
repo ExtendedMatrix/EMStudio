@@ -41,6 +41,7 @@ import os from "node:os";
 import path from "node:path";
 import * as esbuild from "esbuild";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -341,7 +342,8 @@ for (const p of [process.env.PLAYWRIGHT_CORE, path.join(ROOT, ".claude/wip/repor
 const V15 = process.env.TEMPLU_V15 ?? path.join(os.homedir(),
   "Library/CloudStorage/OneDrive-CNR/Dottorato Bucarest/14_EM_1.6_lavoro/TempluMare_v2_for_3DR_2026-10-06/EM/TempluMare_v15.em.json");
 if (!pw || !fs.existsSync(py) || !fs.existsSync(V15)) {
-  console.log(`check-studio-faccette: ${checks} checks passed (${!pw ? "no playwright-core" : !fs.existsSync(py) ? "no s3Dgraphy venv" : "TempluMare_v15 not on this machine"}: the bridge and the page skipped)`);
+  part([!pw && "playwright", !fs.existsSync(py) && "venv", !fs.existsSync(V15) && "private"], "the bridge and the page, on Templu Mare v15");
+  console.log(`check-studio-faccette: ${checks} checks passed`);
   process.exit(0);
 }
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-faccette-")));

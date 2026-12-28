@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { skip } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -28,7 +29,7 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST)) { console.error("check-pt134: needs playwright-core and a built dist/index.html"); process.exit(1); }
+if (!pw || !fs.existsSync(DIST)) skip([!pw && "playwright", !fs.existsSync(DIST) && "build"], "the page");
 fs.mkdirSync(SHOTS, { recursive: true });
 const server = http.createServer((req, res) => { res.writeHead(200, { "Content-Type": "text/html" }); res.end(fs.readFileSync(DIST)); });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));

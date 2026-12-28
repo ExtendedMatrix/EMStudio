@@ -11,10 +11,12 @@
 // list written here, the import as a delta with its DTC, the re-import that
 // changes nothing.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
+import { ponte } from "./ponte.mjs";
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
 let n = 0;
@@ -55,11 +57,12 @@ ok(/unmapped_terms\?: \{ column: string; value: string; count: number; names: st
 ok(/details\(t\("slist\.secUnmapped"/.test(door), "the preview lists the values without a correspondence");
 ok(!/"3d_object"|"2d_object"|"engraving"|"Photo"/.test(door), "no correspondence written in TypeScript: the table is the mapping's");
 
-const BRIDGE = process.env.BRIDGE;
-if (!BRIDGE || !process.env.SL_DIR) {
-  console.log(`– check-source-list: live part skipped (BRIDGE and SL_DIR not given)`);
-} else {
-  const dir = mkdtempSync(join(process.env.SL_DIR, "slist-"));
+const SL_DIR = process.env.SL_DIR ?? realpathSync(mkdtempSync(join(tmpdir(), "em-slist-")));
+const live = await ponte([SL_DIR]);
+if (!live) part("venv", "the plan and the import through a live bridge");
+else {
+  const BRIDGE = live.url;
+  const dir = mkdtempSync(join(SL_DIR, "slist-"));
   const xlsx = join(dir, "source_list.xlsx");
   const py = process.env.PY ?? new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname;
   execFileSync(py, ["-c", `import openpyxl,sys
@@ -84,5 +87,6 @@ wb.save(sys.argv[1])`, xlsx]);
   // MICRO-PT102 · a graph born with File ▸ New has no header yet: the door reads it
   const fresh = await post({ doc: { graph: { graph_id: "new", name: "untitled graph", nodes: [], edges: [] } }, path: xlsx, plan: true });
   ok(fresh.ok && fresh.counts.new === 2, "a graph just made with File ▸ New (no header yet) is read, not refused");
+  live.stop();
 }
 console.log(`✓ check-source-list: ${n} checks passed`);

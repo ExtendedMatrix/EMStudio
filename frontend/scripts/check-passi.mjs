@@ -18,6 +18,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { studioFile } from "./studio-generico.mjs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -127,9 +129,10 @@ eq(PN.composeName("Test editor A", "nosurname"), "Test editor A", "a sentinel is
 eq(PN.composeName("Ana", "Anastasiu"), "Ana Anastasiu", "a surname that only begins like the name is still added");
 
 // the v10: the measures, and the parity with s3Dgraphy
-const V10 = process.env.V10 ?? "/tmp/mk/TempluMare_v10.em.json";
+// (the generic study when it is not given, MICRO-PT141: D.50 has a date, the others have none)
+const V10 = process.env.V10 ?? studioFile().file;
 const S3D = path.resolve(new URL("../../../s3Dgraphy", import.meta.url).pathname);
-if (fs.existsSync(V10)) {
+{
   const cont = JSON.parse(fs.readFileSync(V10, "utf8"));
   const gid = cont.active_graph_id ?? Object.keys(cont.graphs)[0];
   const doc = { header: cont.header, graph: cont.graphs[gid] };
@@ -138,6 +141,7 @@ if (fs.existsSync(V10)) {
   const ts = Object.fromEntries(models.map((m) => [m.id, P.acquiredOf(ix, m.id).from]));
   const tally = (o) => Object.values(o).reduce((a, v) => ({ ...a, [v ?? "none"]: (a[v ?? "none"] ?? 0) + 1 }), {});
   console.log(`  v10: ${models.length} representations, acquired from ${JSON.stringify(tally(ts))}`);
+  ok(new Set(Object.values(ts)).size >= 2, "representations acquired from more than one place (or none)");
   const author = doc.graph.nodes.find((n) => n.node_type === "author" && n.data?.orcid === "0000-0002-5065-7970");
   if (author) eq(PN.composeName(author.data.name, author.data.surname), "Emanuel Demetrescu", "v10: the author's name, the surname once (the data untouched)");
   const PY = [path.join(S3D, ".venv/bin/python"), "python3"].find((p) => p === "python3" || fs.existsSync(p));
@@ -151,6 +155,6 @@ print(json.dumps({i: A.acquired_of(g,i)['from'] for i in ids}))`;
     const py = JSON.parse(execFileSync(PY, ["-c", code, V10], { env: { ...process.env, PYTHONPATH: path.join(S3D, "src") } }).toString());
     eq(Object.keys(py).length, models.length, "v10: as many representations in s3Dgraphy");
     for (const m of models) eq(ts[m.id], py[m.id] ?? null, `v10 ${m.name}: acquired from ${ts[m.id]}, as s3Dgraphy`);
-  }
+  } else part("venv", "parity with s3Dgraphy's attribution.py");
 }
 console.log(`check-passi: ${checks} checks passed`);

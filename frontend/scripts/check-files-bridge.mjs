@@ -14,16 +14,17 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { skip, part } from "./esito.mjs";
+import { addon } from "./ponte.mjs";
 
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const DTC = new URL("../../../dtcstamp/", import.meta.url).pathname;
 const PY = process.env.PYTHON ?? `${S3D}.venv/bin/python`;
 if (!existsSync(PY)) {
-  console.log("files bridge: no s3Dgraphy checkout with its venv — SKIPPED");
-  process.exit(0);
+  skip("venv", "the whole check");
 }
-const GLTFPACK = process.env.EM_GLTFPACK && existsSync(process.env.EM_GLTFPACK) ? process.env.EM_GLTFPACK : "";
+const GLTFPACK = process.env.EM_GLTFPACK === undefined ? addon("gltfpack") : existsSync(process.env.EM_GLTFPACK) ? process.env.EM_GLTFPACK : "";
 
 let checks = 0;
 const fails = [];
@@ -89,7 +90,7 @@ try {
     ok(dry.j.tool === null, "without gltfpack the dry run says the tool is not here");
     const run = await post("/fs/optimize", { sources: [src], lod: "lod4", destination: "web" });
     ok(run.status === 501 && /gltfpack/.test(run.j.error ?? ""), "without gltfpack the run is refused with the reason");
-    console.log("  · EM_GLTFPACK not set: the run itself is not checked here");
+    part("tool", "the run itself: gltfpack (./em.sh gltfpack)");
   } else {
     ok(/gltfpack/.test(dry.j.tool?.version ?? ""), `the tool and its version (${dry.j.tool?.version})`);
     const run = await post("/fs/optimize", { sources: [src], lod: "lod4", destination: "web", ratio: 0.5 });

@@ -18,16 +18,17 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { deflateSync } from "node:zlib";
+import { skip, part } from "./esito.mjs";
+import { addon } from "./ponte.mjs";
 
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const DTC = new URL("../../../dtcstamp/", import.meta.url).pathname;
 const PY = process.env.PYTHON ?? `${S3D}.venv/bin/python`;
 if (!existsSync(PY)) {
-  console.log("optimize bridge: no s3Dgraphy checkout with its venv — SKIPPED");
-  process.exit(0);
+  skip("venv", "the whole check");
 }
-const GLTFPACK = process.env.EM_GLTFPACK && existsSync(process.env.EM_GLTFPACK) ? process.env.EM_GLTFPACK : "";
+const GLTFPACK = process.env.EM_GLTFPACK === undefined ? addon("gltfpack") : existsSync(process.env.EM_GLTFPACK) ? process.env.EM_GLTFPACK : "";
 const ZIP = process.env.GLTFPACK_ZIP && existsSync(process.env.GLTFPACK_ZIP) ? process.env.GLTFPACK_ZIP : "";
 
 let checks = 0;
@@ -130,7 +131,7 @@ try {
       ok(dry.j.tool?.addon === true, "the dry run finds gltfpack in the add-ons folder");
       const rm = await post("/jobs", { kind: "addon", id: "gltfpack", step: "remove" });
       ok(rm.j.addon?.installed === null && !existsSync(now.installed.path), "removed: the folder is gone");
-    } else console.log("  · GLTFPACK_ZIP not given: the real install is not checked");
+    } else part("option", "the real install of gltfpack: GLTFPACK_ZIP, the official zip");
   }
   bridge.proc.kill();
 
@@ -224,7 +225,7 @@ try {
     ok(pv.state === "done" && pv.result?.path === `${ts}.3tz` && existsSync(`${ts}.3tz`), "the .3tz written by a job beside its folder");
     ok(/^sha256:/.test(pv.result.content_digest?.digest ?? "") || pv.result.content_digest?.digest, "with its content digest");
     bridge.proc.kill();
-  } else console.log("  · EM_GLTFPACK not given: the real variant, the version and the .3tz job are not checked");
+  } else part("tool", "the real variant, the version, the .3tz job: gltfpack (./em.sh gltfpack)");
 } finally {
   try { bridge?.proc.kill(); } catch { /* gone */ }
 }

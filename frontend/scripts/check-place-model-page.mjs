@@ -21,6 +21,7 @@ import { createServer } from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { skip, part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist/index.html");
@@ -38,7 +39,7 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST)) { console.log("– check-place-model-page: no playwright-core or no dist: skipped"); process.exit(0); }
+if (!pw || !fs.existsSync(DIST)) skip([!pw && "playwright", !fs.existsSync(DIST) && "build"], "the whole check");
 
 // ── a glb of a known wrong scale: a box 2.734 × 0.5 × 1.0 units (glTF, Y up) ──
 const WRONG = 2.734;
@@ -394,5 +395,5 @@ print(json.dumps({"metric": is_metric(g, "MODEL"), "origin": scale_origin_of(g, 
   const r = JSON.parse(out.trim().split("\n").pop());
   ok(r.metric === true && r.origin === "prior", "s3Dgraphy reads the saved document: is_metric true (the placement gone back to, in force), the first one's scale_origin_of prior");
   ok(/-registration-1$/.test(r.reg_of), `s3Dgraphy's registration_of takes the last added (${r.reg_of}, «Go back to this one»), the one the page draws`);
-}
+} else part("venv", "s3Dgraphy reads the saved document");
 console.log(`place-model-page: ${checks} checks passed`);

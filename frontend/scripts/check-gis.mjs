@@ -20,6 +20,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
@@ -70,6 +71,7 @@ eq(geo.points, [1, 487.5, -1], "a point without a height lies on the ground give
 eq(geo.segments.length / 6, 4, "two segments of the line, two of the ring");
 eq(geo.labels.map((l) => l.text), ["R1", "L"], "a label per feature with a key");
 
+if (!existsSync(`${S3D}src`)) { part("venv", "the bridge"); console.log(`gis: ${checks} checks passed`); process.exit(0); }
 // ── 2 · a bridge, for real ──────────────────────────────────────────────────
 const dir = realpathSync(mkdtempSync(`${tmpdir()}/gis-`));
 const gen = spawnSync(PY, ["-c", `

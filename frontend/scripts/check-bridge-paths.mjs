@@ -12,13 +12,15 @@
 // What it cannot prove here: a real Windows (the `\\?\` path opened by the OS,
 // LongPathsEnabled off, a real Files On-Demand placeholder). Left to E.D.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { skip } from "./esito.mjs";
 
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = process.env.PYTHON ?? "python3";
+if (!existsSync(`${S3D}src`)) skip("venv", "the whole check");
 
 let checks = 0;
 const fails = [];

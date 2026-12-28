@@ -1,9 +1,11 @@
 // MICRO-PT132 · parity of src/space-admission.ts with s3Dgraphy COL1 (the 58 shared cases).
 //   node scripts/check-space-admission.mjs
 import * as esbuild from "esbuild"; import fs from "node:fs";
+import { skip } from "./esito.mjs";
 const SRC = new URL("../src/", import.meta.url).pathname;
 const b = await esbuild.build({ stdin: { contents: `export * from "./space-admission";`, resolveDir: SRC, loader: "ts" }, bundle: true, format: "esm", write: false, logLevel: "silent" });
 const M = await import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
+if (!fs.existsSync(new URL("../../../s3Dgraphy/tests/fixtures/space-admission-parity.json", import.meta.url))) skip("venv", "the shared cases, which are s3Dgraphy's");
 const F = JSON.parse(fs.readFileSync(new URL("../../../s3Dgraphy/tests/fixtures/space-admission-parity.json", import.meta.url),"utf8"));
 let bad=0;
 for (const c of F.cases) {

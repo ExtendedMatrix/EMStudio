@@ -20,24 +20,21 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { skip } from "./esito.mjs";
+import { studioFile } from "./studio-generico.mjs";
 
 const FE = fileURLToPath(new URL("..", import.meta.url));
 const VITE = join(FE, "node_modules/vite/bin/vite.js");
-const DOC = process.env.NARR_V9 ?? "/tmp/nvmod/T/EM/TempluMare_v9.em.json";
+const DOC = process.env.NARR_V9 ?? studioFile().file;   // the generic study, or a real copy
 const CHR = process.env.CHR ??
   `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
-if (!existsSync(DOC)) {
-  console.log(`– check-narrative-menu: no copy of Templu Mare v9 at ${DOC} (NARR_V9): skipped`);
-  process.exit(0);
-}
 const loadPw = async () => {
   for (const t of [process.env.PLAYWRIGHT_CORE, "playwright-core",
     new URL("../../.claude/wip/reports/2026-10-08-audit-interazioni/node_modules/playwright-core/index.js", import.meta.url).pathname]) {
     if (!t) continue;
     try { const m = await import(t); return m.chromium ? m : m.default; } catch { /* next */ }
   }
-  console.error("✗ the check could not run: playwright-core not found (PLAYWRIGHT_CORE)");
-  process.exit(2);
+  skip("playwright", "the menus of the Narrative");
 };
 const { chromium } = await loadPw();
 const freePort = () => new Promise((res, rej) => {

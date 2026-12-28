@@ -7,9 +7,10 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
@@ -60,6 +61,7 @@ eq(wanted, level, "BRIDGE_LEVEL_WANTED (main.ts) is the bridge's BRIDGE_LEVEL");
 // a real bridge says its level where the page reads it
 const freePort = () => new Promise((res) => { const s = createServer(); s.listen(0, () => { const p = s.address().port; s.close(() => res(p)); }); });
 const port = await freePort();
+if (!existsSync(`${S3D}src`)) { part("venv", "the bridge that answers"); console.log(`bridge-level: ${checks} checks passed`); process.exit(0); }
 const dir = realpathSync(mkdtempSync(`${tmpdir()}/level-`));
 const br = spawn(PY, [`${TOOLS}em_bridge.py`, "--port", String(port), "--s3dgraphy", `${S3D}src`],
   { env: { ...process.env, EM_BRIDGE_STATE_DIR: `${dir}/.state`, EM_BRIDGE_PARENT_PID: "" }, stdio: "ignore" });

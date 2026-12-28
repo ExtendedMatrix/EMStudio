@@ -29,6 +29,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -87,7 +88,8 @@ for (const t of [process.env.PLAYWRIGHT_CORE, "playwright-core",
   try { const m = await import(t); pw = m.chromium ? m : m.default; break; } catch { /* next */ }
 }
 if (!fs.existsSync(py) || !pw) {
-  console.log(`check-script-forms: ${checks} checks passed (${!pw ? "no playwright-core" : `no s3Dgraphy venv at ${py}`}: the page part skipped)`);
+  part([!pw && "playwright", !fs.existsSync(py) && "venv"], "the page part");
+  console.log(`check-script-forms: ${checks} checks passed`);
   process.exit(0);
 }
 const CHR = process.env.CHR ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
@@ -100,6 +102,7 @@ fs.copyFileSync(path.join(FE, "testdata/spazio.em.json"), DOC);
 fs.copyFileSync(path.join(FE, "testdata/chronology-overlaps.em.json"), path.join(study, "other.em.json"));
 const GRAPHML = path.join(S3D, "tests/fixtures/epochs_partial_dates.graphml");
 if (fs.existsSync(GRAPHML)) fs.copyFileSync(GRAPHML, path.join(study, "imported.graphml"));
+else part("venv", "importGraphml: s3Dgraphy's GraphML fixture");
 // a 1×1 PNG, two of them: the door's files
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 fs.writeFileSync(path.join(study, "foto1.png"), PNG);

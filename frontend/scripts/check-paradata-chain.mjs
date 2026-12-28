@@ -17,6 +17,7 @@ import { mkdtempSync, writeFileSync, readFileSync as readF, appendFileSync, real
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { createServer } from "node:net";
+import { part } from "./esito.mjs";
 
 const mem = new Map();
 globalThis.localStorage = {
@@ -72,7 +73,7 @@ const S3D = new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = `${S3D}.venv/bin/python`;
 /** ask s3Dgraphy (when its venv is there) a question about a document */
 function py(doc, expr) {
-  if (!existsSync(PY)) return undefined;
+  if (!existsSync(PY)) { part("venv", "s3Dgraphy's own answers beside ours"); return undefined; }
   const script = `
 import json,sys
 from s3dgraphy import api
@@ -210,7 +211,7 @@ print(json.dumps(api.validate(g)["info"]))`;
     eq(got.length, 1, "s3Dgraphy's api.validate lists the same ONE info");
     ok(got[0].includes("USV106.01") && got[0].includes("USV106") && got[0].includes("height"),
        "…about the same extractor, unit and property");
-  } else console.log("  (s3Dgraphy venv not found: the Python comparison is skipped)");
+  } else part("venv", "the Python comparison");
 }
 
 // ── a reading with no source name stays Temp<n> ─────────────────────────────
@@ -329,7 +330,7 @@ print(json.dumps(api.validate(g)["info"]))`;
 // ── fase 6 · a GROUP stamp on three files writes three receipts ────────────
 {
   const BR = new URL("../../tools/em_bridge.py", import.meta.url).pathname;
-  if (!existsSync(PY)) console.log("  (s3Dgraphy venv not found: the stamp round trip is skipped)");
+  if (!existsSync(PY)) part("venv", "the stamp round trip");
   else {
     const dir = realpathSync(mkdtempSync(`${tmpdir()}/catena-stamp-`)); // /var → /private/var
     const files = ["prospetto_01.jpg", "prospetto_02.jpg", "prospetto_03.jpg"].map((n, i) => {
@@ -420,7 +421,7 @@ print(json.dumps(api.validate(g)["info"]))`;
 // SPAZIO (node datamodel 1.6.15): the three 3D kinds carry their vertices in
 // `data.coords` — no shape, no glb.
 const pyRun = (payload, body) => {
-  if (!existsSync(PY)) return undefined;
+  if (!existsSync(PY)) { part("venv", "s3Dgraphy's own answers beside ours"); return undefined; }
   const script = `
 import json,sys
 from s3dgraphy import api
@@ -510,7 +511,7 @@ for (const [kind, on, trace, pyGeomIn] of PLACES) {
     ok(N(st, old) && chain.geometryOf(st.doc, r.extractorId).regionId === old, "line · undo brings the old place back");
   }
 }
-if (!existsSync(PY)) console.log("  (s3Dgraphy venv not found: the comparison with api.place_reading is skipped)");
+if (!existsSync(PY)) part("venv", "the comparison with api.place_reading");
 {
   // more than the datamodel's threshold is not a trace: refused, said
   const st = withModel(fresh());

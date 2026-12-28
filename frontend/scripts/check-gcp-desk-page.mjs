@@ -31,6 +31,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
+import { skip, part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist/index.html");
@@ -48,7 +49,7 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST)) { console.log("– check-gcp-desk-page: no playwright-core or no dist: skipped"); process.exit(0); }
+if (!pw || !fs.existsSync(DIST)) skip([!pw && "playwright", !fs.existsSync(DIST) && "build"], "the whole check");
 
 // ── the model: a box 4 × 1.5 × 3 (glTF, Y up) = x 0..4, y −3..0, z 0..1.5 in the data's frame ──
 function boxGlb(sx, sy, sz) {
@@ -364,5 +365,5 @@ print(json.dumps({"origins": placement_origins_of(g, rgt["id"]), "placed": is_pl
   const r = JSON.parse(out.trim().split("\n").pop());
   ok(Object.values(r.origins).every((o) => o === "control") && r.placed && r.metric && r.solvable,
     "s3Dgraphy reads the saved document: placement_origins_of control × 4, is_placed, is_metric; the registration and the set valid");
-}
+} else part("venv", "s3Dgraphy reads the saved document");
 console.log(`gcp-desk-page: ${checks} checks passed`);

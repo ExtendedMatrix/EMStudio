@@ -12,7 +12,9 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { part } from "./esito.mjs";
+import { ponte } from "./ponte.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ entryPoints: [`${SRC}tiles3tz.ts`], bundle: true, format: "esm", write: false });
@@ -52,7 +54,7 @@ function fileSource(path) {
 // ── the conformance cases of dtcstamp ───────────────────────────────────────
 const CONF = process.env.DTCSTAMP_CONFORMANCE ?? new URL("../../../dtcstamp/conformance/", import.meta.url).pathname;
 for (const [caseFile, key] of [["20-tileset-folder-and-3tz.json", "20"], ["23-tileset-non-ascii-name.json", "23"]]) {
-  if (!existsSync(CONF + caseFile)) { console.log(`  (skipped: ${CONF}${caseFile})`); continue; }
+  if (!existsSync(CONF + caseFile)) { part("sibling", `dtcstamp's conformance case ${caseFile}`); continue; }
   const c = JSON.parse(readFileSync(CONF + caseFile, "utf8"));
   const text = JSON.stringify(c);
   const data = readdirSync(`${CONF}data`).filter((f) => f.endsWith(".3tz")).find((f) => text.includes(f));
@@ -112,13 +114,12 @@ if (existsSync(`${BASE}/TempluMare_cesium.3tz`)) {
   ok(viaIndex && Buffer.compare(Buffer.from(viaIndex), readFileSync(`${BASE}/TempluMare_cesium/Data/c01/e0222.b3dm`)) === 0,
     "…and a tile read through the index = the folder's");
   console.log(`  TempluMare.3tz: open ${tOpen.toFixed(1)} ms (${a.stats.openReads} reads), one tile ${tTile.toFixed(1)} ms`);
-} else console.log(`  (skipped: ${BASE}/TempluMare_cesium.3tz not here)`);
+} else part("private", "TempluMare_cesium.3tz beside its folder");
 
 // ── HTTP: the bridge answers Range; a server that does not is downloaded once ─
-const BRIDGE = process.env.BRIDGE ?? "http://localhost:8791";
-let bridgeUp = false;
-try { bridgeUp = (await fetch(`${BRIDGE}/health`)).ok; } catch { /* not here */ }
-if (bridgeUp && existsSync(`${BASE}/TempluMare_cesium.3tz`)) {
+const live = existsSync(`${BASE}/TempluMare_cesium.3tz`) ? await ponte([realpathSync(BASE)]) : null;
+if (live) {
+  const BRIDGE = live.url;
   const url = `${BRIDGE}/fs/file?path=${encodeURIComponent(`${BASE}/TempluMare_cesium.3tz`)}`;
   const f = (u, init = {}) => fetch(u, { ...init, headers: { ...(init.headers ?? {}), origin: "http://localhost:5231" } });
   const r = await f(url, { headers: { Range: "bytes=0-9" } });
@@ -129,11 +130,12 @@ if (bridgeUp && existsSync(`${BASE}/TempluMare_cesium.3tz`)) {
   eq(a.stats.entries, 7302, "…and the archive opens THROUGH the bridge, by ranges");
   ok(src.describe().ranges === true && src.describe().downloaded < 1024 * 1024,
     `…reading ${src.describe().downloaded} B, not 199 MB`);
-} else console.log(`  (skipped: no bridge at ${BRIDGE})`);
+  live.stop();
+} else part(existsSync(`${BASE}/TempluMare_cesium.3tz`) ? "venv" : "private", "TempluMare_cesium.3tz through the bridge, by ranges");
 {
   // a server that ignores Range (StratiGraph Server's get_asset, measured): 200
   // with everything — kept and sliced, one download
-  const small = readdirSync(`${CONF}data`).find((f) => f.endsWith(".3tz"));
+  const small = existsSync(`${CONF}data`) && readdirSync(`${CONF}data`).find((f) => f.endsWith(".3tz"));
   if (small) {
     const bytes = readFileSync(`${CONF}data/${small}`);
     let calls = 0;

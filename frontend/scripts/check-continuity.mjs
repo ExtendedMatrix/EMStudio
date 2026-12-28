@@ -12,6 +12,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ entryPoints: [`${SRC}continuity.ts`], bundle: true, format: "esm", write: false });
@@ -181,7 +182,7 @@ print(json.dumps({b: end_of_unit(g, b) for b in ["B1", "B2", "B3", "B4"]}))`;
       const pick = (x) => x && { unit: x.unit, units: x.units, end_reason: x.end_reason, cidoc_class: x.cidoc_class, epoch: x.epoch, epoch_rule: x.epoch_rule, start: x.start, end: x.end };
       eq(pick(got[b]), pick(py[b]), `${b}: EMStudio reads the end as s3Dgraphy does`);
     }
-  } else console.log("  (s3Dgraphy venv not found: the oracle is skipped)");
+  } else part("venv", "the oracle");
 }
 
 console.log(`check-continuity: ${checks} checks ✓`);

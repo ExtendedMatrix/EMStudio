@@ -28,6 +28,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const ROOT = path.resolve(SRC, "../..");
@@ -430,7 +431,8 @@ why = null;
 const S3D = process.env.S3D ?? path.resolve(ROOT, "../s3Dgraphy");
 const py = path.join(S3D, ".venv/bin/python");
 if (!fs.existsSync(py)) {
-  console.log(`check-console: ${checks} checks passed (no s3Dgraphy venv at ${py}: the live part skipped)`);
+  part("venv", "the live part");
+  console.log(`check-console: ${checks} checks passed`);
   process.exit(0);
 }
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });

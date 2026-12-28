@@ -20,9 +20,10 @@
 //     stamps (the bridge's sha256, routed here) and links it, one undo step.
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { N as SIZE, NAME, graphOf, studio } from "./studio-generico.mjs";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const FE = fileURLToPath(new URL("..", import.meta.url));
 const SRC = join(FE, "src");
@@ -149,8 +150,17 @@ const labels = (rows) => rows.map((r) => `${"  ".repeat(r.depth)}${r.label}${r.c
 }
 
 // ── 1c · Templu Mare v11 ────────────────────────────────────────────────────
+// (without a real copy: the generic study's D.50, MICRO-PT141)
+{
+  const g = graphOf(studio());
+  const d = g.nodes.find((n) => n.name === NAME.surveyDoc);
+  const h = A.documentHoldings(g, d.id);
+  eq(A.holdingLine(A.holdingCounts(h), W), `${SIZE.survey} models and 1 tileset linked · ${SIZE.survey + 1} of ${SIZE.survey + 1} files stamped`, `the study's ${NAME.surveyDoc}`);
+  eq(h.tilesets.map((t) => [t.groupName, t.models]), [[NAME.survey, SIZE.survey + 1]], "…its tileset is the container's, the photographs' model in it too");
+  ok(!g.edges.some((e) => e.source === d.id && e.edge_type === "has_linked_resource"), "…and it links no file of its own (why the Archive said «No file yet»)");
+}
 const V = process.env.EM_V9;
-if (V && existsSync(V)) {
+if (V) {
   const j = JSON.parse(readFileSync(V, "utf8"));
   const g = j.graph ?? Object.values(j.graphs)[0];
   const d01 = g.nodes.find((n) => n.node_type === "document" && n.name === "D.01");
@@ -164,9 +174,11 @@ if (V && existsSync(V)) {
 console.log(`archive-outliner (node): ${checks} checks passed`);
 
 // ── 2 · the page ────────────────────────────────────────────────────────────
-const { bench } = await import("./page-bench.mjs");
-const B = await bench("check-archive-outliner (page)");
+const { bench, REAL, V9 } = await import("./page-bench.mjs");
+const B = await bench("check-archive-outliner", { only: "the page", bridge: true });
 if (!B) process.exit(0);
+// the survey's document: the study's D.50, on a real copy of Templu Mare D.01
+const DOC = REAL ? "D.01" : NAME.surveyDoc, HELD = REAL ? 10 : SIZE.survey;
 const fails = [];
 const pk = (c, what) => { if (c) checks++; else fails.push(what); };
 try {
@@ -189,27 +201,28 @@ try {
   const types = await page.evaluate(() => [...document.querySelectorAll(".uo-row.uo-group")].map((e) => e.querySelector(".uo-label")?.textContent));
   pk(types.includes("Modelli e tileset") && types.includes("PDF"), `by type (${types.join(", ")})`);
   // D.01: the Archive's card and the Sources' Inspector say the same line
-  const d01 = await page.evaluate(() => window.__EM_DRAG__.uoRows().find((r) => r.docDrop && r.label === "D.01")?.id ?? null);
-  pk(!!d01, "D.01 is a row of the index");
+  const d01 = await page.evaluate((name) => window.__EM_DRAG__.uoRows().find((r) => r.docDrop && r.label === name)?.id ?? null, DOC);
+  pk(!!d01, `${DOC} is a row of the index`);
   await page.evaluate((id) => document.querySelector(`.uo-row[data-doc-row="1"][data-id="${CSS.escape(id)}"]`)?.click(), d01);
   await page.waitForTimeout(900);
   const card = await page.evaluate(() => {
     const c = document.querySelector(".dcard");
     return c ? { line: c.querySelector("[data-doc-holdings]")?.textContent ?? "", text: c.textContent } : null;
   });
-  pk(card && /10 modelli e 1 tileset legati · 11 di 11 file timbrati/.test(card.line), `Archive's card: what D.01 holds (${card?.line})`);
+  pk(card && card.line.includes(`${HELD} modelli e 1 tileset legati · ${HELD + 1} di ${HELD + 1} file timbrati`), `Archive's card: what D.01 holds (${card?.line})`);
   pk(card && !/Nessun file ancora|No file yet/i.test(card.text), `…no «No file yet» any more (${card?.text?.slice(0, 160)})`);
   pk((await page.evaluate(() => window.__EM_DRAG__.selected())).includes(d01), "the selection is D.01 (shared with the Inspector)");
-  // B · with a bridge serving the survey's folder (BRIDGE, its fs-root holding
-  // the copy's ../RB): Files goes there, D.01's first file selected
-  if (process.env.BRIDGE && process.env.ARC_RB) {
+  // B · the bridge serves the survey's folder (the document's ../RB): Files goes
+  // there, the document's first file selected
+  {
+    const RB = process.env.ARC_RB ?? join(dirname(dirname(V9)), "RB");
     await page.waitForTimeout(1500);
     const at = await page.evaluate(() => window.__EM_DRAG__.storageAt());
-    pk(at.length && at.some((w) => w.path === null ? false : w.path.replace(/\/+$/, "") === process.env.ARC_RB.replace(/\/+$/, "")),
-      `Files shows D.01's folder (${JSON.stringify(at)})`);
-    pk(at.some((w) => /TempluMare_2021\.blend$/.test(String(w.selected))), `…its file selected, the chain DTC follows it (${JSON.stringify(at)})`);
+    pk(at.length && at.some((w) => w.path === null ? false : w.path.replace(/\/+$/, "") === RB.replace(/\/+$/, "")),
+      `Files shows the document's folder (${JSON.stringify(at)})`);
+    pk(at.some((w) => (REAL ? /TempluMare_2021\.blend$/ : /Muro_\d\.glb$/).test(String(w.selected))), `…its file selected, the chain DTC follows it (${JSON.stringify(at)})`);
     const shelf = await page.evaluate(() => document.querySelector("[data-shelf-doc]")?.textContent ?? null);
-    pk(shelf && /File di D\.01/.test(shelf) && /OB_EST_L/.test(shelf), `the Shelf lists D.01's files (${shelf?.slice(0, 140)})`);
+    pk(shelf && shelf.includes(`File di ${DOC}`) && (REAL ? /OB_EST_L/ : /Muro_\d/).test(shelf), `the Shelf lists the document's files (${shelf?.slice(0, 140)})`);
   }
   await page.evaluate(() => document.querySelector('#workspace-bar .ws-tab[data-ws="provenance"]')?.click());
   await page.waitForTimeout(2500);

@@ -1,6 +1,6 @@
 // MICRO-PL002 · executable check of src/sheet-print.ts — «Stampa schede».
 //
-//   node scripts/check-sheet-print.mjs        (V10=<TempluMare_v10.em.json> for §2–§3)
+//   node scripts/check-sheet-print.mjs        (§2–§3 on the generic study; V10=<a real copy>, OUT=<a folder: the sheets written there>)
 //
 //  1 · the pure pieces: numbers and ranges, the orders, the pages, the file
 //      name, the sheets joined (recto only), the batches, a sheet's state;
@@ -16,6 +16,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { studioFile } from "./studio-generico.mjs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -63,8 +65,7 @@ eq(SP.sheetStateOf([{ fid: "us", state: "filled" }, { fid: "x", state: "empty" }
 eq(SP.sheetStateOf([{ fid: "us", state: "empty" }, { fid: "x", state: "filled" }], req), "todo", "a required box empty: to complete");
 
 // ── 2 · the v10
-const V10 = process.env.V10 ?? "/tmp/pl002/T/TempluMare_v10.em.json";
-if (!fs.existsSync(V10)) { console.log(`  (no v10 at ${V10}: §2–§3 skipped)`); console.log(`sheet-print: ${checks} checks passed`); process.exit(0); }
+const V10 = process.env.V10 ?? studioFile().file;   // the generic study, or a real copy
 const cont = JSON.parse(fs.readFileSync(V10, "utf8"));
 const gid = cont.active_graph_id ?? Object.keys(cont.graphs)[0];
 const G = cont.graphs[gid].graph ?? cont.graphs[gid];
@@ -82,12 +83,13 @@ eq(pick({}).length, units.length, "no criterion: all");
 const rsf = pick({ types: ["RSF"] });
 eq(rsf.length, nodes.filter((n) => n.node_type === "RSF").length, "type RSF");
 eq(rsf.map((u) => u.name), [...rsf.map((u) => u.name)].sort(), "RSF by number");
-eq(pick({ types: ["RSF"], numbers: "8" }).map((u) => u.name), ["RSF008"], "RSF + number 8: RSF008");
+eq(pick({ types: ["RSF"], numbers: "4" }).map((u) => u.name), ["RSF004"], "RSF + number 4: RSF004");
 eq(pick({ types: ["RSF"], numbers: "2-4" }).map((u) => u.name), ["RSF002", "RSF003", "RSF004"], "RSF + range 2-4");
-const iuno = pick({ text: "iuno regina" }).map((u) => u.name);
-ok(iuno.includes("RSF008"), `the words «iuno regina» find RSF008 (${iuno.join(", ")})`);
-const sel = new Set([byName.get("RSF008").id, byName.get("RSF001").id]);
-eq(pick({ scope: "selection" }, sel).map((u) => u.name), ["RSF001", "RSF008"], "the selection");
+const WORDS = "word prova";
+const iuno = pick({ text: WORDS }).map((u) => u.name);
+ok(iuno.includes("RSF003"), `the words «${WORDS}» find RSF003 (${iuno.join(", ")})`);
+const sel = new Set([byName.get("RSF004").id, byName.get("RSF001").id]);
+eq(pick({ scope: "selection" }, sel).map((u) => u.name), ["RSF001", "RSF004"], "the selection");
 const epochIds = [...new Set(units.flatMap((u) => u.epochs))];
 ok(epochIds.length >= 2, `epochs to choose from: ${epochIds.length}`);
 const e0 = epochIds[0];
@@ -127,6 +129,11 @@ const tools = path.resolve(new URL("../../tools", import.meta.url).pathname);
 const records = rsf.map((u) => S.recordOf(def, S.readUnit(def, { nodes, edges }, u.id, "it")));
 // the bridge's Python (EMStudio has no venv: s3Dgraphy's, as the bridges run)
 const PY = process.env.BRIDGE_PY ?? [path.resolve(tools, "../../s3Dgraphy/.venv/bin/python")].find((p) => fs.existsSync(p)) ?? "python3";
+if (PY === "python3") {
+  part("venv", "the batch printed by the vendored renderer");
+  console.log(`sheet-print: ${checks} checks passed`);
+  process.exit(0);
+}
 const code = `import json,sys; sys.path.insert(0, ${JSON.stringify(tools)}); import em_sheet
 body=json.load(sys.stdin); s,o=em_sheet.render_sheet(body); o.pop("pdfs", None)
 import stratigraph_templates; o["from"]=stratigraph_templates.__file__; print(json.dumps({"s":s,"o":o}))`;
@@ -140,9 +147,9 @@ eq((all.match(/<section class="sheet"/g) ?? []).length, 2 * rsf.length, `${rsf.l
 eq((SP.joinSheets(r.o.htmls, "recto", "x").match(/<section class="sheet"/g) ?? []).length, rsf.length, "recto only");
 ok(!/\(\s*\)/.test(all.replace(/<style>[\s\S]*?<\/style>/, "")), "no «()» left by a missing field");
 ok(/\.sheet \{ padding-right: 1\.5mm;/.test(all), "the sheet's slack on the right (WebKit's print)");
-ok(all.includes("RSF008"), "RSF008 among them");
-fs.mkdirSync("/tmp/pl002/out", { recursive: true });
-fs.writeFileSync("/tmp/pl002/out/rsf-batch.html", all);
+ok(all.includes("RSF004"), "RSF004 among them");
+const OUT = process.env.OUT ?? null;
+if (OUT) { fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, "rsf-batch.html"), all); }
 const allUnits = SP.orderUnits(units, "number");
 const big = SP.batches(allUnits.map((u) => S.recordOf(def, S.readUnit(def, { nodes, edges }, u.id, "it"))), 20);
 const htmls = [];
@@ -153,5 +160,5 @@ for (const b of big) {
   htmls.push(...rr.o.htmls);
 }
 eq(htmls.length, units.length, `all ${units.length} units drawn in ${big.length} batches (${Date.now() - t1} ms)`);
-fs.writeFileSync("/tmp/pl002/out/v10-all.html", SP.joinSheets(htmls, "both", "ICCD US 2021 · v10 · all"));
+if (OUT) fs.writeFileSync(path.join(OUT, "all.html"), SP.joinSheets(htmls, "both", "ICCD US 2021 · v10 · all"));
 console.log(`sheet-print: ${checks} checks passed`);

@@ -29,6 +29,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const ROOT = path.resolve(SRC, "../..");
@@ -271,6 +272,6 @@ print(json.dumps(out))`;
   eq(out.bad.slice(0, 2), [422, "repo_url_bad"], "an address that is not a repository's: refused");
   ok(/non è l'indirizzo di un repository/.test(out.bad[2]), "…in Italian");
   fs.rmSync(dir, { recursive: true, force: true });
-} else console.log("  (s3Dgraphy .venv or em-profiles not found: the bridge part skipped)");
+} else part([!fs.existsSync(py) && "venv", !fs.existsSync(path.join(PROFILES, "examples/facemesh_fit")) && "sibling"], "the bridge part");
 
 console.log(`check-repositories: ${checks} checks passed`);

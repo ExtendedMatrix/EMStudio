@@ -36,6 +36,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as esbuild from "esbuild";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -155,7 +156,8 @@ for (const t of [process.env.PLAYWRIGHT_CORE, "playwright-core",
   try { const m = await import(t); pw = m.chromium ? m : m.default; break; } catch { /* next */ }
 }
 if (!fs.existsSync(py) || !pw) {
-  console.log(`check-functional-overlay: ${checks} checks passed (${!pw ? "no playwright-core" : `no s3Dgraphy venv at ${py}`}: the bridge and the page skipped)`);
+  part([!pw && "playwright", !fs.existsSync(py) && "venv"], "the bridge and the page");
+  console.log(`check-functional-overlay: ${checks} checks passed`);
   process.exit(0);
 }
 const CHR = process.env.CHR ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
@@ -481,11 +483,12 @@ if (REAL) {
     eq(await r3.page.locator(".fo-empty-row [data-fo-empty-act]").evaluateAll((bs) => bs.map((b) => b.dataset.foEmptyAct)), ["read-as", "workspace"],
        "MF06 · no proof file beside: no «Apri il file di prova»");
     await r3.ctx.close();
-  } else console.log(`check-functional-overlay: MF06 · no ${V11}: the graph with no functional unit skipped`);
+  } else part("private", `MF06 · the graph with no functional unit: ${path.basename(V11)}`);
   mf06 = checks - c0;
 }
 await browser.close();
 stop();
 if (mf06) console.log(`check-functional-overlay: MF06 · ${mf06} checks`);
-console.log(`check-functional-overlay: ${checks} checks passed${measure ? ` · §C Templu Mare fu-prova: ${JSON.stringify(measure)}` : " (no FU_PROVA: the real case skipped)"}`);
+if (!measure) part("private", "the real case: Templu Mare fu-prova");
+console.log(`check-functional-overlay: ${checks} checks passed${measure ? ` · §C Templu Mare fu-prova: ${JSON.stringify(measure)}` : ""}`);
 process.exit(0);

@@ -26,6 +26,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const ROOT = path.resolve(SRC, "../..");
@@ -194,7 +195,7 @@ for (const k of keys) {
 const S3D = process.env.S3D ?? path.resolve(ROOT, "../s3Dgraphy");
 const py = path.join(S3D, ".venv/bin/python");
 if (!fs.existsSync(py)) {
-  console.log("  (s3Dgraphy's .venv not found: the library's part skipped)");
+  part("venv", "the library's part");
 } else {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "npl-"));
   const env = { ...process.env, PYTHONPATH: path.join(S3D, "src") };

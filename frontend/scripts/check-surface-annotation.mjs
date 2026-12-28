@@ -17,6 +17,7 @@
 //   node scripts/check-surface-annotation.mjs
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (f) => {
@@ -604,7 +605,7 @@ print(json.dumps(out))
     ok(P.reread.type === "annotation_region" && JSON.stringify(P.reread.rings) === JSON.stringify(r2.rings) && P.reread.warnings.length === 0,
       "an em.json with the rings EMStudio writes, read by s3Dgraphy: the same rings, no warning");
     ok(JSON.stringify(P.again.rings) === JSON.stringify(r2.rings) && JSON.stringify(P.again.coords) === JSON.stringify(r2.rings[0]), "…and written back by it: the same");
-  } else console.log("  · s3Dgraphy checkout not found: the parity half skipped");
+  } else part("venv", "the parity half");
 }
 
 console.log(`check-surface-annotation: ${n} checks passed`);

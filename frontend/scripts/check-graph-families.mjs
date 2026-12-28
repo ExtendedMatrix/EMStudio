@@ -13,7 +13,6 @@ import assert from "node:assert/strict";
 import { bench } from "./page-bench.mjs";
 
 const B = await bench("check-graph-families");
-if (!B) process.exit(0);
 let checks = 0;
 const fails = [];
 const eq = (got, want, what) => { try { assert.deepEqual(got, want); checks++; } catch { fails.push(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); } };
@@ -52,7 +51,13 @@ async function measure(page, label) {
   for (const f of fams.filter((x) => x.total && x.key !== "other")) {
     const all = fams.flatMap((x) => x.leaves);
     await page.evaluate(([w, leaves]) => window.__EM_DRAG__.setLeavesOf(w, leaves), [winId, all.filter((l) => !f.leaves.includes(l))]);
+    // MICRO-PT141 · until the drawing has followed (a loaded machine takes more than 400 ms)
     await page.waitForTimeout(400);
+    for (let k = 0, was = null; k < 30; k++) {
+      const now = await page.evaluate(() => JSON.stringify([window.__EM_DRAG__.graphFamilies().map((x) => x.drawn), window.__EM_DRAG__.viewNodeIds("graph").length]));
+      if (now === was) break;
+      was = now; await page.waitForTimeout(400);
+    }
     const off = (await page.evaluate(() => window.__EM_DRAG__.graphFamilies())).find((x) => x.key === f.key);
     const filesOff = f.key === "resources" ? await page.evaluate(() => {
       const d = JSON.parse(window.__EM_DRAG__.docJson()); const g = d.graphs[d.active_graph_id];

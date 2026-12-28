@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
@@ -129,7 +130,7 @@ if (TEMPLU && existsSync(`${TEMPLU}/EM/TempluMare_v6_optimized.em.json`) && exis
     const revEdge = G(clone).edges.some((e) => e.source === ownStill?.id && e.edge_type === "was_revision_of");
     ok(!!ownStill && !revEdge, "Tempio_4 keeps its own file, no longer a revision of Porta2's");
   } finally { bridge.kill(); }
-} else console.log("  · TEMPLU not set (or no s3Dgraphy venv): the race on Templu Mare is not replayed");
+} else part(TEMPLU && !existsSync(PY) ? "venv" : "option", "the race replayed on Templu Mare v6: TEMPLU, a copy of its folder");
 
 console.log(`version-misplaced: ${checks} checks${fails.length ? `, ${fails.length} FAILED` : " ✓"}`);
 process.exit(fails.length ? 1 : 0);

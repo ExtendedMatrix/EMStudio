@@ -9,10 +9,11 @@
 //
 // The pure pieces are bundled with the project's esbuild and run in node on
 // small documents built here and — when the copy is there — on the Templu Mare
-// v3.3 (`VIEWER_V33`, default /tmp/viewer/EM/TempluMare_v3.3.em.json), read only.
+// v3.3 (`VIEWER_V33`), read only.
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, statSync } from "node:fs";
+import { N as SIZE, NAME, graphOf, studio } from "./studio-generico.mjs";
 
 const mem = new Map();
 globalThis.localStorage = {
@@ -201,8 +202,27 @@ if (LEDGER) {
 }
 
 // ── on the Templu Mare v3.3, when the copy is there (read only) ────────────
-const V33 = process.env.VIEWER_V33 ?? "/tmp/viewer/EM/TempluMare_v3.3.em.json";
-if (existsSync(V33)) {
+const V33 = process.env.VIEWER_V33 ?? null;
+{
+  // the same reading on the generic study, counted against the graph itself
+  const g = graphOf(studio());
+  const byName = (nm) => g.nodes.find((x) => x.name === nm && x.node_type === "document").id;
+  const d50 = vn.viewerTargetOf(g, byName(NAME.surveyDoc));
+  eq([d50.models.length, d50.groups.length], [SIZE.survey + 1, 1], `the study · ${NAME.surveyDoc}: the models of its container (the photographs' too), and the container`);
+  const d60 = vn.viewerTargetOf(g, byName(NAME.reconstructionDoc));
+  eq([d60.parts.length, d60.models.length], [0, SIZE.reconstruction], `the study · ${NAME.reconstructionDoc}: no file, its representation models`);
+  const ctx = { t: (k) => k, where: () => null, ai: () => "none", isUnit: () => true };
+  const doc = { graph: g };
+  if (LEDGER) {
+    const of = (t) => g.nodes.filter((n) => n.node_type === t).length;
+    ok(of("extractor") > 0 && of("combiner") > 0, "the study has extractors and combiners");
+    eq([ledger.interpretationRows(doc, ctx).length, ledger.combinerRows(doc).length], [of("extractor"), of("combiner")], "the study · a row per extractor, a row per combiner");
+    ok(ledger.resourceRows(doc, ctx).length >= of("resource"), "the study · Resources: every one");
+    eq(ledger.interpretationRows(doc, ctx).filter((r) => r.docId === byName(NAME.surveyDoc)).length, g.edges.filter((e) => e.edge_type === "extracted_from" && e.target === byName(NAME.surveyDoc)).length, "the study · the interpretations of its survey");
+  }
+}
+// the numbers of a real copy (VIEWER_V33), when who runs it gives one
+if (V33) {
   const before = statSync(V33).mtimeMs;
   const full = JSON.parse(readFileSync(V33, "utf8"));
   const gid = Object.keys(full.graphs).find((k) => k !== "shelf");
@@ -223,6 +243,6 @@ if (existsSync(V33)) {
   eq(ledger.combinerRows(doc).filter((r) => r.extractors.length === 1).length, 4, "v3.3 · the combiners with one interpretation: 4");
   }
   eq(statSync(V33).mtimeMs, before, "v3.3 · the copy was only read");
-} else console.log(`  (the v3.3 copy is not at ${V33}: its cases are skipped)`);
+}
 
 console.log(`viewer-unico: ${checks} checks passed`);

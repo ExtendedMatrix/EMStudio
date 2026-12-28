@@ -25,6 +25,7 @@
 import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { skip } from "./esito.mjs";
 
 const require = createRequire(import.meta.url);
 const HERE = new URL(".", import.meta.url).pathname;
@@ -46,7 +47,7 @@ async function playwright() {
       return m.chromium ? m : m.default;
     } catch { /* next */ }
   }
-  throw new Error("playwright-core not found: set PLAYWRIGHT_CORE");
+  skip("playwright", "the page");
 }
 
 let checks = 0;
@@ -65,7 +66,7 @@ if (WORK && existsSync(`${WORK}/link.txt`)) {
 } else {
   try { token = execFileSync(`${HERE}../../../stratigraph-server/dev-stack/token.sh`, { encoding: "utf8" }).trim(); }
   catch { token = null; }
-  if (!token) { console.log("handoff-node-live: no token — is the stack up? SKIPPED"); process.exit(0); }
+  if (!token) skip("stack", "the whole check");
   const S3D = process.env.S3DGRAPHY_DIR ?? `${HERE}../../../s3Dgraphy/`;
   made = `handoff-claude-${Date.now().toString(36)}`;
   const work = `${process.env.TMPDIR ?? "/tmp/"}handoff-node-live/${made}`;

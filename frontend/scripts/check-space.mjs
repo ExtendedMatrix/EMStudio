@@ -13,6 +13,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -102,7 +103,7 @@ print(json.dumps({"resident": sorted(r["resource_id"] for r in s["resident"]), "
        "…and its references are geometry_summary's «elsewhere»");
     const online = M.buildSpace(doc, { isUnit, resident: new Set(py.resident) });
     eq(online.proxies.get("USM101").resource.state, "resident", "online: the bridge's answer decides");
-  } else console.log("  (s3Dgraphy venv not found: the comparison with geometry_summary is skipped)");
+  } else part("venv", "the comparison with geometry_summary");
 }
 
 // ── TEMPLU MARE v2 · C1 · a TILESET version: the folder from the disk, its .3tz

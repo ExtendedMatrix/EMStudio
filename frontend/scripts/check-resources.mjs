@@ -20,6 +20,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { part } from "./esito.mjs";
 
 const mem = new Map();
 globalThis.localStorage = {
@@ -341,7 +342,7 @@ const R = await load(`export * from "./resources";`);
     .map((n) => ({ ...n, node_type: n.node_type === "link" ? "resource" : n.node_type })));
   for (const path of bases) {
     let text;
-    try { text = readFileSync(path, "utf8"); } catch { console.log(`  (skipped: ${path} not here)`); continue; }
+    try { text = readFileSync(path, "utf8"); } catch { part("private", "E.D.'s graph of 30 Sep, opened and saved"); continue; }
     const file = path.split("/").pop();
     const parsed = C.parseContainer(JSON.parse(text));
     for (const m of parsed.members) {

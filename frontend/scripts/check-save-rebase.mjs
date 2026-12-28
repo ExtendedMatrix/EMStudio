@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { studioFile } from "./studio-generico.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -95,9 +96,10 @@ R.applyRebase(twin, R.rebasePlan(twin, OLD, DESK));
 eq([twin.graphs.a.nodes[0].data.url, twin.graphs.b.nodes[0].data.url], ["../OneDrive/T6.5/EM/a.glb", "../OneDrive/T6.5/EM/b.glb"], "a node id in two graphs: each its own url");
 
 // ── the real Templu Mare v6, saved into another folder ──────────────────────
-const TEMPLU = process.env.TEMPLU ?? "/tmp/vpu/T0/EM/TempluMare_v6_optimized.em.json";
+// (when it is given; else the generic study with its files beside it, MICRO-PT141)
+const TEMPLU = process.env.TEMPLU ?? studioFile({ files: true }).file;
 let real = null;
-if (existsSync(TEMPLU)) {
+{
   const text = readFileSync(TEMPLU, "utf8");
   const container = JSON.parse(text);
   const missingFrom = (c, emjson) => {
@@ -129,11 +131,11 @@ if (existsSync(TEMPLU)) {
   real = { em: TEMPLU, desktop: desk, relative: R.relativeUrlCount(container), rewritten: rows.length, home, asIs: broken, after: fixed };
   writeFileSync(join(tmp, "result.json"), JSON.stringify(real, null, 1));
   eq(rows.length, R.relativeUrlCount(container), "every relative url of Templu Mare is rewritten for the Desktop");
-  eq(broken.missing > 400, true, `saved as it is on the Desktop, hundreds of files are missing (${broken.missing})`);
+  eq(broken.missing === broken.disk && broken.disk > 40, true, `saved as it is on the Desktop, every file is missing (${broken.missing} of ${broken.disk})`);
   eq(fixed.missing, home.missing, `rewritten, as many missing as in its own folder (${fixed.missing} = ${home.missing})`);
   eq(fixed.missing, 0, "and that is 0: every file found from the Desktop");
-  console.log(`Templu Mare v6: ${real.relative} relative urls · as it is from the Desktop ${broken.missing}/${broken.disk} missing · rewritten ${fixed.missing}/${fixed.disk} · in its folder ${home.missing}/${home.disk} · ${tmp}`);
-} else console.log(`(no ${TEMPLU}: the real case skipped)`);
+  console.log(`the study: ${real.relative} relative urls · as it is from the Desktop ${broken.missing}/${broken.disk} missing · rewritten ${fixed.missing}/${fixed.disk} · in its folder ${home.missing}/${home.disk} · ${tmp}`);
+}
 
 if (fails.length) {
   console.error(`check-save-rebase: ${fails.length} FAILED of ${checks}\n  - ${fails.join("\n  - ")}`);

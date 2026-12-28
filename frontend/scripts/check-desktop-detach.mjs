@@ -23,6 +23,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { spawn, execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { skip } from "./esito.mjs";
 
 const PORT = process.env.PORT ?? "5199";
 const BRIDGE_PORT = process.env.BRIDGE_PORT ?? "8781";
@@ -33,8 +34,7 @@ const WORK = process.env.WORK ?? "/tmp/overlay-finestra";
 const TD = new URL("../testdata/", import.meta.url).pathname;
 const HAND_SRC = new URL("../../apps/desktop/tests/post-events.swift", import.meta.url).pathname;
 if (process.platform !== "darwin" || !BIN || !existsSync(BIN)) {
-  console.log("check-desktop-detach: skipped (macOS and DESKTOP_BIN needed)");
-  process.exit(0);
+  skip(process.platform !== "darwin" ? "tool" : "option", "the installed app: macOS and DESKTOP_BIN");
 }
 if (BRIDGE_PORT === "8765") throw new Error("never the app's port");
 mkdirSync(SHOTS, { recursive: true });

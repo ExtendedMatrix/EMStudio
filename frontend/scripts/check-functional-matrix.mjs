@@ -32,6 +32,7 @@ import path from "node:path";
 import * as esbuild from "esbuild";
 // MICRO-PT37 · the drawing is read from its scene (lab hooks), no longer from an SVG
 import { clickHit, count, find, geoms, has, waitHits } from "./scene-probe.mjs";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -111,7 +112,8 @@ for (const t of [process.env.PLAYWRIGHT_CORE, "playwright-core",
   try { const m = await import(t); pw = m.chromium ? m : m.default; break; } catch { /* next */ }
 }
 if (!fs.existsSync(py) || !pw) {
-  console.log(`check-functional-matrix: ${checks} checks passed (${!pw ? "no playwright-core" : `no s3Dgraphy venv at ${py}`}: the bridge and the page skipped)`);
+  part([!pw && "playwright", !fs.existsSync(py) && "venv"], "the bridge and the page");
+  console.log(`check-functional-matrix: ${checks} checks passed`);
   process.exit(0);
 }
 const CHR = process.env.CHR ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
@@ -361,7 +363,7 @@ try {
     eq(r.errors, [], "Templu Mare: no page error");
     await r.ctx.close();
   } else {
-    console.log(`  (the real case skipped: no ${FU_PROVA})`);
+    part("private", `the real case: ${path.basename(FU_PROVA)}`);
   }
 } finally {
   await browser.close();

@@ -1,7 +1,7 @@
 // MICRO-G-SCHEDE · executable check of src/sheet.ts — the Scheda as a SECOND
 // READER of stratigraph-templates' definitions.
 //
-//   node scripts/check-sheet.mjs            (V10=<TempluMare_v10.em.json> for §3–§6)
+//   node scripts/check-sheet.mjs            (§3–§6 on the generic study; V10=<a real copy>)
 //
 //  1 · the vendored copy is the compiled definition of stratigraph-templates'
 //      dist (same digest), when the checkout is next door;
@@ -25,6 +25,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { studioFile } from "./studio-generico.mjs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -106,7 +108,7 @@ print(json.dumps(out))`;
     for (let i = 0; i < ts.length; i++) eq(ts[i], py[lang][i], `[${lang}] token ${i}`);
   }
   eq(S.layoutFields(S.sheetLayout(def, "it")).length, def.visual.fields.length, "every field has exactly one box");
-} else console.log("  (stratigraph-templates not next door: parity skipped)");
+} else part("sibling", "stratigraph-templates: parity with the Python form");
 
 // ── PT115 · IDENTIFICATIVO … DI RIFERIMENTO: a place where works are not offered
 {
@@ -188,8 +190,7 @@ print(json.dumps(out))`;
 }
 
 // ── 3…6 · the v10
-const V10 = process.env.V10 ?? "/tmp/sk/T/EM/TempluMare_v10.em.json";
-if (!fs.existsSync(V10)) { console.log(`  (no v10 at ${V10}: §3–§6 skipped)`); console.log(`sheet: ${checks} checks passed`); process.exit(0); }
+const V10 = process.env.V10 ?? studioFile().file;   // the generic study, or a real copy
 const Mo = await load("model.ts");
 const ED = await load("em-data.ts");
 const IS = await load("issues.ts");
@@ -215,12 +216,12 @@ eq(field("SU003", "posteriore_a").value, ["SU050"], "SU003 POSTERIORE A = SU050 
 // MICRO-K §A (ICCD US 2021 4.0.0, E.D. 17 Nov 2026): DEFINIZIONE is the VALUE
 // of the PropertyNode «definition», INTERPRETAZIONE its description (none
 // while it equals the value), DESCRIZIONE the unit's own
-eq(field("SU003", "definizione").text, "Foundation of the external walls", "DEFINIZIONE = the value of the PropertyNode «definition»");
+eq(field("SU003", "definizione").text, "A wall made for the test", "DEFINIZIONE = the value of the PropertyNode «definition»");
 eq(field("SU003", "definizione").nodes.length, 1, "…one node");
 eq(field("SU003", "interpretazione").state, "empty", "INTERPRETAZIONE: the description equals the value — no interpretation yet");
 eq(field("SU003", "interpretazione").how.key, "sheet.how.interpretationNone", "…and it says so");
 ok((field("SU003", "interpretazione").chain ?? []).length > 0, `INTERPRETAZIONE shows the chain of the definition (${(field("SU003", "interpretazione").chain ?? []).map((c) => c.name).join(", ")})`);
-eq(field("USV108", "interpretazione").text, "Reconstructed foundation level not far from the preserved SU004", "USV108: an old PropertyNode «interpretation», read through the lens");
+eq(field("USV108", "interpretazione").text, "A level read for the test", "USV108: an old PropertyNode «interpretation», read through the lens");
 eq(field("USV108", "interpretazione").how.key, "sheet.how.legacyInterpretation", "…said");
 eq(field("SU002", "descrizione").remark?.key, "sheet.remark.echo", "SU002: the description repeats the definition — said, not corrected");
 {
@@ -237,7 +238,7 @@ print(json.dumps(sorted(r['name'] for r in D.echoes_emjson(sec))))`;
     const py = JSON.parse(execFileSync(PY3, ["-c", code, V10, gid], { env: { ...process.env, PYTHONPATH: path.join(S3D, "src") } }).toString());
     const pyUnits = py.filter((nm) => units.some((n) => n.name === nm));
     eq(tsEcho, pyUnits, `the description that repeats the definition: ${tsEcho.length} units, the same as s3Dgraphy`);
-  } else ok(tsEcho.length > 0, `${tsEcho.length} descriptions repeat their definition`);
+  } else { part("venv", "parity with s3Dgraphy's definition.py"); ok(tsEcho.length > 0, `${tsEcho.length} descriptions repeat their definition`); }
 }
 eq(field("SU003", "ente_responsabile").state, "silent", "ENTE RESPONSABILE: not in the graph (blocked_on)");
 // 3.0.0 (SPEC §2.5): ANNO hangs on a DEFINED act — empty until the act is there
@@ -291,7 +292,7 @@ ok(field("SU003", "stato_conservazione").lens, "undo: the old value, unmarked");
 const defId = field("SU003", "definizione").nodes[0];
 ok(apply(S.planEdit(def, G(), su3, "interpretazione", "Fondazione perimetrale: lega con SU004 e poggia sul banco", "it")), "INTERPRETAZIONE written");
 eq(st.doc.graph.nodes.length, n0, "no second node: the description of the definition's PropertyNode");
-eq([st.node(defId).data.value, st.node(defId).description], ["Foundation of the external walls", "Fondazione perimetrale: lega con SU004 e poggia sul banco"], "…the value stays, the description is the interpretation");
+eq([st.node(defId).data.value, st.node(defId).description], ["A wall made for the test", "Fondazione perimetrale: lega con SU004 e poggia sul banco"], "…the value stays, the description is the interpretation");
 eq(field("SU003", "interpretazione").text, "Fondazione perimetrale: lega con SU004 e poggia sul banco", "read back");
 ok(apply(S.planEdit(def, G(), su3, "definizione", "Fondazione in opera cementizia", "it")), "DEFINIZIONE changed after it");
 eq([st.node(defId).data.value, st.node(defId).description], ["Fondazione in opera cementizia", "Fondazione perimetrale: lega con SU004 e poggia sul banco"], "…the interpretation does not follow the value");
@@ -299,13 +300,13 @@ ok(apply(S.planEdit(def, G(), su3, "interpretazione", "", "it")), "INTERPRETAZIO
 eq(st.node(defId).description, "Fondazione in opera cementizia", "…the description goes back to the value (the EM form): no interpretation");
 eq(field("SU003", "interpretazione").state, "empty", "…read empty");
 st.undo(); st.undo(); st.undo();
-eq(field("SU003", "definizione").text, "Foundation of the external walls", "three undos: back");
+eq(field("SU003", "definizione").text, "A wall made for the test", "three undos: back");
 eq(field("SU003", "definizione").concept, null, "DEFINIZIONE: no term yet");
 const cpt = S.conceptsFor(def, "definizione", "it");
 ok(cpt.concepts.length > 0, `the term of DEFINIZIONE from ${cpt.answeredBy} (${cpt.concepts.length} concepts)`);
 ok(apply(S.planConcept(def, G(), su3, "definizione", cpt.concepts[0].label, "it")), "a term on the definition");
 eq(st.node(defId).data.concept, { concept: cpt.concepts[0].concept, label: cpt.concepts[0].label }, "…in data.concept of the same node");
-eq(field("SU003", "definizione").text, "Foundation of the external walls", "…the sentence stays the value");
+eq(field("SU003", "definizione").text, "A wall made for the test", "…the sentence stays the value");
 st.undo();
 eq(st.node(defId).data.concept, undefined, "undo: no term");
 eq(S.planConcept(def, G(), su3, "definizione", "parola inventata", "it").refused.key, "sheet.no.concept", "a word that is not a term is refused");
@@ -365,9 +366,10 @@ const p19 = S.planRefAdd(def, G(), byName("SU050").id, "posteriore_a", "su19");
 eq(p19.acts[0]?.target, byName("SU019").id, "«su19» is SU019 (one unit with that prefix and number)");
 const cyc = (a, b) => IS.orderContradictions(st.liveNodes(), st.liveEdges()).filter((c) => c.kind === "cycle" && c.nodes.includes(a) && c.nodes.includes(b)).length;
 const c0 = cyc(byName("SU050").id, byName("SU019").id);
-apply(p19);
-ok(cyc(byName("SU050").id, byName("SU019").id) > c0, "SU050 after SU019 closes a cycle the Matrix sees");
-st.undo();
+// MICRO-PT124 · it would close a cycle: refused, nothing written (until then it was written, and seen by the Matrix)
+eq(apply(p19), false, "SU050 after SU019 would close a cycle: refused");
+eq(cyc(byName("SU050").id, byName("SU019").id), c0, "…no cycle in the graph");
+eq(JSON.stringify(st.doc.graph), before, "…nothing written");
 const rr = field("SU003", "anteriore_a").refs.find((x) => x.name === "SU019");
 apply(S.planRefRemove(rr.edge));
 eq(field("SU003", "anteriore_a").value, ["USV102"], "a chip removed: its edge gone");
@@ -390,7 +392,7 @@ body=json.load(sys.stdin); s,o=em_sheet.render_sheet(body); o.pop("pdf_b64", Non
   if (r.o.pdf) { ok(r.o.pages >= 2, `a PDF of ${r.o.pages} pages`); console.log(`  print: PDF ${r.o.pages} pages for ${r.o.sides} sides`); }
   else console.log(`  print: no PDF here (${r.o.why})`);
 }
-fs.writeFileSync(process.env.MEASURE_OUT ?? "/tmp/sk/measure.json", JSON.stringify(measure, null, 1));
+if (process.env.MEASURE_OUT) fs.writeFileSync(process.env.MEASURE_OUT, JSON.stringify(measure, null, 1));
 for (const [u, m] of Object.entries(measure))
   console.log(`  ${u.padEnd(7)} ${m.type.padEnd(5)} full ${String(m.filled).padStart(2)} · empty ${String(m.empty).padStart(2)} · silent ${m.silent} · open ${m.open} · ambiguous ${m.ambiguous}  [${m.full.join(", ")}]`);
 console.log(`sheet: ${checks} checks passed`);

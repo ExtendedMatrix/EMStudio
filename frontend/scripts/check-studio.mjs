@@ -263,9 +263,9 @@ const eq = (got, want, what) => {
     eq(calls, [["a"], ["a", "b"]], "…the action renames one, the bulk all of them in one call");
   }
   const fx = JSON.parse(await (await import("node:fs/promises")).readFile(
-    new URL("../../.claude/wip/design/paradata-in-pancia/pancia_A_estrattore_su_RSF.em.json",
-            import.meta.url), "utf8").catch(() => "null"));
-  if (fx) {
+    new URL("../testdata/estrattore-su-rsf.em.json",
+            import.meta.url), "utf8"));
+  {
     const g = fx.graphs ? Object.values(fx.graphs)[0] : fx.graph;
     const doc = { graph: g };
     const iss = I.issues({ doc, nodes: g.nodes, isUnit: R.isStratigraphicType,

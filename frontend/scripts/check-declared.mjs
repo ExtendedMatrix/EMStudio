@@ -11,6 +11,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
+import { part } from "./esito.mjs";
 
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 const SRC = new URL("../src/", import.meta.url).pathname;
@@ -90,7 +91,7 @@ if (existsSync(`${TILES_DIR}/LOD0/OB_PODIO_LOD0.obj`)) {
   // «N uscite» stays possible: without the sets, 22 outputs
   eq(D.bundleOutputs(top, new Map()).resources.length, 22, "«N uscite»: without the handle, 22 outputs");
 } else {
-  console.log(`  (skipped: the TempluMare copy is not at ${TILES_DIR})`);
+  part("private", "the TempluMare copy of the resource-as-file work: its LOD1 folder");
 }
 
 // ── the declared chain, landed in the corpus, saved and reopened ────────────

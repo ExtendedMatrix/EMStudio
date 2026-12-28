@@ -25,6 +25,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as esbuild from "esbuild";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const { window, document } = parseHTML("<html><body></body></html>");
 globalThis.window = window;
@@ -344,7 +345,7 @@ print(json.dumps(out))`;
         ok(o.calls_on >= 1, "on: the public registry is asked (sealed here: no name, the iD stays)");
       }
       fs.rmSync(dir, { recursive: true, force: true });
-    } else console.log("  (s3Dgraphy .venv not found: the bridge's ORCID run skipped)");
+    } else part("venv", "the bridge's ORCID run");
   }
   eq(Number(/^BRIDGE_LEVEL = (\d+)/m.exec(br)?.[1]), 119, "bridge level 119 (MICRO-PT68; pin moved by MICRO-LF3, MICRO-RIP3, MICRO-PT119, MICRO-PT117, MICRO-PT78, MICRO-PT83, MICRO-PT92, MICRO-PT94, MICRO-PT95, MICRO-PT96, MICRO-PT98, MICRO-PT105 — it had stayed at 109 since PT99)");
   for (const k of ["desk.langPickTitle", "desk.langNone", "desk.writerOrcid", "bib.dataset", "bib.kindDataset", "bib.entryHintKind"])

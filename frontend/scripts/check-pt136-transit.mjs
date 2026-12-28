@@ -25,6 +25,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { roomBytes, stateA, opsAtoB, container } from "./pt109-fixture.mjs";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const SRC = path.join(FE, "src/");
@@ -97,8 +98,9 @@ const L = await load("load-failure");
 }
 
 // ════ 2 · the bridge (tools/em_places.py), a fake node ═══════════════════════
-console.log("· 2 · the bridge asks the node");
-{
+if (!fs.existsSync(process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname)) part("venv", "2 · the bridge asks the node");
+else {
+  console.log("· 2 · the bridge asks the node");
   const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
   const PY = process.env.PYTHON ?? (fs.existsSync(`${S3D}.venv/bin/python`) ? `${S3D}.venv/bin/python` : "python3");
   const r = spawnSync(PY, ["-I", "-c", `
@@ -149,7 +151,7 @@ async function loadPw() {
 }
 const pw = await loadPw();
 if (!pw || !fs.existsSync(path.join(DIST, "index.html"))) {
-  console.log("– the page: no playwright-core or no dist: not run");
+  part([!pw && "playwright", !fs.existsSync(path.join(DIST, "index.html")) && "build"], "the page");
 } else {
   const server = createServer((req, res) => {
     const u = new URL(req.url, "http://x");

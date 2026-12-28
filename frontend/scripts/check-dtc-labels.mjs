@@ -3,6 +3,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { N, graphOf, studio } from "./studio-generico.mjs";
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ stdin: { contents: `export * as D from "./dtc-labels";`, resolveDir: SRC, loader: "ts" }, bundle: true, format: "esm", write: false });
 const { D } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"));
@@ -24,8 +25,17 @@ for (const [a, b] of ten) eq(D.shortStepLabel(a), b, `«${a.slice(0, 50)}…»`)
 eq(D.shortStepLabel("Viste ortometriche di TM018 in Blender"), null, "a name a person gave: not the tools'");
 eq(D.stepBoxLabel("Impaginazione della tavola TM018 in Inkscape"), "Impaginazione del…n Inkscape", "…cut in the middle when long");
 eq(D.middleCut("Architrave_1_BAKE_SM_Architrave_1_lod0", 20), "Architrave_1…_1_lod0", "the middle cut keeps the end («…lod0»)");
-const F = process.argv[2] ?? "/tmp/spazio3/templu-mare/EM/TempluMare_v3.2.em.json.orig";
-if (existsSync(F)) {
+// (MICRO-PT141 · the generic study always; the real one's 230 steps when it is given)
+{
+  const procs = graphOf(studio()).nodes.filter((n) => n.node_type === "dtc_process");
+  const short = procs.map((n) => D.shortStepLabel(n.name)).filter(Boolean);
+  eq(short.length, N.reconstruction * N.lods, "the study: every LOD step has a short label…");
+  eq(procs.length - short.length, 1, "…and the step a person named keeps its name");
+  eq(short.every((s) => /^LOD\d · Parte_\d+$/.test(s)), true, "…«LOD0 · Parte_0»");
+  eq(procs.every((n) => D.stepBoxLabel(n.name).length < n.name.length), true, "…the box label shorter than the name");
+}
+const F = process.argv[2];
+if (F) {
   const d = JSON.parse(readFileSync(F, "utf8")); const g = d.graph ?? Object.values(d.graphs)[0];
   const procs = g.nodes.filter((n) => n.node_type === "dtc_process");
   const short = procs.map((n) => D.shortStepLabel(n.name)).filter(Boolean);

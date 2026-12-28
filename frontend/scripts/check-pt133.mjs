@@ -37,6 +37,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -266,7 +267,7 @@ const tIn = (D) => (k, v) => String(D[k] ?? EN[k] ?? k).replace(/\{(\w+)\}/g, (w
     try { said = execFileSync(cli, ["layout", path.join(tmp, "inv.em.json"), "-o", path.join(tmp, "out.em.json")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { said = String(e.stdout ?? "") + String(e.stderr ?? ""); }
     try { said += execFileSync("sh", ["-c", `"${cli}" layout "${path.join(tmp, "inv.em.json")}" -o "${path.join(tmp, "out.em.json")}" 2>&1`], { encoding: "utf8" }); } catch (e) { said += String(e.stdout ?? ""); }
     ok(/B --is_before--> A/.test(said), "8 · the divergence, measured: layered.rs draws «B is_before A» upwards (emstudio layout warns), the Matrix no longer calls it a cycle", said.slice(0, 300));
-  } else console.log("  (8 · no target/release/emstudio: the engine's reading not measured)");
+  } else part("build", "8 · the layout engine: target/release/emstudio (cargo build --release)");
 }
 
 // ── 9 · already in one cycle ────────────────────────────────────────────────
@@ -417,7 +418,7 @@ if (pw && fs.existsSync(DIST)) {
     await browser.close();
     node.close(); page0.close();
   }
-} else if (!process.env.PT133_PURE) console.log("  (the page part skipped: no playwright-core or no dist/index.html)");
+} else part(process.env.PT133_PURE ? "option" : [!pw && "playwright", !fs.existsSync(DIST) && "build"], "the page");
 
 if (fails.length) {
   console.error(`check-pt133: ${fails.length} of ${checks} checks FAILED`);

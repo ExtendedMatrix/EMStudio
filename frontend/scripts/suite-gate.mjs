@@ -11,6 +11,9 @@
 // 3 · a case still red stops the release, unless it is in `suite-explained.json`: the reds
 //     somebody has explained, each with its case, its reason and its date. Empty today.
 //     An explained case that is green again is said, so the list gets shorter.
+// 4 · playwright-core and s3Dgraphy's venv are obligatory here: without one the gate is RED
+//     (MICRO-PT141). A case that could not look at something of this machine (E.D.'s files)
+//     answers `skipped`: it is not counted green, and the line of the release names it.
 //
 // Exit: 0 green (or only explained reds) · 1 a red stays · 2 the suite could not run.
 // The last line, «suite: …», is what the release writes in its commit.
@@ -18,6 +21,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NEEDS, lacking } from "./esito.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 // the check of this gate gives a pretend suite, runner and list
@@ -34,6 +38,10 @@ if (!Array.isArray(explained)) stop(2, `${EXPLAINED}: «reds» is not a list`);
 for (const r of explained)
   if (!r?.case || !String(r.reason ?? "").trim() || !/^\d{4}-\d{2}-\d{2}$/.test(r.date ?? ""))
     stop(2, `an explained red needs its case, its reason and its date (YYYY-MM-DD): ${JSON.stringify(r)}`);
+
+// (a pretend suite has a pretend machine: SUITE_GATE_LACK)
+const lack = process.env.SUITE_GATE_RUNNER ? (process.env.SUITE_GATE_LACK ?? "").split(",").filter(Boolean) : await lacking();
+if (lack.length) stop(1, `RED: missing here, and a release needs it: ${lack.map((k) => `${k} (${NEEDS[k]})`).join(" · ")}`);
 
 // asked to the suite itself, never read from its source: `11.shelf1280` and `11.shelf1600`, made
 // in a loop, were not dealt to any part, and nobody said so (28 Dec 2026: 314 cases of 316)
@@ -62,13 +70,13 @@ const run = (name, ids) => new Promise((res) => {
     line += d;
     const ls = line.split("\n"); line = ls.pop();
     // each case as it ends: a part that breaks later keeps what it has answered
-    for (const l of ls) { const m = /^([✓✗]) (\S+) /.exec(l); if (m) { got.set(m[2], { pass: m[1] === "✓", detail: l.slice(0, 600) }); if (m[1] === "✗") console.log(`  ${name} · ${l.slice(0, 260)}`); } }
+    for (const l of ls) { const m = /^([✓✗⊘◐]) (\S+) /.exec(l); if (m) { got.set(m[2], { pass: m[1] !== "✗", skipped: /[⊘◐]/.test(m[1]) ? l.split(" ⊘ ").pop() : null, detail: l.slice(0, 600) }); if (m[1] === "✗") console.log(`  ${name} · ${l.slice(0, 260)}`); } }
     tail = (tail + d).slice(-1500);
   });
   c.stderr.on("data", (d) => { tail = (tail + d).slice(-1500); });
   c.on("exit", (code) => {
     running.delete(c);
-    if (existsSync(at)) for (const r of JSON.parse(readFileSync(at, "utf8"))) got.set(r.id, { pass: !!r.pass, detail: JSON.stringify(r.detail).slice(0, 600) });
+    if (existsSync(at)) for (const r of JSON.parse(readFileSync(at, "utf8"))) got.set(r.id, { pass: !!r.pass, skipped: r.skipped ?? null, detail: JSON.stringify(r.detail).slice(0, 600) });
     res({ got, code: code ?? 1, tail });
   });
 });
@@ -99,6 +107,8 @@ for (const id of red) {
 }
 for (const id of why.keys()) if (cases.includes(id) && !red.includes(id)) console.log(`  ${id} is green again: take it off ${EXPLAINED.split("/").pop()}`);
 const bad = red.filter((id) => !why.has(id)), said = red.filter((id) => why.has(id));
-const sum = `${cases.length - red.length}/${cases.length} green${again.length ? `, ${again.length} run again alone` : ""}${said.length ? `, explained reds: ${said.join(" ")}` : ""}${asked.length ? " (some cases only)" : ""} · ${minutes()}`;
+const not = cases.filter((id) => answer.get(id)?.pass && answer.get(id).skipped);
+for (const id of not) console.log(`  ⊘ ${id} — ${answer.get(id).skipped}`);
+const sum = `${cases.length - red.length - not.length}/${cases.length} green${not.length ? `, skipped (whole or in part): ${not.join(" ")}` : ""}${again.length ? `, ${again.length} run again alone` : ""}${said.length ? `, explained reds: ${said.join(" ")}` : ""}${asked.length ? " (some cases only)" : ""} · ${minutes()}`;
 if (bad.length) stop(1, `${sum} — RED: ${bad.join(" ")}`);
 stop(0, sum);

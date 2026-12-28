@@ -12,10 +12,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { skip } from "./esito.mjs";
 
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = [`${S3D}.venv/bin/python`, "python3"].find((p) => p === "python3" || existsSync(p));
+if (!existsSync(`${S3D}src`)) skip("venv", "the whole check");
 const py = `
 import json, math, sys
 sys.path[:0] = [${JSON.stringify(TOOLS)}, ${JSON.stringify(S3D + "src")}]

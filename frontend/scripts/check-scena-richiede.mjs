@@ -25,6 +25,7 @@ import * as esbuild from "esbuild";
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
+import { skip } from "./esito.mjs";
 
 const require = createRequire(import.meta.url);
 const SRC = new URL("../src/", import.meta.url).pathname;
@@ -147,7 +148,7 @@ async function playwright() {
       return m.chromium ? m : m.default;
     } catch { /* next */ }
   }
-  throw new Error("playwright-core not found: set PLAYWRIGHT_CORE");
+  skip("playwright", "the page");
 }
 const { chromium } = await playwright();
 const browser = await chromium.launch({ executablePath: existsSync(CHR) ? CHR : undefined,

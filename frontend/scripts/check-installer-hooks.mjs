@@ -20,6 +20,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { part } from "./esito.mjs";
 
 const TAURI = new URL("../../apps/desktop/src-tauri/", import.meta.url).pathname;
 let checks = 0;
@@ -88,7 +89,7 @@ if (makensis && dll && nsh) {
   catch (e) { compiled = false; out = `${e.stdout ?? ""}${e.stderr ?? ""}`; }
   ok(compiled, `makensis compiles the hooks, warnings as errors${compiled ? "" : `:\n${out}`}`);
 } else {
-  notes.push(`compile skipped: ${!makensis ? "no makensis" : "no nsis_tauri_utils.dll (set NSIS_TAURI_UTILS)"}`);
+  part("tool", !makensis ? "makensis: the compile" : "nsis_tauri_utils.dll (NSIS_TAURI_UTILS): the compile");
 }
 
 if (fails.length) {

@@ -30,6 +30,7 @@ import path from "node:path";
 import * as esbuild from "esbuild";
 // MICRO-PT37 · the Landscape Matrix and the Palimpsest are read from their scenes (lab hooks), no longer from an SVG
 import { clickHit, find, geoms, has, lm, waitHits, waitLm } from "./scene-probe.mjs";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -197,7 +198,8 @@ for (const t of [process.env.PLAYWRIGHT_CORE, "playwright-core",
   try { const m = await import(t); pw = m.chromium ? m : m.default; break; } catch { /* next */ }
 }
 if (!fs.existsSync(py) || !pw) {
-  console.log(`check-landscape-matrix: ${checks} checks passed (${!pw ? "no playwright-core" : `no s3Dgraphy venv at ${py}`}: the bridge and the page skipped)`);
+  part([!pw && "playwright", !fs.existsSync(py) && "venv"], "the bridge and the page");
+  console.log(`check-landscape-matrix: ${checks} checks passed`);
   process.exit(0);
 }
 const CHR = process.env.CHR ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
@@ -570,7 +572,7 @@ try {
     eq(r.errors, [], "the real case: no page error");
     await r.ctx.close();
   } else {
-    console.log("  (the real case skipped: the datasets are not on this machine)");
+    part("private", "the real case: the datasets");
   }
 } finally {
   await browser.close();

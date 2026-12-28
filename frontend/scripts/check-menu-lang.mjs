@@ -35,6 +35,7 @@ const EN = M.dictionaryOf("en"), IT = M.dictionaryOf("it");
 
 /** the words that are names in both languages (a product, a format) */
 const SAME_IN_BOTH = new Set(["EMStudio", "StratiMiner", "GitHub", "Blender", "DosCo", "Matrix", "DTC", "OK",
+  "Paradata graph", "Liquid Graph", "Scripting", "Study setup",   // names of workspaces, one name in both (MICRO-PT141: asked to E.D.)
   "File",            // the Italian menu is called «File» too
   "GraphML", "SVG", "Turtle (.ttl)", "PDF", "JSON", "CSV", "Excel"]);
 const sameOk = (s) => SAME_IN_BOTH.has(String(s).replace(/[….:]+$/, "").trim()) || !/[a-zà-ú]{3,}/i.test(String(s));
@@ -65,7 +66,7 @@ function keysOf(text) {
   return exact.length ? exact : patterns.filter(([, re]) => re.test(text)).map(([k]) => k);
 }
 function judge(item, where) {
-  const text = item.text.replace(/^✓\s*/, "").trim();
+  const text = item.text.replace(/^[✓●○]\s*/, "").trim();
   if (!text) return;
   // a label made of two sentences («Name — what it does», «… · …») is judged a part at a time
   if (!item.key && !keysOf(text).length && / — | · /.test(text)) {
@@ -82,7 +83,7 @@ function judge(item, where) {
 
 if (!process.env.NO_BROWSER) {
   const { bench } = await import("./page-bench.mjs");
-  const B = await bench("check-menu-lang");
+  const B = await bench("check-menu-lang", { only: "the page: every menu opened in English" });
   if (B) {
     const { page, errors } = await B.open({ seed: { "emstudio.locale": "en" } });
     // the menu bar: each top menu opened, then each of its sub-menus
@@ -101,7 +102,7 @@ if (!process.env.NO_BROWSER) {
           if (b.closest("[data-dynamic='recent']") || b.dataset.run || b.closest(".dd-run")) continue;   // a file's name, a plugin's words
           if (b.classList.contains("hidden") || b.hidden) continue;
           const lab = b.querySelector("[data-i18n]") ?? (b.dataset.i18n ? b : null);
-          const own = [...b.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !n.classList.contains("dd-key") && !n.classList.contains("dd-sub-caret") && !n.classList.contains("beta-mark"))).map((n) => n.textContent).join("").trim();
+          const own = [...b.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !n.classList.contains("dd-key") && !n.classList.contains("dd-sub-caret") && !n.classList.contains("dd-detail") && !n.classList.contains("beta-mark"))).map((n) => n.textContent).join("").trim();
           out.push({ key: lab?.dataset.i18n ?? null, text: lab ? lab.textContent.trim() : own });
         }
         return out;

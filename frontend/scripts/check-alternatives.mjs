@@ -13,6 +13,9 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { N, studioFile } from "./studio-generico.mjs";
+import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ stdin: { contents: `export * as A from "./alternatives";`, resolveDir: SRC, loader: "ts" },
@@ -27,6 +30,7 @@ assert.ok(rule, "em_visual_rules.json has the alternatives block (s3Dgraphy 1.6.
 const VENDOR = new URL("../src/assets/alternative_cases.json", import.meta.url).pathname;
 const S3D = new URL("../../../s3Dgraphy/src/s3dgraphy/JSON_config/alternative_cases.json", import.meta.url).pathname;
 if (existsSync(S3D)) eq(readFileSync(VENDOR, "utf8"), readFileSync(S3D, "utf8"), "the vendored cases are s3Dgraphy's");
+else part("venv", "the vendored cases are s3Dgraphy's");
 const table = JSON.parse(readFileSync(VENDOR, "utf8"));
 const asEm = (g) => ({ nodes: g.nodes, edges: g.edges.map((e) => ({ ...e })) });
 for (const c of table.cases) {
@@ -79,8 +83,25 @@ for (const c of table.cases) {
 }
 
 // 3 · Templu Mare
-const F = process.argv[2] ?? "/tmp/alt17/v32.em.json";
-if (existsSync(F)) {
+// (MICRO-PT141 · the numbers are asked to s3Dgraphy now, on the generic study: two
+// containers, a tileset, every reconstruction with its lighter versions)
+{
+  const { file, doc } = studioFile();
+  const res = A.alternativeSets(Object.values(doc.graphs)[0], rule);
+  eq([res.counts.containers, res.counts.by_reason.packaging > 0, res.counts.by_reason.lod], [2, true, N.reconstruction], "the study: two containers, a tileset, the reconstructions with their LODs");
+  eq(res.warnings, [], "the study: no warning");
+  const root = new URL("../../../s3Dgraphy/", import.meta.url).pathname;
+  if (existsSync(`${root}.venv/bin/python`)) {
+    const theirs = JSON.parse(execFileSync(`${root}.venv/bin/python`, ["-c", `import json, sys
+from s3dgraphy.api import load_emjson_file
+from s3dgraphy.resources.alternatives import alternative_sets
+r = alternative_sets(load_emjson_file(sys.argv[1])[0]); print(json.dumps([r["counts"], [w["code"] for w in r["warnings"]]]))`, file],
+      { encoding: "utf8", env: { ...process.env, PYTHONPATH: `${root}src`, PYTHONDONTWRITEBYTECODE: "1" }, stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").pop());
+    eq([res.counts, res.warnings.map((w) => w.code)], theirs, "the study: the numbers of s3Dgraphy");
+  } else part("venv", "the study's alternatives against s3Dgraphy's");
+}
+const F = process.argv[2];
+if (F) {
   const d = JSON.parse(readFileSync(F, "utf8"));
   const gr = d.graph ?? Object.values(d.graphs).find((x) => x.nodes.length > 100);
   const t0 = performance.now();

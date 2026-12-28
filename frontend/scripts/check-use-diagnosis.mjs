@@ -14,6 +14,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
@@ -95,7 +96,7 @@ ok(A.adviseAddons([{ ...L[1], fit: { ok: false } }], { variants: true, tileset: 
 
 // ── the bridge ──────────────────────────────────────────────────────────────
 if (!existsSync(PY)) {
-  console.log("use diagnosis: no s3Dgraphy checkout with its venv — bridge part SKIPPED");
+  part("venv", "the bridge");
 } else {
   const dir = realpathSync(mkdtempSync(`${tmpdir()}/use-diag-`));
   const fsroot = `${dir}/fs`;

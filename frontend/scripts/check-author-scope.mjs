@@ -11,6 +11,8 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { studioFile } from "./studio-generico.mjs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ entryPoints: [`${SRC}issues.ts`], bundle: true, format: "esm", write: false });
@@ -45,8 +47,9 @@ d.graph.edges.push(e("B", "PG", "is_in_paradata_nodegroup"));
 ok(noAuthor(d).length === 2, "an author in a unit's paradata group is not the graph's");
 
 // the real study: the same count as s3Dgraphy's resolver
-const file = process.argv[2] ?? process.env.EM_V10 ?? "/tmp/rc/T/EM/TempluMare_v10.em.json";
-if (existsSync(file)) {
+// (a real one when given; else the generic one, MICRO-PT141)
+const file = process.argv[2] ?? process.env.EM_V10 ?? studioFile().file;
+{
   const c = JSON.parse(readFileSync(file, "utf8"));
   const g = c.graphs ? c.graphs[c.active_graph_id] : c.graph;
   const mine = noAuthor({ graph: g });
@@ -63,7 +66,8 @@ g, _ = import_emjson(sys.argv[1])
 print(json.dumps(sorted(x.node_id for x in g.nodes if x.node_type == "extractor" and resolve_with_source(g, x, AUTHOR_RULE)[0] is None)))
 `, file], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     const theirs = JSON.parse(out.trim().split("\n").pop());
+    ok(mine.length > 0, "extractors without an author, to compare");
     ok(JSON.stringify(mine) === JSON.stringify(theirs), `${file.split("/").pop()}: ${mine.length} extractors without any author, as s3Dgraphy says (${theirs.length})`);
-  } else ok(true, `${file.split("/").pop()}: ${mine.length} extractors without any author (no s3Dgraphy to compare)`);
-} else console.log(`  – no ${file}: the real study skipped`);
+  } else part("venv", "parity with s3Dgraphy: the extractors without an author");
+}
 console.log(`check-author-scope: ${checks} checks ✓`);

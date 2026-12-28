@@ -18,12 +18,13 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { skip } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist/index.html");
 const SHOTS = path.join(FE, "../.claude/wip/reports/pt137");
 fs.mkdirSync(SHOTS, { recursive: true });
-const SRV = process.env.STRATIGRAPH_SERVER_DIR ?? "/private/tmp/em-srv3/stratigraph-server/";
+const SRV = process.env.STRATIGRAPH_SERVER_DIR ?? new URL("../../../stratigraph-server/", import.meta.url).pathname;
 const SPY = path.join(SRV, ".venv/bin/python");
 let checks = 0;
 const failures = [];
@@ -44,8 +45,8 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST)) { console.log("– check-pt137-people: no playwright-core or no dist: skipped"); process.exit(0); }
-if (!fs.existsSync(SPY)) { console.log(`– check-pt137-people: no stratigraph-server with its .venv at ${SRV}: skipped`); process.exit(0); }
+if (!pw || !fs.existsSync(DIST)) skip([!pw && "playwright", !fs.existsSync(DIST) && "build"], "the whole check");
+if (!fs.existsSync(SPY)) skip("sibling", "stratigraph-server with its .venv");
 
 // ── a glb box (1 × 0.5 × 1), served with CORS ───────────────────────────────
 function boxGlb(sx, sy, sz) {

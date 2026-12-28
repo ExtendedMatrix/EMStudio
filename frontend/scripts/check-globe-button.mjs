@@ -1,8 +1,8 @@
 // MICRO-SEG27 (E.D., 22 Nov 2026: «premendo il globo si apre il menu degli elementi
 // di scena») · the column of the Space's viewport, read in a real page:
 //
-//   node scripts/check-globe-button.mjs   (EM_V9=<an em.json with a GeoPositionNode>,
-//                                          BRIDGE=<a bridge: the globe's anchor>,
+//   node scripts/check-globe-button.mjs   (its own bridge: the globe's anchor;
+//                                          EM_V9=<a real copy instead of the generic study>,
 //                                          PORT=<a Vite of this tree>)
 //
 // · ONE click on 🌐 turns the territory on (the wait on the button, then lit, the
@@ -16,8 +16,7 @@
 //   do what their tooltip says and open no menu.
 import { bench } from "./page-bench.mjs";
 
-const B = await bench("check-globe-button");
-if (!B) process.exit(0);
+const B = await bench("check-globe-button", { bridge: true });
 let checks = 0;
 const fails = [];
 const ok = (c, what) => { if (c) checks++; else fails.push(what); };

@@ -12214,7 +12214,7 @@ test("TD5.refuse", "tileset trascinato · uno zip senza tileset dice che cosa c'
 test("TD6.basilica", "tileset trascinato · la Basilica Iulia (RealityScan 2.2, 1 GB): la coppia dallo Storage sul Viewer e sulla Scena, lo zip sistemato dal sistema sul Viewer — tile caricate, tempo alla prima tile, posizione", async () => {
   const SRC = process.env.BASILICA_DIR ?? `${process.env.HOME}/Desktop/BasilicaTSL_cesium`;
   const ZIP = process.env.BASILICA_FIXED ?? `${process.env.HOME}/Desktop/BasilicaTLS_tileset.zip`;
-  if (!existsSync(`${SRC}/tileset_Basilica_TLS_ED.json`)) return { pass: true, detail: { skipped: `${SRC} not here` } };
+  if (!existsSync(`${SRC}/tileset_Basilica_TLS_ED.json`)) return { pass: true, skipped: "private · the Basilica's pair (BASILICA_DIR)", detail: {} };
   const root = FS_ROOT ?? (await rootPath());
   const dir = `${root}/basilica`;
   execFileSync("rm", ["-rf", dir]);
@@ -12277,7 +12277,7 @@ test("TD6.basilica", "tileset trascinato · la Basilica Iulia (RealityScan 2.2, 
   const okOf = (x, files) => !!x && (files ?? 0) > 0 && !x.errors.length;
   return { pass: okOf(out.viewerPair, out.viewerPair?.tiles?.files) && out.viewerPair.bar?.warn
       && okOf(out.scenePair, out.scenePair?.layer?.files) && (!out.viewerZip || okOf(out.viewerZip, out.viewerZip?.tiles?.files)),
-    detail: out };
+    ...(out.viewerZip ? {} : { skipped: "in part · private · the Basilica's zip (BASILICA_FIXED)" }), detail: out };
 });
 
 // ── MICRO tileset, shift e epoche (E.D. 25 Oct 2026) ──────────────────────────
@@ -13725,10 +13725,12 @@ for (const c of chosen) {
     await ctx.close().catch(() => {});
   }
   results.push({ id: c.id, what: c.what, ...r });
-  console.log(`${r.pass ? "✓" : "✗"} ${c.id} ${c.what}${r.pass && !process.env.DETAIL ? "" : "  " + JSON.stringify(r.detail)}`);
+  // MICRO-PT141 · a case that could not look at a file of this machine says `skipped`: not green
+  console.log(`${!r.pass ? "✗" : r.skipped ? "⊘" : "✓"} ${c.id} ${c.what}${r.pass && !process.env.DETAIL ? "" : "  " + JSON.stringify(r.detail)}${r.skipped ? ` ⊘ ${r.skipped}` : ""}`);
 }
 await browser.close();
 if (jsonAt) writeFileSync(jsonAt, JSON.stringify(results, null, 1));
 const failed = results.filter((r) => !r.pass);
-console.log(`interactions: ${results.length - failed.length}/${results.length} cases passed`);
+const notSeen = results.filter((r) => r.pass && r.skipped);
+console.log(`interactions: ${results.length - failed.length - notSeen.length}/${results.length} cases passed${notSeen.length ? ` · ${notSeen.length} skipped: ${notSeen.map((r) => r.id).join(" ")}` : ""}`);
 if (failed.length) process.exit(1);

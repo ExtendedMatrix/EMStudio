@@ -29,6 +29,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DATAMODEL_FILES, canonical, differences, fingerprint } from "./datamodel-fingerprint.mjs";
+import { part } from "./esito.mjs";
 
 const FRONTEND = new URL("..", import.meta.url).pathname;
 const ASSETS = join(FRONTEND, "src/assets");
@@ -71,9 +72,10 @@ if (existsSync(join(SIBLING_CFG, "em_visual_rules.json"))) {
     eq(pyfp.digests, source.digests, "…file by file");
     eq(pyfp.versions, source.versions, "…and the versions read the same");
   } else {
-    console.log("  (no python with s3dgraphy.datamodel here: parity with the Python not checked)");
+    if (py !== "python3") throw new Error(`s3Dgraphy's datamodel_fingerprint does not answer: ${said.stderr}`);
+    part("venv", "the fingerprint is s3Dgraphy's Python one");
   }
-}
+} else part("venv", "the copies are what the sibling s3Dgraphy declares");
 
 // ── 4 · an altered copy fails, a reformatted one does not ────────────────────
 const scratch = mkdtempSync(join(tmpdir(), "em-datamodel-"));

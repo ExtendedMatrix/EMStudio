@@ -30,6 +30,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as esbuild from "esbuild";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -168,7 +169,8 @@ for (const t of [process.env.PLAYWRIGHT_CORE, "playwright-core",
   try { const m = await import(t); pw = m.chromium ? m : m.default; break; } catch { /* next */ }
 }
 if (!fs.existsSync(py) || !pw) {
-  console.log(`check-landscape-cube: ${checks} checks passed (${!pw ? "no playwright-core" : `no s3Dgraphy venv at ${py}`}: the bridge and the page skipped)`);
+  part([!pw && "playwright", !fs.existsSync(py) && "venv"], "the bridge and the page");
+  console.log(`check-landscape-cube: ${checks} checks passed`);
   process.exit(0);
 }
 const CHR = process.env.CHR ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
@@ -458,7 +460,7 @@ try {
     eq(f.errors, [], "the real case: no page error");
     await f.ctx.close();
   } else {
-    console.log("  (the real case skipped: Templu Mare v11, its proxies or foot.json are not on this machine)");
+    part("private", "the real case: Templu Mare v11, its proxies, foot.json");
   }
 } finally {
   await browser.close();

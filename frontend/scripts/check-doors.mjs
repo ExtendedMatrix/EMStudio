@@ -29,6 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as esbuild from "esbuild";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const { window, document } = parseHTML("<html><body></body></html>");
 globalThis.window = window;
@@ -319,6 +320,7 @@ console.log("\n5 · MICRO-PT88: the public Work, the question of the study, the 
   eq([schema.$id, P.EM_PATH_SCHEMA_ID], [P.EM_PATH_SCHEMA_ID, "https://w3id.org/extendedmatrix/schemas/em-path.v1.schema.json"], "em-path.ts names the schema s3Dgraphy publishes");
   const src3 = path.resolve(ROOT, "../s3Dgraphy/spec/em-json/em-path.v1.schema.json");
   if (fs.existsSync(src3)) eq(JSON.parse(fs.readFileSync(src3, "utf8")), schema, "schemas/em-path.v1.schema.json is the copy of s3Dgraphy's spec/em-json (sync-datamodels.sh)");
+  else part("venv", "em-path.v1.schema.json is s3Dgraphy's");
   eq(schema.properties.door.enum, [...P.DOOR_IDS], "the schema's doors are em-path.ts's");
   eq(schema.properties.have.items.enum, [...P.MATERIAL_IDS], "the schema's materials are em-path.ts's, in the same order");
   const errs = (v) => {
@@ -358,6 +360,7 @@ console.log("\n5 · MICRO-PT88: the public Work, the question of the study, the 
      "https://docs.extendedmatrix.org/projects/emstudio-doc/it/1.6/reference/inspect.html"], "Inspect's «Guide ↗» opens the page of the EMStudio 1.6 guide");
   const docPage = path.resolve(ROOT, "../EMStudio-doc/docs/reference/inspect.rst");
   if (fs.existsSync(docPage)) ok(true, "…which exists in EMStudio-doc (docs/reference/inspect.rst)");
+  else part("sibling", "EMStudio-doc's page of the guide");
 }
 
 // ── 6 · MICRO-PT106 · the works under embargo again ─────────────────────────

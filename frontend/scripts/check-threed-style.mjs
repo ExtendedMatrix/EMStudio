@@ -20,6 +20,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
 
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 const SRC = new URL("../src/", import.meta.url).pathname;
@@ -63,7 +64,7 @@ print(json.dumps({k: get_threed_style(k, ${JSON.stringify(SRC + "assets/em_visua
     eq([ts.featureAngleDeg, ts.dashRatio, ts.gapRatio, ts.tickRatio],
       [p.feature_angle_deg, p.dashed.dash_ratio, p.dashed.gap_ratio, p.corners.tick_ratio], `${k} patterns`);
   }
-} else console.log("  (s3Dgraphy venv not found: the oracle is skipped)");
+} else part("venv", "the oracle");
 
 // 2 · 1.6.44 → 1.6.45: only the edges change (s3Dgraphy 850c7d1)
 const lin = (hex) => [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -73,7 +74,7 @@ let before = null;
 try {
   before = JSON.parse(execFileSync("git", ["-C", S3D, "show", "850c7d1:src/s3dgraphy/JSON_config/em_visual_rules.json"],
     { maxBuffer: 1 << 26 }).toString());
-} catch { console.log("  (s3Dgraphy 850c7d1 not reachable: the before/after table is skipped)"); }
+} catch { part("venv", "the before/after table"); }
 const table = [];
 if (before) {
   // 1.6.46 (MICRO-A-PROPRIO-EREDITATO) changed one `_comment` only, 1.6.47
@@ -130,7 +131,7 @@ if (existsSync(THREE_SRC)) {
     ? readFileSync(THREE_SRC.replace("three.module.js", "three.core.js"), "utf8") : "");
   ok(/geometry\.boundingSphere\.center\s*\)[\s\S]{0,120}applyMatrix4\(\s*object\.matrixWorld\s*\)/.test(src),
     "three sorts the transparent meshes by the centre of their bounding sphere (not the origin)");
-}
+} else part("tool", "three (npm ci): how it sorts the transparent meshes");
 
 // 3 · the two voids
 const usn = P.nodeThreedStyle("USN"), usnt = P.nodeThreedStyle("USNt");

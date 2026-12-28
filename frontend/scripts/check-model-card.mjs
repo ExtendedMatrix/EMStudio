@@ -30,6 +30,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const b = await esbuild.build({
@@ -57,7 +58,7 @@ eq(M.deviceIdentity({ make: "Apple ", model: "iPad  Pro" }).id, M.deviceIdentity
 const S3D = path.resolve(SRC, "../../../s3Dgraphy");
 const PY = path.join(S3D, ".venv/bin/python");
 if (!(fs.existsSync(PY) && fs.existsSync(path.join(S3D, "src/s3dgraphy/model_card.py")))) {
-  console.log("– parity with s3Dgraphy: no ../../s3Dgraphy/.venv with model_card: skipped");
+  part("venv", "parity with s3Dgraphy's model_card");
   console.log(`model-card: ${checks} checks passed`);
   process.exit(0);
 }

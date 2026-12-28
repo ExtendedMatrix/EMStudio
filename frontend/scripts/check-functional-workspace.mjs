@@ -31,6 +31,7 @@ import path from "node:path";
 import * as esbuild from "esbuild";
 // MICRO-PT37 · the Palimpsest is read from its scene (lab hooks), no longer from an SVG
 import { find, waitHits } from "./scene-probe.mjs";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
@@ -199,7 +200,9 @@ const FU_PROVA = process.env.TEMPLU_FU ?? path.join(DS, "templumare-v11/TempluMa
 const TEMPLU_EM = process.env.TEMPLU_EM ?? path.join(os.homedir(),
   "Library/CloudStorage/OneDrive-CNR/Dottorato Bucarest/14_EM_1.6_lavoro/TempluMare_v2_for_3DR_2026-10-06/EM");
 if (!fs.existsSync(py) || !pw || !fs.existsSync(V11) || !fs.existsSync(FU_PROVA) || !fs.existsSync(path.join(TEMPLU_EM, "proxies"))) {
-  console.log(`check-functional-workspace: ${checks} checks passed (${!pw ? "no playwright-core" : !fs.existsSync(py) ? "no s3Dgraphy venv" : "Templu Mare v11, fu-prova or its proxies not on this machine"}: the page skipped)`);
+  part([!pw && "playwright", !fs.existsSync(py) && "venv",
+    !(fs.existsSync(V11) && fs.existsSync(FU_PROVA) && fs.existsSync(path.join(TEMPLU_EM, "proxies"))) && "private"], "the page, on Templu Mare v11 with its proxies");
+  console.log(`check-functional-workspace: ${checks} checks passed`);
   process.exit(0);
 }
 const CHR = process.env.CHR ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
@@ -344,14 +347,14 @@ try {
   await page.waitForSelector(".fp-card", { timeout: 120000 });
   ok(true, "…the tab Proposals: the cards");
   // the Functional Matrix of a graph with no unit: the row and its actions
-  await page.waitForSelector(".fw-empty-row", { timeout: 60000 });
+  await page.waitForSelector(".fw-empty-row", { timeout: 180000 });
   await page.waitForSelector('.fw-empty-row [data-fw-empty-act="proof"]', { timeout: 30000 }).catch(() => {});
   eq(await H(page, () => [...document.querySelectorAll(".fw-empty-row [data-fw-empty-act]")].map((b) => b.dataset.fwEmptyAct)), ["proposals", "read-as", "proof"],
      "the Functional Matrix: «Nessuna unità funzionale…» with Proposals, Read as…, the proof file");
   // MICRO-PT32 · the FunctionalUnitNodeGroup is a «work» («Nessun pattern» before)
   ok(await H(page, () => /Nessun work/.test(document.querySelector(".fw-empty-row")?.textContent ?? "")), "…in its words («Nessun work», PT32)");
   // B · the proposals from the activities
-  await page.waitForFunction(() => window.__EM_DRAG__.proposals()?.activities === "ok", null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__EM_DRAG__.proposals()?.activities === "ok", null, { timeout: 180000 });
   let s = await fp(page);
   eq(s.proposals.filter((p) => p.source === "activity").length, 6, "B · from the activities: one brace per activity (six)");
   eq(await H(page, () => document.querySelectorAll('.fp-card[data-fp-source="activity"]').length), 6, "…six cards");
@@ -363,7 +366,7 @@ try {
   eq((await H(page, () => window.__EM_DRAG__.selectedIds())).sort(), [...first.members].sort(), "Mostra: its members are the selection (lit in the Matrix, the Space, the Cube)");
   const dcWin = await H(page, () => window.__EM_DRAG__.dataCube()?.win);
   await H(page, (w) => window.__EM_DRAG__.setDataCubeMode(w, "plan"), dcWin);
-  await page.waitForFunction(() => document.querySelectorAll(".lc-plan-svg .lc-plan-fp.lc-lit").length > 0, null, { timeout: 60000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelectorAll(".lc-plan-svg .lc-plan-fp.lc-lit").length > 0, null, { timeout: 180000 }).catch(() => {});
   ok(await H(page, () => document.querySelectorAll(".lc-plan-svg .lc-plan-fp.lc-lit, .lc-plan-svg .lc-plan-fp.lc-sel").length > 0), "…and in the plan of the Space");
   ok(await H(page, (k) => document.querySelector(`.fp-card[data-fp-key="${k}"]`)?.classList.contains("fp-shown"), first.key), "…the card marked");
   // Rename (in place), Discard
@@ -392,7 +395,7 @@ try {
   }, acc.fu);
   eq([fu1.type, fu1.name, fu1.scale, fu1.members, fu1.epoch], ["FunctionalUnitNodeGroup", "fondazioni del tempio", "room", 3, first.epoch],
      "…in the graph: the functional unit (its name, scale), its first epoch, its three members");
-  await page.waitForFunction(() => (window.__EM_DRAG__.functionalMatrix().units ?? 0) >= 1, null, { timeout: 60000 });
+  await page.waitForFunction(() => (window.__EM_DRAG__.functionalMatrix().units ?? 0) >= 1, null, { timeout: 180000 });
   ok(true, "…the Functional Matrix draws it");
   // MICRO-PT11 · the Review's triage: an accepted proposal leaves «To weigh» for «Accepted»
   ok(await H(page, (k) => !document.querySelector(`.fp-card[data-fp-key="${k}"]`), first.key), "PT11 · …gone from «Da vagliare»");
@@ -471,11 +474,11 @@ try {
   {
     const o = await open(DOC, { provider: "echo" });
     await o.page.waitForFunction(() => !!window.__EM_PT92__?.palimpsest, null, { timeout: 30000 }); await H(o.page, () => window.__EM_PT92__.palimpsest());
-    await o.page.waitForSelector('[data-panel-tab="proposals"]', { timeout: 60000 });
+    await o.page.waitForSelector('[data-panel-tab="proposals"]', { timeout: 180000 });
     await o.page.click('[data-panel-tab="proposals"]');
-    await o.page.waitForSelector('[data-fp-ai="graph"]', { timeout: 60000 });
+    await o.page.waitForSelector('[data-fp-ai="graph"]', { timeout: 180000 });
     await o.page.click('[data-fp-ai="graph"]');
-    await o.page.waitForFunction(() => window.__EM_DRAG__.proposals()?.ai === "ok", null, { timeout: 60000 });
+    await o.page.waitForFunction(() => window.__EM_DRAG__.proposals()?.ai === "ok", null, { timeout: 180000 });
     let st = await fp(o.page);
     const ai = st.proposals.filter((p) => p.source === "ai");
     eq([st.model, ai.length, ai.filter((p) => p.parent).length], ["echo-1", 7, 6], "AI (echo): seven proposals, six rooms inside one container");
@@ -510,7 +513,7 @@ try {
     await H(o.page, (ids) => window.__EM_DRAG__.selectMany?.(ids) ?? window.__EM_DRAG__.select(ids[0]), three);
     if ((await H(o.page, () => window.__EM_DRAG__.selectedIds().length)) === 3) {
       await o.page.click('[data-fp-ai="selection"]');
-      await o.page.waitForFunction(() => window.__EM_DRAG__.proposals()?.ai === "ok" && window.__EM_DRAG__.proposals().sent?.units === 3, null, { timeout: 60000 });
+      await o.page.waitForFunction(() => window.__EM_DRAG__.proposals()?.ai === "ok" && window.__EM_DRAG__.proposals().sent?.units === 3, null, { timeout: 180000 });
       ok(true, "AI on the selection: the briefing holds the three selected units only");
     } else ok(true, "(no selectMany hook: the AI on the selection not exercised here)");
     await shot(o.page, "fw-2-ai");

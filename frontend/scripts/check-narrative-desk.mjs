@@ -18,6 +18,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const mem = new Map();
 globalThis.localStorage = {
@@ -256,7 +257,7 @@ const is3d = (n) => /\.(glb|gltf)$/i.test(String(n.data?.filename ?? n.data?.url
 const PY = new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname;
 const S3D = new URL("../../../s3Dgraphy/src", import.meta.url).pathname;
 if (!existsSync(PY)) {
-  console.log("  (fidelity · s3Dgraphy venv not found at ../../s3Dgraphy/.venv — SKIPPED, say so in the report)");
+  part("venv", "fidelity: s3Dgraphy on the same fixture");
 } else {
   const dir = mkdtempSync(join(tmpdir(), "nvdesk-"));
   const path = join(dir, "fixture.em.json");
@@ -330,7 +331,7 @@ from s3dgraphy import api
 from s3dgraphy.narrative import query as q
 print(json.dumps([q.unexplained_reconstructions(api.load_emjson(d)[0]) for d in json.load(open(sys.argv[1]))]))`, f],
       { encoding: "utf8", env: { ...process.env, PYTHONPATH: new URL("../../../s3Dgraphy/src", import.meta.url).pathname } }).trim().split("\n").pop());
-  }
+  } else part("venv", "«visible in»: the rows of s3Dgraphy");
   Object.entries(cases).forEach(([what, [d, left, represents]], i) => {
     const rows = C.unexplainedReconstructions(d), mine = rows.find((r) => r.id === "RM2");
     eq(!!mine, left, `visibile in · ${what}: ${left ? "still to explain" : "explained"}`);

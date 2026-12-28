@@ -40,6 +40,7 @@ import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 // MICRO-PT37 · the drawing is read from its scene (lab hooks), no longer from an SVG
 import { count, find, waitHits } from "./scene-probe.mjs";
+import { part, skip } from "./esito.mjs";
 
 const FE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = path.resolve(FE, "..");
@@ -53,6 +54,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 // ── 1 · the rules ────────────────────────────────────────────────────────────
 {
+  if (!fs.existsSync(path.join(S3D, "src"))) skip("venv", "the whole check");
   const s3 = (p) => fs.readFileSync(path.join(S3D, "src/s3dgraphy", p), "utf8");
   const fu = s3("functional_units.py");
   ok(/def span_horizons\(/.test(fu) && /def horizons_of_life\(/.test(fu), "s3Dgraphy: ONE rule, functional_units.span_horizons / horizons_of_life");
@@ -184,8 +186,10 @@ const attrOf = (tag, a) => (new RegExp(`${a}="([^"]*)"`).exec(tag) ?? [])[1] ?? 
 const py = path.join(S3D, ".venv/bin/python");
 const LAND = path.join(DS, "Sarmizegetusa/06_EM/LandscapeMatrix/sarmizegetusa-landscape.em.json");
 const FUP = path.join(DS, "templumare-v11/TempluMare_v11_fu-prova.em.json");
-let real = "skipped (no datasets or no venv)";
-if (fs.existsSync(py) && fs.existsSync(LAND) && fs.existsSync(FUP)) {
+let real = "";
+if (!fs.existsSync(py) || !fs.existsSync(LAND) || !fs.existsSync(FUP))
+  part([!fs.existsSync(py) && "venv", !(fs.existsSync(LAND) && fs.existsSync(FUP)) && "private"], "s3Dgraphy on the real data");
+else {
   const code = `
 import json, sys
 from s3dgraphy import api, functional_matrix as M, functional_zoom as Z
@@ -231,7 +235,8 @@ for (const tr of [process.env.PLAYWRIGHT_CORE, "playwright-core",
   try { const m = await import(tr); pw = m.chromium ? m : m.default; break; } catch { /* next */ }
 }
 if (!fs.existsSync(py) || !pw) {
-  console.log(`check-all-horizons: ${checks} checks passed (${!pw ? "no playwright-core" : "no s3Dgraphy venv"}: the page skipped) · ${real}`);
+  part([!pw && "playwright", !fs.existsSync(py) && "venv"], "the page");
+  console.log(`check-all-horizons: ${checks} checks passed`);
   process.exit(0);
 }
 const CHR = process.env.CHR ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;

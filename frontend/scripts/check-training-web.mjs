@@ -34,6 +34,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as esbuild from "esbuild";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const ROOT = path.resolve(new URL("../..", import.meta.url).pathname);
 const FE = path.join(ROOT, "frontend");
@@ -175,7 +176,7 @@ const startProc = (args, ready) => new Promise((resolve, reject) => {
 process.on("exit", () => { for (const p of procs) try { p.kill(); } catch { /* */ } });
 
 let NODE_PORT = 0, OLD_PORT = 0, store = "";
-if (!have) console.log(`\n2–3 · SKIPPED: no s3Dgraphy venv (${PY}) or no published package (${PACKAGE})`);
+if (!have) part([!fs.existsSync(PY) && "venv", !fs.existsSync(PACKAGE) && "sibling"], "the bridge and the node: the same answers");
 else {
   console.log("\n2 · the bridge and the node: the same answers");
   store = fs.mkdtempSync("/tmp/pt110-store-");
@@ -231,7 +232,7 @@ else {
     }
     ok(n > 0 && same === n, `the sealed steps from em-academy (built at run time): ${same}/${n} answers identical, bridge and node`);
     eq([rightAll, wrongNone], [4, 4], "…the 4 sealed steps close with the solution and stay open with its relations reversed");
-  } else console.log("  – em-academy not beside: the sealed steps' right answers not tried (said)");
+  } else part("sibling", "em-academy: the sealed steps' right answers");
 }
 
 // ── 3 · the built page ───────────────────────────────────────────────────────
@@ -245,7 +246,7 @@ async function loadPw() {
 }
 const pw = have ? await loadPw() : null;
 if (!have || !pw || !fs.existsSync(path.join(DIST, "index.html"))) {
-  console.log("\n3 · SKIPPED: no playwright-core, no dist or no s3Dgraphy");
+  part([have && !pw && "playwright", !fs.existsSync(PY) && "venv", !fs.existsSync(PACKAGE) && "sibling", !fs.existsSync(path.join(DIST, "index.html")) && "build"], "the built page, served by the node");
 } else {
   console.log("\n3 · the built page, served by the node, without the bridge");
   const sol = (lid) => (fs.existsSync(ACADEMY) ? JSON.parse(fs.readFileSync(path.join(ACADEMY, lid, "soluzione.em.json"), "utf8")) : null);

@@ -24,6 +24,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -202,12 +203,15 @@ const blender = (over = {}) => ({
      "capabilities · …and grouping simply does not place it");
 }
 
+const VENV_PY = new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname;
+const PYTHON = existsSync(VENV_PY) ? VENV_PY : "python3";
+
 // ── 5b · MICRO-PT49 · the em.json schema this build declares is s3Dgraphy's ─
 // (it stayed at 2 after s3Dgraphy's RS1 bumped it to 3, and only a checkout
 // with EM-blender-tools beside it saw the refusal below)
 {
   const exp = new URL("../../../s3Dgraphy/src/s3dgraphy/exporter/emjson_exporter.py", import.meta.url).pathname;
-  if (!existsSync(exp)) console.log("connectors: s3Dgraphy not beside this checkout — the schema case was SKIPPED (declared)");
+  if (!existsSync(exp)) part("venv", "the schema this build declares is s3Dgraphy's");
   else {
     const theirs = /^SCHEMA_VERSION = (\d+)/m.exec(readFileSync(exp, "utf8"))?.[1] ?? null;
     eq(C.EMJSON_SCHEMA_VERSION, theirs, "schema · EMJSON_SCHEMA_VERSION is s3Dgraphy's emjson_exporter.SCHEMA_VERSION");
@@ -219,11 +223,10 @@ const blender = (over = {}) => ({
   const emtools = new URL("../../../EM-blender-tools/sync_manager/connector.py",
                           import.meta.url).pathname;
   if (!existsSync(emtools)) {
-    console.log("connectors: EM-blender-tools not in this checkout — "
-                + "the reference-descriptor case was SKIPPED (declared)");
+    part("sibling", "EMtools' own descriptor");
   } else {
     // read the descriptor the way EMStudio will: as JSON off the wire
-    const py = ["python3", "-c", `
+    const py = [PYTHON, "-c", `
 import importlib.util, json, sys
 sys.path.insert(0, "${new URL("../../../s3Dgraphy/src", import.meta.url).pathname}")
 spec = importlib.util.spec_from_file_location("c", "${emtools}")
@@ -234,9 +237,8 @@ print(json.dumps(m.descriptor(accepts_commands=True)))
     try {
       wire = JSON.parse(execFileSync(py[0], py.slice(1), { encoding: "utf8" }));
     } catch (err) {
-      console.log("connectors: could not run the Python side — "
-                  + "the reference case was SKIPPED (declared): "
-                  + String(err).split("\n")[0]);
+      if (PYTHON !== "python3") throw err;           // the venv is here: its error is red
+      part("venv", "EMtools' own descriptor");
     }
     if (wire) {
       ok(C.isConnectorDescriptor(wire),
@@ -262,12 +264,11 @@ print(json.dumps(m.descriptor(accepts_commands=True)))
 {
   const s3d = new URL("../../../s3Dgraphy/src", import.meta.url).pathname;
   if (!existsSync(s3d)) {
-    console.log("connectors: s3Dgraphy not in this checkout — "
-                + "the capability-parity case was SKIPPED (declared)");
+    part("venv", "the capability table is the library's");
   } else {
     let table = null;
     try {
-      table = JSON.parse(execFileSync("python3", ["-c", `
+      table = JSON.parse(execFileSync(PYTHON, ["-c", `
 import json, sys
 sys.path.insert(0, "${s3d}")
 from s3dgraphy.contract import CAPABILITY_LAYERS, CONSUMER_CAPABILITIES, \
@@ -278,8 +279,8 @@ print(json.dumps({"layers": {k: list(v) for k, v in CAPABILITY_LAYERS.items()},
                   "writing": list(WRITING_CAPABILITIES)}))
 `], { encoding: "utf8" }));
     } catch (err) {
-      console.log("connectors: could not ask the library — the capability-parity "
-                  + "case was SKIPPED (declared): " + String(err).split("\n")[0]);
+      if (PYTHON !== "python3") throw err;
+      part("venv", "the capability table is the library's");
     }
     if (table) {
       eq(Object.fromEntries(Object.entries(C.CAPABILITY_LAYERS)
@@ -304,18 +305,17 @@ print(json.dumps({"layers": {k: list(v) for k, v in CAPABILITY_LAYERS.items()},
   let heriverse = null;
   if (existsSync(s3d)) {
     try {
-      heriverse = JSON.parse(execFileSync("python3", ["-c", `
+      heriverse = JSON.parse(execFileSync(PYTHON, ["-c", `
 import json, sys
 sys.path.insert(0, "${s3d}")
 from s3dgraphy.contract import heriverse_wire
 print(json.dumps(heriverse_wire()))
 `], { encoding: "utf8" }));
     } catch (err) {
-      console.log("connectors: could not read the reference descriptor — the "
-                  + "consumer cases run on the local copy instead (declared): "
-                  + String(err).split("\n")[0]);
+      if (PYTHON !== "python3") throw err;
+      part("venv", "the consumer cases on the library's reference descriptor");
     }
-  }
+  } else part("venv", "the consumer cases on the library's reference descriptor");
   // The local stand-in, used when the library is not in this checkout. Same
   // shape, and the parity case above is what keeps it honest.
   heriverse = heriverse ?? {

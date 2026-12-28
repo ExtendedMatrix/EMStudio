@@ -15,6 +15,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
 
 const mem = new Map();
 globalThis.localStorage = {
@@ -56,7 +57,7 @@ const { V } = M;
 const S3D = new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = `${S3D}.venv/bin/python`;
 function oracle(doc) {
-  if (!existsSync(PY)) return null;
+  if (!existsSync(PY)) { part("venv", "s3Dgraphy's all_view_instances beside ours"); return null; }
   const script = `
 import json,sys
 from s3dgraphy import api

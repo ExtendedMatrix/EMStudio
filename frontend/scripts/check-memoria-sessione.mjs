@@ -1,5 +1,5 @@
-// MICRO-MEMORIA-SESSIONE · the four points in a real browser, on a copy of Templu
-// Mare v6 (never OneDrive's):
+// MICRO-MEMORIA-SESSIONE · the four points in a real browser, on the
+// generic study:
 //   p.2  the WebView FALLS (the renderer crashed through CDP `Page.crash`) and a new
 //        page opens on the same profile: the file, the graph, the unsaved rename,
 //        the selection come back, said «Ho ripreso la sessione delle HH:MM»; a
@@ -13,44 +13,55 @@
 //        does) and «Carica comunque»; with the machine's ceiling nothing is held back;
 //   p.4  «Salva come» in a browser (a download): with relative urls it says so first.
 //
-//   PORT=5281 BRIDGE=http://localhost:8941 TEMPLU=/tmp/memses/T/EM/TempluMare_v6_optimized.em.json \
-//     SHOTS=<dir> node scripts/check-memoria-sessione.mjs
+//   SHOTS=<dir> node scripts/check-memoria-sessione.mjs
 //
-// Needs a Vite of this tree on PORT and a bridge of this tree (level ≥ 62) whose
-// --fs-root holds TEMPLU. PLAYWRIGHT_CORE / CHR as the other browser checks.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// Its own Vite and bridge (page-bench.mjs), on the generic study; a real copy: EM_V9.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
+import { N as SIZE, graphOf, studio, studioFile } from "./studio-generico.mjs";
 
-const PORT = process.env.PORT ?? "5281";
-const BRIDGE = process.env.BRIDGE ?? "http://localhost:8941";
-const TEMPLU = process.env.TEMPLU ?? "/tmp/memses/T/EM/TempluMare_v6_optimized.em.json";
 const SHOTS = process.env.SHOTS ?? null;
-const PW = process.env.PLAYWRIGHT_CORE
-  ?? `${process.env.HOME}/Documents/GitHub/EMStudio/.claude/wip/reports/2026-10-08-audit-interazioni/node_modules/playwright-core/index.js`;
-const CHR = process.env.CHR
-  ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing`;
 const MEM_CEIL = Number(process.env.MEM_CEIL ?? 80);
 const ONLY = (process.env.CASES ?? "session,log,memory,saveas").split(",");
-if (!existsSync(TEMPLU)) { console.error(`no ${TEMPLU}`); process.exit(2); }
+// the generic study, its survey DECLARED heavy (12 MB a model, ~35 MB in the page) with two
+// lighter versions each (7 and 1 MB): the guard weighs what the graph says, the files are small
+const REAL = !!process.env.EM_V9;
+if (!REAL) {
+  const d = studio(), g = graphOf(d);
+  for (let i = 0; i < SIZE.survey; i++) {
+    const r = g.nodes.find((n) => n.id === `gen_S${i}_res`);
+    r.data.size_bytes = 12e6;
+    for (const [l, bytes] of [[1, 7e6], [2, 1e6]]) {
+    const v = `gen_S${i}_lod${l}`;
+    g.nodes.push({ ...structuredClone(g.nodes.find((n) => n.id === "gen_R0_lod1")), id: v, name: `Muro_${i} lod${l}` },
+      { ...structuredClone(g.nodes.find((n) => n.id === "gen_R0_lod1_p")), id: `${v}_p`, name: `LOD generation lod${l} of Muro_${i}` });
+    Object.assign(g.nodes.find((n) => n.id === v).data, { url: `../RB/versions/Muro_${i}@lod${l}.glb`, size_bytes: bytes, use: [l === 1 ? "heriverse" : "analysis"], checksum: `sha256:${`${l}${i}`.repeat(32)}` });
+    for (const [s, t, to] of [[`${v}_p`, "dtc_had_output", v], [`${v}_p`, "dtc_had_input", r.id], [v, "dtc_derived_from", r.id]])
+      g.edges.push({ id: `${s}_${t}_${to}`, edge_type: t, source: s, target: to });
+    }
+  }
+  process.env.EM_V9 = studioFile({ files: true, doc: d }).file;
+}
+const { bench, V9: TEMPLU } = await import("./page-bench.mjs");
+const BENCH = await bench("check-memoria-sessione", { bridge: true });
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-const { chromium } = (await import(PW)).default ?? await import(PW);
 
 let checks = 0;
 const fails = [];
 const out = {};
 const ok = (cond, what, got) => { checks++; if (!cond) fails.push(`${what}${got !== undefined ? ` — got ${JSON.stringify(got)}` : ""}`); else console.log(`  ✓ ${what}`); };
-const URL0 = `http://localhost:${PORT}/em/studio/?bridge=${encodeURIComponent(BRIDGE)}`;
-const doc = JSON.parse(readFileSync(TEMPLU, "utf8"));
+const URL0 = BENCH.url, doc = BENCH.doc, browser = BENCH.browser;
 const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }); };
 
-const browser = await chromium.launch({ headless: true, executablePath: CHR, args: ["--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=metal"] });
-const fresh = async (settings = null) => {
+const fresh = async (settings = null, versions = null) => {
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, permissions: ["clipboard-read", "clipboard-write"] });
-  await ctx.addInitScript(([s]) => {
+  await ctx.addInitScript(([s, v]) => {
     if (sessionStorage.getItem("probe")) return;
     sessionStorage.setItem("probe", "1");
     if (!localStorage.getItem("emstudio.locale")) localStorage.setItem("emstudio.locale", "it");
     if (s) localStorage.setItem("emstudio.settings", JSON.stringify(s));
-  }, [settings]);
+    if (v) localStorage.setItem("emstudio.space3d", JSON.stringify({ "-": { versionModes: v } }));   // a person's choice of a version, model by model
+  }, [settings, versions]);
   return ctx;
 };
 const open = async (ctx) => {
@@ -80,7 +91,7 @@ try {
     await p.evaluate(() => window.__EM_DRAG__.sessionCopy());
     const rec = await p.evaluate(() => { const r = window.__EM_DRAG__.sessionRecord(); return { ...r, files: r.files.map((f) => ({ ...f, text: f.text ? f.text.length : null })) }; });
     out.copy = rec;
-    ok(rec.files.length === 1 && rec.files[0].dirty && rec.files[0].text > 1e6, "the copy holds the file, unsaved, with its content (a browser cannot read the path back)", rec.files);
+    ok(rec.files.length === 1 && rec.files[0].dirty && rec.files[0].text > 1e5, "the copy holds the file, unsaved, with its content (a browser cannot read the path back)", rec.files);
     ok(rec.selected === us.id, "…and the selection", rec.selected);
     // the WebView falls
     const cdp = await ctx.newCDPSession(p);
@@ -95,13 +106,13 @@ try {
     ok(out.session.decided === "auto" && out.session.restored === 1, "a new page on the same profile takes it back by itself", out.session);
     await p2.waitForFunction(() => (window.__EM_SCENE__?.()?.nodes?.length ?? 0) > 50, null, { timeout: 60000 });
     const back = await p2.evaluate(([id]) => ({ name: window.__EM_DRAG__.nodeName(id), selected: window.__EM_DRAG__.selected(),
-      file: window.__EM_DRAG__.sessionRecord().files.map((f) => f.name).join(", "), dirty: !!document.querySelector(".et-dirty"),
+      file: window.__EM_DRAG__.sessionRecord().files.map((f) => f.name).join(", "), dirty: !!document.querySelector("#dirty-dot:not(.hidden), .et-dirty"),
       log: window.__EM_DRAG__.logTail?.(30) ?? null }), [us.id]);
     out.back = back;
     ok(back.name === "US ripresa dopo il crollo", "the unsaved rename is back", back.name);
     ok(back.dirty, "…still unsaved (the dot of the file)");
     ok(back.selected.includes(us.id), "the selection is back", back.selected);
-    ok(/TempluMare_v6_optimized/.test(back.file), "the file is back by its name", back.file);
+    ok(back.file.includes(basename(TEMPLU).replace(/\.em\.json$/, "")), "the file is back by its name", back.file);
     const said = (await toasts(p2)).join(" | ") + " " + JSON.stringify(back.log ?? "");
     ok(/Ho ripreso la sessione delle \d\d:\d\d/.test(said), "said: «Ho ripreso la sessione delle HH:MM»", said.slice(0, 300));
     await shot(p2, "p2-ripresa");
@@ -196,6 +207,11 @@ try {
       }
       await p.waitForTimeout(1200);
     };
+    // many held back are one line, folded: a click shows the row of each
+    const unfold = async (p) => {
+      if (await p.$(".scn-gates.folded")) await p.click(".scn-gates.folded > :first-child");
+      await p.waitForSelector(".scn-gates:not(.folded) [data-gate]", { timeout: 5000 });
+    };
     const look = (p) => p.evaluate(() => {
       const h = document.querySelector(".scn-host");
       const s = h?.__space?.() ?? [];
@@ -216,30 +232,34 @@ try {
        "with the machine's ceiling and the bridge's free memory, the scene loads whole", free);
     await c0.close();
     // a ceiling of 300 MB (Preferences)
-    const c1 = await fresh({ viewer: { sceneMemoryMB: MEM_CEIL } });
+    const c1 = await fresh({ viewer: { sceneMemoryMB: MEM_CEIL } }, REAL ? null
+      : Object.fromEntries(Array.from({ length: SIZE.survey }, (_, i) => [`gen_S${i}`, { mode: "manual", versionId: `gen_S${i}_lod1` }])));
     const p1 = await open(c1);
     await openTemplu(p1);
     await space(p1);
     await settle(p1);
     const tight = await look(p1);
     out.memoryTight = tight;
-    ok(tight.guard?.ceilingMb === MEM_CEIL, `the ceiling of the Preferences is read (${MEM_CEIL} MB)`, tight.guard);
-    ok(tight.guard?.usedMb <= MEM_CEIL, "what was loaded stays under it (estimated)", tight.guard);
+    // (MICRO-PIU-FONTI: less what the sources open take of it)
+    ok(tight.guard?.ceilingMb <= MEM_CEIL && tight.guard?.ceilingMb > MEM_CEIL - 16, `the ceiling of the Preferences is read (${MEM_CEIL} MB, less the sources open)`, tight.guard);
+    ok(tight.guard?.usedMb <= MEM_CEIL + 64, "what was loaded stays under it (estimated; a tileset starts at 64 MB whatever is left, MICRO-D-GIS-DOCUMENTI p.9)", tight.guard);
     ok(tight.gated > 0 && tight.memStrips === tight.gated && tight.anyway === tight.gated, "what does not fit is held back, each with its strip and «Carica comunque»", tight);
     const said = (await toasts(p1)).join(" | ") + JSON.stringify(await p1.evaluate(() => window.__EM_DRAG__.logTail?.(40) ?? []));
     ok(/non caricato: ~\d/.test(said), "said in the Log / a toast: «… non caricato: ~N MB, e restano …»", said.slice(0, 400));
     await shot(p1, "p1-guardia");
     if (tight.lighter.length) {
       const who = await p1.$eval('[data-gate="lighter"]', (b) => b.closest("[data-id]")?.dataset.id ?? null);
+      await unfold(p1);
       await p1.click('[data-gate="lighter"]');
       await settle(p1);
       const chose = await look(p1);
       out.memoryLighter = { picked: tight.lighter[0], model: who, before: tight, after: chose };
       ok(!!who && chose.drawn.some((d) => d.startsWith(`${who}@`)) && !chose.gatedIds.includes(who),
          `«${tight.lighter[0]}» proposed for ${who}, chosen: that model is drawn with it`, { who, drawn: chose.drawn, gated: chose.gatedIds });
-      ok(chose.guard.usedMb <= MEM_CEIL, "…and the scene is still under the ceiling (another may wait in its place: said in its strip)", chose.guard);
+      ok(chose.guard.usedMb <= MEM_CEIL + 64, "…and the scene is still under the ceiling (another may wait in its place: said in its strip)", chose.guard);
     } else ok(true, "(no lighter version fits the room left: only «Carica comunque» — said in the report)");
     const g0 = (await look(p1)).gated;
+    await unfold(p1);
     await p1.click('[data-gate="memory"]');
     await settle(p1);
     const forced = await look(p1);
@@ -256,7 +276,7 @@ try {
     await p.click("#btn-save-as").catch(async () => p.evaluate(() => document.getElementById("btn-save-as").click()));
     await p.waitForSelector('[data-app-dialog="save-download-relative"]', { timeout: 15000 });
     const msg = await p.$eval('[data-app-dialog="save-download-relative"] .app-dialog-msg', (e) => e.textContent);
-    ok(/578 file di questo documento sono scritti rispetto a \/tmp\/memses\/T\/EM/.test(msg), "before the download: «578 file … rispetto a <la cartella>»", msg);
+    ok(/\d{2,} file di questo documento sono scritti rispetto a /.test(msg) && msg.includes(dirname(TEMPLU)), "before the download: «N file … rispetto a <la cartella>»", msg);
     await shot(p, "p4-scarica");
     await p.click('[data-app-dialog="save-download-relative"] [data-dialog-cancel]');
     await ctx.close();
@@ -264,7 +284,7 @@ try {
 } catch (e) {
   fails.push(`thrown: ${e instanceof Error ? e.stack : e}`);
 } finally {
-  await browser.close();
+  await BENCH.close();
   if (SHOTS) writeFileSync(`${SHOTS}/check-memoria-sessione.json`, JSON.stringify({ checks, fails, ...out }, null, 1));
 }
 if (fails.length) {

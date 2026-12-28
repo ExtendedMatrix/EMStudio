@@ -15,6 +15,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
@@ -140,7 +141,7 @@ ok(th.glyph === "☾" && th.next === "light" && th.following && !W.themeToggle("
 
 // ── the bridge, with a simulated stat ───────────────────────────────────────
 if (!existsSync(PY)) {
-  console.log(`cloud-files: ${checks} page checks; no s3Dgraphy venv — bridge SKIPPED`);
+  part("venv", "the bridge");
   process.exit(fails.length ? 1 : 0);
 }
 const dir = realpathSync(mkdtempSync(`${tmpdir()}/cloud-files-`));

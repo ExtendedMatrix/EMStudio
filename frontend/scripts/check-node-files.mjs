@@ -23,6 +23,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const SRC = `${FE}src/`;
@@ -118,7 +119,8 @@ async function loadPw() {
 const DIST = path.join(FE, "dist/index.html");
 const pw = await loadPw();
 if (!pw || !fs.existsSync(DIST) || process.env.NF_PURE) {
-  console.log(`check-node-files: ${checks} checks passed (pure; the page: skipped — no playwright-core or no dist)`);
+  part([!pw && "playwright", !fs.existsSync(DIST) && "build", process.env.NF_PURE && "option"], "the page");
+  console.log(`check-node-files: ${checks} checks passed`);
   process.exit(0);
 }
 const SHOTS = path.join(FE, "../.claude/wip/reports/pt123");

@@ -6,6 +6,7 @@
 // exercised in node. Pure mapping + merge logic, so all of it is checkable here.
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -517,7 +518,7 @@ const { readFileSync, existsSync } = await import("node:fs");
   if (existsSync(sibling)) {
     eq(readFileSync(sibling, "utf8") === text, true,
        "testdata/container-layout-parity.json is a byte copy of s3Dgraphy's");
-  }
+  } else part("venv", "the shared cases are s3Dgraphy's, byte for byte");
   for (const c of JSON.parse(text).cases) {
     const parsed = C.parseContainer(JSON.parse(JSON.stringify(c.doc)));
     const got = {};

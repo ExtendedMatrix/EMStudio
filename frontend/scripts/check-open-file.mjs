@@ -28,6 +28,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
+import { part } from "./esito.mjs";
 
 const FE = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -100,7 +101,7 @@ for (const t of tries) {
   if (!t) continue;
   try { const m = t.startsWith("/") ? await import(t) : require(t); pw = m.chromium ? m : m.default; break; } catch { /* next */ }
 }
-if (!pw) { console.log(`check-open-file: ${checks} checks passed (no playwright-core: the page skipped)`); rmSync(tmp, { recursive: true, force: true }); process.exit(0); }
+if (!pw) { part("playwright", "the page"); console.log(`check-open-file: ${checks} checks passed`); rmSync(tmp, { recursive: true, force: true }); process.exit(0); }
 
 const out = join(tmp, "build");
 console.log("2 · the page — vite build (community) →", out);
@@ -310,7 +311,7 @@ if (existsSync(BAS)) {
     await shot(p, `${engine}-${kind}-basilica`);
     await browser.close();
   }
-} else console.log(`  (the real case skipped: no ${BAS})`);
+} else part("private", "the real case: the Basilica's study");
 
 server.close();
 rmSync(tmp, { recursive: true, force: true });

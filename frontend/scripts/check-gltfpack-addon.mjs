@@ -17,6 +17,7 @@ import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
+import { skip } from "./esito.mjs";
 
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
@@ -26,14 +27,12 @@ const GLB = new URL("../testdata/lod/muro_LOD0.glb", import.meta.url).pathname;
 const ADDONS = process.env.EM_ADDONS_DIR
   ?? `${process.env.EM_BRIDGE_STATE_DIR ?? `${homedir()}/.config/emstudio`}/addons`;
 if (!existsSync(PY)) {
-  console.log("gltfpack add-on: no s3Dgraphy checkout with its venv — SKIPPED");
-  process.exit(0);
+  skip("venv", "the whole check");
 }
 let manifest = null;
 try { manifest = JSON.parse(readFileSync(`${ADDONS}/gltfpack/installed.json`, "utf8")); } catch { /* none */ }
 if (!manifest || !existsSync(manifest.path ?? "")) {
-  console.log(`gltfpack add-on: not installed in ${ADDONS} — SKIPPED (./em.sh gltfpack installs it)`);
-  process.exit(0);
+  skip("tool", "the gltfpack add-on (./em.sh gltfpack installs it)");
 }
 
 let checks = 0;

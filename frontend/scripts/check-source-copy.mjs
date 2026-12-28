@@ -14,6 +14,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { studio } from "./studio-generico.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ entryPoints: [`${SRC}source-copy.ts`], bundle: true, format: "esm", write: false,
@@ -174,9 +175,10 @@ const ring = { graph: { graph_id: "gB", nodes: [N("U", "US"), N("P", "property")
 eq(C.newContradictions({ graph: { nodes: [], edges: [] } }, ring), [], "an extractor reading its own unit is not a cycle of the sequence");
 
 // ── 4 · Templu Mare v9: a group of units with proxies and documents, file → graph → back
+// (the file given; else the generic study, MICRO-PT141)
 const path = process.argv[2];
-if (path) {
-  const raw = JSON.parse(readFileSync(path, "utf8"));
+{
+  const raw = path ? JSON.parse(readFileSync(path, "utf8")) : studio();
   const g = raw.graphs ? Object.values(raw.graphs)[0] : raw.graph;
   const tm = { graph: g };
   const proxied = new Set();

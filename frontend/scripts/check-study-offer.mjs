@@ -21,6 +21,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -122,7 +123,7 @@ if (existsSync(`${EMT}connector.py`)) {
   for (const f of ["accepted", "reason", "path", "loaded_graphs", "active", "proxies_loaded",
                    "proxies_missing", "models_on_disk", "models_only_in_room"])
     ok(so.includes(`"${f}"`), `EM Tools' result carries ${f}`);
-} else console.log("  (EM-blender-tools not beside this checkout: its side not read)");
+} else part("sibling", "EM Tools' side");
 
 // ── the wiring ──────────────────────────────────────────────────────────────
 const sync = readFileSync(`${SRC}sync.ts`, "utf8");

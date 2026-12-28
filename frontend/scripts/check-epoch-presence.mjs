@@ -12,6 +12,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { repoFile, part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ entryPoints: [`${SRC}epoch-presence.ts`], bundle: true, format: "esm", write: false });
@@ -37,12 +38,13 @@ eq(P.firstOf("SU1"), "II", "first epoch");
 
 const V9 = process.argv[2] ?? process.env.EM_V9
   // MICRO-PT140 · never skipped: without the v9, the repository's own TempluMare
-  ?? ["/tmp/tc/T/EM/TempluMare_v9.em.json", new URL("../testdata/TempluMare.em.json", import.meta.url).pathname].find((f) => existsSync(f));
+  ?? repoFile(new URL("../testdata/TempluMare.em.json", import.meta.url));
 const S3D = new URL("../../../s3Dgraphy/src", import.meta.url).pathname;
 const PY = existsSync(new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname)
   ? new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname : "python3";
-if (!existsSync(V9) || !existsSync(`${S3D}/s3dgraphy/epoch_scope.py`)) {
-  console.log(`epoch-presence: ${checks} checks passed (v9 or s3Dgraphy's epoch_scope not here: the comparison skipped)`);
+if (!existsSync(`${S3D}/s3dgraphy/epoch_scope.py`)) {
+  part("venv", "the comparison with s3Dgraphy's epoch_scope");
+  console.log(`epoch-presence: ${checks} checks passed`);
 } else {
   const em = JSON.parse(readFileSync(V9, "utf8"));
   const g = em.graphs?.[em.active_graph_id] ?? em.graph;

@@ -25,6 +25,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 globalThis.localStorage = { _m: new Map(), getItem(k) { return this._m.get(k) ?? null; }, setItem(k, v) { this._m.set(k, String(v)); }, removeItem(k) { this._m.delete(k); } };
 const { window, document } = parseHTML(`<!doctype html><html><body></body></html>`);
@@ -120,7 +121,7 @@ print(json.dumps({"n": [n(v) for v in ${JSON.stringify(forms).replace(/null/g, "
   "f": [read_frame({"frame": f}) for f in ${JSON.stringify(frames)}]}))`);
     eq(mine, theirs.n, "= s3Dgraphy's normalise_datum_operation");
     eq(readTs, theirs.f, "= s3Dgraphy's read_frame (datum_operation kept, a malformed one dropped, an old frame as before)");
-  } else console.log("  (no s3Dgraphy venv: parity with s3Dgraphy skipped)");
+  } else part("venv", "parity with s3Dgraphy");
 }
 
 // ── 2 · a file of two graphs in two systems ─────────────────────────────────
@@ -476,6 +477,6 @@ print(json.dumps(out))`);
   eq(b.same.how, "same", "…said");
   ok(b.other.residual_max_m < 0.001, `another CRS fitted within 1 mm (${(b.other.residual_max_m * 1000).toFixed(3)} mm)`);
   eq(b.other.said, "convertito da EPSG:32635 a EPSG:3844", "«convertito da … a …» (the GIS words)");
-} else console.log("  (no s3Dgraphy venv: the bridge's PROJ checks skipped)");
+} else part("venv", "the bridge's PROJ checks");
 
 console.log(`check-georef-card: ${checks} checks passed`);

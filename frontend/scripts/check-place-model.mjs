@@ -25,6 +25,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const b = await esbuild.build({
@@ -484,6 +485,6 @@ json.dump({"ok": r["ok"], "msg": r["message"], "rm": r.get("rm_id"), "rm_for": r
     // MICRO-PT137 p.2 · an equality: the page writes no `US -has_representation_model-> RM` any more
     eq(mine, o.edges, "PARITY · the page writes the edges promote_model_to_rm writes, those and no other");
   }
-} else console.log("– parity with s3Dgraphy: no ../../s3Dgraphy/.venv: skipped");
+} else part("venv", "parity with s3Dgraphy");
 
 console.log(`place-model: ${checks} checks passed`);

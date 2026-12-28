@@ -12,6 +12,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { part } from "./esito.mjs";
 
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
@@ -140,9 +141,10 @@ const two = (n) => [n.description, n.data?.value];
 
 // ── the data: a copy of Templu Mare v5 ────────────────────────────────────────
 const ONEDRIVE = `${homedir()}/Library/CloudStorage/OneDrive-CNR/Dottorato Bucarest/14_EM_1.6_lavoro/TempluMare_v2_for_3DR_2026-10-06/EM/TempluMare_v5.em.json`;
-const PATH = process.env.TEMPLU_V5 ?? (existsSync("/tmp/vpd/data/TempluMare_v5.em.json") ? "/tmp/vpd/data/TempluMare_v5.em.json" : ONEDRIVE);
+const PATH = process.env.TEMPLU_V5 ?? ONEDRIVE;
 if (!existsSync(PATH)) {
-  console.log(`check-valore-proprieta: ${checks} checks OK (SKIP the data part: no Templu Mare v5 at ${PATH})`);
+  part("private", "the data: Templu Mare v5 (TEMPLU_V5)");
+  console.log(`check-valore-proprieta: ${checks} checks OK`);
   process.exit(0);
 }
 {

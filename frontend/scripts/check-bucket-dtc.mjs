@@ -22,6 +22,7 @@ import { existsSync, mkdtempSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
@@ -363,7 +364,7 @@ const PY = `${S3D}.venv/bin/python`;
 const DTC = new URL("../../../dtcstamp/", import.meta.url).pathname;
 let proc = null;
 try {
-  if (!existsSync(PY)) console.log("  (s3Dgraphy venv not found: the bridge cases are skipped)");
+  if (!existsSync(PY)) part("venv", "the bridge cases");
   else {
     console.log("· the stamp, measured on a bridge of this check");
     const dir = realpathSync(mkdtempSync(`${tmpdir()}/bucket-dtc-`));

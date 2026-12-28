@@ -12,6 +12,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { NAME, N as SIZE, graphOf, studio } from "./studio-generico.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ entryPoints: [`${SRC}epoch-moves.ts`], bundle: true, format: "esm", write: false });
@@ -112,6 +113,18 @@ const doc = { graph: { nodes: [
   eq(M.planEpochs(apply(d2, p), "RD", "remove", "XX").refused.map((r) => r.why), ["only-epoch"], "…never its only epoch");
   p = M.planEpochs(d2, "RD", "move", "Y13");
   ok(p.add.every((e) => e.source === "RD" && e.edge_type !== "has_representation_model"), "RMDoc move: lane edges only");
+}
+// the generic study (MICRO-PT141): a survey's container from 2015 to XX sec
+{
+  const g = graphOf(studio());
+  const d = { graph: g };
+  const byName = (n, t) => g.nodes.find((x) => x.name === n && x.node_type === t)?.id;
+  const S = byName(NAME.survey, "RepresentationModelNodeGroup"), XX = byName("XX sec", "EpochNode"), Y15 = byName("2015", "EpochNode");
+  const mv = M.planEpochs(d, S, "move", XX, Y15);
+  eq(mv.items.length, SIZE.survey + 1, "the survey's container moved: its meshes and the photographs' model");
+  ok(mv.items.every((x) => x.before.join() === Y15 && x.after.join() === XX), "…each from 2015 to XX sec");
+  const ex = M.planEpochs(d, S, "extend", XX, Y15);
+  ok(ex.items.every((x) => x.after.length === 2) && ex.remove.length === 0, "extend: each in 2015 and XX sec");
 }
 // Templu Mare v9 (the file of E.D.'s tries): Survey2015 from XX sec to 2015
 const path = process.argv[2];

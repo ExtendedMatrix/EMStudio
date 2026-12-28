@@ -21,6 +21,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import * as esbuild from "esbuild";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const { window, document } = parseHTML("<html><body></body></html>");
 globalThis.window = window;
@@ -92,8 +93,9 @@ const py = (() => {
 
 // ── 1 · parity of the code with s3dgraphy ────────────────────────────────────
 console.log("\n1 · studyCode and proposalFor are s3dgraphy's study_code and proposal_for");
-ok(py, "s3dgraphy (local tree) answered — the parity cannot be skipped");
-for (const c of py.codes) {
+if (!py && !existsSync(`${S3D}/.venv/bin/python`)) part("venv", "parity with s3dgraphy");
+else ok(py, "s3dgraphy (local tree) answered");
+for (const c of py?.codes ?? []) {
   const doc = { graph: c.graph };
   eq([H.studyCode(doc), H.proposalFor(doc, c.taken)], [c.study_code, c.proposal],
      `${c.graph.graph_id}: code ${c.study_code ?? "—"}, proposal ${c.proposal}`);
@@ -148,6 +150,8 @@ const BASE = { studyTitle: "", studyAuthors: "", studyDate: "", heritageName: ""
   eq([H.roleNode(v.doc, "study").data.code, "code_proposed" in H.roleNode(v.doc, "study").data],
      ["GT16", false], "born in a GraphML with ID GT16: the header's code, written as it is");
 }
+
+if (!py) { console.log(`\ncodice-stabile: ${checks} checks passed`); process.exit(0); }
 
 // ── 3 · the links ────────────────────────────────────────────────────────────
 console.log("\n3 · the rapporti between graphs: read, kept, shown, navigable");

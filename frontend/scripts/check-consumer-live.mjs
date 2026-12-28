@@ -44,6 +44,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import * as esbuild from "esbuild";
+import { skip, part } from "./esito.mjs";
 
 const BASE = process.env.EM_HUB_BASE ?? "https://em.localhost:8443/em";
 const CA = process.env.EM_CA ?? `${homedir()}/caddy-em-root.crt`;
@@ -58,7 +59,7 @@ if (BASE.startsWith("https://") && !process.env.NODE_EXTRA_CA_CERTS) {
     console.log("      Run against the direct port instead:");
     console.log("      EM_HUB_BASE=http://localhost:8000 node "
                 + "scripts/check-consumer-live.mjs");
-    process.exit(0);
+    skip("stack", `the stack's certificate (${CA})`);
   }
   const { spawnSync } = await import("node:child_process");
   const self = new URL(import.meta.url).pathname;
@@ -95,15 +96,11 @@ function claims(token) {
 const EDITOR = process.env.EM_TOKEN ?? tokenFor(null);
 const CONSUMER = tokenFor("viewer");
 if (!EDITOR || !CONSUMER) {
-  console.log("consumer: need two tokens (an editor and a `viewer` user) and "
-              + "dev-stack/token.sh did not answer — is the stack up? "
-              + "checks SKIPPED");
-  process.exit(0);
+  skip("stack", "two tokens, an editor's and a viewer's (dev-stack/token.sh)");
 }
 const CONSUMER_ID = claims(CONSUMER).orcid ?? claims(CONSUMER).preferred_username;
 if (!CONSUMER_ID) {
-  console.log("consumer: the viewer's token carries no identity — SKIPPED");
-  process.exit(0);
+  skip("stack", "the whole check");
 }
 
 // A throwaway room: an embargo is declared and lifted in it, and doing that in
@@ -204,7 +201,7 @@ async function get(path, token) {
  *  it: if the seam and the server disagree, one of them is wrong and nobody
  *  would notice until a viewer showed an embargoed model. */
 function libraryVerdict(document, digest, role) {
-  if (!existsSync(S3D)) return null;
+  if (!existsSync(S3D)) { part("venv", "the library's own answer"); return null; }
   const dir = mkdtempSync(joinPath(tmpdir(), "em-consumer-"));
   const file = joinPath(dir, "doc.json");
   writeFileSync(file, JSON.stringify(document));
@@ -222,8 +219,7 @@ print(json.dumps({"ok": out.ok, "message": out.message,
                   "license": out.data.get("license")}))
 `], { encoding: "utf8" }));
   } catch (err) {
-    console.log("consumer: could not ask the library — the agreement case was "
-                + "SKIPPED (declared): " + String(err).split("\n")[0]);
+    part("venv", `the library's own answer: ${String(err).split("\n")[0]}`);
     return null;
   }
 }

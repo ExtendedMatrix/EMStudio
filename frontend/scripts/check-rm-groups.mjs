@@ -11,6 +11,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { graphOf, studio } from "./studio-generico.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -48,11 +49,13 @@ eq(G.groupOfModel(doc2, "RM1"), "D01_rmgroup", "the container a model is in");
 eq(G.planRemove(doc2, ["RM1", "RM3"]).removeEdges, ["m3", "RM1_is_in_representation_model_group_D01_rmgroup"], "«Togli dal contenitore»: the memberships, nothing else");
 
 // against a file written by EM Tools' own functions (the fixture of the report)
-const FIX = process.argv[2] ?? "/tmp/spazio3/templu-mare/EM/TempluMare_v2_containers.em.json";
-if (existsSync(FIX)) {
-  const f = JSON.parse(readFileSync(FIX, "utf8"));
-  const g = f.graph ?? Object.values(f.graphs)[0];
+// (when it is given; else the generic study, whose ids are written by the same rule: MICRO-PT141)
+const FIX = process.argv[2];
+{
+  const f = FIX ? JSON.parse(readFileSync(FIX, "utf8")) : studio();
+  const g = f.graph ?? (FIX ? Object.values(f.graphs)[0] : graphOf(f));
   const groups = g.nodes.filter((n) => n.node_type === "RepresentationModelNodeGroup");
+  ok(groups.length > 0, "containers to read");
   for (const gr of groups) {
     const de = g.edges.find((e) => e.edge_type === "has_representation_model" && e.target === gr.id);
     eq(gr.id, G.groupNodeIdFor(gr.name, de?.source ?? null), `EM Tools' group «${gr.name}»: the same id here`);
@@ -60,6 +63,6 @@ if (existsSync(FIX)) {
     const m = g.edges.find((e) => e.edge_type === "is_in_representation_model_group" && e.target === gr.id);
     eq(m.id, G.membershipEdgeId(m.source, gr.id), `…a membership edge, the same id`);
   }
-  console.log(`  (read against ${groups.length} groups of ${FIX})`);
+  console.log(`  (read against ${groups.length} groups of ${FIX ?? "the generic study"})`);
 }
 console.log(`check-rm-groups: ${checks} checks passed`);

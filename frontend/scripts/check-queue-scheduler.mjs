@@ -13,6 +13,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
@@ -190,7 +191,7 @@ ok(A.waitOf(item("x"), [], true)?.code === "page" && A.waitOf(item("x"), [], fal
 ok(A.waitOf(item("x", "running"), [{ state: "queued", wait: { code: "nonsense" } }], false) === null, "an unknown code is not said");
 
 // ── 3 · a live bridge: level 54, the scheduler, the share, jobs side by side ─
-if (!existsSync(`${S3D}.venv/bin/python`)) console.log("  · no s3Dgraphy venv: the live bridge is not checked");
+if (!existsSync(`${S3D}.venv/bin/python`)) part("venv", "a live bridge");
 else {
   const dir = realpathSync(mkdtempSync(`${tmpdir()}/queue-scheduler-`));
   const fsroot = `${dir}/fs`;

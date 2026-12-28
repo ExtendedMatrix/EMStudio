@@ -19,6 +19,7 @@
 
 import assert from "node:assert/strict";
 import * as esbuild from "esbuild";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ entryPoints: [`${SRC}room-inventory.ts`], bundle: true, format: "esm", write: false });
@@ -177,7 +178,7 @@ console.log("6 · L1 · the thresholds of the lot are the person's (Settings), t
       JSON.stringify(wide), String(gap), String(least)], { env: { ...process.env, PYTHONPATH: `${S3D}src` } }).toString());
     eq(lots(1800, 5).length, 0, "D3 · the engine, with the defaults: 3 shots 40 min apart are no lot");
     eq(lots(th.gapSeconds, th.minPhotos).map((l) => l.ids.length), [3], "D3 · …with 45 min / 3 photos they are one");
-  } else console.log("  (the engine's half skipped: no s3Dgraphy venv beside this checkout)");
+  } else part("venv", "s3Dgraphy's own answer");
   s.interaction.lotGapMinutes = -1; s.interaction.lotMinPhotos = "x";
   S.saveSettings(s);
   eq(S.lotThresholds(), { gapSeconds: 1800, minPhotos: 5 }, "D3 · a value that is not a number falls back to the default");

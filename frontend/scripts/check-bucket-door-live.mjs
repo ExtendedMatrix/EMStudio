@@ -38,6 +38,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import crypto from "node:crypto";
 import path from "node:path";
+import { skip } from "./esito.mjs";
 
 const require = createRequire(import.meta.url);
 const HERE = new URL(".", import.meta.url).pathname;
@@ -60,7 +61,7 @@ async function playwright() {
     if (!t) continue;
     try { const m = t.startsWith("/") ? await import(t) : require(t); return m.chromium ? m : m.default; } catch { /* next */ }
   }
-  throw new Error("playwright-core not found: set PLAYWRIGHT_CORE");
+  skip("playwright", "the page");
 }
 
 let checks = 0;
@@ -76,7 +77,7 @@ function ok(condition, what, detail = "") {
 let token;
 try { token = execFileSync(`${HERE}../../../stratigraph-server/dev-stack/token.sh`, { encoding: "utf8" }).trim(); }
 catch { token = null; }
-if (!token) { console.log("bucket-dtc-live: no token — is the stack up? SKIPPED"); process.exit(0); }
+if (!token) skip("stack", "the whole check");
 
 // ── the room: one epoch, one unit, one document ──────────────────────────────
 const work = mkdtempSync(path.join(os.tmpdir(), "bucket-door-live-"));

@@ -31,6 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import * as esbuild from "esbuild";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const { window, document } = parseHTML("<html><body></body></html>");
 globalThis.window = window;
@@ -251,7 +252,8 @@ const py = (() => {
   }
   return null;
 })();
-ok(py, "s3dgraphy (local tree) answered — the parity cannot be skipped");
+if (!py && !existsSync(`${S3D}/.venv/bin/python`)) part("venv", "parity with s3dgraphy");
+else ok(py, "s3dgraphy (local tree) answered");
 // normalised: a node by its ROLE (a place by its id, which is deterministic), its
 // type, name, description and data without the nulls and empty strings the two
 // constructors fill differently; an edge by type and the roles at its ends
@@ -429,7 +431,7 @@ if (existsSync(STUDY)) {
      "…and the layer changes nothing else");
   eq(JSON.stringify(realDoc), frozen, "the real file was only READ");
 } else {
-  console.log(`  (the Tempio Grande/SB file is not mounted: ${STUDY})`);
+  part("private", "the Tempio Grande/SB file (STUDY)");
 }
 {
   // a graph with no chain at all: nothing invented anywhere

@@ -204,6 +204,8 @@ console.log("4 · no file of the repository carries the dev stack's iDs");
     "frontend/scripts/check-bucket-door-live.mjs": "logs in to the live dev stack as its `dev` user, whose iD stratigraph-server's dev-stack seeds",
     "frontend/scripts/check-bucket-dtc-live.mjs": "the same: the live dev stack's `dev` user",
     "frontend/scripts/check-bucket-ingest-live.mjs": "the same: the live dev stack's `dev` user",
+    "frontend/scripts/check-pt140-page.mjs": "one of the people of its pretend room borrows a test iD; nothing is signed",
+    "frontend/scripts/check-room-people.mjs": "the same: the people of a pretend room",
   };
   const ids = [DEV, idOf("Editor Uno"), idOf("Editor Due")];
   let out = "";

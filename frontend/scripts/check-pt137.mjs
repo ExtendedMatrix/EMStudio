@@ -8,6 +8,7 @@
 //   node scripts/check-pt137.mjs
 import * as esbuild from "esbuild"; import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
 const FE = new URL("..", import.meta.url).pathname, SRC = path.join(FE, "src/"), S3D = path.join(FE, "../../s3Dgraphy"), PY = path.join(S3D, ".venv/bin/python");
 globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 globalThis.navigator ??= { language: "en" };
@@ -160,6 +161,6 @@ json.dump(out, open(sys.argv[1] + "/out.json", "w"), default=str)
     eq(of(t3.id), of(t1.id), "…the same numbers, origins and sensors");
     eq(commit(1, [1, 0, 0], "2026-12-27T11:15:00Z"), { again: false, id: t1.id }, "T1 while T1 is in force: nothing new to write") ;
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-} else console.log("– no ../../s3Dgraphy/.venv: p.4 and p.10 against s3Dgraphy skipped");
+} else part("venv", "p.4 and p.10 against s3Dgraphy");
 console.log(`check-pt137: ${n} checks, ${bad} FAILED`);
 process.exit(bad ? 1 : 0);

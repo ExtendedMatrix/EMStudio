@@ -30,6 +30,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const ROOT = path.resolve(SRC, "../..");
@@ -81,7 +82,8 @@ ok(/pyNudge\("selection-changed"\)/.test(main) && /onLocaleChange\(\(\) => pyNud
 const S3D = process.env.S3D ?? path.resolve(ROOT, "../s3Dgraphy");
 const py = path.join(S3D, ".venv/bin/python");
 if (!fs.existsSync(py)) {
-  console.log(`check-py-bridge: ${checks} checks passed (no s3Dgraphy venv at ${py}: the live part skipped)`);
+  part("venv", "the live part");
+  console.log(`check-py-bridge: ${checks} checks passed`);
   process.exit(0);
 }
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
@@ -205,7 +207,9 @@ try {
   };
   const s = new M.PySession(page);
   const opened = await s.open();
-  eq([opened.ok, opened.host, opened.em_api, opened.caller.name, opened.revision], [true, "emstudio", "1.3.0", "emstudio.console", st.rev],
+  // the em API of s3Dgraphy, 1.3 or a later 1.x (a minor adds: MICRO-EXT2 made it 1.4 on 28 Dec 2026)
+  ok(/^1\.([3-9]|\d\d+)\.\d+$/.test(opened.em_api), `the em API is 1.3 or a later 1.x (${opened.em_api})`);
+  eq([opened.ok, opened.host, opened.caller.name, opened.revision], [true, "emstudio", "emstudio.console", st.rev],
      "a session on the page's document and revision");
 
   // the environment: the secrets gone from it

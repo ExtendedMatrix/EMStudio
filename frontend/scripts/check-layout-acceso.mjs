@@ -1,5 +1,5 @@
 // MICRO-V (E.D., 18 Nov 2026: «accendere le strategie di layout scelte») · the
-// case of USV158 on the v10, in a real page (EM_V9 = a copy of the v10):
+// case of USV158, in a real page (EM_V9 = a real copy instead of the small case and the study):
 //
 //   node scripts/check-layout-acceso.mjs     (PORT=<a Vite of this tree>, EM_V9=…,
 //                                             ED_SEED=<a person's localStorage, JSON>)
@@ -20,20 +20,34 @@
 //  · a node with no epoch reached from a lane (G): in that lane, marked
 //    «senza epoca» (the scene's mark, the tooltip).
 import { readFileSync } from "node:fs";
-import { bench } from "./page-bench.mjs";
+import { bench, REAL, V9 } from "./page-bench.mjs";
 
 const B = await bench("check-layout-acceso");
-if (!B) process.exit(0);
 let checks = 0;
 const fails = [];
 const ok = (c, what) => { if (c) checks++; else fails.push(what); };
 
-const { page, errors } = await B.open();
+// the drops (1–4): a small case, with the relations of USV158 and no other: USV145 above
+// it, VSF142 a box beside them. (On a real copy, EM_V9: the copy itself.)
+const small = () => {
+  const n = (id, node_type, name = id, data = {}) => ({ id, node_type, name, description: "", data });
+  const e = (source, edge_type, target) => ({ id: `${source}_${edge_type}_${target}`, source, edge_type, target });
+  const units = [["USV145", "USVs"], ["USV158", "USVs"], ["USV130", "USVs"], ["USV133", "USVs"], ["VSF142", "VSF"], ["T1", "USVs"], ["T2", "USVs"], ["T3", "USVs"], ["T4", "USVs"]];
+  const filler = Array.from({ length: 60 }, (_, i) => `US${900 + i}`);
+  return { header: B.doc.header, active_graph_id: "g", graphs: { g: { graph_id: "g", name: "drops",
+    nodes: [n("XX", "EpochNode", "XX sec"), n("II", "EpochNode", "II A.D."),
+      n("ACT", "ActivityNodeGroup", "VAct.04 Temple"), ...units.map(([id, t]) => n(id, t)), ...filler.map((id) => n(id, "US"))],
+    edges: [...units.map(([id]) => e(id, "has_first_epoch", "II")), ...units.filter(([id]) => !/^T/.test(id)).map(([id]) => e(id, "is_in_activity", "ACT")),
+      ...["T1", "T2", "T3", "T4"].map((t) => e(t, "is_part_of", "VSF142")), e("T1", "is_after", "T2"), e("T2", "is_after", "T3"), e("T3", "is_after", "T4"),
+      e("USV130", "is_after", "USV145"), e("USV145", "is_after", "USV158"), e("USV130", "is_after", "VSF142"), e("VSF142", "is_after", "USV133"),
+      ...filler.map((id) => e(id, "has_first_epoch", "XX"))] } } };
+};
+const { page, errors } = await B.open(REAL ? {} : { with: small() });
 const H = (fn, arg) => page.evaluate(fn, arg);
 await page.waitForTimeout(2500);
 const ids = await H(() => { const o = {}; for (const id of window.__EM_SCENE__().nodes) { const n = window.__EM_DRAG__.nodeName(id); if (n && !o[n]) o[n] = id; } return o; });
 const U158 = ids.USV158, U145 = ids.USV145, V142 = ids.VSF142;
-ok(U158 && U145 && V142, "USV158, USV145, VSF142 in the v10");
+ok(U158 && U145 && V142, "USV158, USV145, VSF142 in the document");
 const ACT = await H((id) => window.__EM_DRAG__.memberships(id).find((m) => m.edge === "is_in_activity")?.target ?? null, U158);
 ok(!!ACT, "USV158 is_in_activity (VAct.04) at the opening");
 const mem = () => H((id) => window.__EM_DRAG__.memberships(id).map((m) => `${m.edge}>${m.target}`).sort().join(","), U158);
@@ -78,6 +92,7 @@ const anchoredOk = async (what) => {
   ok(anchor?.id === U158 && q?.arch && Math.abs((p.arch.x - q.arch.x) - (p.view.x - q.view.x)) < 1.5
     && Math.abs((p.arch.y - q.arch.y) - (p.view.y - q.view.y)) < 1.5,
   `F(2) ${what}: the archive keeps the offset from the nearest node (${await H((id) => window.__EM_DRAG__.nodeName(id), anchor?.near ?? "")}, ${Math.round(anchor?.d ?? -1)} px)`);
+  log(what, JSON.stringify(anchor), await H((id) => window.__EM_DRAG__.nodeName(id), anchor?.near ?? ""));
   return anchor;
 };
 
@@ -171,6 +186,13 @@ await setDropAsOrder(true);
 ok((await H(() => JSON.parse(localStorage.getItem("emstudio.settings") ?? "{}")?.interaction?.dropAsOrder)) === true, "the preference saved on again");
 
 // 5 · «Disponi riducendo gli incroci» from the layout icon's arrow: one undo step
+// (on the whole study: the small case has no crossing to take away)
+if (!REAL) {
+  await H(([d, p]) => window.__EM_DRAG__.openAt(d, p), [B.doc, V9]);
+  await page.waitForFunction((id) => (window.__EM_SCENE__?.()?.nodes ?? []).includes(id), Object.values(B.doc.graphs)[0].nodes.find((n) => n.name === "USV145").id, { timeout: 90000 });
+  await page.waitForTimeout(2500);
+  await disponi();   // once: 117 crossings, which the reducing makes 114
+}
 {
   const archBefore = await H(() => JSON.stringify(Object.values(JSON.parse(window.__EM_DRAG__.docJson()).graphs)[0].layout?.positions ?? {}));
   const d0 = await H(() => window.__EM_DRAG__.undoDepth());
@@ -192,6 +214,7 @@ ok((await H(() => JSON.parse(localStorage.getItem("emstudio.settings") ?? "{}")?
   // kept only when the view it leaves crosses less: «146 → 86» on the v10
   const m = /(\d+) → (\d+)/.exec(tst);
   ok(m && Number(m[2]) < Number(m[1]), `the view it leaves crosses less (${m?.[1]} → ${m?.[2]})`);
+  log("toast", tst);
   await page.waitForTimeout(2500);
   ok((await H(() => window.__EM_DRAG__.undoDepth())) === d0 + 1, "«Disponi riducendo gli incroci» is one undo step");
   await H(() => window.__EM_DRAG__.undo());
@@ -264,11 +287,14 @@ await page.close();
   await p4.evaluate(([x, y, w, h]) => window.__EM_DRAG__.frameWorld(x - 200, y - 200, w + 400, h + 400, 10), [gb.x, gb.y, gb.w, gb.h]);
   await p4.waitForTimeout(700);
   const bb = await box("microv-noepoch", p4);
-  await p4.mouse.move(bb.x + bb.w / 2, bb.y + bb.h / 2);
-  await p4.waitForTimeout(400);
-  await p4.mouse.move(bb.x + bb.w / 2 + 1, bb.y + bb.h / 2);
-  await p4.waitForTimeout(400);
-  const tip = await p4.evaluate(() => document.querySelector("[data-no-epoch]")?.textContent ?? "");
+  // along the node: where an edge passes behind it, the tooltip is the edge's
+  // (MICRO-PT141: the app's, said to E.D.)
+  let tip = "";
+  for (let i = 1; i < 10 && !tip; i++) {
+    await p4.mouse.move(bb.x + (bb.w * i) / 10, bb.y + bb.h / 2);
+    await p4.waitForTimeout(400);
+    tip = await p4.evaluate(() => document.querySelector("[data-no-epoch]")?.textContent ?? "");
+  }
   ok(/senza epoca/i.test(tip), `G: the tooltip says «senza epoca» («${tip.slice(0, 60)}»)`);
   ok(!e4.length, `no page errors (G) (${e4.join(" | ")})`);
   await p4.close();

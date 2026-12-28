@@ -36,6 +36,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import * as esbuild from "esbuild";
+import { skip } from "./esito.mjs";
 
 const BASE = process.env.EM_HUB_BASE ?? "https://em.localhost:8443/em";
 const OWN_ROOM = !process.env.EM_ROOM;
@@ -60,7 +61,7 @@ if (BASE.startsWith("https://") && !process.env.NODE_EXTRA_CA_CERTS) {
     console.log("      or run against the direct port:");
     console.log("      EM_HUB_BASE=http://localhost:8000 node "
                 + "scripts/check-room-live.mjs");
-    process.exit(0);
+    skip("stack", `the stack's certificate (${CA})`);
   }
   const { spawnSync } = await import("node:child_process");
   // Its OWN path, not `argv[1]`: re-running the invocation verbatim re-resolves
@@ -88,9 +89,7 @@ function token() {
 
 const TOKEN = token();
 if (!TOKEN) {
-  console.log("room: no token (EM_TOKEN unset and dev-stack/token.sh did not "
-              + "answer) — is the stack up? checks SKIPPED");
-  process.exit(0);
+  skip("stack", "a token (EM_TOKEN, dev-stack/token.sh)");
 }
 
 // ── the room, made here (unless EM_ROOM names one) ──────────────────────────

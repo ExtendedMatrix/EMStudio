@@ -27,6 +27,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { studio } from "./studio-generico.mjs";
+import { skip } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist/index.html");
@@ -44,7 +46,7 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST)) { console.log("– check-pt132-page: no playwright-core or no dist: skipped"); process.exit(0); }
+if (!pw || !fs.existsSync(DIST)) skip([!pw && "playwright", !fs.existsSync(DIST) && "build"], "the whole check");
 
 // ── a glb of a known wrong scale: a box 2.734 × 0.5 × 1.0 units (glTF, Y up) ──
 const WRONG = 2.734;
@@ -341,11 +343,10 @@ for (const E of engines) {
   if (notices.length !== 1) console.log(JSON.stringify(notices));
   ok(notices.length === 1 && notices[0].includes("US 7 · placed not to scale") && !notices[0].includes("US 9"), `${E.name} · E · one notice, with the list: «${notices[0] ?? ""}»`);
   await shot("E-legacy-notice");
-  for (const f of ["TempluMare_v17", "Basilica"]) {
-    const p = `/tmp/pt132/${f}.em.json`;
-    if (!fs.existsSync(p)) { console.log(`  – ${f}: no copy in /tmp/pt132`); continue; }
-    const doc = JSON.parse(fs.readFileSync(p, "utf8"));
-    await page.evaluate(([d, n]) => window.__EM_DRAG__.openAt(d, n), [doc, `/tmp/pt132/${f}-copy.em.json`]);
+  // whole studies: the generic one, and the real copies who runs it gives (STUDIES=a.em.json,b.em.json)
+  const real = (process.env.STUDIES ?? "").split(",").filter(Boolean).map((p) => [path.basename(p), JSON.parse(fs.readFileSync(p, "utf8"))]);
+  for (const [f, doc] of [["the generic study", studio()], ...real]) {
+    await page.evaluate(([d, n]) => window.__EM_DRAG__.openAt(d, n), [doc, `/tmp/pt132/${f.replace(/\W+/g, "-")}-copy.em.json`]);
     await page.waitForTimeout(2500);
     const r = await page.evaluate(() => {
       const d = JSON.parse(window.__EM_DRAG__.docJson());
@@ -354,7 +355,7 @@ for (const E of engines) {
       const v = rms.map((id) => window.__EM_DRAG__.pt132.admission(id)?.verdict);
       return { n: rms.length, refused: v.filter((x) => x === "refused").length, unsaid: v.filter((x) => x === "unsaid").length };
     });
-    ok(r.n > 0 && r.refused === 0, `${E.name} · E · a copy of ${f}: ${r.n} RMs, none refused (${r.unsaid} unsaid: drawn as today)`);
+    ok(r.n > 0 && r.refused === 0, `${E.name} · E · ${f}: ${r.n} RMs, none refused (${r.unsaid} unsaid: drawn as today)`);
   }
   ok(errors.length === 0, `${E.name} · no page error${errors.length ? `: ${errors.join(" | ")}` : ""}`);
   await browser.close();

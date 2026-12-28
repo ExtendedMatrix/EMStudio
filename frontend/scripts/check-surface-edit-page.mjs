@@ -24,6 +24,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { skip } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist/index.html");
@@ -42,7 +43,7 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST)) { console.log("– check-surface-edit-page: no playwright-core or no dist: skipped"); process.exit(0); }
+if (!pw || !fs.existsSync(DIST)) skip([!pw && "playwright", !fs.existsSync(DIST) && "build"], "the whole check");
 
 // ── the facing: x 0..4, y 0..3 (up), the relief along +z (glTF, Y up) ───────
 const N = 200, M = 150, W = 4, H = 3;
@@ -272,7 +273,7 @@ for (const R of runs) {
   if (coarse) {
     await checkBar("1180 px, a finger (pointer: coarse)", 40);
     await page.locator(".scn-wallbar[data-tool=edit]").screenshot({ path: path.join(SHOTS128, `editbar-${R.lang}-${R.theme}-1180-finger.png`) });
-  } else console.log(`  – ${tag} · the touch emulation did not give pointer: coarse: the finger size not measured`);
+  } else ok(false, `${tag} · the touch emulation gives pointer: coarse`);
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(600);

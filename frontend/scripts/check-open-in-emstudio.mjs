@@ -14,6 +14,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { part } from "./esito.mjs";
 
 const store = new Map();
 globalThis.sessionStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
@@ -62,7 +63,7 @@ if (realm) {
   const uris = JSON.parse(realm).clients.find((c) => c.clientId === "em-console")?.redirectUris ?? [];
   eq(uris.includes("org.extendedmatrix.emstudio:/oidc-return"), true, "realm em-dev › em-console admits the desktop's redirect");
   eq(uris.some((u) => u.startsWith("tauri:")), false, "…and not tauri:// (nothing to add: the page's address is no redirect)");
-}
+} else part("sibling", "stratigraph-server: the realm em-dev admits the desktop's redirect");
 
 // ── 3 · the shell is wired ───────────────────────────────────────────────────
 const rs = readFileSync(new URL("../../apps/desktop/src-tauri/src/main.rs", import.meta.url), "utf8");

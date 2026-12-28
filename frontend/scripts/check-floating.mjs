@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { skip } from "./esito.mjs";
 
 const require = createRequire(import.meta.url);
 const FE = fileURLToPath(new URL("..", import.meta.url));
@@ -36,7 +37,7 @@ async function playwright() {
   return null;
 }
 const pw = await playwright();
-if (!pw) { console.log("– check-floating: playwright-core not found (PLAYWRIGHT_CORE): skipped"); process.exit(0); }
+if (!pw) skip("playwright", "the whole check");
 const freePort = () => new Promise((res, rej) => {
   const s = createServer();
   s.once("error", rej);

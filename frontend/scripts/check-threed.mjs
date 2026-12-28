@@ -15,6 +15,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
 
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 const SRC = new URL("../src/", import.meta.url).pathname;
@@ -27,7 +28,7 @@ const { V } = await import("data:text/javascript;base64," + Buffer.from(bundle.o
 const S3D = new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = `${S3D}.venv/bin/python`;
 function oracle(doc) {
-  if (!existsSync(PY)) return null;
+  if (!existsSync(PY)) { part("venv", "s3Dgraphy's own answer beside ours"); return null; }
   const script = `
 import json,sys
 from s3dgraphy import api
@@ -51,7 +52,7 @@ function compare(doc, label) {
   const ts = V.threedInstances(doc);
   const tu = V.unitsWithout3d(doc);
   const py = oracle({ header: { format: "em.json", version: "1.6", ...(doc.header ?? {}) }, graph: doc.graph });
-  if (!py) { console.log(`  ${label}: no s3Dgraphy venv, oracle skipped`); return { ts, tu }; }
+  if (!py) return { ts, tu };
   eq(sorted(ts), sorted(py.inst), `${label}: threed_instances, field for field`);
   for (const k of ["with", "empty", "none", "without"]) eq([...tu[k]].sort(), [...py.units[k]].sort(), `${label}: units ${k}`);
   console.log(`  ${label}: ${ts.filter((r) => r.kind === "proxy").length} proxies, ${ts.filter((r) => r.kind === "rm").length} RM instances, `

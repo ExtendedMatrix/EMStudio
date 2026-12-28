@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -178,6 +179,6 @@ json.dump(out, open(os.path.join(root, "out.json"), "w"))
   const doc = { graphs: { g: pg }, active_graph_id: "g", graph: pg };
   const pr = P.resolveProvenance(P.provIndex(doc), py.fid, "absolute_time_start");
   eq([pr.value, pr.level, pr.origin], py.prov, "PARITY · a file of an entry inherits the catalogue's start (level set)");
-} else console.log("– parity with s3Dgraphy: no ../../s3Dgraphy with resources/catalog.py: skipped");
+} else part("venv", "parity with s3Dgraphy's resources/catalog.py");
 
 console.log(`media: ${checks} checks passed`);

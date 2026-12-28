@@ -37,6 +37,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { part } from "./esito.mjs";
 
 const FE = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const SRC = path.join(FE, "src");
@@ -289,7 +290,7 @@ ok(/"build:lab": "tsc --noEmit && EM_PROFILE=lab vite build"/.test(read("fronten
       const st = fs.statSync(p); if (st.isDirectory()) walk(p); else if (/\.(rst|po|md|txt|py)$/.test(n) && re.test(fs.readFileSync(p, "utf8"))) hits.push(p); } };
     walk(DOC);
     eq(hits, [], "the public manual (EMStudio-doc) does not name a function under embargo");
-  }
+  } else part("sibling", "EMStudio-doc: no name of an embargoed function in the guide");
 }
 
 // ── 5 · em.app ───────────────────────────────────────────────────────────────
@@ -340,7 +341,7 @@ print(json.dumps(out))
 
 // ── 6 · the page ─────────────────────────────────────────────────────────────
 let pageNote = "";
-if (process.env.EMBARGO_NO_PAGE === "1") pageNote = " (page part skipped: EMBARGO_NO_PAGE=1)";
+if (process.env.EMBARGO_NO_PAGE === "1") part("option", "the page: EMBARGO_NO_PAGE=1");
 else {
   let pw = null;
   for (const t of [process.env.PLAYWRIGHT_CORE, "playwright-core", path.join(ROOT, ".claude/wip/reports/2026-10-08-audit-interazioni/node_modules/playwright-core/index.js")]) {
@@ -351,7 +352,7 @@ else {
   const cache = `${process.env.HOME}/Library/Caches/ms-playwright`;
   const shells = fs.existsSync(cache) ? fs.readdirSync(cache).filter((d) => /^chromium_headless_shell-\d+$/.test(d)).sort().reverse() : [];
   const CHR = process.env.CHR ?? shells.map((d) => `${cache}/${d}/chrome-headless-shell-mac-arm64/chrome-headless-shell`).find((p) => fs.existsSync(p)) ?? "";
-  if (!pw || !fs.existsSync(CHR)) pageNote = " (page part skipped: no playwright-core / Chromium — set PLAYWRIGHT_CORE, CHR)";
+  if (!pw || !fs.existsSync(CHR)) part("playwright", "the page");
   else {
     const browser = await pw.chromium.launch({ executablePath: CHR, headless: true });
     try {

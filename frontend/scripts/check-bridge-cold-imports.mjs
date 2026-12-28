@@ -10,14 +10,16 @@
 //
 //   node scripts/check-bridge-cold-imports.mjs            (ROUNDS=6)
 import { spawn } from "node:child_process";
-import { mkdtempSync, realpathSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { skip } from "./esito.mjs";
 
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const FRONT = new URL("../", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = process.env.PYTHON ?? `${S3D}.venv/bin/python`;
+if (!existsSync(`${S3D}src`)) skip("venv", "the whole check");
 const ROUNDS = Number(process.env.ROUNDS ?? 6);
 let checks = 0;
 const fails = [];

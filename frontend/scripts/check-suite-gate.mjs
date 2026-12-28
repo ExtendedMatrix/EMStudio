@@ -27,14 +27,15 @@ const out = [];
 for (const id of ids) {
   if ((F.breaks ?? []).includes(id) && !alone) process.exit(1);
   const pass = !(F.red ?? []).includes(id) && (alone || !(F.load ?? []).includes(id));
-  console.log((pass ? "✓ " : "✗ ") + id + " x  {}"); out.push({ id, what: "x", pass, detail: {} });
+  const skipped = (F.skips ?? []).includes(id) ? "private · a file" : undefined;
+  console.log((!pass ? "✗ " : skipped ? "⊘ " : "✓ ") + id + " x  {}" + (skipped ? " ⊘ " + skipped : "")); out.push({ id, what: "x", pass, skipped, detail: {} });
 }
 writeFileSync(at, JSON.stringify(out)); process.exit(out.every((r) => r.pass) ? 0 : 1);`);
 const list = (reds) => { const f = join(TMP, "explained.json"); writeFileSync(f, JSON.stringify({ reds })); return f; };
-const gate = (fake, reds = [], args = []) => {
+const gate = (fake, reds = [], args = [], lack = "") => {
   writeFileSync(join(TMP, "runs.txt"), "");
   const r = spawnSync(process.execPath, [`${HERE}suite-gate.mjs`, ...args], { encoding: "utf8",
-    env: { ...process.env, SUITE_GATE_CASES: join(TMP, "cases.mjs"), SUITE_GATE_RUNNER: join(TMP, "runner.mjs"), SUITE_GATE_EXPLAINED: list(reds), FAKE: JSON.stringify(fake) } });
+    env: { ...process.env, SUITE_GATE_CASES: join(TMP, "cases.mjs"), SUITE_GATE_RUNNER: join(TMP, "runner.mjs"), SUITE_GATE_EXPLAINED: list(reds), SUITE_GATE_LACK: lack, FAKE: JSON.stringify(fake) } });
   return { code: r.status, out: r.stdout + r.stderr, last: r.stdout.trim().split("\n").pop(), runs: readFileSync(join(TMP, "runs.txt"), "utf8").trim().split("\n") };
 };
 
@@ -62,6 +63,13 @@ g = gate({}, [], ["B"]);
 ok(g.code === 2, "an unknown case is said", g.out);
 g = gate({}, [], ["B1"]);
 ok(g.code === 0 && /some cases only/.test(g.last), "some cases: the line says so", g.out);
+// MICRO-PT141 · a skip is not green, and in a release playwright and the venv are obligatory
+g = gate({ skips: ["B2"] });
+ok(g.code === 0 && /^suite: 7\/8 green, skipped \(whole or in part\): B2 · \d+ min$/.test(g.last) && /⊘ B2 — private · a file/.test(g.out), "a case skipped: not counted green, named with its reason", g.out);
+for (const k of ["playwright", "venv"]) {
+  g = gate({}, [], [], k);
+  ok(g.code === 1 && g.runs[0] === "" && new RegExp(`RED: missing here.*${k}`).test(g.last), `without ${k} the gate is red, before running`, g.out);
+}
 
 // ── em.sh ───────────────────────────────────────────────────────────────────
 const sh = readFileSync(`${ROOT}em.sh`, "utf8");
@@ -83,6 +91,8 @@ for (const v of ['""', '"  "', '"--yes"']) { b = bash(`x="$(skip_reason ${v})" |
 const dev = fn("do_devrel"), gh = fn("do_ghrelease");
 ok(dev.indexOf('do_suite_gate "$skip_suite"') > dev.indexOf("require_clean_tree") && dev.indexOf('do_suite_gate "$skip_suite"') < dev.indexOf("do_inc"), "devrel: the suite before anything is written, on a clean tree");
 ok(gh.indexOf('do_suite_gate "$skip_suite"') > 0 && gh.indexOf('do_suite_gate "$skip_suite"') < gh.indexOf("set-version.mjs"), "ghrelease: the same");
+for (const [f, n] of [[dev, "devrel"], [gh, "ghrelease"]])
+  ok(/export EM_REQUIRE="playwright,venv"/.test(f) && f.indexOf("EM_REQUIRE") < f.indexOf("do_apertura"), `${n}: a check that skips for want of playwright or the venv is red`);
 ok(/-m "\$SUITE_LINE"/.test(dev) && /-m "\$SUITE_LINE"/.test(gh), "both write the line in the commit");
 const r = spawnSync("bash", [`${ROOT}em.sh`, "devrel", "--skip-suite"], { encoding: "utf8" });
 ok(r.status === 1 && /needs its reason/.test(r.stderr), "./em.sh devrel --skip-suite alone is refused", r.stderr);

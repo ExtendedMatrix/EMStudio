@@ -21,6 +21,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { skip } from "./esito.mjs";
 
 const HERE = new URL("./", import.meta.url).pathname;
 const SRC = join(HERE, "../src/");
@@ -28,8 +29,7 @@ const SCHEMAS = join(HERE, "../../schemas/");
 const SUITE = process.argv[2] ?? join(HERE, "../../../s3Dgraphy/spec/em-json/conformance/");
 
 if (!existsSync(SUITE)) {
-  console.log(`emjson-conformance: no suite at ${SUITE} (needs the s3Dgraphy checkout) — skipped`);
-  process.exit(0);
+  skip("venv", "the whole check");
 }
 
 // The Periodizations member is read apart by its marker, as the shelf and the

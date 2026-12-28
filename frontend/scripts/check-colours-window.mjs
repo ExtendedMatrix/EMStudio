@@ -16,6 +16,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { studioFile } from "./studio-generico.mjs";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -107,7 +109,7 @@ if (fs.existsSync(path.join(EMT, "utils.py"))) {
   ok(/return data\["metadata"\]\["property_name"\], data\["color_mapping"\]/.test(py), "EM Tools' load reads only property_name and color_mapping: an extra metadata key is ignored");
   ok(/DEFAULT_COLOR = \(0\.5, 0\.5, 0\.5, 1\.0\)/.test(py), "EM Tools' DEFAULT_COLOR is the grey taken");
   for (const [k, c] of Object.entries(emc.color_mapping)) ok(Array.isArray(c) && c.length === 4 && c.every((x) => typeof x === "number" && x >= 0 && x <= 1), `«${k}»: four floats 0–1, as item.color takes`);
-} else console.log("check-colours-window: EM-blender-tools not next door, its format not read");
+} else part("sibling", "EM Tools' own format and sentinels");
 
 // ── 4 · the window, on a document ───────────────────────────────────────────
 const { document } = parseHTML("<!doctype html><html><head></head><body></body></html>");
@@ -276,8 +278,8 @@ eq([L.boxesMeet({ left: 0, top: 0, right: 10, bottom: 10 }, { left: 5, top: 5, r
 }
 
 // ── 5 · TempluMare v10 (a copy) ─────────────────────────────────────────────
-const V10 = process.env.V10 || "/tmp/microS/T/EM/TempluMare_v10.em.json";
-if (fs.existsSync(V10)) {
+const V10 = process.env.V10 || studioFile({ files: true }).file;   // the generic study, or a real copy
+{
   const doc = JSON.parse(fs.readFileSync(V10, "utf8"));
   const gr = Object.values(doc.graphs)[0];
   const pxDir = path.join(path.dirname(V10), "proxies");
@@ -293,13 +295,13 @@ if (fs.existsSync(V10)) {
   const say = (rs) => rs.map((x) => `${x.special ?? x.label}=${x.count}`).join(", ");
   console.log(`v10 · ${P} · units with a proxy (${withPx.length}): ${say(r)}`);
   console.log(`v10 · ${P} · every stratigraphic unit (${strat.length}, as EM Tools maps): ${say(rAll)}`);
-  eq(r.filter((x) => !x.special).map((x) => [x.label, x.count]), [["white rock", 1]], "v10: one proxy says «white rock» (USV132)");
-  eq(r.find((x) => x.special === "empty").count, 1, "v10: one proxy has `material` with no value (SU003)");
+  eq(r.filter((x) => !x.special).map((x) => [x.label, x.count]), [[process.env.V10 ? "white rock" : "test stone", 1]], "one proxy says «white rock» (SU001; USV132 on Templu Mare)");
+  eq(r.find((x) => x.special === "empty").count, 1, "one proxy has `material` with no value (SU003)");
   ok(r.find((x) => x.special === "none").count === withPx.length - 2, "v10: the others do not have it");
   const st10 = C.startProperty(C.defaultColourState(), P, v.values());
   const emc10 = C.emcOfState(st10, path.basename(V10));
   const back10 = C.emcRead(JSON.parse(JSON.stringify(emc10)));
   eq(JSON.stringify(C.emcOfState({ ...st10, scheme: Object.fromEntries(back10.scheme) }, path.basename(V10))), JSON.stringify(emc10), "v10: the .emc of `material`, saved and opened, identical");
-} else console.log(`check-colours-window: ${V10} absent, the v10 part skipped`);
+}
 
 console.log(`check-colours-window: ${checks} checks passed`);

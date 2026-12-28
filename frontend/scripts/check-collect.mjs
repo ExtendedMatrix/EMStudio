@@ -17,11 +17,13 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { skip } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = process.env.PYTHON ?? "python3";
+if (!existsSync(`${S3D}src`)) skip("venv", "the whole check");
 const bundle = await esbuild.build({
   stdin: { contents: `export * from "./collect";`, resolveDir: SRC, loader: "ts" },
   bundle: true, format: "esm", write: false, logLevel: "silent",

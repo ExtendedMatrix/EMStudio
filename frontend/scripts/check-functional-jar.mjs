@@ -34,6 +34,7 @@ import path from "node:path";
 import * as esbuild from "esbuild";
 // MICRO-PT37 · the Functional Matrix is read from its scene (lab hooks), no longer from an SVG
 import { find, geoms, has, lm, waitHits, waitLm } from "./scene-probe.mjs";
+import { part } from "./esito.mjs";
 // a work's or an instance's box on the page (the scene's geometry: the old `.fm-area` / instance group)
 const hitBox = async (page, q) => { const h = (await find(page, q)).find((x) => !x.appearance) ?? (await find(page, q))[0];
   return h ? { x: h.page.x, y: h.page.y, width: h.page.w, height: h.page.h } : null; };
@@ -200,7 +201,8 @@ for (const t of [process.env.PLAYWRIGHT_CORE, "playwright-core",
   try { const m = await import(t); pw = m.chromium ? m : m.default; break; } catch { /* next */ }
 }
 if (!fs.existsSync(py) || !pw) {
-  console.log(`check-functional-jar: ${checks} checks passed (${!pw ? "no playwright-core" : `no s3Dgraphy venv at ${py}`}: the page skipped)`);
+  part([!pw && "playwright", !fs.existsSync(py) && "venv"], "the page");
+  console.log(`check-functional-jar: ${checks} checks passed`);
   process.exit(0);
 }
 const CHR = process.env.CHR ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
@@ -225,6 +227,7 @@ if (fs.existsSync(FU_PROVA)) {
   }
 }
 if (fs.existsSync(LANDSCAPE)) { LAND = path.join(dir, "sarmizegetusa-landscape.em.json"); fs.copyFileSync(LANDSCAPE, LAND); }
+if (!fs.existsSync(PROXIES) || !LAND) part("private", "the real case: the proxies of Templu Mare, the landscape of Sarmizegetusa");
 const SHOTS = process.env.SHOTS ?? null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const machine = { S3DGRAPHY_CONSOLE_DIR: path.join(dir, "m/console"), S3DGRAPHY_PROFILES_DIR: path.join(dir, "m/profiles"),
@@ -658,7 +661,7 @@ try {
     eq(r.errors, [], "Templu Mare: no page error");
     await r.ctx.close();
   } else {
-    console.log(`  (the real case skipped: no ${FU_PROVA})`);
+    part("private", `the real case: ${path.basename(FU_PROVA)}`);
   }
 } finally {
   await browser.close();

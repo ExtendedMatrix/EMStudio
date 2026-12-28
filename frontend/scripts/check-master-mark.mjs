@@ -10,6 +10,7 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ entryPoints: [`${SRC}master-mark.ts`], bundle: true, format: "esm", write: false });
@@ -34,7 +35,7 @@ if (existsSync(PY)) {
     "import json,sys;from s3dgraphy.resources.master_stamp import looks_like_master as l;"
     + "print(json.dumps([l(p) for p in json.loads(sys.argv[1])]))", JSON.stringify(PATHS.slice(0, 8))], { encoding: "utf8" });
   eq(JSON.parse(out), WANT.slice(0, 8), "the same answers as s3Dgraphy");
-} else console.log("  (s3Dgraphy's venv not here: the comparison is skipped)");
+} else part("venv", "the comparison");
 
 const t = (k) => ({ "master.state.unstamped": "⚠ master non timbrato", "master.state.stamped": "master timbrato",
   "master.state.changed_after_stamp": "⚠ master cambiato dopo il timbro" })[k] ?? k;

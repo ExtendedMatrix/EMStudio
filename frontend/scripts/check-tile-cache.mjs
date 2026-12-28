@@ -23,6 +23,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
@@ -87,7 +88,7 @@ const MB = 1024 * 1024;
 
 // ── the bridge ──────────────────────────────────────────────────────────────
 if (!existsSync(PY)) {
-  console.log("  (skipped: the bridge — no s3Dgraphy checkout with its venv)");
+  part("venv", "the bridge");
 } else {
   const freePort = () => new Promise((res) => { const s = createServer(); s.listen(0, () => {
     const p = s.address().port; s.close(() => res(p)); }); });

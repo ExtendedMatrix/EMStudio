@@ -31,6 +31,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -376,6 +377,6 @@ print(json.dumps(out))`;
   eq(out.surface.slice(0, 5), [200, "0.500 m2", "surface", "stat:superficie_integrata", ["D.01.07"]], "a package's surface: its area");
   eq(out.refused.slice(0, 3), [400, false, "geometry"], "two vertices for a surface: refused, nothing written");
   eq(out.compute, [200, 3, 0], "/pose/compute again: the same three, nothing new written");
-} else console.log("  (s3Dgraphy .venv or em-profiles not found: the bridge part skipped)");
+} else part([!fs.existsSync(py) && "venv", !fs.existsSync(path.join(PROFILES, "examples/esempio-statuaria")) && "sibling"], "the bridge part");
 
 console.log(`check-space-tools: ${checks} checks passed`);

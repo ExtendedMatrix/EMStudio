@@ -19,6 +19,7 @@
 
 import assert from "node:assert/strict";
 import * as esbuild from "esbuild";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -204,7 +205,7 @@ console.log("7 · THE WHOLE STUDY (the engine's)");
     },
     active_graph_id: "saggio",
   };
-  if (!existsSync(PY)) console.log("  (skipped: no s3Dgraphy venv beside this checkout)");
+  if (!existsSync(PY)) part("venv", "the container through s3Dgraphy");
   else {
     const out = JSON.parse(execFileSync(PY, ["-c", `
 import json, sys

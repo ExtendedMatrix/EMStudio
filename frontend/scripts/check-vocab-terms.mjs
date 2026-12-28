@@ -17,6 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseHTML } from "linkedom";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -123,7 +124,7 @@ print(json.dumps({"plain": T.declare(g), "embed": T.declare(g, embed=True)}, sor
     license: "ODC-By 1.0", tier: "A", attribution: "Getty", status: "ready", title: {}, languages: ["de", "en", "it"] }]]);
   eq(V.declareVocabularies(graphs, null, inst, concepts), out.plain, "s3Dgraphy declares the same, field for field");
   eq(V.declareVocabularies(graphs, null, inst, concepts, true), out.embed, "…and copies the same terms");
-} else console.log("  (s3Dgraphy .venv not found: parity skipped)");
+} else part("venv", "parity");
 
 // ── the window «Vocabolari» and the sign beside a value ─────────────────────
 const { document } = parseHTML("<!doctype html><html><body></body></html>");

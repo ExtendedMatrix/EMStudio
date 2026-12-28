@@ -5,6 +5,7 @@
 // proposals of the page (unitMeasures, measureSourceOf) on the same graphs.
 //   node scripts/check-proxy-measures.mjs
 import * as esbuild from "esbuild"; import fs from "node:fs";
+import { skip } from "./esito.mjs";
 const SRC = new URL("../src/", import.meta.url).pathname;
 const b = await esbuild.build({ stdin: { contents: `export * from "./proxy-measures"; export { ancestorsOf } from "./rules";`, resolveDir: SRC, loader: "ts" },
   bundle: true, format: "esm", write: false, logLevel: "silent", platform: "neutral", mainFields: ["module", "main"],
@@ -13,6 +14,7 @@ globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem
 globalThis.navigator ??= { language: "en" };
 const M = await import("data:text/javascript;base64," + Buffer.from(b.outputFiles[0].text).toString("base64"));
 const isA = (t, cls) => M.ancestorsOf(t).includes(cls);
+if (!fs.existsSync(new URL("../../../s3Dgraphy/tests/fixtures/proxy-measures-parity.json", import.meta.url))) skip("venv", "the shared cases, which are s3Dgraphy's");
 const F = JSON.parse(fs.readFileSync(new URL("../../../s3Dgraphy/tests/fixtures/proxy-measures-parity.json", import.meta.url), "utf8"));
 let bad = 0, n = 0;
 const norm = (v) => JSON.parse(JSON.stringify(v, (k, x) => (typeof x === "number" && Number.isInteger(x) ? x + 0 : x)));

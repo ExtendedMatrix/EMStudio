@@ -16,9 +16,11 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
+import { part } from "./esito.mjs";
+import { ponte } from "./ponte.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({
@@ -111,7 +113,7 @@ eq(A.cleanUnitName(" 1/2 "), "1_2", "spaces and a separator");
 const S3D = new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = `${S3D}.venv/bin/python`;
 if (!existsSync(PY)) {
-  console.log("  no s3Dgraphy venv: the chain is not checked");
+  part("venv", "the chain, by s3Dgraphy, and the patch");
 } else {
   const py = (script, input) => JSON.parse(execFileSync(PY, ["-c", script], { input: JSON.stringify(input), maxBuffer: 1 << 28,
     env: { ...process.env, PYTHONPATH: `${S3D}src` } }).toString().trim().split("\n").pop());
@@ -181,20 +183,23 @@ print(json.dumps({"with": body["unit"] in u["with"], "inst": inst, "files": mine
 }
 
 // ── /fs/write on a live bridge ───────────────────────────────────────────────
-if (process.env.BRIDGE && process.env.FS_ROOT) {
-  const target = `${process.env.FS_ROOT}/check-associate/proxies/US 99.glb`;
-  rmSync(`${process.env.FS_ROOT}/check-associate`, { recursive: true, force: true });
-  const put = (overwrite) => fetch(`${process.env.BRIDGE}/fs/write`, { method: "POST", body: Buffer.from("glb"),
+const FS_ROOT = process.env.FS_ROOT ?? realpathSync(mkdtempSync(`${tmpdir()}/em-assoc-fs-`));
+const live = await ponte([FS_ROOT]);
+if (live) {
+  const target = `${FS_ROOT}/check-associate/proxies/US 99.glb`;
+  rmSync(`${FS_ROOT}/check-associate`, { recursive: true, force: true });
+  const put = (overwrite) => fetch(`${live.url}/fs/write`, { method: "POST", body: Buffer.from("glb"),
     headers: { Origin: "http://localhost:5173", "X-EM-Path": encodeURIComponent(target), ...(overwrite ? { "X-EM-Overwrite": "1" } : {}) } });
   const r1 = await put(false);
   eq(r1.status, 200, "/fs/write: written inside the roots");
   ok(existsSync(target), "…the folder made, the file there");
   eq((await put(false)).status, 409, "a second time: refused, not overwritten");
   eq((await put(true)).status, 200, "…unless asked");
-  const out = await fetch(`${process.env.BRIDGE}/fs/write`, { method: "POST", body: Buffer.from("x"),
+  const out = await fetch(`${live.url}/fs/write`, { method: "POST", body: Buffer.from("x"),
     headers: { Origin: "http://localhost:5173", "X-EM-Path": encodeURIComponent("/etc/em-check.glb") } });
   eq(out.status, 403, "outside the roots: refused");
-  rmSync(`${process.env.FS_ROOT}/check-associate`, { recursive: true, force: true });
-} else console.log("  BRIDGE/FS_ROOT not set: /fs/write is not checked");
+  rmSync(`${FS_ROOT}/check-associate`, { recursive: true, force: true });
+  live.stop();
+} else part("venv", "/fs/write on a live bridge");
 
 console.log(`check-space-associate: ${checks} checks passed`);

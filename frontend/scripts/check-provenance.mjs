@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { parseHTML } from "linkedom";
+import { part, repoFile } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const bundle = await esbuild.build({ stdin: { contents: `export * from "./provenance"; export { setLocale } from "./i18n"; export { presenceIndex } from "./epoch-presence";`,
@@ -133,12 +134,13 @@ const E = (source, target, edge_type) => ({ id: `${source}__${edge_type}__${targ
 // ── the v10 against s3Dgraphy ───────────────────────────────────────────────
 const V10 = process.argv.filter((a) => !a.startsWith("--"))[2] ?? process.env.EM_V10
   // MICRO-PT140 · never skipped: without the v10, the repository's own TempluMare
-  ?? ["/tmp/pe/TempluMare_v10.em.json", new URL("../testdata/TempluMare.em.json", import.meta.url).pathname].find((f) => existsSync(f));
+  ?? repoFile(new URL("../testdata/TempluMare.em.json", import.meta.url));
 const S3D = new URL("../../../s3Dgraphy/src", import.meta.url).pathname;
 const PY = existsSync(new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname)
   ? new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname : "python3";
 if (!existsSync(V10) || !existsSync(`${S3D}/s3dgraphy/resolvers/provenance.py`)) {
-  console.log(`provenance: ${checks} checks passed (v10 or s3Dgraphy's provenance not here: the comparison skipped)`);
+  part("venv", "the comparison");
+  console.log(`provenance: ${checks} checks passed`);
   process.exit(0);
 }
 const em = JSON.parse(readFileSync(V10, "utf8"));

@@ -14,11 +14,10 @@
 //   «Visibilità ▾» on the «Territory» row;
 // · proxies off → the button says it («Visibilità · 1 spenta») → one click on the
 //   mark of the Outliner turns them back on.
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { bench } from "./page-bench.mjs";
 
-const B = await bench("check-headers");
-if (!B) process.exit(0);
+const B = await bench("check-headers", { bridge: true });
 const ORDER = ["type", "add", "help", "context", "spacer", "filters", "search", "more", "max"];
 const GLYPH = { search: "🔍", more: "⋯", max: "⛶" };
 const SEARCHABLE = new Set(["outliner", "inspector", "table", "storage", "shelf", "narrative-index", "graph", "scene"]);
@@ -144,9 +143,9 @@ for (const [W, H] of SIZES) {
   ok(back === "0", `${tag} one click on the mark turns them back on (off now: ${back})`);
   // MICRO-RITOCCHI-CHIARI p.7 · «Estrattori 3D» off takes their marks out of the scene
   // (the marks' memory answered before the category: they stayed)
-  // on Templu Mare v10 (EM_V10) D.01.61 is lit in 2015: the case has a mark to switch off
-  const v10 = process.env.EM_V10 ?? "/tmp/rc/T/EM/TempluMare_v10.em.json";
-  if (existsSync(v10)) {
+  // the generic study has an extractor at a point of a model of 2015 (a real copy with one: EM_V10)
+  const v10 = process.env.EM_V10;
+  if (v10) {
     await page.evaluate(([d, p]) => window.__EM_DRAG__.openAt(d, p), [JSON.parse(readFileSync(v10, "utf8")), v10]);
     await page.waitForFunction(() => (window.__EM_SCENE__?.()?.nodes?.length ?? 0) > 50, null, { timeout: 90000 });
     await page.evaluate(() => document.querySelector('#workspace-bar .ws-tab[data-ws="space"]')?.click());
@@ -154,7 +153,8 @@ for (const [W, H] of SIZES) {
   }
   const ep15 = await page.evaluate(() => { const d = JSON.parse(window.__EM_DRAG__.docJson()); const g = d.graphs[d.active_graph_id];
     return g.nodes.find((n) => n.node_type === "EpochNode" && n.name === "2015")?.id; });
-  if (ep15) {
+  ok(!!ep15, `${tag} the study has the epoch 2015`);
+  {
     await page.evaluate((id) => window.__EM_DRAG__.setSpaceEpoch(id), ep15);
     await page.waitForTimeout(2500);
     const x3d = () => page.evaluate(() => document.querySelectorAll('.scn-mark[data-mark^="x3d:"], .scn-mark-label[data-mark^="x3d:"]').length);
@@ -165,7 +165,7 @@ for (const [W, H] of SIZES) {
     await page.waitForTimeout(800);
     const after = await x3d();
     ok(after === 0, `${tag} «Estrattori 3D» off: no extractor mark in the scene (${before} → ${after})`);
-    if (!before) console.log(`  – ${tag}: no extractor mark lit in 2015 on this file (the case proves nothing here)`);
+    ok(before > 0, `${tag} …and there was a mark lit in 2015 to switch off (${before})`);
     await page.evaluate(() => { const c = document.querySelector('[data-vis-cb="s3_x3d"]'); if (c) { c.checked = true; c.dispatchEvent(new Event("change")); } });
     await page.keyboard.press("Escape");
   }

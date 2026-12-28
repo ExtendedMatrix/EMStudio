@@ -35,6 +35,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { skip, part } from "./esito.mjs";
 
 const require = createRequire(import.meta.url);
 const HERE = new URL(".", import.meta.url).pathname;
@@ -59,7 +60,7 @@ async function playwright() {
     if (!t) continue;
     try { const m = t.startsWith("/") ? await import(t) : require(t); return m.chromium ? m : m.default; } catch { /* next */ }
   }
-  throw new Error("playwright-core not found: set PLAYWRIGHT_CORE");
+  skip("playwright", "the page");
 }
 
 let checks = 0;
@@ -76,9 +77,9 @@ const sleep = (n) => new Promise((r) => setTimeout(r, n));
 let token;
 try { token = execFileSync(`${HERE}../../../stratigraph-server/dev-stack/token.sh`, { encoding: "utf8" }).trim(); }
 catch { token = null; }
-if (!token) { console.log("bucket-ingest-live: no token — is the stack up? SKIPPED"); process.exit(0); }
+if (!token) skip("stack", "the whole check");
 const SRC_EM = `${TEMPLU}/EM/TempluMare_v12.em.json`;
-if (!existsSync(SRC_EM)) { console.log(`bucket-ingest-live: ${SRC_EM} not found — SKIPPED`); process.exit(0); }
+if (!existsSync(SRC_EM)) skip("private", SRC_EM);
 const auth = { authorization: `Bearer ${token}` };
 
 // ── 0 · the bench ────────────────────────────────────────────────────────────
@@ -167,7 +168,7 @@ for (const p of ["SU002", "SU003", "SU004"]) {
 const { statSync } = await import("node:fs");
 const bigSize = BIG_REL ? statSync(`${bench}/${BIG_REL}`).size : -1;
 if (BIG_REL) ok(bigSize > 64 * 1024 * 1024, `the big file of this run: ${BIG_REL}, ${bigSize} bytes, over the door's 64 MiB`);
-else console.log("SKIP · every big Templu Mare candidate is already in the dev store: the cut-and-resume part does not run");
+else part("private", "a big file the node does not hold yet: the cut and the resume");
 const shaOf = (b) => `sha256:${createHash("sha256").update(b).digest("hex")}`;
 const before = {};
 // WHAT THE NODE HOLDS BEFORE, asked here on our own (HEAD, story, the stamp
@@ -396,7 +397,6 @@ try {
        `no piece twice: ${offsets.length} pieces at rising offsets`);
   }
   if (!BIG_REL) {
-    console.log("SKIP · no big file the node does not hold: the queue runs without the cut");
     await page.waitForFunction(() => { const x = window.__EM_DRAG__.bucketIngest.state(); return x.queue && !x.running && x.queue.items.every((i) => i.status !== "waiting" && i.status !== "sending"); }, null, { timeout: 600000, polling: 500 });
     s = await state(page);
     evidence.queue = s.queue;
@@ -457,7 +457,7 @@ try {
      link05.data.residency === "resident", "D.05's link keeps its path on this computer as a second address",
      JSON.stringify(link05?.data?.addresses));
 } catch (err) {
-  if (err?.skip) console.log("SKIP · the queue part needs a big file the node does not hold yet");
+  if (err?.skip) part("private", "a big file the node does not hold yet: the queue");
   else ok(false, "the run threw", String(err?.stack ?? err).slice(0, 600));
 } finally {
   writeFileSync(`${work}/evidence.json`, JSON.stringify(evidence, null, 1));

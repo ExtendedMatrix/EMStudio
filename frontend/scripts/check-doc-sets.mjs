@@ -7,6 +7,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { studio } from "./studio-generico.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const load = async (entry) => {
@@ -76,8 +77,8 @@ eq(D.documentSets(ix2, "D", isSetNode(ix2)).map((r) => [r.set, r.via]), [["R", "
 
 // ── 3 · the measure on a real graph
 const V10 = process.env.EM_V10;
-if (V10 && fs.existsSync(V10)) {
-  const doc = JSON.parse(fs.readFileSync(V10, "utf8"));
+{
+  const doc = V10 ? JSON.parse(fs.readFileSync(V10, "utf8")) : studio();   // the generic study, or a real copy
   const gr = doc.graphs[doc.active_graph_id] ?? Object.values(doc.graphs)[0];
   const x = M.mediaIndex(gr);
   const isS = isSetNode(x);

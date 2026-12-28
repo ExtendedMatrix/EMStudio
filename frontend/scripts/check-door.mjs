@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { part } from "./esito.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const b = await esbuild.build({ entryPoints: [`${SRC}door.ts`], bundle: true, format: "esm", write: false, logLevel: "silent" });
@@ -42,5 +43,5 @@ sys.path.insert(0, ${JSON.stringify(path.join(S3D, "src"))})
 from s3dgraphy.door import kind_of
 print(json.dumps([kind_of(n) for n in ${JSON.stringify(NAMES)}] + [kind_of("f.jpg", georeferenced=True)]))`], { encoding: "utf8" }));
   eq([...NAMES.map((n) => D.doorKindOf(n)), D.doorKindOf("f.jpg", true)], py, "parity with s3dgraphy.door.kind_of");
-}
+} else part("venv", "parity with s3Dgraphy's door.py");
 console.log(`check-door: ${checks} checks passed`);

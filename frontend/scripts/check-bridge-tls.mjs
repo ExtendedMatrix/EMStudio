@@ -23,10 +23,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { part, skip } from "./esito.mjs";
 
 const TOOLS = process.env.TOOLS_DIR ?? new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const PY = process.env.PYTHON ?? (existsSync(`${S3D}.venv/bin/python`) ? `${S3D}.venv/bin/python` : "python3");
+if (!existsSync(`${S3D}src`)) skip("venv", "the whole check");
 let checks = 0;
 const ok = (c, m) => { assert.ok(c, m); checks++; };
 const eq = (a, b, m) => { assert.deepEqual(a, b, `${m} — got ${JSON.stringify(a)}`); checks++; };
@@ -137,7 +139,7 @@ print(json.dumps({"why": why, "fail": fail, "job": job.view(), "after": [data.de
   eq(r.after, ["png", "online"], "trusted, the same server answers the tile");
   eq(r.left, {}, "and the source's failure is cleared by the tile that came");
 } else {
-  console.log("  · no openssl on PATH: the self-signed server (part 4) is skipped");
+  part("tool", "openssl: the self-signed server");
 }
 
 // ── 5 · a bridge for real ───────────────────────────────────────────────────

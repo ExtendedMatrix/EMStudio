@@ -12,6 +12,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { studioFile } from "./studio-generico.mjs";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
 const b = await esbuild.build({
@@ -189,9 +190,15 @@ const table = (path, strict) => {
 };
 const fx = table(new URL("../testdata/TempluMare.em.json", import.meta.url).pathname, false);
 eq(fx.orphanN, ["link"], "the fixture's only type outside the datamodel is its legacy «link»");
+{
+  const { file } = studioFile();
+  const s = table(file, false);
+  ok(s.byFam.chronology > 0 && s.byFam.stratigraphic > 0 && s.byFam.epochs > 0, `the generic study: chronology ${s.byFam.chronology}, stratigraphic ${s.byFam.stratigraphic}, epochs ${s.byFam.epochs}`);
+}
+// the numbers of a real copy, when who runs it gives one
 const GT16 = process.env.GT16;
 let gt = null;
-if (GT16 && existsSync(GT16)) {
+if (GT16) {
   gt = table(GT16, true);
   eq([gt.nodes, gt.edges], [2059, 4048], "the GT16: 2059 nodes, 4048 edges");
   // MICRO-CRONO-MULTIPLA · the GT16's three families (the report's table)
@@ -200,4 +207,4 @@ if (GT16 && existsSync(GT16)) {
   for (const x of gt.edges_) if (F.edgeFamilyOf(x.edge_type) === "chronology") o[F.edgeOrigin(x)]++;
   eq(o, { derived: 0, user: 0, imported: 75, unmarked: 6 }, "the GT16's chronology: 75 imported (GraphML), 6 unmarked, none derived");
 }
-console.log(`detail-families: ${checks} checks passed (fixture ${fx.nodes}/${fx.edges}${gt ? `, GT16 ${gt.nodes}/${gt.edges}` : ", GT16 not given"})`);
+console.log(`detail-families: ${checks} checks passed (fixture ${fx.nodes}/${fx.edges}${gt ? `, GT16 ${gt.nodes}/${gt.edges}` : ""})`);

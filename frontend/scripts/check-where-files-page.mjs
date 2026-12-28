@@ -1,15 +1,14 @@
-// MICRO-LF3 · «Dove sono i file» in a real Chromium, on a COPY of Great Temple v17
-// (`LF3_STUDY`, default /tmp/lf3/gt/EM/TempluMare_v17.em.json: the em.json copied,
-// its folders reached read-only) and with a bridge of this check's own:
+// MICRO-LF3 · «Dove sono i file» in a real Chromium, on the generic study and
+// its files (`LF3_STUDY`: a real copy instead) and with a bridge of this check's own:
 //   · the desktop road: the window opens from a door of before already on its
 //     group, the line answers at once (what the study says), then the places are
-//     checked while the window stays usable; timings for the 963 files;
+//     checked while the window stays usable; its timings;
 //   · the web road (no bridge): nothing is «missing», the files on the computer
 //     are «not reachable from this page»; the project folder linked by the
 //     `webkitdirectory` road (the one without showDirectoryPicker), EM/ chosen
 //     refused with the reason;
 //   · pictures: English and Italian, light and dark, 1180 and 1600 px, a finger
-//     (hasTouch), into .claude/wip/reports/lf3/.
+//     (hasTouch), into SHOTS (a temporary folder when it is not given).
 //
 //   node scripts/check-where-files-page.mjs
 import assert from "node:assert/strict";
@@ -18,15 +17,18 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { N as SIZE, studioFile } from "./studio-generico.mjs";
+import { skip } from "./esito.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const DIST = path.join(FE, "dist/index.html");
-const SHOTS = path.join(FE, "../.claude/wip/reports/lf3");
+const SHOTS = process.env.SHOTS ?? fs.mkdtempSync(path.join(os.tmpdir(), "lf3-shots-"));
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const DTC = new URL("../../../dtcstamp/", import.meta.url).pathname;
 const PY = process.env.PYTHON ?? `${S3D}.venv/bin/python`;
-const STUDY = process.env.LF3_STUDY ?? "/tmp/lf3/gt/EM/TempluMare_v17.em.json";
+const REAL = !!process.env.LF3_STUDY;
+const STUDY = process.env.LF3_STUDY ?? studioFile({ files: true }).file;   // the generic study with its files, or a real copy
 fs.mkdirSync(SHOTS, { recursive: true });
 let checks = 0;
 const ok = (c, what) => { assert.ok(c, what); checks++; console.log(`  ✓ ${what}`); };
@@ -41,8 +43,8 @@ async function loadPw() {
   return null;
 }
 const pw = await loadPw();
-if (!pw || !fs.existsSync(DIST) || !fs.existsSync(STUDY) || !fs.existsSync(PY)) {
-  console.log("– check-where-files-page: no playwright-core, dist, study copy or s3Dgraphy venv: skipped"); process.exit(0);
+if (!pw || !fs.existsSync(DIST) || !fs.existsSync(PY)) {
+  skip([!pw && "playwright", !fs.existsSync(DIST) && "build", !fs.existsSync(PY) && "venv"], "the page and the bridge");
 }
 const html = fs.readFileSync(DIST);
 const server = createServer((req, res) => { res.writeHead(200, { "Content-Type": "text/html" }); res.end(html); });
@@ -113,7 +115,7 @@ try {
     ok(tView < 3000, `the window opens at once (${tView} ms)`);
     ok(tLine < 3000 && mid.check === "declared", `the line answers at once with what the study says (${tLine} ms, «not checked yet»)`);
     ok(usable, "the window is there while the places are checked");
-    ok(s.headline && s.headline.kept > 400, `the line counts the study's files (${s.headline?.kept} kept, ${s.headline?.remakeable} remakeable apart)`);
+    ok(s.headline && s.headline.kept > (REAL ? 400 : SIZE.survey + SIZE.reconstruction), `the line counts the study's files (${s.headline?.kept} kept, ${s.headline?.remakeable} remakeable apart)`);
     ok(s.cards.some(([k, r]) => k === "folder" && r === "work"), "the folder is the work place");
     const line = await page.textContent(".wf-line-main");
     ok(/in one place only/.test(line ?? "") || /safe/.test(line ?? ""), `the line answers: «${line}»`);
