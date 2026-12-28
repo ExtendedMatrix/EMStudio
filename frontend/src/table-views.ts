@@ -19,6 +19,7 @@
  * since MICRO-cronologia the document no longer carries them: the chronology is
  * derived state, and its provenance is the stratigraphic relations themselves.
  */
+import { isLifeBearing, provIndex, unitLife, type ProvIndex } from "./provenance";
 import type { EmDocument, EmNode } from "./types";
 import type { FacetDef, FacetRow, FacetValue } from "./facets";
 import type { Issue } from "./issues";
@@ -67,6 +68,8 @@ export interface Index {
   byId: Map<string, EmNode>;
   out: (id: string, type: string) => string[];
   inn: (id: string, type: string) => string[];
+  /** the provenance index of the document, built on first use (a unit's life) */
+  life?: () => ProvIndex;
 }
 
 export function indexOf(ctx: ViewCtx): Index {
@@ -81,7 +84,9 @@ export function indexOf(ctx: ViewCtx): Index {
     o.set(ko, [...(o.get(ko) ?? []), e.target]);
     i.set(ki, [...(i.get(ki) ?? []), e.source]);
   }
+  let prov: ProvIndex | null = null;
   return {
+    life: () => (prov ??= provIndex(ctx.doc)),
     byId,
     out: (id, type) => o.get(`${id}|${type}`) ?? [],
     inn: (id, type) => i.get(`${id}|${type}`) ?? [],
@@ -281,10 +286,12 @@ export function unitFacts(ix: Index, warned: Set<string>, n: EmNode): FacetRow {
                 ...propsOf(ix, n.id).flatMap((p) => [propType(p), propValue(p)])]
     .map(str).join(" ").toLowerCase();
   // MICRO-TESTATE-COERENTI p.7 · filtered by an epoch, a unit is there when it is
-  // born there OR survives there (s3Dgraphy `epoch_presence`): its first epoch
-  // and every `survive_in_epoch`, each with the epochs above it (a mother holds
-  // its phases' units)
-  const lives = [...new Set([ep, ...ix.out(n.id, "survive_in_epoch")].filter((x): x is string => !!x).flatMap((x) => epochLine(ix, x)))];
+  // born there OR lives there (s3Dgraphy `epoch_presence`), each with the epochs
+  // above it (a mother holds its phases' units). MICRO-PT140 · a unit by its
+  // LIFE (`unitLife`: a moved unit is not in the epochs after the one that takes
+  // its place), any other node by its `survive_in_epoch`
+  const pv = isLifeBearing(n) ? ix.life?.() : undefined;
+  const lives = [...new Set([ep, ...(pv ? unitLife(pv, n.id).epochs : ix.out(n.id, "survive_in_epoch"))].filter((x): x is string => !!x).flatMap((x) => epochLine(ix, x)))];
   return { text, fx: { type: [n.node_type], epoch: lives, state } };
 }
 

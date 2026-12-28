@@ -34,7 +34,7 @@ const eq = (got, want, what) => { assert.deepEqual(got, want, `${what} — got $
 
 // 1 · the declaration
 const T = rules["2d_render_glyph_types"];
-eq(rules.version >= "1.6.74", true, "visual rules 1.6.74 or later");
+eq(rules.version.localeCompare("1.6.74", "en", { numeric: true }) >= 0, true, "visual rules 1.6.74 or later");
 eq(T.corner_marks.by_type, { UL: "mark:hammer" }, "the UL carries the hammer");
 eq(T.corner_marks.by_variant, { "US:pictorial": "mark:brush" }, "the pictorial US carries the brush");
 eq(T.variant_glyphs["US:pictorial"].computed, "s3dgraphy.pictorial.is_pictorial", "the variant is computed");

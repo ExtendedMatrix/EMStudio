@@ -227,7 +227,7 @@ const WC96 = await load("work-closed.ts");
   const grey = WS.workBorder({ evidence: "symbol", from: "declared" });
   eq([grey.colour, grey.css], [RULES.node_styles.FunctionalUnitNodeGroup.evidence_modifiers.symbol.border_color, "solid"], "…no unit: grey, and the grey is not dotted (its line says the life)");
   eq([WS.CROWN_GOLD, WS.CROWN_GAP_PX > 0], [RULES.render_modes.work_crown.frame.colour, true], "…the crown's gold, a second outer line (render_modes.work_crown.frame)");
-  eq(RULES.version >= "1.6.75", true, "…visual rules 1.6.75 synced (work_crown.frame, work_life, work_closed)");
+  eq(RULES.version.localeCompare("1.6.75", "en", { numeric: true }) >= 0, true, "…visual rules 1.6.75 synced (work_crown.frame, work_life, work_closed)");
   const strip = (f) => fs.readFileSync(`${SRC}${f}`, "utf8").replace(/^\s*(\/\/|\*).*$/gm, "");
   ok(!/FRAME_GOLD|#c9a227/i.test(strip("work-frames.ts") + strip("work-bands.ts") + strip("work-closed.ts")), "…no FRAME_GOLD, no gold written in the frames, the bands, the closed works");
   ok(!/^\.wb-band[^{\n]*\{[^}]*(#c9a227|dashed|dotted)/m.test(fs.readFileSync(`${SRC}style.css`, "utf8")), "…the bands' CSS has no gold nor dashes of its own: the rules' (vars set by work-bands.ts)");

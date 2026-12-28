@@ -72,11 +72,18 @@
 #                                (default: the sidecar just built; or e.g.
 #                                /Applications/EMStudio.app/Contents/MacOS/em-bridge).
 #                                pack and the release run it after every freeze.
-#   ./em.sh devrel [--dry-run] [--yes] [--if-changed]
+#   ./em.sh suite [cases]        The wide suite (check-interactions, 314 cases) in
+#                                six parts side by side, the reds again alone,
+#                                then the explained reds
+#                                (frontend/scripts/suite-explained.json). ~22 min.
+#   ./em.sh devrel [--dry-run] [--yes] [--if-changed] [--skip-suite "<reason>"]
 #                                A dev release: gates (s3dgraphy pin · the app
-#                                opens) → inc → commit → tag → push.
+#                                opens · the wide suite is green) → inc → commit
+#                                → tag → push. `--skip-suite` needs its reason:
+#                                it is said, and written in the release's commit.
 #                                GitHub Actions then builds the three installers.
-#   ./em.sh ghrelease <x.y.z>    A stable release at an exact version.
+#   ./em.sh ghrelease <x.y.z> [--skip-suite "<reason>"]
+#                                A stable release at an exact version.
 #   ./em.sh release-branch [--check [<ref>]]
 #                                The branch releases come from (1.6, never
 #                                main). `--check <ref>` exits 0 if <ref> (a
@@ -862,6 +869,37 @@ do_apertura() {
   rm -f "$errf"
 }
 
+# ── the wide suite (MICRO-PT140 p.6, E.D. 28 Dec 2026) ───────────────────────
+#
+# From dev.41 to dev.222 the suite was run by hand, when somebody remembered: on
+# 27 Dec 109 of its 314 cases were red, eleven of them for faults of the page.
+# Now a release runs it. There is no silent way round: `--skip-suite "<reason>"`
+# asks for its reason and leaves it in the release's commit, beside the line a
+# run leaves («suite: 314/314 green · 22 min»).
+SUITE_LINE=""
+do_suite_gate() {
+  local skip="$1"
+  if [[ -n "$skip" ]]; then
+    SUITE_LINE="suite: SKIPPED — $skip"
+    warn "════════════════════════════════════════════"
+    warn "THE WIDE SUITE IS NOT RUN: $skip"
+    warn "it stays written in the release's commit"
+    warn "════════════════════════════════════════════"
+    return 0
+  fi
+  log "gate: the wide suite, in six parts (~22 min)"
+  local out rc=0
+  out="$(mktemp)"
+  node "$FE/scripts/suite-gate.mjs" 2>&1 | tee "$out" || rc=$?
+  SUITE_LINE="$(grep '^suite: ' "$out" | tail -1 || true)"
+  rm -f "$out"
+  [[ "$rc" -eq 2 ]] && fail 2 "the wide suite could not run here, so nothing is tagged.
+    It needs the studies of the bench (frontend/scripts/suite-bench.mjs). To release
+    without it, say why: --skip-suite \"<reason>\" (it stays in the release's commit)."
+  [[ "$rc" -eq 0 ]] || die "the wide suite is red, so nothing is tagged. Fix the case, or explain it
+    in frontend/scripts/suite-explained.json (case, reason, date), then run the release again."
+}
+
 # ── the manual (EMStudio-doc), built as a check ──────────────────────────────
 #
 # The manual lives in its OWN repository ($DOC_URL — the owner comes from this
@@ -960,15 +998,27 @@ clean. A release tags what is COMMITTED; anything else would produce a build tha
 does not exist in any commit."
 }
 
+#: the reason of a `--skip-suite`: words, never another option nor nothing
+skip_reason() {
+  local why="${1:-}"
+  [[ -n "${why// /}" && "$why" != -* ]] || die "--skip-suite needs its reason: \
+--skip-suite \"why this release goes out without the wide suite\""
+  printf '%s' "$why" | tr '\n' ' '
+}
+
 do_devrel() {
-  local dry=0 assume_yes=0 if_changed=0
-  for arg in "$@"; do
-    case "$arg" in
+  local dry=0 assume_yes=0 if_changed=0 skip_suite=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
       --dry-run) dry=1 ;;
       --yes | -y) assume_yes=1 ;;
       --if-changed) if_changed=1 ;;
-      *) die "unknown option for devrel: $arg" ;;
+      --skip-suite)
+        skip_suite="$(skip_reason "${2:-}")" || exit 1
+        shift ;;
+      *) die "unknown option for devrel: $1" ;;
     esac
+    shift
   done
   require_release_branch
 
@@ -987,6 +1037,11 @@ do_devrel() {
   echo "  s3dgraphy pin $(pinned_s3dgraphy)"
   echo "  gates         the pin is on PyPI · the app opens in a browser"
   echo "                no function under embargo in the build"
+  if [[ -n "$skip_suite" ]]; then
+    echo "                THE WIDE SUITE IS SKIPPED: $skip_suite"
+  else
+    echo "                the wide suite is green (six parts, ~22 min)"
+  fi
   echo "  files touched frontend/package.json"
   echo "                apps/desktop/src-tauri/Cargo.toml"
   echo "                apps/desktop/src-tauri/tauri.conf.json (numeric core)"
@@ -1020,12 +1075,14 @@ do_devrel() {
   do_embargo_guard
 
   if [[ "$dry" -eq 1 ]]; then
+    log "dry run: the wide suite is not run here (./em.sh suite runs it); a release does"
     log "dry run: nothing was written, nothing was tagged, nothing was pushed"
     node "$ROOT/scripts/set-version.mjs" --bump-dev --dry-run
     return 0
   fi
 
   require_clean_tree
+  do_suite_gate "$skip_suite"
 
   if [[ "$assume_yes" -eq 0 ]]; then
     printf 'Push %s and start the three builds? (y/N): ' "$tag"
@@ -1037,7 +1094,7 @@ do_devrel() {
   git -C "$ROOT" add frontend/package.json \
       apps/desktop/src-tauri/Cargo.toml \
       apps/desktop/src-tauri/tauri.conf.json
-  git -C "$ROOT" commit -m "build: dev release $next"
+  git -C "$ROOT" commit -m "build: dev release $next" -m "$SUITE_LINE"
   git -C "$ROOT" tag "$tag"
   git -C "$ROOT" push origin "$branch"
   git -C "$ROOT" push origin "$tag"
@@ -1049,16 +1106,22 @@ do_devrel() {
 }
 
 do_ghrelease() {
-  local version="${1:-}"
+  local version="${1:-}" skip_suite=""
   [[ -n "$version" ]] || die "usage: ./em.sh ghrelease <x.y.z>   (an exact, \
 stable version — a dev release is ./em.sh devrel)"
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "'$version' is not a stable \
 x.y.z — a dev build is what ./em.sh devrel is for"
+  shift
+  if [[ $# -gt 0 ]]; then
+    [[ "$1" == "--skip-suite" ]] || die "unknown option for ghrelease: $1"
+    skip_suite="$(skip_reason "${2:-}")" || exit 1
+  fi
   require_release_branch
   require_clean_tree
   s3d_gate
   do_apertura
   do_embargo_guard
+  do_suite_gate "$skip_suite"
   log "set the app version to $version"
   node "$ROOT/scripts/set-version.mjs" "$version"
   local branch
@@ -1066,7 +1129,7 @@ x.y.z — a dev build is what ./em.sh devrel is for"
   git -C "$ROOT" add frontend/package.json \
       apps/desktop/src-tauri/Cargo.toml \
       apps/desktop/src-tauri/tauri.conf.json
-  git -C "$ROOT" commit -m "release: $version"
+  git -C "$ROOT" commit -m "release: $version" -m "$SUITE_LINE"
   git -C "$ROOT" tag "v$version"
   git -C "$ROOT" push origin "$branch"
   git -C "$ROOT" push origin "v$version"
@@ -1106,6 +1169,7 @@ case "$cmd" in
   pack) do_pack ;;
   bridge-check) PYTHON="${PYTHON:-$ROOT/../s3Dgraphy/.venv/bin/python}" "$ROOT/apps/desktop/check-bridge.sh" "$@" ;;
   apertura) do_apertura ;;
+  suite) node "$FE/scripts/suite-gate.mjs" "$@" ;;
   embargo-guard) do_embargo_guard "$@" ;;
   install-lab) do_install_lab "$@" ;;
   devrel) do_devrel "$@" ;;

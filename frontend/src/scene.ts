@@ -186,6 +186,12 @@ export interface SceneGroup {
 export interface Scene {
   nodes: SceneNode[];
   byId: Map<string, SceneNode>;
+  /** MICRO-PT140 (E.D., 28 Dec 2026) · the `changed_from` along which the newer
+   *  unit closes the older («si comporta come un continuity node»): its edge id
+   *  → the mark of the continuity (a real unit ends there, a virtual one lives
+   *  up to there), drawn at the newer unit's end of the dotted line. With the
+   *  overlay «Continuity» only; computed, nothing written. */
+  closing?: Map<string, "end" | "survive">;
   /** MICRO-PT88 · a scene seen through the public Work facet: the liquid
    *  Graph draws the crown on its crowned works */
   workCrowns?: boolean;

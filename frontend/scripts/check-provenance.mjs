@@ -15,12 +15,15 @@ import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { parseHTML } from "linkedom";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
-const bundle = await esbuild.build({ entryPoints: [`${SRC}provenance.ts`], bundle: true, format: "esm", write: false,
+const bundle = await esbuild.build({ stdin: { contents: `export * from "./provenance"; export { setLocale } from "./i18n"; export { presenceIndex } from "./epoch-presence";`,
+  resolveDir: SRC, loader: "ts" }, bundle: true, format: "esm", write: false,
   loader: { ".json": "json" }, logLevel: "silent" });
 const M = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"));
 
+globalThis.document ??= parseHTML("<!doctype html><html><body></body></html>").document;   // setLocale repaints it
 let checks = 0;
 const eq = (got, want, what) => { assert.deepEqual(got, want, `${what} — got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); checks++; };
 const N = (id, node_type, name = id, data = {}) => ({ id, node_type, name, data });
@@ -59,7 +62,10 @@ const E = (source, target, edge_type) => ({ id: `${source}__${edge_type}__${targ
     eq([p.value, p.level, p.origin], [2013, "container", "E13"], "a member from its container (an epoch reaching it)");
   }
   eq([M.unitLife(ix, "SU1").status, M.unitLife(ix, "SU1").epochs], ["still_existing", ["II", "PA", "XX", "E13"]], "still existing");
-  eq(R("SU1", "absolute_time_end"), [2026, "life", "XX"], "the end from the life");
+  // MICRO-LG3 (s3Dgraphy, 22 Nov 2026), in the page since MICRO-PT140: a unit still existing reaches today, its end
+  // is OPEN — not 2026, the limit of the latest epoch the graph happens to hold
+  eq(R("SU1", "absolute_time_end"), [null, "life", "SU1"], "still existing: an open end");
+  eq([M.resolveProvenance(ix, "SU1", "absolute_time_end").bound, M.unitLife(ix, "SU1").end_kind], ["open", "open"], "…said open");
   doc.graph.edges.push(E("BR", "SU1", "is_after"), E("BR", "E13", "has_first_epoch"));
   const ix2 = M.provIndex(doc);
   eq(M.unitLife(ix2, "SU1").status, "ended_undated", "a continuity closes it");
@@ -98,8 +104,36 @@ const E = (source, target, edge_type) => ({ id: `${source}__${edge_type}__${targ
   eq([w.map((x) => x.id), w[0]?.fix ?? null], [["M1"], null], "only the model made outside its document's dates, no cure");
 }
 
+// ── MICRO-PT140 · the newer unit closes the older: s3Dgraphy's 34 cases ─────
+{
+  const { cases } = JSON.parse(readFileSync(new URL("../testdata/unit-successor-parity.json", import.meta.url), "utf8"));
+  M.setLocale("it");   // the library's words are Italian
+  for (const c of cases) {
+    const before = JSON.stringify(c.graph);
+    const doc = { graph: c.graph };
+    const ix = M.provIndex(doc);
+    for (const [u, w] of Object.entries(c.life)) {
+      const l = M.unitLife(ix, u);
+      eq(Object.fromEntries(Object.keys(w).map((k) => [k, l[k]])), w, `${c.name} · the life of ${u}`);
+      const p = M.resolveProvenance(ix, u, "absolute_time_end");
+      eq({ value: p.value, level: p.level, origin: p.origin, bound: p.bound ?? null, limit_of: p.limit_of ?? null }, c.end[u], `${c.name} · the end of ${u}`);
+    }
+    eq(M.datingWarnings(ix).map((w) => [w.rule, w.id, w.other, w.message]), c.warnings, `${c.name} · the warnings`);
+    eq(M.redundancyReport(ix).survive.flatMap((r) => r.epochs).sort(), c.clean, `${c.name} · what «Clean» takes away`);
+    const P = M.presenceIndex(doc);
+    for (const [ep, w] of Object.entries(c.presence)) {
+      const p = P(ep);
+      eq({ born: [...p.born].sort(), survive: p.survive.map((x) => x.id).sort() }, w, `${c.name} · who is in ${ep}`);
+    }
+    eq(JSON.stringify(c.graph), before, `${c.name} · nothing written`);
+  }
+  M.setLocale("en");
+}
+
 // ── the v10 against s3Dgraphy ───────────────────────────────────────────────
-const V10 = process.argv.filter((a) => !a.startsWith("--"))[2] ?? process.env.EM_V10 ?? "/tmp/pe/TempluMare_v10.em.json";
+const V10 = process.argv.filter((a) => !a.startsWith("--"))[2] ?? process.env.EM_V10
+  // MICRO-PT140 · never skipped: without the v10, the repository's own TempluMare
+  ?? ["/tmp/pe/TempluMare_v10.em.json", new URL("../testdata/TempluMare.em.json", import.meta.url).pathname].find((f) => existsSync(f));
 const S3D = new URL("../../../s3Dgraphy/src", import.meta.url).pathname;
 const PY = existsSync(new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname)
   ? new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname : "python3";

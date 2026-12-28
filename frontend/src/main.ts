@@ -210,7 +210,8 @@ import {
   entriesText,
   filterEntries,
 } from "./logpanel";
-import { authorNameIn, bareOrcid, personWords, setPersonResolver } from "./person-words";
+import { authorNameIn, bareOrcid, personNote, personWords, setPersonNote, setPersonResolver } from "./person-words";
+import { RoomPeople, UNVERIFIED_SIGN } from "./room-people";
 import { RecentMine, putBackPlan, subjectKey, type Taken, type WireOp } from "./undone-by";
 import { DocumentStore, editorHand, setRoomAuthor, stripYedDrawing } from "./model";
 import { presenceIndex } from "./epoch-presence";
@@ -398,7 +399,7 @@ import { bakePose, blenderXYZ, buildWall, editWall, meshVolume, poseIsBuilt, WAL
 import { farFromExpected, ghostsOf, missingOf, nextPoint, packageToolsOf, pointLabel, poseStateOf, posesOn,
          type PackageTool, type SetPoint } from "./space-pose";
 import { blenderToThree, eulerFromUp, leftSelects, threeToBlender, type AlignedView, type CamState, type Pose, type V3 } from "./space-nav";
-import { carryXf, coordDecimals, deg, IDENTITY, isIdentity, poseToXf, rad, readTransform, transformData, withPivot, xfToPose, type Xf } from "./transform3d";
+import { carryXf, centreAt, coordDecimals, deg, fixed, IDENTITY, isIdentity, poseToXf, rad, readTransform, transformData, withCentreAt, withPivot, xfToPose, type Xf } from "./transform3d";
 import { applyPlacement, chosenAgain, drawnXfOf, currentStateEpoch, dataToThree as pmToThree, drawable3d, fitPairs, IDENTITY_PLACEMENT, levelByThree, notToScale, placeableOf, placedOf, placementDelta, placementToXf, proposeEpoch,
   goBackDelta, registrationsOf, rescale, scaleByTwoPoints, threeToData, toLocal, unplaceIds, xfToPlacement,
   incompleteDelta, placementBefore, rmIdFor, undeclared, originsOfDecl, sensorsOfDecl, declaredEnough,
@@ -1331,7 +1332,7 @@ import { setSmoothPref, smoothPref } from "./smooth-normals";
 import { documentDating, entityEpoch, epochBounds, topEpochOf } from "./doc-dating";
 import { BADGE_RULES } from "./funnel";
 import { cleanRedundant, provIndexOf, provTitle, renderInheritedEpochs } from "./provenance-ui";
-import { datingWarnings, epochAttribution, provIndex, redundancyReport, resolveProvenance } from "./provenance";
+import { datingWarnings, epochAttribution, isMoved, provIndex, redundancyReport, resolveProvenance, unitLife } from "./provenance";
 import { type Qualia, expectedQualia, isActQuale, setRuntimeQualia, vocabularyFor } from "./vocab";
 import { versionBreakdown } from "./versions";
 import {
@@ -1477,6 +1478,7 @@ import { masterMark, photogrammetryChain, type MasterMark } from "./storage";
 import { looksLikeMaster, markText, needsStamp, gestureOf } from "./master-mark";
 import { masterKindName, nodeElementTerms } from "./rules";
 import {
+  DEFAULT_ACQUISITION_KIND,
   DEFAULT_ASSET_LICENSE,
   RESIDENCIES,
   SCOPES,
@@ -8452,15 +8454,67 @@ function gcpStudyFrame(st: DocumentStore): { crs: string | null; shift: V3 } {
   return { crs: epsg ? `EPSG:${epsg}` : null, shift: [Number(d.shift_x ?? 0) || 0, Number(d.shift_y ?? 0) || 0, Number(d.shift_z ?? 0) || 0] };
 }
 
+/** the resource a control set is linked to (the survey's file, the project's list) */
+const gcpSourceOf = (st: DocumentStore, setId: string): string | null =>
+  st.doc.graph.edges.find((e) => e.edge_type === "has_linked_resource" && e.source === setId)?.target ?? null;
+/** MICRO-PT140 p.7e · the control sets derived at the desk from another: their
+ *  resource is `dtc_derived_from` the original's (the language's derivation is
+ *  between resources; there is none between two sets) */
+function gcpDerivedFrom(st: DocumentStore, setId: string): string[] {
+  const es = st.doc.graph.edges, of = gcpSourceOf(st, setId);
+  if (!of) return [];
+  const mine = new Set(es.filter((e) => e.edge_type === "dtc_derived_from" && e.target === of).map((e) => e.source));
+  return es.filter((e) => e.edge_type === "has_linked_resource" && mine.has(e.target) && st.node(e.source)?.node_type === "gcp_set").map((e) => e.source);
+}
+/** …and the set a derived one comes from */
+function gcpOriginalOf(st: DocumentStore, setId: string): string | null {
+  const es = st.doc.graph.edges, of = gcpSourceOf(st, setId);
+  const from = of ? es.find((e) => e.edge_type === "dtc_derived_from" && e.source === of)?.target : null;
+  return from ? es.find((e) => e.edge_type === "has_linked_resource" && e.target === from && st.node(e.source)?.node_type === "gcp_set")?.source ?? null : null;
+}
+/** the files a control set registers (its transforms'); a derived set not yet
+ *  behind a registration stands on the original's */
+function gcpFilesOf(st: DocumentStore, setId: string): string[] {
+  const es = st.doc.graph.edges;
+  const own = (sid: string): string[] => es.filter((e) => e.edge_type === "has_gcp_set" && e.target === sid)
+    .flatMap((x) => es.filter((e) => e.edge_type === "has_registration_transform" && e.target === x.source).map((e) => e.source));
+  const mine = own(setId);
+  if (mine.length) return mine;
+  const from = gcpOriginalOf(st, setId);
+  return from ? own(from) : [];
+}
+/** MICRO-PT140 p.7e · a control set that came with an import (s3Dgraphy's Metashape
+ *  importer): its resource is a datablock of a project, or was brought in by a
+ *  local import; the cameras' GPS positions are never made at the desk. It is
+ *  read, never written again */
+function gcpImported(st: DocumentStore, setId: string): boolean {
+  if ((st.node(setId)?.data as { control?: string } | undefined)?.control === "camera_positions") return true;
+  const of = gcpSourceOf(st, setId);
+  if (!of) return false;
+  return !!(st.node(of)?.data as { locator?: string } | undefined)?.locator
+    || st.doc.graph.edges.some((e) => e.edge_type === "dtc_had_output" && e.target === of && (st.node(e.source)?.data as { dtc_kind?: string } | undefined)?.dtc_kind === DEFAULT_ACQUISITION_KIND);
+}
+/** MICRO-PT140 p.7d · the model is a datablock of a Metashape project (no file of
+ *  its own): there is nothing to draw until it is exported */
+function gcpInsideProject(st: DocumentStore, id: string): boolean {
+  const es = st.doc.graph.edges;
+  const nt = st.node(id)?.node_type;
+  const files = nt === "gcp_set" ? gcpFilesOf(st, id) : nt === "resource" ? [id]
+    : es.filter((e) => e.edge_type === "has_linked_resource" && e.source === id).map((e) => e.target);
+  return files.some((r) => {
+    const d = (st.node(r)?.data ?? {}) as { url?: string; url_type?: string; locator?: string; dtc_kind?: string };
+    return !d.url && /^psx:/i.test(d.locator ?? "") && (d.url_type === "3d_model" || d.dtc_kind === "mesh");
+  });
+}
+
 /** the model a desk is opened on: a model, its document, its RM, or a control set of it */
 function gcpModelOf(st: DocumentStore, subject: string): { resourceId: string; name: string; units: string[]; documentId: string | null; rmId: string | null } | null {
   const g = st.doc.graph as unknown as PlaceGraph;
   let id = subject;
   if (st.node(subject)?.node_type === "gcp_set") {
-    const tr = g.edges.find((e) => e.edge_type === "has_gcp_set" && e.target === subject)?.source;
-    const res = tr ? g.edges.find((e) => e.edge_type === "has_registration_transform" && e.target === tr)?.source : null;
-    if (!res) return null;
-    id = res;
+    const files = gcpFilesOf(st, subject);
+    if (!files.length) return null;
+    id = files.find((r) => placeableOf(g, r).ok) ?? files[0];
   }
   const v = placeableOf(g, id);
   if (!v.ok) return null;
@@ -8475,6 +8529,8 @@ function gcpSetOf(st: DocumentStore, resourceId: string, asked: string | null): 
   if (!sid) {
     const trs = g.edges.filter((e) => e.edge_type === "has_registration_transform" && e.source === resourceId).map((e) => e.target);
     for (const tr of trs) { const s = g.edges.find((e) => e.edge_type === "has_gcp_set" && e.source === tr)?.target; if (s && st.node(s)) sid = s; }
+    // the desk's own derived set, saved after the imported one it came from
+    if (sid && gcpImported(st, sid)) sid = gcpDerivedFrom(st, sid).pop() ?? sid;
   }
   if (!sid) return null;
   const d = (st.node(sid)?.data ?? {}) as { points?: GcpPoint[]; crs?: string | null };
@@ -8487,7 +8543,7 @@ function openGcpDeskFor(subject: string): DeskHandle | null {
   const st = store;
   if (!st) { toast(t("toast.openADocument")); return null; }
   const m = gcpModelOf(st, subject);
-  if (!m) { toast(t("gcp.noModel")); return null; }
+  if (!m) { toast(t(gcpInsideProject(st, subject) ? "gcp.insideProject" : "gcp.noModel")); return null; }
   gcpDesk?.handle.close();
   const g = st.doc.graph as unknown as PlaceGraph;
   const ex = gcpSetOf(st, m.resourceId, st.node(subject)?.node_type === "gcp_set" ? subject : null);
@@ -8626,7 +8682,13 @@ function gcpSave(s: DeskState, fit: DeskFit | null): boolean {
   const crs = normaliseCrs(s.crs);
   const frame = gcpStudyFrame(st);
   const survey = gcpSurveyNode(st, s);
-  const surveyId = survey?.id ?? d.surveyId ?? s.survey?.resourceId ?? null;
+  // MICRO-PT140 p.7e · an imported set is not written again: what the desk saves is a
+  // NEW set, its resource derived from the original's
+  const imported = d.setId && gcpImported(st, d.setId) ? d.setId : null;
+  const origin = imported && !survey ? gcpSourceOf(st, imported) : null;
+  const derived = origin ? addResource(null, { name: t("gcp.derivedName", { name: d.name }), resourceId: st.newId(),
+    description: t("gcp.derivedDesc", { set: String(st.node(imported!)?.name ?? imported) }), data: { packaging: "datablock", primitives: { points: chosen.length } } }) : null;
+  const surveyId = survey?.id ?? derived?.id ?? d.surveyId ?? s.survey?.resourceId ?? null;
   const at = new Date().toISOString();
   const author = placementAuthor();
   if (fit && fit.ok) {
@@ -8638,8 +8700,8 @@ function gcpSave(s: DeskState, fit: DeskFit | null): boolean {
     if (!sameFrame) logInfo(t("gcp.crsDiffers", { set: crs ?? "—", study: frame.crs ?? "—" }));
     const sh = crs && sameFrame ? frame.shift : [0, 0, 0];
     const P: Placement = { s: fit.fit.scale, R: fit.fit.rotation as Placement["R"], t: [fit.fit.translation[0] - sh[0], fit.fit.translation[1] - sh[1], fit.fit.translation[2] - sh[2]] };
-    const gw: GcpWrite = { transformId: tid, nodes: rn.nodes, survey,
-      edges: [...rn.edges, ...(surveyId ? [{ source: gid, target: surveyId, edge_type: "has_linked_resource" }] : [])],
+    const gw: GcpWrite = { transformId: tid, nodes: rn.nodes, survey: survey ?? derived,
+      edges: [...rn.edges, ...(derived && origin ? [{ source: derived.id, target: origin, edge_type: "dtc_derived_from" }] : []), ...(surveyId ? [{ source: gid, target: surveyId, edge_type: "has_linked_resource" }] : [])],
       rmsWords: residualOf(fit.fit.rms) };
     if (placing && placing.placeable.resourceId === d.resourceId) {
       placing.gcp = gw; placing.placement = P; placing.fit = null; placing.scaleWay = null; placing.step = "epoch";
@@ -8662,18 +8724,20 @@ function gcpSave(s: DeskState, fit: DeskFit | null): boolean {
   }
   if (chosen.some((p) => p.local) && fit && !fit.ok && !chosen.some((p) => p.observations.length)) { toast(t("gcp.fitRefusedSave")); return false; }
   // the set alone: the points seen on the photographs, prepared for the engine
-  const clean = chosen.map((p) => { const q: GcpPoint = { id: p.id, world: p.world, observations: p.observations }; if (p.local) q.local = p.local; if (p.excluded) q.excluded = true; return q; });
-  const gid = d.setId ?? st.newId();
+  const clean = chosen.map((p) => { const q: GcpPoint = { id: p.id, world: p.world, observations: p.observations }; if (p.uncertainty != null) q.uncertainty = p.uncertainty; if (p.local) q.local = p.local; if (p.excluded) q.excluded = true; return q; });
+  const gid = d.setId && !imported ? d.setId : st.newId();
   st.batch(() => {
     if (survey) st.addNode(survey);
+    if (derived && origin) { st.addNode(derived); st.addEdge(derived.id, origin, "dtc_derived_from", undefined, `${derived.id}__dtc_derived_from__${origin}`); }
     if (st.node(gid)) st.updateNode(gid, { data: { ...(st.node(gid)!.data ?? {}), points: clean, crs } });
     else st.addNode({ id: gid, node_type: "gcp_set", name: t("gcp.setName", { name: d.name }), description: "", data: { points: clean, crs } } as unknown as EmNode);
     if (surveyId && !st.doc.graph.edges.some((x) => x.source === gid && x.target === surveyId && x.edge_type === "has_linked_resource"))
       st.addEdge(gid, surveyId, "has_linked_resource", undefined, `${gid}__has_linked_resource__${surveyId}`);
   });
   d.setId = gid;
-  if (survey) d.surveyId = survey.id;
-  const words = t("gcp.savedSet", { name: d.name, n: seenOnPhotos(clean).length });
+  if (survey ?? derived) d.surveyId = (survey ?? derived)!.id;
+  const words = t("gcp.savedSet", { name: d.name, n: seenOnPhotos(clean).length })
+    + (imported ? ` ${t("gcp.savedDerived", { set: String(st.node(imported)?.name ?? imported) })}` : "");
   logInfo(words, [gid]);
   toastUndo(words, st);
   refreshInspector();
@@ -8718,7 +8782,8 @@ function renderPlacementState(host: HTMLElement, st: DocumentStore, id: string):
   const g = st.doc.graph as unknown as PlaceGraph;
   const isSet = nt === "gcp_set";
   const m = gcpModelOf(st, id);
-  if (!isSet && !(m && (nt === "resource" || nt === "document" || nt.startsWith("representation_model")))) return;
+  const inside = !m && (isSet || nt === "resource" || nt === "document" || nt.startsWith("representation_model")) && gcpInsideProject(st, id);
+  if (!isSet && !inside && !(m && (nt === "resource" || nt === "document" || nt.startsWith("representation_model")))) return;
   const box = document.createElement("div");
   box.className = "insp-placement";
   box.dataset.placementOf = id;
@@ -8748,7 +8813,8 @@ function renderPlacementState(host: HTMLElement, st: DocumentStore, id: string):
     line.appendChild(pl);
     if (s.rms != null) { const r = document.createElement("span"); r.className = "gcp-note"; r.textContent = t("gcp.res", { r: residualOf(s.rms) }); line.appendChild(r); }
     box.appendChild(line);
-  } else box.appendChild(Object.assign(document.createElement("div"), { className: "gcp-note", textContent: t("gcp.setAlone") }));
+  } else box.appendChild(Object.assign(document.createElement("div"), { className: "gcp-note", textContent: t(inside ? "gcp.insideProject" : "gcp.setAlone") }));
+  if (inside) (box.lastElementChild as HTMLElement).dataset.gcpInside = "1";
   if (isSet) {
     const pts = ((n.data ?? {}) as { points?: GcpPoint[] }).points ?? [];
     box.appendChild(Object.assign(document.createElement("div"), { className: "gcp-note",
@@ -8782,7 +8848,7 @@ function visibleWords(st: DocumentStore, id: string): string {
   const nt = String(st.node(id)?.node_type ?? "");
   const few = (names: string[], more: string): string => names.length > 12 ? `${names.slice(0, 12).join(", ")} ${t(more, { n: String(names.length - 12) })}` : names.join(", ");
   if (isStratigraphicType(nt)) {
-    const ms = visibleOf(st).modelsShowing(id);
+    const ms = visibleOf(st).modelsShowing(id).filter((m) => visibleOf(st).isModel(m.model));   // MICRO-PT140 p.9a: a linked photograph is no model
     return ms.length ? t("pt137.visibleIn", { list: few(ms.map((m) => m.name), "pt137.moreModels") }) : "";
   }
   if (nt !== "representation_model") return "";
@@ -8818,7 +8884,7 @@ function renderVisibleLine(host: HTMLElement, st: DocumentStore, id: string): vo
   };
   const via = (v: readonly string[]) => v.map((x) => t(`pt137.via.${x}`)).join(" · ");
   if (isStratigraphicType(nt)) {
-    const ms = visibleOf(st).modelsShowing(id);
+    const ms = visibleOf(st).modelsShowing(id).filter((m) => visibleOf(st).isModel(m.model));   // MICRO-PT140 p.9a: a linked photograph is no model
     // the way in is the RM when the model has one (the Space, the epoch), else its file
     if (ms.length) line("pt137.visibleIn", ms.map((m) => ({ id: visibleOf(st).rmsOf(m.model)[0] ?? m.model, name: m.name, title: via(m.via) })), "pt137.moreModels", "visibleIn");
   } else {
@@ -8915,6 +8981,7 @@ function renderModelCardPanel(host: HTMLElement, st: DocumentStore, id: string):
       const row = document.createElement("div");
       row.className = "pm-history-row";
       row.dataset.reg = r.id; row.dataset.regState = state.slice(8);
+      row.title = personNote(d.created_by);
       row.textContent = [t(state), String(r.node?.name ?? r.id), String(d.created_at ?? "").slice(0, 16).replace("T", " "),
         personWords(d.created_by) || "—"].filter(Boolean).join(" · ");
       hist.appendChild(row);
@@ -9091,6 +9158,7 @@ function renderPlacedLine(host: HTMLElement, st: DocumentStore, id: string): voi
   line.textContent = [nts ? t("pm.notToScale") : t(`pm.origin.${by.scaleOrigin ?? "none"}`),
     by.rms != null ? t("pm.residual", { mm: fmtN(Math.round(by.rms * 1000)) }) : "",
     by.at ? t("pm.placedAt", { at: by.at.slice(0, 10), who: personWords(by.by) || "—" }) : ""].filter(Boolean).join(" · ");
+  line.title = personNote(by.by);
   if (nts) { line.classList.add("pm-nts"); box.dataset.notToScale = "1"; }
   box.appendChild(line);
   const bar = document.createElement("div");
@@ -9123,6 +9191,7 @@ function renderPlacedLine(host: HTMLElement, st: DocumentStore, id: string): voi
       const row = document.createElement("div");
       row.className = "pm-history-row";
       row.dataset.reg = r.id;
+      row.title = personNote(r.by);
       const words = document.createElement("span");
       words.textContent = [t(r.gcp ? "pm.hist.gcp" : r.byHand ? "pm.hist.byHand" : "pm.hist.other"),
         r.at ? r.at.slice(0, 16).replace("T", " ") : "", personWords(r.by) || "—",
@@ -9368,7 +9437,7 @@ function drawPlaceBar(el: HTMLElement, winId: string): void {
   } else if (p.step === "position") {
     const xf = placementToXf(p.placement);
     const r = mk("div", "pm-row");
-    const fields = (["x", "y", "z"] as const).map((a, i) => { const f = num(p.placement.t[i].toFixed(3), `pos-${a}`); r.append(mk("span", "", a), f); return f; });
+    const fields = (["x", "y", "z"] as const).map((a, i) => { const f = num(fixed(p.placement.t[i], 3), `pos-${a}`); r.append(mk("span", "", a), f); return f; });
     const heading = num(deg(xf.rotation[2]).toFixed(2), "pos-rz");
     r.append(mk("span", "", "rz°"), heading, btn(t("pm.apply"), "pos-apply", () => {
       const v = fields.map((f) => parse(f.value));
@@ -11228,6 +11297,7 @@ function foSceneOf(base: Scene): Scene | null {
   if (sc && store) {
     sc.subBands = base.subBands;
     seatContinuity(sc, viewDocNow());
+    if (!base.closing) delete sc.closing;   // the overlay «Continuity» is off
     sc.subBands = undefined;
   }
   foScenes.set(base, { answer, scene: sc });
@@ -11481,7 +11551,7 @@ function buildScenesNow(): void {
     // horizons — but what the hand placed stays where the hand left it
     if (sc) makeRoom(sc, 24, (id) => handPlaced.has(id));   // out of «Funzioni sperimentali» (MICRO-COR11)
     // MICRO-TIL001 · «fare spazio» moved the units: each rhombus back on its line
-    if (sc) seatContinuity(sc, vdoc);
+    if (sc && cont) seatContinuity(sc, vdoc);
     markPinnedGroups(sc);
     markNoEpoch(sc);
     return sc;
@@ -15265,15 +15335,48 @@ const hubNotes: AwarenessNote[] = [];
 /** MICRO-PT137 p.8 · the people seen in this session's rooms, by iD: a stamp of
  *  somebody who has left still reads as a name */
 const peopleSeen = new Map<string, string>();
+/** MICRO-PT140 p.8 · …and the room's people the node knows by name, those not
+ *  connected too: read, shown, never written in the graph */
+const roomPeople = new RoomPeople({
+  ask: (room) => nodeHttp(hubNodeUrl ?? "").people(room),
+  changed: () => { renderHubRoster(); refreshInspector(); },
+  stampsUnread: () => logInfo(t("person.stampsUnread")),
+});
 setPersonResolver((id) => {
   const same = (x: string | null | undefined): boolean => !!x && bareOrcid(x) === id;
   const named = hubPresence.members.find((m) => same(m.author) && m.display_from !== "id" && !same(m.display))?.display;
   if (named) peopleSeen.set(id, named);
   const local = knownIdentities().find((i) => same(i.orcid));
-  return authorNameIn((store?.doc.graph.nodes ?? []) as never, id) ?? peopleSeen.get(id)
+  const known = authorNameIn((store?.doc.graph.nodes ?? []) as never, id) ?? peopleSeen.get(id)
     ?? (same(nodeIdentity?.orcid) ? nodeIdentity!.name : null)
+    ?? roomPersonName(id)
     ?? (local ? composeName(local.name, local.surname) || null : null);
+  if (!known && sync.inRoom) roomPeople.unknown(id);
+  return known;
 });
+/** the name the node gives for a person of the room, marked when nobody verified it */
+function roomPersonName(id: string): string | null {
+  const n = roomPeople.name(id);
+  return n && roomPeople.of(id)?.verification === "unverified" ? `${UNVERIFIED_SIGN} ${n}` : n;
+}
+setPersonNote((id) => {
+  const p = roomPeople.of(id);
+  if (!p) return "";
+  return [p.name && p.verification === "unverified" ? t("person.unverified") : "", p.member ? "" : t("person.notMember")].filter(Boolean).join("\n");
+});
+/** the roster as it is drawn: a person the frame knows only by iD, with the name the node gives */
+function namedPresence(state: PresenceState): PresenceState {
+  const name = (author: unknown, display: string): string | null => {
+    const id = bareOrcid(String(author ?? display));
+    return id ? roomPersonName(id) : null;
+  };
+  return { ...state,
+    members: state.members.map((m) => { const n = m.display_from === "id" ? name(m.author, m.display) : null; return n ? { ...m, display: n, display_from: "register" } : m; }),
+    left: state.left.map((d) => { const n = bareOrcid(d.display) === bareOrcid(String(d.author ?? "")) ? name(d.author, d.display) : null; return n ? { ...d, display: n } : d; }) };
+}
+/** «open by …»: the holder by name */
+const holdWords = (l: Lease | null | undefined): string =>
+  leaseLabel(l && (!l.display || bareOrcid(l.display) === bareOrcid(String(l.person ?? ""))) ? { ...l, display: personWords(l.person) || l.display } : l, getLocale() === "it" ? "it" : "en");
 /** the person of a room's operation, in words */
 const opPerson = (author: unknown): string => personWords(author) || t("hub.somebody");
 
@@ -16579,7 +16682,8 @@ function renderHubRoster(): void {
   // …and the round-trip entry with it: this runs on every presence frame and on
   // connect/disconnect, which is exactly when "am I in a room" changes.
   reflectRoundTrip();
-  hubPeerSelections = peerSelections(hubPresence);
+  const seen = namedPresence(hubPresence);   // MICRO-PT140 p.8
+  hubPeerSelections = peerSelections(seen);
   const chip = hubRosterEl;
   const others = hubPresence.members.filter((m) => m.id !== hubPresence.me);
   const inRoom = hubPresence.members.length;
@@ -16601,7 +16705,7 @@ function renderHubRoster(): void {
   chip.classList.toggle("can-manage", canManage(hostInfo.role));
   chip.title = [
     sync.room ? `${t("hub.room")}: ${sync.room}` : "",
-    ...hubPresence.members.map((m) =>
+    ...seen.members.map((m) =>
       `${m.id === hubPresence.me ? "▸ " : "  "}` +
       // NM1 · an identifier is never written as if it were a person's name
       (m.display_from === "id" ? `${t("roster.noName")} [${m.display}]` : m.display) +
@@ -16611,7 +16715,7 @@ function renderHubRoster(): void {
     hubNotes.length ? `\n${hubNotes.slice(0, 5).map((n) => `· ${n.text}`).join("\n")}` : "",
   ].filter(Boolean).join("\n");
   // NM1 · the same state, drawn as people (names, badges, quiet, who left)
-  renderPeople(hubPeopleEl, sync.room ? hubPresence : emptyPresence(), t);
+  renderPeople(hubPeopleEl, sync.room ? seen : emptyPresence(), t);
   // MICRO-UI3 · the chip's faces follow the roster
   paintChipPlace();
 }
@@ -17298,6 +17402,7 @@ function connectToHub(url: string, room: string, token: string | null): void {
                                    { type: "host_info", ...(info2 as object) });
       // MICRO-PT127 p.3 · the room opens, but a fault is open on it: said, with the repair for whoever may
       roomFaultSay(room, (info2 as Record<string, unknown>).room_fault);
+      roomPeople.enter(room);   // MICRO-PT140 p.8 · who the people of the room are, by name: once
       const watermark = (info2 as Record<string, unknown>).gc_watermark as string | null;
       hubWatermark = watermark ?? null;
       const plan = planRejoin(hubBase, hubWatermark);
@@ -17325,7 +17430,7 @@ function connectToHub(url: string, room: string, token: string | null): void {
     onHoldRefused: (message) => {
       const h = (message.holder ?? null) as Lease | null;
       myHolds.delete(String(message.key ?? ""));
-      toast(t("hold.refused", { key: String(message.key ?? ""), label: h ? leaseLabel(h, getLocale() === "it" ? "it" : "en") : String(message.reason ?? "") }));
+      toast(t("hold.refused", { key: String(message.key ?? ""), label: h ? holdWords(h) : String(message.reason ?? "") }));
     },
     onPresence: (message) => {
       // `reducePresence` folds a FRAME (it switches on `type`); what arrives
@@ -17413,6 +17518,7 @@ function connectToHub(url: string, room: string, token: string | null): void {
         hubReconnecting = true;
       } else if (state === "closed") {
         setRoomAuthor(null);   // out of the room: the hand is this computer's again
+        roomPeople.leave();
         closeRoomCard();       // MICRO-PT111 · left before the snapshot came
       }
       setModeIndicator(state === "open" || sync.inRoom ? "hub" : "standalone");
@@ -19621,7 +19727,7 @@ function moveX3dPoint(xid: string, to: V3): void {
     if (read) st.updateNode(xid, { data: { ...((x.data ?? {}) as Record<string, unknown>), result: read.result } });
   });
   x3dMarksMemo = null;
-  const msg = t("x3d.moved", { name: String(x.name ?? xid), was: before || "—", now: read?.result ?? p.map((v) => v.toFixed(3)).join(", ") });
+  const msg = t("x3d.moved", { name: String(x.name ?? xid), was: before || "—", now: read?.result ?? p.map((v) => fixed(v, 3)).join(", ") });
   logInfo(msg, [xid]);
   toastUndo(msg, st);
   refreshSurfaces("scene");
@@ -27411,7 +27517,7 @@ function pt14InspectorSection(id: string): HTMLElement | null {
     dl.append(dt, dd);
   };
   const v0 = it.vertices[0] ?? [];
-  row(t("pt14.where"), it.frame === "world" ? `${it.crs ?? ""} ${v0.map((x) => x.toFixed(2)).join(", ")}` : `${String(store.node(it.on ?? "")?.name ?? it.on ?? "")} · ${v0.map((x) => x.toFixed(3)).join(", ")}`, "where");
+  row(t("pt14.where"), it.frame === "world" ? `${it.crs ?? ""} ${v0.map((x) => fixed(x, 2)).join(", ")}` : `${String(store.node(it.on ?? "")?.name ?? it.on ?? "")} · ${v0.map((x) => fixed(x, 3)).join(", ")}`, "where");
   row(t("pt14.kind"), [it.code, it.category, it.family === "spot_height" ? null : it.kind].filter(Boolean).join(" · ") || t("pt14.noKind"), "kind");
   if (it.campaign) row(t("pt14.campaign"), it.campaign.name, "campaign");
   const yr = (p: [number | null, number | null]) => (p[0] == null && p[1] == null ? "—" : p[1] != null && p[1] !== p[0] ? `${p[0] ?? "…"}–${p[1]}` : String(p[0]));
@@ -37785,7 +37891,7 @@ function openMappingImport(): void {
   openFloatingTool("mapping-import", t("mi.title"));
 }
 async function miPlan(): Promise<void> {
-  if (!miState.path || !miState.mapping || miState.recognised) { refreshMappingImport(); return; }
+  if (!miState.path || !miState.mapping) { refreshMappingImport(); return; }
   miState.busy = "plan"; refreshMappingImport();
   const r = await askPt83("/mapping-plan", { path: miState.path, mapping_path: miState.mapping.path });
   miState.busy = "";
@@ -37794,22 +37900,15 @@ async function miPlan(): Promise<void> {
   refreshMappingImport();
 }
 async function miRank(extra?: string): Promise<void> {
-  miState.busy = "rank"; miState.recognised = null; miState.plan = null; miState.preview = null; miState.done = null;
+  miState.busy = "rank"; miState.plan = null; miState.preview = null; miState.done = null;
   refreshMappingImport();
   const r = await askPt83("/mapping-rank", { path: miState.path, ...(extra ? { extra_paths: [extra] } : {}) });
   if (!r.ok) { miState.busy = ""; miState.note = r.error; refreshMappingImport(); return; }
   miState.ranked = (r.a.ranked as Ranked[]) ?? [];
   const best = miState.ranked[0] && miState.ranked[0].ratio > 0 ? miState.ranked[0] : null;
   miState.mapping = (extra ? miState.ranked.find((x) => x.path === extra) : null) ?? best;
-  // MICRO-PT138 · nothing covers the first row: a registered format with its
-  // header further down (the EM source list) is recognised as the editor does
-  // (DEV29 B7); a mapping that covers no field is never proposed
-  if (!miState.mapping) {
-    const f = await askPt83("/mapping-fields", { path: miState.path });
-    const known = f.ok ? (f.a.header_recognised as Array<{ name: string }> | undefined)?.[0] : undefined;
-    const hit = known ? miState.ranked.find((x) => x.registered === known.name) : undefined;
-    if (hit) { miState.mapping = hit; miState.recognised = { name: hit.name ?? known!.name, row: Number(f.a.header_proposal ?? 1) }; }
-  }
+  // MICRO-PT140 · the library counts on the header row it recognises (dev250), the
+  // EM source list included; a mapping that covers no field is never proposed
   miState.busy = "";
   miState.note = miState.mapping ? "" : t("mi.noneCovers");
   await miPlan();
@@ -37827,7 +37926,7 @@ const miHandlers: ImportHandlers = {
     if (!miState.path) { miState.note = t("mi.chooseFile"); refreshMappingImport(); return; }
     await miRank(p);
   })(),
-  chooseRanked: (path) => { miState.recognised = null; miState.mapping = miState.ranked?.find((x) => x.path === path) ?? null; void miPlan(); },
+  chooseRanked: (path) => { miState.mapping = miState.ranked?.find((x) => x.path === path) ?? null; void miPlan(); },
   setTarget: (target) => { miState.target = target; if (target === "new" && miState.landing === "attached") miState.landing = "baked"; refreshMappingImport(); },
   setLanding: (l) => { miState.landing = l; refreshMappingImport(); },
   toggleChange: () => { miState.changing = !miState.changing; refreshMappingImport(); },
@@ -49844,7 +49943,7 @@ function surfContourFrame(points: V3[], normals: Array<V3 | null>, cacheKey?: st
   // MICRO-PT126 · the side seen: the surface's mean normal around the clicks (a click in a joint is not the facing)
   const c = cacheKey ? surfTrisCache.get(cacheKey) : undefined;
   if (c && points.length) {
-    const sig = `${c.box.flat().join(",")}|${points.map((p) => p.map((q) => q.toFixed(4)).join(",")).join(";")}`;
+    const sig = `${c.box.flat().join(",")}|${points.map((p) => p.map((q) => fixed(q, 4)).join(",")).join(";")}`;
     let m = surfNormalMemo.get(cacheKey!);
     if (!m || m.sig !== sig) {
       let ext = 0;
@@ -49862,7 +49961,7 @@ var surfNormalMemo = new Map<string, { sig: string; n: V3 | null }>();
 function surfDraped(memoKey: string, cacheKey: string, points: V3[], closed: boolean, frame: ReturnType<typeof surfaceFrame>): V3[] {
   if (points.length < 2) return points;
   const c = surfTrisCache.get(cacheKey);
-  const sig = `${points.map((p) => p.map((q) => q.toFixed(4)).join(",")).join(";")}|${closed ? 1 : 0}|${frame ? [...frame.c, ...frame.n].map((q) => q.toFixed(5)).join(",") : "-"}|${c?.box.flat().join(",") ?? ""}`;
+  const sig = `${points.map((p) => p.map((q) => fixed(q, 4)).join(",")).join(";")}|${closed ? 1 : 0}|${frame ? [...frame.c, ...frame.n].map((q) => fixed(q, 5)).join(",") : "-"}|${c?.box.flat().join(",") ?? ""}`;
   const m = surfPathMemo.get(memoKey);
   if (m && m.sig === sig) return m.path;
   let path = closed ? [...points, points[0]] : points;
@@ -57163,6 +57262,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     // MICRO-PROVA-DEV48 p.5 · what a file holds, counted at its load: the measures' cache
     onMeasured: (url, m) => { keepMeasure(url, m); modelsSheetLater(); },
     // p.12 · the automatic choice of a container: the Outliner's «sostituito da» follows
+    onAltFallback: altFallbackSaid,
     onAltState: (g, which) => { if (altShown.get(g) !== which) { altShown.set(g, which); recomputeSubstituted(); if (sceneOwnProbe && space3dPrefs().shown) renderSpaceOutliner(outl, win, currentSpace()); drawNPanel(); } },
     // MICRO-TILESET-CONTENITORE p.3 · the strip says what a container draws; the N panel's line follows
     altLine: (x) => wholeAltOf(x.group) ? wholeLine(x) : t(x.side === "tileset" ? "alt.lineTiles" : "alt.lineModels", { name: x.name, mode: x.mode === "auto" ? ` · ${t("alt.word.auto")}` : "",
@@ -58732,7 +58832,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
       + (hasTrouble(trouble) ? ` · <span class="miss" data-sum="trouble">⚠ ${escapeHtml(troubleWords(trouble))}</span> <button type="button" class="link" data-sum="why">${escapeHtml(t("vp.why"))}</button>` : "")
       + (spaceIsolated ? ` · <button type="button" class="link" data-unisolate="1">${escapeHtml(t("s3.showAll"))}</button>` : "")
       // MICRO-SPAZIO-3D-3 p.6 · the free sketches, a light warning that opens their list
-      + (listSketches().length ? ` · <button type="button" class="link s3-free-shapes" data-sum="sketches">${escapeHtml(t("s3.freeShapes", { n: String(listSketches().length) }))}</button>` : "")
+      + (listSketches().length ? ` · <button type="button" class="link s3-free-shapes" data-sum="sketches">${escapeHtml(tn("s3.freeShapes", listSketches().length, { n: String(listSketches().length) }))}</button>` : "")
       + proxyFolderOffer(sum.without) + catsOff + "</div>";
     // MICRO-PANNELLI-LATERALI p.2 · the line may be shortened: the whole in the tooltip, and what a click does
     overlay.title = t("s3.sumGoOutliner", { line: `${sum.epoch.name} · ${counts}` });
@@ -74903,7 +75003,7 @@ async function openInBlender(blend: string): Promise<void> {
   const mode = held ? mayWrite(held, me, thisHost()) : "free";
   let readonly: Record<string, unknown> | null = null;
   if (mode === "readonly" || mode === "mine_elsewhere") {
-    if (!await askConfirm(t("hold.openReadonly", { label: leaseLabel(held, getLocale() === "it" ? "it" : "en") }))) return;
+    if (!await askConfirm(t("hold.openReadonly", { label: holdWords(held) }))) return;
     readonly = { ...held, person_here: me };
   }
   try {
@@ -75039,7 +75139,7 @@ function holdLine(blend: string): string {
   const l = holdOf(blend);
   if (l) {
     const mine = hubMyAuthor() && l.person === hubMyAuthor();
-    return leaseLabel(l, getLocale() === "it" ? "it" : "en") + (mine ? ` · ${t("hold.mine")}` : ` · ${t("hold.readonly")}`);
+    return holdWords(l) + (mine ? ` · ${t("hold.mine")}` : ` · ${t("hold.readonly")}`);
   }
   const ses = blendFolders.get(blend)?.data?.session;
   if (ses?.live) return t("hold.localSession");
@@ -75097,7 +75197,7 @@ async function showRoomHolds(): Promise<void> {
     row.className = "holds-row";
     row.dataset.key = l.key;
     const txt = document.createElement("span");
-    txt.textContent = `${l.key} — ${leaseLabel(l, getLocale() === "it" ? "it" : "en")}`;
+    txt.textContent = `${l.key} — ${holdWords(l)}`;
     row.appendChild(txt);
     if (mayRelease(l, me, String(hostInfo.role ?? ""))) {
       const b = document.createElement("button");
@@ -81164,7 +81264,7 @@ function storageRow(win: Win, entry: FsEntry, cover?: FolderCover): HTMLElement 
       ht.className = "storage-blend-hold";
       ht.dataset.hold = hold.person;
       ht.textContent = "🔒";
-      ht.title = leaseLabel(hold, getLocale() === "it" ? "it" : "en");
+      ht.title = holdWords(hold);
       name.after(ht);
     }
   }
@@ -82854,6 +82954,13 @@ function vwFinishTrace(win: Win, s: VwScene, normal: V3 | null): void {
   refreshInspector();
 }
 
+/** MICRO-PT140 p.7b · said in the Log once per container and session */
+const altFallbackLogged = new Set<string>();
+function altFallbackSaid(group: string, name: string, models: number): void {
+  if (altFallbackLogged.has(group)) return;
+  altFallbackLogged.add(group);
+  logWarn(tn("alt.fellBack", models, { name, n: String(models) }), [group]);
+}
 /** Mount (or keep) the scene of a document in a Viewer window's stage. */
 function vwScene(win: Win, stage: HTMLElement, target: ViewerTarget, preview: VwScene["preview"]): VwScene | null {
   const sp = currentSpace();
@@ -82919,6 +83026,7 @@ function vwScene(win: Win, stage: HTMLElement, target: ViewerTarget, preview: Vw
     },
     altLine: (x) => wholeAltOf(x.group) ? wholeLine(x) : t(x.side === "tileset" ? "alt.lineTiles" : "alt.lineModels", { name: x.name, mode: x.mode === "auto" ? ` · ${t("alt.word.auto")}` : "",
       levels: x.side === "tileset" ? (x.levels ? t(/–/.test(x.levels) ? "alt.levels" : "alt.level", { l: x.levels }) : "…") : x.levels || "…" }),
+    onAltFallback: altFallbackSaid,
     // p.2 · the container's tileset drawn (its line changes as its tiles come):
     // the framing follows it as it follows the models' files
     onAltLine: () => {
@@ -84386,6 +84494,68 @@ function unitPointerDrag(e0: PointerEvent, ids: string[], label: string): void {
 /** SURFACE-AUDIT · the same preview, into any three boxes — so a viewer window
  *  that is not the focused one is still showing its picture. */
 function renderViewerInto(win: Win, stage: HTMLElement, caption: HTMLElement,
+                          bar: HTMLElement, card?: HTMLElement): void {
+  drawViewerInto(win, stage, caption, bar, card);
+  vwFit(win, stage, bar, true);
+}
+/** MICRO-PT140 p.4 (the rule of MICRO-SEG31, `compact-viewport.ts`) · a Viewer in
+ *  a small area: the bar keeps the pin, the title, «Place…» and ‹ ›; everything else waits
+ *  behind «⋯», in a panel over the scene, so the scene is never less than half of
+ *  the area. The same controls, moved, never drawn twice. */
+const vwMoreOpen = new Set<string>();
+const vwFitOrder = new WeakMap<HTMLElement, Element[]>();
+const vwFitWatched = new WeakSet<HTMLElement>();
+const VW_ESSENTIAL = ".vw-keep, .vw-title, .vw-place, .viewer-nav, .viewer-pos, [data-mv-close]";
+function vwFit(win: Win, stage: HTMLElement, bar: HTMLElement, redrawn = false): void {
+  const root = stage.parentElement;
+  if (!root) return;
+  if (!vwFitWatched.has(root) && typeof ResizeObserver !== "undefined") {
+    vwFitWatched.add(root);
+    new ResizeObserver(() => { if (stage.isConnected) vwFit(win, stage, bar); }).observe(root);
+  }
+  // back to the whole bar first: what fits is read on it
+  const order = vwFitOrder.get(bar);
+  if (order && !redrawn) bar.replaceChildren(...order);
+  vwFitOrder.delete(bar);
+  root.classList.remove("vw-small");
+  if (!bar.classList.contains("vw-bar") || bar.classList.contains("hidden") || !root.clientHeight) return;
+  const small = (!!stage.querySelector(":scope > .vw-scene") && viewportSize(root.clientWidth, root.clientHeight) === "small")
+    || stage.offsetHeight < root.clientHeight / 2;
+  if (!small) return;
+  const all = [...bar.children];
+  const rest = all.filter((x) => !x.matches(VW_ESSENTIAL));
+  root.classList.add("vw-small");
+  if (!rest.length) return;
+  vwFitOrder.set(bar, all);
+  const pop = document.createElement("div");
+  pop.className = "vw-more-pop";
+  pop.dataset.vwMorePop = win.id;
+  pop.append(...rest);
+  const armed = rest.flatMap((x) => [...x.querySelectorAll<HTMLElement>(".vw-tool.on")])[0];
+  const more = vwButton("win-act vw-more", armed ? `⋯ ${armed.textContent}` : "⋯", "", () => {
+    if (vwMoreOpen.has(win.id)) vwMoreOpen.delete(win.id); else vwMoreOpen.add(win.id);
+    paint();
+  });
+  more.dataset.vwMore = win.id;
+  const paint = (): void => {
+    const open = vwMoreOpen.has(win.id);
+    pop.classList.toggle("hidden", !open);
+    more.classList.toggle("on", open || !!armed);
+    more.setAttribute("aria-expanded", String(open));
+    more.title = armed ? `${t("vw.more")}\n${armed.title}` : t("vw.more");
+    more.setAttribute("aria-label", more.title);
+    pop.style.maxHeight = `${Math.max(80, stage.offsetHeight - 8)}px`;
+  };
+  // a tool taken: the panel leaves the scene to the hand (a guided tool keeps its fields)
+  pop.addEventListener("click", (e) => {
+    const b = (e.target as Element).closest(".vw-tool");
+    if (b && !b.classList.contains("vw-tool-off") && !spaceTool((b as HTMLElement).dataset.tool ?? null)?.guided) vwMoreOpen.delete(win.id);
+  }, true);
+  pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); vwMoreOpen.delete(win.id); paint(); more.focus(); } });
+  bar.append(more, pop);
+  paint();
+}
+function drawViewerInto(win: Win, stage: HTMLElement, caption: HTMLElement,
                           bar: HTMLElement, card?: HTMLElement): void {
   stage.textContent = "";
   caption.textContent = "";
@@ -87480,7 +87650,11 @@ function renderWorkspaceBar(): void {
     const label = workspaceLabel(w, t);
     // COLLEGARE · the tooltip IS the question the space answers (E.D., 29 set)
     const modified = workspaceModified(w.id);
-    b.title = (w.hintKey ? t(w.hintKey) : label) + (modified ? ` — ${t("ws.modified")}` : "");
+    b.dataset.hint = (w.hintKey ? t(w.hintKey) : label) + (modified ? ` — ${t("ws.modified")}` : "");
+    b.dataset.label = label;
+    b.title = b.dataset.hint;
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(isActive));
     b.innerHTML =
       // STRUTTURA · the tab carries the line icon of the window it centres on
       `<span class="ws-ic">${WINDOW_TYPE_META[w.windowType]?.icon ?? w.icon}</span>` +
@@ -87540,7 +87714,28 @@ function renderWorkspaceBar(): void {
     showWorkspaceAddMenu(r.left, r.bottom + 2);
   });
   workspaceBar.appendChild(add);
+  fitWorkspaceBar();
 }
+/** MICRO-PT140 p.3 · below the width the names need, a space shows its icon and
+ *  the active one its name too; the name stays in the tab for a screen reader
+ *  and opens the tooltip. Measured on the bar itself (its width is what the menus
+ *  leave), so it holds in any language and with any number of spaces. */
+function fitWorkspaceBar(): void {
+  const over = (): boolean => workspaceBar.scrollWidth > workspaceBar.clientWidth + 0.5;
+  workspaceBar.classList.remove("ws-icons", "ws-tight", "ws-bare");
+  if (workspaceBar.clientWidth && over()) {
+    workspaceBar.classList.add("ws-icons");
+    if (over()) workspaceBar.classList.add("ws-tight");
+    if (over()) workspaceBar.classList.add("ws-bare");   // the active one its icon too: nothing is cut
+  }
+  const icons = workspaceBar.classList.contains("ws-icons");
+  for (const b of workspaceBar.querySelectorAll<HTMLElement>(".ws-tab[data-ws]")) {
+    const { label = "", hint = "" } = b.dataset;
+    b.title = icons && label !== hint ? `${label} — ${hint}` : hint;
+  }
+}
+new ResizeObserver(() => fitWorkspaceBar()).observe(workspaceBar);
+void document.fonts?.ready.then(() => fitWorkspaceBar());
 /** «+» · a new workspace: from this arrangement, or from a model. */
 async function addWorkspaceCopy(): Promise<void> {
   const name = await askText(t("ws.addPrompt"), t("ws.addDefault"), { kind: "ws-add" });
@@ -90372,7 +90567,7 @@ function continuityOfUnit(unitId: string): UnitContinuity | null {
   return null;
 }
 /** the verb a unit offers (none for a BR, a group, a non-stratigraphic node) */
-function continuityAction(unitId: string): { cmd: string; label: string; state: string | null; run: (anchor?: HTMLElement) => void } | null {
+function continuityAction(unitId: string): { cmd: string; label: string; state: string | null; go?: string; run: (anchor?: HTMLElement) => void } | null {
   const n = store?.node(unitId);
   if (!n || !isStratigraphicType(n.node_type) || isContinuityType(n.node_type) || isGroupType(n.node_type)) return null;
   const virtual = isVirtualType(n.node_type);
@@ -90383,10 +90578,16 @@ function continuityAction(unitId: string): { cmd: string; label: string; state: 
     : [t(virtual ? "cont.state.survive" : "cont.state.end", { epoch: ep ?? "?" }),
        endReasonLabel(c.reason), src ? t("cont.state.source", { doc: src }) : null]
       .filter(Boolean).join(" · ");
+  // MICRO-PT140 (E.D., 28 Dec 2026) · no continuity written, and another unit
+  // takes its place: that is what ends it, and the way there
+  const pix = provIndexOf(store!);
+  const life = unitLife(pix, unitId);
+  const next = isMoved(life) ? life.successor : null;
   return {
+    ...(next ? { go: next } : {}),
     cmd: virtual ? "continuity-survive" : "continuity-end",
     label: t(virtual ? "cont.survive" : "cont.end"),
-    state,
+    state: next ? t("pv.status.moved", { unit: pix.name(next) }) + (life.status === "moved" && life.end_value != null ? ` (${life.end_value})` : "") : state,
     run: (anchor) => {
       const r = anchor?.getBoundingClientRect();
       openContinuityForm(unitId, r ? r.left : innerWidth / 2 - 140, r ? r.bottom + 4 : 120);
@@ -90539,30 +90740,26 @@ function openContinuityForm(unitId: string, x: number, y: number): void {
 //   · «New instance…»: an epoch, a type, a name, a state, the position at the
 //     cursor or none: the unit, its epoch, the `changed_from`, the state, its
 //     position — no geometry copied, one step of undo.
-// Where the centre is: the box of any instance of the chain drawn in a Space
-// window, less its translation — the geometry is one, so the file's centre is
-// the same for all. Rotation and scale are not accounted for in that centre:
-// the line and «⌖» are exact for instances that only move.
+// Where the centre is: the centre of the geometry's box in its FILE, measured on
+// any instance of the chain drawn in a Space window — the geometry is one — and
+// taken through each instance's own transform, its rotation and scale included
+// (MICRO-PT140, `centreAt`): the line and «⌖» are exact for a turned one too.
 type InstRow = ReturnType<typeof epochInstances>[number];
-/** the translation an instance stands at (data axes): its placement, else the
- *  proxy shape's it is drawn with, else none */
-function instanceTranslation(st: DocumentStore, r: InstRow): V3 {
+/** the transform an instance stands with: its placement, else the proxy shape's
+ *  it is drawn with, else none */
+function instanceXf(st: DocumentStore, r: InstRow): Xf {
   const own = instanceTransform(st.doc, r);
   const xf = own ? readTransform({ transform: own.transform }) : null;
-  if (xf) return xf.position;
+  if (xf) return xf;
   const gf = r.geometry_from && r.geometry_from !== r.id ? epochInstances(st.doc, r.geometry_from).find((x) => x.id === r.geometry_from) : null;
-  const sh = gf?.shape ? readTransform(st.node(gf.shape)?.data as Record<string, unknown> | undefined) : null;
-  return sh ? sh.position : [0, 0, 0];
+  return (gf?.shape ? readTransform(st.node(gf.shape)?.data as Record<string, unknown> | undefined) : null) ?? IDENTITY;
 }
 /** the centre of the chain's ONE geometry in its file (data axes), measured on
  *  an instance drawn now; null when none is drawn */
-function chainFileCentre(st: DocumentStore, chain: InstRow[]): V3 | null {
+function chainFileCentre(chain: InstRow[]): V3 | null {
   for (const r of chain) for (const h of sceneHandles.values()) {
-    const b = h.boxOf(`proxy:${r.id}`);
-    if (!b) continue;
-    const c = threeToBlender([(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, (b[0][2] + b[1][2]) / 2]);
-    const t0 = instanceTranslation(st, r);
-    return [c[0] - t0[0], c[1] - t0[1], c[2] - t0[2]];
+    const c = h.boxOf(`proxy:${r.id}`) ? h.localCentre(`proxy:${r.id}`) : null;
+    if (c) return c;
   }
   return null;
 }
@@ -90608,14 +90805,14 @@ function placeInstanceAtCursor(unitId: string): void {
   if (!r) return;
   if (!cur) { toast(t("inst.noSpace")); return; }
   if (r.geometry && !r.shape) { toast(t("inst.notDrawn")); return; }   // an empty geometry of its own: nothing to place
-  const c0 = chainFileCentre(st, chain);
+  const c0 = chainFileCentre(chain);
   if (!c0) { toast(t("inst.notDrawn")); return; }
-  const pos: V3 = [cur[0] - c0[0], cur[1] - c0[1], cur[2] - c0[2]];
   const own = instanceTransform(st.doc, r);
   const base = (own ? readTransform({ transform: own.transform }) : null) ?? IDENTITY;
-  const xf: Xf = { ...base, position: pos };
+  const xf = withCentreAt(base, c0, cur);
+  const pos = xf.position;
   st.batch(() => { writeInstancePosition(st, r, transformData(xf)); });
-  toastUndo(t("inst.posWritten", { name: r.name, x: pos.map((v) => v.toFixed(2)).join(", ") }), st);
+  toastUndo(t("inst.posWritten", { name: r.name, x: pos.map((v) => fixed(v, 2)).join(", ") }), st);
   refreshSurfaces("scene");
   refreshInspector();
 }
@@ -90656,12 +90853,12 @@ function createInstance(from: string, o: { epoch: string; node_type: string; nam
   let transform: Record<string, unknown> | null = null;
   if (o.atCursor) {
     const cur = spaceCursorData();
-    const c0 = chainFileCentre(st, chain);
+    const c0 = chainFileCentre(chain);
     if (!cur) { toast(t("inst.noSpace")); return null; }
     if (!c0) { toast(t("inst.notDrawn")); return null; }
     const own = instanceTransform(st.doc, src);
     const base = (own ? readTransform({ transform: own.transform }) : null) ?? IDENTITY;
-    transform = transformData({ ...base, position: [cur[0] - c0[0], cur[1] - c0[1], cur[2] - c0[2]] });
+    transform = transformData(withCentreAt(base, c0, cur));
   }
   const plan = planInstance({ from, fromEpoch: top(src.first_epoch), epoch: o.epoch, chrono: st.topEpochIdsChrono(),
     node_type: o.node_type, name: o.name, state: o.state, transform, resource: transform ? chainResource(chain) : null,
@@ -90676,6 +90873,31 @@ function createInstance(from: string, o: { epoch: string; node_type: string; nam
   toastUndo(t("inst.created", { name: o.name, epoch: String(st.node(o.epoch)?.name ?? o.epoch) }), st);
   refreshSurfaces("scene");
   return unit;
+}
+/** MICRO-PT140 (E.D., 28 Dec 2026: «fino a che non subentra la nuova, quella
+ *  precedente c'è, e quando c'è la nuova l'altra sparisce») · one line: what the
+ *  new instance will do to the older one, asked of the RULE itself on a copy of
+ *  the graph with the new unit in it — never told by hand here */
+function instanceEffect(st: DocumentStore, from: string, epoch: string, name: string): string {
+  if (!epoch) return "";
+  const nm = (id: string | null): string => String((id && st.node(id)?.name) || id || "?");
+  const src = epochInstances(st.doc, from).find((x) => x.id === from);
+  if (!src) return "";
+  const top = (id: string | null): string | null => { let x = id; const seen = new Set<string>(); while (x && st.parentEpoch(x) && !seen.has(x)) { seen.add(x); x = st.parentEpoch(x); } return x; };
+  const plan = planInstance({ from, fromEpoch: top(src.first_epoch), epoch, chrono: st.topEpochIdsChrono(),
+    node_type: src.node_type ?? "US", name, state: "", transform: null, resource: null, modelSf: false });
+  const NEW = "$unit";
+  const born = plan.nodes.map((x) => ({ id: x.key, ...x.node }) as EmNode);
+  const drawn = plan.edges.map((e) => ({ id: `${e.source}__${e.edge_type}__${e.target}`, ...e }) as EmEdge);
+  const pix = provIndex({ ...st.doc, graph: { ...st.doc.graph, nodes: [...st.doc.graph.nodes, ...born], edges: [...st.doc.graph.edges, ...drawn] } } as EmDocument);
+  const older = unitLife(pix, from), newer = unitLife(pix, NEW);
+  if (older.successor === NEW) {
+    if (older.status === "moved_undated") return t("inst.effectSame", { old: nm(from), name, epoch: nm(epoch) });
+    return t("inst.effect", { old: nm(from), name, epoch: nm(epoch), epochs: older.epochs.map(nm).join(", ") });
+  }
+  // the new one is the older: it is the new one that ends when this one begins
+  if (newer.successor === from) return t("inst.effect", { old: name, name: nm(from), epoch: nm(src.first_epoch), epochs: newer.epochs.map(nm).join(", ") });
+  return older.warnings.find((w) => w.other === NEW)?.message ?? t("inst.effectNone", { old: nm(from) });
 }
 /** the Inspector's section */
 function renderInstancesSection(unitId: string): HTMLElement | null {
@@ -90703,7 +90925,11 @@ function renderInstancesSection(unitId: string): HTMLElement | null {
     row.title = t("inst.goTo", { name: r.name });
     const ep = document.createElement("span");
     ep.className = "insp-inst-ep";
-    ep.textContent = r.epochs.length ? r.epochs.map(nm).join(" · ") : "—";
+    // MICRO-PT140 · the epochs it LIVES in (computed: until the next one takes
+    // its place), not those written on it
+    const lived = r.first_epoch ? unitLife(provIndexOf(st), r.id).epochs : r.epochs;
+    ep.textContent = lived.length ? lived.map(nm).join(" · ") : "—";
+    row.dataset.instEpochs = lived.join(" ");
     const who = document.createElement("span");
     who.className = "insp-inst-who";
     who.textContent = `${r.name} · ${r.node_type ?? ""}`;
@@ -90712,7 +90938,7 @@ function renderInstancesSection(unitId: string): HTMLElement | null {
     const pos = document.createElement("span");
     pos.className = "insp-inst-pos";
     pos.dataset.instPos = r.id;
-    pos.textContent = (xf ? xf.position.map((v) => v.toFixed(2)).join(", ") + " m" : t("inst.posFile"))
+    pos.textContent = (xf ? xf.position.map((v) => fixed(v, 2)).join(", ") + " m" : t("inst.posFile"))
       + (r.geometry_from && r.geometry_from !== r.id ? ` · ${t("inst.geomFrom", { name: nm(r.geometry_from) })}` : r.geometry_from ? ` · ${t("inst.geomOwn")}` : ` · ${t("inst.geomNone")}`);
     const state = document.createElement("input");
     state.className = "insp-inst-state";
@@ -90796,6 +91022,17 @@ function renderInstancesSection(unitId: string): HTMLElement | null {
   atCb.checked = sceneHandles.size > 0;
   atCb.disabled = sceneHandles.size === 0;
   field(t("inst.useCursor"), atCb);
+  // MICRO-PT140 · what will happen to the older of the two, said before
+  // (computed: nothing is written on it)
+  const effect = document.createElement("div");
+  effect.className = "insp-hint insp-inst-effect";
+  effect.dataset.inst = "effect";
+  const sayEffect = (): void => { effect.textContent = instanceEffect(st, unitId, epSel.value, nameIn.value.trim() || proposed(tySel.value)); };
+  epSel.addEventListener("change", sayEffect);
+  tySel.addEventListener("change", sayEffect);
+  nameIn.addEventListener("input", sayEffect);
+  sayEffect();
+  form.appendChild(effect);
   const fbar = document.createElement("div");
   fbar.className = "insp-actions";
   const ok = document.createElement("button");
@@ -90820,33 +91057,26 @@ function renderInstancesSection(unitId: string): HTMLElement | null {
 }
 /** the dashed line of the Space: the instances of the unit selected, through
  *  their positions (three's axes), and a point per instance named by its epoch */
-let instanceMarksMemo: { key: string; chain: InstRow[]; trans: V3[]; labels: string[] } | null = null;
+let instanceMarksMemo: { key: string; chain: InstRow[]; xfs: Xf[]; labels: string[]; centre: V3 | null } | null = null;
 function instanceMarks(winId?: string): SceneMark[] {
   const st = store;
   if (!st || !selectedId || !space3dShown("s3_instances", winId)) return [];
-  // read at every frame: the chain, its translations and names once per change
-  // (`spaceVersion`), only the drawn boxes per frame
+  // read at every frame: the chain, its transforms and names once per change
+  // (`spaceVersion`), the geometry's centre until it is drawn
   const key = `${selectedId}|${spaceVersion}`;
   if (!instanceMarksMemo || instanceMarksMemo.key !== key) {
     const chain = epochInstances(st.doc, selectedId);
-    instanceMarksMemo = { key, chain, trans: chain.map((r) => instanceTranslation(st, r)),
+    instanceMarksMemo = { key, chain, centre: null, xfs: chain.map((r) => instanceXf(st, r)),
       labels: chain.map((r) => `${r.name} · ${r.first_epoch ? String(st.node(r.first_epoch)?.name ?? "") : "—"}`) };
   }
-  const { chain, trans, labels } = instanceMarksMemo;
+  const { chain, xfs, labels } = instanceMarksMemo;
   if (chain.length < 2) return [];
-  let c0: V3 | null = null;
-  for (let i = 0; i < chain.length && !c0; i++) for (const h of sceneHandles.values()) {
-    const b = h.boxOf(`proxy:${chain[i].id}`);
-    if (!b) continue;
-    const c = threeToBlender([(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, (b[0][2] + b[1][2]) / 2]);
-    c0 = [c[0] - trans[i][0], c[1] - trans[i][1], c[2] - trans[i][2]];
-    break;
-  }
+  const c0 = (instanceMarksMemo.centre ??= chainFileCentre(chain));
   if (!c0) return [];
   // only the instances with a position of their own (a model, or the geometry's own proxy)
   const placed = chain.map((r, i) => ({ r, i })).filter(({ r }) => r.geometry_from === r.id || r.placements.length > 0);
   if (placed.length < 2) return [];
-  const pts = placed.map(({ i }) => blenderToThree([c0![0] + trans[i][0], c0![1] + trans[i][1], c0![2] + trans[i][2]]));
+  const pts = placed.map(({ i }) => blenderToThree(centreAt(xfs[i], c0)));
   const marks: SceneMark[] = [{ id: `chain:${selectedId}`, kind: "chain", vertices: pts, label: "" }];
   placed.forEach(({ r, i }, k) => marks.push({ id: `inst:${r.id}`, kind: "point", vertices: [pts[k]], label: labels[i], selected: r.id === selectedId }));
   return marks;
@@ -95098,7 +95328,8 @@ function deskWhoResolve(who: string): Promise<string | null> {
 function deskWho(st: DocumentStore, who: string): string {
   const a = st.doc.graph.nodes.find((n) => (n.node_type === "author" || n.node_type === "author_ai")
     && [((n.data ?? {}) as Record<string, unknown>).orcid, n.id].some((x) => typeof x === "string" && x.replace(/^https?:\/\/orcid\.org\//, "") === who));
-  return a ? `${a.name ?? who}` : who;
+  // MICRO-PT140 p.8 · in a room, the name the node gives
+  return a ? `${a.name ?? who}` : roomPersonName(bareOrcid(who)) ?? who;
 }
 
 /** the documents of the graph, for «choose an existing one» */
@@ -95183,6 +95414,7 @@ function deskInto(setup: HTMLElement): void {
     select: (ids) => { if (ids.length === 1) select(ids[0]); else selectMany(ids); draw(); refreshInspector(); },
     openIssues: () => openIssuesTable(),
     whoName: (who) => deskWho(st, who),
+    whoNote: (who) => personNote(who),
     whoResolve: (who) => deskWhoResolve(who),
     ruleLabel: (r) => { const k = `issues.rule.${r}`; const w = t(k); return w === k ? r : w; },
     openGraph: (id) => activateSlot(id),

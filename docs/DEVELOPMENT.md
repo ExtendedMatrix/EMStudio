@@ -269,6 +269,15 @@ One command, the same ergonomics as EMtools:
 ./em.sh devrel                # gate → bump → commit → tag → push
 ```
 
+**The wide suite is a gate** (E.D., 28 December 2026). `devrel` and `ghrelease`
+run `scripts/check-interactions.mjs` whole, in six parts side by side (16 to 22
+minutes on E.D.'s machine), after the clean-tree check and before the version is
+written. What is red is run again alone; what stays red stops the release, unless
+`frontend/scripts/suite-explained.json` lists it with a reason and a date (empty
+today). `./em.sh suite [cases]` runs it by itself; `--dry-run` does not run it.
+The only way without it is `--skip-suite "<reason>"`: it warns, and the reason is
+written in the release's commit.
+
 The push of the tag is the whole trigger: `.github/workflows/release.yml` then
 builds the desktop app on **three** runners — macOS arm64 (`macos-14`), Windows
 and Linux (`ubuntu-22.04`) — and attaches the installers (`.dmg` ·
@@ -367,6 +376,8 @@ start another workflow, and the alternative — a personal access token in the
 repository's secrets — is a long-lived credential for a job that needs none.
 
 `workflow_dispatch` with `force: true` releases even on a quiet night.
+The runner has not the studies the wide suite opens: a nightly needs the
+`skip_suite` reason, and without one it refuses.
 
 ### Signing, and what an unsigned build costs a user
 

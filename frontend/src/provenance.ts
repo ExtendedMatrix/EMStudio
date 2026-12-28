@@ -20,7 +20,10 @@
  *  - `unitLife`: a real unit (the datamodel's `family`, `rules.unitFamily`)
  *    lives until a continuity closes it («still existing» otherwise), any
  *    other unit lives in its epoch and a continuity extends it; the limit of an
- *    epoch is not an end (`end_kind` / `bound` «epoch_limit», MICRO-C);
+ *    epoch is not an end (`end_kind` / `bound` «epoch_limit», MICRO-C); the
+ *    unit that `changed_from` it takes its place and closes it, as its
+ *    continuity node would (MICRO-COL6, E.D. 28 Dec 2026): computed, never
+ *    written (`moves`, `successorOf`);
  *  - `epochAttribution`, `redundancyReport`, `datingWarnings`.
  *
  * Pure: an index of the document is built once per pass (`provIndex`) and
@@ -45,12 +48,13 @@ export interface Prov {
   /** the first node of an inherited hop: the master, the Document, the container, the member */
   via?: string | null;
   from_level?: ProvLevel | null;
-  /** a unit's end: still_existing · ended · ended_undated · birth_only */
+  /** a unit's end: still_existing · ended · ended_undated · birth_only · moved · moved_undated */
   status?: string;
   /** an inherited date: «epoch_limit» = the limit of the epoch `limit_of`, not
    *  a date of the node (MICRO-C-CORREZIONI-ED); «date» = a date written on
-   *  another node (a dated continuity…) */
-  bound?: "epoch_limit" | "date";
+   *  another node (a dated continuity…); «open» = a unit still existing: its
+   *  end is open, it reaches today (MICRO-LG3), and `value` is null */
+  bound?: "epoch_limit" | "date" | "open";
   limit_of?: string | null;
 }
 
@@ -85,6 +89,8 @@ export class ProvIndex {
    *  Basilica, 2987 nodes, that was 7.3 s of the 11.5 s opening) */
   mothers: Map<string, string[]> | null = null;
   graphMemo = new Map<ProvRule, string | null>();
+  /** older unit → the units that `changed_from` it (`moves`), read once */
+  moved: Map<string, Map<string, string>> | null = null;
   constructor(public doc: EmDocument) {
     for (const n of doc.graph.nodes) if (!removed(n as never)) this.nodes.set(n.id, n);
     for (const e of doc.graph.edges) {
@@ -320,6 +326,16 @@ function swimlane(ix: ProvIndex, rule: ProvRule, id: string, epochs: string[]): 
 }
 
 function combine(rule: ProvRule, id: string, level: ProvLevel, found: Prov[], via: string[][]): Prov | null {
+  // MICRO-LG3 · an OPEN end (a unit still existing) is the latest of all: the
+  // union of the lives reaches today
+  if (rule === "absolute_time_end") {
+    const i = found.findIndex((f) => f?.bound === "open" && f.value == null);
+    if (i >= 0) {
+      const f = found[i], v = via[i];
+      return rec(null, level, f.origin, [...new Set([id, ...v.slice(1), ...f.chain.slice(1)])],
+        { via: v.length > 1 ? v[v.length - 1] : null, from_level: f.level, bound: "open", status: f.status });
+    }
+  }
   const pairs = found.map((f, i) => [f, via[i]] as const).filter(([f]) => f && f.value != null && f.level !== "graph");
   if (!pairs.length) return null;
   const agg = AGG[rule];
@@ -345,7 +361,7 @@ export function resolveProvenance(ix: ProvIndex, id: string, rule: ProvRule, see
   const s2 = new Set(seen); s2.add(id);
   const r = walk(ix, n, id, rule, s2);
   // the limit of an epoch is not a date of the node (MICRO-C-CORREZIONI-ED)
-  if (TEMPORAL.has(rule) && r.value != null && r.origin && r.origin !== id) {
+  if (TEMPORAL.has(rule) && r.value != null && r.origin && r.origin !== id && !r.bound) {
     if (ix.isEpoch(r.origin)) { r.bound = "epoch_limit"; r.limit_of = r.origin; }
     else r.bound = "date";
   }
@@ -417,24 +433,51 @@ function walk(ix: ProvIndex, n: EmNode, id: string, rule: ProvRule, seen: Set<st
     const pubs = ix.sources(id, "has_linked_resource").filter((s) => ix.nt(s) === "document");
     return combine(rule, id, "publisher", pubs.map(sub), pubs.map((p) => [id, p])) ?? graphLevel();
   }
+  let lanes = laneEpochs(ix, id);
   if (rule === "absolute_time_end" && isLifeBearing(n)) {
     const life = unitLife(ix, id);
+    // MICRO-COL6 · the unit that takes its place closes it; a year that is only
+    // the limit of an epoch says so
+    if (isMoved(life)) return rec(life.end_value, "life", life.end_origin, life.end_chain,
+      { status: life.status, ...(life.end_limit_of ? { bound: "epoch_limit" as const, limit_of: life.end_limit_of } : {}) });
     if (life.end_value != null) return rec(life.end_value, "life", life.end_origin, life.end_chain, { status: life.status });
+    // MICRO-LG3 · a unit still existing reaches today: its end is OPEN, never
+    // the limit of the latest epoch of the graph
+    if (life.status === "still_existing" || (life.status === "undated" && life.real && !continuitiesOf(ix, id).length))
+      return rec(null, "life", id, [id], { status: "still_existing", bound: "open" });
   }
-  return swimlane(ix, rule, id, laneEpochs(ix, id)) ?? graphLevel();
+  // MICRO-LG3 · a real unit is born in its first epoch: one it survives in
+  // (observed in a campaign) is not its beginning
+  if (rule === "absolute_time_start" && isLifeBearing(n) && unitFamily(nt) === "real")
+    lanes = ix.targets(id, "has_first_epoch").filter((x) => ix.isEpoch(x));
+  return swimlane(ix, rule, id, lanes) ?? graphLevel();
 }
 
 // ── the life of a unit (unit_life.py) ──────────────────────────────────────
 
+export type LifeWarningRule = "changed_from_undated" | "changed_from_too_early" | "continuity_after_changed_from";
+export interface LifeWarning { rule: LifeWarningRule; unit: string; other: string; message: string }
+
 export interface Life {
   unit: string; real: boolean; birth: string | null; end_epoch: string | null; continuity: string | null;
-  status: "still_existing" | "ended" | "ended_undated" | "birth_only" | "undated";
+  /** `moved` / `moved_undated`: closed by the unit that `changed_from` it (`successor`, MICRO-COL6) */
+  status: "still_existing" | "ended" | "ended_undated" | "birth_only" | "undated" | "moved" | "moved_undated";
   epochs: string[]; why: string; declared: string[]; redundant: string[]; contradicting: string[];
   end_value: number | null; end_origin: string | null; end_chain: string[]; end_dated: boolean;
-  /** «dated» (a dated continuity) or «epoch_limit»: the value is the limit of
-   *  the epoch `end_limit_of`, not an end of the unit */
-  end_kind: "dated" | "epoch_limit" | null; end_limit_of: string | null;
+  /** «dated» (a dated continuity, or the cut it is one act with), «epoch_limit»
+   *  (the limit of the epoch `end_limit_of`, not an end of the unit), «open»
+   *  (still existing: it reaches today), «successor» (the beginning of the unit
+   *  that takes its place; `end_limit_of` is then the epoch whose START gives
+   *  the year, null when the successor has a date of its own) */
+  end_kind: "dated" | "epoch_limit" | "open" | "successor" | null; end_limit_of: string | null;
+  /** the unit that takes its place, when it is what closes it */
+  successor: string | null;
+  /** what the rule of the successor could not decide or had to set aside */
+  warnings: LifeWarning[];
 }
+
+/** closed by the unit that takes its place (s3Dgraphy `unit_life.MOVED`) */
+export const isMoved = (l: { status: string }): boolean => l.status === "moved" || l.status === "moved_undated";
 
 function epochBounds(ix: ProvIndex): { starts: Map<string, number>; ends: Map<string, number> } {
   if (ix.bounds) return ix.bounds;
@@ -467,26 +510,257 @@ export function continuitiesOf(ix: ProvIndex, id: string): string[] {
   return [...new Set((ix.inn.get(id) ?? []).filter((e) => ix.nt(e.source) === "BR").map((e) => e.source))];
 }
 
-const fmtYear = (v: number): string => String(Number.isInteger(v) ? v : v);
+const fmtYear = (v: number): string => String(v);
+
+/** a unit's own `absolute_time_start` */
+const ownStart = (ix: ProvIndex, id: string): number | null => temporalProperty(ix, id, "absolute_time_start");
+
+/** a unit's own start, else the start of its earliest dated first epoch */
+function unitStart(ix: ProvIndex, id: string): number | null {
+  const v = ownStart(ix, id);
+  if (v != null) return v;
+  const { starts } = epochBounds(ix);
+  const vals = ix.targets(id, "has_first_epoch").map((e) => starts.get(e)).filter((x): x is number => x != null);
+  return vals.length ? Math.min(...vals) : null;
+}
+
+const continuityDate = (ix: ProvIndex, br: string): number | null =>
+  temporalProperty(ix, br, "absolute_time_end") ?? temporalProperty(ix, br, "absolute_time_start");
+
+/** the cut that is ONE ACT with the continuity closing the unit
+ *  (`removal_cut_of`, MICRO-LG3): it `cuts` the unit and is linked to the BR */
+function removalCutOf(ix: ProvIndex, id: string, br: string): { cut: string; date: number | null } | null {
+  const cutters = [...ix.sources(id, "cuts"), ...ix.targets(id, "is_cut_by")];
+  const linked = new Set([...(ix.out.get(br) ?? []).map((e) => e.target), ...(ix.inn.get(br) ?? []).map((e) => e.source)]);
+  const c = cutters.find((x) => linked.has(x));
+  return c ? { cut: c, date: unitStart(ix, c) } : null;
+}
+
+// ── MICRO-COL6 · the newer unit closes the older ───────────────────────────
+
+/** each epoch's EFFECTIVE start (`Graph.epoch_intervals`): a sub-epoch is
+ *  restricted by its parent */
+function effectiveStarts(ix: ProvIndex): Map<string, number> {
+  const { starts } = epochBounds(ix);
+  const parent = new Map<string, string>();
+  for (const e of ix.doc.graph.edges) {
+    const [child, par] = e.edge_type === "has_sub_epoch" ? [e.target, e.source] : e.edge_type === "is_in_epoch" ? [e.source, e.target] : ["", ""];
+    if (child && child !== par && ix.isEpoch(child) && ix.isEpoch(par) && !parent.has(child)) parent.set(child, par);
+  }
+  const out = new Map<string, number>();
+  const done = new Set<string>(), active = new Set<string>();
+  const resolve = (id: string): number | undefined => {
+    if (done.has(id)) return out.get(id);
+    let v = starts.get(id);
+    const p = parent.get(id);
+    if (p && !active.has(p)) {
+      active.add(id);
+      const pv = resolve(p);
+      active.delete(id);
+      if (pv != null && (v == null || v < pv)) v = pv;
+    }
+    done.add(id);
+    if (v != null) out.set(id, v);
+    return v;
+  };
+  for (const n of ix.nodes.values()) if (n.node_type === EPOCH) resolve(n.id);
+  return out;
+}
+
+/** older unit → {newer unit: edge type}: the `changed_from` / `changed_to`
+ *  between two stratigraphic units along which the newer closes the older. Left
+ *  out: an arc of a cycle, and an arc drawn the other way (the newer born
+ *  before the older: the warning `changed_from_reversed` proposes to turn it).
+ *  s3Dgraphy `unit_life.moves`. */
+export function moves(ix: ProvIndex): Map<string, Map<string, string>> {
+  if (ix.moved) return ix.moved;
+  const arcs: { nu: string; old: string; et: string }[] = [];
+  for (const es of ix.out.values()) for (const e of es) {
+    const et = String(e.edge_type);
+    const [nu, old] = et === "changed_from" ? [e.source, e.target] : et === "changed_to" ? [e.target, e.source] : ["", ""];
+    if (nu && isLifeBearing(ix.node(nu)) && isLifeBearing(ix.node(old))) arcs.push({ nu, old, et });
+  }
+  const out = new Map<string, Map<string, string>>();
+  if (arcs.length) {
+    const eff = effectiveStarts(ix);
+    const born = (id: string): number | null => {
+      const v = ix.targets(id, "has_first_epoch").map((e) => eff.get(e)).filter((x): x is number => x != null);
+      return v.length ? Math.min(...v) : null;
+    };
+    const older = new Map<string, string[]>();
+    for (const a of arcs) (older.get(a.nu) ?? older.set(a.nu, []).get(a.nu)!).push(a.old);
+    const reaches = (start: string, goal: string): boolean => {
+      const seen = new Set<string>(), todo = [start];
+      while (todo.length) {
+        const cur = todo.pop()!;
+        if (cur === goal) return true;
+        if (!seen.has(cur)) { seen.add(cur); todo.push(...(older.get(cur) ?? [])); }
+      }
+      return false;
+    };
+    for (const { nu, old, et } of arcs) {
+      const bn = born(nu), bo = born(old);
+      if (bn != null && bo != null && bn < bo) continue;   // drawn the other way
+      if (reaches(old, nu)) continue;                      // a cycle
+      const m = out.get(old) ?? out.set(old, new Map()).get(old)!;
+      if (!m.has(nu)) m.set(nu, et);
+    }
+  }
+  ix.moved = out;
+  return out;
+}
+
+interface Successor {
+  unit: string; relation: string; own: number | null; epoch: string | null; epochStart: number | null;
+  /** the two are born in one epoch */
+  together: boolean;
+  /** the year the older ends; null: nothing says it */
+  value: number | null; limitOf: string | null;
+  /** false: born in one epoch, and nothing says when in it */
+  dated: boolean;
+}
+
+function birthOf(ix: ProvIndex, id: string): string | null {
+  const { starts } = epochBounds(ix);
+  const firsts = ix.targets(id, "has_first_epoch").filter((x) => ix.isEpoch(x));
+  const st = (e: string): number => starts.get(e) ?? Infinity;
+  return firsts.length ? firsts.reduce((a, b) => (st(b) < st(a) ? b : a)) : null;
+}
+
+/** the unit that takes the place of `id` (the first, when several do) */
+function successorOf(ix: ProvIndex, id: string): { succ: Successor | null; warnings: LifeWarning[] } {
+  const newer = moves(ix).get(id);
+  if (!newer) return { succ: null, warnings: [] };
+  const { starts, ends } = epochBounds(ix);
+  const birth = birthOf(ix, id);
+  const b0 = birth != null ? starts.get(birth) ?? null : null;
+  const aOwn = ownStart(ix, id);
+  const aStart = aOwn ?? b0;
+  const found: Successor[] = [];
+  const warnings: LifeWarning[] = [];
+  for (const [nu, relation] of newer) {
+    const own = ownStart(ix, nu), epoch = birthOf(ix, nu);
+    const es = epoch != null ? starts.get(epoch) ?? null : null;
+    const together = epoch != null && (epoch === birth || (es != null && es === b0));
+    const vars = { nu: ix.name(nu), old: ix.name(id) };
+    if (own == null && es == null && !together) {
+      warnings.push({ rule: "changed_from_undated", unit: id, other: nu, message: t("pv.msg.changed_from_undated", vars) });
+      continue;
+    }
+    if (own != null && aStart != null && own < aStart) {
+      warnings.push({ rule: "changed_from_too_early", unit: id, other: nu,
+        message: t("pv.msg.changed_from_too_early", { ...vars, a: fmtYear(own), b: fmtYear(aStart) }) });
+      continue;
+    }
+    const base = { unit: nu, relation, own, epoch, epochStart: es, together };
+    if (own != null) found.push({ ...base, value: own, limitOf: null, dated: true });
+    else if (together || (aOwn != null && es! <= aOwn)) {
+      // somewhere in that epoch: its beginning is not the year of the newer
+      const v = ends.get(epoch!) ?? null;
+      found.push({ ...base, value: v, limitOf: v != null ? epoch : null, dated: false });
+    } else found.push({ ...base, value: es, limitOf: epoch, dated: true });
+  }
+  if (!found.length) return { succ: null, warnings };
+  const key = (r: Successor): [number, number, string] => [r.value ?? Infinity, r.own == null ? 1 : 0, r.unit];
+  const less = (a: Successor, b: Successor): boolean => {
+    const x = key(a), y = key(b);
+    return x[0] !== y[0] ? x[0] < y[0] : x[1] !== y[1] ? x[1] < y[1] : x[2] < y[2];
+  };
+  return { succ: found.reduce((a, b) => (less(b, a) ? b : a)), warnings };
+}
+
+/** is an epoch before the one the successor is born in? By its epoch; with no
+ *  dated epoch by its year. None is, when the two are born in one epoch */
+function beforeSuccessor(ix: ProvIndex, epoch: string, succ: Successor): boolean {
+  if (succ.together) return false;
+  const { starts, ends } = epochBounds(ix);
+  const s = starts.get(epoch);
+  if (s == null) return epoch !== succ.epoch;
+  if (succ.epochStart != null) return s < succ.epochStart;
+  if (succ.own == null) return false;
+  const e = ends.get(epoch);
+  return s < succ.own && (e == null || e <= succ.own);
+}
+
+/** where a continuity of the older unit falls against the beginning of the
+ *  newer: `before` (it stands), `after` (it contradicts), `same` (one act, or
+ *  nothing says which comes first: the newer unit closes) */
+function continuitySide(ix: ProvIndex, id: string, br: string, succ: Successor): "before" | "after" | "same" {
+  const { starts, ends } = epochBounds(ix);
+  const es = succ.epochStart;
+  const date = continuityDate(ix, br) ?? removalCutOf(ix, id, br)?.date ?? null;
+  if (date != null) {
+    if (succ.own != null) return date < succ.own ? "before" : date > succ.own ? "after" : "same";
+    if (es == null) return "same";
+    if (date < es) return "before";
+    const e = succ.epoch != null ? ends.get(succ.epoch) : undefined;
+    return e == null || date <= e ? "before" : "after";
+  }
+  const eps = ix.targets(br, "has_first_epoch").filter((x) => ix.isEpoch(x) && starts.has(x));
+  if (!eps.length) return "same";
+  const ep = eps.reduce((a, b) => (starts.get(b)! > starts.get(a)! ? b : a));
+  if (beforeSuccessor(ix, ep, succ)) return "before";
+  const ref = es ?? succ.own;
+  return ref != null && starts.get(ep)! > ref ? "after" : "same";
+}
+
+/** what closes a unit: the unit that takes its place, or its continuity; null
+ *  for a unit nothing closes (s3Dgraphy `closed_by`) */
+export function closedBy(ix: ProvIndex, id: string): string | null {
+  const life = unitLife(ix, id);
+  return isMoved(life) ? life.successor : continuitiesOf(ix, id)[0] ?? null;
+}
 
 export function unitLife(ix: ProvIndex, id: string): Life {
   const n = ix.node(id);
   const out: Life = { unit: id, real: unitFamily(n?.node_type) === "real", birth: null, end_epoch: null, continuity: null,
     status: "undated", epochs: [], why: "", declared: [], redundant: [], contradicting: [],
-    end_value: null, end_origin: null, end_chain: [], end_dated: false, end_kind: null, end_limit_of: null };
+    end_value: null, end_origin: null, end_chain: [], end_dated: false, end_kind: null, end_limit_of: null,
+    successor: null, warnings: [] };
   if (!n) return out;
-  const firsts = ix.targets(id, "has_first_epoch").filter((t) => ix.isEpoch(t));
-  const declared = ix.targets(id, "survive_in_epoch").filter((t) => ix.isEpoch(t));
+  const declared = ix.targets(id, "survive_in_epoch").filter((x) => ix.isEpoch(x));
   out.declared = declared;
-  if (!firsts.length) { out.contradicting = [...declared]; return out; }
   const { starts, ends } = epochBounds(ix);
   const st = (e: string): number => starts.get(e) ?? Infinity;
-  const birth = firsts.reduce((a, b) => (st(b) < st(a) ? b : a));
+  const nm = (e: string | null): string => ix.name(e);
+  let brs = continuitiesOf(ix, id);
+  const found = successorOf(ix, id);
+  let succ = found.succ;
+  out.warnings = found.warnings;
+  if (succ && brs.length) {
+    const s = succ;
+    const side = new Map(brs.map((b) => [b, continuitySide(ix, id, b, s)]));
+    for (const b of brs) if (side.get(b) === "after") out.warnings.push({ rule: "continuity_after_changed_from", unit: id, other: b,
+      message: t("pv.msg.continuity_after_changed_from", { nu: nm(s.unit), old: nm(id) }) });
+    brs = brs.filter((b) => side.get(b) === "before");
+    if (brs.length) succ = null;   // taken away before being put back
+  }
+  if (succ) out.successor = succ.unit;
+  const closeBySuccessor = (s: Successor, birth: string | null): void => {
+    const vars = { birth: nm(birth), unit: nm(s.unit), year: s.value != null ? fmtYear(s.value) : "", epoch: nm(s.epoch),
+      limit: s.value != null ? t("pv.why.limit", { year: fmtYear(s.value) }) : "" };
+    const since = birth != null ? t("pv.why.since", vars) : t("pv.why.sinceUnknown");
+    Object.assign(out, { status: s.dated ? "moved" : "moved_undated", end_value: s.value, end_origin: s.unit,
+      end_chain: [id, s.unit], end_dated: s.own != null,
+      end_kind: s.dated ? "successor" : s.value != null ? "epoch_limit" : null, end_limit_of: s.limitOf,
+      why: t(s.dated ? "pv.why.moved" : "pv.why.movedUndated", { ...vars, since }) } satisfies Partial<Life>);
+  };
+  const birth = birthOf(ix, id);
+  if (birth == null) {
+    // a real unit with no birth: its survivals are its only word (alive then —
+    // observed in a campaign), not contradicting (MICRO-LG3)
+    out.contradicting = out.real ? [] : [...declared];
+    if (succ) {
+      const s = succ;
+      closeBySuccessor(s, null);
+      out.contradicting = declared.filter((d) => !out.real || !beforeSuccessor(ix, d, s));
+    }
+    return out;
+  }
   out.birth = birth;
-  const brs = continuitiesOf(ix, id);
   let endEpoch: string | null = null, br: string | null = null;
   for (const b of brs)
-    for (const ep of ix.targets(b, "has_first_epoch").filter((t) => ix.isEpoch(t)))
+    for (const ep of ix.targets(b, "has_first_epoch").filter((x) => ix.isEpoch(x)))
       if (endEpoch == null || (starts.get(ep) ?? 0) > (starts.get(endEpoch) ?? 0)) { endEpoch = ep; br = b; }
   if (br == null && brs.length) br = brs[0];
   out.continuity = br; out.end_epoch = endEpoch;
@@ -495,9 +769,15 @@ export function unitLife(ix: ProvIndex, id: string): Life {
   const epochs = [birth];
   // epochs without dates: the life cannot be computed, the survivals written on
   // the unit are its only word (neither redundant nor contradicting)
-  const undatedLanes = b0 == null || top == null;
-  if (undatedLanes) for (const d of declared) { if (!epochs.includes(d)) epochs.push(d); }
-  else for (const [eid, s] of starts) if (b0 <= s && s <= top && !epochs.includes(eid)) epochs.push(eid);
+  let undatedLanes = b0 == null || top == null;
+  if (succ) {
+    // every epoch from the birth to the one the successor is born in, that one
+    // left out (the birth stays, also when it is the same)
+    undatedLanes = b0 == null;
+    const pool = b0 == null ? declared : [...starts].filter(([, s]) => s >= b0).map(([e]) => e);
+    for (const e of pool) if (!epochs.includes(e) && beforeSuccessor(ix, e, succ)) epochs.push(e);
+  } else if (undatedLanes) { for (const d of declared) if (!epochs.includes(d)) epochs.push(d); }
+  else for (const [eid, s] of starts) if (b0! <= s && s <= top! && !epochs.includes(eid)) epochs.push(eid);
   if (endEpoch != null && !epochs.includes(endEpoch)) epochs.push(endEpoch);
   const mothers = epochMothers(ix);
   let grow = true;
@@ -505,22 +785,28 @@ export function unitLife(ix: ProvIndex, id: string): Life {
     grow = false;
     for (const eid of [...epochs]) for (const m of mothers.get(eid) ?? []) if (!epochs.includes(m)) { epochs.push(m); grow = true; }
   }
-  epochs.sort((a, b) => st(a) - st(b) || (a < b ? -1 : a > b ? 1 : 0));
+  epochs.sort((a, b) => (st(a) === st(b) ? 0 : st(a) - st(b)) || (a < b ? -1 : a > b ? 1 : 0));
   out.epochs = epochs;
   out.redundant = undatedLanes ? [] : declared.filter((d) => epochs.includes(d) && d !== birth);
   out.contradicting = undatedLanes ? [] : declared.filter((d) => !epochs.includes(d));
-  const nm = (e: string | null): string => ix.name(e);
   const limit = (e: string | null): string => {
     const v = e ? ends.get(e) : undefined;
     return v != null ? t("pv.why.limit", { year: fmtYear(v) }) : "";
   };
   const asLimit = (e: string | null, v: number | null): Partial<Life> =>
     (v != null ? { end_kind: "epoch_limit", end_limit_of: e } : {});
-  if (br != null) {
-    const date = temporalProperty(ix, br, "absolute_time_end") ?? temporalProperty(ix, br, "absolute_time_start");
+  if (succ) {
+    closeBySuccessor(succ, birth);
+    out.contradicting = declared.filter((d) => !epochs.includes(d));
+  } else if (br != null) {
+    const date = continuityDate(ix, br);
+    const cut = date == null ? removalCutOf(ix, id, br) : null;
     if (date != null) {
       Object.assign(out, { status: "ended", end_value: date, end_origin: br, end_chain: [id, br], end_dated: true,
         end_kind: "dated", why: t("pv.why.ended", { birth: nm(birth), date: fmtYear(date) }) });
+    } else if (cut?.date != null) {
+      Object.assign(out, { status: "ended", end_value: cut.date, end_origin: cut.cut, end_chain: [id, br, cut.cut], end_dated: true,
+        end_kind: "dated", why: t("pv.why.cut", { birth: nm(birth), cut: nm(cut.cut), date: fmtYear(cut.date) }) });
     } else {
       const ev = endEpoch ? (ends.get(endEpoch) ?? null) : null;
       Object.assign(out, { status: "ended_undated", end_value: ev,
@@ -529,10 +815,8 @@ export function unitLife(ix: ProvIndex, id: string): Life {
           : t("pv.why.endedNoEpoch", { birth: nm(birth) }) });
     }
   } else if (out.real) {
-    let last: string | null = null;
-    for (const e of epochs) if (ends.has(e) && (last == null || ends.get(e)! > ends.get(last)!)) last = e;
-    Object.assign(out, { status: "still_existing", end_value: last ? ends.get(last)! : null, end_origin: last,
-      end_chain: [id, ...(last ? [last] : [])], ...(last ? asLimit(last, ends.get(last)!) : {}),
+    // MICRO-LG3 · the end is OPEN, the unit reaches today
+    Object.assign(out, { status: "still_existing", end_value: null, end_origin: null, end_chain: [id], end_kind: "open",
       why: t("pv.why.still", { birth: nm(birth) }) });
   } else {
     const ev = ends.get(birth) ?? null;
@@ -634,7 +918,7 @@ export function redundancyReport(ix: ProvIndex): Redundancy {
   return out;
 }
 
-export interface DatingWarning { rule: "model_vs_document" | "member_vs_container" | "servile_vs_master"; id: string; name: string; other: string; other_name: string; message: string; fix: string | null; epoch?: string | null; acquired?: [number, number]; acquisitions?: string[]; acquired_from?: string | null }
+export interface DatingWarning { rule: "model_vs_document" | "member_vs_container" | "servile_vs_master" | LifeWarningRule; id: string; name: string; other: string; other_name: string; message: string; fix: string | null; epoch?: string | null; acquired?: [number, number]; acquisitions?: string[]; acquired_from?: string | null }
 
 const yearOf = (v: unknown): number | null => {
   if (typeof v === "number" && Number.isFinite(v)) return v;
@@ -757,6 +1041,10 @@ export function datingWarnings(ix: ProvIndex): DatingWarning[] {
         message: t("pv.msg.member", { m: ix.name(id), ms: fmt(ms, me), c: ix.name(c), cs: fmt(cs, ce) }), fix: "follow_container" });
     }
   }
+  // MICRO-COL6 · what the rule «the newer unit closes the older» could not
+  // decide or had to set aside; no cure of its own
+  for (const old of moves(ix).keys()) for (const w of unitLife(ix, old).warnings)
+    out.push({ rule: w.rule, id: old, name: ix.name(old), other: w.other, other_name: ix.name(w.other), message: w.message, fix: null });
   for (const r of redundancyReport(ix).servile_differs)
     out.push({ rule: "servile_vs_master", id: r.id, name: r.name, other: r.master!, other_name: r.master_name!,
       message: t("pv.msg.servile", { n: r.name, e: r.epochs.map((e) => ix.name(e)).join(", "), m: r.master_name ?? "", me: (r.master_epochs ?? []).map((e) => ix.name(e)).join(", ") }),

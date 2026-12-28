@@ -23,6 +23,9 @@ export interface ImportPlan {
   graphs: Array<{ name: string | null; id: string | null; rows?: number | null }>;
   per_site: boolean;
   coverage: { covered: string[]; excluded: string[]; out: string[]; total: number; ratio: number };
+  /** MICRO-PT140 · the row of the sheet the columns are counted on (the one the
+   *  import reads: under a title for the EM source list); null for other formats */
+  header_row?: number | null;
   /** MICRO-PT94 · what the label asks at import (the site's code) and how it
    *  reads on the first rows, the code still empty */
   asks?: string[];
@@ -47,10 +50,6 @@ export interface ImportState {
   /** MICRO-PT94 · the site's code chosen once at import, by site ("" = the
    *  one graph); proposed from the code the graph already keeps */
   siteCodes?: Record<string, string>;
-  /** MICRO-PT138 · the file follows a registered format whose header is not on
-   *  the first row (the EM source list): its name and the row. The plan reads
-   *  the first row, so it is not asked and its counts are not shown */
-  recognised?: { name: string; row: number } | null;
 }
 export const EMPTY_IMPORT: ImportState = {
   path: "", ranked: null, mapping: null, plan: null, target: "new", landing: "baked",
@@ -123,7 +122,7 @@ export function renderImport(host: HTMLElement, s: ImportState, h: ImportHandler
   row(t("mi.file"), s.path ? `${base(s.path)}${s.plan?.table ? ` · ${s.plan.table}` : ""}` : t("mi.noFile"),
       btn(t("mi.choose"), "pick-file", () => h.pickFile()), "file");
   const m = s.mapping;
-  row(t("mi.mapping"), m ? `${base(m.path)} · v${m.version ?? "?"}${s.recognised ? "" : ` · ${t("mi.covers", { pct: pct(m.ratio) })}`}${s.recognised || (s.ranked?.[0]?.path === m.path && m.ratio > 0) ? ` · ${t("mi.proposed")}` : ""}`
+  row(t("mi.mapping"), m ? `${base(m.path)} · v${m.version ?? "?"} · ${t("mi.covers", { pct: pct(m.ratio) })}${s.ranked?.[0]?.path === m.path && m.ratio > 0 ? ` · ${t("mi.proposed")}` : ""}`
                          : s.path ? (s.busy === "rank" ? t("mi.looking") : t("mi.noMapping")) : "—",
       btn(t("mi.choose"), "pick-mapping", () => h.pickMapping()), "mapping");
   if (s.ranked && s.ranked.length > 1) {
@@ -200,6 +199,11 @@ export function renderImport(host: HTMLElement, s: ImportState, h: ImportHandler
     info.appendChild(d.createTextNode(t("mi.summary", {
       rows: String(p.rows ?? "?"), covered: String(cov.covered.length), total: String(cov.total),
       excluded: String(cov.excluded.length), out: String(out.length) })));
+    if ((p.header_row ?? 1) > 1) {
+      const hr = el("div", "mi-excl", t("mi.headerRow", { n: String(p.header_row) }));
+      hr.dataset.mi = "header-row";
+      info.appendChild(hr);
+    }
     if (out.length) {
       const list = el("div", "mi-out", t("mi.outList", { list: out.slice(0, 12).join(", ") + (out.length > 12 ? " …" : "") }));
       list.dataset.mi = "out";
@@ -215,8 +219,7 @@ export function renderImport(host: HTMLElement, s: ImportState, h: ImportHandler
     link.dataset.mi = "open-in-editor";
     link.addEventListener("click", () => h.openInEditor());
     info.appendChild(link);
-  } else if (s.recognised && s.mapping) info.textContent = t("mi.recognised", { name: s.recognised.name, n: String(s.recognised.row) });
-  else info.textContent = s.path ? (s.busy ? t("mi.looking") : t("mi.chooseMapping")) : t("mi.chooseFile");
+  } else info.textContent = s.path ? (s.busy ? t("mi.looking") : t("mi.chooseMapping")) : t("mi.chooseFile");
   root.appendChild(info);
   if (s.preview) {
     const pv = el("div", "mi-preview", t("mi.previewText", { nodes: String(s.preview.nodes), edges: String(s.preview.edges),

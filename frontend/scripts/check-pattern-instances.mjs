@@ -51,7 +51,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 // ── 1 · the rules and the drawing ─────────────────────────────────────────
 const vr = JSON.parse(read("../src/assets/em_visual_rules.json"));
 const sm = vr.node_styles.FunctionalUnitNodeGroup.shared_member;
-ok(vr.version >= "1.6.64" && sm.mark === "none", `1 · the visual rules (s3Dgraphy ${vr.version}, synced) say shared_member.mark none`);
+ok(vr.version.localeCompare("1.6.64", "en", { numeric: true }) >= 0 && sm.mark === "none", `1 · the visual rules (s3Dgraphy ${vr.version}, synced) say shared_member.mark none`);
 eq(PR.patternRules().sharedMark, "none", "1 · pattern-rules reads it");
 eq(PR.patternRules().sharedMin, 2, "1 · …and still knows from how many patterns a unit is shared");
 

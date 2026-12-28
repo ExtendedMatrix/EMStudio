@@ -24,6 +24,7 @@ import { activeTheme, CANVAS_TYPE, canvasFont, canvasTheme, labelOn } from "./th
 import { drawGlyph, glyphByKey, glyphFor, type GlyphInk } from "./glyphs";
 import { cornerBox, cornerMarkVisible } from "./corner-marks";
 import { adornmentShown, beginOverlayFrame, farGlyphsHidden, markOverlay, overlayShown, type OverlayKey, type OverlayState } from "./overlays";
+import { closingKey } from "./continuity";
 import { cappedGlyphPx, glyphFactor, glyphsHidden, unitScreenPx } from "./glyph-scale";
 import { drawnPdChips, drawPdChips } from "./pd-chip";
 
@@ -879,7 +880,6 @@ export function render(
     const ink = nodeStyle(br.node.node_type).fill || canvasTheme().labelInk;
     const len = Math.hypot(tip.x - prev.x, tip.y - prev.y) || 1;
     const dx = (tip.x - prev.x) / len, dy = (tip.y - prev.y) / len; // the line's direction, unit → rhombus
-    const px = -dy, py = dx;
     ctx.save();
     ctx.globalAlpha = lit ? 0.25 : 1;
     ctx.strokeStyle = activeTheme() === "dark" && ink.toLowerCase() === "#000000" ? canvasTheme().labelInk : ink;
@@ -890,24 +890,24 @@ export function render(
     ctx.moveTo(line[0].x, line[0].y);
     for (let q = 1; q < line.length; q++) ctx.lineTo(line[q].x, line[q].y);
     ctx.stroke();
-    const a = Math.max(5, 7 * k);
-    ctx.beginPath();
-    if (br.continuity!.kind === "end") {
-      // the end: a bar across the line, just before the rhombus
-      ctx.lineWidth = 2.4 * k;
-      const cx = tip.x - dx * a * 0.5, cy = tip.y - dy * a * 0.5;
-      ctx.moveTo(cx - px * a, cy - py * a);
-      ctx.lineTo(cx + px * a, cy + py * a);
-      ctx.stroke();
-    } else {
-      // the survival: an arrowhead pointing at the rhombus
-      const bx = tip.x - dx * a * 1.1, by = tip.y - dy * a * 1.1;
-      ctx.moveTo(tip.x, tip.y);
-      ctx.lineTo(bx - px * a * 0.6, by - py * a * 0.6);
-      ctx.lineTo(bx + px * a * 0.6, by + py * a * 0.6);
-      ctx.closePath();
-      ctx.fill();
-    }
+    continuityMark(ctx, tip, dx, dy, br.continuity!.kind, k);
+    ctx.restore();
+  }
+  // MICRO-PT140 (E.D., 28 Dec 2026) · the newer unit closes the older as its
+  // continuity node would: the same mark at its end of the dotted line
+  if (scene.closing?.size) for (let i = 0; i < scene.edges.length; i++) {
+    const kind = visible[i] ? scene.closing.get(closingKey(scene.edges[i].edge)) : undefined;
+    if (!kind || routes[i].pts.length < 2) continue;
+    if (boxes[i * 4] > wx1 || boxes[i * 4 + 2] < wx0 || boxes[i * 4 + 1] > wy1 || boxes[i * 4 + 3] < wy0) continue;
+    // from the older to the newer: a changed_from runs the other way
+    const line = scene.edges[i].edge.edge_type === "changed_from" ? [...routes[i].pts].reverse() : routes[i].pts;
+    const tip = line[line.length - 1], prev = line[line.length - 2];
+    const len = Math.hypot(tip.x - prev.x, tip.y - prev.y) || 1;
+    ctx.save();
+    ctx.globalAlpha = lit && lit !== scene.edges[i].edge.edge_type ? 0.25 : 1;
+    ctx.strokeStyle = ctx.fillStyle = edgeInk(scene.edges[i].edge.edge_type);
+    ctx.setLineDash([]);
+    continuityMark(ctx, tip, (tip.x - prev.x) / len, (tip.y - prev.y) / len, kind, k);
     ctx.restore();
   }
   for (const i of litIdx) {
@@ -2905,4 +2905,27 @@ function drawFunctionalBraces(ctx: CanvasRenderingContext2D, scene: Scene, scale
     for (const d of fd.borders) ctx.fillText(state.functionalBorderText ?? "", d.x + d.w / 2, d.y + d.h + 3);
   }
   ctx.restore();
+}
+
+/** the mark that closes a life at the tip of its line (`dx`, `dy` the line's
+ *  direction): a bar — a real unit ends there — or an arrowhead — a virtual one
+ *  lives up to there */
+function continuityMark(ctx: CanvasRenderingContext2D, tip: { x: number; y: number }, dx: number, dy: number, kind: "end" | "survive", k: number): void {
+  const px = -dy, py = dx;
+  const a = Math.max(5, 7 * k);
+  ctx.beginPath();
+  if (kind === "end") {
+    ctx.lineWidth = 2.4 * k;
+    const cx = tip.x - dx * a * 0.5, cy = tip.y - dy * a * 0.5;
+    ctx.moveTo(cx - px * a, cy - py * a);
+    ctx.lineTo(cx + px * a, cy + py * a);
+    ctx.stroke();
+  } else {
+    const bx = tip.x - dx * a * 1.1, by = tip.y - dy * a * 1.1;
+    ctx.moveTo(tip.x, tip.y);
+    ctx.lineTo(bx - px * a * 0.6, by - py * a * 0.6);
+    ctx.lineTo(bx + px * a * 0.6, by + py * a * 0.6);
+    ctx.closePath();
+    ctx.fill();
+  }
 }

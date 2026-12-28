@@ -97,8 +97,8 @@ ok(!/value: "chain"|"win\.chainType"/.test(main.match(/function typeMenuEntries[
 // ── 6 · the synced datamodels ────────────────────────────────────────────────
 const nodes = JSON.parse(read("frontend/src/assets/s3Dgraphy_node_datamodel.json"));
 const conns = JSON.parse(read("frontend/src/assets/s3Dgraphy_connections_datamodel.json"));
-ok(nodes.s3Dgraphy_data_model_version >= "1.6.62", `node datamodel ≥ 1.6.62 (${nodes.s3Dgraphy_data_model_version})`);
-ok(conns.s3Dgraphy_connections_model_version >= "1.6.63", `connections ≥ 1.6.63 (${conns.s3Dgraphy_connections_model_version})`);
+ok(nodes.s3Dgraphy_data_model_version.localeCompare("1.6.62", "en", { numeric: true }) >= 0, `node datamodel ≥ 1.6.62 (${nodes.s3Dgraphy_data_model_version})`);
+ok(conns.s3Dgraphy_connections_model_version.localeCompare("1.6.63", "en", { numeric: true }) >= 0, `connections ≥ 1.6.63 (${conns.s3Dgraphy_connections_model_version})`);
 const scale = nodes.group_nodes.GroupNode.subtypes.FunctionalUnitNodeGroup.properties.scale;
 eq(Object.keys(scale.values)[0], "region", "the synced scale vocabulary starts with «region»");
 

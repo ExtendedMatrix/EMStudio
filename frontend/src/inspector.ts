@@ -1,4 +1,4 @@
-import { personWords } from "./person-words";
+import { personNote, personWords } from "./person-words";
 import { LAB } from "./features";
 import { BASE_ROLES } from "./media";
 import { composeName } from "./person-name";
@@ -77,7 +77,7 @@ export interface InspectorCallbacks {
   propertyGroupActions?: (nodeId: string) => Array<{ cmd: string; label: string; title?: string; run: () => void }>;
   /** MICRO-GLIFI-OVERLAY-CONTINUITA p.3 · «End in…» / «Survives until…» of a
    *  unit, and what its continuity says now */
-  continuity?: (nodeId: string) => { cmd: string; label: string; state: string | null; run: (anchor?: HTMLElement) => void } | null;
+  continuity?: (nodeId: string) => { cmd: string; label: string; state: string | null; go?: string; run: (anchor?: HTMLElement) => void } | null;
   /** MICRO-SERVSF-FINE-ISTANZE p.2 · a BR's own section: its unit, the type of
    *  the end, the CIDOC class, the epoch and its rule, its own dating */
   endOfUnit?: (nodeId: string) => HTMLElement | null;
@@ -347,6 +347,8 @@ function renderEditorialStamps(root: HTMLElement, node: EmNode): void {
       a.rel = "noreferrer noopener";
       a.textContent = personWords(by);          // MICRO-PT137 p.8 · the name; the iD in the link and its tooltip
       a.title = a.textContent === String(by) ? t("insp.stampOrcid") : `${String(by)} — ${t("insp.stampOrcid")}`;
+      const more = personNote(by);              // MICRO-PT140 p.8 · not verified, no longer in the room
+      if (more) { a.title += `\n${more}`; a.dataset.personNote = more; }
       row.appendChild(a);
     }
     if (how) row.appendChild(el("span", "insp-stamp-how", how));
@@ -418,6 +420,8 @@ function renderTimeRows(host: HTMLElement, store: DocumentStore,
       case "written": text = t("insp.time.written"); break;
       case "epoch": text = t("insp.time.epoch", { epoch: name(src) }); break;
       case "sub_epoch": text = t("insp.time.subEpoch", { epoch: name(src) }); break;
+      case "continuity": text = t("insp.time.continuity", { node: name(src) }); break;
+      case "successor": text = t("insp.time.successor", { node: name(src) }); break;
       case "contained":
         text = t("insp.time.contained", { node: name(e.contained?.source ?? src) })
           + (e.contained?.original ? ` ← ${name(e.contained.original)}` : "");
@@ -1387,7 +1391,14 @@ export function renderInspector(
       contRow = el("div", "insp-prop-row insp-cont-row");
       contRow.dataset.time = "continuity";
       contRow.appendChild(el("span", "insp-prop-rule", t("cont.sect")));
-      contRow.appendChild(el("span", "insp-prop-value insp-cont-state", c.state ?? ""));
+      // MICRO-PT140 · what closes it is another unit: its words are the way there
+      if (c.go) {
+        const to = c.go;
+        const go = el("button", "insp-prop-value insp-cont-state insp-link", c.state ?? "") as HTMLButtonElement;
+        go.type = "button"; go.dataset.go = to;
+        go.addEventListener("click", () => cb.onJump(to));
+        contRow.appendChild(go);
+      } else contRow.appendChild(el("span", "insp-prop-value insp-cont-state", c.state ?? ""));
       const b = el("button", "insp-btn insp-cont-btn", c.label) as HTMLButtonElement;
       b.dataset.cmd = c.cmd;
       b.addEventListener("click", () => c.run(b));

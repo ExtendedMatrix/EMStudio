@@ -15,7 +15,8 @@
  * check (`check-sheet-print.mjs`) asks these functions.
  */
 
-import type { EmEdge, EmNode } from "./types";
+import type { EmDocument, EmEdge, EmNode } from "./types";
+import { isLifeBearing, provIndex, unitLife } from "./provenance";
 
 /** One unit as the print window sees it. `state`/`status` are filled lazily
  *  (reading a sheet walks its recipe): undefined = not read yet. */
@@ -96,8 +97,16 @@ export function printUnits(nodes: readonly EmNode[], edges: readonly EmEdge[],
     const l = m.get(k) ?? m.set(k, []).get(k)!;
     if (!l.includes(v)) l.push(v);
   };
+  // MICRO-PT140 · a unit by its LIFE, its birth first (a moved unit is not in the
+  // epochs after the one that takes its place); any other node by its edges
+  const pix = provIndex({ graph: { nodes, edges } } as unknown as EmDocument);
+  for (const n of nodes) if (isUnit(n) && isLifeBearing(n)) {
+    const life = unitLife(pix, n.id);
+    if (life.birth) epochsOf.set(n.id, [life.birth, ...life.epochs.filter((x) => x !== life.birth)]);
+  }
+  const byLife = new Set(epochsOf.keys());
   for (const kind of EPOCH_EDGES)
-    for (const e of edges) if (e.edge_type === kind && !(e.attributes as { removed?: boolean } | undefined)?.removed) push(epochsOf, e.source, e.target);
+    for (const e of edges) if (!byLife.has(e.source) && e.edge_type === kind && !(e.attributes as { removed?: boolean } | undefined)?.removed) push(epochsOf, e.source, e.target);
   for (const e of edges) {
     if (!MEMBERSHIP_EDGES.has(str(e.edge_type)) || (e.attributes as { removed?: boolean } | undefined)?.removed) continue;
     const g = byId.get(e.target);

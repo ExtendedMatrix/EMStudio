@@ -29,7 +29,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const rules = JSON.parse(read("../src/assets/em_visual_rules.json"));
 const rep = rules.node_styles.FunctionalUnitNodeGroup.pattern.representation;
 const R = M.repRules();
-ok(rules.version >= "1.6.53", `visual rules 1.6.53 or later (${rules.version})`);
+ok(rules.version.localeCompare("1.6.53", "en", { numeric: true }) >= 0, `visual rules 1.6.53 or later (${rules.version})`);
 ok(R.volumeFrom === rep.volume_from && R.arealFrom === rep.areal_from && R.pointFrom === rep.point_from, "the thresholds are the rules'");
 ok(R.hysteresis === rep.hysteresis && R.membersMin === rep.members_min_opacity, "hysteresis and the members' minimum are the rules'");
 ok(R.point.icon === "FunctionalUnitNodeGroup" && R.declaredStyle === "dashed", "the point's icon is the pattern's, a declared one dashed");
@@ -142,7 +142,7 @@ const node = (id, share, children = [], pointOnly = false) => [id, { id, share, 
 {
   const P = M.repPt8Rules();
   const r8 = rules.node_styles.FunctionalUnitNodeGroup.pattern.representation;
-  ok(rules.version >= "1.6.54", `visual rules 1.6.54 or later (${rules.version})`);
+  ok(rules.version.localeCompare("1.6.54", "en", { numeric: true }) >= 0, `visual rules 1.6.54 or later (${rules.version})`);
   ok(P.cluster.overlapPx === r8.cluster.overlap_px && P.cluster.minCount === r8.cluster.min_count, "the cluster's threshold is the rules'");
   ok(P.derived.opacity === r8.derived.opacity && P.derived.borderStyle === r8.derived.border_style, "the derived point: the rules' opacity and border");
   ok(M.repScaleFromSize(3) === "component" && M.repScaleFromSize(80) === "building" && M.repScaleFromSize(500) === "complex", "the scale from the size: 3 m component, 80 m building, 500 m complex");

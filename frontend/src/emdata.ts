@@ -961,6 +961,7 @@ function chronCells(cs: ChronState) {
       ? ` · ${t("insp.time.rootLimit", { epoch: byName(root.source) })}` : "";
     if (rule === "tpq" || rule === "taq") return `${rel ?? ruleLabel(rule)} ${src}${limit}`;
     if (rule === "epoch" || rule === "sub_epoch") return t("insp.time.rootLimit", { epoch: src });
+    if (rule === "successor") return t("insp.time.successor", { node: src });
     return `${ruleLabel(rule)}${src ? " · " + src : ""}`;
   };
   const bound = (e: ChronEntry, side: "start" | "end"): string => {

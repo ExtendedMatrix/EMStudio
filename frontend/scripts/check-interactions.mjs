@@ -1829,8 +1829,9 @@ test("S3.layers", "Spazio · l'epoca con RM mostra i due livelli (RM e proxy), e
   const kinds = (st) => [...new Set((st.items ?? []).map((i) => i.kind))].sort().join();
   const rm01 = both.items?.find((i) => i.id === "RM01");
   return { pass: kinds(both) === "proxy,rm" && rm01?.as === "mesh" && kinds(noRm) === "proxy" && kinds(noPx) === "rm"
-      // MICRO-PL07 p.0 · the summary counts, the Outliner names
-      && /^Età moderna · 4 unità su 6 .* · 2 modelli/.test(both.overlay ?? "") && /Rilievo 2026/.test(inOutliner?.label ?? "") && !errors.length,
+      // MICRO-PL07 p.0 · the summary counts, the Outliner names (MICRO-PT140: five, not six —
+      // SF100 ended in the Middle Ages, when RSF100b, changed_from it, took its place)
+      && /^Età moderna · 4 unità su 5 .* · 2 modelli/.test(both.overlay ?? "") && /Rilievo 2026/.test(inOutliner?.label ?? "") && !errors.length,
     detail: { both: both.items, overlay: both.overlay, inOutliner, noRm: noRm.items, noPx: noPx.items, errors } };
 });
 test("S3.empty", "Spazio · l'epoca senza nulla mostra lo stato vuoto, che dice come aggiungere (sync con Blender, un glb)", async () => {
@@ -2218,8 +2219,9 @@ test("S3.assocInsp", "Spazio · MICRO-PANNELLI-LATERALI p.2 · «Associa a un'un
   const filtered = await assocView(p);
   await p.selectOption("[data-assoc-type]", ""); await p.waitForTimeout(150);
   // MICRO-PT138 · the units of an epoch are those born there AND those that live on in it (epoch_presence,
-  // MICRO-TESTATE-COERENTI p.7, 13 Nov 2026, 4d18424a): SF100, imperial, is in the Middle Ages too. The group
-  // of the other epochs, with the epoch beside the name, is read from Età imperiale, where US104 is not yet
+  // MICRO-TESTATE-COERENTI p.7, 13 Nov 2026, 4d18424a). MICRO-PT140 · SF100, imperial, is no longer in the
+  // Middle Ages: RSF100b, changed_from it, is born there. The group of the other epochs is read from Età
+  // imperiale too, where US104 is not yet
   const again = async () => { await p.click('.sol-row:has-text("Cubo.001") .sol-name'); await p.waitForTimeout(400); };
   await spaceOn(p, "EP_ROM"); await again();   // choosing an epoch selects it: the shape is taken again
   await p.fill("[data-assoc-q]", ""); await p.waitForTimeout(150);
@@ -2240,12 +2242,12 @@ test("S3.assocInsp", "Spazio · MICRO-PANNELLI-LATERALI p.2 · «Associa a un'un
   await ctx.close();
   const conds = {
     section: v?.head === "Associa a un'unità" && v.newFirst && v.types[0] === "US" && v.types.includes("USVs") && /^US\d+|^SU\d+/.test(v.name ?? ""),
-    groups: v?.here.includes("US104") && v.here.includes("SF100") && v.elsewhere.length === 0
+    groups: JSON.stringify([v?.here, v?.elsewhere, v?.metaSF100]) === JSON.stringify([["US104"], ["SF100"], "Età imperiale"])
       && JSON.stringify(rom.here) === JSON.stringify(["SF100"]) && rom.elsewhere.includes("US104") && /^Medioevo/.test(rom.meta ?? "")
       && v.withProxy.includes("US102") && /^Orfane di Medioevo/.test(v.groups[0]) && /\(\d+\)$/.test(v.groups[2]),
     focus: focus.q && !focus.floating,
     search: JSON.stringify([searched.here, searched.elsewhere]) === JSON.stringify([["US104"], []]) && searched.withProxy.every((u) => /us10/i.test(u)),
-    filter: filtered.elsewhere.length === 0 && JSON.stringify(filtered.here) === JSON.stringify(["SF100"]) && filtered.withProxy.length === 0,
+    filter: filtered.here.length === 0 && JSON.stringify(filtered.elsewhere) === JSON.stringify(["SF100"]) && filtered.withProxy.length === 0,
     associated: g1 === g0 + 1 && n1 > n0 && selected === "US104" && shown === "US104" && files.length === 1,
     undone: n2 === n0 && g2 === g0,
     errors: !errors.length,
@@ -4916,8 +4918,26 @@ test("V3.inspector", "ispettore della risorsa: un file_set dice «File set» (ch
       && r.produced && !errors.length, detail: { ...r, errors } };
 });
 
+/** MICRO-PT140 · the folder V4.storage and W10.storage look at: three files stamped by ONE download,
+ *  as V5.oneact stamps them. Each case makes its own when V5 has not run on this bench (the release's
+ *  gate deals the cases into six benches, and redoes a red one alone). */
+function zenodoStamped(root) {
+  const dir = `${root}/zenodo-1234567`;
+  mkdirSync(dir, { recursive: true });
+  for (const f of ["a.xlsx", "b.txt", "c.ply"]) {
+    if (existsSync(`${dir}/${f}.stamp.json`)) continue;
+    const bytes = `dev29 ${f}\n`, hex = createHash("sha256").update(bytes).digest("hex");
+    writeFileSync(`${dir}/${f}`, bytes);
+    writeFileSync(`${dir}/${f}.stamp.json`, JSON.stringify({ stamp: 1,
+      self: { resource_id: `res:${hex.slice(0, 12)}`, digest: `sha256:${hex}`, label: f, digest_covers: "artifact", packaging: "file", tier: "master", measures: { size_bytes: bytes.length } },
+      from: [], how: { process_id: "693dd4ed-b989-51c4-a2f2-33228dbd369e", dtc_kind: "download", acquisition: { retrieved_from: "https://doi.org/10.5281/zenodo.1234567" } },
+      by: { operator: { id: "https://orcid.org/0000-0002-5065-7970" }, at: "2026-12-28" }, registry: { graph_id: "catena" } }, null, 1));
+  }
+}
+
 test("V4.storage", "Storage: il percorso si legge (la coda, e intero al passaggio), un file timbrato apre la microscheda (chi, quando, atto, da dove, sigillo) col JSON chiuso, la radice sospesa è detta una volta, il doppio clic non seleziona il testo", async () => {
   const root = FS_ROOT ?? (await rootPath());
+  zenodoStamped(root);
   const { p, ctx, errors } = await open({ doc: "catena", locale: "en", w: 1280,
     route: { pattern: "**/fs/roots", handler: async (r) => {
       const res = await r.fetch(); const j = await res.json();
@@ -5244,6 +5264,7 @@ test("W09.shift", "U9 · «Leggi uno SHIFT.txt…» contro un bridge più vecchi
 test("W10.storage", "U10–U12, V1, V2 · Storage: il dettaglio è un riquadro fisso fuori dalla lista (che scorre da sola), con i comandi sulla selezione; il percorso scrive la coda; i .stamp.json sono nascosti; «Quando» si legge, «Da dove» è retrieved_from", async () => {
   const root = FS_ROOT ?? (await rootPath());
   const dir = `${root}/zenodo-1234567`;
+  zenodoStamped(root);
   const { p, ctx, errors } = await open({ doc: "catena", locale: "en", w: 1280 });
   await workspace(p, "assets");
   await storageInto(p, [root.split("/").pop(), "zenodo-1234567"]);
@@ -8346,7 +8367,11 @@ test("VS3.tools", "VIEWER-SPAZIO-EMTREE p.3 · gli strumenti di annotazione a sc
     }).map((b) => b.dataset.tool + (b.disabled ? ":off" : ""));
   }, w);
   const r = {};
-  const look = async (w, name, k) => { await p.evaluate((d) => window.__EM_DRAG__.select(d), await v33Id(p, name)); await p.waitForTimeout(1500); r[k] = await onScreen(w); };
+  // MICRO-PT140 p.4 · in a small Viewer the tools are behind «⋯»: opened as a person does
+  const look = async (w, name, k) => { await p.evaluate((d) => window.__EM_DRAG__.select(d), await v33Id(p, name)); await p.waitForTimeout(1500);
+    const more = p.locator(`.tile-area[data-win="${w}"] [data-vw-more]`);
+    if (await more.count() && await more.getAttribute("aria-expanded") !== "true") { await more.click(); await p.waitForTimeout(300); }
+    r[k] = await onScreen(w); };
   await p.click(`#workspace-bar .ws-tab[data-ws="provenance"]`); await p.waitForTimeout(1000);
   const fonti = await p.evaluate(() => window.__EM_DRAG__.wins().find((x) => x.type === "viewer")?.id);
   await look(fonti, "D.01", "fontiD01"); await look(fonti, "D.11", "fontiD11"); await look(fonti, "TM015", "fontiPdf");
@@ -10356,7 +10381,10 @@ test("GG6.hands", "GLOBO-INTERAZIONE p.2 · le mani di Google Earth nel Globo e 
     // MICRO-SUITE-VERDE · read when the camera has stopped, not after a fixed 250 ms
     await p.waitForTimeout(100); await geoIdle(p, 5000);
   };
-  const grabErr = async (x0, y0, dx, dy) => { const P = await pick(x0, y0); await drag(x0, y0, dx, dy); const s = P ? await scr(P) : null; return s ? Math.hypot(s.x - x0 - dx, s.y - y0 - dy) : null; };
+  // MICRO-PT140 · the point is asked until the Earth under the cursor answers: a loaded machine
+  // draws the globe later than the flight ends, and the first pick met nothing (dev.223 too)
+  const pickSoon = async (x, y) => { let P = null; for (let i = 0; i < 50 && !P; i++) { P = await pick(x, y); if (!P) await p.waitForTimeout(200); } return P; };
+  const grabErr = async (x0, y0, dx, dy) => { const P = await pickSoon(x0, y0); await drag(x0, y0, dx, dy); const s = P ? await scr(P) : null; return s ? Math.hypot(s.x - x0 - dx, s.y - y0 - dy) : null; };
   // the globe: north up after the flight, the compass shown
   await p.click('.scn-geo-col [data-geo-mode="globe"]');
   await p.waitForTimeout(300);
@@ -10741,15 +10769,16 @@ test("SV3.instances", "SERVSF-FINE-ISTANZE p.3 · le istanze per epoca: GT16, Sp
   await p.waitForFunction(() => (window.__EM_SCENE__?.()?.nodes?.length ?? 0) > 50, null, { timeout: 60000 }); await p.waitForTimeout(1500);
   out.reopened = (await D((id) => window.__EM_DRAG__.epochInstances(id), T21)).map((r) => [r.name, r.conservation_state, r.placements.length]);
   await ctx.close();
+  // MICRO-PT140 · a row says the epochs the unit LIVES in: T21 until T46, changed_from it, takes its place
   const m = out.marks ?? [];
   const chainMark = m.find((x) => x.kind === "chain");
-  const pass = out.rows0.length === 1 && out.rows0[0].ep === "II A.D." && /own geometry/.test(out.rows0[0].pos ?? "") && out.drawn0 === "mesh"
+  const pass = out.rows0.length === 1 && out.rows0[0].ep === "II A.D. · Post antiquity · XX sec" && /own geometry/.test(out.rows0[0].pos ?? "") && out.drawn0 === "mesh"
     && out.form.epochs.find((e) => e[0] === "II A.D.")?.[1] === true && out.form.types[0] === "SF" && out.form.atCursor === true
     && out.steps === 1 && out.chain.length === 2 && out.chain[0].name === "T21" && out.chain[1].type === "SF" && out.chain[1].state === "fragmentary, found in the collapse"
     && JSON.stringify(out.chain[1].placements) === JSON.stringify(["representation_model_sf"]) && out.chain[1].geometry_from === "T21"
     && JSON.stringify(out.edges?.first) === JSON.stringify(["XX sec"]) && JSON.stringify(out.edges?.changed) === JSON.stringify(["T21"])
     && out.edges?.rmData?.includes("transform") && !out.edges?.rmData?.some((k) => /url|geometry|checksum|convex|sphere/.test(k)) && JSON.stringify(out.edges?.rmRes) === JSON.stringify(out.edges?.proxyRes) && (out.edges?.rmRes ?? []).length === 1
-    && out.rows1.length === 2 && out.rows1[0].ep === "II A.D." && out.rows1[1].ep === "XX sec" && /geometry of T21/.test(out.rows1[1].pos ?? "") && / m · /.test(out.rows1[1].pos ?? "")
+    && out.rows1.length === 2 && out.rows1[0].ep === "II A.D. · Post antiquity" && out.rows1[1].ep === "XX sec" && /geometry of T21/.test(out.rows1[1].pos ?? "") && / m · /.test(out.rows1[1].pos ?? "")
     && chainMark?.n === 2 && near(chainMark.vertices[0], out.c21, 0.05) && near(chainMark.vertices[1], cursor, 0.05) && out.svgChain === 2
     && out.after?.epoch === "XX sec" && out.after?.drawn === "mesh" && near(out.after?.centre, cursor, 0.05)
     && out.move?.steps === 1 && near(out.move?.centre, cursor2, 0.05)

@@ -21,7 +21,7 @@ import { allowedEdgeTypes } from "./rules";
 import { askConfirm } from "./app-dialog";
 import {
   actTime, epochAttribution, mastersOf, PROV_RULES, provIndex, redundancyReport, resolveProvenance, servileKind,
-  unitLife, isLifeBearing, type LaneEdge, type Prov, type ProvIndex, type ProvRule, type RedundantRec,
+  isMoved, unitLife, isLifeBearing, type LaneEdge, type Prov, type ProvIndex, type ProvRule, type RedundantRec,
 } from "./provenance";
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
@@ -54,6 +54,8 @@ export function provSource(ix: ProvIndex, p: Prov): string {
  *  epoch is the row's «da II A.D.») — the limit of an epoch is not an end
  *  (MICRO-C-CORREZIONI-ED) */
 export function provValueWords(p: Prov): string {
+  // MICRO-LG3 · a unit still existing: its end is open, it reaches today
+  if (p.bound === "open") return t("pv.untilToday");
   if (p.value == null) return t("pv.none");
   if (p.bound !== "epoch_limit") return fmtValue(p.value);
   return t("pv.limitValue", { year: fmtValue(p.value) });
@@ -64,13 +66,14 @@ export function provValueWords(p: Prov): string {
 function statusWords(ix: ProvIndex, id: string, p: Prov): string {
   if (!p.status) return "";
   const life = unitLife(ix, id);
-  return t(`pv.status.${p.status}`, { epoch: ix.name(life.status === "birth_only" ? life.birth : life.end_epoch) });
+  return t(`pv.status.${p.status}`, { epoch: ix.name(life.status === "birth_only" ? life.birth : life.end_epoch), unit: ix.name(life.successor) });
 }
 
 /** the tooltip words of one rule: «Inizio: limite dell'epoca: 170 — da II
  *  A.D. (la sua epoca)», «Fine: finita (continuity datato) · 2013 — da BR1 (…)» */
 export function provTitle(ix: ProvIndex, rule: ProvRule, p: Prov, id?: string): string {
-  if (p.value == null) return `${t(`pv.rule.${rule}`)}: ${t("pv.none")}`;
+  if (p.bound === "open") return `${t(`pv.rule.${rule}`)}: ${id ? statusWords(ix, id, p) : ""} · ${t("pv.untilToday")}`;
+  if (p.value == null && !isMoved({ status: p.status ?? "" })) return `${t(`pv.rule.${rule}`)}: ${t("pv.none")}`;
   const st = id && rule === "absolute_time_end" ? statusWords(ix, id, p) : "";
   return `${t(`pv.rule.${rule}`)}: ${st ? `${st} · ` : ""}${provValueWords(p)} — ${provSource(ix, p)}`
     + (p.level && p.level !== "node" ? ` (${t(`pv.level.${p.level}`)})` : "");
@@ -83,6 +86,7 @@ function makeOwnPlan(store: DocumentStore, ix: ProvIndex, id: string, rule: Prov
   if (rule === "absolute_time_start" || rule === "absolute_time_end") {
     if (servileKind(n) === "servile") return { ok: false, why: t("pv.makeOwnServile", { rule: rn }) };
     // a unit's end is its continuity's: it is dated there, not copied here
+    // (or the unit's that takes its place: MICRO-COL6)
     if (p.level === "life") return { ok: false, why: t("pv.makeOwnLife") };
     if (!allowedEdgeTypes(n.node_type, "property").includes("has_property")) return { ok: false, why: t("pv.makeOwnNotAllowed", { type: n.node_type }) };
     return { ok: true, run: () => {
@@ -134,7 +138,7 @@ export function provenanceRows(store: DocumentStore, id: string, topic: ProvTopi
   for (const rule of PROV_RULES.filter((r) => PROV_TOPIC[r] === topic)) {
     const p = resolveProvenance(ix, id, rule);
     const own = p.level === "node";
-    const row = el("div", `insp-prop-row insp-prov-row${p.value == null ? " insp-prov-none" : own ? " insp-prop-own" : " insp-prov-inherited"}`);
+    const row = el("div", `insp-prop-row insp-prov-row${p.value == null && !p.status ? " insp-prov-none" : own ? " insp-prop-own" : " insp-prov-inherited"}`);
     row.dataset.rule = rule;
     row.dataset.level = p.level ?? "";
     row.dataset.origin = p.origin ?? "";
@@ -151,10 +155,11 @@ export function provenanceRows(store: DocumentStore, id: string, topic: ProvTopi
     // the limit of an epoch is not an end: «vive nell'epoca II A.D. · limite
     // dell'epoca II A.D.: 199», a year alone only when it is really a date
     const st = rule === "absolute_time_end" ? statusWords(ix, id, p) : "";
-    const shown = p.bound === "epoch_limit" ? [st, provValueWords(p)].filter(Boolean).join(" · ")
-      : p.value == null ? t("pv.none") : fmtValue(p.value) + (st ? ` · ${st}` : "");
+    const shown = p.bound === "epoch_limit" || p.bound === "open" ? [st, provValueWords(p)].filter(Boolean).join(" · ")
+      : p.value == null ? st || t("pv.none") : fmtValue(p.value) + (st ? ` · ${st}` : "");
     row.appendChild(el("span", "insp-prop-value", shown));
-    if (p.value != null) {
+    // …and what closes it is named, also when it has no year (MICRO-COL6)
+    if (p.value != null || (p.status && p.origin && p.origin !== id)) {
       if (own) row.appendChild(el("span", "insp-prop-source", t("pv.own")));
       else {
         const src = el("span", "insp-prov-src");
@@ -251,6 +256,15 @@ export function renderInheritedEpochs(store: DocumentStore, id: string, onJump: 
   sec.appendChild(say);
   const list = el("div", "insp-ep-list");
   const life = unit ? unitLife(ix, id) : null;
+  if (life && isMoved(life) && life.successor) {
+    // MICRO-COL6 · the unit that takes its place, a click away
+    say.append(" ");
+    const go = el("button", "insp-link insp-prov-from", ix.name(life.successor)) as HTMLButtonElement;
+    go.type = "button"; go.dataset.go = life.successor; go.dataset.successor = life.successor;
+    go.title = t("pv.goTitle", { node: ix.name(life.successor) });
+    go.addEventListener("click", () => onJump(life.successor!));
+    say.appendChild(go);
+  }
   for (const e of a.epochs) {
     const row = el("div", `insp-ep-row${a.level === "node" ? "" : " insp-prov-inherited"}`);
     row.dataset.epoch = e;

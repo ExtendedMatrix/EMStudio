@@ -112,7 +112,7 @@ ok(/if \(hidden\.has\(r\.kind\)\) continue;/.test(fm), "4 · relationsSvg skips 
 {
   const vr = JSON.parse(read("../src/assets/em_visual_rules.json"));
   const rel = vr.node_styles.FunctionalUnitNodeGroup.pattern.relations;
-  ok(vr.version >= "1.6.62" && rel?.time_axis === "vertical" && rel.order?.direction === "down" && rel.not_temporal === "side",
+  ok(vr.version.localeCompare("1.6.62", "en", { numeric: true }) >= 0 && rel?.time_axis === "vertical" && rel.order?.direction === "down" && rel.not_temporal === "side",
      "4 · the visual rules (s3Dgraphy 1.6.62, synced) declare the time in vertical, the order down, the rest sideways");
   eq(rel.hidden, ["same_time"], "4 · …same_time hidden in the view");
   eq(rel.nested, "once", "4 · …a nested pattern once");

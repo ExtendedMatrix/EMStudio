@@ -10,6 +10,23 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **The newer unit ends the older** (MICRO-PT140, 28 December 2026; E.D., 08:33;
+  s3Dgraphy 1.6.0.dev250). When US12b is `changed_from` US12, US12 lives until
+  the epoch in which US12b begins. It is computed: no box to tick, no BR written.
+  Space, Outliner, Matrix, Tabular, Inspector («US12b takes its place») and the
+  warnings read the same life as s3Dgraphy; old and new are never together in an
+  epoch, unless they are born in the same one. «New instance…» says it before
+  «Create». The 34 cases shared with s3Dgraphy are in
+  `testdata/unit-successor-parity.json`.
+- **The people of a room by name** (MICRO-PT140), those not connected too, from
+  the node (`GET /v1/rooms/{id}/people`). «◌» marks a name nobody has verified;
+  the tooltip says who is no longer in the room. An older node, a refusal or no
+  network: the iD, as before. The names are never written in the graph.
+- **The wide suite is a gate of the release** (MICRO-PT140): `./em.sh suite`, and
+  `devrel` / `ghrelease` before the version is written. What is red is run again
+  alone. `--skip-suite "<reason>"` leaves its reason in the release's commit.
+- **A container on «Automatic» whose models cannot be loaded shows its tileset**
+  (MICRO-PT140), and the Log says so once.
 - **A unit that moved has its position on its own proxy** (MICRO-PT139, 27
   December 2026; E.D., 18:21; s3Dgraphy 1.6.0.dev249). A US that stands elsewhere
   in another epoch is another unit (US12b), `changed_from` the original. Its
@@ -187,6 +204,17 @@ reports and grouped by stage, at the end of the file («Before 16 October
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
 ### Fixed
+- **«⌖» and the dotted line count rotation and scale** (MICRO-PT140): the centre
+  of a turned block lands on the 3D cursor.
+- **Control points from Metashape** (MICRO-PT140). An excluded point shows as
+  excluded in the desk when it is only on the photographs too. An imported set is
+  not rewritten: «Save» makes a new one, derived from it. When the model is
+  inside the project, the Inspector says to export it.
+- **«Read with a mapping» counts the columns of EM's own table templates**
+  (MICRO-PT140), whose header is not on the first row, and says which row it is.
+- **«Visible in» no longer lists photographs as models** (MICRO-PT140); no
+  «({id})» in the desk's hint; no «-0.000» in the coordinates; «1 shape without a
+  unit»; the bridge no longer writes errors for pages that have been closed.
 - **An excluded control point does not count** (MICRO-PT139), also when it was
   seen on photographs: not among the points needed for a solution, not in the
   `gcp_list` for the engine, not in the numbers of the control set.
@@ -232,6 +260,14 @@ reports and grouped by stage, at the end of the file («Before 16 October
   `removed`. Checks: `check-crdt.mjs` (86), `check-delete-wire.mjs` (63).
 
 ### Changed
+- **The spaces bar shows icons when the names do not fit** (MICRO-PT140): the
+  active space keeps its name while there is room, and nothing is cut at 1180,
+  1024 and 820.
+- **A small Viewer leaves at least half of itself to the scene** (MICRO-PT140):
+  the tools, the versions and the source are behind «⋯».
+- **Citing an epoch does not explain its models** (MICRO-PT140; s3Dgraphy
+  dev250): a reconstruction is explained when a story cites it, or a unit
+  visible in it.
 - **s3dgraphy 1.6.0.dev248** (MICRO-PT137): pin, datamodels and parity, with the
   rule of rebirth in the CRDT (a node or an edge born again after its removal)
   and its eleven shared cases.

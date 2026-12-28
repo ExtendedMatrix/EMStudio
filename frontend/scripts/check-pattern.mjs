@@ -71,7 +71,7 @@ ok(!/type = "range"/.test(read("frontend/src/landscape-matrix.ts")), "C · the z
 // MICRO-PT2 · the symbol is the rules', not a view's
 const rules = JSON.parse(read("frontend/src/assets/em_visual_rules.json"));
 const fuRule = rules.node_styles?.FunctionalUnitNodeGroup;
-ok(rules.version >= "1.6.52" && !!fuRule && !!rules.edge_style?.is_in_functional_unit,
+ok(rules.version.localeCompare("1.6.52", "en", { numeric: true }) >= 0 && !!fuRule && !!rules.edge_style?.is_in_functional_unit,
    "PT2/PT3 · em_visual_rules ≥ 1.6.52 vendored: node_styles.FunctionalUnitNodeGroup and edge_style.is_in_functional_unit");
 const fmSrc = read("frontend/src/functional-matrix.ts");
 ok(!/#8c8c8c/i.test(fmSrc) && !/fill-opacity="0\.1[24]"/.test(fmSrc) && /patternRules\(\)/.test(fmSrc),

@@ -350,6 +350,8 @@ export interface DeskActions {
   openIssues(): void;
   /** a person's name for a stamp (an ORCID → the author's name, when the graph has it) */
   whoName(who: string): string;
+  /** MICRO-PT140 p.8 · what the tooltip adds: not verified, no longer in the room */
+  whoNote?(who: string): string;
   /** MICRO-PT50 · the name of a bare ORCID, asked once (the authorities'
    *  resolver: its cache, then the public ORCID record); null = it stays the iD.
    *  Never awaited by the page: the chip is drawn with the iD and renamed. */
@@ -455,6 +457,8 @@ export function renderDashboard(root: HTMLElement, d: Dashboard, a: DeskActions)
   for (const w of d.writers.slice(0, 8)) {
     const s = el("span", "desk-chip");
     s.dataset.deskWriter = w.who;
+    const more = a.whoNote?.(w.who);
+    if (more) s.title = more;
     const shown = a.whoName(w.who);
     const name = document.createTextNode(`${shown} `);
     s.append(name, link(String(w.nodes.length), () => a.select(w.nodes), { deskWriterNodes: w.who, n: String(w.nodes.length) }, t("desk.writerTitle")));

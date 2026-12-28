@@ -14,7 +14,7 @@
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseHTML } from "linkedom";
@@ -303,7 +303,7 @@ print(json.dumps(out, default=str))
 // ── MICRO-PT139 · a model is explained by a unit VISIBLE in it (s3Dgraphy dev249, MICRO-COL5) ──
 {
   const base = fixture();
-  // RM2 is of an epoch the story does not cite (an epoch cited explains its models, in s3Dgraphy too); US101 (cited by the story) and US102 (not cited) are seen in its model, each its own way
+  // RM2 is of an epoch the story does not cite (an epoch cited no longer explains its models: MICRO-PT140, below); US101 (cited by the story) and US102 (not cited) are seen in its model, each its own way
   const withModel = (extraNodes, extraEdges) => { const d = structuredClone(base);
     d.graph.nodes.push(N("EP2", "EpochNode", { name: "Oggi", data: { start_time: 1950, end_time: 2026 } }), N("RM2", "representation_model", { name: "RM scavo" }), N("M2", "resource", { data: { url: "scavo.glb", resource_type: "3d_model" } }), ...extraNodes);
     d.graph.edges.push(Ed("EP2", "has_representation_model", "RM2"), Ed("RM2", "has_linked_resource", "M2"), ...extraEdges);
@@ -337,6 +337,17 @@ print(json.dumps([q.unexplained_reconstructions(api.load_emjson(d)[0]) for d in 
     if (left) eq(mine.represents, represents, `visibile in · ${what}: represents`);
     if (want) eq(rows, want[i], `visibile in · ${what}: the rows of s3Dgraphy`);
   });
+}
+
+// ── MICRO-PT140 · citing an epoch does not explain its models (s3Dgraphy dev250, COL6): the ten shared cases ──
+{
+  const { cases } = JSON.parse(readFileSync(new URL("../testdata/unexplained-reconstructions-parity.json", import.meta.url), "utf8"));
+  assert.ok(cases.length >= 10, "the shared cases are there");
+  for (const c of cases) {
+    const want = c.expect;
+    assert.ok(want !== undefined, `shared case without an answer: ${Object.keys(c)}`);
+    eq(C.unexplainedReconstructions({ graph: c.graph }), want, `s3Dgraphy · ${c.name}`);
+  }
 }
 
 console.log(`narrative-desk: ${checks} checks ✓`);

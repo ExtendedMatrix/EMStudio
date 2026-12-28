@@ -22,7 +22,10 @@
  */
 import type { EmDocument } from "./types";
 
-export type ChronRule = "written" | "epoch" | "sub_epoch" | "contained" | "tpq" | "taq";
+/** `continuity` = a dated continuity closes it; `successor` = the unit that
+ *  `changed_from` it takes its place (MICRO-COL6), source that unit, relation
+ *  the edge (`changed_from` / `changed_to`) */
+export type ChronRule = "written" | "cited" | "epoch" | "sub_epoch" | "continuity" | "successor" | "contained" | "tpq" | "taq";
 
 /** One node's entry of `Graph.chronology()` (s3Dgraphy). */
 export interface ChronEntry {

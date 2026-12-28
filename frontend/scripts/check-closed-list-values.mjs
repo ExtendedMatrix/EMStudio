@@ -38,9 +38,9 @@ const eq = (got, want, what) => { assert.deepEqual(got, want, `${what} — got $
 // 1 · the datamodel copy
 const all = qualia.qualia_categories.flatMap((c) => Object.values(c.subcategories).flatMap((s) => s.qualia));
 const ln = all.find((q) => q.id === "layer_nature");
-ok(qualia.metadata.version >= "1.6.32", "qualia 1.6.32 or later");
+ok(qualia.metadata.version.localeCompare("1.6.32", "en", { numeric: true }) >= 0, "qualia 1.6.32 or later");
 eq(ln.values, ["natural_deposit", "anthropic_deposit", "construction", "coating", "pictorial", "protective", "support"], "seven keys, support the seventh");
-ok(tr.version >= "1.37", "translations 1.37 or later");
+ok(tr.version.localeCompare("1.37", "en", { numeric: true }) >= 0, "translations 1.37 or later");
 for (const k of ln.values) ok(tr.qualia.layer_nature[`value_${k}`]?.it, `value_${k} translated`);
 
 // 2 · the label

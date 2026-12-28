@@ -18,6 +18,7 @@
  * the node.
  */
 import { componentChip } from "./component-words";
+import { fixed } from "./transform3d";
 import type { DeskFit, GcpPoint, PlacementState, V2, V3, View } from "./gcp-desk";
 import {
   DeskHistory, PLACEMENT_COMPONENTS, fingerTarget, fitDesk, fitView, gcpSetFromSurvey, lensRect, normaliseCrs, nudge,
@@ -183,7 +184,7 @@ export function openGcpDesk(o: DeskOptions): DeskHandle {
   );
   stage.append(cv, lens, zoomBar, stageNote);
   s3.appendChild(stage);
-  const hint = el("div", "gcp-note", t("gcp.photoHint"));
+  const hint = el("div", "gcp-note", t("gcp.photoHintNone"));
   s3.appendChild(hint);
   body.appendChild(s3);
 
@@ -306,11 +307,13 @@ export function openGcpDesk(o: DeskOptions): DeskHandle {
       const [sx, sy] = toScreen(view, ob.pixel);
       const on = p.id === active;
       ctx.strokeStyle = on ? "#E8A33D" : "#5ad1ff"; ctx.lineWidth = on ? 2 : 1.4;
+      ctx.setLineDash(p.excluded ? [3, 3] : []);
       ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(sx - 14, sy); ctx.lineTo(sx - 4, sy); ctx.moveTo(sx + 4, sy); ctx.lineTo(sx + 14, sy);
       ctx.moveTo(sx, sy - 14); ctx.lineTo(sx, sy - 4); ctx.moveTo(sx, sy + 4); ctx.lineTo(sx, sy + 14); ctx.stroke();
+      ctx.setLineDash([]);
       ctx.font = "600 12px system-ui, sans-serif"; ctx.fillStyle = on ? "#E8A33D" : "#5ad1ff";
-      ctx.fillText(p.id, sx + 11, sy - 11);
+      ctx.fillText(p.excluded ? `${p.id} · ${t("gcp.excludedShort")}` : p.id, sx + 11, sy - 11);
     }
   }
   const photoName = (): string => o.photos.find((p) => p.id === photoId)?.name ?? "";
@@ -485,7 +488,7 @@ export function openGcpDesk(o: DeskOptions): DeskHandle {
       const c0 = r.insertCell(); const ch = el("input"); ch.type = "checkbox"; ch.checked = isChosen; ch.dataset.gcp = "chosen";
       ch.addEventListener("change", () => choose(p.id, ch.checked)); c0.appendChild(ch);
       r.insertCell().textContent = p.id;
-      r.insertCell().textContent = p.world.map((x) => x.toFixed(3)).join(" ");
+      r.insertCell().textContent = p.world.map((x) => fixed(x, 3)).join(" ");
       const c3 = r.insertCell();
       if (isChosen) {
         const pk = el("button", "tv-act gcp-pick", picking === p.id ? t("gcp.picking") : p.local ? `✓ ${t("gcp.again")}` : t("gcp.pick"));
@@ -503,7 +506,8 @@ export function openGcpDesk(o: DeskOptions): DeskHandle {
       const n = p.observations.length;
       r.insertCell().textContent = n ? String(n) : "—";
       const c5 = r.insertCell();
-      if (p.local && isChosen) {
+      // MICRO-PT140 p.7c · a point seen only on the photographs too: the engine reads it, or not
+      if (isChosen && (p.local || p.observations.length || p.excluded)) {
         const ex = el("input"); ex.type = "checkbox"; ex.checked = !p.excluded; ex.dataset.gcp = "inFit"; ex.title = t("gcp.inFitTitle");
         ex.addEventListener("change", () => exclude(p.id, !ex.checked)); c5.appendChild(ex);
       }
@@ -511,7 +515,7 @@ export function openGcpDesk(o: DeskOptions): DeskHandle {
       const res = fit?.residuals[p.id];
       c6.textContent = res != null ? residualWords(res) : "";
       if (doubt[p.id] != null) { c6.classList.add("warn"); c6.title = t("gcp.doubt", { d: residualWords(doubt[p.id]) }); }
-      if (p.excluded) c6.classList.add("excluded");
+      if (p.excluded) { c6.classList.add("excluded"); r.classList.add("excluded"); if (res == null) c6.textContent = t("gcp.excludedShort"); }
       r.addEventListener("click", (e) => { if ((e.target as HTMLElement).tagName === "INPUT") return; active = p.id; draw(); });
     }
   }
@@ -553,6 +557,7 @@ export function openGcpDesk(o: DeskOptions): DeskHandle {
     footNote.textContent = escArmed ? t("gcp.escAgain", { n: H.gestures }) : H.gestures ? t("gcp.unsaved", { n: H.gestures }) : t("gcp.nothingYet");
     if (picking) hint.textContent = t("gcp.pickHint", { id: picking });
     else if (active) hint.textContent = t("gcp.photoHint", { id: active });
+    else hint.textContent = t("gcp.photoHintNone");
     paint();
   }
 

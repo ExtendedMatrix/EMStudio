@@ -59,6 +59,14 @@ on:
         description: "Release even with no commits since the last tag"
         type: boolean
         default: false
+      # MICRO-PT140 p.6 · devrel runs the wide suite, and a runner of GitHub does
+      # not hold the studies it opens: from here a release goes out only if whoever
+      # presses the button writes why it goes without. Left empty, it refuses and
+      # says so; the reason stays in the release's commit.
+      skip_suite:
+        description: "Why this release goes out without the wide suite (it cannot run on this runner; written in the commit)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -126,14 +134,15 @@ jobs:
       - name: ./em.sh devrel (the same script a human runs)
         id: devrel
         shell: bash
+        env:
+          SKIP_SUITE: ${{ github.event.inputs.skip_suite }}
         run: |
           set -euo pipefail
           before="$(git tag --points-at HEAD | head -1 || true)"
-          if [ "${{ github.event.inputs.force }}" = "true" ]; then
-            ./em.sh devrel --yes
-          else
-            ./em.sh devrel --yes --if-changed
-          fi
+          opts=(--yes)
+          [ "${{ github.event.inputs.force }}" = "true" ] || opts+=(--if-changed)
+          [ -z "$SKIP_SUITE" ] || opts+=(--skip-suite "$SKIP_SUITE")
+          ./em.sh devrel "${opts[@]}"
           after="$(git tag --points-at HEAD | head -1 || true)"
           if [ -n "$after" ] && [ "$after" != "$before" ]; then
             echo "built=true" >> "$GITHUB_OUTPUT"

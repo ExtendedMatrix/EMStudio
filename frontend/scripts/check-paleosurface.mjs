@@ -34,7 +34,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 
 // 1 · the rules
 const rules = JSON.parse(read("../src/assets/em_visual_rules.json"));
-ok(rules.version >= "1.6.55", `visual rules 1.6.55 or later (${rules.version})`);
+ok(rules.version.localeCompare("1.6.55", "en", { numeric: true }) >= 0, `visual rules 1.6.55 or later (${rules.version})`);
 const rm = rules.render_modes;
 ok(rm && rm.evidence_gradient && rm.point_glyph && rm.spot_glyphs && rm.core && rm.fill_map && rm.binary, "render_modes: binary, evidence_gradient, point_glyph, spot_glyphs, core, fill_map");
 const fc = M.familyColours(rm, rules.node_styles);

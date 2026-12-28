@@ -185,7 +185,13 @@ export function unexplainedReconstructions(doc: EmDocument | null): { id: string
     const units = represents.get(n.id) ?? represents.set(n.id, new Set()).get(n.id)!;
     for (const u of visible.unitsVisibleInRm(n.id)) units.add(u);
     const touching = new Set(cited.get(n.id) ?? []);
-    for (const u of units) for (const x of cited.get(u) ?? []) touching.add(x);
+    // MICRO-COL6 (E.D., 28 Dec 2026) · citing the EPOCH of a model does not
+    // explain it: an epoch has many models, a text about it may name none. The
+    // epoch stays in `represents`. The document counts in both its forms: it
+    // publishes the RM, or holds its file.
+    const explains = new Set([...units].filter((u) => !EPOCH_TYPES.includes(String(index.get(u)?.node_type ?? ""))));
+    for (const d of visible.documentsOfRm(n.id)) explains.add(d);
+    for (const u of explains) for (const x of cited.get(u) ?? []) touching.add(x);
     if (touching.size) continue;
     rows.push({ id: n.id, name: String(n.name ?? n.id), node_type: n.node_type,
                 represents: [...units].sort(pyCmp) });

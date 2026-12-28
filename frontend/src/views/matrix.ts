@@ -23,7 +23,8 @@ import { t } from "../i18n";
 import { labelBand, patternFactsOf, patternMinWidth, patternRadius } from "../pattern-canvas";
 import { ancestorsOf, endReasonLabel, isContinuityType, isVirtualType } from "../rules";
 import { cornerMarksOf } from "../corner-marks";
-import { continuityKind, continuityLinks, continuityPlace, endReasonOf, endReasonWritten } from "../continuity";
+import { isMoved, moves, provIndex, unitLife } from "../provenance";
+import { closingKey, continuityKind, continuityLinks, continuityPlace, endReasonOf, endReasonWritten } from "../continuity";
 
 /**
  * TOCCARE · the re-stack, remembered.
@@ -1292,4 +1293,19 @@ export function seatContinuity(scene: Scene, doc: EmDocument): void {
       ...(hand.has(brId) ? { hand: true } : {}),
       ...(endReasonWritten(br.node.data) ? { reason: endReasonLabel(endReasonOf(br.node.data)) } : {}) };
   }
+  // MICRO-PT140 · the newer unit closes the older as its continuity node would:
+  // the same mark, on the dotted line that says it
+  delete scene.closing;
+  if (!doc.graph.edges.some((e) => e.edge_type === "changed_from" || e.edge_type === "changed_to")) return;
+  const pix = provIndex(doc);
+  const closing: NonNullable<Scene["closing"]> = new Map();
+  for (const old of moves(pix).keys()) {
+    const life = unitLife(pix, old);
+    if (!isMoved(life)) continue;
+    for (const e of [...(pix.inn.get(old) ?? []), ...(pix.out.get(old) ?? [])])
+      if ((e.edge_type === "changed_from" && e.target === old && e.source === life.successor)
+          || (e.edge_type === "changed_to" && e.source === old && e.target === life.successor))
+        closing.set(closingKey(e), life.real ? "end" : "survive");
+  }
+  if (closing.size) scene.closing = closing;
 }

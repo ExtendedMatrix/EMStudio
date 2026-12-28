@@ -313,6 +313,8 @@ export interface NodeApi {
   rooms(): Promise<RoomInfo[]>;
   room(id: string): Promise<RoomInfo>;
   members(id: string): Promise<MembersInfo>;
+  /** MICRO-PT140 p.8 · the names of the room's people, absent ones too (`room-people.ts`) */
+  people(id: string): Promise<import("./room-people").RoomPeopleAnswer>;
   setMember(id: string, orcid: string, role: string): Promise<MembersInfo>;
   removeMember(id: string, orcid: string): Promise<MembersInfo>;
   invite(id: string, role: string): Promise<{ token?: string | null }>;
@@ -379,6 +381,7 @@ export function nodeApi(base: string, token: () => string | null,
     rooms: () => call("GET", "/rooms"),
     room: (id) => call("GET", room(id)),
     members: (id) => call("GET", `${room(id)}/members`),
+    people: (id) => call("GET", `${room(id)}/people`),
     setMember: (id, orcid, role) => call("PUT", `${room(id)}/members/${encodeURIComponent(orcid)}`, { role }),
     removeMember: (id, orcid) => call("DELETE", `${room(id)}/members/${encodeURIComponent(orcid)}`),
     invite: (id, role) => call("POST", `${room(id)}/invites`, { role }),

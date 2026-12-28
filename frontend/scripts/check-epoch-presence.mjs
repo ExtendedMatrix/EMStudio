@@ -35,7 +35,9 @@ eq([P("XX").born, P("XX").survive.map((x) => x.id), P("XX").models], [["SU2"], [
 eq(P("XX", false).born, [], "XX sec alone: nobody born");
 eq(P.firstOf("SU1"), "II", "first epoch");
 
-const V9 = process.argv[2] ?? process.env.EM_V9 ?? "/tmp/tc/T/EM/TempluMare_v9.em.json";
+const V9 = process.argv[2] ?? process.env.EM_V9
+  // MICRO-PT140 · never skipped: without the v9, the repository's own TempluMare
+  ?? ["/tmp/tc/T/EM/TempluMare_v9.em.json", new URL("../testdata/TempluMare.em.json", import.meta.url).pathname].find((f) => existsSync(f));
 const S3D = new URL("../../../s3Dgraphy/src", import.meta.url).pathname;
 const PY = existsSync(new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname)
   ? new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname : "python3";
@@ -63,6 +65,7 @@ print(json.dumps(out))`, V9], { env: { ...process.env, PYTHONPATH: S3D }, maxBuf
     eq(sortP(PV(ep)), sortP(w.fam), `v9 ${ep} with its phases = s3Dgraphy`);
     eq(sortP(PV(ep, false)), sortP(w.own), `v9 ${ep} alone = s3Dgraphy`);
   }
+  if (g.nodes.some((n) => n.name === "SU001") && g.nodes.some((n) => n.name === "2013")) {   // Templu Mare v9 and later
   const byName = new Map(g.nodes.map((n) => [n.name, n.id]));
   const nm = (id) => g.nodes.find((n) => n.id === id)?.name;
   const s13 = PV(byName.get("2013")).survive.map((x) => nm(x.id));
@@ -71,5 +74,6 @@ print(json.dumps(out))`, V9], { env: { ...process.env, PYTHONPATH: S3D }, maxBuf
   // born in a phase of XX sec (SU020, Fine XX) is BORN in XX sec, not a survivor
   const bornXX = PV(byName.get("XX sec")).born.map(nm);
   eq(PV(byName.get("XX sec")).survive.map((x) => nm(x.id)).sort(), s13.filter((x) => !bornXX.includes(x)).sort(), "XX sec gathers 2013's survivors (those not born in its phases)");
+  }
   console.log(`epoch-presence: ${checks} checks passed (v9: ${Object.keys(want).length} epochs = s3Dgraphy)`);
 }

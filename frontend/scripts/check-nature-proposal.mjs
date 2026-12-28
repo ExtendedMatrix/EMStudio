@@ -34,7 +34,7 @@ const ok = (c, what) => { assert.ok(c, what); checks++; };
 const eq = (got, want, what) => { assert.deepEqual(got, want, `${what} — got ${JSON.stringify(got)}`); checks++; };
 
 // 1 · the datamodel copy
-ok(qualia.metadata.version >= "1.6.33", "qualia 1.6.33 or later");
+ok(qualia.metadata.version.localeCompare("1.6.33", "en", { numeric: true }) >= 0, "qualia 1.6.33 or later");
 ok(qualia.metadata.term_rule?.rdf?.from_property === "crm:P2_has_type", "the term rule");
 const all = qualia.qualia_categories.flatMap((c) => Object.values(c.subcategories).flatMap((s) => s.qualia));
 ok(/THE PROPOSAL CARRIES A SIGN/.test(all.find((q) => q.id === "layer_nature").proposed_from.note), "the proposal's note");

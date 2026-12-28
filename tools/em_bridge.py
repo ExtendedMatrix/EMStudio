@@ -10479,14 +10479,19 @@ def make_handler(api):
 
         def _json(self, payload, status=200, headers=None):
             out = json.dumps(payload).encode()
-            self.send_response(status)
-            self._cors()
-            for k, v in (headers or {}).items():
-                self.send_header(k, v)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(out)))
-            self.end_headers()
-            self.wfile.write(out)
+            # MICRO-PT140 p.9e · a page gone before its answer (its tab closed) is
+            # not an error of the route: no traceback in the log, on any route
+            try:
+                self.send_response(status)
+                self._cors()
+                for k, v in (headers or {}).items():
+                    self.send_header(k, v)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
 
         # EM Narrative — generate one chapter's prose from an activity (N5).
         #
@@ -12584,12 +12589,15 @@ def make_handler(api):
                 if asked:
                     out["consent"] = asked
             body = json.dumps(out).encode()
-            self.send_response(code)
-            self._cors()
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self._cors()
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):   # MICRO-PT140 p.9e
+                self.close_connection = True
 
     return Handler
 

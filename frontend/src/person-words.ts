@@ -28,6 +28,13 @@ export function authorNameIn(nodes: readonly AnyNode[], id: string): string | nu
 let resolve: (id: string) => string | null = () => null;
 /** main.ts gives the sources (the study, the room, the node, this computer) */
 export function setPersonResolver(fn: (id: string) => string | null): void { resolve = fn; }
+let note: (id: string) => string = () => "";
+/** …and what the tooltip adds about a person (not verified, no longer in the room) */
+export function setPersonNote(fn: (id: string) => string): void { note = fn; }
+export function personNote(id: unknown): string {
+  const s = String(id ?? "").trim();
+  return s ? note(bareOrcid(s)) : "";
+}
 /** the person's name, or the iD when nobody is known by it; "" for nobody */
 export function personWords(id: unknown): string {
   const s = String(id ?? "").trim();

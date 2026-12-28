@@ -36,6 +36,7 @@ import rules from "./assets/em_visual_rules.json";
 import { typeDescription } from "./rules";
 import { visibleIndex } from "./visible-in";
 import { geometrySource, isPoseOnly } from "./epoch-instances";
+import { isMoved, moves, provIndex, unitLife } from "./provenance";
 import type { EmDocument, EmEdge, EmNode } from "./types";
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
@@ -207,12 +208,20 @@ export function scopeOf(node: EmNode, doc: EmDocument | null): Scope {
     const lanes = [node.id, ...subEpochsOf(doc, node.id)];
     const seen = new Set<string>();
     const units: EmNode[] = [];
+    // MICRO-PT140 · a unit another one took the place of is not in the epochs
+    // after it, whatever `survive_in_epoch` was written on it
+    const pix = doc ? provIndex(doc) : null;
+    const goneHere = (unit: EmNode): boolean => {
+      if (!pix || !moves(pix).has(unit.id)) return false;
+      const life = unitLife(pix, unit.id);
+      return isMoved(life) && !life.epochs.some((e) => lanes.includes(e));
+    };
     for (const lane of lanes) {
       for (const id of incoming(doc, lane, EPOCH_LINKS)) {
         if (seen.has(id)) continue;
         seen.add(id);
         const unit = index.get(id);
-        if (isStrat(unit)) units.push(unit as EmNode);
+        if (isStrat(unit) && !goneHere(unit as EmNode)) units.push(unit as EmNode);
       }
     }
     return { units, what: t("nv.scopeEpoch", { name: nameOf(node) }),

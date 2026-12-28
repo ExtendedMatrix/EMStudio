@@ -46,6 +46,9 @@ export function continuityLinks(edges: readonly EmEdge[], isBr: (id: string) => 
   return out;
 }
 
+/** the key of a `changed_from` in `Scene.closing` */
+export const closingKey = (e: { source: string; target: string; edge_type?: string }): string => `${e.source}|${e.edge_type}|${e.target}`;
+
 /** the kind of a unit's continuity: a virtual unit survives, a real one ends */
 export function continuityKind(unitIsVirtual: boolean): ContinuityKind {
   return unitIsVirtual ? "survive" : "end";
@@ -105,9 +108,10 @@ export function continuityRoute(unit: Box, br: Box): { x: number; y: number }[] 
 /** The overlay «Continuity» switched off: the continuity nodes and their lines
  *  leave the drawn scene (the data stays in the graph). In place. */
 export function dropContinuity<N extends { id: string; node: { node_type?: string } }, E extends { source: string; target: string }>(
-  scene: { nodes: N[]; byId: Map<string, N>; edges: E[] },
+  scene: { nodes: N[]; byId: Map<string, N>; edges: E[]; closing?: Map<string, ContinuityKind> },
   isBr: (nodeType: string | undefined) => boolean,
 ): number {
+  delete scene.closing;
   const gone = new Set(scene.nodes.filter((n) => isBr(n.node.node_type)).map((n) => n.id));
   if (!gone.size) return 0;
   scene.nodes = scene.nodes.filter((n) => !gone.has(n.id));

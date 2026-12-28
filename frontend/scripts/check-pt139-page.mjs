@@ -162,7 +162,7 @@ async function run(E) {
     if (type) await page.locator(`${F} select[data-inst=type]`).selectOption(type);
     await page.locator(`${F} input[data-inst=name]`).fill(name);
     ok(await page.locator(`${F} input[data-inst=at-cursor]`).isChecked(), `${tag} · «New instance…» of ${from}: at the 3D cursor`);
-    const hint = await page.locator(`${F} .insp-hint`).innerText();
+    const hint = await page.locator(`${F} .insp-hint:not([data-inst])`).innerText();
     ok(w.hint.test(hint), `${tag} · …the form says where the position goes: «${hint.slice(-90)}»`, hint);
     if (from === "US12") await shot("1-new-instance");
     await page.locator(`${F} [data-inst=create]`).click(); await page.waitForTimeout(600);
@@ -248,10 +248,9 @@ async function run(E) {
     ok(!shapeOf(await g(), "US20b").length, `${tag} · …and the pose is gone`);
     await D("setSpaceCursor", [9, 0, 0.25]); await pick("US20b"); await target("US20b");
     gr = await g();
-    // (the centre «⌖» aims at does not account for a rotation — said in main.ts since 23 Oct — so for this
-    // unit, turned by 90°, WHERE it lands is not asked here: that it is written on the pose, turned as it was, is)
+    // MICRO-PT140 p.7a · «⌖» counts the rotation: the turned block's centre lands on the cursor
     const t20 = shapeOf(gr, "US20b")[0]?.data?.transform;
-    ok(t20 && near([t20.rotation[2]], [90]) && !near(t20.position, [6, 0, 0]) && near((await centre("US20b")), [t20.position[0] + 0.5, t20.position[1] + 1, t20.position[2] + 0.25]), `${tag} · …moved by «⌖» instead: written on its pose, turned as it was, drawn there`, t20);
+    ok(t20 && near([t20.rotation[2]], [90]) && !near(t20.position, [6, 0, 0]) && near((await centre("US20b")), [9, 0, 0.25]), `${tag} · …moved by «⌖» instead: written on its pose, turned as it was, its centre on the cursor`, t20);
     ok(shapeOf(gr, "US20b").length === 1 && JSON.stringify(gr.nodes.find((n) => n.id === "RM20b")) === rmBefore, `${tag} · …the pose on the proxy again, the RM as it was`);
     await shot("4-old-file-moved");
 

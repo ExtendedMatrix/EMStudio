@@ -730,6 +730,8 @@ export interface SpaceSceneOptions {
   onTransformMany?: (poses: Array<{ key: string; pose: Pose; pivot?: V3 | null }>) => void;
   /** MICRO-SPAZIO-3D-3 p.12 · what a container's automatic choice shows now */
   onAltState?: (group: string, shown: "tileset" | "models") => void;
+  /** MICRO-PT140 p.7b · an «automatic» container none of whose models loaded: its tileset is tried */
+  onAltFallback?: (group: string, name: string, models: number) => void;
   /** MICRO-TILESET-CONTENITORE p.3 · the strip's words for what a container
    *  draws («Survey2015 · automatico · tileset (livelli 4–7)»), and a call
    *  when they change (the N panel's line follows) */
@@ -1263,6 +1265,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       const altHiddenSince = new Map<string, number>();
       const altReleased = new Set<string>();
       const altWarming = new Set<any>();
+      const altFellBack = new Set<string>();
       const altInfo = new Map<string, { side: "tileset" | "models"; share: number | null; mode: string; line: string }>();
       /** the side an item of a container shows when it is (re)added: the
        *  container's manual mode, else the last side the distance chose (a
@@ -4620,7 +4623,19 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
           const prev = altState.get(gid);
           let which: "tileset" | "models";
           let share: number | null = null;
+          // MICRO-PT140 p.7b · none of its models could be drawn (missing, refused:
+          // not one still coming, nor one held for the person to decide): the
+          // tileset is tried, whatever the distance
+          const lost = g.mode === "auto" && g.models.length > 0 && !!tk && !(tl && rootFailed(tl))
+            && g.models.every((k) => { const d = drawn.get(k); return d?.as === "label" && d.item.state !== "resident"; });
+          if (!lost) altFellBack.delete(gid);
+          if (lost && !tl && altReleased.has(gid)) { altReleased.delete(gid); rebuild?.(); }
           if (g.mode === "models" || g.mode === "tileset") which = g.mode;
+          else if (lost && tl) {
+            which = "tileset";
+            altWarming.delete(tl);
+            if (!altFellBack.has(gid)) { altFellBack.add(gid); opts.onAltFallback?.(gid, g.name, g.models.length); }
+          }
           // MICRO tileset, shift e epoche (E.D. 25 Oct 2026) · a container with
           // no member drawn: its alternative is all there is (s3Dgraphy's
           // choose_alternative), and it must be drawn for its root to load

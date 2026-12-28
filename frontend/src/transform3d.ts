@@ -199,6 +199,23 @@ export function xfToPose(xf: Xf, pivot: V3 | null = null): Pose {
     scale: [xf.scale[0], xf.scale[2], xf.scale[1]],
   };
 }
+/** MICRO-PT140 · where the point `c` of the object's own frame (its box centre)
+ *  stands once the transform is applied, turned and scaled: in the data's axes. */
+export function centreAt(xf: Xf, c: V3): V3 {
+  const p = xfToPose(xf);   // as the scene draws it (`poseOfNode`)
+  const m = qmatrix(quatFromThreeEuler(p.rotation));
+  const w = [c[0] * p.scale[0], c[2] * p.scale[1], -c[1] * p.scale[2]];
+  const at = [0, 1, 2].map((i) => p.position[i] + m[i * 3] * w[0] + m[i * 3 + 1] * w[1] + m[i * 3 + 2] * w[2]);
+  return [at[0], -at[2], at[1]];
+}
+/** …and the same transform, rotation, scale and pivot kept, moved so that the
+ *  centre `c` stands at `target` (the data's axes). */
+export function withCentreAt(xf: Xf, c: V3, target: V3): Xf {
+  const now = centreAt(xf, c);
+  const d: V3 = [target[0] - now[0], target[1] - now[1], target[2] - now[2]];
+  const own: V3 = xf.up_axis === "Y" ? [d[0], d[2], -d[1]] : d;
+  return { ...xf, position: [0, 1, 2].map((i) => xf.position[i] + own[i]) as V3 };
+}
 /** A pose of the scene (three's axes) as the data writes it (Blender's, Z-up);
  *  with `pivot` (the object's box centre in its own frame) the transform is
  *  written about it. */
@@ -221,6 +238,8 @@ export function xfQuaternion(xf: Xf): Quat {
 }
 
 export const deg = (r: number): number => (r * 180) / Math.PI;
+/** MICRO-PT140 p.9c · a number shown with `d` decimals: a zero has no sign («-0.000») */
+export const fixed = (v: number, d: number): string => { const s = v.toFixed(d); return s[0] === "-" && Number(s) === 0 ? s.slice(1) : s; };
 export const rad = (d: number): number => (d * Math.PI) / 180;
 
 /**

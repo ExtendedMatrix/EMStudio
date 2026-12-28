@@ -389,7 +389,7 @@ export function registrationNodes(fit: Fit, points: readonly GcpPoint[], o: { cr
     const e: GcpPoint = { id: p.id, world: p.world.map(Number) as V3, observations: p.observations.map((x) => ({ image: x.image, pixel: [x.pixel[0], x.pixel[1]] as V2 })) };
     if (p.uncertainty != null) e.uncertainty = Number(p.uncertainty);
     if (p.local) e.local = p.local.map(Number) as V3;
-    if (p.local && used.size && !used.has(p.id)) e.excluded = true;
+    if (p.excluded || (p.local && used.size && !used.has(p.id))) e.excluded = true;
     return e;
   });
   const data: Record<string, unknown> = {};

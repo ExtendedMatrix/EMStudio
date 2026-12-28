@@ -49,6 +49,8 @@ export const isUnitType = (nt: unknown): boolean => UNIT_TYPES.has(String(nt ?? 
 
 const LINKED = "has_linked_resource", DOCUMENTATION = "has_documentation", RM = "has_representation_model", ON = "is_on_resource",
   FROM = "extracted_from", PROVENANCE = "has_data_provenance", COMBINES = "combines", PROPERTY = "has_property";
+/** the files a scene draws: a mesh, a tileset, a splat */
+const MODEL_FILE = /\.(glb|gltf|obj|ply|fbx|stl|dae|blend|3tz|b3dm|pnts|spz|splat|ksplat|sog|las|laz|e57)$|(^|\/)tileset\.json$|^blend:\/\//i;
 const uniq = <T,>(a: T[]): T[] => [...new Set(a)];
 
 export interface VisibleIndex {
@@ -58,6 +60,14 @@ export interface VisibleIndex {
    *  epoch, or of a find): those of each resource it holds and those bound to the
    *  RM itself — it may keep its file in its own `url` — `units_visible_in_rm` */
   unitsVisibleInRm(rmId: string): string[];
+  /** the documents of a representation model: those that publish it and those
+   *  that hold one of its files — `documents_of_rm` (MICRO-COL6) */
+  documentsOfRm(rmId: string): string[];
+  /** is it a 3D model — a resource an RM holds, one that says it (`3d_model`), or
+   *  whose address does? A unit links its photographs too (`has_linked_resource`):
+   *  «Visible in» names models only (MICRO-PT140 p.9a). Not in s3Dgraphy's
+   *  reading, which lists what the unit links as it is. */
+  isModel(id: string): boolean;
   /** the representation models whose file is that model */
   rmsOf(modelId: string): string[];
 }
@@ -113,12 +123,23 @@ export function visibleIndex(g: G): VisibleIndex {
     return uniq([...visible(rmId, [rmId]), ...models.flatMap(unitsVisibleIn)].map((r) => r.unit));
   };
 
+  const documentsOfRm = (rmId: string): string[] => {
+    const models = targets(rmId, LINKED).filter((x) => !isDoc(x) && !isRm(x));
+    return uniq([...sources(rmId, LINKED).filter(isDoc), ...sources(rmId, RM).filter(isDoc),
+      ...models.flatMap((m) => sources(m, LINKED).filter(isDoc))]);
+  };
+
+  const is3d = (id: string): boolean => {
+    const d = nodes.get(id)?.data ?? {};
+    return d.resource_type === "3d_model" || d.url_type === "3d_model" || sources(id, LINKED).some(isRm);
+  };
+  const isModel = (id: string): boolean => {
+    if (isRm(id) || is3d(id)) return true;
+    const d = nodes.get(id)?.data ?? {};
+    return [d.url, d.path, d.resolved_path, nodes.get(id)?.name].some((x) => MODEL_FILE.test(String(x ?? "").split(/[?#]/)[0]));
+  };
   const modelsShowing = (unitId: string): ShowingModel[] => {
     if (!isUnit(unitId)) return [];
-    const is3d = (id: string): boolean => {
-      const d = nodes.get(id)?.data ?? {};
-      return d.resource_type === "3d_model" || d.url_type === "3d_model" || sources(id, LINKED).some(isRm);
-    };
     const files = (place: string) => targets(place, LINKED).filter((x) => !isDoc(x) && !isRm(x));
     // a document holds its photographs too: only its 3D models
     const modelOfPlace = (place: string): string[] => (isRm(place) ? files(place) : isDoc(place) ? files(place).filter(is3d) : [place]);
@@ -138,7 +159,7 @@ export function visibleIndex(g: G): VisibleIndex {
     }
     return res;
   };
-  return { unitsVisibleIn, unitsVisibleInRm, modelsShowing, rmsOf: (m) => uniq(sources(m, LINKED).filter(isRm)) };
+  return { unitsVisibleIn, unitsVisibleInRm, documentsOfRm, isModel, modelsShowing, rmsOf: (m) => uniq(sources(m, LINKED).filter(isRm)) };
 }
 export const unitsVisibleIn = (g: G, modelId: string): VisibleUnit[] => visibleIndex(g).unitsVisibleIn(modelId);
 export const modelsShowing = (g: G, unitId: string): ShowingModel[] => visibleIndex(g).modelsShowing(unitId);

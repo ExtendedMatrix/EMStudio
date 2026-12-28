@@ -21,7 +21,7 @@ import { isStratigraphicType, nodeLabel, propertyLabel, typesOfClass } from "./r
 import { RELATION_CLAIMS } from "./table-views";
 import { sha1 } from "./sha1";
 import { epochsInTreeOrder } from "./outline";
-import { provIndex, resolveProvenance, type ProvRule } from "./provenance";
+import { isMoved, provIndex, resolveProvenance, type ProvRule } from "./provenance";
 import { t } from "./i18n";
 import { nextDocumentName } from "./naming";
 
@@ -178,14 +178,19 @@ export function buildTable(
     const meta: Record<string, CellMeta> = {};
     for (const [key, rule] of PV) {
       const p = resolveProvenance(pix, id, rule);
-      cells[key] = p.value == null ? "" : typeof p.value === "number" ? String(Math.round(p.value * 1000) / 1000) : p.value;
+      // a unit still existing has an open end; one another unit takes the place of
+      // says by which (MICRO-LG3, MICRO-COL6)
+      const open = p.bound === "open";
+      const moved = isMoved({ status: p.status ?? "" });
+      cells[key] = open ? t("pv.status.still_existing") : p.value == null ? "" : typeof p.value === "number" ? String(Math.round(p.value * 1000) / 1000) : p.value;
       // the limit of an epoch is not an end (MICRO-C-CORREZIONI-ED): «limite
       // dell'epoca II A.D.», not «da II A.D.»
-      const from = !p.level || p.level === "node" ? ""
+      const from = open ? t("pv.untilToday") : !p.level || p.level === "node" ? ""
+        : moved ? t("pv.status.moved", { unit: pix.name(p.origin) })
         : p.bound === "epoch_limit" ? t("pv.limitOf", { epoch: pix.name(p.limit_of ?? p.origin) })
           : t("pv.from", { node: pix.name(p.origin) });
       meta[key] = { inherited: !!p.level && p.level !== "node", level: p.level ?? "", origin: p.origin ?? "", from,
-        title: p.value == null ? `${t(`pv.rule.${rule}`)}: ${t("pv.none")}`
+        title: open ? `${t(`pv.rule.${rule}`)}: ${t("pv.status.still_existing")} · ${t("pv.untilToday")}` : p.value == null && !moved ? `${t(`pv.rule.${rule}`)}: ${t("pv.none")}`
           : `${t(`pv.rule.${rule}`)}: ${cells[key]} — ${p.level === "node" ? t("pv.own") : `${from} (${t(`pv.level.${p.level}`)})`}` };
     }
     return { cells, meta };
