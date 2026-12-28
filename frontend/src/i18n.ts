@@ -27567,7 +27567,7 @@ const IT: Dict = {
   "pv.why.endedUndated": "viva da {birth}, chiusa nell'epoca {end}{limit}, data della fine non indicata",
   "pv.why.limit": " (limite dell'epoca: {year})",
   "pv.why.endedNoEpoch": "viva da {birth}, chiusa da un continuity senza epoca",
-  "pv.why.still": "viva da {birth}, nessun continuity → ancora esistente, fino a oggi",
+  "pv.why.still": "viva da {birth}, nessun continuity → still existing, fino a oggi",
   "pv.why.since": "viva da {birth}",
   "pv.why.sinceUnknown": "viva",
   "pv.why.moved": "{since}, fino a {unit} che la sposta ({year})",
