@@ -96,6 +96,18 @@ ok(!pointInShape("triangle", tri, 3, 3), "the top-left corner of its box does NO
 ok(!pointInShape("triangle", tri, 87, 3), "the top-right corner does NOT either");
 ok(pointInShape("triangle", tri, 45, 2), "under the apex selects");
 
+// ── MICRO-PT144 · SE: the hourglass (visual rules 1.6.77) ───────────────────
+const hg = { x: 0, y: 0, w: 48, h: 64 };
+ok(pointInShape("hourglass", hg, 24, 4), "the upper triangle selects (under its base)");
+ok(pointInShape("hourglass", hg, 24, 60), "the lower, FULL triangle selects too");
+ok(!pointInShape("hourglass", hg, 3, 32), "the left notch at the waist does NOT");
+ok(!pointInShape("hourglass", hg, 45, 32), "the right notch does NOT either");
+ok(mod.pointNearShape("hourglass", hg, 22, 32, 3), "the waist is within the tolerance of the ink");
+ok(mod.outlineInset("hourglass", hg, "left", 32) === 24, "an edge from the side lands on the waist");
+ok(mod.outlineInset("hourglass", hg, "right", 0) === 0, "…and at a base, on the box side");
+ok(mod.outlineInset("hourglass", hg, "top", 10) === 0, "top and bottom are full edges");
+ok(mod.outlineInset("rectangle", hg, "left", 32) === 0, "no other shape moves its foot");
+
 // ── shapes that keep their box, on purpose ──────────────────────────────────
 ok(pointInShape("corner_brackets", tri, 2, 2), "USN answers for its extent");
 ok(pointInShape("corner_brackets", tri, 45, 16), "…including the middle");
@@ -113,7 +125,7 @@ ok(pointInShape("ellipse", tri, 45, 16), "the centre of an ellipse selects");
 ok(!pointInShape("ellipse", tri, 1, 1), "its box corner does not");
 
 // ── one geometry: the polygon a shape is drawn from is the one tested ───────
-for (const s of ["diamond", "triangle", "hexagon", "octagon", "parallelogram", "pentagon", "star", "rectangle"]) {
+for (const s of ["diamond", "triangle", "hourglass", "hexagon", "octagon", "parallelogram", "pentagon", "star", "rectangle"]) {
   const poly = polygonOf(s, tri);
   ok(Array.isArray(poly) && poly.length >= 3, `${s} has vertices`);
   // every vertex is on the boundary → a point nudged to the centroid is inside

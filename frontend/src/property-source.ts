@@ -16,6 +16,7 @@
  * the reading and `source_changed` speak of the same thing.
  */
 import type { DocumentStore } from "./model";
+import { rangeShown } from "./value-range";
 import type { EmEdge, EmNode } from "./types";
 import { addReading, extractorsOfProperty, ownersOf, IS_IN_PARADATA_NODEGROUP,
          type NewReading } from "./paradata-chain";
@@ -30,6 +31,8 @@ const dataOf = (n: EmNode | undefined): Record<string, unknown> => (n?.data ?? {
 /** The value of a property as s3Dgraphy reads it: `data.value`, else the
  *  description EMStudio wrote alone before both were kept together. */
 export function libraryValue(p: EmNode | undefined): string | null {
+  const r = rangeShown(p);   // MICRO-PT144 · a range: the library's text
+  if (r != null) return r;
   const v = dataOf(p).value;
   if (v !== undefined && v !== null && v !== "") return String(v);
   const d = String(p?.description ?? "").trim();

@@ -20,6 +20,7 @@
 // two are one; writing the description never moves the value, unless there is
 // no value (the EM writer that keeps it in the description alone).
 import type { EmDocument, EmNode } from "./types";
+import { hasRangeKey } from "./value-range";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,10 +45,12 @@ export function isProperty(n: Partial<EmNode> | undefined): boolean {
   return n?.node_type === "property";
 }
 
-/** the geometry property keeps its two places apart */
+/** the geometry property keeps its two places apart; so does a property with
+ *  a range (MICRO-PT144, s3Dgraphy MICRO-COL10): its value is the range, and a
+ *  description copied into `data.value` would read as a second value beside it */
 export function mirrorExempt(n: Partial<EmNode> | undefined): boolean {
   const t = String(dataOf(n).property_type || n?.name || "").trim().toLowerCase();
-  return t === "geometry";
+  return t === "geometry" || hasRangeKey(n as never);
 }
 
 function withValue(data: Record<string, unknown>, v: string): Record<string, unknown> {

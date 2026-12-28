@@ -13,8 +13,12 @@
 import { bareOrcid } from "./person-words";
 
 export type PersonVerification = "orcid" | "attested" | "unverified" | "corrected" | "unknown";
-export interface RoomPerson { orcid: string; name?: string; verification: PersonVerification | string; member: boolean }
-export interface RoomPeopleAnswer { room?: string; people?: Array<Partial<RoomPerson>>; stamps_unread?: unknown }
+/** MICRO-PT144 · `corrected_to`: the right iD, when `verification` is
+ *  `corrected` (stratigraph-server, E.D. 28 Dec 2026) — given only if the node gives it */
+export interface RoomPerson { orcid: string; name?: string; verification: PersonVerification | string; member: boolean; corrected_to?: string }
+/** `operations_unread`: the node could not read the room's register of
+ *  operations, and the list lacks its authors (present only then) */
+export interface RoomPeopleAnswer { room?: string; people?: Array<Partial<RoomPerson>>; stamps_unread?: unknown; operations_unread?: unknown }
 
 /** another reading only after this long, and this many at most in one stay */
 export const PEOPLE_GAP_MS = 20_000;
@@ -32,6 +36,8 @@ export interface RoomPeopleHost {
   changed(): void;
   /** the node could not read its stamps: only today's members are in the list */
   stampsUnread(room: string): void;
+  /** MICRO-PT144 · the same, for the register of the room's operations */
+  operationsUnread?(room: string): void;
   now?(): number;
   later?(fn: () => void, ms: number): void;
 }
@@ -110,11 +116,13 @@ export class RoomPeople {
     for (const p of got.people) {
       if (typeof p?.orcid !== "string" || !p.orcid.trim()) continue;
       this.people.set(keyOf(p.orcid), { orcid: bareOrcid(p.orcid), verification: String(p.verification ?? "unknown"), member: p.member !== false,
-        ...(typeof p.name === "string" && p.name.trim() ? { name: p.name.trim() } : {}) });
+        ...(typeof p.name === "string" && p.name.trim() ? { name: p.name.trim() } : {}),
+        ...(typeof p.corrected_to === "string" && p.corrected_to.trim() ? { corrected_to: bareOrcid(p.corrected_to) } : {}) });
     }
     for (const k of this.wanted) if (!this.people.has(k)) this.missed.add(k);
     this.wanted.clear();
     if (got.stamps_unread && this.more === 0) this.host.stampsUnread(room);
+    if (got.operations_unread && this.more === 0) this.host.operationsUnread?.(room);
     this.host.changed();
   }
 }

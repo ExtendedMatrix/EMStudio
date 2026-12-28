@@ -24,6 +24,7 @@ import { epochsInTreeOrder } from "./outline";
 import { isMoved, provIndex, resolveProvenance, type ProvRule } from "./provenance";
 import { t } from "./i18n";
 import { nextDocumentName } from "./naming";
+import { hasRangeKey, rangeShown, rangeUnit } from "./value-range";
 
 // ── deterministic identity (mirror of UnifiedXLSXImporter._mint) ────────────
 // Fixed namespace, copied verbatim from s3Dgraphy so ids computed here match the
@@ -452,10 +453,13 @@ export function buildTable(
         // left it. All three are the same fact, so all three are read — a
         // property that arrived from the library was showing an empty Value
         // column while the reading sat in the document all along.
-        VALUE: str(
+        // MICRO-PT144 · a range (`data.range`) is read as the library's text
+        VALUE: rangeShown(p) ?? str(
           (p as Record<string, unknown>).value ?? d.value ?? p.description ?? "",
         ),
-        UNITS: str(d.units ?? ""),
+        // the unit as the library reads it (`value_range.range_unit`: measure,
+        // `unit`, `units`): a property written with `unit` showed none
+        UNITS: rangeUnit(p) ?? "",
         COMBINER_REASONING: c.comb,
         PROVENANCE: c.prov,
       },
@@ -560,11 +564,16 @@ export function applyEdit(
         name: value,
         property_type: value,
       } as Partial<EmNode>);
-    else if (col === "VALUE")
-      store.updateNode(rowId, {
+    else if (col === "VALUE") {
+      // MICRO-PT144 · never a value beside a range: a value written over a
+      // range takes its place (the store's door, which drops `data.range`)
+      const p = store.node(rowId);
+      if (p && hasRangeKey(p)) store.setPropertyValue(rowId, value);
+      else store.updateNode(rowId, {
         value: value,
         description: value,
       } as Partial<EmNode>);
+    }
     return true;
   }
   return false;

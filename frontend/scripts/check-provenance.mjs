@@ -107,7 +107,7 @@ const E = (source, target, edge_type) => ({ id: `${source}__${edge_type}__${targ
 
 // ── MICRO-PT140 · the newer unit closes the older: s3Dgraphy's 34 cases ─────
 {
-  const { cases } = JSON.parse(readFileSync(new URL("../testdata/unit-successor-parity.json", import.meta.url), "utf8"));
+  const { cases } = JSON.parse(readFileSync(repoFile(new URL("../testdata/unit-successor-parity.json", import.meta.url)), "utf8"));
   M.setLocale("it");   // the library's words are Italian
   for (const c of cases) {
     const before = JSON.stringify(c.graph);
@@ -119,6 +119,38 @@ const E = (source, target, edge_type) => ({ id: `${source}__${edge_type}__${targ
       const p = M.resolveProvenance(ix, u, "absolute_time_end");
       eq({ value: p.value, level: p.level, origin: p.origin, bound: p.bound ?? null, limit_of: p.limit_of ?? null }, c.end[u], `${c.name} · the end of ${u}`);
     }
+    eq(M.datingWarnings(ix).map((w) => [w.rule, w.id, w.other, w.message]), c.warnings, `${c.name} · the warnings`);
+    eq(M.redundancyReport(ix).survive.flatMap((r) => r.epochs).sort(), c.clean, `${c.name} · what «Clean» takes away`);
+    const P = M.presenceIndex(doc);
+    for (const [ep, w] of Object.entries(c.presence)) {
+      const p = P(ep);
+      eq({ born: [...p.born].sort(), survive: p.survive.map((x) => x.id).sort() }, w, `${c.name} · who is in ${ep}`);
+    }
+    eq(JSON.stringify(c.graph), before, `${c.name} · nothing written`);
+  }
+  M.setLocale("en");
+}
+
+// ── MICRO-PT144 · a dated stratigraphic event dates the passage: s3Dgraphy's 38 cases (COL7, COL10) ──
+{
+  const { cases } = JSON.parse(readFileSync(repoFile(new URL("../testdata/event-passage-parity.json", import.meta.url)), "utf8"));
+  M.setLocale("it");   // the library's words are Italian
+  const P3 = (p) => ({ value: p.value, level: p.level, origin: p.origin, bound: p.bound ?? null, limit_of: p.limit_of ?? null });
+  for (const c of cases) {
+    const before = JSON.stringify(c.graph);
+    const doc = { graph: c.graph };
+    const ix = M.provIndex(doc);
+    for (const [u, w] of Object.entries(c.life)) {
+      const l = M.unitLife(ix, u);
+      eq(Object.fromEntries(Object.keys(w).map((k) => [k, l[k]])), w, `${c.name} · the life of ${u}`);
+    }
+    for (const [u, w] of Object.entries(c.start)) eq(P3(M.resolveProvenance(ix, u, "absolute_time_start")), w, `${c.name} · the start of ${u}`);
+    for (const [u, w] of Object.entries(c.end)) eq(P3(M.resolveProvenance(ix, u, "absolute_time_end")), w, `${c.name} · the end of ${u}`);
+    for (const [year, units] of Object.entries(c.states))
+      for (const [u, w] of Object.entries(units)) {
+        const st = M.unitState(ix, u, Number(year));
+        eq([st.state, st.label], w, `${c.name} · ${u} in ${year}`);
+      }
     eq(M.datingWarnings(ix).map((w) => [w.rule, w.id, w.other, w.message]), c.warnings, `${c.name} · the warnings`);
     eq(M.redundancyReport(ix).survive.flatMap((r) => r.epochs).sort(), c.clean, `${c.name} · what «Clean» takes away`);
     const P = M.presenceIndex(doc);

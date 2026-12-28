@@ -179,7 +179,8 @@ export const NODE_FAMILY_TABLE: NodeFamilyDef[] = [
     classes: ["DTCNode", "DTCProcessNode", "DTCAcquisitionNode", "DTCDeviceNode"],
     matrix: false, graph: true,
   },
-  { key: "narrative", classes: ["NarrativeNode", "TranslationNode"], matrix: false, graph: true },
+  // CommentNode, the working note (nodes 1.6.102): narrative_nodes in the datamodel
+  { key: "narrative", classes: ["NarrativeNode", "TranslationNode", "CommentNode"], matrix: false, graph: true },
   {
     key: "hdto",
     // the valuation and the declaration: hdto_nodes in the datamodel (MICRO-PT42)
@@ -268,7 +269,8 @@ export const EDGE_FAMILY_TABLE: EdgeFamilyDef[] = [
     edges: ["dtc_had_input", "dtc_had_output", "dtc_happened_on_device", "dtc_derived_from"],
     matrix: false, graph: true,
   },
-  { key: "narrative", edges: ["has_translation", "validated_by"], matrix: false, graph: true },
+  // is_about: a working note → what it speaks of (connections 1.6.89), the note's family
+  { key: "narrative", edges: ["has_translation", "validated_by", "is_about"], matrix: false, graph: true },
   {
     key: "hdto",
     edges: [

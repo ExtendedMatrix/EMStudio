@@ -4,7 +4,8 @@
 // on any document mutation (scenes are rebuilt then).
 import { visibleBoxOf, type Scene, type SceneEdge } from "./scene";
 import { continuityRoute } from "./continuity";
-import type { Box } from "./shape-geom";
+import { outlineInset, type Box } from "./shape-geom";
+import { nodeStyle } from "./palette";
 
 /**
  * TOCCARE · an edge starts and ends on what is DRAWN (`visibleBoxOf`), not on the
@@ -176,9 +177,12 @@ function routeOne(
   // same vertical band → horizontal route (ports are y coordinates here)
   const sy = acy;
   const ty = bcy;
+  // MICRO-PT144 · the foot on the OUTLINE, not on the box side (the hourglass)
+  const inset = (id: string, bx: Box, side: "left" | "right", y: number): number =>
+    outlineInset(nodeStyle(scene.byId.get(id)?.node.node_type).shape, bx, side, y);
   if (b.x + b.w / 2 >= a.x + a.w / 2) {
-    const x0 = a.x + a.w;
-    const x1 = b.x;
+    const x0 = a.x + a.w - inset(e.source, a, "right", sy);
+    const x1 = b.x + inset(e.target, b, "left", ty);
     if (Math.abs(sy - ty) < EPS || x1 <= x0)
       return [
         { x: x0, y: sy },
@@ -192,8 +196,8 @@ function routeOne(
       { x: x1, y: ty },
     ];
   }
-  const x0 = a.x;
-  const x1 = b.x + b.w;
+  const x0 = a.x + inset(e.source, a, "left", sy);
+  const x1 = b.x + b.w - inset(e.target, b, "right", ty);
   if (Math.abs(sy - ty) < EPS || x0 <= x1)
     return [
       { x: x0, y: sy },

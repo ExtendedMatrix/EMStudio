@@ -1,4 +1,5 @@
 import type { EmDocument, EmNode } from "./types";
+import { rangeShown } from "./value-range";
 
 import { liveNodes } from "./crdt";
 import { isAltLabel, altLabelText } from "./altlabels";
@@ -26,7 +27,7 @@ const str = (v: unknown): string => (v == null ? "" : String(v));
 
 /** A property's value, wherever the three writers put it (see em-data.ts). */
 const valueOf = (p: EmNode): string =>
-  str((p as Record<string, unknown>).value ?? p.data?.value ?? p.description);
+  rangeShown(p) ?? str((p as Record<string, unknown>).value ?? p.data?.value ?? p.description);   // MICRO-PT144 · a range: its text
 
 /**
  * AUDIT N7 · THE ORDER OF THE HITS: an EXACT name first, then a name that

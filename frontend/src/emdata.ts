@@ -962,6 +962,7 @@ function chronCells(cs: ChronState) {
     if (rule === "tpq" || rule === "taq") return `${rel ?? ruleLabel(rule)} ${src}${limit}`;
     if (rule === "epoch" || rule === "sub_epoch") return t("insp.time.rootLimit", { epoch: src });
     if (rule === "successor") return t("insp.time.successor", { node: src });
+    if (rule === "event") return t("insp.time.event", { node: src });   // MICRO-PT144
     return `${ruleLabel(rule)}${src ? " · " + src : ""}`;
   };
   const bound = (e: ChronEntry, side: "start" | "end"): string => {

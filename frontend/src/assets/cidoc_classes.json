@@ -463,6 +463,7 @@
    "note": "This class comprises identifiable expressions in natural language or languages.",
    "promote": [
     "narrative",
+    "comment",
     "translation"
    ]
   },
@@ -728,6 +729,7 @@
     "graph",
     "document",
     "narrative",
+    "comment",
     "translation",
     "annotation_region",
     "resource_file",

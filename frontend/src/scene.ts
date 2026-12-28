@@ -446,6 +446,11 @@ function pointInNodeShape(n: SceneNode, wx: number, wy: number, tol: number): bo
   if (drawsAsGlyph(type, data)) {
     const rect = visibleBoxOf(n);
     if (!pointNearRect(rect, wx, wy, tol)) return false;
+    // MICRO-PT144 · a glyph whose style names a polygon the ground layer does not
+    // cover whole: the SE hourglass's first layer is the EMPTY upper triangle
+    // only, so the full lower one was not clickable. The shape is the drawing.
+    const gs = nodeStyle(type).shape;
+    if (gs === "hourglass") return pointNearShape(gs, rect, wx, wy, tol);
     // SHIFT-A fase 6b · a glyph drawn from PATHS is touched on its drawing: the
     // first ground layer (`glyphContains`), with the same tolerance. A point in
     // the rect but off the silhouette — the corners around a disc — is not a

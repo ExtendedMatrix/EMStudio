@@ -590,7 +590,11 @@ function glyphSvg(type: string | null, x: number, y: number, w: number, h: numbe
   const dash = dashed ? ' stroke-dasharray="3.5 2"' : "";
   const common = `fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="1.4"${dash}`;
   const poly = polygonOf(st.shape, { x, y, w, h });
-  if (poly) return `<polygon points="${poly.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(" ")}" ${common}/>`;
+  // MICRO-PT144 · the SE hourglass: the lower triangle full, as in its icon
+  const low = st.shape === "hourglass"
+    ? `<polygon points="${[[x + w / 2, y + h / 2], [x + w, y + h], [x, y + h]].map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(" ")}" fill="${esc(stroke)}" stroke="none"/>`
+    : "";
+  if (poly) return `<polygon points="${poly.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(" ")}" ${common}/>` + low;
   if (st.shape === "ellipse" || st.shape === "circle")
     return `<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}" ${common}/>`;
   if (st.shape === "corner_brackets") {

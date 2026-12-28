@@ -18,6 +18,7 @@
  * drawn (`cornerMarkVisible`). Pure: the document in, `node id → mark key` out.
  */
 import rules from "./assets/em_visual_rules.json";
+import { rangeShown } from "./value-range";
 
 interface WhenProperty { qualia?: string[]; concepts?: string[]; values?: string[] }
 interface VariantSpec { of?: string; corner_mark?: string; when_property?: WhenProperty }
@@ -64,6 +65,8 @@ function conceptOf(n: { data?: Record<string, unknown> | null }): string | null 
 }
 
 function valueOf(n: { data?: Record<string, unknown> | null; value?: unknown }): string | null {
+  const r = rangeShown(n as never);   // MICRO-PT144 · a range: its text
+  if (r != null) return r;
   const v = (n as { value?: unknown }).value ?? n.data?.value;
   const s = typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim();
   return s || null;

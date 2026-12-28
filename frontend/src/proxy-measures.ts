@@ -22,6 +22,7 @@
  * (the measures the unit already has, each with its value, unit and source).
  */
 import qualiaRaw from "./assets/em_qualia_types.json";
+import { ownValue, rangeOf } from "./value-range";
 
 interface N { id: string; node_type?: string; name?: string; description?: string; data?: Record<string, unknown> | null; attributes?: Record<string, unknown> | null; removed?: unknown }
 interface E { id?: string; source: string; target: string; edge_type: string }
@@ -107,6 +108,9 @@ export function sameMeasure(a: unknown, aUnit: string | null | undefined, b: unk
 const dataOf = (n: N | undefined | null): Record<string, unknown> => (n?.data ?? {}) as Record<string, unknown>;
 /** the library's PropertyNode.value: `data.value`, else the description */
 export function propValue(p: N | undefined | null): unknown {
+  // MICRO-PT144 · a range is no number: never the middle, never its description
+  // (s3Dgraphy MICRO-COL10 — the recipe does not compute with it)
+  if (p && rangeOf(p as never)) return ownValue(p as never);
   const v = dataOf(p).value;
   if (v !== undefined && v !== null) return v;
   return p?.description ?? null;

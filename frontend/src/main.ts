@@ -1,4 +1,6 @@
 import "./style.css";
+import { rangeWarnings } from "./value-range";
+import { exportReportSentences, readExportReport } from "./foreign";
 // MICRO-SEG13 · first: its guard is the first capture listener of the page
 import { cloudSourcesOf } from "./cloud-source";
 import { floating, floatingOpen, guardFloating } from "./floating";
@@ -1274,7 +1276,7 @@ import { setSmoothPref, smoothPref } from "./smooth-normals";
 import { documentDating, entityEpoch, epochBounds, topEpochOf } from "./doc-dating";
 import { BADGE_RULES } from "./funnel";
 import { cleanRedundant, provIndexOf, provTitle, renderInheritedEpochs } from "./provenance-ui";
-import { datingWarnings, epochAttribution, isMoved, provIndex, redundancyReport, resolveProvenance, unitLife } from "./provenance";
+import { datingWarnings, epochAttribution, isLifeBearing, isMoved, provIndex, redundancyReport, resolveProvenance, unitLife, unitState } from "./provenance";
 import { type Qualia, expectedQualia, isActQuale, setRuntimeQualia, vocabularyFor } from "./vocab";
 import { versionBreakdown } from "./versions";
 import {
@@ -6240,6 +6242,7 @@ function renderInspectorInto(host: HTMLElement): void {
       epochMoves: (id) => renderEpochMoves(id),
       modelKind: (id) => renderModelKind(id) ?? (FM_ON ? pt8GisLayerSection(id) : null) ?? (FM_ON ? pt14WithPt9(id) : null),
       epochInstances: (id) => renderInstancesSection(id),
+      unitInYear: (id) => renderUnitInYear(id),
       onAddPhase: (epochId) => {
         const ph = store!.addPhase(epochId, (n) => t("l.phaseDefault", { n }));
         select(ph.id);
@@ -8800,7 +8803,7 @@ function visibleWords(st: DocumentStore, id: string): string {
   const nt = String(st.node(id)?.node_type ?? "");
   const few = (names: string[], more: string): string => names.length > 12 ? `${names.slice(0, 12).join(", ")} ${t(more, { n: String(names.length - 12) })}` : names.join(", ");
   if (isStratigraphicType(nt)) {
-    const ms = visibleOf(st).modelsShowing(id).filter((m) => visibleOf(st).isModel(m.model));   // MICRO-PT140 p.9a: a linked photograph is no model
+    const ms = visibleOf(st).modelsShowing(id);   // a linked photograph is no model: s3Dgraphy's filter, inside (MICRO-COL9)
     return ms.length ? t("pt137.visibleIn", { list: few(ms.map((m) => m.name), "pt137.moreModels") }) : "";
   }
   if (nt !== "representation_model") return "";
@@ -8836,7 +8839,7 @@ function renderVisibleLine(host: HTMLElement, st: DocumentStore, id: string): vo
   };
   const via = (v: readonly string[]) => v.map((x) => t(`pt137.via.${x}`)).join(" · ");
   if (isStratigraphicType(nt)) {
-    const ms = visibleOf(st).modelsShowing(id).filter((m) => visibleOf(st).isModel(m.model));   // MICRO-PT140 p.9a: a linked photograph is no model
+    const ms = visibleOf(st).modelsShowing(id);   // a linked photograph is no model: s3Dgraphy's filter, inside (MICRO-COL9)
     // the way in is the RM when the model has one (the Space, the epoch), else its file
     if (ms.length) line("pt137.visibleIn", ms.map((m) => ({ id: visibleOf(st).rmsOf(m.model)[0] ?? m.model, name: m.name, title: via(m.via) })), "pt137.moreModels", "visibleIn");
   } else {
@@ -12719,6 +12722,9 @@ function loadContainerDocument(
     return;
   }
   for (const w of parsed.warnings) toast(w);
+  // MICRO-PT144 (EXT1, EXT2) · the one warning of what is not known (and kept)
+  // stays in the Log too: a toast that follows (the studies of the file) covers it
+  if (parsed.keptSaid) logWarn(parsed.keptSaid);
 
   if (opts.additive) {
     // Integrate later: the graphs already open stay, the incoming ones are added
@@ -12833,6 +12839,8 @@ function loadContainerDocument(
   file.presentation = parsed.presentation && schemeNames(parsed.presentation).length ? parsed.presentation : null;
   // MICRO-U · and the vocabularies it declares (with its copy of their terms)
   file.vocabularies = parsed.vocabularies ?? null;
+  // MICRO-PT144 (EXT1, EXT2) · and what nobody here reads, to write it back
+  file.kept = parsed.kept ?? null;
   for (const member of parsed.members) {
     file.onDisk[member.id] = {
       ...(member.doc.graph as unknown as Record<string, unknown>),
@@ -15149,6 +15157,8 @@ function fileContainer(file: OpenFile | null, opts: { bump?: boolean } = {}): Re
     activeGraphId: activeSlot
       ? String((activeSlot.store.doc.graph as Record<string, unknown>).graph_id ?? activeSlot.id)
       : null,
+    // MICRO-PT144 (EXT1, EXT2) · nothing of the file is lost on the way back
+    kept: file?.kept ?? null,
   });
   if (devDropped.dropped || devDropped.authors.length) devSignaturesDropped.set(container, devDropped);
   if (opts.bump === false) return container;
@@ -15293,6 +15303,7 @@ const roomPeople = new RoomPeople({
   ask: (room) => nodeHttp(hubNodeUrl ?? "").people(room),
   changed: () => { renderHubRoster(); refreshInspector(); },
   stampsUnread: () => logInfo(t("person.stampsUnread")),
+  operationsUnread: () => logInfo(t("person.operationsUnread")),   // MICRO-PT144
 });
 setPersonResolver((id) => {
   const same = (x: string | null | undefined): boolean => !!x && bareOrcid(x) === id;
@@ -15314,7 +15325,10 @@ function roomPersonName(id: string): string | null {
 setPersonNote((id) => {
   const p = roomPeople.of(id);
   if (!p) return "";
-  return [p.name && p.verification === "unverified" ? t("person.unverified") : "", p.member ? "" : t("person.notMember")].filter(Boolean).join("\n");
+  return [p.name && p.verification === "unverified" ? t("person.unverified") : "",
+    // MICRO-PT144 · the iD was wrong: the node says the right one
+    p.verification === "corrected" ? (p.corrected_to ? t("person.correctedTo", { id: p.corrected_to }) : t("person.corrected")) : "",
+    p.member ? "" : t("person.notMember")].filter(Boolean).join("\n");
 });
 /** the roster as it is drawn: a person the frame knows only by iD, with the name the node gives */
 function namedPresence(state: PresenceState): PresenceState {
@@ -28954,6 +28968,8 @@ document.getElementById("btn-ttl")!.addEventListener("click", async () => {
       return;
     }
     const ttl = await res.text();
+    // MICRO-PT144 (EXT2) · what Turtle did not carry, said once the file is out
+    const exportSaid = exportReportSentences(readExportReport(res.headers.get("X-EM-Export-Report")), "Turtle");
     const filename = `${name.replace(/[^\w.-]+/g, "_")}.ttl`;
     if (isTauri()) {
       const path = await saveTtl(ttl, filename);
@@ -28967,6 +28983,7 @@ document.getElementById("btn-ttl")!.addEventListener("click", async () => {
       URL.revokeObjectURL(a.href);
       toast(t("io.exported", { fmt: "Turtle" }));
     }
+    if (exportSaid.length) { logInfo(exportSaid.join(" ")); toast(exportSaid.join(" ")); }
   } catch {
     toast(BRIDGE_UNREACHABLE);
   }
@@ -35884,9 +35901,14 @@ function inheritanceSources(st: DocumentStore): IssueSources["inheritance"] {
   const dating = datingWarnings(ix);
   const all = [...rep.servile.map((r) => ({ ...r, kind: "servile" as const })), ...rep.servile_differs.map((r) => ({ ...r, kind: "servile_differs" as const })),
     ...rep.survive.map((r) => ({ ...r, kind: "survive" as const })), ...rep.survive_contradicting.map((r) => ({ ...r, kind: "survive_contradicting" as const }))];
+  // MICRO-PT144 · the warnings of the ranges (s3Dgraphy `range_warnings`,
+  // MICRO-COL10), beside the dating ones: nothing corrected
+  const it = getLocale() === "it";
+  const ranges = rangeWarnings({ nodes: st.liveNodes(), edges: st.doc.graph.edges })
+    .map((w) => ({ rule: w.rule, id: w.id, message: it ? w.message : w.message_en, fix: null, other: w.owner ?? "" }));
   return {
     redundant: all,
-    dating,
+    dating: [...dating, ...ranges],
     epochName: (id) => ix.name(id),
     attributed: (id) => epochAttribution(ix, id).epochs,
     clean: (ids) => {
@@ -61432,6 +61454,8 @@ function studyContainerDoc(): Record<string, unknown> {
     activeGraphId: activeSlot
       ? String((activeSlot.store.doc.graph as Record<string, unknown>).graph_id ?? activeSlot.id)
       : null,
+    // MICRO-PT144 (EXT1) · a room is seeded with the whole study: nothing lost
+    kept: file?.kept ?? null,
   }) as unknown as Record<string, unknown>;
 }
 
@@ -90989,8 +91013,9 @@ function renderInstancesSection(unitId: string): HTMLElement | null {
     const ep = document.createElement("span");
     ep.className = "insp-inst-ep";
     // MICRO-PT140 · the epochs it LIVES in (computed: until the next one takes
-    // its place), not those written on it
-    const lived = r.first_epoch ? unitLife(provIndexOf(st), r.id).epochs : r.epochs;
+    // its place), not those written on it — since MICRO-PT144 the record's own
+    // `epochs`, as s3Dgraphy's `epoch_instances` gives them (MICRO-COL9)
+    const lived = r.epochs;
     ep.textContent = lived.length ? lived.map(nm).join(" · ") : "—";
     row.dataset.instEpochs = lived.join(" ");
     const who = document.createElement("span");
@@ -91304,6 +91329,55 @@ function renderPatternScale(nodeId: string): HTMLElement | null {
   wrap.className = "insp-pattern-wrap";
   wrap.append(box, ...(parents ? [parents] : []), ...(rep ? [rep] : []));
   return wrap;
+}
+
+/** MICRO-PT144 (s3Dgraphy MICRO-COL7) · the row «In the year»: a year typed,
+ *  and what the unit is then — the library's `unit_state`: there, not yet,
+ *  ended, undated, or «in corso: <SE>» while the event that closes it (or that
+ *  produces it) is going on. The year is the window's, not the document's: it
+ *  stays while the Inspector moves from unit to unit, and nothing is written.
+ *  Proposed, at first, the year the unit's event begins, when it has one. */
+let unitYear: number | null = null;
+function renderUnitInYear(unitId: string): HTMLElement | null {
+  if (!store) return null;
+  const st = store;
+  const n = st.node(unitId);
+  if (!n || !isLifeBearing(n)) return null;
+  const pix = provIndexOf(st);
+  const life = unitLife(pix, unitId);
+  const ev = life.end_event ?? life.start_event;
+  const row = document.createElement("div");
+  row.className = "insp-prop-row insp-year-row";
+  row.dataset.time = "year";
+  const lab = document.createElement("span");
+  lab.className = "insp-prop-rule";
+  lab.textContent = t("pv.year.label");
+  const inp = document.createElement("input");
+  inp.className = "insp-name-input insp-year-input";
+  inp.inputMode = "numeric";
+  inp.dataset.unitYear = unitId;
+  inp.placeholder = ev ? String(ev.start) : t("pv.year.placeholder");
+  inp.title = t("pv.year.hint");
+  if (unitYear != null) inp.value = String(unitYear);
+  const out = document.createElement("span");
+  out.className = "insp-prop-value insp-year-state";
+  out.dataset.unitState = unitId;
+  const say = (): void => {
+    const raw = inp.value.trim();
+    const y = raw === "" ? null : Number(raw.replace(",", "."));
+    unitYear = y != null && Number.isFinite(y) ? y : null;
+    if (unitYear == null) { out.textContent = ""; delete out.dataset.state; return; }
+    const s = unitState(provIndexOf(st), unitId, unitYear);
+    out.textContent = s.label;
+    out.dataset.state = s.state;
+    out.classList.toggle("insp-year-progress", s.state === "in_progress");
+    // the event's own colour, from the visual rules (SE), never written here
+    out.style.color = s.state === "in_progress" ? nodeStyle("SE").border : "";
+  };
+  inp.addEventListener("input", say);
+  say();
+  row.append(lab, inp, out);
+  return row;
 }
 
 function renderBrSection(brId: string): HTMLElement | null {

@@ -27,7 +27,7 @@
  */
 
 import type { EmNode } from "./types";
-import { isTextNode, PROMOTED_FROM, sectionLanguage } from "./crdt";
+import { EDGE_EXTRA_KEY, EDGE_KEYS, extraKeys, isTextNode, PROMOTED_FROM, sectionLanguage } from "./crdt";
 
 /** A CRDT operation as the relay understands it (`s3dgraphy.crdt`). */
 export interface HubOp {
@@ -371,6 +371,9 @@ export function opsForLocalChange(
       const attrs: Record<string, unknown> = {};
       for (const k of Object.keys(raw).sort()) if (!EDGE_CLOCK_KEYS.has(k)) attrs[k] = raw[k];
       if (Object.keys(attrs).length) op.attributes = attrs;
+      // MICRO-EXT1 · the edge's keys outside the format, carried apart
+      const extra = extraKeys(e, EDGE_KEYS);
+      if (Object.keys(extra).length) (op as Record<string, unknown>)[EDGE_EXTRA_KEY] = extra;
     }
     if (ts) op.ts = ts;
     out = [op];

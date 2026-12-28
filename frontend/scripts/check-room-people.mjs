@@ -26,6 +26,8 @@ const PEOPLE = [
   { orcid: BRUNO, name: "Bruno Secondo", verification: "unverified", member: true },
   { orcid: CARLA, name: "Carla Terza", verification: "attested", member: false },
   { orcid: DARIO, verification: "unknown", member: true },
+  // MICRO-PT144 · the iD was wrong: the node gives the right one
+  { orcid: "0000-0002-1111-2222", name: "Ezio Quinto", verification: "corrected", corrected_to: "https://orcid.org/0000-0002-1111-2223", member: true },
 ];
 let mode = "ok", people = PEOPLE, unread = false;
 const seen = [];
@@ -33,7 +35,7 @@ const server = createServer((req, res) => {
   seen.push({ url: req.url, auth: req.headers.authorization ?? null });
   const json = (c, o) => { res.writeHead(c, { "Content-Type": "application/json" }); res.end(JSON.stringify(o)); };
   if (mode !== "ok") return json(Number(mode), { detail: "no" });
-  json(200, { room: "scavo", people, ...(unread ? { stamps_unread: true } : {}) });
+  json(200, { room: "scavo", people, ...(unread ? { stamps_unread: true, operations_unread: "the register" } : {}) });
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -42,7 +44,7 @@ const make = (url = base) => {
   const s = { drawn: 0, said: 0, now: 0, queue: [] };
   const rp = new P.RoomPeople({
     ask: async (room) => { const r = await fetch(`${url}/v1/rooms/${room}/people`, { headers: { Authorization: "Bearer tok" } }); if (!r.ok) throw new Error(String(r.status)); return r.json(); },
-    changed: () => { s.drawn++; }, stampsUnread: () => { s.said++; }, now: () => s.now, later: (fn, ms) => { s.queue.push([fn, ms]); } });
+    changed: () => { s.drawn++; }, stampsUnread: () => { s.said++; }, operationsUnread: () => { s.ops = (s.ops ?? 0) + 1; }, now: () => s.now, later: (fn, ms) => { s.queue.push([fn, ms]); } });
   const go = async () => { const q = s.queue.splice(0); for (const [fn, ms] of q) { s.now += ms; fn(); } await turn(); return q.map((x) => x[1]); };
   return { rp, s, go };
 };
@@ -56,6 +58,8 @@ try {
     eq(rp.name(`https://orcid.org/${ANNA}`), "Anna Prima", "an iD written as a URI is the same person");
     eq([rp.name(DARIO), rp.of(DARIO)?.verification], [null, "unknown"], "no name in the answer: null, so the page writes the iD");
     eq([rp.of(BRUNO).verification, rp.of(CARLA).member], ["unverified", false], "unverified and no longer a member are kept as said");
+    eq([rp.of("0000-0002-1111-2222").verification, rp.of("0000-0002-1111-2222").corrected_to], ["corrected", "0000-0002-1111-2223"], "PT144 · corrected, with the right iD the node gives");
+    eq(rp.of(ANNA).corrected_to, undefined, "…and none where the node gives none");
     eq([s.drawn, s.said], [1, 0], "drawn again once; nothing in the Log");
     rp.unknown(ANNA); rp.unknown(DARIO); rp.unknown("not an iD"); eq(s.queue.length, 0, "a known person, one without a name, a word: no reading");
     people = [...PEOPLE, { orcid: NEW, name: "Nuova Voce", verification: "orcid", member: true }];
@@ -73,6 +77,7 @@ try {
     const { rp, s, go } = make();
     rp.enter("scavo"); await turn(); rp.unknown(NEW); await go();
     eq([s.said, seen.length], [1, 2], "stamps_unread: said once, not at each reading");
+    eq(s.ops, 1, "PT144 · operations_unread: said once too");
     unread = false;
   }
   for (const m of ["404", "403", "401"]) {

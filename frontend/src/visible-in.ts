@@ -65,8 +65,8 @@ export interface VisibleIndex {
   documentsOfRm(rmId: string): string[];
   /** is it a 3D model — a resource an RM holds, one that says it (`3d_model`), or
    *  whose address does? A unit links its photographs too (`has_linked_resource`):
-   *  «Visible in» names models only (MICRO-PT140 p.9a). Not in s3Dgraphy's
-   *  reading, which lists what the unit links as it is. */
+   *  «Visible in» names models only (MICRO-PT140 p.9a). s3Dgraphy's
+   *  `visible_in.is_model` since MICRO-COL9, applied by `modelsShowing`. */
   isModel(id: string): boolean;
   /** the representation models whose file is that model */
   rmsOf(modelId: string): string[];
@@ -154,6 +154,9 @@ export function visibleIndex(g: G): VisibleIndex {
     for (const rm of targets(unitId, RM)) if (isRm(rm)) cand.push(...modelOfPlace(rm));
     const res: ShowingModel[] = [];
     for (const model of uniq(cand)) {
+      // MICRO-PT144 · s3Dgraphy MICRO-COL9: a 3D model only — a photograph the
+      // unit links, or one it is drawn on, is not one
+      if (!isModel(model)) continue;
       const row = unitsVisibleIn(model).find((r) => r.unit === unitId);
       if (row) res.push({ model, name: nameOf(model), via: row.via });
     }

@@ -536,6 +536,12 @@ export function mergePayloads(mine: Payload, theirs: Payload): MergeOutcome {
     }
   }
 
+  // MICRO-EXT1 · what the format does not name: a key of an extension beside
+  // id/type/name/description/data. No clock dates it, so it settles as an
+  // edge's declarations do, commutatively (s3Dgraphy `merge_payloads`).
+  mergeDeclared(merged, extraKeys(mine, NODE_KEYS));
+  mergeDeclared(merged, extraKeys(theirs, NODE_KEYS));
+
   // created = the EARLIER creation (under one clock, the one spelling
   // `newerClock` picks); modified = the latest clock anywhere, at the second
   const cMine = creationStamp(mine);
@@ -969,11 +975,15 @@ export function applyOp(section: Section, op: CrdtOp): OpResult {
     };
     if (!edge.id) edge.id = `${edge.source}__${edge.edge_type}__${edge.target}`;
     const declared = declaredEdgeAttributes(op.attributes);
+    // MICRO-EXT1 · the edge's keys outside the format travel in `extra`, never
+    // over a key of the format (s3Dgraphy `EDGE_EXTRA_KEY`)
+    const extra = extraKeys(op[EDGE_EXTRA_KEY], EDGE_KEYS);
     const triple = `${edge.source}|${edge.edge_type}|${edge.target}`;
     for (const existing of edges) {
       if (`${existing.source}|${existing.edge_type}|${existing.target}` !== triple) continue;
       const attrs = ((existing.attributes ??= {}) as Record<string, unknown>);
       let learned = mergeDeclared(attrs, declared);
+      learned = mergeDeclared(existing, extra) || learned;
       // the relation was created by its OLDEST add, whichever arrives first:
       // without this two adds converge only in one order (a stamp, so at the
       // second: `editorialClock`)
@@ -999,6 +1009,7 @@ export function applyOp(section: Section, op: CrdtOp): OpResult {
       Object.assign(attrs, { created_at: stamp.ts, created_by: stamp.by });
     }
     if (Object.keys(attrs).length) edge.attributes = attrs;
+    Object.assign(edge, extra);
     edges.push(edge);
     return { applied: true, reason: "added", fields: [] };
   }
@@ -1033,6 +1044,21 @@ export function applyOp(section: Section, op: CrdtOp): OpResult {
  * come from the op's clock and `removed` from a `remove_edge`, so an op that
  * carried them would be forging a stamp. Same rule in s3dgraphy `crdt.py`.
  */
+/** MICRO-EXT1 · the keys the format gives a node and an edge; any other belongs
+ *  to whoever wrote it (an extension) and is kept. Same sets as s3Dgraphy
+ *  `foreign.NODE_KEYS` / `EDGE_KEYS`. */
+export const NODE_KEYS = new Set(["id", "node_type", "name", "description", "data"]);
+export const EDGE_KEYS = new Set(["id", "edge_type", "source", "target", "attributes"]);
+/** Where an `add_edge` op carries its edge's keys outside `EDGE_KEYS`. */
+export const EDGE_EXTRA_KEY = "extra";
+export function extraKeys(raw: unknown, known: Set<string>): Record<string, unknown> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(raw as Record<string, unknown>).sort())
+    if (!known.has(k)) out[k] = (raw as Record<string, unknown>)[k];
+  return out;
+}
+
 const EDGE_CLOCK_KEYS = new Set([REMOVED_KEY, "created_at", "created_by"]);
 function declaredEdgeAttributes(raw: unknown): Record<string, unknown> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};

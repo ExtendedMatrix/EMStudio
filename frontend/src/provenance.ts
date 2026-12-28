@@ -91,6 +91,9 @@ export class ProvIndex {
   graphMemo = new Map<ProvRule, string | null>();
   /** older unit → the units that `changed_from` it (`moves`), read once */
   moved: Map<string, Map<string, string>> | null = null;
+  /** MICRO-PT144 · the memos of the dated events (s3Dgraphy keeps them on its
+   *  EdgeIndex too: `_event_dates`, `_event_sequence`, `_passages`, `_passage_memo`) */
+  cache = new Map<string, unknown>();
   constructor(public doc: EmDocument) {
     for (const n of doc.graph.nodes) if (!removed(n as never)) this.nodes.set(n.id, n);
     for (const e of doc.graph.edges) {
@@ -384,6 +387,11 @@ function walk(ix: ProvIndex, n: EmNode, id: string, rule: ProvRule, seen: Set<st
   }
   const own = nodeGetter(ix, id, rule);
   if (own != null) return rec(own, "node", id, [id]);
+  // MICRO-PT144 · s3Dgraphy MICRO-COL7: one date alone is the whole event
+  if (nt === EVENT && TEMPORAL.has(rule)) {
+    const v = eventDates(ix, id)[rule === "absolute_time_start" ? 0 : 1];
+    if (v != null) return rec(v, "node", id, [id]);
+  }
   const kind = servileKind(n);
   if (kind === "servile") {
     const real = mastersOf(ix, id).filter((x) => x.id !== id);
@@ -446,16 +454,26 @@ function walk(ix: ProvIndex, n: EmNode, id: string, rule: ProvRule, seen: Set<st
     if (life.status === "still_existing" || (life.status === "undated" && life.real && !continuitiesOf(ix, id).length))
       return rec(null, "life", id, [id], { status: "still_existing", bound: "open" });
   }
-  // MICRO-LG3 · a real unit is born in its first epoch: one it survives in
-  // (observed in a campaign) is not its beginning
-  if (rule === "absolute_time_start" && isLifeBearing(n) && unitFamily(nt) === "real")
-    lanes = ix.targets(id, "has_first_epoch").filter((x) => ix.isEpoch(x));
+  if (rule === "absolute_time_start" && isLifeBearing(n)) {
+    // MICRO-PT144 · s3Dgraphy MICRO-COL7: born when the event that produced it ends
+    const born = birthEvent(ix, id);
+    if (born) return rec(born.end, "life", born.id, [id, born.id]);
+    // MICRO-LG3 · a real unit is born in its first epoch: one it survives in
+    // (observed in a campaign) is not its beginning
+    if (unitFamily(nt) === "real") lanes = ix.targets(id, "has_first_epoch").filter((x) => ix.isEpoch(x));
+  }
   return swimlane(ix, rule, id, lanes) ?? graphLevel();
 }
 
 // ── the life of a unit (unit_life.py) ──────────────────────────────────────
 
-export type LifeWarningRule = "changed_from_undated" | "changed_from_too_early" | "continuity_after_changed_from";
+export type LifeWarningRule = "changed_from_undated" | "changed_from_too_early" | "continuity_after_changed_from"
+  // MICRO-PT144 · s3Dgraphy MICRO-COL7: the dated events
+  | "event_outside_epoch" | "event_ends_before_it_begins" | "event_and_own_start" | "event_and_continuity";
+/** a dated stratigraphic event as `unit_life` gives it (`_event_label`): the
+ *  label is the library's, in its two languages; the page says it with
+ *  `t("pv.state.in_progress")` */
+export interface LifeEvent { id: string; name: string; start: number; end: number; label: string; label_en: string; older?: string }
 export interface LifeWarning { rule: LifeWarningRule; unit: string; other: string; message: string }
 
 export interface Life {
@@ -469,11 +487,15 @@ export interface Life {
    *  (still existing: it reaches today), «successor» (the beginning of the unit
    *  that takes its place; `end_limit_of` is then the epoch whose START gives
    *  the year, null when the successor has a date of its own) */
-  end_kind: "dated" | "epoch_limit" | "open" | "successor" | null; end_limit_of: string | null;
+  end_kind: "dated" | "epoch_limit" | "open" | "successor" | "event" | null; end_limit_of: string | null;
   /** the unit that takes its place, when it is what closes it */
   successor: string | null;
   /** what the rule of the successor could not decide or had to set aside */
   warnings: LifeWarning[];
+  /** MICRO-PT144 (s3Dgraphy MICRO-COL7) · the dated event that ends the unit
+   *  (`end_kind` «event», `end_origin` the SE), the one that produced it, and
+   *  the year that one ends (when the unit is born) */
+  end_event: LifeEvent | null; start_event: LifeEvent | null; start_value: number | null;
 }
 
 /** closed by the unit that takes its place (s3Dgraphy `unit_life.MOVED`) */
@@ -610,6 +632,266 @@ export function moves(ix: ProvIndex): Map<string, Map<string, string>> {
   return out;
 }
 
+// ── MICRO-PT144 · the stratigraphic event dates the passage (s3Dgraphy MICRO-COL7, MICRO-COL10) ──
+//
+// With `N is_after SE is_after O` and readable dates on the SE — its own
+// `absolute_time_start` / `absolute_time_end`, one alone counts for both — O ends
+// when the event begins and N is born when it ends, when the graph already says
+// that O ends: `N changed_from O`, or a BR of O linked to that SE by any edge. A
+// date that contradicts an epoch is set aside with a warning; an SE without
+// dates changes nothing. O is there in every epoch that begins BEFORE the event
+// (MICRO-COL10). s3Dgraphy `unit_life.py`, read here line by line.
+
+const EVENT = "SE";
+
+const memo = <T>(ix: ProvIndex, key: string, make: () => T): T => {
+  if (ix.cache.has(key)) return ix.cache.get(key) as T;
+  const v = make();
+  ix.cache.set(key, v);
+  return v;
+};
+
+/** `(start, end)` written ON the event (never its epoch): one date alone counts
+ *  for both; `[null, null]` without dates, or when it ends before it begins */
+export function eventDates(ix: ProvIndex, se: string): [number, number] | [null, null] {
+  return memo(ix, `ed\u0000${se}`, () => {
+    let s = temporalProperty(ix, se, "absolute_time_start"), e = temporalProperty(ix, se, "absolute_time_end");
+    s = s ?? e; e = e ?? s;
+    return s == null || e == null || s > e ? [null, null] : [s, e];
+  });
+}
+
+/** what every event `is_after` (below) and what `is_after` it (above) */
+function eventSequence(ix: ProvIndex): { below: Map<string, string[]>; above: Map<string, string[]> } {
+  return memo(ix, "seq", () => {
+    const below = new Map<string, string[]>(), above = new Map<string, string[]>();
+    const add = (m: Map<string, string[]>, k: string, v: string): void => {
+      const l = m.get(k) ?? m.set(k, []).get(k)!;
+      if (!l.includes(v)) l.push(v);
+    };
+    for (const es of ix.out.values()) for (const e of es) {
+      const [nu, old] = e.edge_type === "is_after" ? [e.source, e.target] : e.edge_type === "is_before" ? [e.target, e.source] : ["", ""];
+      if (!nu) continue;
+      if (ix.nt(nu) === EVENT) add(below, nu, old);
+      if (ix.nt(old) === EVENT) add(above, old, nu);
+    }
+    return { below, above };
+  });
+}
+
+/** every event that PRODUCES a unit out of another, dated or not:
+ *  `newer is_after event is_after older` and `newer changed_from older` */
+export function passages(ix: ProvIndex): { event: string; older: string; newer: string }[] {
+  return memo(ix, "passages", () => {
+    const { below, above } = eventSequence(ix);
+    const out: { event: string; older: string; newer: string }[] = [];
+    if (!below.size || !above.size) return out;
+    for (const [old, newer] of moves(ix)) for (const nu of newer.keys())
+      for (const [se, bl] of below) if (bl.includes(old) && (above.get(se) ?? []).includes(nu)) out.push({ event: se, older: old, newer: nu });
+    return out;
+  });
+}
+
+function eventLabel(ix: ProvIndex, se: string, start: number, end: number): LifeEvent {
+  const name = ix.name(se);
+  return { id: se, name, start, end, label: `in corso: ${name}`, label_en: `in progress: ${name}` };
+}
+
+const eventWarning = (unit: string, se: string, rule: LifeWarningRule, message: string): LifeWarning =>
+  ({ rule, unit, other: se, message });
+
+/** the year a unit begins with a date of its own: written on it, else the end
+ *  of the event that produced it */
+function begins(ix: ProvIndex, id: string): number | null {
+  return ownStart(ix, id) ?? birthEvent(ix, id)?.end ?? null;
+}
+
+/** the warning of an event that ends before it begins, or null */
+function undatedOrWrong(ix: ProvIndex, unit: string, se: string): LifeWarning | null {
+  const s = temporalProperty(ix, se, "absolute_time_start"), e = temporalProperty(ix, se, "absolute_time_end");
+  if (s == null || e == null || s <= e) return null;
+  return eventWarning(unit, se, "event_ends_before_it_begins",
+    t("pv.msg.event_ends_before_it_begins", { n: ix.name(se), e: fmtYear(e), s: fmtYear(s) }));
+}
+
+interface Passage { start: number; end: number; first: string; last: string; events: [number, number, string][] }
+
+const tupleLess = (a: [number, number, string], b: [number, number, string]): number =>
+  a[0] - b[0] || a[1] - b[1] || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0);
+
+/** the dated events between `old` and `nu` (`nu changed_from old`): the older
+ *  ends at the earliest beginning, the newer is born at the latest end */
+function passage(ix: ProvIndex, old: string, nu: string): { rec: Passage | null; warnings: LifeWarning[] } {
+  return memo(ix, `pa\u0000${old}\u0000${nu}`, () => {
+    const { starts, ends } = epochBounds(ix);
+    const kept: [number, number, string][] = [];
+    const warnings: LifeWarning[] = [];
+    for (const p of passages(ix)) {
+      if (p.older !== old || p.newer !== nu) continue;
+      const se = p.event;
+      const [s, e] = eventDates(ix, se);
+      if (s == null || e == null) {
+        const wrong = undatedOrWrong(ix, old, se);
+        if (wrong) warnings.push(wrong);
+        continue;
+      }
+      const n = ix.name(se), a = ix.name(old), b = ix.name(nu);
+      let begin = begins(ix, old);
+      if (begin == null) { const bo = birthOf(ix, old); begin = bo != null ? starts.get(bo) ?? null : null; }
+      if (begin != null && s < begin) {
+        warnings.push(eventWarning(old, se, "event_outside_epoch",
+          t("pv.msg.event_before_older", { n, s: fmtYear(s), a, begin: fmtYear(begin) })));
+        continue;
+      }
+      const born = birthOf(ix, nu);
+      const lo = born != null ? starts.get(born) : undefined, hi = born != null ? ends.get(born) : undefined;
+      if ((lo != null && e < lo) || (hi != null && e > hi)) {
+        warnings.push(eventWarning(old, se, "event_outside_epoch",
+          t("pv.msg.event_outside_newer", { n, e: fmtYear(e), ep: ix.name(born), b })));
+        continue;
+      }
+      kept.push([s, e, se]);
+    }
+    let rec: Passage | null = null;
+    if (kept.length) {
+      const sorted = [...kept].sort(tupleLess);
+      const [s, , first] = sorted[0];
+      const [e, last] = kept.map(([, e2, se]) => [e2, se] as [number, string])
+        .reduce((x, y) => (y[0] > x[0] || (y[0] === x[0] && y[1] > x[1]) ? y : x));
+      rec = { start: s, end: e, first, last, events: sorted };
+      const own = ownStart(ix, nu);
+      if (own != null && own !== e)
+        warnings.push(eventWarning(old, last, "event_and_own_start",
+          t("pv.msg.event_and_own_start", { b: ix.name(nu), own: fmtYear(own), n: ix.name(last), e: fmtYear(e) })));
+    }
+    return { rec, warnings };
+  });
+}
+
+/** the dated event that produced `id` (the last to end, when several did) */
+export function birthEvent(ix: ProvIndex, id: string): LifeEvent | null {
+  return memo(ix, `be\u0000${id}`, () => {
+    const olders = [...new Set(passages(ix).filter((p) => p.newer === id).map((p) => p.older))];
+    const found: [number, string, string][] = [];
+    for (const old of olders) { const r = passage(ix, old, id).rec; if (r) found.push([r.end, r.last, old]); }
+    if (!found.length) return null;
+    const cmp = (a: [number, string, string], b: [number, string, string]): number =>
+      a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0);
+    const [, se, old] = found.reduce((x, y) => (cmp(y, x) > 0 ? y : x));
+    const [s, e] = eventDates(ix, se);
+    return { ...eventLabel(ix, se, s!, e!), older: old };
+  });
+}
+
+/** the dated event a continuity (BR) of `id` is linked to by any edge: the unit
+ *  ends when it begins. Not an event the unit itself is above */
+function continuityEvent(ix: ProvIndex, id: string, br: string): { event: { se: string; start: number; end: number } | null; warnings: LifeWarning[] } {
+  const linked = [...new Set([...(ix.out.get(br) ?? []).map((e) => e.target), ...(ix.inn.get(br) ?? []).map((e) => e.source)])];
+  const { above } = eventSequence(ix);
+  const { starts, ends } = epochBounds(ix);
+  const kept: [number, string, number][] = [];
+  const warnings: LifeWarning[] = [];
+  for (const se of linked) {
+    if (ix.nt(se) !== EVENT || (above.get(se) ?? []).includes(id)) continue;
+    const [s, e] = eventDates(ix, se);
+    if (s == null || e == null) {
+      const wrong = undatedOrWrong(ix, id, se);
+      if (wrong) warnings.push(wrong);
+      continue;
+    }
+    const n = ix.name(se), a = ix.name(id);
+    let begin = begins(ix, id);
+    if (begin == null) { const bo = birthOf(ix, id); begin = bo != null ? starts.get(bo) ?? null : null; }
+    if (begin != null && s < begin) {
+      warnings.push(eventWarning(id, se, "event_outside_epoch",
+        t("pv.msg.event_before_older", { n, s: fmtYear(s), a, begin: fmtYear(begin) })));
+      continue;
+    }
+    const eps = ix.targets(br, "has_first_epoch").filter((x) => ix.isEpoch(x) && starts.has(x));
+    if (eps.length && !eps.some((x) => starts.get(x)! <= s && (ends.get(x) == null || s <= ends.get(x)!))) {
+      const ep = eps.reduce((x, y) => (starts.get(y)! > starts.get(x)! ? y : x));
+      warnings.push(eventWarning(id, se, "event_outside_epoch",
+        t("pv.msg.event_outside_continuity", { n, s: fmtYear(s), ep: ix.name(ep), a })));
+      continue;
+    }
+    kept.push([s, se, e]);
+  }
+  if (!kept.length) return { event: null, warnings };
+  const [s, se, e] = kept.reduce((x, y) => (y[0] < x[0] || (y[0] === x[0] && (y[1] < x[1] || (y[1] === x[1] && y[2] < x[2]))) ? y : x));
+  const own = continuityDate(ix, br);
+  if (own != null) {
+    if (own !== s)
+      warnings.push(eventWarning(id, se, "event_and_continuity",
+        t("pv.msg.event_and_continuity", { a: ix.name(id), own: fmtYear(own), n: ix.name(se), s: fmtYear(s) })));
+    return { event: null, warnings };
+  }
+  return { event: { se, start: s, end: e }, warnings };
+}
+
+/** the units whose end is read from more than their own continuity: those
+ *  another `changed_from` and those with a BR linked to an event (where the
+ *  warnings of the two rules are) */
+export function closedUnits(ix: ProvIndex): string[] {
+  const out = new Set<string>(moves(ix).keys());
+  for (const id of ix.nodes.keys()) {
+    if (ix.nt(id) !== "BR") continue;
+    const outs = ix.out.get(id) ?? [];
+    const linked = [...outs.map((e) => e.target), ...(ix.inn.get(id) ?? []).map((e) => e.source)];
+    if (linked.some((o) => ix.nt(o) === EVENT))
+      for (const e of outs) if (isLifeBearing(ix.node(e.target))) out.add(e.target);
+  }
+  return [...out];
+}
+
+/** the year up to which a unit closed by a dated event is there: the beginning
+ *  of the event, or the end written on the unit when it is earlier */
+function untilEvent(ix: ProvIndex, id: string, start: number): number {
+  const own = temporalProperty(ix, id, "absolute_time_end");
+  return own == null ? start : Math.min(start, own);
+}
+
+/** does the older unit live in `epoch`, its birth apart? Before the successor's
+ *  epoch and, closed by a dated event, in every epoch that begins before it */
+function livesIn(ix: ProvIndex, epoch: string, succ: Successor, until: number | null): boolean {
+  const { starts } = epochBounds(ix);
+  return beforeSuccessor(ix, epoch, succ) || (until != null && starts.has(epoch) && starts.get(epoch)! < until);
+}
+
+/** what a unit is in a year (s3Dgraphy `unit_state`, MICRO-COL7): `in_progress`
+ *  while the event that closes it, or the one that produces it, is going on —
+ *  «in corso: <SE>»; the year an event begins closes the older, the year it
+ *  ends the newer is there; the limit of an epoch is still inside it */
+export type UnitStateKind = "not_yet" | "alive" | "ended" | "in_progress" | "unknown";
+export function unitState(ix: ProvIndex, id: string, year: number): { state: UnitStateKind; event: string | null; label: string } {
+  const node = ix.node(id);
+  const state = (kind: UnitStateKind, ev: LifeEvent | null = null, older: string | null = null, newer: string | null = null) => {
+    let event = ev;
+    const rec = event && older && newer ? passage(ix, older, newer).rec : null;
+    if (rec && rec.start <= year && year < rec.end) {
+      const now = rec.events.find((x) => x[0] <= year && year < x[1]);
+      event = now ? eventLabel(ix, now[2], now[0], now[1]) : event;
+    } else if (rec || (event && !(event.start <= year && year < event.end))) event = null;
+    if (event) return { state: "in_progress" as const, event: event.id, label: t("pv.state.in_progress", { name: event.name }) };
+    return { state: kind, event: null, label: t(`pv.state.${kind}`) };
+  };
+  if (!node || !isLifeBearing(node)) return state("unknown");
+  const life = unitLife(ix, id);
+  const start = resolveProvenance(ix, id, "absolute_time_start"), end = resolveProvenance(ix, id, "absolute_time_end");
+  const s = start.value as number | null, e = end.value as number | null;
+  if (s != null && year < s) {
+    const ev = life.start_event;
+    return state("not_yet", ev && start.origin === ev.id ? ev : null, ev?.older ?? null, id);
+  }
+  if (e != null) {
+    const limit = end.bound === "epoch_limit";
+    if (year > e || (year === e && !limit)) {
+      const ev = life.end_event;
+      return state("ended", ev && end.origin === ev.id ? ev : null, id, life.successor);
+    }
+  } else if (s == null) return state("unknown");
+  return state("alive");
+}
+
 interface Successor {
   unit: string; relation: string; own: number | null; epoch: string | null; epochStart: number | null;
   /** the two are born in one epoch */
@@ -618,6 +900,8 @@ interface Successor {
   value: number | null; limitOf: string | null;
   /** false: born in one epoch, and nothing says when in it */
   dated: boolean;
+  /** MICRO-PT144 · the dated events between the two (`_passage`), or null */
+  event: Passage | null;
 }
 
 function birthOf(ix: ProvIndex, id: string): string | null {
@@ -634,12 +918,17 @@ function successorOf(ix: ProvIndex, id: string): { succ: Successor | null; warni
   const { starts, ends } = epochBounds(ix);
   const birth = birthOf(ix, id);
   const b0 = birth != null ? starts.get(birth) ?? null : null;
-  const aOwn = ownStart(ix, id);
+  const aOwn = begins(ix, id);
   const aStart = aOwn ?? b0;
   const found: Successor[] = [];
   const warnings: LifeWarning[] = [];
   for (const [nu, relation] of newer) {
-    const own = ownStart(ix, nu), epoch = birthOf(ix, nu);
+    const pass = passage(ix, id, nu);                     // MICRO-COL7
+    warnings.push(...pass.warnings);
+    const event = pass.rec;
+    let own = begins(ix, nu);
+    const epoch = birthOf(ix, nu);
+    if (event) own = event.start;
     const es = epoch != null ? starts.get(epoch) ?? null : null;
     const together = epoch != null && (epoch === birth || (es != null && es === b0));
     const vars = { nu: ix.name(nu), old: ix.name(id) };
@@ -652,7 +941,7 @@ function successorOf(ix: ProvIndex, id: string): { succ: Successor | null; warni
         message: t("pv.msg.changed_from_too_early", { ...vars, a: fmtYear(own), b: fmtYear(aStart) }) });
       continue;
     }
-    const base = { unit: nu, relation, own, epoch, epochStart: es, together };
+    const base = { unit: nu, relation, own, epoch, epochStart: es, together, event };
     if (own != null) found.push({ ...base, value: own, limitOf: null, dated: true });
     else if (together || (aOwn != null && es! <= aOwn)) {
       // somewhere in that epoch: its beginning is not the year of the newer
@@ -676,7 +965,7 @@ function beforeSuccessor(ix: ProvIndex, epoch: string, succ: Successor): boolean
   const { starts, ends } = epochBounds(ix);
   const s = starts.get(epoch);
   if (s == null) return epoch !== succ.epoch;
-  if (succ.epochStart != null) return s < succ.epochStart;
+  if (succ.epochStart != null) return s < succ.epochStart && (succ.event == null || s < succ.own!);
   if (succ.own == null) return false;
   const e = ends.get(epoch);
   return s < succ.own && (e == null || e <= succ.own);
@@ -688,7 +977,13 @@ function beforeSuccessor(ix: ProvIndex, epoch: string, succ: Successor): boolean
 function continuitySide(ix: ProvIndex, id: string, br: string, succ: Successor): "before" | "after" | "same" {
   const { starts, ends } = epochBounds(ix);
   const es = succ.epochStart;
-  const date = continuityDate(ix, br) ?? removalCutOf(ix, id, br)?.date ?? null;
+  let date = continuityDate(ix, br);
+  if (date == null) {
+    const event = continuityEvent(ix, id, br).event;
+    if (event && succ.event && event.se === succ.event.first) return "same";   // one act: the event both are linked to
+    const cut = event ? null : removalCutOf(ix, id, br);
+    date = event ? event.start : cut ? cut.date : null;
+  }
   if (date != null) {
     if (succ.own != null) return date < succ.own ? "before" : date > succ.own ? "after" : "same";
     if (es == null) return "same";
@@ -716,8 +1011,13 @@ export function unitLife(ix: ProvIndex, id: string): Life {
   const out: Life = { unit: id, real: unitFamily(n?.node_type) === "real", birth: null, end_epoch: null, continuity: null,
     status: "undated", epochs: [], why: "", declared: [], redundant: [], contradicting: [],
     end_value: null, end_origin: null, end_chain: [], end_dated: false, end_kind: null, end_limit_of: null,
-    successor: null, warnings: [] };
+    successor: null, warnings: [], end_event: null, start_event: null, start_value: null };
   if (!n) return out;
+  // MICRO-PT144 · the dated event that produced it (s3Dgraphy MICRO-COL7)
+  if (isLifeBearing(n)) {
+    const born = birthEvent(ix, id);
+    if (born) { out.start_event = born; out.start_value = born.end; }
+  }
   const declared = ix.targets(id, "survive_in_epoch").filter((x) => ix.isEpoch(x));
   out.declared = declared;
   const { starts, ends } = epochBounds(ix);
@@ -735,11 +1035,24 @@ export function unitLife(ix: ProvIndex, id: string): Life {
     brs = brs.filter((b) => side.get(b) === "before");
     if (brs.length) succ = null;   // taken away before being put back
   }
-  if (succ) out.successor = succ.unit;
+  // MICRO-COL10 · the year of the event that closes it: the unit is there until then
+  let until: number | null = null;
+  if (succ) {
+    out.successor = succ.unit;
+    if (succ.event) until = untilEvent(ix, id, succ.event.start);
+  }
   const closeBySuccessor = (s: Successor, birth: string | null): void => {
     const vars = { birth: nm(birth), unit: nm(s.unit), year: s.value != null ? fmtYear(s.value) : "", epoch: nm(s.epoch),
       limit: s.value != null ? t("pv.why.limit", { year: fmtYear(s.value) }) : "" };
     const since = birth != null ? t("pv.why.since", vars) : t("pv.why.sinceUnknown");
+    if (s.event) {
+      const se = s.event.first;
+      const [es, ee] = eventDates(ix, se);
+      Object.assign(out, { status: "moved", end_value: s.event.start, end_origin: se, end_chain: [id, s.unit, se],
+        end_dated: true, end_kind: "event", end_limit_of: null, end_event: eventLabel(ix, se, es!, ee!),
+        why: t("pv.why.movedEvent", { since, event: nm(se), year: fmtYear(s.event.start), unit: nm(s.unit) }) } satisfies Partial<Life>);
+      return;
+    }
     Object.assign(out, { status: s.dated ? "moved" : "moved_undated", end_value: s.value, end_origin: s.unit,
       end_chain: [id, s.unit], end_dated: s.own != null,
       end_kind: s.dated ? "successor" : s.value != null ? "epoch_limit" : null, end_limit_of: s.limitOf,
@@ -753,7 +1066,20 @@ export function unitLife(ix: ProvIndex, id: string): Life {
     if (succ) {
       const s = succ;
       closeBySuccessor(s, null);
-      out.contradicting = declared.filter((d) => !out.real || !beforeSuccessor(ix, d, s));
+      out.contradicting = declared.filter((d) => !out.real || !livesIn(ix, d, s, until));
+      return out;
+    }
+    // no birth, but a BR linked to a dated event: the end is known
+    for (const b of brs) {
+      const ce = continuityEvent(ix, id, b);
+      out.warnings = [...out.warnings, ...ce.warnings];
+      if (ce.event && out.real) {
+        const { se, start, end } = ce.event;
+        Object.assign(out, { continuity: b, status: "ended", end_value: start, end_origin: se, end_chain: [id, b, se],
+          end_dated: true, end_kind: "event", end_event: eventLabel(ix, se, start, end),
+          why: t("pv.why.eventNoBirth", { event: nm(se), year: fmtYear(start) }) } satisfies Partial<Life>);
+        break;
+      }
     }
     return out;
   }
@@ -764,21 +1090,34 @@ export function unitLife(ix: ProvIndex, id: string): Life {
       if (endEpoch == null || (starts.get(ep) ?? 0) > (starts.get(endEpoch) ?? 0)) { endEpoch = ep; br = b; }
   if (br == null && brs.length) br = brs[0];
   out.continuity = br; out.end_epoch = endEpoch;
+  // MICRO-COL7 · the event its BR is linked to
+  let event: { se: string; start: number; end: number } | null = null;
+  if (br != null) {
+    const ce = continuityEvent(ix, id, br);
+    event = ce.event;
+    out.warnings = [...out.warnings, ...ce.warnings];
+    if (event && !succ) until = untilEvent(ix, id, event.start);
+  }
   const b0 = starts.get(birth);
-  const top = endEpoch != null ? starts.get(endEpoch) : out.real ? Infinity : b0;
+  const top = event && (endEpoch == null || !starts.has(endEpoch)) ? event.start
+    : endEpoch != null ? starts.get(endEpoch) : out.real ? Infinity : b0;
   const epochs = [birth];
   // epochs without dates: the life cannot be computed, the survivals written on
   // the unit are its only word (neither redundant nor contradicting)
   let undatedLanes = b0 == null || top == null;
   if (succ) {
     // every epoch from the birth to the one the successor is born in, that one
-    // left out (the birth stays, also when it is the same)
+    // left out (the birth stays, also when it is the same); with a dated event,
+    // to the one the event begins in (MICRO-COL10)
     undatedLanes = b0 == null;
-    const pool = b0 == null ? declared : [...starts].filter(([, s]) => s >= b0).map(([e]) => e);
-    for (const e of pool) if (!epochs.includes(e) && beforeSuccessor(ix, e, succ)) epochs.push(e);
+    const s = succ;
+    const pool = b0 == null ? declared : [...starts].filter(([, v]) => v >= b0).map(([e]) => e);
+    for (const e of pool) if (!epochs.includes(e) && livesIn(ix, e, s, until)) epochs.push(e);
   } else if (undatedLanes) { for (const d of declared) if (!epochs.includes(d)) epochs.push(d); }
-  else for (const [eid, s] of starts) if (b0! <= s && s <= top! && !epochs.includes(eid)) epochs.push(eid);
-  if (endEpoch != null && !epochs.includes(endEpoch)) epochs.push(endEpoch);
+  else for (const [eid, v] of starts)
+    if (b0! <= v && !epochs.includes(eid) && (event == null ? v <= top! : v < until! || (v <= top! && v < event.start))) epochs.push(eid);
+  if (endEpoch != null && !epochs.includes(endEpoch) && (event == null || !starts.has(endEpoch) || starts.get(endEpoch)! < event.start))
+    epochs.push(endEpoch);
   const mothers = epochMothers(ix);
   let grow = true;
   while (grow) {
@@ -800,10 +1139,14 @@ export function unitLife(ix: ProvIndex, id: string): Life {
     out.contradicting = declared.filter((d) => !epochs.includes(d));
   } else if (br != null) {
     const date = continuityDate(ix, br);
-    const cut = date == null ? removalCutOf(ix, id, br) : null;
+    const cut = date == null && event == null ? removalCutOf(ix, id, br) : null;
     if (date != null) {
       Object.assign(out, { status: "ended", end_value: date, end_origin: br, end_chain: [id, br], end_dated: true,
         end_kind: "dated", why: t("pv.why.ended", { birth: nm(birth), date: fmtYear(date) }) });
+    } else if (event) {
+      Object.assign(out, { status: "ended", end_value: event.start, end_origin: event.se, end_chain: [id, br, event.se],
+        end_dated: true, end_kind: "event", end_event: eventLabel(ix, event.se, event.start, event.end),
+        why: t("pv.why.endedEvent", { birth: nm(birth), event: nm(event.se), year: fmtYear(event.start) }) } satisfies Partial<Life>);
     } else if (cut?.date != null) {
       Object.assign(out, { status: "ended", end_value: cut.date, end_origin: cut.cut, end_chain: [id, br, cut.cut], end_dated: true,
         end_kind: "dated", why: t("pv.why.cut", { birth: nm(birth), cut: nm(cut.cut), date: fmtYear(cut.date) }) });
@@ -1043,7 +1386,8 @@ export function datingWarnings(ix: ProvIndex): DatingWarning[] {
   }
   // MICRO-COL6 · what the rule «the newer unit closes the older» could not
   // decide or had to set aside; no cure of its own
-  for (const old of moves(ix).keys()) for (const w of unitLife(ix, old).warnings)
+  // MICRO-PT144 · …and of the dated events (s3Dgraphy `closed_units`)
+  for (const old of closedUnits(ix)) for (const w of unitLife(ix, old).warnings)
     out.push({ rule: w.rule, id: old, name: ix.name(old), other: w.other, other_name: ix.name(w.other), message: w.message, fix: null });
   for (const r of redundancyReport(ix).servile_differs)
     out.push({ rule: "servile_vs_master", id: r.id, name: r.name, other: r.master!, other_name: r.master_name!,

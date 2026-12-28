@@ -472,7 +472,9 @@ export function declaredOf(v: unknown): DeclaredProfile[] {
   const out: DeclaredProfile[] = [];
   for (const e of Array.isArray(v) ? v : []) {
     if (!e || typeof e !== "object" || !(e as { iri?: unknown }).iri) continue;
-    const d = { iri: String((e as { iri: unknown }).iri), version: String((e as { version?: unknown }).version ?? "") };
+    // MICRO-PT144 (EXT1) · an entry's other keys (an extension's own) go back as written
+    const d = { ...JSON.parse(JSON.stringify(e)) as Record<string, unknown>,
+                iri: String((e as { iri: unknown }).iri), version: String((e as { version?: unknown }).version ?? "") };
     if (!out.some((x) => x.iri === d.iri && x.version === d.version)) out.push(d);
   }
   return out;

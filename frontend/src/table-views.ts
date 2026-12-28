@@ -20,6 +20,7 @@
  * derived state, and its provenance is the stratigraphic relations themselves.
  */
 import { isLifeBearing, provIndex, unitLife, type ProvIndex } from "./provenance";
+import { rangeShown } from "./value-range";
 import type { EmDocument, EmNode } from "./types";
 import type { FacetDef, FacetRow, FacetValue } from "./facets";
 import type { Issue } from "./issues";
@@ -143,7 +144,7 @@ export interface Chain {
 }
 
 const propValue = (p: EmNode): string =>
-  str((p as Record<string, unknown>).value ?? p.data?.value ?? p.description);
+  rangeShown(p) ?? str((p as Record<string, unknown>).value ?? p.data?.value ?? p.description);   // MICRO-PT144 · a range: its text
 const propType = (p: EmNode): string =>
   str((p as Record<string, unknown>).property_type ?? p.data?.property_type ?? p.name);
 

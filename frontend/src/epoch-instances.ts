@@ -34,7 +34,9 @@
  * transform, hatted to the same asset. No geometry is copied.
  */
 import type { EmDocument, EmEdge, EmNode } from "./types";
+import { rangeShown } from "./value-range";
 import { allowedEdgeTypes, canonicalEdgeType } from "./rules";
+import { isLifeBearing, provIndex, unitLife } from "./provenance";
 
 export interface InstancePlacement {
   /** the node that holds it: a find's model, the shape of the pose, an old RM */
@@ -48,7 +50,12 @@ export interface EpochInstance {
   name: string;
   node_type: string | null;
   first_epoch: string | null;
+  /** MICRO-PT144 (s3Dgraphy MICRO-COL9) · the epochs the unit LIVES in, from
+   *  `unitLife`, oldest first, mothers included; a unit with no birth epoch, or
+   *  with no life of its own, has what is written */
   epochs: string[];
+  /** the epochs written on it (`has_first_epoch`, then `survive_in_epoch`) */
+  written_epochs: string[];
   conservation_state: string | null;
   placements: InstancePlacement[];
   /** the id of its own `geometry` property (the proxy), or null */
@@ -97,6 +104,8 @@ const yearOf = (v: unknown): number | null => {
 /** a property's value as s3Dgraphy's PropertyNode reads it: data.value, else
  *  the description */
 function propValue(p: EmNode): string | null {
+  const r = rangeShown(p, false);   // MICRO-PT144 · s3Dgraphy shown_value
+  if (r != null) return r;
   const v = (p.data as Record<string, unknown> | undefined)?.value;
   if (v != null && v !== "") return String(v);
   return p.description != null && p.description !== "" ? String(p.description) : null;
@@ -159,7 +168,7 @@ export function epochInstances(doc: EmDocument, nodeId: string): EpochInstance[]
     const shape = geoms.length ? shapesOf(geoms[0]).find((s) => !isPose(s)) ?? null : null;
     return {
       id, name: String(node.name ?? id), node_type: node.node_type ?? null,
-      first_epoch: first[0] ?? null, epochs: [...new Set([...first, ...surv])],
+      first_epoch: first[0] ?? null, epochs: [...new Set([...first, ...surv])], written_epochs: [...new Set([...first, ...surv])],
       conservation_state: states.length ? propValue(states[0]) : null,
       placements, geometry: geoms[0]?.id ?? null, geometry_from: null,
       conservation_property: states[0]?.id ?? null, shape,
@@ -178,6 +187,14 @@ export function epochInstances(doc: EmDocument, nodeId: string): EpochInstance[]
     records.forEach((o, j) => { if (o.geometry && (!best || Math.abs(j - i) < best[0] || (Math.abs(j - i) === best[0] && j < best[1]))) best = [Math.abs(j - i), j]; });
     r.geometry_from = best ? records[(best as [number, number])[1]].id : null;
   });
+  // MICRO-PT144 · s3Dgraphy MICRO-COL9: the epochs it lives in, computed; the
+  // written ones beside them (the edges are not touched)
+  const ix = records.some((r) => r.first_epoch) ? provIndex(doc) : null;
+  if (ix) for (const r of records) {
+    if (!r.first_epoch || !isLifeBearing(byId.get(r.id))) continue;
+    const lived = unitLife(ix, r.id).epochs;
+    if (lived.length) r.epochs = [...lived];
+  }
   return records;
 }
 

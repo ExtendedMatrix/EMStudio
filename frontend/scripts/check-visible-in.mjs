@@ -5,7 +5,7 @@
 //   node scripts/check-visible-in.mjs   (needs ../../s3Dgraphy/.venv, read only)
 import * as esbuild from "esbuild"; import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { skip } from "./esito.mjs";
+import { repoFile, skip } from "./esito.mjs";
 const FE = new URL("..", import.meta.url).pathname, S3D = path.join(FE, "../../s3Dgraphy"), PY = path.join(S3D, ".venv/bin/python");
 if (!fs.existsSync(PY)) skip("venv", "the whole check");
 const b = await esbuild.build({ entryPoints: [path.join(FE, "src/visible-in.ts")], bundle: true, format: "esm", write: false, logLevel: "silent", loader: { ".json": "json" } });
@@ -61,5 +61,15 @@ json.dump(out, open(sys.argv[1] + "/out.json", "w"))
   eq(seen, ["ANN: annotation", "ALL: annotation+linked_resource+documentation+representation_model", "LNK: linked_resource", "DCM: documentation", "OLD: representation_model"],
     "synthetic · the four ways, each unit once; no tombstone, no absent unit, no removed edge");
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+// MICRO-PT144 · s3Dgraphy's shared cases (MICRO-COL9): «Visible in» names 3D models only
+{
+  const { cases } = JSON.parse(fs.readFileSync(repoFile(path.join(FE, "testdata/models-showing-parity.json")), "utf8"));
+  eq(cases.length, 8, "models-showing-parity · the eight shared cases");
+  for (const c of cases) {
+    const ix = V.visibleIndex(c.graph);
+    eq(ix.modelsShowing(c.ask), c.expect, `parity · ${c.name}`);
+    for (const [id, want] of Object.entries(c.is_model)) eq(ix.isModel(id), want, `parity · ${c.name}: is ${id} a model`);
+  }
+}
 console.log(`check-visible-in: ${n} readings compared, ${bad} different`);
 process.exit(bad ? 1 : 0);

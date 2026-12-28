@@ -1,20 +1,20 @@
 {
-  "digest": "sha256:9d708fdf7e27776b5aa13c825b3bc5a43d063a086882e48dea27ae3337c3c509",
+  "digest": "sha256:aac5177f77887dbc76a59ad59e5bbdb43c2ac1e9f6a867ee94c9a5963fd898fc",
   "versions": {
-    "nodes": "1.6.100",
-    "node_registry": "1.6.100",
-    "connections": "1.6.88",
-    "visual_rules": "1.6.76",
+    "nodes": "1.6.106",
+    "node_registry": "1.6.106",
+    "connections": "1.6.91",
+    "visual_rules": "1.6.79",
     "qualia": "1.6.39",
-    "translations": "1.48"
+    "translations": "1.51"
   },
   "digests": {
-    "nodes": "sha256:c1b5081ac3bd9c15482920b830ba8f89f02479014a7c2e7d324a8970aeea540c",
-    "node_registry": "sha256:ea311ef9be057fdbf0bc7a0ff6f7004e15aa8781567e7f745624fc1e01b03ae0",
-    "connections": "sha256:b33ceeb13f1c3092404e200afb35f4c751780fbb5c92f7fb172634175787fa13",
-    "visual_rules": "sha256:8e43ca28d7ed3e72ee5010d604a91941432b7e6d609e9b4c01da8ab00cb5cb09",
+    "nodes": "sha256:2ee051180bcd97302b3291c8ad937ff67817c2bd8b9f4b2236c3a980b661b17f",
+    "node_registry": "sha256:975970aa1ed977ddf6d9e6f65a1ac70f9f5ee2f4b3c370b9f1108674a2547a06",
+    "connections": "sha256:3262918fdad9cf04fcc40f4881ba84a38cdb790d5ea0f42ea9b126db8775c286",
+    "visual_rules": "sha256:4b115233e91096f8c53aea350e8a64ac31cdf9c11992bf122216e4c1deed63ea",
     "qualia": "sha256:e67e65c09dc805298c91024d8a71e5a75d207259d8845d4fe750acb10ca42460",
-    "translations": "sha256:b51d63e4e15e87f36da209fd1088dc39fefa8f635b32f38970fe63b0b7646c07"
+    "translations": "sha256:db0f09b312c7d110f2edcbec2c358117d7bdc6d5e0eb8521c70951d0ea425457"
   },
   "files": {
     "nodes": "s3Dgraphy_node_datamodel.json",
@@ -24,6 +24,6 @@
     "qualia": "em_qualia_types.json",
     "translations": "datamodel_translations.json"
   },
-  "s3dgraphy": "1.6.0.dev250",
+  "s3dgraphy": "1.6.0.dev251",
   "_note": "written by scripts/sync-datamodels.sh; checked by scripts/check-datamodel.mjs. Never edit by hand."
 }

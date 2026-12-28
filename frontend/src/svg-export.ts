@@ -99,6 +99,12 @@ function shapeSvg(n: SceneNode): string {
         [x + w / 2, y + h],
         [x, y + h / 2],
       ]);
+    case "hourglass": {
+      // MICRO-PT144 · SE: the two triangles, the lower one full (visual rules 1.6.77)
+      const top = [[x, y], [x + w, y], [x + w / 2, y + h / 2]];
+      const low = [[x + w / 2, y + h / 2], [x + w, y + h], [x, y + h]];
+      return poly(top) + poly(low).replace(`fill="${st.fill}"`, `fill="${st.border}"`);
+    }
     case "triangle":
       return poly([
         [x + w / 2, y],

@@ -120,9 +120,11 @@ const edgeTypes = [...R.edgeTypeNames(), R.GENERIC_EDGE];
   // MICRO-PT125 · the types of nodes 1.6.6x–1.6.8x and connections 1.6.6x–1.6.8x (the HDT-O valuations, the
   // community, the CIDOC entity, the landscape units, the samples and bags, and their edges), compared apart too
   const LATER_N = ["UT", "UT0", "district", "community", "cidoc_entity", "sample", "finds_bag", "heritage_valuation",
-    "heritage_declaration", "hdto:HC3_Tangible_Heritage_Entity", "hdto:HC4_Intangible_Heritage_Entity"];
+    "heritage_declaration", "hdto:HC3_Tangible_Heritage_Entity", "hdto:HC4_Intangible_Heritage_Entity",
+    // MICRO-PT144 · the working note (nodes 1.6.102) and its edge (connections 1.6.89)
+    "comment"];
   const LATER_E = ["is_comparable_to", "values", "regards_as_origin", "had_target", "initiated", "terminated", "studied_specifically",
-    "identified_with", "is_referred_to_by", "has_sub_resource", "sampled_from", "collected_from", "taken_out_of", "is_in_district", "is_observed_in"];
+    "identified_with", "is_referred_to_by", "has_sub_resource", "sampled_from", "collected_from", "taken_out_of", "is_in_district", "is_observed_in", "is_about"];
   const NEW_N = new Set(["horizon", "periodization", "landscape_surface", ...LATER_N]), NEW_E = new Set(["is_in_periodization", ...LATER_E]);
   const hidden = (vis, all = false) => ({
     n: nodeTypes.filter((t) => (all || !NEW_N.has(t)) && (() => { const l = F.nodeLeaf(t); return l && !vis.has(l); })()).sort(),
@@ -138,9 +140,10 @@ const edgeTypes = [...R.edgeTypeNames(), R.GENERIC_EDGE];
   // MICRO-PT125 · the later ones: the Matrix shows the landscape units (units of a survey) and the community (with the
   // authors, as rights); it hides the samples and bags, the HDT-O nodes and the CIDOC entities, as their families say
   const mh = hidden(F.defaultVisibleLeaves("matrix"), true);
-  eq(mh.n.filter((t) => LATER_N.includes(t)), ["cidoc_entity", "finds_bag", "hdto:HC3_Tangible_Heritage_Entity", "hdto:HC4_Intangible_Heritage_Entity",
+  // (MICRO-PT144: the working note too, with the narrative, as its family says — not on the Matrix by default)
+  eq(mh.n.filter((t) => LATER_N.includes(t)), ["cidoc_entity", "comment", "finds_bag", "hdto:HC3_Tangible_Heritage_Entity", "hdto:HC4_Intangible_Heritage_Entity",
     "heritage_declaration", "heritage_valuation", "sample"], "the Matrix's defaults for the node types born after the snapshot");
-  eq(mh.e.filter((t) => LATER_E.includes(t)), ["collected_from", "had_target", "has_sub_resource", "identified_with", "initiated", "is_comparable_to",
+  eq(mh.e.filter((t) => LATER_E.includes(t)), ["collected_from", "had_target", "has_sub_resource", "identified_with", "initiated", "is_about", "is_comparable_to",
     "is_referred_to_by", "regards_as_origin", "sampled_from", "studied_specifically", "taken_out_of", "terminated", "values"],
     "…and for the edge types (the district and «is observed in» shown with the landscape units)");
   eq(F.nodeFamilyOf("landscape_surface"), "georef", "a landscape surface is with the georeference");

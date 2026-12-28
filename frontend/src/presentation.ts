@@ -79,7 +79,7 @@ export function readPresentation(doc: unknown): { presentation: Presentation; wa
   let active = r[ACTIVE_KEY] ?? {};
   if (typeof active !== "object" || Array.isArray(active)) { warnings.push(`${PRESENTATION_KEY}.${ACTIVE_KEY}: not an object; ignored`); active = {}; }
   for (const [gid, name] of Object.entries(active as Record<string, unknown>)) {
-    if (typeof name !== "string" || !(name in out.colour_schemes)) { warnings.push(`graph «${gid}»: active colour scheme «${String(name)}» is not in the file; ignored`); continue; }
+    if (typeof name !== "string" || !(name in out.colour_schemes)) { warnings.push(`graph «${gid}»: active colour scheme «${String(name)}» is not in the file; not used, kept`); continue; }
     out.active_colour_scheme[gid] = name;
   }
   return { presentation: out, warnings };

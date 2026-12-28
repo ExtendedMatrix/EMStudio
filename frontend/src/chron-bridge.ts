@@ -24,8 +24,10 @@ import type { EmDocument } from "./types";
 
 /** `continuity` = a dated continuity closes it; `successor` = the unit that
  *  `changed_from` it takes its place (MICRO-COL6), source that unit, relation
- *  the edge (`changed_from` / `changed_to`) */
-export type ChronRule = "written" | "cited" | "epoch" | "sub_epoch" | "continuity" | "successor" | "contained" | "tpq" | "taq";
+ *  the edge (`changed_from` / `changed_to`); `event` = a dated stratigraphic
+ *  event dates the passage (MICRO-COL7): the older ends when it begins, the
+ *  newer is born when it ends — source the SE, relation `is_after` */
+export type ChronRule = "written" | "cited" | "epoch" | "sub_epoch" | "continuity" | "successor" | "event" | "contained" | "tpq" | "taq";
 
 /** One node's entry of `Graph.chronology()` (s3Dgraphy). */
 export interface ChronEntry {

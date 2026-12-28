@@ -3467,6 +3467,15 @@ def _gis_store_route(handler, route, raw):
     handler._json({"ok": True, "path": dest, "cached": False, "bytes": len(raw)})
 
 
+
+def _export_report_header(report) -> str:
+    """MICRO-PT144 (EXT2) · the library's ExportReport as a header value: ASCII
+    JSON (a header is latin-1), read by the page for «Non portato: …»."""
+    try:
+        return json.dumps(report.as_dict(), ensure_ascii=True, separators=(",", ":"))
+    except Exception:                    # noqa: BLE001 — a report never fails an export
+        return "{}"
+
 #: MICRO-PL15 · the table of POST routes: route → fn(handler, route, raw).
 #: New routes enter here; the chains of `if` below keep the routes of before.
 POST_ROUTES = {r: _py_route for r in ("/py/session", "/py/run", "/py/resume",
@@ -3837,7 +3846,7 @@ def make_handler(api):
             # MICRO-OTTIMIZZA-3 · `ETag`: the tile cache's key of an archive
             self.send_header("Access-Control-Expose-Headers",
                              "Content-Range, Accept-Ranges, Content-Length, X-EM-File, X-EM-Tile, "
-                             "ETag, Last-Modified, X-EM-Thumb")
+                             "ETag, Last-Modified, X-EM-Thumb, X-EM-Export-Report")
 
         def do_OPTIONS(self):
             if not self._gate():
@@ -11719,7 +11728,9 @@ def make_handler(api):
                 graph, warnings = api.load_emjson(doc)
                 for w in warnings:
                     sys.stderr.write(f"  [bridge] warning: {w}\n")
-                graphml = api.graph_to_graphml(graph).encode("utf-8")
+                # MICRO-PT144 (EXT2) · what GraphML did not carry, said by the library
+                graphml, report = api.graph_to_graphml_with_report(graph)
+                graphml = graphml.encode("utf-8")
             except Exception as exc:  # pragma: no cover — surface to the UI
                 import traceback
                 traceback.print_exc()
@@ -11733,6 +11744,7 @@ def make_handler(api):
             self.send_header("Content-Type", "application/xml")
             self.send_header(
                 "Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header("X-EM-Export-Report", _export_report_header(report))
             self.send_header("Content-Length", str(len(graphml)))
             self.end_headers()
             self.wfile.write(graphml)
@@ -12486,7 +12498,10 @@ def make_handler(api):
                     sys.stderr.write(f"  [bridge] warning: {w}\n")
                 # api.project_ttl raises MissingDependency (ImportError) if rdflib
                 # is not bundled — map that to a clear 501, everything else 500.
-                ttl = api.project_ttl(graph).encode("utf-8")
+                # MICRO-PT144 (EXT2) · …and what RDF did not carry (the working
+                # notes are left out by choice: the report says it as a choice)
+                ttl, report = api.project_ttl_with_report(graph)
+                ttl = ttl.encode("utf-8")
             except ImportError as exc:
                 self._fail(
                     501, f"TTL export unavailable — rdflib not bundled in the bridge ({exc})")
@@ -12504,6 +12519,7 @@ def make_handler(api):
             self.send_header("Content-Type", "text/turtle")
             self.send_header(
                 "Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header("X-EM-Export-Report", _export_report_header(report))
             self.send_header("Content-Length", str(len(ttl)))
             self.end_headers()
             self.wfile.write(ttl)

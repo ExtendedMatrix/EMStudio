@@ -26,6 +26,7 @@
  * bug that shows up as "the wrong document saved over the right one".
  */
 
+import type { Kept } from "./foreign";
 import type { Presentation } from "./presentation";
 import type { VocabSection } from "./vocab-terms";
 import { shownCode } from "./hdto";
@@ -277,6 +278,9 @@ export interface OpenFile {
   /** MICRO-U · the vocabularies the file declares (and its copy of their terms,
    *  when `embed`): read with it, recomputed when it is written (vocab-terms.ts) */
   vocabularies?: VocabSection | null;
+  /** MICRO-PT144 (EXT1, EXT2) · what the file says outside its graphs and
+   *  nobody here reads (foreign.ts): written back with it, as it was */
+  kept?: Kept | null;
 }
 
 /** Inside the desktop shell (Tauri), read as `tauri.ts::isTauri` does — not

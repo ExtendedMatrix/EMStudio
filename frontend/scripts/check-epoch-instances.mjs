@@ -48,6 +48,8 @@ print(json.dumps({i: api.epoch_instances(g, i) for i in d["ids"]}))`;
 // model, type and POSITION, «none» read as the identity on both sides
 const pos = (t) => (t && Array.isArray(t.position) ? t.position.map(Number) : [0, 0, 0]);
 const pick = (rs) => rs.map((r) => ({ id: r.id, name: r.name, node_type: r.node_type, first_epoch: r.first_epoch, epochs: r.epochs,
+  // MICRO-PT144 · s3Dgraphy MICRO-COL9: the written epochs beside the lived ones
+  written_epochs: r.written_epochs,
   conservation_state: r.conservation_state, placements: r.placements.map((p) => ({ model: p.model, node_type: p.node_type, position: pos(p.transform) })),
   geometry: r.geometry, geometry_from: r.geometry_from }));
 
@@ -78,7 +80,10 @@ const doc = { graph };
 {
   const rs = I.epochInstances(doc, "SF1");
   eq(rs.map((r) => r.id), ["VSF1", "USD1", "SF1"], "the chain, oldest first: the VSF in II, the USD in PA, the SF today");
-  eq(rs.map((r) => r.epochs), [["II", "PA"], ["PA"], ["XX"]], "each its epochs");
+  // MICRO-PT144 (s3Dgraphy MICRO-COL9) · the epochs LIVED: the USD changed from the
+  // VSF closes it in PA, so its survival written in PA stays among the written ones
+  eq(rs.map((r) => r.epochs), [["II"], ["PA"], ["XX"]], "each its epochs, lived");
+  eq(rs.map((r) => r.written_epochs), [["II", "PA"], ["PA"], ["XX"]], "…and written");
   eq(rs.map((r) => r.conservation_state), ["whole", null, "fragmentary"], "each its state");
   eq(rs.map((r) => r.geometry_from), ["USD1", "USD1", "USD1"], "ONE geometry: the USD's proxy draws the three");
   eq(rs.map((r) => r.shape), [null, "S1", null], "the shape is the geometry's instance's");
@@ -161,7 +166,7 @@ const doc = { graph };
   if (existsSync(theirs)) ok(mine === readFileSync(theirs, "utf8"), "the shared cases are s3Dgraphy's, byte for byte");
   else part("venv", "the shared cases are s3Dgraphy's, byte for byte");
   const { cases } = JSON.parse(mine);
-  eq(cases.length, 12, "the twelve shared cases");
+  eq(cases.length, 18, "the eighteen shared cases (MICRO-COL9: six more)");
   for (const c of cases) {
     const d = { graph: c.graph };
     const units = Object.keys(c.has_proxy);

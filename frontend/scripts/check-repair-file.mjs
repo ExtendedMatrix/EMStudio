@@ -66,6 +66,10 @@ eq(M.faultTitle({ code: "file.truncated", message: "x" }), "The file stops in th
 eq(M.faultTitle({ code: "file.who_knows", message: "the repairer's own sentence" }), "the repairer's own sentence", "a code without words: the repairer's sentence");
 eq(M.choiceWords("drop:e4"), "Take away the relation e4", "a choice in words");
 eq(M.choiceWords("strange:x"), "strange:x", "a choice without words: as it is");
+// MICRO-PT144 · the choices on what the file keeps set aside (s3Dgraphy MICRO-EXT2)
+eq(["reinstate", "link", "new_id", "untyped", "drop"].map(M.choiceWords),
+   ["Put it back in the graph", "Make it a link between graphs", "Put it back under a new id", "Keep it without a type", "Take it away from the file"],
+   "the choices of a piece set aside, in words (a bare «drop» too)");
 eq(M.whereWords({ line: 37, graph_id: "g", item_id: "us3" }), "line 37 · graph g · id us3", "where, in words");
 eq(M.cleanChoices({ a: "", b: "keep_first" }), { b: "keep_first" }, "«leave it» is no choice");
 eq(M.holdsTotal({ g: { name: "", nodes: 3, edges: 2, unnamed: 1 }, h: { name: "", nodes: 1, edges: 0, unnamed: 0 } }), { nodes: 4, edges: 2, unnamed: 1 }, "the sum of what is saved");

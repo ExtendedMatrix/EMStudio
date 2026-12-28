@@ -615,7 +615,7 @@ export function issues(src: IssueSources): Issue[] {
         : w.fix === "follow_container" && ih.followContainer
           ? { label: t("pv.w.fixFollow"), key: "dating-follow", run: (ids: string[]) => ih.followContainer!(ids) }
           : w.fix === "clean" && ih.clean ? { label: t("pv.clean"), key: "inherit-clean", run: (ids: string[]) => ih.clean!(ids) } : null;
-      push({ node: w.id, sev: "warn", rule: "dating", txt: t("pv.w." + w.rule) + ": " + w.message,
+      push({ node: w.id, sev: "warn", rule: w.rule.startsWith("range_") ? "range" : "dating", txt: t("pv.w." + w.rule) + ": " + w.message,
              ...(cure ? { fix: { kind: "button" as const, label: cure.label, run: () => cure.run([w.id]) },
                           bulk: { key: cure.key, label: (n: number) => `${cure.label} (${n})`, run: cure.run } } : {}) });
     }

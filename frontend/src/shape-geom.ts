@@ -263,6 +263,19 @@ export function polygonOf(shape: string, b: Box): [number, number][] | null {
         [x + w, y + h],
         [x, y + h],
       ];
+    case "hourglass":
+      // MICRO-PT144 · SE (visual rules 1.6.77, MICRO-COL7): two triangles that
+      // touch at the vertex, the waist at the centre of the box. A self-touching
+      // polygon: the even-odd ray cast below is inside either triangle and
+      // outside the two side notches, which is the drawing.
+      return [
+        [x, y],
+        [x + w, y],
+        [x + w / 2, y + h / 2],
+        [x + w, y + h],
+        [x, y + h],
+        [x + w / 2, y + h / 2],
+      ];
     case "pentagon":
       return [
         [x + w / 2, y],
@@ -484,6 +497,30 @@ export function pointNearShape(
       return inRoundRect(x - tol, y - tol, w + 2 * tol, h + 2 * tol,
                          cornerRadius(h) + tol, px, py);
   }
+}
+
+/**
+ * MICRO-PT144 · where an edge TOUCHES the outline on a side of the box: the
+ * distance, inward from that side, of the outline at `coord` (a y for the left
+ * and right sides, an x for top and bottom). Zero for every shape whose outline
+ * runs along the side — the router's foot on the box is already on the drawing.
+ *
+ * The hourglass is the one that needs it: its sides are two notches meeting at
+ * the waist, so a horizontal edge ended on the box side would stop in empty
+ * canvas, up to half the width away from the ink. Its top and bottom are full
+ * edges: nothing to do there.
+ */
+export function outlineInset(
+  shape: string,
+  b: Box,
+  side: "left" | "right" | "top" | "bottom",
+  coord: number,
+): number {
+  if (shape !== "hourglass" || side === "top" || side === "bottom") return 0;
+  const half = b.h / 2;
+  if (half <= 0) return 0;
+  const t = Math.min(1, Math.abs(coord - (b.y + half)) / half); // 0 at the waist, 1 at a base
+  return (b.w / 2) * (1 - t);
 }
 
 /** Inside a rect grown by `tol` on every side. */

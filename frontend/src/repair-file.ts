@@ -128,7 +128,10 @@ export function faultTitle(f: { code: string; message: string }): string {
 export function choiceWords(choice: string): string {
   const [head, ...rest] = choice.split(":");
   const arg = rest.join(":");
-  const key = `rip.choice.${head}`;
+  // MICRO-PT144 · a choice with no argument (`drop` of a piece set aside, EXT2)
+  // has its own words when the one with the argument would end in nothing
+  const bare = `rip.choice.${head}.bare`;
+  const key = !arg && t(bare) !== bare ? bare : `rip.choice.${head}`;
   const s = t(key, { arg });
   return s === key ? choice : s;
 }

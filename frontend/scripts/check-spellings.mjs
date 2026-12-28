@@ -191,7 +191,8 @@ for (const [old, canon] of PAIRS) {
   // and unit (`data.measure`, `data.unit`).
   ok(!fields("property").includes("definition"), "a PropertyNode has no definition");
   eq(R.nodeElements("property").map((r) => [r.field, r.em_json]),
-    [["concept", "data.concept"], ["measure", "data.measure"], ["unit", "data.unit"],
+    // MICRO-PT144 · `range` (nodes 1.6.10x, MICRO-COL10: a value between two limits) sits after the measure
+    [["concept", "data.concept"], ["measure", "data.measure"], ["range", "data.range"], ["unit", "data.unit"],
      // MICRO-PT125 · what the datamodel declared after: the validity in time, the proxy's placeholder,
      // the reading's condition, a bag's container and a count's class and part (nodes 1.6.5x–1.6.8x)
      ...["valid_from", "valid_to", "valid_from_latest", "valid_to_earliest", "valid_from_epoch", "valid_to_epoch",

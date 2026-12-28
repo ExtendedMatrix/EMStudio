@@ -39,6 +39,9 @@ import { contentSignature, mergePayloads } from "./crdt";
 import { isPeriodizationsSection, PERIODIZATIONS_MEMBER_ID } from "./horizons";
 import { PRESENTATION_KEY, presentationSection, readPresentation, type Presentation } from "./presentation";
 import { VOCABULARIES_KEY, readVocabularies, type VocabSection } from "./vocab-terms";
+import { asideSentence, countUnknown, DOCUMENT_KEYS, emptyKept, leftover, putBack, SET_ASIDE_KEY,
+         unknownSentence, unreadPresentation, unreadVocabularies, withUnreadPresentation,
+         withUnreadVocabularies, type Kept, type Unknown } from "./foreign";
 
 /** The Periodizations member read apart, by its marker, like the shelf and the
  *  DTC corpus (reading rule 5, §3). Behind «Funzioni sperimentali» until
@@ -128,6 +131,13 @@ export interface ParsedContainer {
   presentation?: Presentation;
   /** MICRO-U · the declaration of the vocabularies (null: none) */
   vocabularies?: VocabSection | null;
+  /** MICRO-PT144 (EXT1, EXT2) · what the file says outside its graphs and
+   *  nobody here reads, for `buildContainer` to write back as it was */
+  kept?: Kept;
+  /** …and what the reading met that the datamodel does not know */
+  unknown?: Unknown;
+  /** the ONE warning that says both (also in `warnings`); null when all is known */
+  keptSaid?: string | null;
   warnings: string[];
 }
 
@@ -279,6 +289,8 @@ export function parseContainer(doc: unknown): ParsedContainer {
   const { presentation, warnings } = readPresentation(doc);
   // MICRO-U · and the vocabularies it declares
   const vocabularies = readVocabularies(doc);
+  // MICRO-PT144 (EXT1, EXT2) · what is kept, and the one sentence that says it
+  const { kept, unknown } = keepDocument(doc, presentation);
   if (!isContainer(doc)) {
     const single = doc as EmDocument | null;
     if (!single?.graph?.nodes) {
@@ -287,10 +299,13 @@ export function parseContainer(doc: unknown): ParsedContainer {
                warnings: ["not an .em.json document (missing graph.nodes)"] };
     }
     const id = String(single.graph.graph_id ?? "graph");
+    countUnknown(unknown, single.graph as unknown as Record<string, unknown>, id);
+    kept.vocabularies = unreadVocabularies((doc as Record<string, unknown>)[VOCABULARIES_KEY], [single.graph]);
+    const keptSaid = sayKept(doc, kept, unknown, warnings);
     return { members: [{ id, doc: single }], shelf: null, corpus: null,
              activeGraphId: id, wasLegacy: true,
              version: readVersion((single as unknown as ContainerDoc).version),
-             freshLayouts: [], presentation, vocabularies, warnings };
+             freshLayouts: [], presentation, vocabularies, kept, unknown, keptSaid, warnings };
   }
 
   const header = doc.header ?? { format: "em.json", version: "1.0" };
@@ -301,9 +316,12 @@ export function parseContainer(doc: unknown): ParsedContainer {
   let corpus: GraphSection | null = null;
   let periodizations: GraphSection | null = null;
   for (const [memberId, section] of Object.entries(doc.graphs)) {
-    if (!section || typeof section !== "object") {
-      // One broken member must not cost the rest of the project.
-      warnings.push(`container member '${memberId}' is not a graph; skipped`);
+    if (!section || typeof section !== "object" || Array.isArray(section)) {
+      // One broken member must not cost the rest of the project — nor itself:
+      // MICRO-PT144 (EXT1) it goes back to the file as it was, and the one
+      // sentence of the opening names it
+      kept.members[memberId] = JSON.parse(JSON.stringify(section ?? null));
+      unknown.sections.push(`graphs.${memberId}`);
       continue;
     }
     if (isShelfSection(section)) {
@@ -318,6 +336,7 @@ export function parseContainer(doc: unknown): ParsedContainer {
       periodizations = section;
       continue;
     }
+    countUnknown(unknown, section as Record<string, unknown>, memberId);
     const { [LAYOUT_KEY]: ownLayout, ...rest } = section;
     const graph = { ...rest, graph_id: rest.graph_id ?? memberId };
     const id = String(graph.graph_id);
@@ -359,8 +378,51 @@ export function parseContainer(doc: unknown): ParsedContainer {
         `no matrix to draw`,
     );
   }
+  kept.vocabularies = unreadVocabularies((doc as unknown as Record<string, unknown>)[VOCABULARIES_KEY],
+    Object.values(doc.graphs).filter((g) => !!g && typeof g === "object"));
+  const keptSaid = sayKept(doc, kept, unknown, warnings);
   return { members, shelf, corpus, periodizations, activeGraphId, wasLegacy: false,
-           version: readVersion(doc.version), freshLayouts: fresh, presentation, vocabularies, warnings };
+           version: readVersion(doc.version), freshLayouts: fresh, presentation, vocabularies,
+           kept, unknown, keptSaid, warnings };
+}
+
+/** MICRO-PT144 (EXT1) · what the file says outside its graphs and nobody here
+ *  reads (`container._keep_document`): the top-level keys outside the format, a
+ *  known section in a shape we do not read, the presentation keys the reader
+ *  drops, the `set_aside` section (EXT2). */
+function keepDocument(doc: unknown, presentation: Presentation): { kept: Kept; unknown: Unknown } {
+  const kept = emptyKept();
+  const unknown: Unknown = { nodes: {}, edges: {}, sections: [] };
+  if (!doc || typeof doc !== "object") return { kept, unknown };
+  const d = doc as Record<string, unknown>;
+  kept.document = leftover(d, DOCUMENT_KEYS);
+  for (const key of [LAYOUT_KEY, "version", PRESENTATION_KEY, VOCABULARIES_KEY, SET_ASIDE_KEY]) {
+    const v = d[key];
+    if (v != null && (typeof v !== "object" || Array.isArray(v))) kept.document[key] = JSON.parse(JSON.stringify(v));
+  }
+  unknown.sections.push(...Object.keys(kept.document));
+  const aside = d[SET_ASIDE_KEY];
+  if (aside && typeof aside === "object" && !Array.isArray(aside))
+    kept.setAside = JSON.parse(JSON.stringify(aside)) as Record<string, unknown>;
+  kept.presentation = unreadPresentation(d[PRESENTATION_KEY], presentation.active_colour_scheme ?? {});
+  return { kept, unknown };
+}
+
+/** The ONE warning of the opening: what is not known (and kept), and what the
+ *  file already keeps set aside — one toast, not two. */
+function sayKept(doc: unknown, kept: Kept, unknown: Unknown, warnings: string[]): string | null {
+  const vu = kept.vocabularies.used;
+  if (vu && typeof vu === "object")
+    unknown.sections.push(...Object.keys(vu).map((v) => `${VOCABULARIES_KEY}.${v}`));
+  const header = ((doc as Record<string, unknown> | null)?.header ?? {}) as Record<string, unknown>;
+  // the active scheme the file names and does not carry is kept too: said in the
+  // same warning, not in a toast of its own
+  const keptPres = warnings.filter((w) => w.endsWith("is not in the file; not used, kept"));
+  if (keptPres.length) warnings.splice(0, warnings.length, ...warnings.filter((w) => !keptPres.includes(w)));
+  const said = [unknownSentence(unknown, header.profiles), asideSentence(kept.setAside), ...keptPres].filter(Boolean);
+  if (!said.length) return null;
+  warnings.push(said.join(". "));
+  return said.join(". ");
 }
 
 /**
@@ -384,6 +446,9 @@ export function buildContainer(input: {
   /** MICRO-PL09 (W6, REPORT G6) · `header.profiles`: the community packages the
    *  file uses (undefined: the header as the member wrote it; [] none: no key) */
   profiles?: Array<{ iri: string; version: string }> | null;
+  /** MICRO-PT144 (EXT1, EXT2) · what the file said and nobody here reads:
+   *  written back as it was, never over what is written here */
+  kept?: Kept | null;
 }): ContainerDoc {
   const graphs: Record<string, GraphSection> = {};
   for (const { id, doc } of input.graphs) {
@@ -440,10 +505,21 @@ export function buildContainer(input: {
   // graph's that had one — on San Pietro, an empty seed's.
   const activeLayout = input.graphs.find((g) => g.id === active)?.doc.layout;
   if (hasLayout(activeLayout)) out.layout = activeLayout as Record<string, unknown>;
-  const pres = presentationSection(input.presentation);
+  const kept = input.kept ?? null;
+  const pres = withUnreadPresentation(presentationSection(input.presentation), kept?.presentation ?? {});
   if (pres) out[PRESENTATION_KEY as "presentation"] = pres;
-  if (input.vocabularies && Object.keys(input.vocabularies.used ?? {}).length)
-    out[VOCABULARIES_KEY as "vocabularies"] = input.vocabularies as unknown as Record<string, unknown>;
+  const declared = input.vocabularies && Object.keys(input.vocabularies.used ?? {}).length
+    ? input.vocabularies as unknown as Record<string, unknown> : null;
+  const vocabs = withUnreadVocabularies(declared, kept?.vocabularies ?? {});
+  if (vocabs) out[VOCABULARIES_KEY as "vocabularies"] = vocabs;
+  if (kept) {
+    // MICRO-EXT2 · what cannot stand in a graph, in its own section; and
+    // MICRO-EXT1 · what was not understood goes back as it was
+    if (Object.keys(kept.setAside).length)
+      (out as unknown as Record<string, unknown>)[SET_ASIDE_KEY] = JSON.parse(JSON.stringify(kept.setAside));
+    putBack(graphs as unknown as Record<string, unknown>, kept.members);
+    putBack(out as unknown as Record<string, unknown>, kept.document);
+  }
   return out;
 }
 

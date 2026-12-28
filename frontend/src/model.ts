@@ -3,7 +3,9 @@
 // live in the optional layout section, exactly as persisted in .em.json.
 // NOTE: this is the phase-4 in-frontend editing model; it migrates behind
 // em-core (WASM / Tauri IPC) when the core editing API lands.
+import { nodeTypeKnown } from "./foreign";
 import { isTestOrcid } from "./test-identities";
+import { RANGE_KEY, rangePatch } from "./value-range";
 import { testSignatureKeys } from "./dev-signatures";
 import { migrateRmAddresses } from "./rm-family";
 import type {
@@ -2590,6 +2592,16 @@ export class DocumentStore {
 
   /** Set a PropertyNode's value; if it is an epoch temporal property, mirror
    *  the value back onto the owning epoch's start_time/end_time. */
+  /** MICRO-PT144 (s3Dgraphy MICRO-COL10, `set_range`) · two limits in place of
+   *  the value, one of the two may be missing: the value goes, and the
+   *  description with it when it was only its mirror. Both null: nothing. */
+  setPropertyRange(propId: string, min: number | null, max: number | null): void {
+    const p = this.node(propId);
+    if (!p) return;
+    const patch = rangePatch(p, min, max);
+    if (patch) this.updateNode(propId, patch as Partial<EmNode>);
+  }
+
   setPropertyValue(propId: string, value: string): void {
     const p = this.node(propId);
     if (!p) return;
@@ -2601,7 +2613,7 @@ export class DocumentStore {
     // the description alone was «None» to it — both, always, together
     const pd = { ...((p.data ?? {}) as Record<string, unknown>) };
     if (v === "") delete pd.value;
-    else pd.value = v;
+    else { pd.value = v; delete pd[RANGE_KEY]; }   // MICRO-PT144 · one value replaces the range (s3Dgraphy drop_range)
     // MICRO-K · a definition's description is its interpretation: the value
     // alone, and updateNode carries the description only while the two are one
     if (isInterpreted(p)) this.updateNode(propId, { data: pd });
@@ -4765,6 +4777,9 @@ export const YED_DRAWING_KEYS = ["y_pos", "x_pos", "shape", "fill_color", "borde
 
 /** The yEd drawing keys a node's data carries that can go (the exceptions kept). */
 export function yedResidueKeys(n: EmNode): string[] {
+  // MICRO-PT144 (EXT1) · a node of a type the datamodel does not know is an
+  // extension's: its `shape`, `symbol`, `font_size` are its own, not yEd's
+  if (!nodeTypeKnown(n.node_type)) return [];
   const d = (n.data ?? {}) as Record<string, unknown>;
   return YED_DRAWING_KEYS.filter((k) => {
     if (!(k in d)) return false;

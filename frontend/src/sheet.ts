@@ -39,6 +39,7 @@
  */
 
 import type { EmEdge, EmNode } from "./types";
+import { rangeShown } from "./value-range";
 import { VENDORED_DEFINITIONS, VENDORED_INDEX, VENDORED_VOCABULARIES } from "./assets/schede/vendored";
 import {
   allowedEdgeTypes, canonicalEdgeType, classOf, edgeSpellings, isContinuityType,
@@ -396,6 +397,8 @@ const markOf = (n: EmNode | undefined): Record<string, unknown> => {
 };
 const str = (v: unknown): string => (v === undefined || v === null ? "" : String(v));
 const propValue = (n: EmNode): string => {
+  const r = rangeShown(n);   // MICRO-PT144 · a range: its text, not the description
+  if (r != null) return r;
   const d = str(n.description).trim();
   return d || str(dataOf(n).value).trim();
 };

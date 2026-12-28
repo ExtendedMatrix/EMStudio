@@ -30,6 +30,7 @@ import { chainCard, isChainNode } from "./hdto-card";
 import { naturalFields, qualeOf, TRANSLATION_TYPE } from "./translation";
 import { extractorsOfProperty, isGeometryProperty, propertiesOf, propertyValue, proposalOf, sourceOf } from "./paradata-chain";
 import { isInterpreted } from "./property-value";
+import { hasRangeKey, rangeOf, rangeShown, rangeUnit, rangeWarnings } from "./value-range";
 import { ACQUIRED_TYPES, acquiredText, parseAcquired } from "./door";
 import { geometryValueEl } from "./paradata-inspector";
 import { commitField, confirmOnMultiEnter, multiHint, multiKeyOf, type MultiScope } from "./multi-edit";
@@ -94,6 +95,8 @@ export interface InspectorCallbacks {
   modelKind?: (nodeId: string) => HTMLElement | null;
   /** MICRO-SERVSF-FINE-ISTANZE p.3 · the instances of an object in the epochs */
   epochInstances?: (nodeId: string) => HTMLElement | null;
+  /** MICRO-PT144 · a unit in a chosen year: c'è · non ancora · non c'è più · in corso: <SE> */
+  unitInYear?: (nodeId: string) => HTMLElement | null;
   /** MICRO-UN-POSTO · open the site selector on the graph node */
   onSetSitePosition?: () => void;
   /** MICRO-GEOREF-GRAFO · the graph's georeference (and the map pin's proposal), under the site position */
@@ -422,6 +425,7 @@ function renderTimeRows(host: HTMLElement, store: DocumentStore,
       case "sub_epoch": text = t("insp.time.subEpoch", { epoch: name(src) }); break;
       case "continuity": text = t("insp.time.continuity", { node: name(src) }); break;
       case "successor": text = t("insp.time.successor", { node: name(src) }); break;
+      case "event": text = t("insp.time.event", { node: name(src) }); break;   // MICRO-PT144 · s3Dgraphy MICRO-COL7
       case "contained":
         text = t("insp.time.contained", { node: name(e.contained?.source ?? src) })
           + (e.contained?.original ? ` ← ${name(e.contained.original)}` : "");
@@ -1060,7 +1064,13 @@ export function renderInspector(
     renderQualeObject(root, store, node, cb, scope);
   } else if (node.node_type === "property") {
     const pdata = (node.data ?? {}) as Record<string, unknown>;
-    root.appendChild(el("label", "insp-field-label", t("insp.value")));
+    // MICRO-PT144 (s3Dgraphy MICRO-COL10) · a value OR two limits: with a range
+    // (or once «Interval» is chosen) the minimum and the maximum take the place
+    // of the value, each optional; writing one gives the other up
+    const ranged = (rangeOf(node) !== null || hasRangeKey(node)) && !isGeometryProperty(node);
+    if (ranged) root.appendChild(rangeFields(store, node));
+    const valLabel = el("label", "insp-field-label", t("insp.value"));
+    if (!ranged) root.appendChild(valLabel);
     const valIn = document.createElement("input");
     valIn.className = "insp-name-input";
     valIn.dataset.propValue = nodeId;
@@ -1068,7 +1078,22 @@ export function renderInspector(
     const ptype = String(pdata.property_type ?? "");
     valIn.placeholder =
       ptype.startsWith("absolute_time") ? "e.g. -27  (negative = BCE)" : "value…";
-    root.appendChild(valIn);
+    if (!ranged) root.appendChild(valIn);
+    if (!ranged && !isGeometryProperty(node) && !isInterpreted(node)) {
+      // «Interval…»: the two fields take the place of the value, here; nothing
+      // is written until a limit is
+      const toRange = el("button", "insp-btn insp-range-toggle", t("insp.range.use"));
+      toRange.dataset.rangeToggle = nodeId;
+      toRange.title = t("insp.range.useHint");
+      toRange.addEventListener("click", () => {
+        const box = rangeFields(store, node);
+        valLabel.replaceWith(box);
+        valIn.remove();
+        toRange.remove();
+        box.querySelector<HTMLInputElement>("input")?.focus();
+      });
+      root.appendChild(toRange);
+    }
     cb.valueTerm?.(root, nodeId);
     bindMulti(scope, nodeId, valIn, t("multi.f.value"), (n) => n.node_type === "property" && !isGeometryProperty(n),
       (id, v) => { if (v.trim() !== propertyValue(store.node(id))) store.setPropertyValue(id, v); });
@@ -1933,6 +1958,10 @@ export function renderInspector(
       if (contRow) time.appendChild(contRow);
     }
     if (contRow && !contRow.isConnected) { timeHead(); timeSec.appendChild(contRow); }
+    // MICRO-PT144 · what the unit is in a year (s3Dgraphy `unit_state`): «in
+    // corso: <SE>» while the event that closes it, or produces it, goes on
+    const yr = cb.unitInYear?.(nodeId);
+    if (yr) { timeHead(); (contRow?.parentElement ?? timeSec).appendChild(yr); }
     const rights = provenanceRows(store, nodeId, "rights", cb.onJump);
     if (rights && rightsPanel) {
       // the DTC fields are the resource's own act; the rows say what it reads now
@@ -2543,3 +2572,81 @@ function cidocEntitySection(node: EmNode, nodeId: string, cb: InspectorCallbacks
   return sec;
 }
 
+
+/** MICRO-PT144 (s3Dgraphy MICRO-COL10) · the two limits of a property, in place
+ *  of its value: minimum and maximum, each optional, in the property's unit;
+ *  under them the library's text («2,70–3,20 m») and what is wrong with it
+ *  (`range_warnings`). Writing a limit writes the range and takes the value
+ *  away; «One value» writes the text back as a value and the range goes. */
+function rangeFields(store: DocumentStore, node: EmNode): HTMLElement {
+  const id = node.id;
+  const box = el("div", "insp-range");
+  box.dataset.propRange = id;
+  box.appendChild(el("label", "insp-field-label", t("insp.range.label")));
+  const r = rangeOf(node) ?? {};
+  const unit = rangeUnit(node);
+  const row = el("div", "insp-range-row");
+  const num = (raw: string): number | null => {
+    const s = raw.trim().replace(",", ".");
+    if (!s) return null;
+    const v = Number(s);
+    return Number.isFinite(v) ? v : null;
+  };
+  const field = (side: "min" | "max"): HTMLInputElement => {
+    const inp = document.createElement("input");
+    inp.className = "insp-name-input insp-range-input";
+    inp.inputMode = "decimal";
+    inp.dataset.rangeSide = side;
+    inp.placeholder = t(side === "min" ? "insp.range.min" : "insp.range.max");
+    inp.setAttribute("aria-label", inp.placeholder);
+    const v = r[side];
+    inp.value = v == null ? "" : String(v);
+    return inp;
+  };
+  const lo = field("min"), hi = field("max");
+  row.append(lo, el("span", "insp-range-dash", "–"), hi);
+  if (unit) row.appendChild(el("span", "insp-range-unit", unit));
+  box.appendChild(row);
+  const commit = (): void => {
+    const a = num(lo.value), b = num(hi.value);
+    if ((lo.value.trim() && a == null) || (hi.value.trim() && b == null)) {
+      box.classList.add("insp-range-bad");
+      return;
+    }
+    box.classList.remove("insp-range-bad");
+    if (a == null && b == null) return;            // one limit at least
+    const cur = rangeOf(store.node(id));
+    if (cur && cur.min === (a ?? undefined) && cur.max === (b ?? undefined)) return;
+    store.setPropertyRange(id, a, b);
+  };
+  lo.addEventListener("change", commit);
+  hi.addEventListener("change", commit);
+  const said = rangeShown(node);
+  if (said) {
+    const txt = el("div", "insp-range-text", said);
+    txt.dataset.rangeText = id;
+    box.appendChild(txt);
+  }
+  const doc = store.doc;
+  for (const w of rangeWarnings({ nodes: doc.graph.nodes.filter((n) => n.id === id), edges: [] }))
+    box.appendChild(el("div", "insp-range-warn", getLocale() === "it" ? w.message : w.message_en));
+  if (said) {
+    const back = el("button", "insp-btn insp-range-toggle", t("insp.range.toValue"));
+    back.dataset.rangeToValue = id;
+    back.title = t("insp.range.toValueHint");
+    back.addEventListener("click", () => {
+      // nothing written yet: the value field takes the place of the two, and
+      // writing a value there gives the range up (`setPropertyValue`)
+      const lab = el("label", "insp-field-label", t("insp.value"));
+      const inp = document.createElement("input");
+      inp.className = "insp-name-input";
+      inp.dataset.propValue = id;
+      inp.placeholder = said;
+      inp.addEventListener("change", () => { const v = inp.value.trim(); if (v) store.setPropertyValue(id, v); });
+      box.replaceWith(lab, inp);
+      inp.focus();
+    });
+    box.appendChild(back);
+  }
+  return box;
+}

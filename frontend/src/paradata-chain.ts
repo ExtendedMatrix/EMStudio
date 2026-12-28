@@ -16,6 +16,7 @@
  * `scripts/check-paradata-chain.mjs` exercises this file in node.
  */
 import type { DocumentStore } from "./model";
+import { rangeShown } from "./value-range";
 import type { EmDocument, EmEdge, EmNode } from "./types";
 import {
   COMBINES,
@@ -71,6 +72,9 @@ const uniq = <T,>(xs: T[]): T[] => [...new Set(xs)];
  *  it empty). */
 export function propertyValue(p: EmNode | undefined): string {
   if (!p) return "";
+  // MICRO-PT144 · a range: the library's text (s3Dgraphy MICRO-COL10)
+  const r = rangeShown(p);
+  if (r != null) return r;
   const v = ((p.data ?? {}) as Record<string, unknown>).value;
   if (v != null && String(v).trim() !== "") return String(v).trim();
   return String(p.description ?? "").trim();
