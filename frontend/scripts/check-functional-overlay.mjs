@@ -311,7 +311,9 @@ async function common(page, before, on, what) {
      ["graffe dei works", "Matrix · graffe"], "its name, in Italian (PT11: «graffe dei pattern»; PT32: the works)");
   eq(await r.page.locator('.win-seg [data-mode="functional"]').count(), 0, "PT1 · no tab «Matrix funzionale» any more");
   // MICRO-PT11 · the views are the head's view selector now, not a segment of tabs
-  eq(await r.page.locator('[data-gview-pick] option[value="pattern"]').count() > 0, true, "PT1 · «Pattern» beside Matrix (a view of the head, PT11)");
+  // MICRO-PT143 · …and the selector is the FACETS: «Pattern» is the Work facet's
+  // second view, the facet Work beside Matrix in the bar
+  eq(await r.page.locator('.tile-bar .facet-chip[data-facet="work"]').count() > 0, true, "PT1 · Work (whose second view is Pattern) beside Matrix, in the head's facets (PT143)");
   const before = await fo(r.page);
   eq(before.on, false, "off by default");
   const on = await turnOn(r.page);

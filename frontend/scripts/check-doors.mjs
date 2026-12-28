@@ -110,7 +110,7 @@ const derynia = { graph: { nodes: [
 ], edges: [{ source: "hc3", target: "hc2", edge_type: "has_digital_twin" }] } };
 {
   const f = Object.fromEntries(F.facetFills(derynia).map((x) => [x.id, x]));
-  eq(Object.keys(f), ["matrix", "graph", "hdt"], "the community's row: Matrix, Graph, HDT (Work under embargo again since MICRO-PT106; no lab facet)");
+  eq(Object.keys(f), ["matrix", "graph", "hdt", "dtc"], "the community's row: Matrix, Graph, HDT, DTC (MICRO-PT143; Work under embargo again since MICRO-PT106; no lab facet)");
   eq([f.hdt.fill, f.hdt.word], [1, "facet.word.complete"], "Derynia: the HDT full (HC3 + its twin, linked)");
   eq([f.matrix.fill, f.matrix.empty, f.matrix.missing, f.matrix.missingVars?.hc, f.matrix.gesture], [0, true, "facet.miss.matrixOnHdt", "HC3", "first-unit"],
      "…the Matrix empty, and its line: a first unit as part of the HC3, and an epoch");
@@ -124,7 +124,7 @@ const derynia = { graph: { nodes: [
   let picked = null;
   F.renderFacetRow(row, F.facetFills(derynia), "hdt", { t, pick: (id) => { picked = id; }, gesture: () => {} });
   eq([...row.querySelectorAll("[data-facet]")].map((b) => `${b.dataset.facet}:${b.dataset.fill}:${b.getAttribute("aria-pressed")}`),
-     ["matrix:0.00:false", "graph:1.00:false", "hdt:1.00:true"], "the row: a chip per facet, its bar, the one in front pressed");
+     ["matrix:0.00:false", "graph:1.00:false", "hdt:1.00:true", "dtc:0.00:false"], "the row: a chip per facet, its bar, the one in front pressed");
   row.querySelector('[data-facet="matrix"]').dispatchEvent(new window.Event("click"));
   eq(picked, "matrix", "a click picks the facet");
   const box = document.createElement("div");
@@ -137,12 +137,12 @@ const derynia = { graph: { nodes: [
 {
   globalThis.__EM_EMBARGO__ = true;
   const FL = await load("facet-row.ts", true);
-  eq(FL.facetsHere().map((f) => f.id), ["matrix", "graph", "hdt", "work", "landscape"], "the lab with the embargo on: Work and Landscape too");
+  eq(FL.facetsHere().map((f) => f.id), ["matrix", "graph", "hdt", "dtc", "work", "landscape"], "the lab with the embargo on: Work and Landscape too (after the DTC, MICRO-PT143)");
   const wl = Object.fromEntries(FL.facetFills(derynia).map((x) => [x.id, x]));
   eq([wl.work.fill, wl.work.empty, wl.work.missing, wl.work.gesture], [0, true, "facet.miss.work", "first-unit"], "…Derynia has no work: Work empty, with its line (lab)");
   delete globalThis.__EM_EMBARGO__;
   const FL0 = await load("facet-row.ts", true, "switch-off");
-  eq(FL0.facetsHere().map((f) => f.id), ["matrix", "graph", "hdt"], "MICRO-PT106 · the lab without its switch: no Work (functional-matrix off), no Landscape");
+  eq(FL0.facetsHere().map((f) => f.id), ["matrix", "graph", "hdt", "dtc"], "MICRO-PT106 · the lab without its switch: no Work (functional-matrix off), no Landscape");
   const src = fs.readFileSync(`${SRC}facet-row.ts`, "utf8");
   ok(/const LAB_FACETS: readonly FacetDef\[\] = LAB \? \[/.test(src) && /\] : \[\];/.test(src), "the lab's facets are written inside `LAB ? [ … ] : []` (folded out of the community)");
   // the fold itself is rollup's, on the real build: check-embargo on dist/ (facet.work, facet.landscape absent)
@@ -275,7 +275,8 @@ console.log("\n5 · MICRO-PT88: the public Work, the question of the study, the 
   // MICRO-PT92 F4 (E.D., 21 Dec 2026: «nella faccetta Work un work è una banda
   // sulle epoche») · the chip Work opens the works in time in BOTH builds (the
   // Palimpsest is one of its tools in the lab, no longer where the chip goes)
-  ok(/if \(id === "work"\) \{\n    if \(!WORKS_ON\) return;/.test(main) && /pt88WorkWins\.add\(win\.id\)/.test(main),
+  // (MICRO-PT143: the guard at the top of pt86PickFacet, before the facet left is remembered)
+  ok(/if \(id === "work" && !WORKS_ON\) return;/.test(main) && /pt88WorkWins\.add\(win\.id\)/.test(main),
      "the chip Work opens the works in time — MICRO-PT106: only where the works are (WORKS_ON)");
   ok(/pt88CrownScope = p\.mode === "graph" && pt88WorkWins\.has\(p\.winId\)/.test(main), "the crown is drawn only in the Graph window looking through Work");
   const ws = fs.readFileSync(`${SRC}work-facet.ts`, "utf8");
@@ -378,7 +379,7 @@ console.log("\n6 · MICRO-PT106: the works under embargo, in the community too; 
      [["destroyed", "removed", "unknown"], ["destroyed", "transformed", "unknown"]], "«transformed» not offered — but kept and shown on a unit that has it");
   const Fc = await load("facet-row.ts");
   const hc = Object.fromEntries(Fc.facetFills(noHdt).map((x) => [x.id, x]));
-  eq([Object.keys(hc), hc.hdt.gesture, hc.hdt.missing], [["matrix", "graph", "hdt"], "pick-hdt", "facet.miss.hdt"],
+  eq([Object.keys(hc), hc.hdt.gesture, hc.hdt.missing], [["matrix", "graph", "hdt", "dtc"], "pick-hdt", "facet.miss.hdt"],
      "the Colosseo's works in the community: no Work chip, the HDT facet opens an HDT (no «crown a work», no count of the works)");
   globalThis.__EM_EMBARGO__ = true;
   const EL = await load("works-embargo.ts", true, "pt106-on");

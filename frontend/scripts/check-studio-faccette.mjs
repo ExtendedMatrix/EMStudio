@@ -535,21 +535,25 @@ try {
   await page.waitForSelector("[data-pt92-no-study]", { timeout: 30000 });
   eq(await H(page, () => window.__EM_DRAG__.allNodes().some((n) => n.data?.hdto_role === "study")), false, "S1 · «Annulla»: the study is gone (an undoable step)");
   // F1 · «Look as» above the commands, never over them
+  // MICRO-PT143 · the facets IN the head's first row (the bar), the facet's
+  // view and options in the second row, in the flow under it: nothing covered
   await tab(page, "canvas");
   await page.waitForSelector("[data-facet-row]", { timeout: 30000 });
   const cover = await H(page, () => {
-    const row = document.querySelector("[data-facet-row]");
-    const area = row.closest(".tile-area");
-    const r = row.getBoundingClientRect();
-    const bar = area.querySelector(":scope > .tile-bar").getBoundingClientRect();
-    const hit = [...area.querySelectorAll(":scope > .tile-bar button")].filter((b) => b.offsetParent).map((b) => {
+    const facets = document.querySelector("[data-facet-row]");
+    const area = facets.closest(".tile-area");
+    const barEl = area.querySelector(":scope > .tile-bar");
+    const rowEl = area.querySelector(":scope > .facet-row-host.win-opts");
+    const r = rowEl.getBoundingClientRect();
+    const bar = barEl.getBoundingClientRect();
+    const hit = [...area.querySelectorAll(":scope > .tile-bar button, :scope > .facet-row-host button")].filter((b) => b.offsetParent).map((b) => {
       const q = b.getBoundingClientRect();
       const top = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
-      return !top || b.contains(top) || top.closest(".tile-bar") === b.closest(".tile-bar");
+      return !top || b.contains(top) || top.closest(".tile-bar, .facet-row-host") === b.closest(".tile-bar, .facet-row-host");
     });
-    return { overlap: r.top < bar.bottom - 1 && r.bottom > bar.top + 1, allReachable: hit.every(Boolean), inFlow: getComputedStyle(row).position !== "absolute" };
+    return { inBar: barEl.contains(facets), overlap: r.top < bar.bottom - 1 && r.bottom > bar.top + 1, allReachable: hit.every(Boolean), inFlow: getComputedStyle(rowEl).position !== "absolute" };
   });
-  eq(cover, { overlap: false, allReachable: true, inFlow: true }, "F1 · «Guarda come» in the head's flow: it covers no command");
+  eq(cover, { inBar: true, overlap: false, allReachable: true, inFlow: true }, "F1 · «Guarda come» in the head's first row, the options in the second, in the flow: it covers no command");
   // F4 · the Work facet with bands
   await H(page, () => window.__EM_PT86__.pickFacet("work"));
   await page.waitForSelector("[data-wb-band]", { timeout: 90000 });

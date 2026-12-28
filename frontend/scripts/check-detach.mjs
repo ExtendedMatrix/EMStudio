@@ -199,7 +199,8 @@ test("D1.gesture", "Shift + angolo trascinato → nuova finestra di sistema con 
     const a = document.querySelector(".tile-area.tile-detached");
     const cv = a?.querySelector("canvas");
     return { type: a?.dataset.surfaceType, cv: cv ? [cv.clientWidth, cv.clientHeight] : null,
-      mode: document.querySelector('.win-seg [aria-pressed="true"]')?.textContent, title: document.title,
+      // MICRO-PT143 · the facet pressed in the bar (the views are the facets' options)
+      mode: document.querySelector('.tile-bar .facet-chip.on .facet-name')?.textContent ?? document.querySelector('.win-seg [aria-pressed="true"]')?.textContent, title: document.title,
       css: document.compatMode, back: !!document.querySelector(".win-detached-back"), close: !!document.querySelector(".win-detached-close") };
   });
   ok(info.type === "graph" && info.cv && info.cv[0] > 300 && info.cv[1] > 200, `superficie Matrix montata (${JSON.stringify(info.cv)})`);

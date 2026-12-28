@@ -45,7 +45,7 @@ export type GestureId =
   | "crown-work";
 
 /** the facets (facet-row.ts): the public ones and the lab's */
-export type FacetId = "matrix" | "graph" | "hdt" | "work" | "landscape";
+export type FacetId = "matrix" | "graph" | "hdt" | "dtc" | "work" | "landscape";
 
 export interface DoorDef {
   id: DoorId;
@@ -262,7 +262,7 @@ export function readStudyPath(header: Record<string, unknown> | null | undefined
     if (!MATERIAL_IDS.includes(id as MaterialId) || have.some((h) => h.id === id)) continue;
     have.push({ id: id as MaterialId, state: r.state === "in" ? "in" : "pending" });
   }
-  const FACETS: FacetId[] = ["matrix", "graph", "hdt", "work", "landscape"];
+  const FACETS: FacetId[] = ["matrix", "graph", "hdt", "dtc", "work", "landscape"];
   const facets = (Array.isArray(p.facets) ? p.facets : d.facets).map(String).filter((f): f is FacetId => FACETS.includes(f as FacetId));
   return { door: d.id, have, facets: facets.length ? facets : [...d.facets],
            ...(typeof p.from === "string" && p.from ? { from: p.from } : {}),

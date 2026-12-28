@@ -208,8 +208,18 @@ const openAll = async (page) => {
 };
 // MICRO-PT11 · the tabs are a VIEW SELECTOR now (← name ▾ →, a list): «tab(k)» waits
 // for the selector, «goTab» picks the view; the braces a toggle beside it
-const tab = () => ".tile-bar [data-gview-pick]";
-const goTab = (page, key) => page.locator(tab()).first().selectOption(key);
+// MICRO-PT143 · …and the selector is the FACETS: the bar chooses the facet, the
+// second row its view — Pattern is the Work facet's second view («Works»)
+const tab = () => '.tile-bar .facet-chip[data-facet="work"]';
+const VIEW_OF = { pattern: ["work", "pattern"], matrix: ["matrix", "matrix"], graphs: ["matrix", "graphs"], graph: ["graph", null], dtc: ["dtc", null], landscape: ["landscape", null] };
+const goTab = async (page, key) => {
+  const [facet, view] = VIEW_OF[key];
+  await page.evaluate((f) => { const c = document.querySelector(`.tile-bar .facet-chip[data-facet="${f}"]`); if (c && c.getAttribute("aria-pressed") !== "true") c.click(); }, facet);
+  if (!view) return;
+  await page.waitForSelector(`.facet-row-host [data-facet-view-to="${view}"]`, { timeout: 20000 });
+  await page.evaluate((v) => { const b = document.querySelector(`.facet-row-host [data-facet-view-to="${v}"]`); if (b && b.getAttribute("aria-pressed") !== "true") b.click(); }, view);
+};
+const curView = (page) => H(page, () => document.querySelector(".facet-row-host .win-facet-view")?.dataset.facetView ?? null);
 const level = (page) => H(page, () => document.querySelector(".pt-on [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") ?? null);
 const waitStep = (page, x, timeout = 20000) => page.waitForFunction((v) => document.querySelector(".pt-on [data-fm-zoom-label]")?.getAttribute("data-fm-zoom-label") === v, x, { timeout });
 
@@ -219,28 +229,30 @@ try {
     const { ctx, page, errors } = await open([DOC]);
     const win = await H(page, () => window.__EM_DRAG__.activeWinId());
     await page.waitForSelector(tab("pattern"), { timeout: 60000 });
-    eq(await H(page, () => [...document.querySelector(".tile-bar [data-gview-pick]").options].map((o) => o.value)),
-       ["graphs", "matrix", "landscape", "pattern", "graph", "dtc"],
-       "PT11/PT32 · the views: Paradata graph (first, PT32) · Matrix · Landscape Matrix · Pattern · Graph · DTC (a list, ← name ▾ →)");
-    ok(await H(page, () => !!document.querySelector(".tile-bar [data-braces]") && ![...document.querySelector(".tile-bar [data-gview-pick]").options].some((o) => o.value === "braces")),
-       "PT11 · the braces are not a view: a toggle of the Matrix beside the selector");
-    eq(await H(page, () => [...document.querySelector(".tile-bar [data-gview-pick]").options].find((o) => o.value === "pattern")?.textContent.trim()), "Works", "«Works» (MICRO-PT44: the view of the works; «Pattern» is kept for the catalogue of the patterns), in Italian too");
+    eq(await H(page, () => [...document.querySelectorAll(".tile-bar .facet-chip")].map((o) => o.dataset.facet)),
+       ["matrix", "graph", "hdt", "dtc", "work", "landscape"],
+       "PT143 · the facets in the bar: Matrix · Grafo · HDT · DTC · Work · Landscape (the views are their options)");
+    eq(await H(page, () => [...document.querySelectorAll(".facet-row-host [data-facet-view-to]")].map((b) => b.dataset.facetViewTo)), ["matrix", "graphs"],
+       "PT143 · the Matrix's views in the second row: by epochs · Paradata graph (PT32)");
+    ok(await H(page, () => !!document.querySelector(".facet-row-host [data-braces]") && !document.querySelector('[data-facet="braces"], [data-facet-view-to="braces"]')),
+       "PT11 · the braces are not a view: a toggle of the Matrix among its options");
     // the selection of the Matrix, then the tab
     await H(page, () => window.__EM_DRAG__.select("USM1"));
     await goTab(page, "pattern");
+    eq(await H(page, () => document.querySelector('.facet-row-host [data-facet-view-to="pattern"]')?.textContent.trim()), "Works", "«Works» (MICRO-PT44: the view of the works; «Pattern» is kept for the catalogue of the patterns), in Italian too — the Work facet's second view (PT143)");
     await waitHits(page, { scope: ".pt-layer", kind: "unit" }, { timeout: 60000 });
     const st = await H(page, (w) => window.__EM_DRAG__.pattern(w), win);
     eq([st.on, st.mode, st.layer], [true, "matrix", true], "Pattern on: the layer mounted, the window's mode still the Matrix underneath");
     ok(await H(page, () => getComputedStyle(document.querySelector(".tile-area.pt-on > canvas")).display === "none"),
        "…the canvas of the Matrix hidden under it");
-    eq(await page.locator(tab()).first().inputValue(), "pattern", "…the selector says Pattern");
+    eq(await curView(page), "pattern", "…the second row says the view Works (Pattern)");
     // MICRO-PT2 · the steps are the scales the patterns declare, from the widest
     eq(await H(page, () => document.querySelector(".pt-on [data-fm-scale-steps]")?.getAttribute("data-fm-scale-steps")), "building room",
        "PT2 · villa → castle: two steps, «edificio» and «ambiente» (the scales declared)");
     eq([await level(page), await H(page, () => { const e = document.querySelector(".pt-on .lm-zoom-label"); return (e?.tagName === "SELECT" ? e.selectedOptions[0]?.textContent : e?.textContent)?.trim(); })], ["building", "edificio"],
        "…the first one the widest, named by the vocabulary (fm.scale.building)");
     // MICRO-PT4 · the scale selector in the window's HEAD (← name ▾ →), none left in the layer
-    ok(await H(page, () => !!document.querySelector(".pt-on .tile-bar [data-fm-head-steps] select[data-fm-scale-pick]") && !document.querySelector(".pt-layer .fm-zoombar")),
+    ok(await H(page, () => !!document.querySelector(".pt-on .facet-row-host [data-fm-head-steps] select[data-fm-scale-pick]") && !document.querySelector(".pt-layer .fm-zoombar")),
        "PT4 · the scale selector is in the window's head (a list between ← and →), the layer has no row of steps");
     ok(await H(page, () => !document.querySelector(".pt-layer .fm-legend-fold")), "PT4 · no legend strip in the layer (it is a section of the legend panel)");
     // MICRO-PT4 · the patterns of the step are CIRCLES until opened
@@ -365,7 +377,7 @@ try {
   // embargo off: no tab
   {
     const { ctx, page } = await open([DOC], { embargo: false });
-    await page.waitForSelector('.win-seg [data-mode="matrix"]', { timeout: 60000 });
+    await page.waitForSelector('.tile-bar .facet-chip[data-facet="matrix"]', { timeout: 60000 });   // MICRO-PT143 · the facets
     eq(await page.locator('[data-mode="pattern"], [data-mode="braces"], .pt-layer').count(), 0, "embargo off: no tab Pattern, no braces");
     ok(await H(page, () => typeof window.__EM_DRAG__.pattern === "undefined"), "embargo off: no hook");
     await ctx.close();

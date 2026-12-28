@@ -679,7 +679,8 @@ import { HEADER_KEY as PT86_HEADER, PROFILE_MATERIALS as PT86_PROFILE_MATERIALS,
 import { graphmlByName, greysUnknownExtensions, localLocators, sniffOpenKind } from "./open-kind";
 import { importWithRetry, isMissingPiece } from "./piece-retry";
 import { openLoadCard, type LoadCard, type LoadCardTexts } from "./load-card";
-import { FACET_ROW_COMPACT_PX, facetFills, facetsHere, renderFacetEmpty, renderFacetRow } from "./facet-row";
+import { facetFills, facetsHere, renderFacetEmpty, renderFacetRow, type FacetRowActions } from "./facet-row";
+import { FACET_MEM_KEY, LAB_FO_KEY, LAB_PTNODES_KEY, facetMemDefs, isModified, readMemory, resetPlan, switchPlan, type FacetMemDef, type FacetMemory } from "./facet-memory";
 import { renderDoors, renderHave, type ProfileChip as Pt86Profile, type RecentStudy as Pt86Recent } from "./doors-screen";
 import { heritageCandidates, inspectDocUrl, renderInspect, type Candidate as Pt86Candidate, type InspectGraph as Pt86Graph } from "./inspect";
 import { questionInDescription, renderStudyFrame } from "./study-frame";
@@ -1013,25 +1014,13 @@ function takeGraphTab(win: Win): void {
   setWinCurrent(win, "pt11.tab", null);
 }
 
-/** MICRO-PT11 · the VIEWS of a graph window, in the order of its selector */
+/** MICRO-PT11 · the VIEWS of a graph window (MICRO-PT143: each the view of a
+ *  facet, `facet-memory.ts`; no list of its own any more) */
 type GraphView = "matrix" | "landscape" | "pattern" | GraphMode;
-function graphViewsOf(win: Win): GraphView[] {
-  if (isChainWin(win)) return ["dtc"];
-  // MICRO-PT32 (E.D., 11 Dec 2026) · the paradata graph at the top of the list,
-  // before the Matrix (`GRAPH_MODES_MENU`); then the Matrix and its tabs
-  const out: GraphView[] = ["graphs", "matrix"];
-  if (LT_ON) out.push("landscape");
-  if (PT_ON) out.push("pattern");
-  for (const m of GRAPH_MODES_MENU) if (!out.includes(m)) out.push(m);
-  return out;
-}
 function graphViewOf(win: Win): GraphView {
   if (PT_ON && ptOn(win.id)) return "pattern";
   if (LT_ON && ltOn(win.id)) return "landscape";
   return winMode(win);
-}
-function graphViewLabel(v: GraphView): string {
-  return v === "landscape" ? t("feat.landscapeMatrix.title") : t(`mode.${v}`);
 }
 /** a graph window to the view `v` (one gesture: the tabs over the Matrix are
  *  turned off or on, the mode set underneath) */
@@ -1053,60 +1042,13 @@ function graphViewGo(win: Win, v: GraphView): void {
     setWindowMode(win, v as GraphMode);
   });
 }
-/**
- * MICRO-PT11 (E.D., 8 Dec 2026, 00:04: «non ha molto senso che quando vado in
- * Pattern spariscono gli altri. Meglio che diventino il menu tipo quello delle
- * epoche») · THE VIEW SELECTOR of a graph window, always there, in the form of
- * the epoch selector (← the view ▾ →): Matrix · Landscape Matrix · Pattern ·
- * Liquid Graph · DTC · Graphs paradata. Beside it, the controls of the view
- * chosen (the braces and the epoch for the Matrix, the scale for Pattern…).
- * The views never leave the head.
+/*
+ * GONE (MICRO-PT143, 28 Dec 2026) · `graphViewPicker`, the views' selector of
+ * PT11 (← view ▾ →: Paradata graph · Matrix · Landscape Matrix · Pattern ·
+ * Liquid Graph · DTC). The head chooses the FACET first (`pt143FacetsInHead`)
+ * and a view is an option of its facet in the second row (`pt143ViewControl`):
+ * the Matrix's «By epochs» | «Paradata graph», the lab's Work «Graph» | «Pattern».
  */
-function graphViewPicker(win: Win): HTMLElement {
-  const views = graphViewsOf(win);
-  const cur = graphViewOf(win);
-  const i = Math.max(0, views.indexOf(cur));
-  const box = document.createElement("span");
-  box.className = "win-seg win-ep win-view";
-  box.setAttribute("role", "group");
-  box.setAttribute("aria-label", t("gview.aria"));
-  box.title = t("gview.title");
-  box.dataset.gview = cur;
-  // the main command of the head: narrowed last (its list narrower), NEVER
-  // folded into «⋯» — the views do not leave the head (E.D., 8 Dec 2026)
-  box.dataset.hdrCompactLate = "1";
-  const arrow = (dir: -1 | 1): HTMLButtonElement => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "win-ep-step";
-    b.textContent = dir < 0 ? "←" : "→";
-    b.dataset.gviewStep = dir < 0 ? "prev" : "next";
-    const to = views[i + dir];
-    b.disabled = !to;
-    const words = to ? t(dir < 0 ? "gview.prev" : "gview.next", { name: graphViewLabel(to) }) : "";
-    b.title = words;
-    b.setAttribute("aria-label", words || b.textContent);
-    if (to) { b.dataset.gviewTo = to; b.addEventListener("click", (e) => { e.stopPropagation(); graphViewGo(win, to); }); }
-    return b;
-  };
-  const pick = document.createElement("select");
-  pick.className = "win-ep-pick win-view-pick";
-  pick.dataset.gviewPick = "1";
-  pick.setAttribute("aria-label", t("gview.aria"));
-  for (const v of views) {
-    const o = document.createElement("option");
-    o.value = v;
-    o.textContent = graphViewLabel(v);
-    o.selected = v === cur;
-    pick.appendChild(o);
-  }
-  pick.title = graphViewLabel(cur);
-  pick.addEventListener("click", (e) => e.stopPropagation());
-  pick.addEventListener("pointerdown", (e) => e.stopPropagation());
-  pick.addEventListener("change", () => graphViewGo(win, pick.value as GraphView));
-  box.append(arrow(-1), pick, arrow(1));
-  return box;
-}
 /** MICRO-PT28 B · the switch «pattern nodes» beside the braces: the circles
  *  of the patterns in THIS Matrix window, off by default, remembered */
 function ptNodesToggle(win: Win): HTMLElement {
@@ -1405,7 +1347,6 @@ import {
   activeWorkspace,
   activeWindowType,
   closeWindow,
-  GRAPH_MODES_MENU,
   type GraphMode,
   applyArrangement,
   joinWindow,
@@ -42609,10 +42550,9 @@ function mountGraphCanvas(cv: HTMLCanvasElement, mini: HTMLCanvasElement,
   cv.parentElement?.appendChild(legendBtn);
   // MICRO-PT86 · «Look as:» — the row of the facets at the top of this window,
   // and the one-line box of an empty facet under it
-  const facetHost = document.createElement("div");
-  facetHost.className = "facet-row-host hidden";
-  facetHost.addEventListener("pointerdown", (e) => e.stopPropagation());
-  cv.parentElement?.appendChild(facetHost);
+  // MICRO-PT143 · the row is the head's second row now (the facet's view and
+  // options), the area's own: found where the head put it, else made
+  const facetHost = cv.parentElement ? pt143OptsRow(cv.parentElement) : document.createElement("div");
   const facetEmptyHost = document.createElement("div");
   facetEmptyHost.className = "facet-empty-host hidden";
   facetEmptyHost.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -42865,7 +42805,8 @@ function unmountGraphCanvas(winId: string): void {
   graphWindows.get(winId)?.hint?.remove();
   graphWindows.get(winId)?.cv.parentElement?.querySelector(".fo-empty-row")?.remove();
   graphWindows.get(winId)?.cv.parentElement?.querySelector(".graph-legend-host")?.remove();
-  graphWindows.get(winId)?.cv.parentElement?.querySelectorAll(".facet-row-host, .facet-empty-host").forEach((x) => x.remove());
+  // MICRO-PT143 · the head's second row belongs to the area (its head clears it)
+  graphWindows.get(winId)?.cv.parentElement?.querySelectorAll(".facet-empty-host").forEach((x) => x.remove());
   legendHighlight.delete(winId);
   graphWindows.delete(winId);
 }
@@ -43820,6 +43761,8 @@ function clearAreaContent(area: HTMLElement, winId: string): void {
   for (const child of [...area.children]) {
     if (child.classList.contains("tile-bar")) continue;
     if (child.classList.contains("tile-corner")) continue;
+    // MICRO-PT143 · the head's second row is the head's, not the type's
+    if (child.classList.contains("facet-row-host")) continue;
     child.remove();
   }
   delete area.dataset.surfaceType;
@@ -85668,6 +85611,8 @@ function foldedItems(head: HTMLElement): Array<{ label: string; title: string; d
 function refitHead(el: Element | null): void {
   const bar = el?.closest<HTMLElement>(".tile-bar");
   if (bar) fitHeader(bar);
+  const opts = bar ? null : el?.closest<HTMLElement>(".win-opts");
+  if (opts) pt143FitOpts(opts);
 }
 /** the one observer of the heads (a function, not a const: a head can be built
  *  while this module is still being evaluated — no temporal dead zone) */
@@ -85675,7 +85620,7 @@ function headerFitObserver(): ResizeObserver | null {
   const self = headerFitObserver as unknown as { ro?: ResizeObserver | null };
   if (self.ro === undefined)
     self.ro = typeof ResizeObserver !== "undefined"
-      ? new ResizeObserver((entries) => { for (const e of entries) fitHeader(e.target as HTMLElement); }) : null;
+      ? new ResizeObserver((entries) => { for (const e of entries) { const el = e.target as HTMLElement; if (el.classList.contains("win-opts")) pt143FitOpts(el); else fitHeader(el); } }) : null;
   return self.ro;
 }
 /** «/» on a window: the focus in its head field */
@@ -85860,8 +85805,14 @@ function buildAreaHeader(win: Win): DocumentFragment {
   // written by its name, without the word «Mode».
   // MICRO-PT11 · the graph window's VIEW SELECTOR (← view ▾ →), always there,
   // then the controls of the view chosen: the Matrix's «pattern braces»
-  if (LAB && (PT_ON || LT_ON) && type === "graph" && !isChainWin(win)) {
-    frag.appendChild(graphViewPicker(win));
+  // MICRO-PT143 (E.D., 28 Dec 2026, «le faccette sopra le viste») · the FACETS
+  // are the first row's choice — «Look as: Matrix · Graph · HDT · DTC» (the lab:
+  // Work, Landscape), each with its bar and its word — in place of the views'
+  // selector (PT11) and of the modes' segments: a view is an option of its
+  // facet, in the second row (`pt143SplitHead`). The Matrix's switches stay
+  // options of the Matrix (they go down with the others).
+  if (type === "graph" && !isChainWin(win)) {
+    frag.appendChild(pt143FacetsInHead(win));
     if (FO_ON && graphViewOf(win) === "matrix" && !hzWin(win.id)) {
       frag.appendChild(bracesToggle(win));
       frag.appendChild(ptNodesToggle(win));
@@ -86665,68 +86616,11 @@ function headerModesOf(win: Win): {
             *  drawn attached to it, folded with the modes */
            sub?: { label: string; aria: string; title: string; on: boolean; key: string; run: () => void } }[];
 } | null {
-  if (win.type === "graph") {
-    // MICRO-CONTENTS-3 F2 · a Chain shows the chain of the files and nothing else
-    if (isChainWin(win)) return null;
-    // MICRO-PT11 (E.D., 8 Dec 2026) · the views are ONE selector in the form of
-    // the epochs' (`graphViewPicker`), never a row of tabs that a tab can hide;
-    // «braces» a switch of the Matrix (`bracesToggle`). (The segments below
-    // stay for a lab build with no tab over the Matrix — the community build.)
-    if (LAB && (PT_ON || LT_ON)) return null;
-    const cur = winMode(win);
-    // MICRO-UX3 (E.D., 2 Dec 2026: «non ha più senso porre il functional matrix
-    // tra le modalità di questa finestra?») · EMBARGO · the functional overlay
-    // is a fifth SEGMENT: «Matrix funzionale» = this Matrix with the braces
-    // (the window's mode stays `matrix`, the overlay its per-window switch in
-    // `emstudio.fo` — nothing new is saved); any other segment turns it off.
-    // It was a «{ }» switch that a tight head folded into «⋯».
-    // MICRO-PT1 (E.D., 4 Dec 2026, evening) · the tab «Pattern» (the Functional
-    // Matrix mounted in this window) after Matrix; the braces of UX3 are no
-    // longer a tab but a SWITCH of the Matrix, «Matrix · braces», attached to
-    // its segment (it folds with the modes, never alone into «⋯»). Five tabs:
-    // Matrix [graffe] · Pattern · Graph · DTC · Graphs paradata.
-    const fo = FO_ON && !hzWin(win.id);
-    const pt = PT_ON && ptOn(win.id);
-    const foNow = fo && cur === "matrix" && foOn(win.id);
-    // MICRO-PT32 · in the menu's order: the paradata graph first (`GRAPH_MODES_MENU`)
-    const items: NonNullable<ReturnType<typeof headerModesOf>>["items"] = GRAPH_MODES_MENU.map((m) => ({
-      label: t(`mode.${m}`),
-      current: m === cur && !pt,
-      key: m,
-      run: () => focusThen(win, () => {
-        if (pt) {
-          // leaving Pattern: to the Matrix it is the landing (the selection along)
-          if (m === "matrix") { ptLand(win); return; }
-          setPtOn(win.id, false);
-          ptPaint(win);
-        }
-        if (m === cur) { renderAreaHeaders(); draw(); return; }
-        if (fo && foOn(win.id) && m !== "matrix") setFoOn(win.id, false);
-        setWindowMode(win, m);
-      }),
-    }));
-    const mx = items.find((it) => it.key === "matrix")!;
-    if (fo && cur === "matrix" && !pt) mx.sub = {
-      label: t("mode.braces"),
-      aria: t("mode.matrixBraces"),
-      title: t("mode.matrixBracesTitle"),
-      on: foNow,
-      key: "braces",
-      run: () => focusThen(win, () => {
-        if (foOn(win.id)) { setFoOn(win.id, false); renderAreaHeaders(); draw(); }
-        else foTurnOn(win);
-      }),
-    };
-    if (PT_ON && !isChainWin(win)) items.splice(items.indexOf(mx) + 1, 0, {
-      label: t("mode.pattern"),
-      current: pt,
-      key: "pattern",
-      note: t("mode.patternTitle"),
-      run: () => focusThen(win, () => ptTurnOn(win)),
-    });
-    // (PT_ON / FO_ON first: the community build folds the embargo's words away)
-    return { currentLabel: PT_ON && pt ? t("mode.pattern") : FO_ON && foNow ? t("mode.matrixBraces") : t(`mode.${cur}`), items };
-  }
+  // MICRO-PT143 · a graph window has no modes in its head: its first row says
+  // the FACET (`pt143FacetsInHead`), its second the facet's view and options
+  // (`pt143SplitHead`). A Chain shows the chain of the files and nothing else
+  // (MICRO-CONTENTS-3 F2).
+  if (win.type === "graph") return null;
   // U1 · every other type with modes reads them from THE registry, so a new mode
   // is one entry in `WINDOW_MODES` and appears here without a branch of its own.
   // (Graph keeps its own arm above because changing its mode also re-mounts a
@@ -87151,7 +87045,9 @@ function activeGraphName(): string {
 function headHeightOf(area: HTMLElement): number {
   const bar = area.querySelector<HTMLElement>(":scope > .tile-bar");
   const line = area.querySelector<HTMLElement>(":scope > .win-graphline");
-  return (bar?.offsetHeight ?? 0) + (line?.offsetHeight ?? 0);
+  // MICRO-PT143 · a graph window's second row (the facet's options) is the head's too
+  const opts = area.querySelector<HTMLElement>(":scope > .facet-row-host.win-opts:not(.hidden)");
+  return (bar?.offsetHeight ?? 0) + (line?.offsetHeight ?? 0) + (opts?.offsetHeight ?? 0);
 }
 
 /**
@@ -87186,9 +87082,13 @@ function renderAreaHeaders(): void {
     bar.classList.toggle("win-chain-bar", isChainWin(win));
     bar.appendChild(buildAreaHeader(win));
     if (isDetachedWin(win.id)) bar.appendChild(detachedBarTail(win));
+    // MICRO-PT143 · a graph window's head in two rows: the facets above, the
+    // facet's view and options below
+    const opts = pt143SplitHead(win, area, bar);
     // MICRO-TIL001 · a head too tight: verbs into «⋯», then the magnifier
     fitHeader(bar);
     headerFitObserver()?.observe(bar);
+    if (opts) { pt143FitOpts(opts); headerFitObserver()?.observe(opts); }
     // MICRO-PT1 · the tab Pattern's layer follows its switch (an area rebuilt
     // lost it; a window turned off keeps none)
     if (PT_ON && win.type === "graph" && ptOn(win.id) !== !!ptLayerOf(win.id)) ptPaint(win);
@@ -95696,98 +95596,384 @@ const pt86T = (k: string, v?: Record<string, string | number>): string => t(k, v
 
 // ── the facets' row ─────────────────────────────────────────────────────────
 
-/** the facet a graph window looks through now (null: the DTC, the paradata graphs) */
+/** the facet a graph window looks through now (MICRO-PT143: the paradata graph
+ *  is a view of the Matrix, the DTC a facet of its own; null: a Chain) */
 function pt86ActiveFacet(win: Win): Pt86Facet | null {
+  if (isChainWin(win)) return null;
   const v = graphViewOf(win);
   if (v === "pattern") return "work";
   if (v === "landscape") return "landscape";
-  if (v === "matrix") return "matrix";
+  if (v === "matrix" || v === "graphs") return "matrix";
+  if (v === "dtc") return "dtc";
   if (v === "graph") return pt86HdtWins.has(win.id) ? "hdt" : pt88WorkWins.has(win.id) ? "work" : "graph";
   return null;
 }
-/** paints the row (rebuilt only when what it says changes); true when the
- *  one-line box of an empty facet is shown (the generic empty hint then hides) */
+/** paints what of the facets changes while the head stays (the bars and the
+ *  words of the first row, rebuilt only when what they say changes); true when
+ *  the one-line box of an empty facet is shown (the generic empty hint then hides).
+ *  MICRO-PT143 · the row the facets had of their own is the head's second row
+ *  now (`pt143SplitHead` fills it); the facets are in the bar (`pt143FacetsInHead`) */
 function pt86PaintFacets(winId: string, _cv: HTMLCanvasElement, host: HTMLElement, emptyHost: HTMLElement,
                          mode: ViewKind, inContext: boolean): boolean {
   const win = windowsOf().find((w) => w.id === winId);
-  const show = !!store && !!win && win.type === "graph" && !isChainWin(win) && mode !== "dtc" && mode !== "graphs" && !inContext;
-  host.classList.toggle("hidden", !show);
+  const graphWin = !!win && win.type === "graph" && !isChainWin(win);
+  // the head was built before this area had its row (a surface mounted after
+  // its head): built again, once
+  if (graphWin && host.dataset.opts !== winId) pt143HeadAgain();
+  const bar = host.parentElement?.querySelector<HTMLElement>(":scope > .tile-bar") ?? null;
+  const facets = bar?.querySelector<HTMLElement>(":scope > .win-facets") ?? null;
   // MICRO-PT138 · with no document left (out of a room, away from Blender) the row says nothing of the last one
-  if (!store && host.dataset.k) { host.replaceChildren(); emptyHost.replaceChildren(); delete host.dataset.k; }
+  if (!store && facets?.dataset.k) { facets.replaceChildren(); emptyHost.replaceChildren(); delete facets.dataset.k; }
+  const show = !!store && graphWin && mode !== "graphs" && !inContext;
   if (!show || !store || !win) { emptyHost.classList.add("hidden"); return false; }
   const st = store;
   const g = st.doc.graph;
   const active = pt86ActiveFacet(win);
   const dk = `${g.graph_id}:${active}`;
-  // MICRO-PT92 · F1 · the FIRST ROW of the window's head, in the flow, right
-  // under the window's bar: it pushes the commands and the drawing down and
-  // covers nothing; in a narrow window it is a drop-down menu
-  const area = host.parentElement;
-  const bar = area?.querySelector<HTMLElement>(":scope > .tile-bar");
-  if (bar && bar.nextElementSibling !== host) bar.after(host);
-  const compact = (area?.clientWidth ?? 9999) < FACET_ROW_COMPACT_PX;
   // MICRO-PT107 (E.D., 23 Dec 2026, «un solo invito alla volta») · during a
   // lesson the «… still empty · Create the first unit» box never competes with
   // the step's task: the lesson is the only invitation on screen
   const lessonHere = !!trainingRun && trainingFront();
-  const k = `${getLocale()}:${g.graph_id}:${g.nodes.length}:${g.edges.length}:${active}:${pt86Dismissed.get(winId) === dk ? 1 : 0}:${compact ? 1 : 0}:${lessonHere ? 1 : 0}`;
-  if (host.style.top) host.style.top = "";
-  if (host.dataset.k !== k) {
-    host.dataset.k = k;
+  const k = `${getLocale()}:${g.graph_id}:${g.nodes.length}:${g.edges.length}:${active}:${pt86Dismissed.get(winId) === dk ? 1 : 0}:${lessonHere ? 1 : 0}`;
+  if (emptyHost.dataset.k !== k || (facets && facets.dataset.k !== k)) {
+    emptyHost.dataset.k = k;
     const fills = facetFills(st.doc);
-    const acts = {
-      t: pt86T,
-      pick: (id: Pt86Facet) => pt86PickFacet(win, id),
-      gesture: (gid: Pt86Gesture) => pt86RunGesture(gid),
-      dismiss: () => { pt86Dismissed.set(winId, dk); draw(); },
-    };
-    renderFacetRow(host, fills, active, acts, compact);
+    const acts = pt143FacetActs(win, dk);
+    if (facets && facets.dataset.k !== k) {
+      facets.dataset.k = k;
+      renderFacetRow(facets, fills, active, acts, "both");
+      if (bar) fitHeader(bar);
+    }
     const f = fills.find((x) => x.id === active);
     renderFacetEmpty(emptyHost, f && f.empty && !lessonHere && pt86Dismissed.get(winId) !== dk ? f : undefined, acts);
   }
   const shown = !emptyHost.classList.contains("hidden");
   if (shown) {
-    const et = `${host.offsetTop + host.offsetHeight + 8}px`;
+    const under = host.classList.contains("hidden") ? bar : host;
+    const et = `${(under?.offsetTop ?? 0) + (under?.offsetHeight ?? 0) + 8}px`;
     if (emptyHost.style.top !== et) emptyHost.style.top = et;
   }
   return shown;
 }
 /** F1/F4 · a facet chosen: the window's view changes, the selection stays (and
- *  when the node is not in the new facet, it says so) */
+ *  when the node is not in the new facet, it says so).
+ *  MICRO-PT143 · point 4: the facet left is remembered (its view and its
+ *  options), the facet chosen comes back as it was left (`facet-memory.ts`) */
 function pt86PickFacet(win: Win, id: Pt86Facet): void {
+  if (id === "work" && !WORKS_ON) return;   // MICRO-PT106 · not in the community (nor in the lab without its switch)
   const before = selectedId;
   window.setTimeout(() => refreshSurfaces("study"), 320);   // MICRO-PT92 · F2 · the Study shows the facet too
+  const from = pt86ActiveFacet(win);
+  const plan = switchPlan(pt143Defs(), pt143Memory(win), from, from ? graphViewOf(win) : null, id, pt143Get(win));
+  setWinCurrent(win, FACET_MEM_KEY, Object.keys(plan.memory).length ? plan.memory : null);
+  const changed = pt143Apply(win, plan.set);
+  pt143Enter(win, id, plan.view as GraphView, changed);
+  window.setTimeout(() => pt86SayNotHere(win, before), 260);
+}
+/** the window into the facet `id`, on its view `v` (the facet's flags set, the
+ *  view's mode underneath) */
+function pt143Enter(win: Win, id: Pt86Facet, v: GraphView, changed: boolean): void {
+  const go = (to: GraphView): void => {
+    if (graphViewOf(win) === to) { if (changed) { buildScenes(); } renderAreaHeaders(); draw(); }
+    else { if (changed) buildScenes(); graphViewGo(win, to); }
+  };
   // MICRO-PT88 · Work: the public facet (the Graph filtered on the works) unless
   // the lab's rich Work is on (the Palimpsest's view, behind functional-matrix)
-  // MICRO-PT92 · F4 · Work draws the works in time (the bands), in both
-  // builds: the lab's rich Palimpsest view stays reachable from the bands'
-  // command row and from the view menu
+  // MICRO-PT92 · F4 · Work draws the works in time (the bands); MICRO-PT143 ·
+  // the Palimpsest's view (Pattern) is the Work facet's second view (lab)
   if (id === "work") {
-    if (!WORKS_ON) return;   // MICRO-PT106 · not in the community (nor in the lab without its switch)
     pt86HdtWins.delete(win.id);
     pt92BandOff.delete(win.id);
     pt92AskLives();
     pt88WorkWins.add(win.id);
     pt88AskCrowns();
-    if (graphViewOf(win) === "graph") { renderAreaHeaders(); draw(); }
-    else graphViewGo(win, "graph");
-    window.setTimeout(() => pt86SayNotHere(win, before), 260);
+    go(v === "pattern" && PT_ON ? "pattern" : "graph");
     return;
   }
   pt88WorkWins.delete(win.id);
   if (id === "hdt") {
     pt86HdtWins.add(win.id);
     if (!liquidHdto) setLiquidHdto(true);
-    if (graphViewOf(win) === "graph") { renderAreaHeaders(); draw(); }
-    else graphViewGo(win, "graph");
+    go("graph");
     window.setTimeout(() => pt86FrameHdt(win), 160);
-  } else {
-    pt86HdtWins.delete(win.id);
-    const v: GraphView = id === "landscape" ? "landscape" : id;
-    if (graphViewOf(win) === v) { renderAreaHeaders(); draw(); }
-    else graphViewGo(win, v);
+    return;
   }
-  window.setTimeout(() => pt86SayNotHere(win, before), 260);
+  pt86HdtWins.delete(win.id);
+  if (id === "landscape") { go("landscape"); return; }
+  if (id === "matrix") { go(v === "graphs" ? "graphs" : "matrix"); return; }
+  go(id);
+}
+// ── MICRO-PT143 · the facets above the views ────────────────────────────────
+//
+// E.D. (28 Dec 2026, the sketch approved at 16:14): the head of the graph window
+// had two rows that chose partly the same thing — the views above (Paradata
+// graph · Matrix · Liquid Graph · DTC), the facets below, gone in the DTC and in
+// the paradata graph. Now: ABOVE the facets, «Look as: Matrix · Graph · HDT ·
+// DTC» (the lab: Work, Landscape), with «Add», the search, «⋯» and ⛶, always
+// there; BELOW the options of the facet chosen — its view when it has more than
+// one (the Matrix: «By epochs» | «Paradata graph»), then what each view had in
+// its bar. «modified» and «Back to <facet>» when the view, the filters or the
+// options are not the facet's starting ones; every window remembers each
+// facet's options (`facet-memory.ts`). A narrow window: the facet a drop-down,
+// the view a second one, the rest in «Options».
+
+/** the facets' options in this build (the lab's switches only in the lab) */
+function pt143Defs(): Record<Pt86Facet, FacetMemDef> { return facetMemDefs({ fo: FO_ON, pattern: PT_ON }); }
+function pt143Memory(win: Win): FacetMemory { return readMemory(winCurrent(win, FACET_MEM_KEY)); }
+/** a facet option of a window: its state, or the lab's two switches kept apart */
+function pt143Get(win: Win): (key: string) => unknown {
+  return (key) => key === LAB_FO_KEY ? foOn(win.id) : key === LAB_PTNODES_KEY ? (FO_ON && ptNodesShown(win.id)) : winCurrent(win, key);
+}
+/** writes the options a facet comes back with; true when one changed */
+function pt143Apply(win: Win, set: Record<string, unknown>): boolean {
+  const get = pt143Get(win);
+  let changed = false;
+  for (const [k, v] of Object.entries(set)) {
+    const now = get(k);
+    if (k === LAB_FO_KEY || k === LAB_PTNODES_KEY) {
+      if (!!now === (v === true)) continue;
+      if (k === LAB_FO_KEY) { setFoOn(win.id, v === true); if (v === true) fmAsk(); }
+      else setPtNodesShown(win.id, v === true);
+      changed = true;
+      continue;
+    }
+    if (JSON.stringify(now ?? null) === JSON.stringify(v ?? null)) continue;
+    setWinCurrent(win, k, v);
+    changed = true;
+  }
+  if (changed && filterPanelOpen()) renderCirclesPanel();
+  return changed;
+}
+/** «Back to <facet>»: the facet's first view, every option at its start */
+function pt143Reset(win: Win, id: Pt86Facet): void {
+  const plan = resetPlan(pt143Defs(), pt143Memory(win), id);
+  setWinCurrent(win, FACET_MEM_KEY, Object.keys(plan.memory).length ? plan.memory : null);
+  const changed = pt143Apply(win, plan.set);
+  pt143Enter(win, id, plan.view as GraphView, changed);
+  logInfo(t("facet.backDone", { facet: pt143FacetName(id) }));
+}
+function pt143FacetName(id: Pt86Facet): string {
+  const def = facetsHere().find((f) => f.id === id);
+  return t(def?.label ?? `facet.${id}`);
+}
+function pt143FacetActs(win: Win, dk: string): FacetRowActions {
+  return {
+    t: pt86T,
+    pick: (id) => pt86PickFacet(win, id),
+    gesture: (gid) => pt86RunGesture(gid),
+    dismiss: () => { pt86Dismissed.set(win.id, dk); draw(); },
+  };
+}
+/** the facets in the window's bar: the chips with their bars and words, and
+ *  the drop-down menu a narrow head shows instead (`fitHeader`, level 7: after
+ *  every other label of the head — the type's icon, «Look as:» — before the
+ *  verbs leave for «⋯»; MICRO-PT22's rule: no label of a head after 7 but the
+ *  epoch, which is in the second row now) */
+function pt143FacetsInHead(win: Win): HTMLElement {
+  const box = document.createElement("span");
+  box.className = "win-facets";
+  box.dataset.hdr = "context";
+  box.dataset.hdrCompact = "7";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", t("facet.lookAs"));
+  box.addEventListener("pointerdown", (e) => e.stopPropagation());
+  if (!store) { box.hidden = true; return box; }
+  const active = pt86ActiveFacet(win);
+  renderFacetRow(box, facetFills(store.doc), active, pt143FacetActs(win, `${store.doc.graph.graph_id}:${active}`), "both");
+  return box;
+}
+/** the head's second row of an area (made the first time, right under the bar) */
+function pt143OptsRow(area: HTMLElement): HTMLElement {
+  let row = area.querySelector<HTMLElement>(":scope > .facet-row-host");
+  if (!row) {
+    row = document.createElement("div");
+    row.className = "facet-row-host hidden";
+    row.addEventListener("pointerdown", (e) => e.stopPropagation());
+  }
+  const bar = area.querySelector<HTMLElement>(":scope > .tile-bar");
+  // right under the bar (or under the bar's graph line, `syncGraphLines`)
+  const prev = row.previousElementSibling;
+  const placed = row.parentElement === area && !!bar && (prev === bar || (prev?.classList.contains("win-graphline") && prev.previousElementSibling === bar));
+  if (bar && !placed) bar.after(row);
+  else if (!bar && row.parentElement !== area) area.appendChild(row);
+  return row;
+}
+/** the name of a facet's view in its «View» control */
+function pt143ViewLabel(id: Pt86Facet, v: string): string {
+  if (id === "matrix") return v === "graphs" ? t("mode.graphs") : t("facet.view.byEpochs");
+  // (PT_ON first: the community build folds the embargo's words away)
+  if (PT_ON && v === "pattern") return t("mode.pattern");
+  // the Work facet's first view is the Graph filtered on the works
+  return v === "graph" && id === "work" ? t("facet.graph") : pt143FacetName(id);
+}
+/** «View: By epochs | Paradata graph» — two segments, or (a narrow row) a menu */
+function pt143ViewControl(win: Win, id: Pt86Facet, def: FacetMemDef): HTMLElement {
+  const cur = graphViewOf(win);
+  const box = document.createElement("span");
+  box.className = "win-facet-view";
+  box.dataset.facetView = cur;
+  // a menu only after the other controls went into «Options ▾» (`pt143FitOpts`)
+  box.dataset.hdrCompactLate = "1";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", t("facet.view"));
+  const k = document.createElement("span");
+  k.className = "win-facet-view-k";
+  k.textContent = t("facet.viewK");
+  const seg = document.createElement("span");
+  seg.className = "win-seg win-facet-view-seg";
+  const pick = document.createElement("select");
+  pick.className = "win-facet-view-pick";
+  pick.dataset.facetViewPick = "1";
+  pick.setAttribute("aria-label", t("facet.view"));
+  const go = (v: string): void => {
+    if (v === graphViewOf(win)) return;
+    if (id === "work" && v !== "pattern") { pt143Enter(win, "work", "graph", false); return; }
+    graphViewGo(win, v as GraphView);
+  };
+  for (const v of def.views) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.facetViewTo = v;
+    b.textContent = pt143ViewLabel(id, v);
+    b.setAttribute("aria-pressed", v === cur ? "true" : "false");
+    b.addEventListener("click", (e) => { e.stopPropagation(); go(v); });
+    seg.appendChild(b);
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = pt143ViewLabel(id, v);
+    o.selected = v === cur;
+    pick.appendChild(o);
+  }
+  pick.addEventListener("click", (e) => e.stopPropagation());
+  pick.addEventListener("pointerdown", (e) => e.stopPropagation());
+  pick.addEventListener("change", () => go(pick.value));
+  box.append(k, seg, pick);
+  return box;
+}
+/**
+ * The head of a graph window in two rows: the bar keeps the type, «Add», the
+ * «?», the FACETS, the search, «⋯» and ⛶; every other control the head built
+ * (the view's options: Epochs | Horizons, the epoch, «Chronology», the colours,
+ * the braces, ←, ⤢, 1:1, Layout, Compact…) goes down into the second row, after
+ * the facet's «View», and «modified · Back to <facet>» closes it. Any other
+ * window: no second row. Returns the row when there is one.
+ */
+function pt143SplitHead(win: Win, area: HTMLElement, bar: HTMLElement): HTMLElement | null {
+  const graphWin = win.type === "graph" && !isChainWin(win);
+  bar.classList.toggle("win-facet-bar", graphWin);
+  const have = area.querySelector<HTMLElement>(":scope > .facet-row-host");
+  if (!graphWin) {
+    if (have) { have.replaceChildren(); have.className = "facet-row-host hidden"; delete have.dataset.opts; }
+    return null;
+  }
+  const row = pt143OptsRow(area);
+  row.replaceChildren();
+  row.className = "facet-row-host win-opts win-header";
+  row.dataset.opts = win.id;
+  row.setAttribute("role", "toolbar");
+  row.setAttribute("aria-label", t("facet.optionsRow"));
+  const id = pt86ActiveFacet(win);
+  const def = id ? pt143Defs()[id] : null;
+  row.dataset.facet = id ?? "";
+  if (id && def && def.views.length > 1) row.appendChild(pt143ViewControl(win, id, def));
+  for (const k of [...bar.children]) {
+    const el = k as HTMLElement;
+    if (el.dataset.hdr !== "context" || el.classList.contains("win-facets")) continue;
+    row.appendChild(el);
+  }
+  const sp = document.createElement("span");
+  sp.className = "win-opts-sp";
+  row.appendChild(sp);
+  if (id && def && isModified(def, graphViewOf(win), pt143Get(win))) {
+    const name = pt143FacetName(id);
+    const mod = document.createElement("span");
+    mod.className = "win-opts-mod";
+    mod.dataset.facetModified = id;
+    mod.textContent = t("facet.modified");
+    mod.title = t("facet.modifiedTitle", { facet: name });
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "win-opts-back";
+    back.dataset.facetBack = id;
+    back.textContent = t("facet.back", { facet: name });
+    back.title = t("facet.backTitle", { facet: name });
+    back.addEventListener("click", (e) => { e.stopPropagation(); focusThen(win, () => pt143Reset(win, id)); });
+    row.append(mod, back);
+  }
+  // «Options ▾»: what a narrow row put away (`pt143FitOpts`), one item each
+  const more = document.createElement("div");
+  more.className = "dropdown win-opts-more";
+  more.hidden = true;
+  const tog = document.createElement("button");
+  tog.type = "button";
+  tog.className = "dd-toggle win-opts-more-toggle";
+  tog.dataset.optsMore = "1";
+  tog.textContent = `${t("facet.options")} ▾`;
+  tog.title = t("facet.optionsTitle");
+  const list = document.createElement("div");
+  list.className = "dd-menu hidden";
+  wireBarDropdown(tog, list, () => {
+    list.innerHTML = "";
+    for (const v of foldedItems(row)) {
+      const b = document.createElement("button");
+      b.dataset.foldedOpt = "1";
+      b.textContent = v.label;
+      b.title = v.title;
+      if (v.disabled) b.classList.add("dd-disabled");
+      b.addEventListener("click", v.run);
+      list.appendChild(b);
+    }
+  });
+  list.addEventListener("click", () => list.classList.add("hidden"));
+  more.append(tog, list);
+  row.appendChild(more);
+  // a facet with nothing to choose and nothing changed: no second row
+  const empty = ![...row.children].some((c) => c !== sp && c !== more);
+  row.classList.toggle("hidden", empty);
+  return row;
+}
+/** a second row that does not fit: its labels become icons (the head's levels),
+ *  then its controls leave for «Options ▾» from the right, then the view becomes
+ *  a menu — the view, the braces' note, «modified» and «Back to…» stay */
+function pt143FitOpts(row: HTMLElement): void {
+  for (const b of row.querySelectorAll<HTMLElement>("[data-hdr-folded]")) { b.hidden = false; delete b.dataset.hdrFolded; }
+  for (const b of row.querySelectorAll<HTMLElement>(".hdr-compact")) b.classList.remove("hdr-compact");
+  const more = row.querySelector<HTMLElement>(":scope > .win-opts-more");
+  if (more) more.hidden = true;
+  row.dataset.hdrFit = "0";
+  if (row.classList.contains("hidden") || !row.isConnected) return;
+  const over = (): boolean => row.scrollWidth > row.clientWidth + 1;
+  if (!over()) return;
+  const marked = [...row.querySelectorAll<HTMLElement>("[data-hdr-compact]")];
+  const levels = [...new Set(marked.map((m) => Number(m.dataset.hdrCompact) || 0))].sort((a, b) => a - b);
+  for (const lv of levels) {
+    for (const m of marked) if ((Number(m.dataset.hdrCompact) || 0) === lv) m.classList.add("hdr-compact");
+    row.dataset.hdrFit = `c${lv}`;
+    if (!over()) return;
+  }
+  // (MICRO-MF05 · the braces' note stays, shorter: the interface always says it)
+  const keep = (el: HTMLElement): boolean => el.classList.contains("win-facet-view") || el === more || el.classList.contains("win-opts-sp")
+    || el.classList.contains("win-fo-note") || !!el.dataset.facetModified || !!el.dataset.facetBack;
+  const folds = ([...row.children] as HTMLElement[]).filter((el) => !keep(el) && !el.hidden).reverse();
+  if (folds.length && more) more.hidden = false;
+  for (const v of folds) {
+    v.hidden = true;
+    v.dataset.hdrFolded = "1";
+    row.dataset.hdrFit = "fold";
+    if (!over()) return;
+  }
+  // last, the view: a second drop-down menu
+  for (const m of row.querySelectorAll<HTMLElement>("[data-hdr-compact-late]")) m.classList.add("hdr-compact");
+  row.dataset.hdrFit = "late";
+}
+/** the heads built again, once, at the next frame (an area whose surface came
+ *  after its head: its second row is there now) — at most three times a window */
+function pt143HeadAgain(): void {
+  const self = pt143HeadAgain as unknown as { owed?: boolean; n?: number };
+  if (self.owed || (self.n ?? 0) > 6) return;
+  self.owed = true;
+  self.n = (self.n ?? 0) + 1;
+  requestAnimationFrame(() => { self.owed = false; renderAreaHeaders(); window.setTimeout(() => { self.n = 0; }, 2000); });
 }
 function pt86SayNotHere(win: Win, id: string | null): void {
   if (!id || !store || selectedId !== id) return;

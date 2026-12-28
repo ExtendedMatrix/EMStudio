@@ -14971,6 +14971,46 @@ body.training-front #ns-publish { display: none; }
 .facet-empty-go { border: 0; background: none; color: var(--brand-ink); text-decoration: underline; cursor: pointer; font: inherit; font-weight: 600; padding: 0 2px; }
 .facet-empty-x { border: 0; background: none; color: var(--text-faint); cursor: pointer; margin-left: auto; font-size: 14px; }
 
+/* MICRO-PT143 · «Look as» IN the window's bar (the head's first row): the chips,
+   or (a narrow head, `fitHeader` level 9) the drop-down menu built beside them */
+.win-facets { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; font-size: 11.5px; }
+.win-facets[hidden] { display: none; }
+.win-facets .facet-chip { height: 26px; box-sizing: border-box; white-space: nowrap; }
+.win-facets .facet-select { flex: 0 1 auto; width: 210px; min-width: 96px; max-width: 210px; height: 26px; font-size: 12px; text-overflow: ellipsis; }
+/* a narrow head: the menu narrows (its text cut) before «Add» or «?» leave the bar */
+.win-facets.hdr-compact { flex: 0 1 auto; min-width: 104px; }
+.win-facets:not(.hdr-compact) .facet-select { display: none; }
+.win-facets.hdr-compact .facet-chip { display: none; }
+/* the head's second row: the facet's view and options, in one line (never
+   wrapped: what has no room goes into «Options ▾», `pt143FitOpts`) */
+.facet-row-host.win-opts { flex-wrap: nowrap; overflow: hidden; gap: 6px; padding: 3px 8px; min-height: 34px; font-size: 12px; }
+.facet-row-host.win-opts.hidden { display: none; }
+.win-opts .win-opts-sp { flex: 1 1 auto; min-width: 4px; }
+.win-opts > * { flex-shrink: 0; }
+.win-opts .win-act, .win-opts .win-act-caret { height: 26px; }
+.win-facet-view { display: inline-flex; align-items: center; gap: 5px; }
+.win-facet-view-k { color: var(--text-muted); font-weight: 600; font-size: 11px; }
+.win-facet-view.hdr-compact .win-facet-view-k { display: none; }
+.win-facet-view-seg button { height: 26px; padding: 0 10px; font: inherit; font-size: 12px; }
+.win-facet-view-pick { font: inherit; font-size: 12px; height: 26px; max-width: 170px; background: var(--bg-elevated);
+  color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 4px; }
+.win-facet-view:not(.hdr-compact) .win-facet-view-pick { display: none; }
+.win-facet-view.hdr-compact .win-facet-view-seg { display: none; }
+.win-opts-mod { font-style: italic; color: var(--warn-ink, var(--text-muted)); font-size: 11.5px; white-space: nowrap; }
+.win-opts-back { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-elevated); color: var(--brand-ink, var(--text)); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.win-opts-back:hover { border-color: var(--brand); }
+.win-opts-more[hidden] { display: none; }
+.win-opts-more-toggle { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-elevated); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+/* iPad: a finger's target (44 px) for the facets, the view, «Back to…» and «Options» */
+@media (pointer: coarse) {
+  .tile-area > .tile-bar.win-facet-bar { height: auto; min-height: 54px; }
+  .win-facets .facet-chip, .win-facets .facet-select { min-height: 44px; }
+  .facet-row-host.win-opts { min-height: 54px; }
+  .win-facet-view-seg button, .win-facet-view-pick, .win-opts-back, .win-opts-more-toggle { min-height: 44px; }
+}
+
 /* Inspect */
 .inspect-panel { position: fixed; top: 70px; right: 16px; bottom: 40px; width: min(440px, 44vw); z-index: 850; overflow: auto;
   background: var(--bg-panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-lg);

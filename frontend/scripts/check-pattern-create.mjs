@@ -159,7 +159,9 @@ try {
   {
     const { ctx, page, errors } = await open(DOC);
     const win = await H(page, () => window.__EM_DRAG__.activeWinId());
-    await page.locator(`[data-win="${win}"] [data-gview-pick]`).first().selectOption("pattern");   // MICRO-PT11 · the view selector
+    // MICRO-PT143 · Pattern is the Work facet's second view: the facet in the bar, the view in the second row
+    await page.locator(`[data-win="${win}"] > .tile-bar .facet-chip[data-facet="work"]`).first().click();
+    await page.locator(`[data-win="${win}"] > .facet-row-host [data-facet-view-to="pattern"]`).first().click();
     await waitHits(page, { scope: ".pt-layer", kind: "bubble" }, { timeout: 60000 });
     await W(page, 800);
     // ── 2 · the pure parts ──

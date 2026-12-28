@@ -205,13 +205,33 @@ const activeDesc = (p) => p.evaluate(() => {
 /** the mode of the graph window `win` (default: the first): the segment, or its line in «⋯» */
 async function graphMode(p, label, win = null) {
   const w = win ?? await winOf(p, "graph");
-  const bar = `.tile-area[data-win="${w}"] .tile-bar`;
-  const seg = p.locator(`${bar} .win-seg button`, { hasText: new RegExp(`^${label}$`) }).first();
-  if (await seg.isVisible()) await seg.click();
-  else {
-    await p.locator(`${bar} .win-menu-toggle`).first().click();
-    await p.locator(".dd-menu:not(.hidden) [data-folded-verb]", { hasText: new RegExp(`^([●○] )?${label}$`) }).first().click();
-  }
+  // MICRO-PT143 · the head chooses the FACET (the bar: Matrix · Grafo · HDT · DTC,
+  // chips or, narrow, a menu) and the facet's VIEW (the second row: the Matrix
+  // «Per epoche» | «Paradata graph»). «Liquid Graph» is the facet «Grafo» now;
+  // «Matrix» means the Matrix by epochs, as its segment did.
+  const step = (lbl) => p.evaluate(([a, lbl]) => {
+    const ar = document.querySelector(a);
+    const facet = { Matrix: "matrix", "Liquid Graph": "graph", Grafo: "graph", Graph: "graph", HDT: "hdt", DTC: "dtc", "Paradata graph": "matrix" }[lbl];
+    if (!facet) return false;
+    const chip = ar.querySelector(`:scope > .tile-bar .facet-chip[data-facet="${facet}"]`);
+    if (chip && chip.offsetParent) { if (chip.getAttribute("aria-pressed") !== "true") chip.click(); return true; }
+    const sel = ar.querySelector(":scope > .tile-bar .facet-select");
+    if (!sel) return false;
+    if (sel.value !== facet) { sel.value = facet; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+    return true;
+  }, [`.tile-area[data-win="${w}"]`, lbl]);
+  const view = (v) => p.evaluate(([a, v]) => {
+    const row = document.querySelector(a)?.querySelector(":scope > .facet-row-host");
+    const b = row?.querySelector(`[data-facet-view-to="${v}"]`);
+    if (b && b.offsetParent) { if (b.getAttribute("aria-pressed") !== "true") b.click(); return true; }
+    const sel = row?.querySelector("[data-facet-view-pick]");
+    if (sel && sel.value !== v) { sel.value = v; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+    return !!sel;
+  }, [`.tile-area[data-win="${w}"]`, v]);
+  if (!await step(label)) throw new Error(`graphMode: no facet for «${label}»`);
+  await p.waitForTimeout(250);
+  if (label === "Matrix") await view("matrix");
+  if (label === "Paradata graph") await view("graphs");
   await p.waitForTimeout(250);
 }
 /** the epochs the Space's head offers, whatever form it has: a button each, or
@@ -1220,13 +1240,14 @@ test("10.header", "l'intestazione del grafo: tipo, modo a segmenti, nessun «⋯
     const bar = document.querySelector('[data-win="canvas:1"] .tile-bar') ?? document.querySelector(".tile-active .tile-bar");
     return {
       // (the lab's Epochs ⇄ Horizons is a control of its own, `.win-bands-seg`)
-      seg: [...bar.querySelectorAll(".win-seg:not(.win-bands-seg) button[data-mode]")].map((b) => b.textContent),
+      // MICRO-PT143 · the four are the FACETS now (Matrix · Grafo · HDT · DTC), in the bar
+      seg: [...bar.querySelectorAll(".facet-chip[data-facet]")].map((b) => b.dataset.facet),
       menus: [...bar.querySelectorAll(".win-menu-toggle")].filter((b) => b.offsetWidth > 0).map((b) => b.textContent.trim()),
       // MICRO-V-LAYOUT-ACCESO (E.D., 18 Nov 2026) · the Matrix's «⋯» is no longer
       // empty: «Disponi» and «Disponi riducendo gli incroci» (628d9c5). Read what it lists.
       // MICRO-PT138 · the two are the arrow beside the layout button since MICRO-SEG15 (21 Nov 2026, b0c95546),
       // and a «⋯» with nothing folded in it is not drawn
-      more: (() => { const c = bar.querySelector('[data-act="layout-menu"]'); if (!c) return null; c.click();
+      more: (() => { const c = bar.closest(".tile-area").querySelector('[data-act="layout-menu"]'); if (!c) return null; c.click();
         const items = [...document.querySelectorAll('[data-menu="layout"] button')].map((b) => b.textContent.trim());
         document.querySelector('[data-menu="layout"]')?.remove(); return items; })(),
       graphWords: (bar.innerText.match(/\bGrafo\b|\bGraph\b/g) ?? []).length,
@@ -7816,28 +7837,19 @@ test("PU3.views", "PULIZIA p.3 · viste del grafo: niente «Grafo completo»; «
   const doc = fixture("TempluMare");
   doc.graph.nodes.push({ id: "pu3-study", node_type: "study", name: "PU3 study", data: { hdto_role: "study" } });
   const { p, ctx, errors } = await open({ doc, locale: "it" });
-  // MICRO-PT49 · the views are the segments of the head (community) or, since
-  // MICRO-PT11, the options of its view selector «← view ▾ →» (lab): read both,
-  // choose by the one that is there
-  const seg = () => p.evaluate(() => [...[...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar button')].filter((b) => b.offsetParent && !b.closest(".dd-menu")).map((b) => b.textContent.trim()),
-    ...[...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar [data-gview-pick] option')].map((o) => o.textContent.trim())]);
-  const mode = (label) => p.evaluate((label) => {
-    const b = [...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar button')].find((b) => b.offsetParent && !b.closest(".dd-menu") && b.textContent.trim() === label);
-    if (b) { b.click(); return true; }
-    const sel = document.querySelector('.tile-area[data-win="canvas:1"] .tile-bar [data-gview-pick]');
-    const o = sel && [...sel.options].find((o) => o.textContent.trim() === label);
-    if (!o) return false;
-    sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  }, label);
+  // MICRO-PT143 · the head's two rows: the facets in the bar, the facet's view
+  // and options in the second row — read both; a view is reached by `graphMode`
+  const seg = () => p.evaluate(() => [...document.querySelectorAll('.tile-area[data-win="canvas:1"] > .tile-bar button, .tile-area[data-win="canvas:1"] > .facet-row-host button')]
+    .filter((b) => b.offsetParent && !b.closest(".dd-menu")).map((b) => b.querySelector(".facet-name")?.textContent.trim() ?? b.textContent.trim()));
+  const mode = (label) => graphMode(p, label, "canvas:1").then(() => true, () => false);
   const panel = () => p.evaluate(() => [...document.querySelectorAll("#filter-panel .fp-row")].map((e) => e.textContent.trim()));
   const r = { segs: await seg(), chip: await p.evaluate(() => !!document.querySelector('[data-act="graph-paradata"]')) };
   await p.evaluate(() => document.getElementById("btn-view-props")?.click());
   await p.waitForTimeout(300);
   r.matrixPanel = await panel();
   await p.evaluate(() => document.querySelector("#filter-panel .fp-close")?.click());
-  // MICRO-PT49 · the Graph is «Liquid Graph» in Italian too since MICRO-PT4 (mode.graph)
-  r.toGraph = await mode("Liquid Graph");
+  // MICRO-PT143 · the Graph is the facet «Grafo» («Liquid Graph» left the bar)
+  r.toGraph = await mode("Grafo");
   await p.waitForTimeout(1500);
   r.on = await p.evaluate(() => window.__EM_SCENE__().nodes.length);
   r.studyOn = await p.evaluate(() => window.__EM_SCENE__().nodes.includes("pu3-study"));
@@ -7877,22 +7889,25 @@ test("PU3.views", "PULIZIA p.3 · viste del grafo: niente «Grafo completo»; «
 test("PU4.header", "PULIZIA p.4 · testata del grafo: Ricalcola layout è un'icona (senza «Layout»), accanto Compatta le proprietà; niente «+»; Uniforma le grafie in Strumenti; ⇧C adatta come 0; il «⋯» solo dove ha qualcosa (MICRO-SEG15: la Matrix ha Disponi / Disponi riducendo gli incroci sulla freccina dell'icona, il suo «⋯» vuoto non si vede; prima: Disponi e Disponi riducendo gli incroci; il Grafo: l'algoritmo)", async () => {
   const { p, ctx, errors } = await open({ doc: "TempluMare", locale: "it" });
   const bar = () => p.evaluate(() => {
-    const b = document.querySelector('.tile-area[data-win="canvas:1"] .tile-bar');
-    const acts = [...b.querySelectorAll(".win-act")].map((x) => ({ act: x.dataset.act ?? null, text: x.textContent.trim(), aria: x.getAttribute("aria-label") ?? "", title: x.title, svg: !!x.querySelector("svg") }));
+    // MICRO-PT143 · the head in two rows: the bar (facets, Add, search…) and the facet's options under it
+    const area = document.querySelector('.tile-area[data-win="canvas:1"]');
+    const b = area.querySelector(":scope > .tile-bar");
+    const row = area.querySelector(":scope > .facet-row-host");
+    const acts = [...b.querySelectorAll(".win-act"), ...(row?.querySelectorAll(".win-act") ?? [])].map((x) => ({ act: x.dataset.act ?? null, text: x.textContent.trim(), aria: x.getAttribute("aria-label") ?? "", title: x.title, svg: !!x.querySelector("svg") }));
     // MICRO-SEG15 · a «⋯» with nothing in it is there but hidden (for what a tight head puts away)
     const tg = [...b.querySelectorAll(".win-more")].find((x) => x.offsetParent);
     let items = [];
     if (tg) { tg.click(); items = [...tg.parentElement.querySelectorAll(".dd-menu button:not([data-folded-verb])")].map((x) => x.textContent.trim()); tg.click(); }
-    const caret = b.querySelector("[data-act='layout-menu']");
+    const caret = area.querySelector("[data-act='layout-menu']");
     let caretItems = null;
     if (caret) { caret.click(); caretItems = [...document.querySelectorAll("[data-menu='layout'] button")].map((x) => x.textContent.trim()); document.querySelector("[data-menu='layout']")?.remove(); }
-    return { acts, more: !!tg, items, caretItems, text: b.innerText };
+    return { acts, more: !!tg, items, caretItems, text: `${b.innerText}\n${row?.innerText ?? ""}` };
   });
   const matrix = await bar();
-  await graphMode(p, "Liquid Graph", "canvas:1");   // MICRO-PT138 · «Grafo» is «Liquid Graph»
+  await graphMode(p, "Grafo", "canvas:1");   // MICRO-PT143 · the facet «Grafo»
   await p.waitForTimeout(800);
   const graph = await bar();
-  await p.evaluate(() => [...document.querySelectorAll('.tile-area[data-win="canvas:1"] .tile-bar button')].find((b) => b.offsetParent && !b.closest(".dd-menu") && b.textContent.trim() === "Matrix")?.click());
+  await graphMode(p, "Matrix", "canvas:1");
   await p.waitForTimeout(800);
   // ⇧C = 0: zoom in, then each key brings the same framing
   const cv = await p.evaluate(() => { const r = document.querySelector('.tile-area[data-win="canvas:1"] canvas').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });

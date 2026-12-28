@@ -12,7 +12,8 @@
  *
  * The facets of this build:
  *   · public: Matrix, Graph, HDT (the HDT-O chain is public in s3Dgraphy and
- *     drawn by the Graph since PT80);
+ *     drawn by the Graph since PT80), DTC (MICRO-PT143: the facets above the
+ *     views — the chain of digital making, its fullness counted in passages);
  *   · EMBARGO (the lab only, `LAB` + `featureOn`): Work (`functional-matrix`:
  *     the works in time, the Graph filtered on the works and their units, the
  *     crown — work-facet.ts, main.ts pt86PickFacet) and Landscape
@@ -30,7 +31,7 @@ import type { FacetId, GestureId } from "./em-path";
 import { LAB, featureOn } from "./features";
 import { tn } from "./i18n";
 import { edgeFamilyOf, nodeFamilyOf } from "./filters";
-import { ancestorsOf, classOf } from "./rules";
+import { ancestorsOf, classOf, isDtcChainEdge, isDtcNodeType } from "./rules";
 import { worksOf } from "./work-facet";
 import { WORKS_ON } from "./works-embargo";
 
@@ -149,10 +150,36 @@ function hdtFill(doc: DocLike): FacetFill {
            gesture: fill >= 1 ? null : "pick-hdt" };
 }
 
+/** MICRO-PT143 (E.D., 28 Dec 2026, «la DTC ha la sua misura di riempimento
+ *  (passaggi)») · the DTC's fullness: its PASSAGES are the chain relations of the
+ *  datamodel (`rules.isDtcChainEdge`: an input, an output, a derivation — one
+ *  step from a thing to the next); the bar is the share of the DTC nodes (a
+ *  `dtc_nodes` class, or a node stamped with a DTC kind, as views/dtc.ts reads
+ *  them) that at least one passage reaches. */
+function dtcFill(doc: DocLike): FacetFill {
+  const dtc = nodesOf(doc).filter((n) => isDtcNodeType(n.node_type) || !!(n.data as Record<string, unknown> | undefined)?.dtc_kind);
+  if (!dtc.length) {
+    return { id: "dtc", fill: 0, word: "facet.word.empty", empty: true, missing: "facet.miss.dtc", gesture: null };
+  }
+  const ids = new Set(dtc.map((n) => n.id));
+  const reached = new Set<string>();
+  let passages = 0;
+  for (const e of edgesOf(doc)) {
+    if (!isDtcChainEdge(e.edge_type)) continue;
+    passages++;
+    if (ids.has(e.source)) reached.add(e.source);
+    if (ids.has(e.target)) reached.add(e.target);
+  }
+  const fill = reached.size / dtc.length;
+  return { id: "dtc", fill, word: "facet.word.passages", vars: { n: passages }, count: passages, empty: false,
+           missing: passages ? null : "facet.miss.dtcPassages", gesture: null };
+}
+
 const PUBLIC: readonly FacetDef[] = [
   { id: "matrix", label: "facet.matrix", fill: matrixFill },
   { id: "graph", label: "facet.graph", fill: graphFill },
   { id: "hdt", label: "facet.hdt", fill: hdtFill },
+  { id: "dtc", label: "facet.dtc", fill: dtcFill },
 ];
 
 // ── EMBARGO · the lab's facets ──────────────────────────────────────────────
@@ -207,23 +234,32 @@ export interface FacetRowActions {
 /** MICRO-PT92 · F1 · under this width the row is a drop-down menu */
 export const FACET_ROW_COMPACT_PX = 560;
 
-/** The row «Look as: Matrix ▬ 12 US · Graph ▬ 212 nodes · HDT ▬ complete».
+/** The row «Look as: Matrix ▬ 12 US · Graph ▬ 212 nodes · HDT ▬ complete · DTC ▬ 9 passages».
  *  MICRO-PT92 · F1: the FIRST ROW of the window's head, in the flow (it pushes
  *  the commands down, it never covers them); `compact` (a narrow window): a
  *  drop-down menu. F3: an empty facet stays visible, DASHED, its gesture in
  *  its title (and in the one-line box when chosen); the lab's Landscape has a
- *  dotted border (style.css). */
+ *  dotted border (style.css).
+ *  MICRO-PT143 · `"both"`: the facets IN the window's bar (the head's first
+ *  row), the chips and the drop-down menu built together — the bar's fitting
+ *  (`fitHeader`, main.ts) shows the menu when the window is narrow, by the
+ *  class it gives a head that does not fit (`hdr-compact`), never by a width
+ *  guessed here. */
 export function renderFacetRow(host: HTMLElement, fills: FacetFill[], active: FacetId | null, a: FacetRowActions,
-                               compact = false): HTMLElement {
+                               compact: boolean | "both" = false): HTMLElement {
   host.textContent = "";
   host.classList.add("facet-row");
-  host.classList.toggle("facet-row-compact", compact);
-  host.dataset.facetRow = compact ? "compact" : "1";
-  host.appendChild(el("span", "facet-row-k", a.t("facet.lookAs")));
-  if (compact) {
+  host.classList.toggle("facet-row-compact", compact === true);
+  host.dataset.facetRow = compact === true ? "compact" : compact === "both" ? "head" : "1";
+  const k = el("span", "facet-row-k", a.t("facet.lookAs"));
+  // MICRO-PT143 · in the bar, «Look as:» is the first word to go (level 2)
+  if (compact === "both") { k.dataset.hdrCompact = "2"; k.dataset.hdrHide = "1"; }
+  host.appendChild(k);
+  if (compact !== false) {
     const sel = document.createElement("select");
     sel.className = "facet-select";
     sel.dataset.facetSelect = active ?? "";
+    sel.setAttribute("aria-label", a.t("facet.lookAs"));
     for (const f of fills) {
       const def = facetsHere().find((x) => x.id === f.id);
       const o = new Option(`${a.t(def?.label ?? f.id)} · ${facetWordOf(f, a.t)}${f.empty && f.gesture ? ` — ${a.t(`fgo.${f.gesture}`)}` : ""}`, f.id);
@@ -234,8 +270,9 @@ export function renderFacetRow(host: HTMLElement, fills: FacetFill[], active: Fa
     }
     sel.addEventListener("change", () => a.pick(sel.value as FacetId));
     sel.addEventListener("pointerdown", (e) => e.stopPropagation());
+    sel.addEventListener("click", (e) => e.stopPropagation());
     host.appendChild(sel);
-    return host;
+    if (compact === true) return host;
   }
   for (const f of fills) {
     const b = el("button", `facet-chip${f.id === active ? " on" : ""}${f.empty ? " empty" : ""}`) as HTMLButtonElement;
@@ -246,6 +283,7 @@ export function renderFacetRow(host: HTMLElement, fills: FacetFill[], active: Fa
     const def = facetsHere().find((x) => x.id === f.id);
     const word = facetWordOf(f, a.t);
     b.title = `${a.t(def?.label ?? f.id)} · ${word}${f.missing ? `\n${a.t(f.missing, f.missingVars)}` : ""}${f.empty && f.gesture ? `\n→ ${a.t(`fgo.${f.gesture}`)}` : ""}`;
+    b.setAttribute("aria-label", `${a.t(def?.label ?? f.id)} · ${word}`);
     if (f.empty && f.gesture) b.dataset.facetFills = f.gesture;
     b.appendChild(el("span", "facet-name", a.t(def?.label ?? f.id)));
     const bar = el("span", "facet-bar");
