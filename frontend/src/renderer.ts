@@ -37,6 +37,9 @@ function glyphInk(): GlyphInk {
 }
 import type { Scene, SceneNode, Viewport } from "./scene";
 import { isLiquid } from "./views/liquid";
+import { t } from "./i18n";
+import { drawNote, drawNoteLines } from "./notes-canvas";
+import type { EmEdge } from "./types";
 import { renderLiquid, type LiquidState } from "./liquid-render";
 import { basename } from "./paths";
 
@@ -110,6 +113,8 @@ export interface RenderState {
   hoverEdgeIdx?: number | null;
   /** index (into scene.edges) of the selected connector, if any */
   selectedEdgeIdx?: number | null;
+  /** MICRO-PT145 · the edge selected: a note's line is not among `scene.edges` */
+  selectedEdge?: EmEdge | null;
   /** cache key for the edge filter (routes are recomputed when it changes) */
   filterKey?: string;
   /** live edge-drawing state (phase 4 editing) */
@@ -745,6 +750,9 @@ export function strokeEdges(
   ctx.globalAlpha = 1;
 }
 
+/** MICRO-PT145 · where a note's line reaches an epoch: screen px from the left */
+export const NOTE_LANE_PX = 120;
+
 export function render(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
@@ -971,6 +979,10 @@ export function render(
   const nx1 = (viewW - vp.x) / vp.scale + nm, ny1 = (viewH - vp.y) / vp.scale + nm;
   const shown = scene.nodes.filter((n) => n.x < nx1 && n.x + n.w > nx0 && n.y < ny1 && n.y + n.h > ny0);
 
+  // MICRO-PT145 · the notes' lines to what they speak of (an epoch: its name, on the left strip)
+  drawNoteLines(ctx, scene, { scale: vp.scale, laneX: worldLeft + NOTE_LANE_PX / vp.scale, ink: canvasTheme().labelMuted, accent: accentColor(),
+    focus: (a, b) => [state.hoverId, state.selectedId].some((x) => !!x && (x === a || x === b)), picked: state.selectedEdge ?? null });
+
   // nodes
   const drawLabels = vp.scale > 0.35;
   const isSel = (n: { id: string; instanceOf?: string }): boolean =>
@@ -996,6 +1008,13 @@ export function render(
     if (state.nodeDraw && state.nodeDraw(ctx, n, vp.scale)) continue;   // MICRO-PT96 · a closed work
     // FONTE · a TRACE (removed keeping its trace, still read) is attenuated
     ctx.globalAlpha = n.trace ? 0.38 : 1;
+    // MICRO-PT145 · a working note: its yellow box and its text
+    if (n.note) {
+      drawNote(ctx, n, { scale: vp.scale, empty: t("note.empty"), text: drawLabels, mono: state.monochrome === true,
+        selected: isSel(n), hover: n.id === state.hoverId, accent: accentColor(), soft: canvasTheme().selectSoft,
+        font: (w, px, italic) => canvasFont(w, px, { italic }) });
+      continue;
+    }
     // MICRO-LAB orizzonti · the horizon's colour behind the node, and the node
     // faded when it falls in no visible horizon (an instance reads its master)
     if (hz) {

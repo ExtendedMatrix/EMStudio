@@ -12,6 +12,7 @@
  * the panel, the local graph and a registered query dim or hide (the panel's
  * switch). Culling: a disc or an edge off screen is not drawn.
  */
+import { isNote, noteTitle } from "./notes";
 import { drawGlyph, type GlyphInk } from "./glyphs";
 import { crownKinds, crownSize, crowned, drawCrown } from "./pattern-canvas";
 import { farGlyphsHidden, markOverlay, overlayShown, type OverlayState } from "./overlays";
@@ -214,7 +215,8 @@ export function renderLiquid(
   ctx.lineJoin = "round";
   for (const l of labels) {
     const n = scene.byId.get(l.id)!;
-    const text = n.node.node_type === "property" ? (propertyLabel(n.node).label || n.id) : String(n.node.name || n.id);
+    const text = n.node.node_type === "property" ? (propertyLabel(n.node).label || n.id)
+      : String(n.node.name || (isNote(n.node) ? noteTitle(n.node) : "") || n.id);
     const t = text.length > 28 ? text.slice(0, 27) + "…" : text;
     ctx.globalAlpha = l.a;
     ctx.lineWidth = 3 / k;

@@ -611,8 +611,10 @@ test("D13.menus", "menu e cartellino in una staccata stretta: dentro la sua fine
     .map((e) => { const r = e.getBoundingClientRect(); return { cls: String(e.className).slice(0, 30), l: r.left, r: r.right, t: r.top, b: r.bottom, iw: innerWidth, ih: innerHeight }; }));
   ok(menus.length >= 1, `un menu aperto nella staccata (${JSON.stringify(menus)})`);
   ok(menus.every((m) => m.l >= 0 && m.r <= m.iw + 1 && m.t >= 0 && m.b <= m.ih + 1), "dentro la finestra stretta");
-  await A.pop.keyboard.press("Escape");
-  await p.waitForTimeout(200);
+  // Escape closes the submenu the pointer opened first, then the menu (add-menu-ui.ts):
+  // which row lies under the pointer depends on how many there are (MICRO-PT145)
+  for (let k = 0; k < 2 && await A.pop.locator(".addm").count(); k++) { await A.pop.keyboard.press("Escape"); await p.waitForTimeout(200); }
+  ok(!(await A.pop.locator(".addm").count()), "Esc chiude il menu (prima il sottomenu)");
   // the hover card of a node, in the detached window
   const box = (await p.evaluate((i) => window.__EM_DRAG__.winScene(i), A.id)).boxes
     .find((b) => b.w < 300 && b.h < 100 && b.x + b.w / 2 > 20 && b.x + b.w / 2 < 480 && b.y + b.h / 2 > 80 && b.y + b.h / 2 < 380);

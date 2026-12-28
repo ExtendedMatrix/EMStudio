@@ -498,6 +498,7 @@ import {
   invalidateRoutes,
   render,
   renderLanes,
+  NOTE_LANE_PX,
   type ConnectDrag,
 } from "./renderer";
 // MICRO-PT33 · one engine: the lanes of the Palimpsest and of the Landscape
@@ -1568,6 +1569,10 @@ import {
 } from "./plugin-commands";
 import { renderPanelInto, renderSectionInto, type ValueState } from "./plugin-surfaces";
 import { armDialog, askConfirm, askText, openDialog, tell } from "./app-dialog";
+// MICRO-PT145 · the working notes (`comment`): the rule, the drawing, the lines
+import { NOTE_ABOUT, NOTE_AUTHOR, NOTE_BOX, NOTE_MIN, NOTE_TYPE, aboutEdgeId, authorEdgeId, freeBeside, isNote, isNoteType, nodeTitle,
+  noteCorner, noteState, noteTitle, noteWrite, notesAbout, notesOf, seatNotes, type NoteState, type Rect as NoteRect } from "./notes";
+import { noteLineAt } from "./notes-canvas";
 import { ConsentBook, consentLines, consentWire, embargoMaterial, isConsentRequest } from "./ai-consent";
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 import { onFirstVisible } from "./lazy";
@@ -5280,6 +5285,7 @@ function paintGraphWindow(p: GraphPaint): void {
       edgeVisible,
       hoverEdgeIdx: live?.hoverEdgeIdx ?? null,
       selectedEdgeIdx,
+      selectedEdge,
       filterKey: "all",
       connect: live?.connect ?? null,
       // every graph window is an editor now; `editable` says so to the renderer
@@ -6243,6 +6249,7 @@ function renderInspectorInto(host: HTMLElement): void {
       modelKind: (id) => renderModelKind(id) ?? (FM_ON ? pt8GisLayerSection(id) : null) ?? (FM_ON ? pt14WithPt9(id) : null),
       epochInstances: (id) => renderInstancesSection(id),
       unitInYear: (id) => renderUnitInYear(id),
+      notes: (id) => renderNotesSection(id),
       onAddPhase: (epochId) => {
         const ph = store!.addPhase(epochId, (n) => t("l.phaseDefault", { n }));
         select(ph.id);
@@ -9753,7 +9760,8 @@ async function linkImagesByName(docId: string | null): Promise<void> {
 function renderInspectorIssues(host: HTMLElement): void {
   host.querySelector(".insp-issues")?.remove();
   if (!selectedId) return;
-  const mine = currentIssues.filter((i) => i.node === selectedId || issueUnitOf(i.node) === selectedId);
+  // (a note's own entry is said by its section: MICRO-PT145)
+  const mine = currentIssues.filter((i) => !(i.rule === "note" && i.node === selectedId)).filter((i) => i.node === selectedId || issueUnitOf(i.node) === selectedId);
   if (!mine.length) return;
   const sec = document.createElement("section");
   sec.className = "insp-issues" + (mine.some((i) => i.sev === "warn") ? "" : " only-info");
@@ -9897,7 +9905,7 @@ function renderNameStrip(): void {
       title.appendChild(f);
     }
     title.appendChild(document.createTextNode(graphTitle(store) + (slot?.originSuffix ? ` · ${slot.originSuffix}` : "")));
-    ctx.textContent = t("strip.graphCtx", { n: String(store.liveNodes().length) });
+    ctx.textContent = t("strip.graphCtx", { n: String(countedNodes(store)) });
     // MICRO-PIU-FONTI · what kind of source is in front: a room (live, no
     // Save), a room read from a node (copied out only); a file says nothing
     const kind = sourceKindOf(file);
@@ -9912,7 +9920,7 @@ function renderNameStrip(): void {
   }
   // MICRO-SPAZIO-3D-3 p.11 · a model with versions: its name without the level
   const nmR = rmShown(n.id);
-  title.textContent = nmR && nmR.shown !== nmR.technical ? `${nmR.shown}${nmR.level ? ` · ${nmR.level}` : ""}` : String(n.name || n.id);
+  title.textContent = nmR && nmR.shown !== nmR.technical ? `${nmR.shown}${nmR.level ? ` · ${nmR.level}` : ""}` : nodeTitle(n);
   title.title = nmR && nmR.shown !== nmR.technical ? nmR.technical : "";
   const edges = store.doc.graph.edges;
   const ep = edges.find((e) => e.source === n.id && e.edge_type === "has_first_epoch");
@@ -9988,13 +9996,14 @@ function promptDeletePhase(phaseId: string): void {
   const orphanN = units.length + subPhases.length;
   const phaseName = store.node(phaseId)?.name || "phase";
   const finishDelete = (reassignTo: string): void => {
+    const left = notesLeftBy(store!, [phaseId]);
     store!.deletePhase(phaseId, reassignTo);
     // a phase deletion is a structural change: regenerate the em-core layout
     // (from-sketch) so the dropped phase's swimlane is gone and its re-homed
     // units are laid out under their new epoch, then redraw.
     void runLayout(false).then(() => {
       select(parent);
-      toast(t("del.one", { name: phaseName }));
+      toast(t("del.one", { name: phaseName }) + left);
     });
   };
   // nothing to re-home → delete straight away (parent is the natural fallback)
@@ -10191,12 +10200,13 @@ function promptDeleteEpoch(epochId: string): void {
   const name = store.node(epochId)?.name || "epoch";
   const { units, phases } = store.epochDeletionImpact(epochId);
   const finishDelete = (): void => {
+    const left = notesLeftBy(store!, [epochId]);
     store!.deleteEpoch(epochId);
     // structural change (lanes/PDGs removed): regenerate the em-core layout so
     // no phantom lane lingers, then clear the selection.
     void runLayout(false).then(() => {
       select(null);
-      toast(t("del.one", { name }));
+      toast(t("del.one", { name }) + left);
     });
   };
   // empty epoch → delete straight away
@@ -10604,6 +10614,9 @@ function rebuildContext(): void {
   fit();
 }
 
+/** the nodes of a study, the working notes left out (MICRO-PT145) */
+const countedNodes = (st: DocumentStore): number => st.liveNodes().filter((n) => !isNote(n)).length;
+
 function updateInfo(): void {
   refreshIssues();
   if (!store) return;
@@ -10616,9 +10629,13 @@ function updateInfo(): void {
   // and a status bar that disagrees with the canvas is a status bar nobody
   // trusts. The buried ones are named separately when there are any, because
   // they are still in the file that gets saved.
-  const liveNodeCount = store.liveNodes().length;
-  const liveEdgeCount = store.liveEdges().length;
-  const buried = g.nodes.length - liveNodeCount;
+  // MICRO-PT145 · the working notes (and their lines) are no part of the count:
+  // the bar names them apart
+  const liveAll = store.liveNodes();
+  const noteIds = new Set(liveAll.filter(isNote).map((n) => n.id));
+  const liveNodeCount = liveAll.length - noteIds.size;
+  const liveEdgeCount = store.liveEdges().filter((e) => !noteIds.has(e.source)).length;
+  const buried = g.nodes.length - liveAll.length;
   // DEV29 B9c · the epochs' dates are nodes EMStudio completes at load: the
   // bar says how many of the count they are, so 90 / 166 here and 66 / 142 in
   // s3Dgraphy's convert_graphml_to_emjson read as the same file
@@ -10629,6 +10646,7 @@ function updateInfo(): void {
     ` — ${tn("info.nodes", liveNodeCount)}, ${tn("info.edges", liveEdgeCount)}` +
     (lanes ? `, ${tn("info.epochs", lanes)}` : "") +
     (dates.nodes ? ` ${t("info.epochDates", { n: dates.nodes, e: dates.edges })}` : "") +
+    (noteIds.size ? ` · ${tn("info.notes", noteIds.size)}` : "") +
     (buried > 0 ? ` ${tn("info.buried", buried)}` : "");
   // MICRO-SPAZIO-RITOCCHI-2 p.1 · the em.json's NAME leads the line, and a click
   // on it opens its folder (`revealActiveDoc`); the graph's title follows when
@@ -10867,6 +10885,7 @@ function filteredView(opts: { wholeGraph?: boolean;
     const traces = new Set<string>();
     for (const e of vEdges) {
       if (((e.attributes ?? {}) as Record<string, unknown>).removed) continue;
+      if (e.edge_type === NOTE_ABOUT) continue;   // MICRO-PT145 · a note does not keep what it spoke of
       if (removedIds.has(e.target) && !removedIds.has(e.source)) traces.add(e.target);
       if (removedIds.has(e.source) && !removedIds.has(e.target)) traces.add(e.source);
     }
@@ -10903,6 +10922,8 @@ function filteredView(opts: { wholeGraph?: boolean;
   // MICRO-PT28 B · …nor a pattern node, in a window that has not asked for them
   if (opts.patternsUndrawn && !wholeGraph)
     for (const n of vNodes) if (isPatternType(n.node_type)) dropped.add(n.id);
+  // MICRO-PT145 · the resolved notes, when the person hides them
+  if (notesResolvedHidden()) for (const n of vNodes) if (isNote(n) && noteState(n) === "resolved") dropped.add(n.id);
   if (dropped.size) {
     vNodes = vNodes.filter((n) => !dropped.has(n.id));
     const keep = new Set(vNodes.map((n) => n.id));
@@ -11509,6 +11530,8 @@ function buildScenesNow(): void {
     if (sc && cont) seatContinuity(sc, vdoc);
     markPinnedGroups(sc);
     markNoEpoch(sc);
+    // MICRO-PT145 · the working notes last, over the picture: they move nothing
+    if (sc) seatNotes(sc, vdoc, fv.nodes.filter(isNote));
     return sc;
   };
   const matrixFrom = (fv: ReturnType<typeof filteredView>, cont: boolean): Scene | null =>
@@ -11699,7 +11722,7 @@ function viewPositionsNow(doc: EmDocument): Record<string, import("./types").Lay
   const aLanes = doc.layout?.swimlanes ?? [];
   const vLanes = new Map((matrixViewLayout.swimlanes ?? []).map((l) => [l.epoch_id, l]));
   for (const [id, r] of Object.entries(arch)) {
-    if (view[id]) continue;
+    if (view[id] || isNoteType(store?.node(id)?.node_type)) continue;   // (a note is seated beside its node, `seatNotes`)
     const cy = r.y + r.h / 2;
     const al = aLanes.find((l) => cy >= l.y && cy < l.y + l.height);
     const vl = al ? vLanes.get(al.epoch_id) : undefined;
@@ -11754,6 +11777,7 @@ function composeSigOf(st: DocumentStore): string {
   const epoch = new Set<string>();
   const units: string[] = [];
   for (const n of st.liveNodes()) {
+    if (isNote(n)) { epoch.add(n.id); continue; }   // MICRO-PT145 · a note recomposes nothing
     if (classOf(n.node_type) === "EpochNode") epoch.add(n.id);
     else units.push(n.id);
   }
@@ -11805,10 +11829,11 @@ function matrixViewInput(doc: EmDocument): { v: ReturnType<typeof filteredView>;
   // view draws each one above its unit (views/matrix.ts), so the engine must
   // not keep a place for it (it left a 244-wide hole in a TempluMare lane)
   const drawn = scenes.matrix
-    ? new Set(scenes.matrix.nodes.filter((n) => !n.collapsed && !isContinuityType(n.node.node_type)).map((n) => n.id)) : null;
+    ? new Set(scenes.matrix.nodes.filter((n) => !n.collapsed && !n.note && !isContinuityType(n.node.node_type)).map((n) => n.id)) : null;
   // MICRO-PT28 B · a pattern node is not drawn in the view's own Matrix (lab,
   // by default) but a window may turn it on: its place is kept all the same
-  const nodes = drawn ? v.nodes.filter((n) => drawn.has(n.id) || (FO_ON && isPatternType(n.node_type))) : v.nodes;
+  const nodes = drawn ? v.nodes.filter((n) => drawn.has(n.id) || (FO_ON && isPatternType(n.node_type)))
+    : v.nodes.filter((n) => !isNote(n));   // MICRO-PT145 · a note takes no place
   const ids = new Set(nodes.map((n) => n.id));
   // MICRO-PT30 · not an epoch somebody removed in the room (a tombstone here):
   // em-core gave it a lane in the view
@@ -14289,6 +14314,7 @@ function loadDocument(
     void runLayout(true, loaded, false, true, false, false, asFiled)
       .then(() => {
         applyRoomMatrix(loaded, true);  // MICRO-STANZA-POSIZIONI · a room's positions, on it
+        placeImportedNotes(loaded);     // MICRO-PT145
         if (store !== loaded) return;   // laid out in its own store; the front is another graph's
         resetWindowCameras(); // frame the FINISHED layout, not the empty scene
         setViewOnLoad("matrix");
@@ -19839,7 +19865,7 @@ function unifiedSources(): OutlinerSourceIn[] {
     doc: () => s.store.doc,
     facts: () => (s.id === act ? unifiedFacts() : emptyFacts()),
     aux: s.auxiliaryFiles.map((a) => ({ id: a.id, name: a.name, type: auxTypeLabel(a.fileType), mapped: !!a.mapped })),
-    nodes: s.store.liveNodes().length,
+    nodes: countedNodes(s.store),
   });
   const out: OutlinerSourceIn[] = [];
   for (const f of emtree.files) {
@@ -20936,6 +20962,8 @@ function liveDropTarget(wx: number, wy: number, alt: boolean, shift = false): Dr
   // MICRO-Q p.1 · a group's drag never takes a lane: it is a move (no lane lit)
   // MICRO-TIL001 · nor a continuity node's: its epoch is the end's, changed by
   // «Ends in…» / «Survives until…», never by where the hand drops the rhombus
+  // MICRO-PT145 · nor a note's: it is over the matrix, in no lane and no group
+  if (dragNodeId && isNote(store?.node(dragNodeId))) return null;
   const brDrag = !!dragNodeId && isContinuityType(store?.node(dragNodeId)?.node_type);
   return t?.kind === "lane" && (dragIsGroupMove || brDrag) ? null : t;
 }
@@ -20970,7 +20998,7 @@ function dropIntoGroup(ids: string[], groupId: string): number {
 function epochTargetsFor(ids: string[]): string[] {
   const st = store!;
   const mm = buildMembership(st.doc);
-  const candidates = new Set<string>(ids);
+  const candidates = new Set<string>(ids.filter((id) => !isNote(st.node(id))));   // MICRO-PT145 · a note has no epoch
   for (const id of ids) {
     if (!isGroupType(st.node(id)?.node_type)) continue;
     const stk = [id];
@@ -21015,7 +21043,7 @@ function settleDropped(
   const groupIds = [primary, ...members];
   droppingNow = new Set(dropped.keys());
   // MICRO-LAB bande-3 · what the hand drops, «making room» never moves again
-  st.markHandPlaced(groupMove ? [primary] : [...dropped.keys()]);   // out of «Funzioni sperimentali» (MICRO-COR11)
+  st.markHandPlaced(groupMove ? [primary] : [...dropped.keys()].filter((id) => !isNote(st.node(id))));   // out of «Funzioni sperimentali» (MICRO-COR11)
   // MICRO-GLIFI-OVERLAY-CONTINUITA p.4 · in a soloing the drop IS the place, in
   // the group's space: written as it is (the passes below compared the drop with
   // a soloing scene nobody had rebuilt, found it equal, and wrote nothing — the
@@ -21698,7 +21726,7 @@ function commitNodeDrag(wx: number, wy: number, alt: boolean, shift = false): vo
   const st = store;
   const s = scene();
   if (!st || !s || !dragMoving || !dragNodeId) return;
-  if (view === "matrix") composeHandMoved();   // MICRO-PT115 §2
+  if (view === "matrix" && !dropIds(dragNodeId).every((id) => isNote(st.node(id)))) composeHandMoved();   // MICRO-PT115 §2 (a note is no unit's place)
   const drop = liveDropTarget(wx, wy, alt, shift);
   const reassign = dropChanges(drop) ? drop : null;
   const dropped = new Map<string, { x: number; y: number }>();
@@ -21800,6 +21828,13 @@ function cancelDrag(): boolean {
     draw();
     return true;
   }
+  if (dragMode === "noteresize") {   // MICRO-PT145
+    dragMode = "none";
+    noteSizing = null;
+    buildScenes();
+    draw();
+    return true;
+  }
   if (dragMode === "graphnode" && graphDragBefore) {
     const ov = canvasOverrides() ?? graphOverrides;
     ov.clear();
@@ -21831,11 +21866,11 @@ function nudgeSelection(dxPx: number, dyPx: number): boolean {
     const s = scene();
     const moving = ids.filter((id) => s?.byId.has(id));
     if (!moving.length) return false;
-    composeHandMoved();   // MICRO-PT115 §2
+    if (!moving.every((id) => isNote(st.node(id)))) composeHandMoved();   // MICRO-PT115 §2
     slideSuppressed++;
     try {
       st.batch(() => {
-        for (const id of moving) moveOneByDelta(id, dx, dy, false);
+        for (const id of notesFirst(moving)) moveOneByDelta(id, dx, dy, false);
       });
       buildScenes();
     } finally {
@@ -21880,6 +21915,7 @@ function updateConnect(wx: number, wy: number): void {
   // MICRO-PT38 · a WORK's maniglia has no vertical sense (lab): its edges run
   // both ways (workHandleEdges), the release decides with a menu
   const isWork = workHandleOn(connect.fromId);
+  if (noteConnect(wx, wy)) { showHandleHint(); draw(); return; }   // MICRO-PT145 · a note at either end
   if (connect.y0 === undefined) connect.y0 = wy;
   const dy = (wy - connect.y0) * viewport().scale;
   if (!isWork && Math.abs(dy) > 8) connect.dir = dy < 0 ? "up" : "down";
@@ -21927,7 +21963,7 @@ function updateConnect(wx: number, wy: number): void {
  *  «↑ sopra · US102», «↓ sotto · ⊘». */
 function showHandleHint(): void {
   let hint = document.getElementById("handle-hint");
-  if (!connect || (!connect.dir && !connect.cycle)) { hint?.remove(); return; }
+  if (!connect || (!connect.dir && !connect.cycle && !noteLane)) { hint?.remove(); return; }
   if (!hint) {
     hint = document.createElement("div");
     hint.id = "handle-hint";
@@ -21938,7 +21974,7 @@ function showHandleHint(): void {
   hint.style.left = `${(r?.left ?? 0) + connect.x * vp.scale + vp.x + 14}px`;
   hint.style.top = `${(r?.top ?? 0) + connect.y * vp.scale + vp.y - 10}px`;
   const tgt = connect.targetId ? storeOfNode(connect.targetId)?.node(connect.targetId) : null;
-  const label = !connect.dir ? "" : connect.dir === "up" ? `↑ ${t("handle.up")}` : `↓ ${t("handle.down")}`;
+  const label = !connect.dir ? noteLane?.label ?? "" : connect.dir === "up" ? `↑ ${t("handle.up")}` : `↓ ${t("handle.down")}`;
   // MICRO-PT124 · «⊘ US63-55 — would close a cycle»
   const bad = connect.cycle ? `⊘ ${String(tgt?.name ?? tgt?.id ?? "")} — ${t("cycle.drag")}` : "⊘";
   hint.textContent = tgt
@@ -21958,6 +21994,7 @@ function finishConnect(forceCreate = false): void {
   showHandleHint();
   setCanvasCursor("connecting", false);
   draw();
+  if (noteConnectDone(fromId, targetId, x, y)) return;   // MICRO-PT145
   // MICRO-PT96 (decision 10) · released on a closed work: to which unit?
   if (!forceCreate && targetId && pt96IsClosedNode(targetId)) { pt96OnConnect(fromId, targetId, dir, x, y); return; }
   if (dir) {
@@ -22784,6 +22821,11 @@ function addEntry(
       const spec: AddSpec = { nodeType: it.nodeType, kind: it.kind, isResource: it.isResource, link,
                               ...(it.preset ? { preset: it.preset } : {}),
                               ...(group && isParadataType(it.nodeType) ? { group } : {}) };
+      // MICRO-PT145 · a note is its text: written first, then the node
+      if (isNoteType(it.nodeType)) {
+        openNoteForm(addMenuPoint.x, addMenuPoint.y, { about: otherId ? [otherId] : [], at: { x: wx, y: wy } });
+        return;
+      }
       // COLLEGARE · a new document is a decision: the form first, then the node
       if (it.nodeType === "document" && store && !canvasWritesToCorpus()) {
         askNewDocument(addMenuPoint.x, addMenuPoint.y, {}, (v) =>
@@ -24830,12 +24872,15 @@ document.getElementById("set-onedrive-find")?.addEventListener("click", () => {
 document.getElementById("conflict-reopen")?.addEventListener("click", () => {
   if (lastMergeConflicts.length) showConflictPanel(lastMergeConflicts);
 });
-document.getElementById("btn-svg")!.addEventListener("click", () => {
+document.getElementById("btn-svg")!.addEventListener("click", async () => {
+  if (!scene() || !store) return;
+  const out = await askNotesOut(store, "SVG");
   const s = scene();
-  if (!s || !store) return;
+  if (!out || !s || !store) return;
   const g = store.doc.graph;
   const title = String(g["name"] ?? g.graph_id ?? "graph");
-  const svg = sceneToSvg(s, edgeVisible, title);
+  const svg = sceneToSvg(s, edgeVisible, title, out.include);
+  sayNotesOut(out);
   const blob = new Blob([svg], { type: "image/svg+xml" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -24896,7 +24941,7 @@ async function bridgeUrl(): Promise<string> {
 /** The bridge level this editor expects (`BRIDGE_LEVEL` in tools/em_bridge.py). */
 // 93 = /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02)
 // 105 = POST /work-lives, the works in time for the Work facet's bands (MICRO-PT92)
-const BRIDGE_LEVEL_WANTED = 119;   // 119 = POST /places/where, /places/pin-file, /places/export — «Dove sono i file», the fixed version of a file, the export to a folder (tools/em_places.py, MICRO-LF3); 118 = POST /repair/check and /repair/make, s3Dgraphy's repairer on a file's bytes (MICRO-RIP3); 117 = the model's key, address and node written with the bridge's secret when it has one; the AI routes stop the work of a page that has gone (MICRO-PT119); 116 = the bridge's texts on screen say «log in» for the node, never «sign in» (llm_provider, em_ai: MICRO-PT117); 115 = /training/open takes {id}, the training answers say their engine (tools/em_training.py ENGINE_VERSION, the same file the node runs: MICRO-PT110); 114 = /training/check reads the relation that implies the one asked, answers drawn (MICRO-PT105); 113 = the person's «yes» to a third party's service: the AI routes take ai_consent (with the secret), a 409 carries the question as `consent`, POST /ai-consent/no, /py/* take consents (MICRO-PT101); 112 = POST /graph/source-list, the list of the sources read against the graph and imported as one step (MICRO-PT99); 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
+const BRIDGE_LEVEL_WANTED = 120;   // 120 = POST /notes/export, /notes/plan, /notes/recover, the notes of a GraphML beside the document, the exports without notes (tools/em_notes.py, MICRO-PT145); 119 = POST /places/where, /places/pin-file, /places/export — «Dove sono i file», the fixed version of a file, the export to a folder (tools/em_places.py, MICRO-LF3); 118 = POST /repair/check and /repair/make, s3Dgraphy's repairer on a file's bytes (MICRO-RIP3); 117 = the model's key, address and node written with the bridge's secret when it has one; the AI routes stop the work of a page that has gone (MICRO-PT119); 116 = the bridge's texts on screen say «log in» for the node, never «sign in» (llm_provider, em_ai: MICRO-PT117); 115 = /training/open takes {id}, the training answers say their engine (tools/em_training.py ENGINE_VERSION, the same file the node runs: MICRO-PT110); 114 = /training/check reads the relation that implies the one asked, answers drawn (MICRO-PT105); 113 = the person's «yes» to a third party's service: the AI routes take ai_consent (with the secret), a 409 carries the question as `consent`, POST /ai-consent/no, /py/* take consents (MICRO-PT101); 112 = POST /graph/source-list, the list of the sources read against the graph and imported as one step (MICRO-PT99); 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
 /** MICRO-INSTALLER-PULSANTE p.3 · the bridge that answers says its level; one
  *  that differs from BRIDGE_LEVEL_WANTED is said in the Log (its url, pid, since
  *  when) and in a notice — once per bridge. Asked at start, while the sidecar
@@ -28949,9 +28994,11 @@ document.getElementById("btn-ttl")!.addEventListener("click", async () => {
   }
   const g = store.doc.graph;
   const name = String(g["name"] ?? g.graph_id ?? "graph");
+  const out = await askNotesOut(store, "Turtle");   // MICRO-PT145
+  if (!out || !store) return;
   toast(t("io.exporting", { fmt: "Turtle" }));
   try {
-    const res = await fetch(`${await bridgeUrl()}/export-ttl`, {
+    const res = await fetch(`${await bridgeUrl()}/export-ttl${out.include ? "?include_notes=1" : ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: fileText(store),   // MICRO-PT117 · the file's border
@@ -28984,6 +29031,7 @@ document.getElementById("btn-ttl")!.addEventListener("click", async () => {
       toast(t("io.exported", { fmt: "Turtle" }));
     }
     if (exportSaid.length) { logInfo(exportSaid.join(" ")); toast(exportSaid.join(" ")); }
+    sayNotesOut(out);
   } catch {
     toast(BRIDGE_UNREACHABLE);
   }
@@ -29019,6 +29067,11 @@ async function importGraphmlText(text: string, srcName: string, srcPath: string 
     const doc = (await res.json()) as EmDocument;
     // MICRO-PULIZIA p.7 · yEd's drawing does not come in: the glyph is the
     // visual rules', not a datum of the node (`model.ts` YED_DRAWING_KEYS)
+    // MICRO-PT145 · where yEd drew the notes, beside the document: used once,
+    // when the study is laid out (`placeNoteBoxes`), and never in the em.json
+    const boxes = (doc as { note_boxes?: NoteBoxes }).note_boxes;
+    delete (doc as { note_boxes?: NoteBoxes }).note_boxes;
+    noteBoxesOf.set(doc.graph, boxes ?? {});
     const cleaned = stripYedDrawing(doc.graph?.nodes ?? []);
     if (cleaned) logInfo(t("io.yedDrawingDropped", { n: String(cleaned) }));
     const before = emtree.activeId;
@@ -33358,6 +33411,8 @@ async function openSourceListDoor(src: { path?: string; file?: File }): Promise<
   toastUndo(msg, st);
 }
 document.getElementById("btn-import-source-list")?.addEventListener("click", () => { void sourceListFromMenu(); });
+// MICRO-PT145 · «Recover the notes from a GraphML…», for a study already open
+document.getElementById("btn-recover-notes")?.addEventListener("click", () => { void recoverNotesFromMenu(); });
 
 // MICRO-PULIZIA p.4 · «Uniform spellings…» left the graph's «⋯» for Tools: a
 // document fix-up, not a tool of one window. Not available → it says why.
@@ -35844,6 +35899,7 @@ function refreshIssues(): void {
   });
   // MICRO-PL17 · the plugins' checks (check@1): their last answer for this
   // store, and a new one asked when the document moved
+  currentIssues.push(...noteIssues(s));   // MICRO-PT145 · the open notes, an entry of their own
   currentIssues.push(...pluginIssuesFor(s));
   // MICRO-MF01 · EMBARGO · the coherence of the functional units (s3Dgraphy's
   // functional_units.coherence, the bridge's last answer), and a new answer
@@ -35933,6 +35989,7 @@ function untaggedTexts(st: DocumentStore): IssueSources["untagged"] {
   if (trx.workingLanguage(st.doc)) return undefined;
   let count = 0;
   for (const n of st.liveNodes()) {
+    if (isNote(n)) continue;   // MICRO-PT145 · a working note is no text of the study
     if (trx.nodeLanguage(n) || n.node_type === "BR") continue;   // DEV30 U5 · a marker, not a text
     for (const f of trx.naturalFields(n)) if ((trx.fieldText(n, f) ?? "").trim()) count++;
   }
@@ -36028,7 +36085,7 @@ function languageProposals(st: DocumentStore): LanguageProposal[] {
   const texts: Array<{ id: string; text: string }> = [];
   for (const n of st.liveNodes()) {
     // a continuity node's «_continuity» is a marker, not a text (DEV29 A9b)
-    if (trx.nodeLanguage(n) || n.node_type === "BR") continue;
+    if (isNote(n) || trx.nodeLanguage(n) || n.node_type === "BR") continue;
     const text = trx.naturalFields(n).map((f) => trx.fieldText(n, f) ?? "").join(" \n").trim();
     if (text) texts.push({ id: n.id, text });
   }
@@ -38928,11 +38985,11 @@ function traceOp(op: import("./model").GraphOp): void {
 let opLogPending: { st: DocumentStore; op: import("./model").GraphOp; names: string[] }[] = [];
 function opLogName(st: DocumentStore, id: string): string {
   const n = st.node(id) ?? (st.doc.graph.nodes as EmNode[]).find((x) => x.id === id);
-  return String(n?.name || id.slice(0, 8));
+  return n && isNote(n) ? nodeTitle(n) : String(n?.name || id.slice(0, 8));
 }
 function queueOpLog(st: DocumentStore, op: import("./model").GraphOp): void {
   const o = op as unknown as { node?: EmNode; node_id?: string; edge?: EmEdge };
-  const names = o.node ? [String(o.node.name || o.node.id.slice(0, 8))]
+  const names = o.node ? [isNote(o.node) ? nodeTitle(o.node) : String(o.node.name || o.node.id.slice(0, 8))]
     : o.node_id ? [opLogName(st, o.node_id)]
     : o.edge ? [opLogName(st, o.edge.source), opLogName(st, o.edge.target)] : [];
   if (!opLogPending.length) queueMicrotask(flushOpLog);
@@ -65835,11 +65892,14 @@ async function whereArchive(): Promise<void> {
   if (!store) return;
   const emJson = inventorySources().emJson;
   if (!emJson) { toast(t("wf.pin.needsPath")); return; }
+  const notes = await askNotesOut(store, "Zenodo");   // MICRO-PT145 · the package is public
+  if (!notes) return;
   const dest = isTauri() ? await pickFolder().catch(() => null) : null;
   if (!dest) return;
   try {
     const r = await bridgePost("/places/export", { doc: store.doc, em_json: emJson, dest_dir: dest,
-      name: defaultFileName().replace(/\.em\.json$/i, ""), fixed: true, zenodo: true });
+      name: defaultFileName().replace(/\.em\.json$/i, ""), fixed: true, zenodo: true, include_notes: notes.include });
+    sayNotesOut(notes);
     const said = t("wf.export.done", { path: paths.toNative(String(r.root)), n: String(r.files) });
     toast(said);
     logInfo(said);
@@ -87946,7 +88006,10 @@ async function runLayout(fresh: boolean, target: DocumentStore | null = store,
   // anchor like the epoch paradata box needs no stored position; a fixed pin
   // without a frozen position simply releases, which is the point of "fresh").
   const sketch = fresh
-    ? { pinned: prev?.pinned, anchors: prev?.anchors }
+    ? { pinned: prev?.pinned, anchors: prev?.anchors,
+        // MICRO-PT145 · …and the notes: their size, and their place when nothing says beside what
+        positions: Object.fromEntries(st.doc.graph.nodes.filter(isNote)
+          .flatMap((n) => (prev?.positions?.[n.id] ? [[n.id, prev.positions[n.id]]] : []))) }
     : prev;
   const layout = await perfTimeAsync("runLayout", () =>
     computeLayout(graphAsFiled ?? st.doc.graph, sketch),
@@ -88946,6 +89009,13 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
     // sits just outside the body, where hover is otherwise lost).
     const focus = hoverId ?? selectedId;
     const fn = focus ? s.byId.get(focus) : null;
+    // MICRO-PT145 · the corner of a note resizes it
+    if (e.button === 0 && fn?.note && view === "matrix" && !inContext() && noteCorner(fn, w.x, w.y, viewport().scale) && !refuseReadOnly()) {
+      dragMode = "noteresize";
+      noteSizing = { id: fn.id, dx: fn.x + fn.w - w.x, dy: fn.y + fn.h - w.y };
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* a synthetic event */ }
+      return;
+    }
     let handleNode =
       fn && !fn.collapsed && hitHandle(fn, w.x, w.y, viewport().scale) ? fn : null;
     if (!handleNode && viewport().scale > 0.5) {
@@ -89179,6 +89249,17 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
       }
       return;
     }
+    if (dragMode === "noteresize") {   // MICRO-PT145 · the scene only: written at the release
+      const n = noteSizing ? scene()?.byId.get(noteSizing.id) : null;
+      if (!n || !noteSizing) return;
+      if (Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY) > 2) moved = true;
+      if (!moved) return;
+      n.w = Math.max(NOTE_MIN.w, w.x + noteSizing.dx - n.x);
+      n.h = Math.max(NOTE_MIN.h, w.y + noteSizing.dy - n.y);
+      tooltip.classList.add("hidden");
+      requestDraw();
+      return;
+    }
     if (dragMode === "marquee") {
       if (marquee) {
         marquee.x1 = w.x;
@@ -89409,12 +89490,12 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
       (tooltip.children[0] as HTMLElement).textContent = hit.node.node_type === "property" && store
         ? composedPropertyName(store.doc, hit.node.id)
           + (hit.instanceBadge ? ` · ${reasoningText("instance", "label")}` : "")
-        : String(hit.node.name || (showId ? hit.id : hit.node.node_type))
+        : isNote(hit.node) ? nodeTitle(hit.node) : String(hit.node.name || (showId ? hit.id : hit.node.node_type))
           + (hit.instanceBadge ? ` · ${reasoningText("instance", "label")}` : "");
       if (plab && plab.label !== plab.technical) (tooltip.children[0] as HTMLElement).textContent += ` — ${plab.label}`;
       (tooltip.children[1] as HTMLElement).textContent = showId
         ? `[${hit.node.node_type}] ${hit.id}`
-        : `[${hit.node.node_type}${plab ? ` · ${plab.technical}` : typeWords(hit.node.node_type)}]`;
+        : isNote(hit.node) ? t(`note.state.${noteState(hit.node)}`) : `[${hit.node.node_type}${plab ? ` · ${plab.technical}` : typeWords(hit.node.node_type)}]`;
       (tooltip.children[3] as HTMLElement).textContent = hit.node.node_type === "geo_position"
         // MICRO-GEOREF-GRAFO p.1 · the georeference says itself: the CRS and the shift
         ? georefSummary((hit.node.data ?? {}) as Record<string, unknown>, t)
@@ -89578,6 +89659,17 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
       }
       return;
     }
+    if (mode === "noteresize") {   // MICRO-PT145
+      const id = noteSizing?.id, sn = id ? scene()?.byId.get(id) : null;
+      noteSizing = null;
+      if (id && sn && moved) {
+        writeNoteRect(scene()!, id, { x: sn.x, y: sn.y, w: Math.round(sn.w), h: Math.round(sn.h) }, true);
+        buildScenes();
+      }
+      if (id) select(id);
+      draw();
+      return;
+    }
     if (mode === "connect") {
       finishConnect(e.shiftKey || e.altKey); // Shift/Alt = force "create node"
       return;
@@ -89670,7 +89762,9 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
         const fh = view === "matrix" && !inContext() ? pt93HitAt(winId, s, w.x, w.y) : null;
         const brace = !fh && FO_ON && s.functional ? hitBrace(s, w.x, w.y) : null;
         const ei = brace || fh ? -1 : pickEdgeAt(w.x, w.y);
+        const nl = fh || brace ? null : noteLineUnder(s, w.x, w.y);   // MICRO-PT145 · a note's line
         if (fh) pt93OnHead(winId, fh);
+        else if (nl) selectEdge(nl);
         else if (brace) select(brace.unit);
         else if (ei >= 0) selectEdge(s.edges[ei].edge);
         else select(null);
@@ -89737,6 +89831,8 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
       // swallowed by the big box — if the click landed on an edge line, select
       // the connector instead. Leaf nodes still win (only containers defer).
       if (hit && (s.groupsById?.has(hit.id) || isGroupType(hit.node.node_type))) {
+        const nl = noteLineUnder(s, w.x, w.y);   // MICRO-PT145
+        if (nl) { selectEdge(nl); dragNodeId = null; dragMemberIds = null; return; }
         const ei = pickEdgeAt(w.x, w.y);
         if (ei >= 0) {
           selectEdge(s.edges[ei].edge);
@@ -89795,6 +89891,11 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
     const w = worldPos(e);
     const hit = hitTest(s, w.x, w.y, hitTol());
     if (!hit) return;
+    if (isNote(hit.node)) {   // MICRO-PT145 · the text of a note, written where it is
+      e.preventDefault();
+      openNoteForm(e.clientX, e.clientY, { id: hit.id });
+      return;
+    }
     if (isGroupType(hit.node.node_type)) {
       e.preventDefault();
       enterGroup(hit.id);
@@ -89958,6 +90059,7 @@ type DragMode =
   | "node"
   | "graphnode"
   | "connect"
+  | "noteresize"   // MICRO-PT145 · the corner of a note
   | "marquee";
 let dragMode: DragMode = "none";
 // multi-selection (D3): the primary stays `selectedId`; the set is all selected
@@ -90106,6 +90208,8 @@ function moveOneByDelta(
   if (!sn) return;
   const nx = sn.x + ddx;
   const ny = sn.y + ddy;
+  // MICRO-PT145 · a note is over the matrix: its place is told from what it stands by
+  if (sn.note) { writeNoteRect(s, id, { x: nx, y: ny, w: sn.w, h: sn.h }, checkpoint); return; }
   const containerId = s.memberOf?.get(id);
   // MICRO-BADGE-PD · a member of an open paradata group the Matrix arranged as
   // its soloing: the hand writes where the soloing reads (`group_spaces`, its
@@ -90405,9 +90509,10 @@ async function deleteWithConfirm(id: string): Promise<void> {
   if (st !== store || !st.node(id)) return;
   if (deps && !deps.length) {   // nothing leans on it: as always
     nodeLabelBeforeDelete.set(id, name);
+    const left = notesLeftBy(st, [id]);
     st.deleteNode(id);
     select(null);
-    toastUndo(t("del.one", { name }), st);
+    toastUndo(t("del.one", { name }) + left, st);
     return;
   }
   const modal = document.createElement("div");
@@ -90453,9 +90558,10 @@ async function deleteWithConfirm(id: string): Promise<void> {
   trace.title = reasoningText("remove_keeping_trace", "description");
   trace.onclick = () => {
     close();
+    const left = notesLeftBy(st, [id]);
     st.removeKeepingTrace(id);
     select(id);
-    toastUndo(t("fonte.traceLeft", { name }), st);
+    toastUndo(t("fonte.traceLeft", { name }) + left, st);
     refreshIssues();
     draw();
   };
@@ -90475,9 +90581,10 @@ async function deleteWithConfirm(id: string): Promise<void> {
     const delta = cascade.delta;
     casc.onclick = () => {
       close();
+      const left = notesLeftBy(st, cascade!.result.removed.map((x) => x.id));
       applyDelta(st, delta);
       select(null);
-      toastUndo(t("fonte.cascadeDone", { name, n: String(goes.length) }), st);
+      toastUndo(t("fonte.cascadeDone", { name, n: String(goes.length) }) + left, st);
       refreshIssues();
       draw();
     };
@@ -90541,7 +90648,10 @@ function deleteSelectedNodes(): void {
     return;
   }
   nodeLabelBeforeDelete.clear();
-  for (const id of plain) nodeLabelBeforeDelete.set(id, String(storeOfNode(id)?.node(id)?.name || id));
+  for (const id of plain) {
+    const n = storeOfNode(id)?.node(id);
+    nodeLabelBeforeDelete.set(id, n && isNote(n) ? noteTitle(n) || t("note.one") : String(n?.name || id));
+  }
   if (plain.length !== ids.length)
     toast(t("del.epochsApart"));
   if (plain.length) {
@@ -90556,15 +90666,16 @@ function deleteSelectedNodes(): void {
       if (!byOwner.has(owner)) byOwner.set(owner, []);
       byOwner.get(owner)!.push(id);
     }
+    const left = [...byOwner].map(([owner, ids2]) => notesLeftBy(owner, ids2)).join("");   // MICRO-PT145
     for (const [owner, ids2] of byOwner) owner.deleteNodes(ids2);
     select(null);
     // AUDIT N1 · a deletion from the keyboard says what went, and gives it back
     const [owner, gone] = [...byOwner][0] ?? [];
     if (owner && gone) {
       const names = gone.map((id) => nodeLabelBeforeDelete.get(id) ?? id);
-      toastUndo(names.length === 1
+      toastUndo((names.length === 1
         ? t("del.one", { name: names[0] })
-        : t("del.many", { n: String(names.length), first: names[0] }), owner);
+        : t("del.many", { n: String(names.length), first: names[0] })) + left, owner);
     }
   }
 }
@@ -90719,6 +90830,528 @@ function applyContinuity(unitId: string, epoch: string, reason: EndReason | null
   if (!quiet) toastUndo(t(isVirtualType(unit.node_type) ? "cont.done.survive" : "cont.done.end", { unit: String(unit.name ?? unitId), epoch: ep }), st);
   return br;
 }
+// ── MICRO-PT145 (E.D., 28 Dec 2026) · the working notes ───────────────────────
+// A note (`comment`, the Comment Node of the EM manual) is written here: created
+// (from Add, from a node, from a warning), tied to what it speaks of by a line,
+// sized, resolved and reopened. notes.ts has the rule (s3Dgraphy's) and where it
+// is drawn; its place and its size are the layout's, never the node's.
+
+/** the note whose corner the hand holds, and how far from the corner it took it */
+let noteSizing: { id: string; dx: number; dy: number } | null = null;
+/** the epoch a note's line would reach: its name on the left strip */
+let noteLane: { id: string; label: string } | null = null;
+
+const NOTES_HIDDEN_KEY = "emstudio.notes.hideResolved";
+let notesHiddenNow: boolean | null = null;
+/** the resolved notes are not drawn: this person's view, not the graph's */
+function notesResolvedHidden(): boolean {
+  if (notesHiddenNow === null) {
+    try { notesHiddenNow = localStorage.getItem(NOTES_HIDDEN_KEY) === "1"; } catch { notesHiddenNow = false; }
+  }
+  return notesHiddenNow;
+}
+function setNotesResolvedHidden(on: boolean): void {
+  notesHiddenNow = on;
+  try { localStorage.setItem(NOTES_HIDDEN_KEY, on ? "1" : "0"); } catch { /* a convenience, not state */ }
+  buildScenes();
+  refreshInspector();
+  refreshIssues();
+  draw();
+}
+
+/** the words of a note in a list or a message: its title, or «Note» */
+const noteWords = (st: DocumentStore, id: string): string => noteTitle(st.node(id) ?? {}, 40) || t("note.one");
+/** any node named in a sentence about a note */
+const nodeWords = (st: DocumentStore, id: string): string => {
+  const n = st.node(id);
+  return n && isNote(n) ? noteWords(st, id) : n?.node_type === "property" ? composedPropertyName(st.doc, id) : String(n?.name || id);
+};
+/** a note's edges to what it speaks of, the live ones */
+const noteEdges = (st: DocumentStore, id: string): EmEdge[] =>
+  st.liveEdges().filter((e) => e.source === id && e.edge_type === NOTE_ABOUT);
+
+/** « · 2 notes stay, detached»: what a deletion says of the notes about the
+ *  nodes it takes away (read BEFORE it), or nothing */
+function notesLeftBy(st: DocumentStore, ids: readonly string[]): string {
+  const n = notesAbout(st.doc, ids).length;
+  return n ? ` · ${tn("note.left", n)}` : "";
+}
+
+/** Write where a note stands and how big it is (`noteWrite`). */
+function writeNoteRect(s: Scene, id: string, r: NoteRect, checkpoint: boolean, by?: string | null): void {
+  if (!store) return;
+  const w = noteWrite(s, store.doc, id, r, by);
+  store.placeNote(id, w.rect, w.to, w.dx, w.dy, checkpoint);
+}
+
+/** the line of a note under the pointer, in the Matrix */
+function noteLineUnder(s: Scene, wx: number, wy: number): EmEdge | null {
+  if (view !== "matrix" || inContext()) return null;
+  const vp = viewport();
+  return noteLineAt(s, (NOTE_LANE_PX - vp.x) / vp.scale, wx, wy, 6 / vp.scale);
+}
+
+/** The note is about these nodes too: one edge each, one step. → how many */
+function attachNote(noteId: string, targets: readonly string[]): number {
+  const st = storeOfNode(noteId) ?? store;
+  if (!st || refuseReadOnly()) return 0;
+  const have = new Set(noteEdges(st, noteId).map((e) => e.target));
+  const want = [...new Set(targets)].filter((id) => id !== noteId && !have.has(id) && st.node(id));
+  if (!want.length) return 0;
+  st.batch(() => { for (const id of want) st.addEdge(noteId, id, NOTE_ABOUT, undefined, aboutEdgeId(noteId, id)); });
+  const said = t("note.attached", { note: noteWords(st, noteId), to: want.map((id) => nodeWords(st, id)).join(", ") });
+  logInfo(said, [noteId, ...want]);
+  toastUndo(said, st);
+  return want.length;
+}
+function detachNote(noteId: string, targetId: string): void {
+  const st = storeOfNode(noteId) ?? store;
+  const e = st ? noteEdges(st, noteId).find((x) => x.target === targetId) : null;
+  if (!st || !e || refuseReadOnly()) return;
+  if (selectedEdge && sameEdge(selectedEdge, e)) selectedEdge = null;
+  st.deleteEdge(e);
+  toastUndo(t("note.detached", { note: noteWords(st, noteId), from: nodeWords(st, targetId) }), st);
+}
+function setNoteState(ids: readonly string[], state: NoteState): void {
+  const st = store;
+  if (!st || refuseReadOnly()) return;
+  const todo = ids.filter((id) => isNote(st.node(id)) && noteState(st.node(id)) !== state);
+  if (!todo.length) return;
+  st.batch(() => {
+    for (const id of todo) st.updateNode(id, { data: { ...((st.node(id)?.data ?? {}) as Record<string, unknown>), state } } as Partial<EmNode>);
+  });
+  toastUndo(todo.length === 1 ? t(`note.done.${state}`, { note: noteWords(st, todo[0]) }) : t(`note.doneN.${state}`, { n: todo.length }), st);
+}
+
+/** the day here, ISO */
+function todayHere(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** A new note, one step: the node, what it is about, who wrote it when we know,
+ *  its place. `at`: where the hand asked for it (Matrix), else beside its node. */
+function createNote(text: string, about: readonly string[], at?: { x: number; y: number }): string | null {
+  const st = store;
+  if (!st || refuseReadOnly()) return null;
+  const id = st.newId();
+  const targets = [...new Set(about)].filter((x) => st.node(x));
+  const me = identityForSigning();
+  const s = hzWin(activeWin().id) ? null : scenes.matrix;   // by horizons the Matrix has other lanes: no place written
+  st.batch(() => {
+    // (its language: the study's, `stampNew`; a study that says none, this screen's)
+    st.addNode({ id, node_type: NOTE_TYPE, name: "", description: text,
+                 data: { state: "open", date: todayHere(), lang: getLocale() } } as unknown as EmNode);
+    for (const x of targets) st.addEdge(id, x, NOTE_ABOUT, undefined, aboutEdgeId(id, x));
+    if (me) {
+      const a = nauth.authorForIdentity(st, me);
+      st.addEdge(id, a, NOTE_AUTHOR, undefined, authorEdgeId(id, a));
+    }
+    if (!s) return;
+    const near = targets.map((x) => s.byId.get(x)).find((n) => n && !n.collapsed) ?? null;
+    const box = near ? s.groupsById?.get(near.id) ?? near : null;
+    const lane = targets.map((x) => s.lanes.find((l) => l.id === x)).find(Boolean);
+    const from = box ?? (at && view === "matrix" && !inContext() ? { x: at.x, y: at.y, w: 0, h: 0 }
+      : lane ? { x: 0, y: lane.y + 18, w: 0, h: 0 } : null);
+    if (!from) return;   // seated at the drawing, in the first free spot (`seatNotes`)
+    const r = !box && at && view === "matrix" ? { x: at.x, y: at.y, ...NOTE_BOX }
+      : freeBeside(from, NOTE_BOX.w, NOTE_BOX.h, s.nodes.filter((n) => !n.collapsed).map((n) => s.groupsById?.get(n.id) ?? n));
+    writeNoteRect(s, id, r, false, near?.id);
+  });
+  select(id);
+  const said = targets.length ? t("note.madeAbout", { to: targets.map((x) => nodeWords(st, x)).join(", ") }) : t("note.made");
+  logInfo(said, [id, ...targets]);
+  toastUndo(said, st);
+  return id;
+}
+
+/** The small form where a note's text is written, new or not. Nothing is
+ *  written in the graph until it is saved; an empty text writes nothing. */
+function openNoteForm(clientX: number, clientY: number, o: { id?: string; about?: readonly string[]; text?: string; at?: { x: number; y: number } }): void {
+  document.querySelector(".cont-form")?.remove();
+  const st = store;
+  if (!st) { toast(t("toast.openADocument")); return; }
+  if (refuseReadOnly()) return;
+  const cur = o.id ? st.node(o.id) : undefined;
+  const box = document.createElement("div");
+  box.className = "cont-form note-form";
+  box.dataset.note = o.id ?? "new";
+  const title = document.createElement("div");
+  title.className = "cont-title";
+  const about = o.id ? noteEdges(st, o.id).map((e) => e.target) : [...(o.about ?? [])];
+  title.textContent = [t(o.id ? "note.edit" : "note.new"), about.map((x) => nodeWords(st, x)).join(", ")].filter(Boolean).join(" · ");
+  const area = document.createElement("textarea");
+  area.rows = 5;
+  area.className = "note-text";
+  area.placeholder = t("note.placeholder");
+  area.setAttribute("aria-label", t("note.text"));
+  area.value = o.id ? String(cur?.description ?? "") : o.text ?? "";
+  const bar = document.createElement("div");
+  bar.className = "cont-bar";
+  const btn = (label: string, act: string, run: () => void): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "insp-btn";
+    b.dataset.noteAct = act;
+    b.textContent = label;
+    b.addEventListener("click", run);
+    return b;
+  };
+  const save = (): void => {
+    const text = area.value.trim();
+    if (!text) { area.focus(); return; }
+    box.remove();
+    if (!o.id) { createNote(text, about, o.at); return; }
+    if (st !== store || !st.node(o.id) || text === String(cur?.description ?? "")) return;
+    st.updateNode(o.id, { description: text });
+    draw();
+  };
+  bar.append(btn(t("l.cancel"), "cancel", () => box.remove()), btn(t("note.save"), "save", save));
+  area.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); save(); }
+  });
+  box.append(title, area, bar);
+  document.body.appendChild(box);
+  box.style.left = `${Math.max(8, Math.min(clientX, innerWidth - box.offsetWidth - 8))}px`;
+  box.style.top = `${Math.max(8, Math.min(clientY, innerHeight - box.offsetHeight - 8))}px`;
+  floating(box, { work: true, close: () => box.remove(), name: "note" });
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
+}
+
+/** The context menu of one or more notes. */
+function showNoteMenu(clientX: number, clientY: number, ids: string[]): void {
+  const st = store!;
+  const menu = document.createElement("div");
+  menu.className = "ctx-menu";
+  menu.dataset.noteMenu = ids.join(" ");
+  menu.style.left = Math.min(clientX, innerWidth - 210) + "px";
+  menu.style.top = clientY + "px";
+  const header = document.createElement("div");
+  header.className = "ctx-header";
+  header.textContent = ids.length === 1 ? noteWords(st, ids[0]) : t("note.many");
+  menu.appendChild(header);
+  const item = (label: string, act: string, run: () => void, cls = ""): void => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.dataset.cmd = act;
+    if (cls) b.className = cls;
+    b.onclick = () => { hideContextMenu(); run(); };
+    menu.appendChild(b);
+  };
+  const sep = (): void => { const d = document.createElement("div"); d.className = "ctx-sep"; menu.appendChild(d); };
+  if (ids.length === 1) item(t("note.editText"), "note-edit", () => openNoteForm(clientX, clientY, { id: ids[0] }));
+  const open = ids.filter((id) => noteState(st.node(id)) === "open");
+  if (open.length) item(t("note.resolve"), "note-resolve", () => setNoteState(ids, "resolved"));
+  if (open.length < ids.length) item(t("note.reopen"), "note-reopen", () => setNoteState(ids, "open"));
+  if (ids.length === 1) {
+    const es = noteEdges(st, ids[0]);
+    if (es.length) sep();
+    for (const e of es) item(t("note.detachFrom", { name: nodeWords(st, e.target) }), "note-detach", () => detachNote(ids[0], e.target));
+  }
+  sep();
+  if (view === "matrix" && !inContext()) {
+    const pinned = ids.every((id) => st.isPinned(id));
+    item(t(pinned ? "ctx.unlockPosition" : "ctx.lockPosition"), "note-lock", () => togglePin(ids, !pinned));
+  }
+  item(t(notesResolvedHidden() ? "note.showResolved" : "note.hideResolved"), "note-hide-resolved", () => setNotesResolvedHidden(!notesResolvedHidden()));
+  sep();
+  item(t("ctx.delete"), "note-delete", () => deleteSelectedNodes(), "ctx-danger");
+  document.body.appendChild(menu);
+  ctxMenuEl = ctxFloating(keepOnScreen(menu));
+}
+
+/** The Inspector: of a note, its state, its day, who, what it is about (each
+ *  detached with ×); of any other node, the notes about it, when there are. */
+function renderNotesSection(id: string): HTMLElement | null {
+  const st = storeOfNode(id) ?? store;
+  const n = st?.node(id);
+  if (!st || !n) return null;
+  const el = (tag: string, cls: string, text = ""): HTMLElement => {
+    const e = document.createElement(tag);
+    e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  };
+  const button = (label: string, act: string, run: (e: MouseEvent) => void): HTMLElement => {
+    const b = el("button", "insp-btn", label) as HTMLButtonElement;
+    b.type = "button";
+    b.dataset.noteAct = act;
+    b.addEventListener("click", run);
+    return b;
+  };
+  const link = (target: string, label: string): HTMLElement => {
+    const b = el("button", "insp-link", label) as HTMLButtonElement;
+    b.type = "button";
+    b.addEventListener("click", () => jumpTo(target));
+    return b;
+  };
+  const box = el("div", "insp-notes");
+  box.dataset.notesOf = id;
+  if (!isNote(n)) {
+    const about = notesAbout(st.doc, [id]);
+    if (!about.length) return null;
+    box.appendChild(el("h3", "insp-sect", t("note.many")));
+    for (const x of about) {
+      const row = el("div", "insp-note-row");
+      row.dataset.state = noteState(st.node(x));
+      row.append(link(x, noteWords(st, x)), el("span", "insp-note-state", t(`note.state.${noteState(st.node(x))}`)));
+      box.appendChild(row);
+    }
+    box.appendChild(button(t("note.add"), "add", (e) => openNoteForm(e.clientX - 280, e.clientY, { about: [id] })));
+    return box;
+  }
+  const state = noteState(n);
+  const row = notesOf(st.doc).find((r) => r.id === id);
+  const line = el("div", "insp-note-row");
+  line.append(el("b", "insp-note-state", t(`note.state.${state}`)),
+    button(t(state === "open" ? "note.resolve" : "note.reopen"), "state", () => setNoteState([id], state === "open" ? "resolved" : "open")));
+  box.appendChild(line);
+  const by = [row?.authors.map((a) => a.name).join(", "), row?.date].filter(Boolean).join(" · ");
+  if (by) box.appendChild(el("div", "insp-hint", by));
+  box.appendChild(el("h3", "insp-sect", t("note.about")));
+  for (const a of row?.about ?? []) {
+    const r = el("div", "insp-note-row");
+    const x = button("×", "detach", () => detachNote(id, a.id));
+    x.title = t("note.detachFrom", { name: nodeWords(st, a.id) });
+    x.setAttribute("aria-label", x.title);
+    r.append(link(a.id, nodeWords(st, a.id)), x);
+    box.appendChild(r);
+  }
+  for (const a of row?.removed ?? []) box.appendChild(el("div", "insp-hint", t("note.wasAbout", { name: a.name })));
+  if (row && !row.attached) box.appendChild(el("div", "insp-hint", t("note.loose")));
+  box.appendChild(el("div", "insp-hint", t("note.howAttach")));
+  box.appendChild(button(t(notesResolvedHidden() ? "note.showResolved" : "note.hideResolved"), "hide",
+    () => setNotesResolvedHidden(!notesResolvedHidden())));
+  return box;
+}
+
+/** A line dragged from a note, or to one: it says what the note is about, so it
+ *  has no «above» and no «below», and an epoch is reached at its name.
+ *  → true when a note is at one end (and the drag is answered here). */
+function noteConnect(wx: number, wy: number): boolean {
+  if (!connect) return false;
+  noteLane = null;
+  const from = storeOfNode(connect.fromId)?.node(connect.fromId);
+  const s = scene();
+  const hit = s ? hitTest(s, wx, wy, hitTol()) : null;
+  const to = hit && hit.id !== connect.fromId ? hit : null;
+  const mine = isNote(from);
+  if (!mine && !(to && isNote(to.node))) return false;
+  connect.dir = undefined;
+  connect.cycle = false;
+  connect.targetId = to ? to.instanceOf ?? to.id : null;
+  connect.validity = null;
+  if (to) {
+    const note = mine ? connect.fromId : to.id, about = mine ? connect.targetId! : connect.fromId;
+    const st = storeOfNode(note);
+    connect.validity = st?.node(about) && !(mine && isNote(to.node)) && !st.hasEdge(note, about, NOTE_ABOUT) ? "valid" : "invalid";
+  } else if (view === "matrix") {
+    const vp = viewport();
+    noteLane = laneHeaderAt(wx * vp.scale + vp.x, wy * vp.scale + vp.y);
+  }
+  return true;
+}
+/** …released. → true when it was a note's line */
+function noteConnectDone(fromId: string, targetId: string | null, x: number, y: number): boolean {
+  const lane = noteLane;
+  noteLane = null;
+  const mine = isNote(storeOfNode(fromId)?.node(fromId));
+  const other = targetId ? storeOfNode(targetId)?.node(targetId) : null;
+  if (!mine && !isNote(other)) return false;
+  if (!mine) { attachNote(targetId!, [fromId]); return true; }
+  const to = targetId ?? lane?.id ?? null;
+  if (to && isNote(storeOfNode(to)?.node(to))) toast(t("note.notToNote"));
+  else if (to) attachNote(fromId, [to]);
+  void x; void y;
+  return true;
+}
+/** The open notes among the warnings: a rule of their own, for information (no
+ *  «!» on the canvas: a note is not a fault of the data). */
+function noteIssues(st: DocumentStore): Issue[] {
+  return notesOf(st.doc, "open").map((r) => ({
+    id: `note:${r.id}`, node: r.id, sev: "info", rule: "note",
+    txt: [r.about.length ? `${r.about.map((a) => nodeWords(st, a.id)).join(", ")}: ${r.title}` : r.title,
+      r.attached ? "" : t("note.loose")].filter(Boolean).join(" — "),
+    action: { label: t("note.resolve"), run: () => setNoteState([r.id], "resolved") },
+  }));
+}
+
+/** The table of the notes as a file, written by the library. */
+async function exportNotes(fmt: "xlsx" | "csv", state: string | null): Promise<void> {
+  const st = store;
+  if (!st) return;
+  try {
+    const res = await fetch(`${await bridgeUrl()}/notes/export`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ doc: JSON.parse(st.toJSON()), format: fmt, ...(state ? { state } : {}) }) });
+    if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
+    const name = `${(String((st.doc.graph as { name?: unknown }).name ?? "") || "graph").replace(/[^\p{L}\p{N}._-]+/gu, "_")}_notes.${fmt}`;
+    const file = await res.blob();
+    if (isTauri()) { if (!(await saveExportFile(new Uint8Array(await file.arrayBuffer()), name))) return; }
+    else downloadBlob(file, name, file.type);
+    toast(t("note.exported", { n: res.headers.get("X-EM-Notes") ?? "", file: name }));
+  } catch (e) {
+    toast(await bridgeWhy("/notes/export", e));
+  }
+}
+
+// ── the notes and what goes out ──
+/** An export that others will read leaves the notes out, and says so; the box
+ *  brings them in, for this time. Null: cancelled. No notes: nothing asked. */
+async function askNotesOut(st: DocumentStore, what: string): Promise<{ n: number; include: boolean } | null> {
+  const n = notesOf(st.doc).length;
+  if (!n) return { n, include: false };
+  const box = document.createElement("div");
+  const p = document.createElement("p");
+  p.textContent = tn("note.outAsk", n);
+  const l = document.createElement("label");
+  l.className = "note-include";
+  const c = document.createElement("input");
+  c.type = "checkbox";
+  c.dataset.noteAct = "include";
+  l.append(c, ` ${t("note.include")}`);
+  box.append(p, l);
+  const r = await openDialog({ title: t("note.outTitle", { what }), body: box, ok: t("note.outOk"), kind: "notes-out" });
+  return r.ok ? { n, include: c.checked } : null;
+}
+function sayNotesOut(o: { n: number; include: boolean }): void {
+  if (!o.n || o.include) return;
+  const said = tn("note.outSaid", o.n);
+  logInfo(said);
+  toast(said);
+}
+
+// ── the notes of a GraphML ──
+/** s3Dgraphy `note_boxes`: the size, and beside which node of the study */
+type NoteBoxes = Record<string, { box: { x: number; y: number; w: number; h: number }; beside: { node: string; dx: number; dy: number } | null }>;
+/** the boxes of an import, until the study is laid out */
+const noteBoxesOf = new WeakMap<object, NoteBoxes>();
+/** Put these notes where they were drawn: beside the same node, as big. */
+function placeNoteBoxes(st: DocumentStore, boxes: NoteBoxes): number {
+  let n = 0;
+  for (const [id, b] of Object.entries(boxes)) {
+    if (!isNote(st.node(id))) continue;
+    const at = b.beside ? st.doc.layout?.positions?.[b.beside.node] : undefined;
+    const w = Math.max(NOTE_MIN.w, b.box.w), h = Math.max(NOTE_MIN.h, b.box.h);
+    if (!at || !b.beside) {
+      // drawn beside nothing that is placed: its size, in the first free spot
+      const was = st.doc.layout?.positions?.[id];
+      if (was) { st.placeNote(id, { ...was, w, h }, null, 0, 0, false); n++; }
+      continue;
+    }
+    st.placeNote(id, { x: at.x + b.beside.dx, y: at.y + b.beside.dy, w, h }, b.beside.node, b.beside.dx, b.beside.dy, false);
+    n++;
+  }
+  return n;
+}
+/** …of the study just imported and laid out: not a step to take back */
+function placeImportedNotes(st: DocumentStore): void {
+  const boxes = noteBoxesOf.get(st.doc.graph);
+  if (!boxes) return;
+  noteBoxesOf.delete(st.doc.graph);
+  if (placeNoteBoxes(st, boxes) && st === store) { buildScenes(); draw(); }
+}
+
+interface NotesPlan {
+  counts: Record<string, number>;
+  boxes: NoteBoxes;
+  notes: Array<{ id: string; status: string; title: string; text: string; about: Array<{ id: string; name?: string }>;
+    not_linked?: Array<{ name?: string; reason?: string }> }>;
+}
+async function recoverNotesFromMenu(): Promise<void> {
+  if (!store) { toast(t("toast.openADocument")); return; }
+  if (refuseReadOnly()) return;
+  if (isTauri()) {
+    const picked = await openGraphml();
+    if (picked) await recoverNotes(picked.text, baseName(picked.path));
+    return;
+  }
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = ".graphml,.xml";
+  inp.addEventListener("change", async () => {
+    const f = inp.files?.[0];
+    if (f) await recoverNotes(await f.text(), f.name);
+  });
+  inp.click();
+}
+/** The notes of a GraphML, and nothing else of it, for the study that is open:
+ *  the plan first, then the addition in one step. → how many were added */
+async function recoverNotes(graphml: string, name: string): Promise<number> {
+  const st = store;
+  if (!st) { toast(t("toast.openADocument")); return 0; }
+  if (refuseReadOnly()) return 0;
+  const ask = async (route: string, include: string[]): Promise<Record<string, unknown> | null> => {
+    try {
+      return await bridgePost(route, { doc: JSON.parse(st.toJSON()), graphml, include });
+    } catch (e) { toast(await bridgeWhy(route, e)); return null; }
+  };
+  const plan = (await ask("/notes/plan", []))?.plan as NotesPlan | undefined;
+  if (!plan) return 0;
+  const box = document.createElement("div");
+  box.className = "note-plan";
+  const picks = new Map<string, HTMLInputElement>();
+  for (const status of ["add", "withheld", "removed", "present", "id_taken"]) {
+    const rows = plan.notes.filter((x) => x.status === status);
+    if (!rows.length) continue;
+    const h = document.createElement("h4");
+    h.textContent = t(`note.plan.${status}`, { n: rows.length });
+    const ul = document.createElement("ul");
+    ul.dataset.status = status;
+    for (const r of rows) {
+      const li = document.createElement("li");
+      const words = document.createElement("span");
+      words.textContent = [r.title || t("note.empty"), r.about?.map((a) => a.name || a.id).join(", ")].filter(Boolean).join(" → ");
+      words.title = r.text;
+      if (status === "withheld" || status === "removed") {   // the person's choice, one by one
+        const l = document.createElement("label");
+        const c = document.createElement("input");
+        c.type = "checkbox";
+        c.dataset.noteInclude = r.id;
+        picks.set(r.id, c);
+        l.append(c, words);
+        li.append(l);
+      } else li.append(words);
+      const lost = (r.not_linked ?? []).map((x) => x.name).filter(Boolean).join(", ");
+      if (lost) {
+        const d = document.createElement("div");
+        d.className = "insp-hint";
+        d.textContent = t("note.plan.notLinked", { names: lost });
+        li.append(d);
+      }
+      ul.append(li);
+    }
+    box.append(h, ul);
+  }
+  const can = (plan.counts.add ?? 0) > 0 || picks.size > 0;
+  const r = await openDialog({ title: t("note.recoverTitle", { file: name }), body: box,
+    message: plan.notes.length ? undefined : t("note.plan.none"),
+    ok: can ? t("note.plan.ok") : null, cancel: t("l.cancel"), kind: "recover-notes" });
+  if (!r.ok || !can || st !== store) return 0;
+  const include = [...picks].filter(([, c]) => c.checked).map(([id]) => id);
+  const got = await ask("/notes/recover", include);
+  const nodes = (got?.nodes ?? []) as EmNode[], edges = (got?.edges ?? []) as EmEdge[];
+  if (!nodes.length || st !== store) return 0;
+  const boxes = (got!.plan as NotesPlan).boxes ?? {};
+  st.batch(() => {
+    for (const x of nodes) if (!st.node(x.id)) st.addNode(x);
+    for (const e of edges)
+      if (!st.hasEdge(e.source, e.target, String(e.edge_type)))
+        st.addEdge(e.source, e.target, String(e.edge_type), e.attributes as Record<string, unknown> | undefined, e.id);
+    placeNoteBoxes(st, boxes);
+  });
+  const n = nodes.filter(isNote).length;
+  const said = tn("note.recovered", n, { file: name });
+  logInfo(said, nodes.filter(isNote).map((x) => x.id));
+  toastUndo(said, st);
+  return n;
+}
+
+/** the notes before the rest: a note's place is told from the node it stands by,
+ *  read before that node moves in the same step */
+const notesFirst = (ids: readonly string[]): string[] =>
+  [...ids].sort((a, b) => Number(isNote(store?.node(b))) - Number(isNote(store?.node(a))));
+
 /** the small form: the epoch, the type of the end, the source */
 function openContinuityForm(unitId: string, x: number, y: number): void {
   document.querySelector(".cont-form")?.remove();
@@ -91467,6 +92100,7 @@ function showContextMenu(clientX: number, clientY: number, win?: Win): void {
   if (!store || !selectedIds.size) return;
   const ids = [...selectedIds];
   const types = ids.map((id) => store!.node(id)?.node_type ?? "");
+  if (types.every(isNoteType)) { showNoteMenu(clientX, clientY, ids); return; }   // MICRO-PT145
   const targets = validGroupTargets(types);
   const menu = document.createElement("div");
   menu.className = "ctx-menu";
@@ -91525,6 +92159,7 @@ function showContextMenu(clientX: number, clientY: number, win?: Win): void {
     }
   }
   // MICRO-Q p.1 · a group: «Riordina il gruppo» frees it (fixed by a drag)
+  item(t("note.add"), () => openNoteForm(clientX, clientY, { about: ids })).dataset.cmd = "note-add";   // MICRO-PT145
   const oneGroup = ids.length === 1 && isGroupLike(ids[0]) ? ids[0] : null;
   if (oneGroup) item(t(store.isPinned(oneGroup) ? "grp.reflowPinned" : "grp.reflow"), () => void reflowGroup(oneGroup)).dataset.cmd = "reflow-group";
   else item(t("ctx.reflowNode"), () => void reflowNodes(ids));
@@ -93361,6 +93996,16 @@ initEmData({
     ]);
   },
   onDeleted: (name, st) => toastUndo(t("del.one", { name }), st),
+  notesTools: {   // MICRO-PT145
+    export: (fmt, state) => void exportNotes(fmt, state),
+    hidden: notesResolvedHidden,
+    hide: setNotesResolvedHidden,
+    toggle: (id) => setNoteState([id], noteState(store?.node(id)) === "open" ? "resolved" : "open"),
+    fromIssue: (iid, x, y) => {
+      const i = allIssues().find((k) => k.id === iid);
+      if (i) openNoteForm(x - 280, y, { about: i.node && store?.node(i.node) ? [i.node] : [], text: i.txt });
+    },
+  },
   // MICRO-CRONO-MULTIPLA p.2 · ⌘/Alt: a cell's edit goes to the selected rows
   getSelection: () => [...selectedIds],
   onMultiLog: (msg, ids, st) => { logInfo(msg, ids); toastUndo(msg, st); },
@@ -93694,12 +94339,18 @@ registerScriptForm("importGraphml", async (v) => {
   await importGraphmlText(await scriptReadText(path), baseName(path), path, { keep: false });
   return path;
 });
+// MICRO-PT145 · `em.app.commands.run("recoverNotes", path=…, confirm=True)`
+registerScriptForm("recoverNotes", async (v) => {
+  if (!v.path) { await recoverNotesFromMenu(); return null; }
+  const disarm = v.confirm ? armDialog("recover-notes", { ok: true }) : () => {};
+  try { return await recoverNotes(await scriptReadText(v.path as string), baseName(v.path as string)); } finally { disarm(); }
+});
 registerScriptForm("exportSvg", async (v) => {
   const s = scene();
   if (!s || !store) throw new Error(t("toast.openADocument"));
   const g = store.doc.graph;
   const title = String(g["name"] ?? g.graph_id ?? "graph");
-  const svg = sceneToSvg(s, edgeVisible, title);
+  const svg = sceneToSvg(s, edgeVisible, title, !!v.include_notes);
   if (v.path) { await scriptWriteText(v.path as string, svg); return v.path; }
   const name = `${title.replace(/[^\w.-]+/g, "_")}_${inContext() ? "group" : view}.svg`;
   browserDownload(svg, name);

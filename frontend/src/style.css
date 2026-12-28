@@ -1345,6 +1345,24 @@ html, body { overscroll-behavior: none; }
 .cont-form .cont-field { display: flex; flex-direction: column; gap: 3px; color: var(--text-muted); font-size: 11.5px; }
 .cont-form .cont-field select { font-size: 13px; color: var(--text); }
 .cont-form .cont-bar { display: flex; gap: 6px; justify-content: flex-end; }
+/* MICRO-PT145 · the working notes: the form, the Inspector, the plan of a recovery */
+.note-form .note-text { font: inherit; font-size: 13px; line-height: 1.4; color: var(--text); background: var(--bg-input, var(--bg-panel)); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; resize: vertical; min-height: 84px; }
+.insp-notes { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; align-items: flex-start; }
+.insp-note-row { display: flex; align-items: center; gap: 8px; width: 100%; }
+.insp-note-row .insp-btn, .insp-notes > .insp-btn { flex: 0 0 auto; width: auto; }
+.insp-note-row .insp-link { flex: 1; min-width: 0; text-align: start; }
+.insp-note-row[data-state="resolved"] .insp-link { color: var(--text-muted); }
+.insp-note-state { font-size: 12px; color: var(--text-muted); }
+.note-include { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.note-plan { max-height: 50vh; overflow: auto; }
+.note-plan h4 { margin: 10px 0 4px; font-size: 13px; }
+.note-plan ul { margin: 0; padding-inline-start: 18px; }
+.note-plan li { margin: 3px 0; }
+.tv-notes .tv-notetext { white-space: pre-wrap; max-width: 60ch; }
+.tv-notes tr[data-note-state="resolved"] td { color: var(--text-muted); }
+.tv-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; }
+.tv-addnote { opacity: .75; }
+.tv-addnote:hover, .tv-addnote:focus-visible { opacity: 1; }
 .insp-cont-state { font-size: 12.5px; color: var(--text-muted); margin: 2px 0 4px; }
 /* MICRO-SERVSF-FINE-ISTANZE p.3 · the instances of an object in the epochs */
 .insp-inst-list { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 6px; }

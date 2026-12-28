@@ -51,6 +51,7 @@ const STYLE_KEY: Record<string, string> = {
   // back to the basename convention. Same failure shape as POL2's stale paths:
   // no error, just the wrong (or in this case the superseded) drawing.
   narrative: "NARR",
+  comment: "NOTE",
 };
 
 /** Icon files that several node types legitimately share. `BR` is drawn with

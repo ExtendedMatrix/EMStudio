@@ -24,6 +24,7 @@ import { rangeShown } from "./value-range";
 import type { EmDocument, EmNode } from "./types";
 import type { FacetDef, FacetRow, FacetValue } from "./facets";
 import type { Issue } from "./issues";
+import { notesOf } from "./notes";
 import { epochSpan, epochStart } from "./outline";
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 import type { ChronEntry } from "./chron-bridge";
@@ -31,7 +32,8 @@ import type { ChronEntry } from "./chron-bridge";
 export type EmdbSheet = "Units" | "Epochs" | "Authors" | "Documents" | "Claims";
 // MICRO-VIEWER-UNICO p.6 · the resources, the extractors, the combiners (`ledger-sheets.ts`)
 // MICRO-LG12 · «Da disegnare» (ToDraw): the units without a proxy, to draw from their sources
-export type ComputedView = "Chron" | "Issues" | "Models" | "ToDraw" | "Resources" | "Interpretations" | "Combiners";
+export type ComputedView = "Chron" | "Issues" | "Models" | "ToDraw" | "Resources" | "Interpretations" | "Combiners"
+  | "Notes";   // MICRO-PT145 · the working notes (notes.ts)
 export type TableView = EmdbSheet | ComputedView;
 
 // NIGHT-SPAZIO · «Schede» (they are edited) in the order of the scrivania v11b.
@@ -39,7 +41,7 @@ export type TableView = EmdbSheet | ComputedView;
 // epoch, and the Units have that column now (a saved window on it opens on the
 // Units, `workspace.ts` `migrateWin`)
 export const EMDB_SHEETS: EmdbSheet[] = ["Units", "Epochs", "Documents", "Claims", "Authors"];
-export const COMPUTED_VIEWS: ComputedView[] = ["Chron", "Issues", "Models", "ToDraw", "Resources", "Interpretations", "Combiners"];
+export const COMPUTED_VIEWS: ComputedView[] = ["Chron", "Issues", "Notes", "Models", "ToDraw", "Resources", "Interpretations", "Combiners"];
 /** the sheets that ALSO have a card view; the others are rows only */
 export const CARD_VIEWS: TableView[] = ["Units", "Documents", "Chron"];
 
@@ -355,6 +357,14 @@ export function facetsFor(view: TableView, ctx: ViewCtx, ix: Index): FacetDef[] 
         { key: "rule", labelKey: "table.fx.rule",
           values: () => [...new Set(ctx.issues.map((i) => i.rule))].sort().map((v) => ({ v, label: v })) },
       ];
+    case "Notes": {
+      const rows = notesOf(ctx.doc);
+      const people = new Map(rows.flatMap((r) => r.authors.map((a) => [a.id, a.name] as const)));
+      return [
+        { key: "state", labelKey: "table.fx.state", values: () => ["open", "resolved"].map((v) => ({ v, label: t(`note.state.${v}`) })) },
+        { key: "author", labelKey: "table.fx.author", values: () => [...people].map(([v, label]) => ({ v, label })) },
+      ];
+    }
     default:
       return [];
   }
@@ -377,6 +387,10 @@ export function factsFor(view: TableView, ctx: ViewCtx, ix: Index): Map<string, 
       if (n.node_type === "author" || n.node_type === "author_ai")
         out.set(n.id, { text: [n.name, n.id, n.description].map(str).join(" ").toLowerCase(),
                         fx: { akind: [n.node_type === "author_ai" ? "ai" : "human"] } });
+  if (view === "Notes")
+    for (const r of notesOf(ctx.doc))
+      out.set(r.id, { text: [r.text, ...r.about.map((a) => a.name), ...r.authors.map((a) => a.name), r.date ?? ""].join(" ").toLowerCase(),
+                      fx: { state: [r.state], author: r.authors.map((a) => a.id) } });
   if (view === "Issues")
     for (const i of ctx.issues)
       out.set(i.id, { text: [nameOf(ix, i.node), i.txt, i.rule].join(" ").toLowerCase(),

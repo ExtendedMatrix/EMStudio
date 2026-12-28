@@ -1,3 +1,4 @@
+import { isNote, nodeTitle } from "./notes";
 import { personNote, personWords } from "./person-words";
 import { LAB } from "./features";
 import { BASE_ROLES } from "./media";
@@ -97,6 +98,8 @@ export interface InspectorCallbacks {
   epochInstances?: (nodeId: string) => HTMLElement | null;
   /** MICRO-PT144 · a unit in a chosen year: c'è · non ancora · non c'è più · in corso: <SE> */
   unitInYear?: (nodeId: string) => HTMLElement | null;
+  /** MICRO-PT145 · a note's state and what it is about; a node's notes */
+  notes?: (nodeId: string) => HTMLElement | null;
   /** MICRO-UN-POSTO · open the site selector on the graph node */
   onSetSitePosition?: () => void;
   /** MICRO-GEOREF-GRAFO · the graph's georeference (and the map pin's proposal), under the site position */
@@ -615,7 +618,7 @@ export function renderInspector(
   // «resource» (and the name strip says it too)
   const pack = packagingLabel(node);
   const chip = el("span", "insp-chip",
-    kindOf ? `${node.node_type} · ${stratigraphicKindLabel(kindOf)}` : pack ?? node.node_type);
+    kindOf ? `${node.node_type} · ${stratigraphicKindLabel(kindOf)}` : pack ?? (isNote(node) ? typeLabel(node.node_type) : node.node_type));
   chip.style.background = st.fill;
   chip.style.color = st.textColor;
   chip.style.borderColor = st.border;
@@ -698,7 +701,7 @@ export function renderInspector(
   const nameInput = document.createElement("input");
   nameInput.className = "insp-name-input";
   nameInput.value = String(node.name || "");
-  nameInput.placeholder = node.id;
+  nameInput.placeholder = isNote(node) ? nodeTitle(node) : node.id;
   // MICRO-PX10 · a unit's name typed with a space at an end: the typo goes
   // (spaces inside stay, by design); said in the Log, not as an error
   nameInput.addEventListener("change", () => {
@@ -820,6 +823,7 @@ export function renderInspector(
     if (cb.renderTextLanguages && naturalFields(node).includes("description"))
       cb.renderTextLanguages(root, nodeId, "description");
   }
+  { const nb = cb.notes?.(nodeId); if (nb) root.appendChild(nb); }   // MICRO-PT145
   // MICRO-UX2 p.07 (E.D., dev.163: DATA name / orcid / surname / verified «Qui?
   // aggiungo altro!») · a person is a CARD, not raw data: given name, surname,
   // ORCID iD (the identity: s3Dgraphy AuthorNode), editable; «verified» is not
@@ -1949,7 +1953,7 @@ export function renderInspector(
   };
   if (acqBox) { timeHead(); timeSec.appendChild(acqBox); }
   if (epochsBox) { timeHead(); timeSec.appendChild(epochsBox); }
-  if (nodeId && node.node_type !== "EpochNode") {
+  if (nodeId && node.node_type !== "EpochNode" && !isNote(node)) {   // MICRO-PT145 · a note has no time and no rights of its own
     const time = provenanceRows(store, nodeId, "time", cb.onJump);
     if (time) {
       timeHead();
@@ -2090,6 +2094,7 @@ export function renderInspector(
       // type is its label, its value the field «Value» (a geometry's value is
       // its shape, said above), a name the name; the fields above have their section
       if (asFields.has(k)) continue;
+      if (node.node_type === "comment" && (k === "state" || k === "date" || k === "lang")) continue;   // MICRO-PT145 · said in its section
       if (personKeys.has(k)) continue;           // MICRO-UX2 p.07 · the person's card above
       // MICRO-UX2 p.09 · a document's geometry is said in its «Kind» line (main.ts)
       if (node.node_type === "document" && k === "geometry") continue;

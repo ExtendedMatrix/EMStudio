@@ -13,6 +13,7 @@ import {
   type Box,
 } from "./shape-geom";
 import type { EmEdge, EmNode } from "./types";
+import type { NoteDrawing } from "./notes";
 import type { FoDrawing, FoReason } from "./functional-overlay";
 
 export interface SceneNode {
@@ -61,6 +62,10 @@ export interface SceneNode {
     /** MICRO-SERVSF-FINE-ISTANZE p.2 · the type of the end in words, when one
      *  is chosen (none for the default, «unknown») */
     reason?: string };
+  /** MICRO-PT145 · a working note laid over the Matrix (notes.ts): its state,
+   *  the node its place is told from, what it speaks of. Never an obstacle, in
+   *  no lane and no group */
+  note?: NoteDrawing;
   /** how many times this document is used in the scene (corner decorator) */
   useCount?: number;
   /** MICRO-PT79 · the SIGN the unit's frame carries in its corner (visual rules

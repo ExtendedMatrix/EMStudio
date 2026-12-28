@@ -30,6 +30,7 @@
 import type { FacetId, GestureId } from "./em-path";
 import { LAB, featureOn } from "./features";
 import { tn } from "./i18n";
+import { isNote } from "./notes";
 import { edgeFamilyOf, nodeFamilyOf } from "./filters";
 import { ancestorsOf, classOf, isDtcChainEdge, isDtcNodeType } from "./rules";
 import { worksOf } from "./work-facet";
@@ -117,7 +118,7 @@ function matrixFill(doc: DocLike): FacetFill {
 }
 
 function graphFill(doc: DocLike): FacetFill {
-  const n = nodesOf(doc).length;
+  const n = nodesOf(doc).filter((x) => !isNote(x)).length;   // MICRO-PT145 · a working note is counted nowhere
   return { id: "graph", fill: n ? 1 : 0, word: n ? "facet.word.nodes" : "facet.word.empty", vars: { n }, ...(n ? { count: n } : {}),
            empty: !n, missing: n ? null : "facet.miss.graph", gesture: n ? null : "open-graph" };
 }

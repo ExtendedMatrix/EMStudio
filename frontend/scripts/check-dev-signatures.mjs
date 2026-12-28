@@ -123,7 +123,7 @@ console.log("2 · the border of the file: the new hands go, the times stay");
   const main = readFileSync(`${SRC}main.ts`, "utf8");
   ok(/function fileContainer[\s\S]{0,700}withoutNewTestSignatures\(JSON\.parse\(slot\.store\.toJSON\(\)\)/.test(main), "fileContainer: every graph of a file through the border");
   ok(/sayDevSignaturesDropped\(file, doc\)/.test(main) && /who\.devSignDropped/.test(main), "…a line in the Log once per save");
-  ok((main.match(/\/export-ttl`[^;]*fileText\(store\)/gs) ?? []).length === 2, "the Turtle exports through the border");
+  ok((main.match(/\/export-ttl(?:\$\{[^}]*\})?`[^;]*fileText\(store\)/gs) ?? []).length === 2, "the Turtle exports through the border");
   ok(/export-narrative[\s\S]{0,400}fileText\(store\)/.test(main), "the narrative export through the border");
   ok(/saveTrainingAttempt[\s\S]{0,300}withoutNewTestSignatures/.test(main), "a training attempt through the border");
 

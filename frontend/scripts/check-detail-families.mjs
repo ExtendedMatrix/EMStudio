@@ -102,7 +102,7 @@ const edgeTypes = [...R.edgeTypeNames(), R.GENERIC_EDGE];
     ["VSF", "special_finds"], ["serVSF", "special_finds"], ["RSF", "special_finds"], ["BR", "continuity"], ["EpochNode", "epochs"],
     ["document", "documents"], ["extractor", "extractors"], ["combiner", "combiners"], ["property", "properties"],
     ["ParadataNodeGroup", "groups"], ["representation_model", "models"], ["semantic_shape", "models"], ["resource", "resources"],
-    ["geo_position", "georef"], ["author", "rights"], ["dtc_process", "dtc"], ["narrative", "narrative"], ["study", "hdto"],
+    ["geo_position", "georef"], ["author", "rights"], ["dtc_process", "dtc"], ["narrative", "narrative"], ["comment", "notes"], ["study", "hdto"],
     ["UT", "landscape"], ["UT0", "landscape"], ["district", "landscape"], ["sample", "samples"], ["finds_bag", "samples"],
     ["community", "rights"], ["heritage_valuation", "hdto"], ["heritage_declaration", "hdto"], ["cidoc_entity", "cidoc"]])
     eq(F.nodeFamilyOf(t), f, `${t} is in ${f}`);
@@ -140,10 +140,10 @@ const edgeTypes = [...R.edgeTypeNames(), R.GENERIC_EDGE];
   // MICRO-PT125 · the later ones: the Matrix shows the landscape units (units of a survey) and the community (with the
   // authors, as rights); it hides the samples and bags, the HDT-O nodes and the CIDOC entities, as their families say
   const mh = hidden(F.defaultVisibleLeaves("matrix"), true);
-  // (MICRO-PT144: the working note too, with the narrative, as its family says — not on the Matrix by default)
-  eq(mh.n.filter((t) => LATER_N.includes(t)), ["cidoc_entity", "comment", "finds_bag", "hdto:HC3_Tangible_Heritage_Entity", "hdto:HC4_Intangible_Heritage_Entity",
+  // (MICRO-PT145: the working note is drawn over the Matrix: its family `notes` is on)
+  eq(mh.n.filter((t) => LATER_N.includes(t)), ["cidoc_entity", "finds_bag", "hdto:HC3_Tangible_Heritage_Entity", "hdto:HC4_Intangible_Heritage_Entity",
     "heritage_declaration", "heritage_valuation", "sample"], "the Matrix's defaults for the node types born after the snapshot");
-  eq(mh.e.filter((t) => LATER_E.includes(t)), ["collected_from", "had_target", "has_sub_resource", "identified_with", "initiated", "is_about", "is_comparable_to",
+  eq(mh.e.filter((t) => LATER_E.includes(t)), ["collected_from", "had_target", "has_sub_resource", "identified_with", "initiated", "is_comparable_to",
     "is_referred_to_by", "regards_as_origin", "sampled_from", "studied_specifically", "taken_out_of", "terminated", "values"],
     "…and for the edge types (the district and «is observed in» shown with the landscape units)");
   eq(F.nodeFamilyOf("landscape_surface"), "georef", "a landscape surface is with the georeference");

@@ -260,7 +260,9 @@ pub fn compute_collapsed(
     groups: &[Collapse],
     keep: &BTreeSet<String>,
 ) -> Layout {
-    let (g2, s2) = contract(graph, sketch, groups, keep);
+    let whole = graph;
+    let bare = crate::notes::without_notes(graph);   // MICRO-PT145
+    let (g2, s2) = contract(&bare, sketch, groups, keep);
     let mut o = opts.clone();
     o.use_sketch = s2.is_some();
     for g in groups {
@@ -287,6 +289,7 @@ pub fn compute_collapsed(
             }
         }
     }
+    crate::notes::seat(whole, sketch, &mut out);
     out
 }
 

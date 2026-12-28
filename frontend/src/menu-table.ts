@@ -226,6 +226,8 @@ export const MENUS: MenuDef[] = [
         // MICRO-PT99 · the list of the sources (source_list.xlsx) as a way in:
         // previewed (new / already there / different), one step of undo
         cmd("importSourceList", "slist.menu", "btn-import-source-list", { title: "slist.menuTitle" }),
+        // MICRO-PT145 · the notes of a GraphML, for a study already open
+        cmd("recoverNotes", "note.recoverMenu", "btn-recover-notes", { title: "note.recoverMenuTitle" }),
         // MICRO-PT83 · window 1 of the mapper in two windows: the editor of a
         // mapping FILE (there is no Tools menu since SEG29; F3 finds it too)
         cmd("mappingStudio", "ms.menu", "btn-mapping-studio", { title: "ms.menuTitle" }),

@@ -243,7 +243,20 @@ pub fn reassert_sizes(graph: &Graph, sketch: &Layout, opts: &LayoutOptions) -> L
     out
 }
 
+/// MICRO-PT145 · the working notes are out of the layout: it is computed as if
+/// they were not there, and they are put back over it (`notes.rs`).
 pub fn compute_with_sketch(
+    graph: &Graph,
+    opts: &LayoutOptions,
+    sketch: Option<&Layout>,
+) -> Layout {
+    let bare = crate::notes::without_notes(graph);
+    let mut out = compute_units(&bare, opts, sketch);
+    crate::notes::seat(graph, sketch, &mut out);
+    out
+}
+
+fn compute_units(
     graph: &Graph,
     opts: &LayoutOptions,
     sketch: Option<&Layout>,

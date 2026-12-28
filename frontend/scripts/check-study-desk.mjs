@@ -347,7 +347,7 @@ print(json.dumps(out))`;
       fs.rmSync(dir, { recursive: true, force: true });
     } else part("venv", "the bridge's ORCID run");
   }
-  eq(Number(/^BRIDGE_LEVEL = (\d+)/m.exec(br)?.[1]), 119, "bridge level 119 (MICRO-PT68; pin moved by MICRO-LF3, MICRO-RIP3, MICRO-PT119, MICRO-PT117, MICRO-PT78, MICRO-PT83, MICRO-PT92, MICRO-PT94, MICRO-PT95, MICRO-PT96, MICRO-PT98, MICRO-PT105 — it had stayed at 109 since PT99)");
+  eq(Number(/^BRIDGE_LEVEL = (\d+)/m.exec(br)?.[1]), 120, "bridge level 120 (MICRO-PT68; pin moved by MICRO-LF3, MICRO-RIP3, MICRO-PT119, MICRO-PT117, MICRO-PT78, MICRO-PT83, MICRO-PT92, MICRO-PT94, MICRO-PT95, MICRO-PT96, MICRO-PT98, MICRO-PT105, MICRO-PT145 — it had stayed at 109 since PT99)");
   for (const k of ["desk.langPickTitle", "desk.langNone", "desk.writerOrcid", "bib.dataset", "bib.kindDataset", "bib.entryHintKind"])
     ok(!inLab(k) && [...i18n.matchAll(new RegExp(`"${k.replace(/\./g, "\\.")}":`, "g"))].length === 2, `«${k}» EN and IT, the community's`);
 }

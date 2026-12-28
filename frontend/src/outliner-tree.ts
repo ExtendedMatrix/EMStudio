@@ -36,6 +36,7 @@
 import { buildOutline } from "./outline";
 import { presenceIndex } from "./epoch-presence";
 import { classIsA, classOf, typesOfClass } from "./rules";
+import { isNote, nodeTitle } from "./notes";
 import type { EmDocument, EmNode } from "./types";
 import {
   DOC_KINDS, DOC_STATES, docKind, docRights, docState, documentHoldings, dtcProcesses, fileSign, holdingCounts, indexOf,
@@ -409,7 +410,7 @@ interface TNode {
 }
 
 const removed = (n: EmNode): boolean => !!(n.data as Record<string, unknown> | undefined)?.removed;
-const nameOf = (n: EmNode): string => String(n.name ?? n.id);
+const nameOf = (n: EmNode): string => (isNote(n) ? nodeTitle(n) : String(n.name ?? n.id));
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const byName = (a: EmNode, b: EmNode): number => collator.compare(nameOf(a), nameOf(b));
 

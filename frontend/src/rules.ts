@@ -202,6 +202,9 @@ export function hdtoProfileTypes(): Set<string> {
 // class name → human `label` from the hand-authored datamodel (searches every
 // section for an entry carrying both `class` and `label`).
 const CLASS_TO_LABEL = new Map<string, string>();
+/** MICRO-PT145 · the datamodel's `search_aliases` (1.6.102): other words a
+ *  search finds a type by («comment» for the note), never shown as its name */
+const CLASS_TO_ALIASES = new Map<string, string[]>();
 (function buildClassLabels(node: unknown): void {
   if (Array.isArray(node)) {
     for (const v of node) buildClassLabels(v);
@@ -209,6 +212,8 @@ const CLASS_TO_LABEL = new Map<string, string>();
     const o = node as Record<string, unknown>;
     if (typeof o.class === "string" && typeof o.label === "string")
       CLASS_TO_LABEL.set(o.class, o.label);
+    if (typeof o.class === "string" && Array.isArray(o.search_aliases))
+      CLASS_TO_ALIASES.set(o.class, o.search_aliases.map(String));
     for (const v of Object.values(o)) buildClassLabels(v);
   }
 })(nodeDatamodel);
@@ -220,6 +225,10 @@ export function nodeLabel(nodeType: string): string {
   if (isCidocClass(nodeType)) return cidocClassLabel(nodeType);
   const cls = TYPE_TO_CLASS.get(nodeType);
   return (cls && CLASS_TO_LABEL.get(cls)) || nodeType;
+}
+
+export function searchAliases(nodeType: string | undefined): string[] {
+  return CLASS_TO_ALIASES.get(TYPE_TO_CLASS.get(nodeType ?? "") ?? "") ?? [];
 }
 
 // ── DTC substrate profile (ECHOES): data-driven kinds + glyphs ────────────────

@@ -10,6 +10,19 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **The working notes** (MICRO-PT145, 28 December 2026; E.D.; s3Dgraphy
+  1.6.0.dev251). The «Comment Node» of the EM manual is back: a pale yellow box
+  with a text, for who cleans the data. «Add note…» on a node, on a warning and
+  in the Add menu; dragged and resized (its place is in the layout, never in the
+  data); its handle, dragged onto a node, a group or the name of an epoch, says
+  what it is about; resolved and reopened, the resolved ones faded or hidden. It
+  moves no unit and no calculation counts it. The open notes are an entry of
+  their own among the warnings, and all of them are in the sheet «Notes» of the
+  Table (xlsx, csv). Removing a node leaves its note, detached. A GraphML brings
+  its yellow boxes in beside their nodes; «Recover the notes from a GraphML…»
+  brings them into a study already open, the plan first, one undo step. In a room
+  the others see them. SVG, Turtle and the package for Zenodo leave them out and
+  say so; a box includes them. The bridge is at level 120.
 - **The newer unit ends the older** (MICRO-PT140, 28 December 2026; E.D., 08:33;
   s3Dgraphy 1.6.0.dev250). When US12b is `changed_from` US12, US12 lives until
   the epoch in which US12b begins. It is computed: no box to tick, no BR written.

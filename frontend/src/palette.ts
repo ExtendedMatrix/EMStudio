@@ -93,6 +93,7 @@ const NODE_ALIAS: Record<string, string> = {
   license: "LIC",
   embargo: "EMB",
   narrative: "NARR",
+  comment: "NOTE",
   graph: "GRAPH",
 };
 

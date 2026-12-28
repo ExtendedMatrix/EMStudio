@@ -75,6 +75,7 @@ import {
   nodeTypeForClass,
   readOnlyEdgeTypes,
   relationKey,
+  searchAliases,
   typeDescription,
   typeLabel,
 } from "./rules";
@@ -106,6 +107,8 @@ export const SECTIONS: Section[] = [
     types: ["ActivityNodeGroup", "ParadataNodeGroup", "TimeBranchNodeGroup", "LocationNodeGroup"],
   },
   // `EpochNode` deliberately ABSENT (POL1): an epoch is a swimlane.
+  // MICRO-PT145 · the working note (the Comment Node of the EM manual)
+  { label: "Notes", types: ["comment"] },
   { label: "Context", types: ["author", "author_ai", "resource", "license", "embargo"] },
 ];
 
@@ -251,7 +254,7 @@ export interface LinkedItem extends AddItem {
  *    unit → unit, where incoming is «sopra».
  */
 export function linkedItems(ctx: AddContext, selType: string | undefined): LinkedItem[] {
-  if (!selType) return [];
+  if (!selType || selType === "comment") return [];   // MICRO-PT145 · nothing is born of a note
   // DEV29 B1 · the DTC is read with its own arrows (DTC_REVERSED_EDGES): the
   // «Collegato a X» of a DTC node is what the maniglia offers above AND below
   // it — the same answer the «+» of the bar gives for this selection, instead
@@ -733,7 +736,7 @@ export function applyExistingLink(
 export function matchesAdd(item: AddItem, q: string): boolean {
   const ql = q.trim().toLowerCase();
   if (!ql) return true;
-  return [item.label, item.alias ?? "", item.nodeType, item.kind ?? "", item.description, item.category]
+  return [item.label, item.alias ?? "", ...searchAliases(item.nodeType), item.nodeType, item.kind ?? "", item.description, item.category]
     .some((s) => s.toLowerCase().includes(ql));
 }
 

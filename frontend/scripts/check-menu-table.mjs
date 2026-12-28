@@ -96,7 +96,7 @@ const FILE_ORDER = ["new", "doors", "newKinds▸", "newKinds/newProject", "newKi
   "checkRepair" /* MICRO-RIP3 · «Check and repair…», beside the doors that open */, "—",
   "save", "saveAs", "saveAll", "pin", "—",
   "bringIn", "integrate",
-  "import▸", "import/importGraphml", "import/importMapping", "import/importSourceList" /* MICRO-PT99 */, "import/mappingStudio" /* MICRO-PT83 */,
+  "import▸", "import/importGraphml", "import/importMapping", "import/importSourceList" /* MICRO-PT99 */, "import/recoverNotes" /* MICRO-PT145 */, "import/mappingStudio" /* MICRO-PT83 */,
   "export▸", "export/exportSvg", "export/exportTtl", "export/composeFromGraph", "export/consolidate", "export/printSheets", "—",
   // MICRO-UX3 (E.D., 2 Dec 2026) · «Reorder by the standard…» beside Collect (it
   // looked like it); «Open the project folder» is the status bar's click (F3

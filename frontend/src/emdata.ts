@@ -15,6 +15,7 @@
 //  · cards for Units (the provenance chain), Documents (master and instances)
 //    and Chronology.
 
+import { nodeTitle, notesOf, type NoteRow } from "./notes";
 import { toDrawFor, toDrawTableHtml } from "./proxy-status-ui";
 import { floating } from "./floating";
 import { modelsRows, modelsTableHtml, type ModelsCtx } from "./models-sheet";
@@ -275,7 +276,7 @@ interface TableState extends FacetSelection {
 }
 
 const VIEWS: TableView[] = ["Units", "Epochs", "Claims", "Authors", "Documents",
-                            "Chron", "Issues", "Models", "ToDraw", "Resources", "Interpretations", "Combiners"];
+                            "Chron", "Issues", "Models", "ToDraw", "Resources", "Interpretations", "Combiners", "Notes"];
 const isLedger = (v: TableView): v is LedgerSheet => (LEDGER_SHEETS as string[]).includes(v);
 /** MICRO-3DTILES-LOD · a sheet that is no more, and where it went: the «US view»
  *  was the Units with the first epoch (the Units have it now) */
@@ -366,6 +367,7 @@ export function sheetRowCount(sheet: TableView): number | null {
   if (!store || !ctx) return null;
   if (sheet === "Chron") return chronRows(ctx, indexOf(ctx), null).length;
   if (sheet === "Issues") return ctx.issues.length;
+  if (sheet === "Notes") return notesOf(ctx.doc).length;
   // MICRO-LG12 · the units to draw, as s3Dgraphy last answered (null: not yet)
   if (sheet === "ToDraw") { const s = toDrawFor(store); return s.status === "ok" ? s.rows.length : null; }
   if (isLedger(sheet)) return ledgerIds(store.doc, sheet).size;
@@ -387,7 +389,7 @@ export function sheetRowCount(sheet: TableView): number | null {
  */
 export const SHEET_SEARCH: TableView[] = ["Units", "Models", "Epochs", "Documents", "Authors", "Claims", "Chron",
   // MICRO-VIEWER-UNICO p.6 · a resource, an extractor, a combiner: their sheets
-  "Resources", "Interpretations", "Combiners"];
+  "Resources", "Interpretations", "Combiners", "Notes"];
 export function sheetsHolding(id: string): TableView[] {
   const store = getStore();
   const ctx = getCtx();
@@ -395,6 +397,7 @@ export function sheetsHolding(id: string): TableView[] {
   return SHEET_SEARCH.filter((sheet) => {
     if (isLedger(sheet)) return ledgerIds(store.doc, sheet).has(id);
     if (sheet === "Chron") return chronRows(ctx, indexOf(ctx), null).some((r) => r.node.id === id);
+    if (sheet === "Notes") return notesOf(ctx.doc).some((r) => r.id === id);
     if (sheet === "Models") {
       const sp = getSpace();
       if (!sp) return false;
@@ -408,7 +411,7 @@ export function sheetsHolding(id: string): TableView[] {
 /** Add a row to the sheet on screen — the `Righe ▸` menu's own path. */
 export function addEmDataRow(store: DocumentStore, win?: Win): string | null {
   const sheet = stateOf(win).sheet;
-  if (sheet === "Chron" || sheet === "Issues" || sheet === "Models" || sheet === "ToDraw" || isLedger(sheet)) return null;
+  if (sheet === "Chron" || sheet === "Issues" || sheet === "Models" || sheet === "ToDraw" || sheet === "Notes" || isLedger(sheet)) return null;
   const id = addRow(store, sheet);
   if (id) renderEmData();
   return id;
@@ -427,7 +430,17 @@ let getSpace: () => { space: Space; units: string[]; ctx: ModelsCtx } | null = (
 let getLedgerCtx: () => LedgerCtx | null = () => null;
 let onOpenDoc: (docId: string, from: HTMLElement) => void = () => {};
 let onShowInMatrix: (id: string) => void = () => {};
+/** MICRO-PT145 · what the Notes sheet and a warning's «+ note» ask the page */
+export interface NotesTools {
+  export(fmt: "xlsx" | "csv", state: string | null): void;
+  hidden(): boolean;
+  hide(on: boolean): void;
+  toggle(id: string): void;
+  fromIssue(issueId: string, x: number, y: number): void;
+}
+let notesTools: NotesTools | null = null;
 export function initEmData(opts: {
+  notesTools?: NotesTools;
   getStore: () => DocumentStore | null;
   getCtx?: () => ViewCtx | null;
   currentRow?: () => string | null;
@@ -454,6 +467,7 @@ export function initEmData(opts: {
   onMultiLog?: (msg: string, ids: string[], store: DocumentStore) => void;
   onRowMenu?: (id: string, x: number, y: number) => void;
 }): void {
+  if (opts.notesTools) notesTools = opts.notesTools;
   if (opts.onRowMenu) onRowMenu = opts.onRowMenu;
   if (opts.getSelection) getSelection = opts.getSelection;
   if (opts.onMultiLog) onMultiLog = opts.onMultiLog;
@@ -807,6 +821,12 @@ function renderEmDataInto(host: EmDataHost): void {
       count = r.count;
       content = r.html;
     }
+  } else if (st.sheet === "Notes") {
+    // MICRO-PT145 · the working notes: read here, written in the graph
+    const all = notesOf(ctx.doc);
+    const rows = all.filter((r) => passes(r.id, r.text));
+    count = rows.length;
+    content = notesTableHtml(rows, all.length);
   } else if (st.sheet === "ToDraw") {
     // MICRO-LG12 · «Da disegnare»: s3Dgraphy's to_draw, asked of the bridge
     const r = toDrawTableHtml(store, (id, text) => passes(id, text));
@@ -930,8 +950,8 @@ function emdbTableHtml(store: DocumentStore, sheet: SheetKey,
   };
 }
 
-const nm = (n: { name?: unknown; id: string } | undefined | null): string =>
-  n ? String(n.name || n.id) : "—";
+const nm = (n: { name?: unknown; id: string; node_type?: string; description?: unknown } | undefined | null): string =>
+  n ? nodeTitle(n) : "—";
 const link = (n: { name?: unknown; id: string } | undefined | null): string =>
   n ? `<button class="tv-link" type="button" data-go="${escapeAttr(n.id)}">${escapeHtml(nm(n))}</button>` : "—";
 
@@ -1124,6 +1144,31 @@ function issueSentence(i: ViewCtx["issues"][number], ix: ReturnType<typeof index
 /** W2 · rows that say the same thing under the same rule, grouped from this many */
 const GROUP_FROM = 3;
 
+/** MICRO-PT145 · the notes: the text, what it speaks of, who, when, the state */
+function notesTableHtml(rows: NoteRow[], all: number): string {
+  const act = (what: string, label: string, on = true): string =>
+    `<button class="tv-act" type="button" data-notes-act="${what}"${on ? "" : " disabled"}>${escapeHtml(label)}</button>`;
+  const bar = `<span class="tv-bulkbar">` +
+    `<label class="tv-check"><input type="checkbox" data-notes-act="hide"${notesTools?.hidden() ? " checked" : ""}> ${escapeHtml(t("note.hideResolved"))}</label>` +
+    act("xlsx", t("note.export", { fmt: "xlsx" }), all > 0) + act("csv", t("note.export", { fmt: "csv" }), all > 0) + `</span>`;
+  const about = (r: NoteRow): string =>
+    [...r.about.map((a) => `<button class="tv-link" type="button" data-go="${escapeAttr(a.id)}">${escapeHtml(a.name)}</button>` +
+      (a.epochs.length && a.node_type !== "EpochNode" ? ` <span class="tv-d">${escapeHtml(a.epochs.map((e) => e.name).join(", "))}</span>` : "")),
+     ...r.elsewhere.map((l) => escapeHtml(`${l.graph_id} / ${l.node_id}`)),
+     ...r.removed.map((a) => `<span class="tv-d">${escapeHtml(t("note.wasAbout", { name: a.name }))}</span>`)].join("<br>")
+    || `<span class="tv-d">${escapeHtml(t("note.loose"))}</span>`;
+  const body = rows.map((r) => `<tr data-id="${escapeAttr(r.id)}" data-note-state="${r.state}">` +
+    `<td class="tv-msg tv-notetext">${escapeHtml(r.text || t("note.empty"))}</td><td>${about(r)}</td>` +
+    `<td>${escapeHtml(r.authors.map((a) => a.name).join(", ") || "—")}</td><td class="tv-num">${escapeHtml(r.date ?? "—")}</td>` +
+    `<td>${escapeHtml(t(`note.state.${r.state}`))}</td>` +
+    `<td class="tv-fix"><button class="tv-act" type="button" data-note-toggle="${escapeAttr(r.id)}">${escapeHtml(t(r.state === "open" ? "note.resolve" : "note.reopen"))}</button></td></tr>`);
+  return `<div class="tv-pad"><div class="tv-leadrow"><p class="tv-lead">${escapeHtml(t("table.note.Notes"))}</p>${bar}</div>` +
+    `<table class="emdata-table tv-table tv-notes"><thead><tr>` +
+    ["note.text", "note.about", "table.fx.author", "note.date", "table.fx.state"].map((k) => `<th>${escapeHtml(t(k))}</th>`).join("") +
+    `<th>${escapeHtml(t("note.action"))}</th></tr></thead><tbody>` +
+    (body.join("") || `<tr><td colspan="6" class="tv-ok">${escapeHtml(t(all ? "note.noneHere" : "note.none"))}</td></tr>`) + `</tbody></table></div>`;
+}
+
 function issuesTableHtml(rows: ViewCtx["issues"], ctx: ViewCtx, ix: ReturnType<typeof indexOf>, tabs = ""): string {
   void ctx;
   const ico = (s: string): string => (s === "warn" ? "▲" : "●");
@@ -1148,7 +1193,8 @@ function issuesTableHtml(rows: ViewCtx["issues"], ctx: ViewCtx, ix: ReturnType<t
     `<td class="tv-rule">${escapeHtml(ruleLabel(i.rule))}</td>` +
     `<td class="tv-id">${i.node ? escapeHtml(nm(ix.byId.get(i.node))) : "—"}</td>` +
     `<td class="tv-msg">${escapeHtml(i.txt)}</td>` +
-    `<td class="tv-fix">${i.action ? `<button class="tv-act" type="button" data-issue-act="${escapeAttr(i.id)}">${escapeHtml(i.action.label)}</button>` : ""}${fixHtml(i)}</td></tr>`;
+    `<td class="tv-fix">${i.action ? `<button class="tv-act" type="button" data-issue-act="${escapeAttr(i.id)}">${escapeHtml(i.action.label)}</button>` : ""}${fixHtml(i)}` +
+    `${i.rule === "note" || !notesTools ? "" : `<button class="tv-act tv-addnote" type="button" data-issue-note="${escapeAttr(i.id)}" title="${escapeAttr(t("note.fromIssue"))}">+ ${escapeHtml(t("note.one"))}</button>`}</td></tr>`;
   // W2 · the same sentence under the same rule, many times: ONE row that says
   // how many, opened on request, with the one gesture for all when there is one
   const groups = new Map<string, ViewCtx["issues"]>();
@@ -1274,6 +1320,16 @@ function wireRows(host: EmDataHost, store: DocumentStore, st: TableState, scope:
       });
       at(10);
     }));
+  // MICRO-PT145 · the notes: export, hide the resolved, resolve or reopen one; a warning's «+ note»
+  scope.querySelectorAll<HTMLElement>("[data-notes-act]").forEach((el) => {
+    el.addEventListener("click", (e) => e.stopPropagation());
+    if (el.dataset.notesAct === "hide") el.addEventListener("change", () => notesTools?.hide((el as HTMLInputElement).checked));
+    else el.addEventListener("click", () => notesTools?.export(el.dataset.notesAct as "xlsx" | "csv", st.f.state?.length === 1 ? st.f.state[0] : null));
+  });
+  scope.querySelectorAll<HTMLElement>("[data-note-toggle]").forEach((el) =>
+    el.addEventListener("click", (e) => { e.stopPropagation(); notesTools?.toggle(el.dataset.noteToggle!); }));
+  scope.querySelectorAll<HTMLElement>("[data-issue-note]").forEach((el) =>
+    el.addEventListener("click", (e) => { e.stopPropagation(); notesTools?.fromIssue(el.dataset.issueNote!, e.clientX, e.clientY); }));
   scope.querySelectorAll<HTMLElement>("[data-show-matrix]").forEach((el) =>
     el.addEventListener("click", (e) => { e.stopPropagation(); onShowInMatrix(el.dataset.showMatrix!); }));
   // MICRO-SPAZIO-COMPATTO p.8 / p.10 · the models' eye, «solo con proxy»

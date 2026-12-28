@@ -3,7 +3,8 @@
 // every node (name / type / description); click selects and centres.
 import { altLabelIndex } from "./altlabels";
 import { nodeStyle } from "./palette";
-import { isGroupType, isStratigraphicType } from "./rules";
+import { isGroupType, isStratigraphicType, searchAliases } from "./rules";
+import { isNote, nodeTitle } from "./notes";
 import type { EmDocument, EmNode } from "./types";
 import { liveNodes } from "./crdt";
 import { buildOutline, epochSpan, type OutlineUnit } from "./outline";
@@ -239,7 +240,7 @@ export function buildNodeList(
     // A1 · a unit is also found by its alternative labels («US 1004», «A.12»)
     const alts = q ? altLabelIndex(doc as never) : new Map<string, string[]>();
     const matches = (n: (typeof doc.graph.nodes)[number]): boolean =>
-      !q || match(n.name) || match(n.id) || match(n.node_type) || match(n.description)
+      !q || match(n.name) || match(n.id) || match(n.node_type) || match(n.description) || searchAliases(n.node_type).some(match) || (isNote(n) && match(t("note.one")))
       || (alts.get(n.id) ?? []).some(match);
 
     // ---- STUDIO · the units BY EPOCH (newest on top), containers indented ----
@@ -254,7 +255,7 @@ export function buildNodeList(
     const sayCount = (): void => {
       count.textContent = q
         ? t("outliner.countOf", { n: String(shownIds.size), total: String(visible.length) })
-        : t("outliner.count", { n: String(visible.length), e: String(epochCount) });
+        : t("outliner.count", { n: String(visible.filter((n) => !isNote(n)).length), e: String(epochCount) });
     };
     if (mode === "az") {
       azList(doc, visible, q ? matches : null, shownIds);
@@ -271,7 +272,7 @@ export function buildNodeList(
       row.appendChild(rowMark(n));
       const name = document.createElement("b");
       name.className = "nl-uname";
-      name.textContent = String(n.name || n.id);
+      name.textContent = nodeTitle(n);
       row.appendChild(name);
       const desc = document.createElement("span");
       desc.className = "nl-udesc";
@@ -291,7 +292,7 @@ export function buildNodeList(
       row.draggable = true;
       row.addEventListener("dragstart", (e) => {
         e.dataTransfer?.setData("application/x-em-node-id", n.id);
-        e.dataTransfer?.setData("text/plain", String(n.name || n.id));
+        e.dataTransfer?.setData("text/plain", nodeTitle(n));
         if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy";
       });
       if (!rows.has(n.id)) rows.set(n.id, row);
@@ -442,7 +443,7 @@ export function buildNodeList(
                   shownIds: Set<string>): void => {
     const nodes = visible
       .filter((n) => !groupCb.isTemporalProperty?.(n.id) && (!matches || matches(n)))
-      .sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { numeric: true }));
+      .sort((a, b) => nodeTitle(a).localeCompare(nodeTitle(b), undefined, { numeric: true }));
     void doc;
     for (const n of nodes) {
       const row = document.createElement("button");
@@ -451,9 +452,9 @@ export function buildNodeList(
       const body = document.createElement("span");
       body.className = "nl-body";
       const name = document.createElement("b");
-      name.textContent = String(n.name || n.id);
+      name.textContent = nodeTitle(n);
       const type = document.createElement("small");
-      type.textContent = ` ${n.node_type}`;
+      type.textContent = ` ${isNote(n) ? t("note.one") : n.node_type}`;
       const desc = document.createElement("span");
       desc.className = "nl-desc";
       desc.textContent = String(n.description ?? "");
@@ -468,7 +469,7 @@ export function buildNodeList(
       row.draggable = true;
       row.addEventListener("dragstart", (e) => {
         e.dataTransfer?.setData("application/x-em-node-id", n.id);
-        e.dataTransfer?.setData("text/plain", String(n.name || n.id));
+        e.dataTransfer?.setData("text/plain", nodeTitle(n));
         if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy";
       });
       listEl.appendChild(row);

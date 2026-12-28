@@ -481,12 +481,18 @@ def export_folder(body, *, today=None, cloud_fn=None):
             for v in x:
                 walk(v)
     walk(out)
+    # MICRO-PT145 · the package for an archive is public: the working notes stay
+    # home unless the person asks for them
+    include_notes, notes_out = bool(body.get("include_notes")), 0
+    if body.get("zenodo") and not include_notes:
+        from s3dgraphy.dissemination import notes_out_of_emjson
+        out, notes_out = notes_out_of_emjson(out)
     target = os.path.join(new_em, os.path.basename(em_json))
     with open(target + ".part", "w", encoding="utf-8") as fh:
         json.dump(out, fh, ensure_ascii=False, indent=1)
     os.replace(target + ".part", target)
     res = {"ok": True, "root": root, "em_json": target, "files": len(copied), "failed": len(failed),
-           "failures": failed[:20]}
+           "failures": failed[:20], "notes_out": notes_out}
     if body.get("fixed"):
         study = _graph_of(out)
         manifest = api.fixed_version_manifest(study, em_json=target)
@@ -496,7 +502,7 @@ def export_folder(body, *, today=None, cloud_fn=None):
         w = M.write(manifest, new_em, name=os.path.basename(target)[:-len(".em.json")] + ".files")
         res["manifest"] = w.get("json")
         if body.get("zenodo"):
-            form = api.zenodo_deposit_form(manifest)
+            form = api.zenodo_deposit_form(manifest, include_notes=include_notes)
             zp = os.path.join(root, "zenodo-deposit.json")
             with open(zp, "w", encoding="utf-8") as fh:
                 json.dump(form, fh, ensure_ascii=False, indent=1)

@@ -36,6 +36,8 @@
  * That is what makes `scripts/check-naming.mjs` able to exercise it.
  */
 
+import { isNote } from "./notes";
+
 /** The minimum an em.json needs to answer a naming question. */
 export interface NamingDoc {
   graph: {
@@ -521,7 +523,7 @@ export function computeNameStatus(
   }
 
   // duplicates first
-  const twin = doc.graph.nodes.find((n) => n.id !== nodeId && nameOf(n) === name);
+  const twin = doc.graph.nodes.find((n) => n.id !== nodeId && !isNote(n) && nameOf(n) === name);
   if (twin) {
     const suggestion =
       node.node_type === "extractor"

@@ -34,6 +34,7 @@
  * them in ONE step of undo (`applyEpochPlan`). Checked in node
  * (`scripts/check-epoch-moves.mjs`).
  */
+import { isNote } from "./notes";
 import type { EmDocument, EmEdge, EmNode } from "./types";
 
 export type EpochVerb = "move" | "extend" | "remove";
@@ -92,7 +93,7 @@ export function epochKind(n: EmNode | undefined): "rm" | "group" | "unit" | null
   if (!n) return null;
   if (RM_TYPES.has(String(n.node_type))) return "rm";
   if (n.node_type === GROUP_TYPE) return "group";
-  if (n.node_type === "EpochNode") return null;
+  if (n.node_type === "EpochNode" || isNote(n)) return null;   // MICRO-PT145 · a note has no epoch
   return "unit";
 }
 

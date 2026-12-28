@@ -5,6 +5,8 @@ import { t } from "./i18n";
 import { epochEnd, epochStart, nameOf, timelineSpans } from "./narrative-embeds";
 import { edgeStyle, nodeStyle } from "./palette";
 import { glyphFor, glyphPathsSvg } from "./glyphs";
+import { isNote, NOTE_ABOUT } from "./notes";
+import { noteLinesSvg, noteSvg } from "./notes-canvas";
 import { glyphRectOf } from "./shape-geom";
 import { routeScene, SYMMETRIC_EDGES, type EdgeRoute } from "./routing";
 import { sceneBounds, type Scene, type SceneNode } from "./scene";
@@ -189,7 +191,10 @@ export function sceneToSvg(
   scene: Scene,
   edgeVisible: (t: string | undefined) => boolean,
   title: string,
+  notes = false,   // MICRO-PT145 · a figure goes out: the working notes only when asked
 ): string {
+  if (!notes && scene.nodes.some((n) => isNote(n.node)))
+    scene = { ...scene, nodes: scene.nodes.filter((n) => !isNote(n.node)), edges: scene.edges.filter((e) => e.edge.edge_type !== NOTE_ABOUT) };
   const b = sceneBounds(scene);
   const pad = 30;
   const parts: string[] = [];
@@ -225,7 +230,9 @@ export function sceneToSvg(
       parts.push(arrowSvg(r, 6, st.color));
   });
 
+  parts.push(...noteLinesSvg(scene, b.x - pad + 90, INK.faint));
   for (const n of scene.nodes) {
+    if (n.note) { parts.push(noteSvg(n, t("note.empty"), esc)); continue; }   // MICRO-PT145
     const st = nodeStyle(n.node.node_type);
     const label = esc(String(n.node.name || n.id).slice(0, 24));
     // SHIFT-A fase 6b · a glyph type is written as ITS PATHS — the same layers the

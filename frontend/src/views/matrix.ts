@@ -9,6 +9,7 @@
 //    "outline" mode: the layout engine already placed the members in a
 //    contiguous band (layout v3), the box is drawn AROUND them without
 //    moving anything.
+import { isNote } from "../notes";
 import { buildMembership, type FoldedView } from "../folding";
 import { BAND_GAP } from "../scene";
 import type { Scene, SceneGroup, SceneNode, SubBand } from "../scene";
@@ -341,6 +342,7 @@ export function buildMatrixScene(
   const outlineIds: string[] = [];
   const normal: SceneNode[] = [];
   for (const node of nodes) {
+    if (isNote(node)) continue;   // MICRO-PT145 · laid over the scene after it is built (notes.ts seatNotes)
     // in the swimlane projection the epoch IS the lane — epochs render as
     // nodes only in graph view (E.D., 12 July 2026)
     if (node.node_type === "epoch" || node.node_type === "EpochNode") continue;

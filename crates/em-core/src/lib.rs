@@ -8,6 +8,7 @@
 //! Architecture: `docs/ARCHITECTURE.md`. Format: `docs/emjson-v1-draft.md`.
 
 pub mod model;
+pub mod notes;
 pub mod emjson;
 pub mod validation;
 pub mod geometry;

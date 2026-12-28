@@ -4538,6 +4538,16 @@ export class DocumentStore {
     else list.push(anchor);
   }
 
+  /** MICRO-PT145 · where a note stands and how big it is: the layout's, never
+   *  the node's — its rectangle (what a room shares), and beside which node. */
+  placeNote(id: string, rect: LayoutRect, by: string | null, dx: number, dy: number, checkpoint: boolean): void {
+    if (checkpoint) this.checkpoint();
+    const layout = (this.doc.layout ??= {});
+    (layout.positions ??= {})[id] = { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+    if (by) this.setAnchor(id, by, "tl", dx, dy);
+    this.emit();
+  }
+
   /** MICRO-LAB bande-3 · the hand placed these nodes (a drop in the Matrix):
    *  part of the step that moved them (no checkpoint, no emit of its own). */
   markHandPlaced(ids: readonly string[]): void {

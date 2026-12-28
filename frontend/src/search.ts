@@ -3,7 +3,8 @@ import { rangeShown } from "./value-range";
 
 import { liveNodes } from "./crdt";
 import { isAltLabel, altLabelText } from "./altlabels";
-import { propertyLabel } from "./rules";
+import { propertyLabel, searchAliases, typeLabel } from "./rules";
+import { isNote, nodeTitle } from "./notes";
 
 /**
  * STRUTTURA · FULL-TEXT search over the graph — the name, the description, the
@@ -72,14 +73,14 @@ export function searchGraph(doc: EmDocument | null, query: string, limit = 14,
   const hits: Array<SearchHit & { rank: number; kind: number }> = [];
   for (const n of nodes) {
     const unit = n.node_type === "property" ? ownerOf.get(n.id) : undefined;
-    const name = unit ? `${str(unit.name || unit.id)} · ${str(n.name || n.id)}` : str(n.name || n.id);
+    const name = unit ? `${str(unit.name || unit.id)} · ${str(n.name || n.id)}` : nodeTitle(n);
     // MICRO-BADGE-PD · a property is found by its readable label too
     // («Altezza» finds `height`), and the hit says both
     const plab = n.node_type === "property" ? propertyLabel(n) : null;
     const readable = plab && plab.term && plab.label !== plab.technical ? plab.label : "";
     const ps = props.get(n.id) ?? [];
     const ep = epoch.get(n.id);
-    const bits = [name, readable, n.id, n.node_type, str(n.description), valueOf(n),
+    const bits = [name, readable, n.id, n.node_type, ...searchAliases(n.node_type), isNote(n) ? typeLabel(n.node_type) : "", str(n.description), valueOf(n),
                   ...ps.flatMap((p) => [str(p.name), propertyLabel(p).label, valueOf(p)]),
                   ep ? str(ep.name) : ""];
     const text = bits.join(" ").toLowerCase();
