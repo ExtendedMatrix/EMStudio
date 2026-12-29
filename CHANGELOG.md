@@ -261,6 +261,14 @@ reports and grouped by stage, at the end of the file («Before 16 October
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
 ### Fixed
+- **«Restore» reaches everybody in the room** (MICRO-PT154, 29 December 2026; E.D.).
+  Somebody deletes a unit, somebody else presses «Restore» on its card: until now only
+  its name travelled, so who had restored it saw it back and who had deleted it did not.
+  Now the unit travels whole, with its text, its place and the relations that went with
+  it, by the road of the undo of a deletion, and it is one step of Undo. A relation whose
+  other end is gone is named, not invented. «Put it back», in the notice, takes the same
+  road: the unit stays its author's (it became of who put it back). A word written on a
+  deleted unit brings it back to who deleted it too, as it did for the others.
 - **An event is where its date says, in every view** (MICRO-PT148, 28 December
   2026; E.D.). A dated SE stands in the epoch that holds its date, in the Matrix,
   the Outliner, the Table, the search and the Inspector: the rule is s3Dgraphy's

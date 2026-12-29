@@ -46,13 +46,14 @@ export interface Taken<N, E> { mine: boolean; node?: N; pos?: unknown; edge?: E 
 /**
  * What «Put it back» writes, out of one gesture's removals: my nodes, the
  * relations that hold my things (mine, or attached to a node of mine) — each
- * only when its two ends are there, or come back with this same gesture.
+ * only when its two ends are there, or come back with this same gesture. The
+ * ones that cannot come back are `lost`: said, not invented (MICRO-PT154).
  */
 export function putBackPlan<N extends { id: string }, E extends { source: string; target: string }>(
-  taken: ReadonlyArray<Taken<N, E>>, alive: (id: string) => boolean): { nodes: Array<{ node: N; pos?: unknown }>; edges: E[] } {
+  taken: ReadonlyArray<Taken<N, E>>, alive: (id: string) => boolean): { nodes: Array<{ node: N; pos?: unknown }>; edges: E[]; lost: E[] } {
   const nodes = taken.filter((x) => x.mine && x.node && !alive(x.node.id)).map((x) => ({ node: x.node!, pos: x.pos }));
   const back = new Set(nodes.map((x) => x.node.id));
-  const edges = taken.filter((x) => x.edge && (x.mine || back.has(x.edge.source) || back.has(x.edge.target)))
-    .map((x) => x.edge!).filter((e) => [e.source, e.target].every((id) => back.has(id) || alive(id)));
-  return { nodes, edges };
+  const held = taken.filter((x) => x.edge && (x.mine || back.has(x.edge.source) || back.has(x.edge.target))).map((x) => x.edge!);
+  const whole = (e: E): boolean => [e.source, e.target].every((id) => back.has(id) || alive(id));
+  return { nodes, edges: held.filter(whole), lost: held.filter((e) => !whole(e)) };
 }

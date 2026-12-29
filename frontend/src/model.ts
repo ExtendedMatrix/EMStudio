@@ -604,6 +604,7 @@ export class DocumentStore {
   applyCrdtOp(op: Record<string, unknown>): OpResult {
     this.suppressOp = true;
     try {
+      if (op.op === "add_node") this.recallGone(String(op.id ?? (op.node as { id?: string } | undefined)?.id ?? ""));
       const section = this.doc.graph as unknown as Payload;
       const result = crdtApplyOp(section, op as unknown as CrdtOp);
       this.rememberTypeOp(op as unknown as CrdtOp);
@@ -1099,6 +1100,9 @@ export class DocumentStore {
         const now = this.doc.graph.nodes.find((n) => n.id === op.node_id);
         const dead = !!now && isRemoved(now as unknown as Payload);
         const hand = now ? tombstoneOf(now as unknown as Payload)?.by ?? null : null;
+        // MICRO-PT154 · back already, by a word somebody wrote on it (`noteMissed`)
+        // and not by their restoring it: its relations are still this undo's
+        if (now && !dead && !this.touchedBy.has(op.node_id)) { reborn.push(name); acts += 1; continue; }
         if (now && (!dead || (this.removedHere.has(op.node_id) && this.touchedBy.has(op.node_id) && hand !== this.editorOrcid()))) {
           theirs.add(op.node_id);
           left.push({ nodeId: op.node_id, name, by: this.touchedBy.get(op.node_id) ?? null, why: dead ? "removed" : "back" });
@@ -1375,7 +1379,8 @@ export class DocumentStore {
 
   // ---------- mutations ----------
   addNode(node: EmNode, pos?: LayoutRect, reborn = false): EmNode {
-    const ixBefore = node.node_type !== "EpochNode" && this.timeIx && this.timeSig === this.timeSignature() ? this.timeIx : null;
+    // (a node born again may have live relations, a trace's: the index is read anew)
+    const ixBefore = !reborn && node.node_type !== "EpochNode" && this.timeIx && this.timeSig === this.timeSignature() ? this.timeIx : null;
     this.checkpoint();
     alignPropertyAtBirth(node); // description and data.value, one value
     this.stampNew(node);
@@ -1386,9 +1391,13 @@ export class DocumentStore {
     // removal stayed dead in the room while it lived on this screen
     const dead = this.doc.graph.nodes.findIndex((n) => n.id === node.id && isRemoved(n as unknown as Payload));
     const mark = dead >= 0 ? tombstoneOf(this.doc.graph.nodes[dead] as unknown as Payload)?.ts ?? null : this.removedHere.get(node.id) ?? null;
-    if (dead >= 0) this.doc.graph.nodes.splice(dead, 1);
-    if (mark && this.live) { if (reborn) this.aliveAfter(node, mark); else this.bornAfter(node, mark); }
-    this.doc.graph.nodes.push(node);
+    if (mark && reborn) this.aliveAfter(node, mark);
+    else if (mark && this.live) this.bornAfter(node, mark);
+    if (dead >= 0 && reborn) this.doc.graph.nodes[dead] = node;   // MICRO-PT154 · in its own place
+    else {
+      if (dead >= 0) this.doc.graph.nodes.splice(dead, 1);
+      this.doc.graph.nodes.push(node);
+    }
     if (pos) {
       const layout = (this.doc.layout ??= {});
       (layout.positions ??= {})[node.id] = pos;
@@ -1452,13 +1461,76 @@ export class DocumentStore {
   private touchedBy = new Map<string, string | null>();
   private missed = new Map<string, CrdtOp[]>();
 
-  /** a room's `update_field` on a node this session removed: kept for its undo */
-  noteMissed(op: Record<string, unknown>): void {
+  /** a room's `update_field` on a node this session removed: kept for its undo.
+   *  MICRO-PT154 · written AFTER the removal, it brings the node back in the
+   *  room and in every other copy (`isRemoved`: the later hand wins) — so it
+   *  does here. Until then this page alone went on without the node. True when
+   *  the node came back. */
+  noteMissed(op: Record<string, unknown>): boolean {
     const id = String(op.node_id ?? op.id ?? "");
-    if (op.op !== "update_field" || !this.removedHere.has(id)) return;
+    if (op.op !== "update_field" || !this.removedHere.has(id)) return false;
     const l = this.missed.get(id) ?? [];
     l.push(JSON.parse(JSON.stringify(op)) as CrdtOp);
     this.missed.set(id, l);
+    const mark = this.removedHere.get(id)!;
+    if (!(String(op.ts ?? "") > mark) || !this.recallGone(id)) return false;
+    const n = this.node(id);
+    if (n && !isRemoved(n as unknown as Payload)) { this.emit(); return true; }
+    // the room still holds it removed: out of this page again, as it was
+    this.doc.graph.nodes = this.doc.graph.nodes.filter((x) => x.id !== id);
+    this.missed.set(id, l);
+    return false;
+  }
+
+  /**
+   * MICRO-PT154 · a node this session took out is coming back from the room.
+   * Every other copy holds it under its tombstone, this one does not: it is put
+   * here again AS THEY HOLD IT (its author, its fields, what was written
+   * meanwhile, the mark of its removal; its relations with theirs), and the
+   * operation is then judged by the one rule of all. Without it the node was
+   * born here anew, of the hand that sent it, with no place in the drawing.
+   * Read from the step that removed it; false when no step holds it any more.
+   */
+  private recallGone(id: string): boolean {
+    const ts = this.removedHere.get(id);
+    if (!ts || this.node(id)) return false;
+    let step: Snapshot | null = null, at = "";
+    for (const s of [...this.undoStack, ...this.redoStack])
+      for (const op of s.ops ?? [])
+        if (op.op === "delete_node" && op.node_id === id && String(op.ts ?? "") >= at) { step = s; at = String(op.ts ?? ""); }
+    if (!step) return false;
+    const node = (JSON.parse(step.graph) as { nodes?: EmNode[] }).nodes?.find((n) => n.id === id);
+    if (!node) return false;                 // born and removed in the same step
+    const by = this.editorOrcid();
+    const p = node as unknown as Payload;
+    for (const op of this.missed.get(id) ?? []) crdtApplyOp({ nodes: [p], edges: [] } as unknown as Payload, op);
+    ((node.data ??= {}) as Record<string, unknown>).removed = by ? { ts, by } : { ts };
+    const g = this.doc.graph;
+    g.nodes.push(node);
+    for (const op of step.ops ?? []) {
+      if (op.op !== "delete_edge" || !op.ts || (op.edge.source !== id && op.edge.target !== id)) continue;
+      const e = op.edge;
+      if (!this.node(e.source) || !this.node(e.target)) continue;
+      if (g.edges.some((x) => x.id === e.id || (x.source === e.source && x.target === e.target && x.edge_type === e.edge_type))) continue;
+      g.edges.push({ ...e, attributes: { ...(e.attributes ?? {}), removed: by ? { ts: op.ts, by } : { ts: op.ts } } });
+    }
+    this.placeAgain(id, JSON.parse(step.layout) as EmDocument["layout"] | null);
+    this.missed.delete(id);
+    return true;
+  }
+
+  /** where a node stood before its removal: its position, its fold, its groups' spaces */
+  private placeAgain(id: string, layout: EmDocument["layout"] | null): void {
+    if (!layout) return;
+    const pos = layout.positions?.[id];
+    if (pos) ((this.doc.layout ??= {}).positions ??= {})[id] ??= pos;
+    const l = this.doc.layout;
+    if (!l) return;
+    if (layout.folded_groups?.includes(id) && !l.folded_groups?.includes(id)) (l.folded_groups ??= []).push(id);
+    for (const [g, space] of Object.entries(layout.group_spaces ?? {})) {
+      if (g === id) (l.group_spaces ??= {})[g] = space;
+      else if (space[id] && l.group_spaces?.[g]) l.group_spaces[g][id] = space[id];
+    }
   }
 
   /** …the node as it was before its deletion, born again: its author, its
@@ -1481,18 +1553,11 @@ export class DocumentStore {
     this.addNode(node, layout?.positions?.[id], true);
     this.missed.delete(id);
     this.touchedBy.delete(id);
-    const l = this.doc.layout;
-    if (l && layout) {
-      if (layout.folded_groups?.includes(id) && !l.folded_groups?.includes(id)) (l.folded_groups ??= []).push(id);
-      for (const [g, space] of Object.entries(layout.group_spaces ?? {})) {
-        if (g === id) (l.group_spaces ??= {})[g] = space;
-        else if (space[id] && l.group_spaces?.[g]) l.group_spaces[g][id] = space[id];
-      }
-    }
+    this.placeAgain(id, layout);
     return kept;
   }
 
-  /** …later than its removal by ONE field (as `restoreTrace`): the others keep
+  /** …later than its removal by ONE field: the others keep
    *  their clocks, so an edit somebody made meanwhile is not covered by the
    *  value this session had. The field is one nobody wrote meanwhile. */
   private aliveAfter(node: EmNode, mark: string): void {
@@ -2748,8 +2813,9 @@ export class DocumentStore {
       }
     }
     this.emit();
-    for (const e of removed) this.emitOp({ op: "delete_edge", edge: e });
-    this.emitOp({ op: "delete_node", node_id: id });
+    const ts = nowOpIso();   // MICRO-PT154 · one gesture, one clock: what went together is read together
+    for (const e of removed) this.emitOp({ op: "delete_edge", edge: e, ts });
+    this.emitOp({ op: "delete_node", node_id: id, ts });
   }
 
   /**
@@ -2773,20 +2839,62 @@ export class DocumentStore {
   }
 
   /**
-   * FONTE · «Ripristina» a trace: `data.removed` goes. For the other side of a
-   * room the node is written again AFTER its removal (its name, stamped now):
-   * the CRDT's own rule — a tombstone older than an edit is no deletion
-   * (`crdt.isRemoved`, s3dgraphy `crdt.is_removed`) — brings it back there too.
+   * FONTE · «Ripristina» a trace: the node, and the relations that went with it.
+   * MICRO-PT154 · by the road of the undo of a deletion (`rebear`): the node
+   * travels WHOLE and its relations with it. Until dev.224 only its name did
+   * (`update_field`), and the page that had deleted it has no node to write a
+   * name on: whoever pressed the button saw it back, the others did not.
+   * Answers the relations that cannot come back (their other end is gone).
    */
-  restoreTrace(id: string): void {
+  restoreTrace(id: string): EmEdge[] {
     const n = this.node(id);
-    const d = (n?.data ?? {}) as Record<string, unknown>;
-    if (!n || !d.removed) return;
-    this.batch(() => {
-      this.checkpoint();
-      delete d.removed;
-      this.setField(id, "name", n.name ?? "");
-    });
+    if (!n || !isRemoved(n as unknown as Payload)) return [];
+    return this.bringBack([{ node: n }], this.goneWith(n));
+  }
+
+  /** the relations removed in the same gesture as this node: by the same hand,
+   *  at the same clock (an EMStudio before MICRO-PT154 stamped them one by one,
+   *  just before the node) */
+  private goneWith(node: EmNode): EmEdge[] {
+    const mark = tombstoneOf(node as unknown as Payload);
+    const at = Date.parse(String(mark?.ts ?? ""));
+    const who = (v: unknown): string => String(v ?? "").replace(/^https?:\/\/orcid\.org\//, "");
+    const before = (e: EmEdge): number => {
+      const r = ((e.attributes ?? {}) as { removed?: { ts?: string; by?: string } }).removed;
+      return r?.ts && who(r.by) === who(mark?.by) ? at - Date.parse(r.ts) : NaN;
+    };
+    const its = this.doc.graph.edges.filter((e) => (e.source === node.id || e.target === node.id) && before(e) >= 0 && before(e) <= 150);
+    const exact = its.filter((e) => before(e) === 0);
+    return exact.length ? exact : its;
+  }
+
+  /**
+   * MICRO-PT154 · nodes and relations somebody removed, put back in ONE step:
+   * the one road of «Ripristina» (a trace) and «Rimetti» (the notice). A node is
+   * the one under its tombstone here when there is one, with what was written on
+   * it since; it stays its author's. What is there already is left alone, so
+   * two people who restore together make nothing twice. A relation comes back
+   * only between two live ends; the others are answered, for the person to read.
+   */
+  bringBack(nodes: ReadonlyArray<{ node: EmNode; pos?: LayoutRect }>, edges: readonly EmEdge[]): EmEdge[] {
+    const lost: EmEdge[] = [];
+    const stands = (id: string): boolean => { const n = this.node(id); return !!n && !isRemoved(n as unknown as Payload); };
+    // a relation put back as it was is not a new claim (MICRO-PT124 §4)
+    this.unguarded(() => this.batch(() => {
+      for (const { node: given, pos } of nodes) {
+        if (stands(given.id)) continue;
+        const node = JSON.parse(JSON.stringify(this.node(given.id) ?? given)) as EmNode;
+        delete ((node.data ?? {}) as Record<string, unknown>).removed;
+        this.addNode(node, this.doc.layout?.positions?.[node.id] ?? pos, true);
+      }
+      for (const e of edges) {
+        if (!stands(e.source) || !stands(e.target)) { lost.push(e); continue; }
+        const { removed: _gone, ...attributes } = (e.attributes ?? {}) as Record<string, unknown>;
+        const { attributes: _a, ...bare } = e;
+        this.reAddEdge({ ...bare, ...(Object.keys(attributes).length ? { attributes } : {}) } as EmEdge);
+      }
+    }));
+    return lost;
   }
 
   /** FONTE · declare attributes on an edge that exists (an heir's
@@ -2835,8 +2943,9 @@ export class DocumentStore {
         layout.folded_groups = layout.folded_groups.filter((f) => !set.has(f));
     }
     this.emit();
-    for (const e of removed) this.emitOp({ op: "delete_edge", edge: e });
-    for (const id of ids) this.emitOp({ op: "delete_node", node_id: id });
+    const ts = nowOpIso();
+    for (const e of removed) this.emitOp({ op: "delete_edge", edge: e, ts });
+    for (const id of ids) this.emitOp({ op: "delete_node", node_id: id, ts });
   }
 
   deleteEdge(edge: EmEdge): void {

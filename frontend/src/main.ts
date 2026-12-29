@@ -4616,6 +4616,13 @@ window.__EM_SCENE__ = () => {
     removeNow: (id: string) => { store?.deleteNode(id); },
     removeMany: (ids: string[]) => { const st = store; if (!st) return; st.batch(() => st.deleteNodes(ids)); },
   },
+  // MICRO-PT154 · «Restore» of a trace, for the checks: a description written, a
+  // removal that leaves its trace, the steps of Undo
+  pt154: {
+    describe: (id: string, text: string) => { store?.updateNode(id, { description: text }); },
+    keepTrace: (id: string) => { store?.removeKeepingTrace(id); },
+    depth: () => store?.undoDepth ?? 0,
+  },
   // MICRO-PT114 · the desk of the control points, for the checks: open it on a
   // model, its handle, a click on the model given by its point (the model's own
   // frame; the scene's raycast is the hand's), the state of a placement, the
@@ -15622,6 +15629,14 @@ function noteTaken(target: DocumentStore, op: HubOp, graph: string): void {
   window.clearTimeout(takenTimer);
   takenTimer = window.setTimeout(sayTaken, 400);         // a gesture arrives as several operations: said once
 }
+/** MICRO-PT154 · the relations that did not come back with their unit: the
+ *  other end is gone. In the Log, and the words to add to the message. */
+function saidLost(st: DocumentStore, lost: readonly EmEdge[]): string {
+  if (!lost.length) return "";
+  const said = t("pt154.lost", { what: opLogList(lost.map((e) => `${opLogName(st, e.source)} → ${opLogName(st, e.target)}`)) });
+  logWarn(said, lost.flatMap((e) => [e.source, e.target]));
+  return ` · ${said}`;
+}
 function sayTaken(): void {
   window.clearTimeout(takenTimer);
   const got = takenNow;
@@ -15642,14 +15657,9 @@ function sayTaken(): void {
   toastAsk(said, [{ label: t("pt137.putBack"), run: () => {
     if (refuseReadOnly()) return;
     const plan = putBackPlan(got.items, alive);
-    st.batch(() => {
-      for (const x of plan.nodes) st.addNode(x.node, x.pos as LayoutRect | undefined);
-      for (const e of plan.edges) if (!edgeAlive(e)) {
-        const { removed: _r, ...attrs } = (e.attributes ?? {}) as Record<string, unknown>;
-        st.addEdge(e.source, e.target, String(e.edge_type ?? ""), attrs, e.id);
-      }
-    });
-    toastUndo(t("pt137.putBackDone", { what }), st);
+    // MICRO-PT154 · the road of «Ripristina»: the unit stays its author's
+    st.bringBack(plan.nodes.map((x) => ({ node: x.node, pos: x.pos as LayoutRect | undefined })), plan.edges);
+    toastUndo(t("pt137.putBackDone", { what }) + saidLost(st, plan.lost), st);
     if (st === store) { buildScenes(); draw(); refreshInspector(); }
   } }], 12000);
 }
@@ -15947,12 +15957,15 @@ function hubApplyRemote(message: Record<string, unknown>, graphId?: string): voi
     const node = target.node(String(op.node_id ?? op.id ?? ""));
     const name = node?.name ? String(node.name) : null;
     const landed = hubWriteFieldLocally(op, target);
-    if (landed === "missing") { target.noteMissed(message); return; }   // MICRO-PT138 · kept for the undo of my deletion
+    // MICRO-PT138 · kept for the undo of my deletion; MICRO-PT154 · written after
+    // it, the node is back in the room: it is back here too
+    if (landed === "missing" && !target.noteMissed(message)) return;
     const who = opPerson(op.author);
     // `kept`: the field here is newer (a hand of this session the room has not
     // answered yet, or a later one) — the room decides the same way, so the
     // value stays and the note says the edit arrived and lost, not that it landed
-    if (landed === "written") noteHub(noteForRemoteOp(op, who, name));
+    if (landed === "written" || landed === "missing") noteHub(noteForRemoteOp(op, who,
+      name ?? (String(target.node(String(op.node_id ?? op.id ?? ""))?.name ?? "") || null)));
     else if (landed === "kept") logInfo(t("hub.remoteOlder", { who: who || t("hub.somebody"),
                                         field: String(op.field ?? ""), node: name ?? String(op.node_id ?? "") }));
   } else if (kind === "add_node" || kind === "remove_node"
@@ -91277,8 +91290,10 @@ function renderTraceBanner(host: HTMLElement, st: DocumentStore, id: string): vo
   b.dataset.action = "restore";
   b.textContent = t("fonte.restore");
   b.addEventListener("click", () => {
-    st.restoreTrace(id);
-    toastUndo(t("fonte.restored", { name: String(n.name ?? id) }), st);
+    if (refuseReadOnly()) return;
+    const lost = st.restoreTrace(id);
+    toastUndo(t("fonte.restored", { name: String(n.name ?? id) }) + saidLost(st, lost), st);
+    if (st === store) buildScenes();
     refreshIssues();
     refreshInspector();
     draw();
