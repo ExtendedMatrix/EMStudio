@@ -131,7 +131,10 @@ function num(raw: unknown): number | null {
   return Number.isFinite(v) ? v : null;
 }
 
-function temporalProperty(ix: ProvIndex, id: string, rule: string): number | null {
+const temporalProperty = (ix: ProvIndex, id: string, rule: string): number | null => temporalPropertyFound(ix, id, rule)?.value ?? null;
+
+/** the year and the property that says it (`_node_temporal_property_found`) */
+function temporalPropertyFound(ix: ProvIndex, id: string, rule: string): { value: number; property: string } | null {
   for (const e of ix.out.get(id) ?? []) {
     if (e.edge_type !== "has_property") continue;
     const p = ix.node(e.target);
@@ -141,7 +144,7 @@ function temporalProperty(ix: ProvIndex, id: string, rule: string): number | nul
     let raw: unknown = d.value ?? (p as { value?: unknown }).value;
     if ((raw == null || raw === "") && p.description && num(p.description) != null) raw = p.description;
     const v = num(raw);
-    if (v != null) return v;
+    if (v != null) return { value: v, property: p.id };
   }
   return null;
 }
@@ -909,6 +912,48 @@ function birthOf(ix: ProvIndex, id: string): string | null {
   const firsts = ix.targets(id, "has_first_epoch").filter((x) => ix.isEpoch(x));
   const st = (e: string): number => starts.get(e) ?? Infinity;
   return firsts.length ? firsts.reduce((a, b) => (st(b) < st(a) ? b : a)) : null;
+}
+
+/** MICRO-PT150 · a unit whose OWN date is outside the epoch it is born in. */
+export interface UnitOutsideEpoch {
+  unit: string;
+  /** the property that holds the date, the year it says, and which date it is */
+  property: string; year: number; quale: "absolute_time_start" | "absolute_time_end";
+  /** its first epoch, and the bounds it declares (null: open there) */
+  epoch: string; lo: number | null; hi: number | null;
+  /** the epochs that hold the year, the narrowest first */
+  holding: string[];
+}
+
+/** MICRO-PT150 p.2 (E.D., 29 Dec 2026) · the units whose date and first epoch do
+ *  not agree. The lane is `has_first_epoch`'s: a date moves no unit, so the two
+ *  are said. The dates and the epochs are read as the life of a unit reads them
+ *  (s3Dgraphy `unit_life`); the library has no warning of its own for this
+ *  (dev251 and after): these rows are NOT among `datingWarnings`, which repeats it.
+ *  The start is outside on either side; an end alone only when it comes BEFORE
+ *  the epoch, since a unit may well end in a later one. An SE has no life: not here. */
+export function unitsOutsideFirstEpoch(ix: ProvIndex): UnitOutsideEpoch[] {
+  const { starts, ends } = epochBounds(ix);
+  const epochs = [...ix.nodes.keys()].filter((e) => ix.isEpoch(e) && (starts.has(e) || ends.has(e)));
+  const before = (e: string, y: number): boolean => y < (starts.get(e) ?? -Infinity);
+  const holds = (e: string, y: number): boolean => !before(e, y) && y <= (ends.get(e) ?? Infinity);
+  const width = (e: string): number => (ends.get(e) ?? Infinity) - (starts.get(e) ?? -Infinity);
+  const out: UnitOutsideEpoch[] = [];
+  for (const [id, n] of ix.nodes) {
+    if (!isLifeBearing(n)) continue;
+    const epoch = birthOf(ix, id);
+    if (!epoch) continue;
+    const start = temporalPropertyFound(ix, id, "absolute_time_start");
+    const found = start ?? temporalPropertyFound(ix, id, "absolute_time_end");
+    if (!found) continue;
+    const y = found.value;
+    const firsts = ix.targets(id, "has_first_epoch").filter((e) => ix.isEpoch(e));
+    if (start ? firsts.some((e) => holds(e, y)) : !firsts.every((e) => before(e, y))) continue;
+    out.push({ unit: id, property: found.property, year: y, quale: start ? "absolute_time_start" : "absolute_time_end",
+      epoch, lo: starts.get(epoch) ?? null, hi: ends.get(epoch) ?? null,
+      holding: epochs.filter((e) => holds(e, y)).sort((a, b) => width(a) - width(b)) });
+  }
+  return out;
 }
 
 /** the unit that takes the place of `id` (the first, when several do) */

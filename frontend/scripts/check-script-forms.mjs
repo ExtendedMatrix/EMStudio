@@ -24,7 +24,7 @@
 //
 //   node scripts/check-script-forms.mjs        (PORT=<a running Vite of this tree>)
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -130,6 +130,14 @@ for (let i = 0; i < 240; i++) {
   if (up === 2) break;
   await new Promise((r) => setTimeout(r, 250));
 }
+/** the same study as a project with a periodization of every time */
+const withPeriods = (d) => {
+  const g = d.graph ?? d.graphs[d.active_graph_id] ?? Object.values(d.graphs)[0], id = "g-periods";
+  return { header: { format: "em.json", version: "1.1" }, active_graph_id: id, graphs: { [id]: { ...g, graph_id: id }, periodizations: {
+    graph_id: "periodizations", name: "Periodizations", data: { em_collection: "Periodizations" },
+    nodes: [{ id: "PER", node_type: "periodization", name: "PT150" }, { id: "HZ", node_type: "horizon", name: "PT150 horizon", data: { start_time: -100000, end_time: 100000, enabled: true, order: 0 } }],
+    edges: [{ id: "HZ_in", source: "HZ", target: "PER", edge_type: "is_in_periodization" }] } } };
+};
 const browser = await pw.chromium.launch({ executablePath: fs.existsSync(CHR) ? CHR : undefined, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 try {
   const ctx = await browser.newContext({ viewport: { width: 1552, height: 914 }, acceptDownloads: true });
@@ -180,6 +188,21 @@ try {
   const TTL = path.join(study, "graph.ttl");
   await call("exportTtl(path)", `em.app.commands.run("exportTtl", path=${JSON.stringify(TTL)})`, async () =>
     ok(fs.existsSync(TTL) && fs.statSync(TTL).size > 100, "exportTtl(path): the Turtle written there"));
+  // MICRO-PT150 · …of a study with its periodizations: sent beside it, written where s3Dgraphy knows how
+  await page.evaluate(([d, p]) => window.__EM_DRAG__.openAt(d, p), [withPeriods(doc), path.join(study, "periods.em.json")]);
+  await page.waitForFunction(() => JSON.parse(window.__EM_DRAG__.docJson()).graphs?.periodizations, null, { timeout: 30000 });
+  let sent = null;
+  const hear = (r) => { if (/\/export-ttl/.test(r.url()) && r.method() === "POST") sent = JSON.parse(r.postData()); };
+  page.on("request", hear);
+  const TTLP = path.join(study, "periods.ttl");
+  await call("exportTtl(path), with periodizations", `em.app.commands.run("exportTtl", path=${JSON.stringify(TTLP)})`, async () => {
+    ok(sent?.graphs?.periodizations && Object.keys(sent.graphs).length === 2, "exportTtl(path): the study and its periodizations are sent");
+    const known = execFileSync(py, ["-c", "import inspect; from s3dgraphy import api; print('container' in inspect.signature(api.project_ttl_with_report).parameters)"], { env: { ...process.env, PYTHONPATH: path.join(S3D, "src") }, encoding: "utf8" }).trim() === "True";
+    eq(/PT150 horizon/.test(fs.readFileSync(TTLP, "utf8")), known, "…and written, when this s3Dgraphy carries them");
+  });
+  page.off("request", hear);
+  await page.evaluate(([d, p]) => window.__EM_DRAG__.openAt(d, p), [doc, DOC]);
+  await page.waitForTimeout(600);
   // the door: files given, its date filled, its OK pressed by the script
   const docsBefore = graphOf(await nodes()).nodes.filter((n) => n.node_type === "document").length;
   await call("door(paths, date, confirm)", `em.app.commands.run("door", paths=[${JSON.stringify(path.join(study, "foto1.png"))}], date="2024", confirm=True)`, async (o, b, a) => {

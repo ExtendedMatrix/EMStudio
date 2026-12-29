@@ -223,6 +223,9 @@ export interface WorkspacePreset {
   id: WorkspaceId;
   /** i18n key for the tab label — built-ins only. */
   labelKey?: string;
+  /** MICRO-PT150 · i18n key of a shorter name for the tab alone: menus, helps and
+   *  the tooltip say the whole one (`labelKey`). */
+  tabKey?: string;
   /** verbatim label — workspaces the user made carry their own name. */
   label?: string;
   /** a compact glyph for the tab. */
@@ -562,7 +565,7 @@ const BUILTIN_WORKSPACES: WorkspacePreset[] = [
   // Palimpsest); a new id, so no saved arrangement is touched: a registry that
   // never knew it gets it seeded (`loadRegistry`), the person's stay as they were.
   {
-    id: "setup", labelKey: "ws.setup", hintKey: "ws.qSetup",
+    id: "setup", labelKey: "ws.setup", tabKey: "ws.setupTab", hintKey: "ws.qSetup",
     icon: "◎", windowType: "study", builtin: true,
     arrangement: STUDY_SETUP,
   },
@@ -898,6 +901,12 @@ export function workspaceLabel(
   // a built-in that is gone (ws.studio, ws.annotator…, keys removed): its id, not the raw key
   const said = w.labelKey ? t(w.labelKey) : "";
   return builtinLabels()[w.id] ?? w.label ?? (said && said !== w.labelKey ? said : w.id);
+}
+
+/** MICRO-PT150 · the name ON THE TAB: the short one when the space has it, unless
+ *  the person gave it a name of their own. */
+export function workspaceTabLabel(w: WorkspacePreset, t: (k: string) => string): string {
+  return w.tabKey && !builtinLabels()[w.id] ? t(w.tabKey) : workspaceLabel(w, t);
 }
 
 /** AUDIT N9 · a BUILT-IN space can be renamed too (its label is otherwise the

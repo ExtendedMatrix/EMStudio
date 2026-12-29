@@ -26,6 +26,7 @@ import { epochsInTreeOrder } from "./outline";
 import { RULE_MISSING, RULE_UNCONTROLLED, vocabularyRows, type VocabSection } from "./vocab-terms";
 import { absentUnits } from "./absent-units";
 import { relationKind } from "./no-cycle";
+import type { UnitOutsideEpoch } from "./provenance";
 
 export type IssueSeverity = "warn" | "info";
 
@@ -210,6 +211,13 @@ export interface IssueSources {
     clean?: (nodes: string[]) => void;
     moveToDocumentEpoch?: (nodes: string[]) => void;
     followContainer?: (nodes: string[]) => void;
+  };
+  /** MICRO-PT150 · the units whose own date is outside their first epoch
+   *  (`unitsOutsideFirstEpoch`), and the two cures: another epoch, another date */
+  unitDates?: {
+    rows: UnitOutsideEpoch[];
+    moveTo: (unitId: string, epochId: string) => void;
+    changeDate: (row: UnitOutsideEpoch) => void;
   };
   /** MICRO-U · the subcategory «vocabolario»: a text where the field takes a
    *  vocabulary's values (`uncontrolled`, a hint: tolerated), a term whose
@@ -621,6 +629,22 @@ export function issues(src: IssueSources): Issue[] {
              ...(cure ? { fix: { kind: "button" as const, label: cure.label, run: () => cure.run([w.id]) },
                           bulk: { key: cure.key, label: (n: number) => `${cure.label} (${n})`, run: cure.run } } : {}) });
     }
+  }
+
+  // ── MICRO-PT150 · the date of a unit and its first epoch do not agree ─────
+  // The Matrix draws a unit in its `has_first_epoch`: the date moves nothing, so
+  // the two are said, with the two cures in one menu
+  for (const r of src.unitDates?.rows ?? []) {
+    const ud = src.unitDates!;
+    const span = (lo: number | null, hi: number | null): string => `${lo ?? "…"}–${hi ?? "…"}`;
+    const vars = { n: name(r.unit), y: String(r.year), e: name(r.epoch), b: span(r.lo, r.hi) };
+    const toEpoch = t("issues.unitDateEpoch"), toDate = t("issues.unitDateDate");
+    push({ node: r.unit, sev: "warn", rule: "dating",
+           txt: t(r.quale === "absolute_time_start" ? "issues.unitStartOutside" : "issues.unitEndBefore", vars),
+           fix: { kind: "pick", placeholder: t("issues.unitDateFix"),
+                  options: [...r.holding.map((e) => ({ value: `epoch:${e}`, label: name(e), group: toEpoch })),
+                            { value: "date", label: t("issues.unitDateAsk", { y: String(r.year) }), group: toDate }],
+                  run: (v: string) => { if (v === "date") ud.changeDate(r); else if (v.startsWith("epoch:")) ud.moveTo(r.unit, v.slice(6)); } } });
   }
 
   // ── G1 · cycles: the order of the Matrix cannot be drawn ─────────────────

@@ -10,6 +10,20 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **The date of a unit and its first epoch** (MICRO-PT150, 29 December 2026;
+  E.D.). A unit whose own date falls outside the epoch it is born in is a warning
+  that says the two and offers both cures, each one step of undo: another epoch,
+  another date. Its date never moves it in the Matrix. An end alone is a warning
+  only when it comes before the epoch; an event (SE) stands in the epoch of its
+  date, as before. s3Dgraphy has no such warning yet.
+- **The periodizations in the Turtle** (MICRO-PT150). The button and the script
+  command send the study with the periodizations of its project, and the ones it
+  uses go out with it. It needs the s3Dgraphy after 1.6.0.dev251: with that one
+  the export is as it was. `exportTtl(include_notes=True)` keeps the notes, as it
+  said it did. The bridge is at level 122.
+- **«Study»** (MICRO-PT150) is the short name of «Study setup» on the bar of the
+  spaces: at 1440 every space shows its name again. The tooltip, the menus and the
+  helps say it whole.
 - **The fall, in the Space** (MICRO-PT146, 28 December 2026; E.D.; s3Dgraphy
   1.6.0.dev251). A simulation is a document; the animated `.glb` made from it is
   the shape of the event (SE). «Simulation» in the Inspector of an SE links one,
