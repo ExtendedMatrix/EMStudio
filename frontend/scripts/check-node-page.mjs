@@ -121,7 +121,7 @@ async function engine(name) {
     // ── 5 · by hand, from Settings ▸ Connections ────────────────────────────
     async byHand() {
       const st = newState();
-      const { ctx, page, asked } = await open(st, { local: { service: "em_bridge", bridge_level: 122, s3dgraphy: { version: "1.6.0.dev251" } } });
+      const { ctx, page, asked } = await open(st, { local: { service: "em_bridge", bridge_level: 123, s3dgraphy: { version: "1.6.0.dev251" } } });
       await enter(page);
       const box = () => page.evaluate(() => { const b = document.getElementById("set-local-service"); return { state: b?.dataset.localService, shown: !!b && !b.classList.contains("hidden"), text: b?.textContent }; });
       const settings = () => page.evaluate(() => window.__EM_DRAG__.openSettings?.("settings-sect-sync"));

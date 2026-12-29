@@ -186,7 +186,7 @@ for (const platform of ["web", "mac", "win", "linux"]) {
   ok(doc.querySelector("#dd-file #btn-georef"), `${platform}: Georeferencing… in File`);
   eq(page.window, ["workspaces▸", "inspect", "scripting", "console", "—", "detachWindow", "returnWindows", "—", "maximizeArea", "areaHeaders"],
      `${platform}: Window — the workspaces, the console, the detached windows, the areas`);
-  eq(page.edit, ["undo", "redo", "—", "commandSearch", "—", "graphCleanUp▸", "graphCleanUp/uniformSpellings", "graphCleanUp/sortLanes"],
+  eq(page.edit, ["undo", "redo", "—", "commandSearch", "—", "graphCleanUp▸", "graphCleanUp/uniformSpellings", "graphCleanUp/sortLanes", "graphCleanUp/undeclared" /* MICRO-PYA4 */],
      `${platform}: Edit — undo, Search commands…, Tidy the graph ▸ (Normalise the edges' spellings…)`);
   // every item Tools had is still a command, pressing the same button (the console's
   // and DosCo's second button aside: one command each now)

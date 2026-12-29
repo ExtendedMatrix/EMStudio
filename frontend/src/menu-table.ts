@@ -302,6 +302,8 @@ export const MENUS: MenuDef[] = [
       { kind: "sub", id: "graphCleanUp", label: "menu.graphCleanUp", title: "menu.graphCleanUpTitle", rows: [
         cmd("uniformSpellings", "menu.uniformSpellings", "btn-tool-uniform", { title: "menu.uniformSpellingsTitle" }),
         cmd("sortLanes", "menu.sortLanes", "btn-sort-lanes", { title: "menu.sortLanesTitle" }),
+        // MICRO-PYA4 · the keys of node.data the datamodel does not declare
+        cmd("undeclared", "und.menu", "btn-undeclared", { title: "und.menuTitle" }),
       ] },
       // MICRO-MF05 · EMBARGO (functional-matrix) · the jar's «Read as…»: the
       // selection read as a functional unit (lab build only, its switch on)

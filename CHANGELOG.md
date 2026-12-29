@@ -10,6 +10,15 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **The data nobody declared** (MICRO-PYA4, 29 December 2026; E.D.). A key in a
+  node's `data` that the datamodel does not declare is read by no other tool, may be
+  cleaned elsewhere and may not come back: opening a file or a room that has some says
+  so, once, in a notice that stays until it is closed. Edit ▸ Tidy the graph ▸
+  «Undeclared data…» lists them by type of node and key, with the number of the nodes,
+  and takes out the ones chosen, after a confirmation, in one step of undo. Which they
+  are is s3Dgraphy's to say (`s3dgraphy.undeclared`, after 1.6.0.dev251: with that one
+  the command says it cannot). The keys EMStudio itself reads and the datamodel does
+  not list yet are marked, and raise no alarm. The bridge is at level 123.
 - **The date of a unit and its first epoch** (MICRO-PT150, 29 December 2026;
   E.D.). A unit whose own date falls outside the epoch it is born in is a warning
   that says the two and offers both cures, each one step of undo: another epoch,

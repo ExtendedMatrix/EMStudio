@@ -90,6 +90,7 @@
     "commandSearch": { "form": "none", "why": "a field a person types in: a script runs a command by its id with em.app.commands.run", "doc": "Open the command search (F3, Cmd/Ctrl+K): every command by its name, where it lives, its keys.", "params": [] },
     "uniformSpellings": { "form": "window", "why": "the window shows the plan of the respellings and asks before writing: no script form yet", "doc": "Normalise the spellings of the edges to the canonical ones (Edit ▸ Clean up; one undo step after the window).", "params": [] },
     "sortLanes": { "form": "exec", "doc": "Put the epochs' lanes in the order of their dates (Edit ▸ Clean up; one undo step).", "params": [] },
+    "undeclared": { "form": "window", "why": "which data to take out is chosen and confirmed by a person: no script form yet", "doc": "List the data the datamodel does not declare, by type of node and key, and take out the chosen ones (Edit ▸ Tidy the graph; one undo step).", "params": [] },
     "addMenu": { "form": "window", "why": "a menu a person reads: a script adds a node with the action addNode", "doc": "Open the Add menu over the Matrix (the Matrix's header «Add ▾», Shift+A).", "params": [] },
     "chronology": { "form": "window", "why": "the remedies are chosen in the window: a script reads the epochs with em.graph", "doc": "Open «Check the chronology…»: the epochs on a time axis, the overlaps with their delta and their remedies.", "params": [] },
     "scripting": { "form": "exec", "doc": "Bring the Scripting workspace to the front (Window).", "params": [] },

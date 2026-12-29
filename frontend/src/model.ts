@@ -1326,6 +1326,34 @@ export class DocumentStore {
   }
 
   /**
+   * MICRO-PYA4 · take keys out of the `data` of many nodes: ONE step of undo, one redraw,
+   * each key with its tombstone (`clearField`: a merge does not bring it back) and its
+   * operation for the room. A key a node does not have is left alone. Returns how many
+   * values went.
+   */
+  clearDataKeys(byNode: ReadonlyMap<string, readonly string[]>): number {
+    const work: Array<{ node: EmNode; keys: string[] }> = [];
+    for (const [id, keys] of byNode) {
+      const node = this.node(id);
+      const data = (node?.data ?? {}) as Record<string, unknown>;
+      const there = keys.filter((k) => Object.prototype.hasOwnProperty.call(data, k));
+      if (node && there.length) work.push({ node, keys: there });
+    }
+    if (!work.length) return 0;
+    this.checkpoint();
+    const ts = nowOpIso(), by = this.editorOrcid();
+    for (const { node, keys } of work) {
+      for (const k of keys) clearField(node as unknown as Payload, `data.${k}`, { ts, by });
+      this.stampEdit(node);
+    }
+    this.emit();
+    for (const { node, keys } of work)
+      this.emitOp({ op: "update_node", node_id: node.id, patch: { data: node.data },
+                    fields: keys.map((k) => ({ field: `data.${k}`, value: null, ts, by, removed: true })) });
+    return work.reduce((n, w) => n + w.keys.length, 0);
+  }
+
+  /**
    * P4.1b · empty a field, leaving its tombstone. The only way to remove one.
    *
    * Dropping the key would leave the other side unable to tell "she emptied it"
