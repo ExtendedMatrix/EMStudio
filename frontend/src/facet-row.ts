@@ -286,7 +286,11 @@ export function renderFacetRow(host: HTMLElement, fills: FacetFill[], active: Fa
     b.title = `${a.t(def?.label ?? f.id)} · ${word}${f.missing ? `\n${a.t(f.missing, f.missingVars)}` : ""}${f.empty && f.gesture ? `\n→ ${a.t(`fgo.${f.gesture}`)}` : ""}`;
     b.setAttribute("aria-label", `${a.t(def?.label ?? f.id)} · ${word}`);
     if (f.empty && f.gesture) b.dataset.facetFills = f.gesture;
-    b.appendChild(el("span", "facet-name", a.t(def?.label ?? f.id)));
+    // MICRO-PT147 p.11 · the name keeps the room of its bold (the chosen facet's):
+    // choosing one moves none (style.css, `.facet-name::after`)
+    const nm = el("span", "facet-name", a.t(def?.label ?? f.id));
+    nm.dataset.name = nm.textContent ?? "";
+    b.appendChild(nm);
     const bar = el("span", "facet-bar");
     const inner = el("span", "facet-bar-in");
     inner.style.width = `${Math.round(Math.max(0, Math.min(1, f.fill)) * 100)}%`;
@@ -294,6 +298,10 @@ export function renderFacetRow(host: HTMLElement, fills: FacetFill[], active: Fa
     b.appendChild(bar);
     const w = el("span", "facet-word", word);
     w.dataset.facetWord = f.id;
+    // MICRO-PT147 p.12 · no room: the numbers leave before the row becomes a menu
+    // (they stay in the title and for a screen reader); «empty» leaves last, its
+    // dashed chip and pale name still say it
+    if (compact === "both") { w.dataset.hdrCompact = f.empty ? "6.8" : "6.5"; w.dataset.hdrHide = "1"; }
     b.appendChild(w);
     b.addEventListener("click", (e) => { e.stopPropagation(); a.pick(f.id); });
     host.appendChild(b);

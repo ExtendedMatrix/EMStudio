@@ -459,7 +459,7 @@ body.sync-active #statusbar {
 }
 #workspace-bar.ws-icons .ws-tab[data-ws] { position: relative; justify-content: center; min-width: 32px; min-height: 26px; }
 #workspace-bar.ws-icons .ws-tab[data-ws]:not(.active) :is(.ws-x, .ws-reset) { display: none; }
-#workspace-bar.ws-icons .ws-tab.active .ws-lb { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+#workspace-bar.ws-icons .ws-tab.active .ws-lb { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; }
 #workspace-bar.ws-tight { gap: 2px; }
 #workspace-bar.ws-tight .ws-tab[data-ws] { padding-left: 4px; padding-right: 4px; min-width: 26px; }
 #workspace-bar.ws-tight .ws-tab.active .ws-lb { max-width: 9ch; }
@@ -14952,6 +14952,9 @@ body.training-front #ns-publish { display: none; }
 .nstart-rooms ul { list-style: none; margin: 0 0 6px; padding: 0; }
 .nstart-rooms li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .nstart-rooms .conn-room-pick { border: 0; background: none; color: var(--brand-ink); cursor: pointer; font: inherit; font-size: 14px; padding: 3px 0; text-align: left; }
+/* MICRO-PT147 p.7 · the role is said smaller than the room it is about */
+.nstart-rooms .conn-role-wrap, .nstart-rooms .conn-role { font-size: 11px; }
+.nstart-rooms .conn-role-wrap .state-badge { font-size: 10px; }
 .nstart-rooms .conn-room-pick:hover { text-decoration: underline; }
 .nstart-enter-line { margin: 4px 0 10px; font-size: 13px; }
 .nstart-err { margin: 4px 0 10px; font-size: 13px; color: var(--danger-ink, var(--text)); }
@@ -15005,11 +15008,15 @@ body.training-front #ns-publish { display: none; }
 .facet-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: var(--bg-elevated); color: var(--text); padding: 2px 8px; cursor: pointer; font: inherit; font-size: 11px; }
 .facet-chip:hover { border-color: var(--brand); }
-.facet-chip.on { border: 1.5px solid var(--brand-ink); font-weight: 600; }
+.facet-chip.on { border-color: var(--brand-ink); box-shadow: inset 0 0 0 0.5px var(--brand-ink); font-weight: 600; }
+/* MICRO-PT147 p.11 · the chosen facet's bold takes no more room than the others' */
+.facet-name { display: inline-grid; }
+.facet-name::after { content: attr(data-name); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
+.facet-chip.empty .facet-name { color: var(--text-muted); }
 .facet-chip.empty .facet-word { color: var(--text-faint); }
 .facet-bar { display: inline-block; width: 34px; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
 .facet-bar-in { display: block; height: 100%; background: var(--brand-ink, var(--brand)); }
-.facet-word { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
+.facet-word { font-family: var(--font-mono); font-size: 10px; font-weight: 400; color: var(--text-muted); }
 .facet-empty-host { position: absolute; z-index: 6; left: 50%; transform: translateX(-50%); max-width: min(560px, 80%);
   background: var(--info-soft); color: var(--info-ink); border: 1px solid var(--border); border-radius: var(--radius);
   padding: 7px 10px; font-size: 12px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
@@ -15023,7 +15030,9 @@ body.training-front #ns-publish { display: none; }
 .win-facets .facet-chip { height: 26px; box-sizing: border-box; white-space: nowrap; }
 .win-facets .facet-select { flex: 0 1 auto; width: 210px; min-width: 96px; max-width: 210px; height: 26px; font-size: 12px; text-overflow: ellipsis; }
 /* a narrow head: the menu narrows (its text cut) before «Add» or «?» leave the bar */
-.win-facets.hdr-compact { flex: 0 1 auto; min-width: 104px; }
+/* MICRO-PT147 · its cut text must not count as overflow (WebKit: `fitHeader` read 42 px too
+   many and folded «Add» and «?» of a head where they fit); the padding keeps the focus ring */
+.win-facets.hdr-compact { flex: 0 1 auto; min-width: 104px; overflow: hidden; padding: 2px; margin: -2px; }
 .win-facets:not(.hdr-compact) .facet-select { display: none; }
 .win-facets.hdr-compact .facet-chip { display: none; }
 /* the head's second row: the facet's view and options, in one line (never
@@ -15052,6 +15061,8 @@ body.training-front #ns-publish { display: none; }
 @media (pointer: coarse) {
   .tile-area > .tile-bar.win-facet-bar { height: auto; min-height: 54px; }
   .win-facets .facet-chip, .win-facets .facet-select { min-height: 44px; }
+  /* MICRO-PT147 p.12 · name and bar; the number is in the title and for a screen reader */
+  .win-facets .facet-chip:not(.empty) .facet-word { display: none; }
   .facet-row-host.win-opts { min-height: 54px; }
   .win-facet-view-seg button, .win-facet-view-pick, .win-opts-back, .win-opts-more-toggle { min-height: 44px; }
 }

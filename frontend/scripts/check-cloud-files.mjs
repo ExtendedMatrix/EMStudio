@@ -73,6 +73,10 @@ ok(W.initialsOf("Emanuel Demetrescu") === "ED" && W.initialsOf("Ada") === "AD" &
 const none = W.chipModel({ author: null, node: "", signedIn: false });
 ok(none.labelKey === "who.whoSigns" && none.dot === "none", "no author: the chip asks «Chi firma?»");
 const me = { name: "Emanuel Demetrescu", orcid: "0000-0003-4271-5815", state: "verified" };
+// MICRO-PT147 p.9 · signed in, nobody signs: the node's person proposed, never a signature
+const them = { author: null, node: "https://n", signedIn: true, nodeWho: { name: "Prova Persona", orcid: "0000-0002-0000-0001" } };
+ok(W.chipModel(them).labelKey === "who.signAs" && W.chipModel(them).proposed === "Prova Persona" && W.chipModel(them).initials === "PP" && W.chipModel(them).dot === "none", "signed in and nobody signs: «Firmi come Prova Persona?», the dot hollow");
+ok(W.chipModel({ ...them, nodeWho: { name: "", orcid: "0000-0002-0000-0001" } }).proposed === "0000-0002-0000-0001" && W.chipModel({ ...them, signedIn: false }).labelKey === "who.whoSigns" && W.missingFor("author", them) === "author", "…the ORCID without a name; not signed in: «Chi firma?»; proposing is not signing (the author is still missing)");
 ok(W.chipModel({ author: me, node: "https://n", signedIn: false }).dot === "author"
    && W.chipModel({ author: me, node: "https://n", signedIn: true }).dot === "node"
    && W.chipModel({ author: me, node: "https://n", signedIn: true, mismatch: true }).dot === "mismatch", "the dot: author only, signed in on the node, another person");

@@ -439,8 +439,12 @@ export interface NotesTools {
   fromIssue(issueId: string, x: number, y: number): void;
 }
 let notesTools: NotesTools | null = null;
+/** MICRO-PT147 p.5 · one line under the sentence of the warnings when a part of
+ *  them is not looked for here (a node's page: s3Dgraphy's); null, nothing */
+let issuesElsewhere: () => string | null = () => null;
 export function initEmData(opts: {
   notesTools?: NotesTools;
+  issuesElsewhere?: () => string | null;
   getStore: () => DocumentStore | null;
   getCtx?: () => ViewCtx | null;
   currentRow?: () => string | null;
@@ -468,6 +472,7 @@ export function initEmData(opts: {
   onRowMenu?: (id: string, x: number, y: number) => void;
 }): void {
   if (opts.notesTools) notesTools = opts.notesTools;
+  if (opts.issuesElsewhere) issuesElsewhere = opts.issuesElsewhere;
   if (opts.onRowMenu) onRowMenu = opts.onRowMenu;
   if (opts.getSelection) getSelection = opts.getSelection;
   if (opts.onMultiLog) onMultiLog = opts.onMultiLog;
@@ -1241,7 +1246,8 @@ function issuesTableHtml(rows: ViewCtx["issues"], ctx: ViewCtx, ix: ReturnType<t
   // gestures for all in ONE group beside the sentence: inside the sentence's
   // 76ch they wrapped, the last one alone on the next line
   const bulkBar = bulkBtns.trim() ? `<span class="tv-bulkbar" data-issue-bulkbar>${bulkBtns}</span>` : "";
-  return `<div class="tv-pad">${tabs}<div class="tv-leadrow"><p class="tv-lead">${escapeHtml(t("issues.lead"))}</p>${bulkBar}</div>${pickBar}` +
+  return `<div class="tv-pad">${tabs}<div class="tv-leadrow"><p class="tv-lead">${escapeHtml(t("issues.lead"))}</p>${bulkBar}</div>` +
+    `${issuesElsewhere() ? `<p class="tv-lead" data-issues-elsewhere>${escapeHtml(issuesElsewhere()!)}</p>` : ""}${pickBar}` +
     `<table class="emdata-table tv-table tv-issues"><thead><tr>` +
     `<th class="tv-pick"><input type="checkbox" data-issue-pick-many="${escapeAttr(shownNodes.join(" "))}"${allShown ? " checked" : ""} aria-label="${escapeAttr(t("issues.pickAll"))}" title="${escapeAttr(t("issues.pickAll"))}"></th>` +
     `<th>${escapeHtml(t("table.fx.sev"))}</th>` +

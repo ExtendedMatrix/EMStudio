@@ -41,7 +41,7 @@ const DOC = JSON.parse(fs.readFileSync(path.join(FE, "testdata/TempluMare.em.jso
 const CHR = `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
 const IPAD_UA = "Mozilla/5.0 (iPad; CPU OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
 const runs = [
-  { name: "mac", engine: "chromium", sizes: [[1440, 900], [1180, 800], [960, 800], [760, 800], [600, 800]], ctx: { deviceScaleFactor: 1 } },
+  { name: "mac", engine: "chromium", sizes: [[1440, 900], [1180, 800], [960, 800], [760, 800], [600, 800], [460, 800], [380, 800]], ctx: { deviceScaleFactor: 1 } },
   { name: "ipad", engine: "webkit", sizes: [[1180, 820], [820, 1180]], ctx: { deviceScaleFactor: 2, hasTouch: true, isMobile: false, userAgent: IPAD_UA } },
 ];
 let foldedSomewhere = 0;
@@ -53,7 +53,8 @@ for (const R of runs) {
   await ctx.route(/:(8765)\//, (r) => r.abort());
   const page = await ctx.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e).slice(0, 300)));
+  // (WebKit's notice «ResizeObserver loop…» is no error of the page: as in the other checks)
+  page.on("pageerror", (e) => { if (!/ResizeObserver loop/.test(String(e))) errors.push(String(e).slice(0, 300)); });
   await page.addInitScript(() => { localStorage.clear(); localStorage.setItem("emstudio.locale", "en"); });
   await page.goto(`http://127.0.0.1:${PORT}/`);
   await page.waitForFunction(() => !!window.__EM_DRAG__?.openAt, null, { timeout: 90000 });

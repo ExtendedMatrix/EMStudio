@@ -67,6 +67,12 @@ on:
         description: "Why this release goes out without the wide suite (it cannot run on this runner; written in the commit)"
         type: string
         default: ""
+      # MICRO-PT147 p.4 · the battery is a gate beside the suite, and here it lacks
+      # playwright's browsers and the s3Dgraphy venv: the same declared reason.
+      skip_battery:
+        description: "Why this release goes out without the battery of checks (written in the commit)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -136,12 +142,14 @@ jobs:
         shell: bash
         env:
           SKIP_SUITE: ${{ github.event.inputs.skip_suite }}
+          SKIP_BATTERY: ${{ github.event.inputs.skip_battery }}
         run: |
           set -euo pipefail
           before="$(git tag --points-at HEAD | head -1 || true)"
           opts=(--yes)
           [ "${{ github.event.inputs.force }}" = "true" ] || opts+=(--if-changed)
           [ -z "$SKIP_SUITE" ] || opts+=(--skip-suite "$SKIP_SUITE")
+          [ -z "$SKIP_BATTERY" ] || opts+=(--skip-battery "$SKIP_BATTERY")
           ./em.sh devrel "${opts[@]}"
           after="$(git tag --points-at HEAD | head -1 || true)"
           if [ -n "$after" ] && [ "$after" != "$before" ]; then

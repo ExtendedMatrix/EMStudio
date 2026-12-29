@@ -238,6 +238,25 @@ export function hitGroupToggle(
   return null;
 }
 
+/**
+ * MICRO-PT147 p.1 (E.D., 28 Dec 2026: «il suggerimento è di ciò che sta sopra») ·
+ * may a connector under the pointer answer although a GROUP is under it too?
+ *
+ * The groups are drawn OVER the connectors (renderer.ts: routes, then nodes), so
+ * one that passes behind a group's box is behind it: the group answers, to the
+ * hover and to the click. Only a connector that lives INSIDE the open body —
+ * both its ends drawn within the box — is the group's content, with no other
+ * place to be picked; never on the title bar.
+ */
+export function edgeInsideGroup(scene: Scene, groupId: string, edge: { source: string; target: string }, wy: number): boolean {
+  const g = scene.groupsById?.get(groupId);
+  if (!g || g.folded || wy <= g.y + g.headerH) return false;
+  return [edge.source, edge.target].every((id) => {
+    const n = scene.byId.get(id);
+    return !!n && id !== groupId && n.x >= g.x && n.y >= g.y && n.x + n.w <= g.x + g.w && n.y + n.h <= g.y + g.h;
+  });
+}
+
 export interface Bounds {
   x: number;
   y: number;

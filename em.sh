@@ -85,14 +85,17 @@
 #                                Read-only on the repository; `--live` adds the
 #                                ones that WRITE on the development stack.
 #   ./em.sh devrel [--dry-run] [--yes] [--if-changed] [--skip-suite "<reason>"]
+#                  [--skip-battery "<reason>"]
 #                                A dev release: gates (s3dgraphy pin · the app
-#                                opens · the wide suite is green) → inc → commit
-#                                → tag → push. `--skip-suite` needs its reason:
-#                                it is said, and written in the release's commit.
+#                                opens · the wide suite is green · the battery has
+#                                no red, the skipped counted) → inc → commit → tag
+#                                → push. Each `--skip-…` needs its reason: it is
+#                                said, and written in the release's commit, where
+#                                the two counts go too.
 #                                Here playwright-core and the s3Dgraphy venv are
 #                                obligatory: a skip for want of one is red.
 #                                GitHub Actions then builds the three installers.
-#   ./em.sh ghrelease <x.y.z> [--skip-suite "<reason>"]
+#   ./em.sh ghrelease <x.y.z> [--skip-suite "<reason>"] [--skip-battery "<reason>"]
 #                                A stable release at an exact version.
 #   ./em.sh release-branch [--check [<ref>]]
 #                                The branch releases come from (1.6, never
@@ -910,6 +913,38 @@ do_suite_gate() {
     in frontend/scripts/suite-explained.json (case, reason, date), then run the release again."
 }
 
+# ── the battery, as a gate (MICRO-PT147, E.D., 28 Dec 2026) ──────────────────
+#
+# Beside the wide suite, every check-*.mjs: a red stops the release; what was
+# skipped, whole or in part, is counted, and the count goes in the release's commit
+# with the suite's. Some checks open `frontend/dist`: it is built here first, so
+# they look at the code that is released, never at yesterday's page. As for the
+# suite, there is no silent way round: `--skip-battery "<reason>"`.
+BATTERY_LINE=""
+do_battery_gate() {
+  local skip="$1"
+  if [[ -n "$skip" ]]; then
+    BATTERY_LINE="battery: SKIPPED — $skip"
+    warn "════════════════════════════════════════════"
+    warn "THE BATTERY IS NOT RUN: $skip"
+    warn "it stays written in the release's commit"
+    warn "════════════════════════════════════════════"
+    return 0
+  fi
+  do_build || die "the build of the page failed, so the battery cannot look at it: nothing is tagged."
+  log "gate: the battery, every check-*.mjs"
+  local out rc=0
+  out="$(mktemp)"
+  # its own check points BATTERY_DIR at a pretend folder: a release never does
+  env -u BATTERY_DIR node "$FE/scripts/battery.mjs" 2>&1 | tee "$out" || rc=$?
+  BATTERY_LINE="$(grep '^battery: [0-9]' "$out" | tail -1 || true)"
+  rm -f "$out"
+  [[ "$rc" -eq 0 ]] || die "the battery is red (or did not run), so nothing is tagged: ${BATTERY_LINE:-no count}
+    Fix the check, then run the release again: ./em.sh battery <name> runs one alone."
+  # a run that ends well without its count is not a run
+  [[ -n "$BATTERY_LINE" ]] || die "the battery left no count, so nothing is tagged."
+}
+
 # ── the manual (EMStudio-doc), built as a check ──────────────────────────────
 #
 # The manual lives in its OWN repository ($DOC_URL — the owner comes from this
@@ -1008,16 +1043,16 @@ clean. A release tags what is COMMITTED; anything else would produce a build tha
 does not exist in any commit."
 }
 
-#: the reason of a `--skip-suite`: words, never another option nor nothing
+#: the reason of a `--skip-suite` / `--skip-battery`: words, never another option nor nothing
 skip_reason() {
-  local why="${1:-}"
-  [[ -n "${why// /}" && "$why" != -* ]] || die "--skip-suite needs its reason: \
---skip-suite \"why this release goes out without the wide suite\""
+  local why="${1:-}" what="${2:-suite}"
+  [[ -n "${why// /}" && "$why" != -* ]] || die "--skip-$what needs its reason: \
+--skip-$what \"why this release goes out without it\""
   printf '%s' "$why" | tr '\n' ' '
 }
 
 do_devrel() {
-  local dry=0 assume_yes=0 if_changed=0 skip_suite=""
+  local dry=0 assume_yes=0 if_changed=0 skip_suite="" skip_battery=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --dry-run) dry=1 ;;
@@ -1025,6 +1060,9 @@ do_devrel() {
       --if-changed) if_changed=1 ;;
       --skip-suite)
         skip_suite="$(skip_reason "${2:-}")" || exit 1
+        shift ;;
+      --skip-battery)
+        skip_battery="$(skip_reason "${2:-}" battery)" || exit 1
         shift ;;
       *) die "unknown option for devrel: $1" ;;
     esac
@@ -1052,6 +1090,11 @@ do_devrel() {
     echo "                THE WIDE SUITE IS SKIPPED: $skip_suite"
   else
     echo "                the wide suite is green (six parts, ~22 min)"
+  fi
+  if [[ -n "$skip_battery" ]]; then
+    echo "                THE BATTERY IS SKIPPED: $skip_battery"
+  else
+    echo "                the battery has no red (every check, the skipped counted)"
   fi
   echo "  files touched frontend/package.json"
   echo "                apps/desktop/src-tauri/Cargo.toml"
@@ -1086,7 +1129,7 @@ do_devrel() {
   do_embargo_guard
 
   if [[ "$dry" -eq 1 ]]; then
-    log "dry run: the wide suite is not run here (./em.sh suite runs it); a release does"
+    log "dry run: the wide suite and the battery are not run here (./em.sh suite, ./em.sh battery); a release does"
     log "dry run: nothing was written, nothing was tagged, nothing was pushed"
     node "$ROOT/scripts/set-version.mjs" --bump-dev --dry-run
     return 0
@@ -1094,6 +1137,7 @@ do_devrel() {
 
   require_clean_tree
   do_suite_gate "$skip_suite"
+  do_battery_gate "$skip_battery"
 
   if [[ "$assume_yes" -eq 0 ]]; then
     printf 'Push %s and start the three builds? (y/N): ' "$tag"
@@ -1105,7 +1149,7 @@ do_devrel() {
   git -C "$ROOT" add frontend/package.json \
       apps/desktop/src-tauri/Cargo.toml \
       apps/desktop/src-tauri/tauri.conf.json
-  git -C "$ROOT" commit -m "build: dev release $next" -m "$SUITE_LINE"
+  git -C "$ROOT" commit -m "build: dev release $next" -m "$SUITE_LINE" -m "$BATTERY_LINE"
   git -C "$ROOT" tag "$tag"
   git -C "$ROOT" push origin "$branch"
   git -C "$ROOT" push origin "$tag"
@@ -1117,16 +1161,20 @@ do_devrel() {
 }
 
 do_ghrelease() {
-  local version="${1:-}" skip_suite=""
+  local version="${1:-}" skip_suite="" skip_battery=""
   [[ -n "$version" ]] || die "usage: ./em.sh ghrelease <x.y.z>   (an exact, \
 stable version — a dev release is ./em.sh devrel)"
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "'$version' is not a stable \
 x.y.z — a dev build is what ./em.sh devrel is for"
   shift
-  if [[ $# -gt 0 ]]; then
-    [[ "$1" == "--skip-suite" ]] || die "unknown option for ghrelease: $1"
-    skip_suite="$(skip_reason "${2:-}")" || exit 1
-  fi
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --skip-suite) skip_suite="$(skip_reason "${2:-}")" || exit 1 ;;
+      --skip-battery) skip_battery="$(skip_reason "${2:-}" battery)" || exit 1 ;;
+      *) die "unknown option for ghrelease: $1" ;;
+    esac
+    shift 2
+  done
   require_release_branch
   export EM_REQUIRE="playwright,venv"   #: a release: their skip is red (esito.mjs)
   require_clean_tree
@@ -1134,6 +1182,7 @@ x.y.z — a dev build is what ./em.sh devrel is for"
   do_apertura
   do_embargo_guard
   do_suite_gate "$skip_suite"
+  do_battery_gate "$skip_battery"
   log "set the app version to $version"
   node "$ROOT/scripts/set-version.mjs" "$version"
   local branch
@@ -1141,7 +1190,7 @@ x.y.z — a dev build is what ./em.sh devrel is for"
   git -C "$ROOT" add frontend/package.json \
       apps/desktop/src-tauri/Cargo.toml \
       apps/desktop/src-tauri/tauri.conf.json
-  git -C "$ROOT" commit -m "release: $version" -m "$SUITE_LINE"
+  git -C "$ROOT" commit -m "release: $version" -m "$SUITE_LINE" -m "$BATTERY_LINE"
   git -C "$ROOT" tag "v$version"
   git -C "$ROOT" push origin "$branch"
   git -C "$ROOT" push origin "v$version"

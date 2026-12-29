@@ -80,6 +80,9 @@ const want = {
   "who.nodeOut": ["Log out", "Esci"],
   "settings.nodeSignIn": ["Log in", "Accedi"],
   "rooms.signInAgain": ["Log in again", "Accedi di nuovo"],
+  // MICRO-PT147 p.10 · the first screen of a node's page: «Entra» is for rooms only
+  "nstart.enter": ["Log in…", "Accedi…"],
+  "nstart.enterWhy": ["To see your rooms, log in.", "Per vedere le tue stanze, accedi."],
   "conn.joinRoom": ["Enter the room", "Entra nella stanza"],   // rooms keep «enter»
 };
 for (const [k, [en, it]] of Object.entries(want)) {

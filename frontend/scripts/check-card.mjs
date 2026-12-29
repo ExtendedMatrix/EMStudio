@@ -105,6 +105,6 @@ ok(/return resourceCard\(\{ kind: "file", path: entry\.path \}, "compact"/.test(
 ok(/resourceCard\(subject, "full"/.test(main), "the Viewer draws it full");
 for (const key of ["card.rights", "card.src.stamp", "card.src.resource", "card.src.room", "card.src.graph", "card.act", "card.inputs", "card.outputs", "card.hoverWho", "settings.dtcHoverCard", "card.unreadable"])
   ok((i18n.match(new RegExp(`"${key.replace(/\./g, "\\.")}":`, "g")) ?? []).length === 2, `${key} in Italian and English`);
-ok(/"win\.viewer": "Viewer e scheda"/.test(i18n), "the window is «Viewer e scheda»");
+ok(/"win\.viewer": "Visore e scheda"/.test(i18n), "the window is «Visore e scheda»");
 
 console.log(`check-card: ${checks} checks, all green`);

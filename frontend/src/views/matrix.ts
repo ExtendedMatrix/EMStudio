@@ -63,6 +63,42 @@ export function newRestackMemo(): RestackMemo {
   return { key: "", band: new Map(), top: new Map(), sig: new Map() };
 }
 
+/** MICRO-PT147 p.2 · a group fixed by the hand, as the lanes see it: `lane` its
+ *  epoch's (its own first epoch, else the one most of its members are born in),
+ *  `own` what moves with it — its members and the paradata that hang from them —,
+ *  `around` the boxes that stretch to hold it (their other members still count). */
+interface FixedGroup { id: string; lane: number; own: Set<string>; around: string[] }
+function fixedGroups(scene: Scene, doc: EmDocument, pinned: ReadonlySet<string>, membersOf: ReadonlyMap<string, string[]>,
+                     laneOfEpoch: (epoch: string) => number | undefined): FixedGroup[] {
+  const ids = [...pinned].filter((id) => scene.byId.has(id) && (membersOf.get(id)?.length ?? 0) > 0);
+  if (!ids.length) return [];
+  const hangs = new Map<string, string[]>(), born = new Map<string, number>();
+  for (const [f, o] of ownerMap(doc.graph.edges)) hangs.set(o, [...(hangs.get(o) ?? []), f]);
+  for (const e of doc.graph.edges) {
+    if (e.edge_type !== "has_first_epoch" || born.has(e.source) || edgeRemoved(e)) continue;
+    const li = laneOfEpoch(e.target);
+    if (li != null) born.set(e.source, li);
+  }
+  const under = (id: string, acc = new Set<string>()): Set<string> => {
+    acc.add(id);
+    for (const c of [...(membersOf.get(id) ?? []), ...(hangs.get(id) ?? [])]) if (!acc.has(c)) under(c, acc);
+    return acc;
+  };
+  const out: FixedGroup[] = [];
+  for (const id of ids) {
+    const own = under(id);
+    let lane = born.get(id);
+    if (lane == null) {
+      const count = new Map<number, number>();
+      for (const m of own) { const li = born.get(m); if (li != null) count.set(li, (count.get(li) ?? 0) + 1); }
+      lane = [...count].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
+    }
+    if (lane == null) continue;   // no epoch (a paradata group): its place says its lane, as before
+    out.push({ id, lane, own, around: [...membersOf.keys()].filter((g) => !own.has(g) && scene.byId.has(g) && under(g).has(id)) });
+  }
+  return out;
+}
+
 export const GROUP_HEADER = 20;
 export const GROUP_PAD = 12;
 const CELL_GAP = 14;
@@ -1115,8 +1151,33 @@ export function buildMatrixScene(
     // content overflow beyond each lane's original rect, both directions
     const bottom = scene.lanes.map(() => 0);
     const top = scene.lanes.map(() => 0);
+    // MICRO-PT147 p.2 (E.D., 28 Dec 2026) · a group the hand left in ANOTHER band
+    // asks no room of its own: its epoch's lane stays as it is, and the border
+    // says «out of its band» (`markPinnedGroups`). It is elsewhere when its
+    // middle is past the lane as the rest of its nodes fill it; one that only
+    // pokes out of the lane's edge is still in it, and the lane still holds it.
+    // Wherever it is, a fixed group moves with ITS lane and in one piece: here the
+    // lanes overlap (they are stacked below), so a lane read from its height was
+    // now one, now the next, and the group was not drawn where the hand left it.
+    const away = new Set<string>();
+    if (pinnedSet.size) {
+      const fixed = fixedGroups(scene, doc, pinnedSet, membership.membersOf, (e) => laneIndexOf.get(e) ?? laneIndexOf.get(topEpochOf(e)));
+      const skip = new Set(fixed.flatMap((f) => [...f.own, ...f.around]));
+      const down = scene.lanes.map(() => 0);
+      for (const sn of scene.nodes) {
+        if (toSeat.has(sn.id) || skip.has(sn.id)) continue;
+        const li = laneOf.get(sn.id)!;
+        down[li] = Math.max(down[li], sn.y + sn.h + LANE_PAD - (origY[li] + origH[li]));
+      }
+      for (const f of fixed) {
+        for (const id of f.own) if (scene.byId.has(id)) laneOf.set(id, f.lane);
+        const g = scene.byId.get(f.id)!, mid = g.y + g.h / 2;
+        if (mid >= origY[f.lane] && mid <= origY[f.lane] + origH[f.lane] + down[f.lane]) continue;
+        for (const id of [...f.own, ...f.around]) away.add(id);
+      }
+    }
     for (const sn of scene.nodes) {
-      if (toSeat.has(sn.id)) continue;
+      if (toSeat.has(sn.id) || away.has(sn.id)) continue;
       const li = laneOf.get(sn.id)!;
       const over = sn.y + sn.h + LANE_PAD - (origY[li] + origH[li]);
       if (over > 0) bottom[li] = Math.max(bottom[li], over);
@@ -1142,7 +1203,7 @@ export function buildMatrixScene(
       const over = extent + LANE_PAD - (origY[li] + origH[li]);
       let below = -Infinity;
       for (const sn of scene.nodes)
-        if (laneOf.get(sn.id) === li && !toSeat.has(sn.id)) below = Math.max(below, sn.y + sn.h + LANE_PAD - (origY[li] + origH[li]));
+        if (laneOf.get(sn.id) === li && !toSeat.has(sn.id) && !away.has(sn.id)) below = Math.max(below, sn.y + sn.h + LANE_PAD - (origY[li] + origH[li]));
       bottom[li] = Math.max(over, below, -origH[li] + 1);
     }
     let cursor = origY[0] - top[0]; // keep the first lane roughly anchored

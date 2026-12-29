@@ -214,6 +214,30 @@ export function addCategories(ctx: AddContext): AddCategory[] {
   return out;
 }
 
+/** MICRO-PT147 p.11 · where the menu is opened from: the facet, and inside it the
+ *  view when it draws something else (`graphs`: the graphs, not their nodes;
+ *  `pattern`: the lab's Work by patterns). */
+export type AddPlace = "matrix" | "graphs" | "graph" | "hdt" | "dtc" | "work" | "pattern" | "landscape";
+/**
+ * «Aggiungi ▾» is in every facet, in the same place; what it lists is what THAT
+ * facet draws, and what cannot be added there is not in the list:
+ *  · Matrix, Graph, DTC — the categories of their context (the table above);
+ *  · HDT — the HDT-O types, which are what it shows;
+ *  · Landscape — the places (its lanes);
+ *  · Work — no node of its own here: its «New pattern…» is the caller's verb;
+ *  · Paradata graph — nothing: a graph is opened, not added as a node.
+ */
+export function placeCategories(ctx: AddContext, place: AddPlace): AddCategory[] {
+  const here = addCategories(ctx).filter((c) => c.state !== "off");
+  switch (place) {
+    case "graphs": case "work": return [];
+    case "hdt": return here.filter((c) => c.id === HDTO_CATEGORY);
+    case "landscape": return addCategories(ctx)
+      .map((c) => ({ ...c, items: c.items.filter((i) => i.nodeType === "LocationNodeGroup") })).filter((c) => c.items.length);
+    default: return here;
+  }
+}
+
 /** The items a plain (unlinked) add can create in `ctx`. */
 export function addableItems(ctx: AddContext): AddItem[] {
   return addCategories(ctx).flatMap((c) => (c.state === "on" ? c.items : []));

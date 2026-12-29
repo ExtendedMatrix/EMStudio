@@ -35,7 +35,7 @@ const EN = M.dictionaryOf("en"), IT = M.dictionaryOf("it");
 
 /** the words that are names in both languages (a product, a format) */
 const SAME_IN_BOTH = new Set(["EMStudio", "StratiMiner", "GitHub", "Blender", "DosCo", "Matrix", "DTC", "OK",
-  "Paradata graph", "Liquid Graph", "Scripting", "Study setup",   // names of workspaces, one name in both (MICRO-PT141: asked to E.D.)
+  "Paradata graph",   // («Study setup» and «Scripting» have their Italian since MICRO-PT147, E.D.)
   "File",            // the Italian menu is called «File» too
   "GraphML", "SVG", "Turtle (.ttl)", "PDF", "JSON", "CSV", "Excel"]);
 const sameOk = (s) => SAME_IN_BOTH.has(String(s).replace(/[….:]+$/, "").trim()) || !/[a-zà-ú]{3,}/i.test(String(s));

@@ -182,6 +182,9 @@ for (const E of engines) {
     return { S, B, free: S.h - overlapY, union, centreFree, at, hit: hit?.tagName ?? null, unseen, meets, cut, n: cmds.length, mustN: must.length };
   }, [SEL(inViewer), [WRONG / 2, -0.5, 0.25]]);
   const checkStep = async (inViewer, label) => {
+    // the notice of the opening («this file holds what this EMStudio does not know») is over the
+    // foot of the page for a few seconds, then goes: the bar is measured without it
+    await page.waitForFunction(() => { const t = document.getElementById("toast"); return !t || t.classList.contains("hidden"); }, null, { timeout: 20000 });
     const m = await measure(inViewer);
     ok(m.free >= 0.5 * m.union && m.centreFree, `${E.name} · ${label} · the model in sight: ${Math.round(m.free)} of ${Math.round(m.union)} px of the scene free, its centre on the canvas (${m.hit})`);
     ok(m.unseen.length === 0 && m.mustN >= 4, `${E.name} · ${label} · title, state and the buttons in sight${m.unseen.length ? `: hidden ${m.unseen.join(", ")}` : ""}`);

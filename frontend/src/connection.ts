@@ -783,25 +783,25 @@ function roomPart(host: HTMLElement, s: ConnectionState, g: ConnectionGestures, 
       bl.addEventListener("click", () => g.roomToBlender!());
       acts.appendChild(bl);
     }
+    // MICRO-PT147 p.8 · three buttons that said «open» and «share» in two ways are
+    // two: «Open elsewhere…» (the round trip to the other editor) and «Share…» —
+    // for who manages the room its panel here (invitations, roles; the node's page
+    // is one click further, «Open on the node»), for the others the node's page
     if (g.openOther) {
-      const other = btn(t("roundtrip.item"));
+      const other = btn(t("conn.elsewhere"));
       other.dataset.act = "open-other";
       other.title = t("roundtrip.title");
       other.addEventListener("click", () => g.openOther!());
       acts.appendChild(other);
     }
-    if (g.shareWith && (s.role === "owner" || s.role === "admin")) {
-      const sw = btn(t("share.with"));
-      sw.dataset.act = "share-with";
-      sw.title = t("share.withTitle");
-      sw.addEventListener("click", () => g.shareWith!());
-      acts.appendChild(sw);
-    }
-    if (g.shareRoom) {
-      const share = btn(t("share.open"));
-      share.dataset.act = "share-room";
-      share.title = t("share.openTitle");
-      share.addEventListener("click", () => g.shareRoom!());
+    const here = s.role === "owner" || s.role === "admin" ? g.shareWith : undefined;
+    const shareIt = here ?? g.shareRoom;
+    if (shareIt) {
+      const share = btn(t("conn.share"));
+      share.dataset.act = "share";
+      share.dataset.shareWhere = here ? "here" : "node";
+      share.title = t(here ? "share.withTitle" : "share.openTitle");
+      share.addEventListener("click", () => shareIt());
       acts.appendChild(share);
     }
     acts.appendChild(leave);

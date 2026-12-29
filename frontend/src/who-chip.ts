@@ -55,12 +55,26 @@ export function initialsOf(name: string, orcid = ""): string {
   return o ? o.slice(-2).toUpperCase() : "?";
 }
 
+/** MICRO-PT147 p.9 · who the node says came in, when nobody signs on this
+ *  computer: the name, else the ORCID; null when there is nothing to propose */
+export function proposedAuthor(f: Pick<WhoFacts, "author" | "signedIn" | "nodeWho">): string | null {
+  if (f.author || !f.signedIn) return null;
+  return f.nodeWho?.name.trim() || f.nodeWho?.orcid.trim() || null;
+}
+
 /** The chip: what it says and its dot — no author: «Chi firma?» (the key
  *  `who.whoSigns`); an author: the name (or the ORCID); the dot says the
  *  rung: hollow nobody, amber the author only, green signed in on the node,
  *  red the node knows somebody else. */
-export function chipModel(f: WhoFacts): { initials: string; label: string; labelKey: string | null; dot: WhoDot } {
-  if (!f.author) return { initials: "?", label: "", labelKey: "who.whoSigns", dot: "none" };
+export function chipModel(f: WhoFacts): { initials: string; label: string; labelKey: string | null; dot: WhoDot; proposed?: string } {
+  if (!f.author) {
+    // MICRO-PT147 p.9 · nobody signs yet, and the node knows who came in: the
+    // person is PROPOSED («Sign as …?») — the dot stays hollow, nothing is signed
+    // nor kept until they say yes
+    const them = proposedAuthor(f);
+    return them ? { initials: initialsOf(them, them), label: them, labelKey: "who.signAs", dot: "none", proposed: them }
+      : { initials: "?", label: "", labelKey: "who.whoSigns", dot: "none" };
+  }
   const label = f.author.name.trim() || f.author.orcid;
   const dot: WhoDot = f.mismatch ? "mismatch" : f.signedIn ? "node" : "author";
   return { initials: initialsOf(f.author.name, f.author.orcid), label, labelKey: null, dot };

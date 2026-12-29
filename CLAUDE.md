@@ -133,7 +133,8 @@ real browser and fails on any `pageerror` / unlisted `console.error`, with the
 `check-*.mjs` ends with 0 green, 77 skipped, 78 skipped in part, anything else
 red, through `frontend/scripts/esito.mjs`; a file the repository should give is
 red when missing; the fixture is `testdata/TempluMare.em.json`, never a copy in
-`/tmp`. `./em.sh battery [names]` runs them and counts the three
+`/tmp`. `./em.sh battery [names]` runs them and counts the three;
+`devrel` and `ghrelease` run it beside the wide suite, and a red stops them
 (docs/DEVELOPMENT.md, «The wide suite is a gate»).
 **Two builds (MICRO-SEG30).** The community build (`./em.sh build`, what is
 released) and the lab (`./em.sh build --lab`, EMStudio_lab.app, macOS). A

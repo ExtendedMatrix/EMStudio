@@ -149,7 +149,8 @@ export function renderRoomsStart(root: HTMLElement, a: StartInput): HTMLElement 
   main.appendChild(list);
 
   const acts = el("div", "nstart-acts");
-  const create = btn("insp-btn insp-btn-primary", a.t("nstart.create"), { nstartCreate: "1" });
+  // MICRO-PT147 p.6 · one leading button: without a session it is «Log in…»
+  const create = btn(s.kind === "enter" ? "insp-btn" : "insp-btn insp-btn-primary", a.t("nstart.create"), { nstartCreate: "1" });
   create.title = a.t("nstart.createTitle");
   create.addEventListener("click", () => a.createRoom());
   acts.appendChild(create);

@@ -307,8 +307,6 @@ import { BUILTIN_STAMP_PRESETS, ENGINES_TODAY, FAVORITES_KEY, KIND_FILTERS, OPTI
          type TilesEngine, type TilesetItem, type ToolTab } from "./files-browser";
 import { proposeLanguages, recogniseLanguage, type LanguageProposal } from "./lang-guess";
 import {
-  addCategories,
-  addableItems,
   applyExistingLink,
   connectItems,
   handleEdgeTypes,
@@ -326,6 +324,8 @@ import {
   recentTypes,
   rememberType,
   type AddContext,
+  type AddPlace,
+  placeCategories,
   type AddItem,
   type ExistingLink,
   type LinkedItem,
@@ -1179,7 +1179,7 @@ import {
   setValidated,
   t,
 } from "./i18n";
-import { dictionaryOf, setRuntimeStrings, tAll, tLang, tn } from "./i18n";
+import { dictionaryOf, setRuntimeStrings, setWordsInstead, tAll, tLang, tn } from "./i18n";
 import { type CommandEntry, commandEntries, isSearchKey, searchCommands } from "./command-search";
 import type { Locale } from "./i18n";
 import type {
@@ -1282,6 +1282,7 @@ import { type Qualia, expectedQualia, isActQuale, setRuntimeQualia, vocabularyFo
 import { versionBreakdown } from "./versions";
 import {
   hitGroupToggle,
+  edgeInsideGroup,
   hitHandle,
   hitTest,
   sceneBounds,
@@ -1289,6 +1290,7 @@ import {
   visibleBoxOf,
   type Lane,
   type Scene,
+  type SceneNode,
   type SubBand,
 } from "./scene";
 import { HIT_TOL_PX, handleAnchor } from "./shape-geom";
@@ -1451,6 +1453,7 @@ import {
   doorTo, fallbackPage, otherSurface, roomHandoff, RoundTripError,
 } from "./roundtrip";
 import * as NSTART from "./node-start";
+import * as NOLOCAL from "./no-local";
 import {
   authorizeUrl, completeSignIn, loadAuthConfig, refresh as refreshSession,
   returningFromIdp, signOutUrl,
@@ -1600,6 +1603,9 @@ import { documentFiles as campaignFiles, filesReadForUnit, locatorOfNode, matchB
 import { typeKeyOf } from "./file-type";
 import { GraphRemovalError, graphRemovalReport, settleLinksTowards } from "./graph-removal";
 import type { ContainerLike, LinksAction, RemovalReport, ShelfAction } from "./graph-removal";
+// MICRO-PT147 p.5 · before any call: `fetch(`${await bridgeUrl()}…`)` takes `fetch` before
+// the address is known, so the refusal of a node's page is in place from the first line
+NOLOCAL.installNoLocal(() => t("nolocal.why"));
 
 // MICRO-DOVE-CHI-MENU p.1 · the menus come from ONE table (`menu-table.ts`):
 // drawn here, before any handler below looks its button up by id
@@ -2609,6 +2615,7 @@ async function askServiceSeen(): Promise<void> {
   const timer = setTimeout(() => ctl.abort(), 4000);
   let next: ServiceSeen;
   try {
+    if (NOLOCAL.isNoLocal(url)) throw new Error("no local service on a node's page");   // PT147 p.5
     const r = await fetch(`${url}/health`, { signal: ctl.signal, cache: "no-store" });
     const h = r.ok ? await r.json().catch(() => null) as Record<string, unknown> | null : null;
     const s3d = (h?.s3dgraphy as { version?: unknown } | undefined)?.version;
@@ -2892,7 +2899,8 @@ function connectionGestures(): ConnectionGestures {
 async function nodeChooserHooks(where: "chip" | "settings"): Promise<ChooserHooks> {
   // the finder is the bridge's; when it does not answer the selector asks the
   // saved and typed nodes itself (`probe`)
-  const bridge = await bridgeUrl().catch(() => "");
+  const asked = await bridgeUrl().catch(() => "");
+  const bridge = NOLOCAL.isNoLocal(asked) ? "" : asked;   // PT147 p.5 · the page asks the nodes itself
   const s = getSettings();
   const current = (): string => getSettings().sync.hubUrl.trim().replace(/\/+$/, "");
   return {
@@ -3970,7 +3978,20 @@ window.__EM_SCENE__ = () => {
     const w = viewport().toWorld(sx, sy);
     return hitTest(s, w.x, w.y, hitTol())?.id ?? null;
   },
+  /** MICRO-PT147 p.1 · the connector near a canvas point, and the one that would answer
+   *  there: null when what stands above it (a node, a group) does */
+  edgeAt: (sx: number, sy: number) => {
+    const s = scene();
+    if (!s) return null;
+    const w = viewport().toWorld(sx, sy);
+    const hit = hitTest(s, w.x, w.y, hitTol());
+    const name = (i: number): string | null => (i < 0 ? null : `${s.edges[i].source}→${s.edges[i].target}`);
+    return { above: hit?.id ?? null, near: name(pickEdgeAt(w.x, w.y)),
+      answers: hit && !(s.groupsById?.has(hit.id) || isGroupType(hit.node.node_type)) ? null : name(pickEdgeOver(s, hit, w.x, w.y)) };
+  },
   canUndo: () => !!store?.canUndo,
+  /** MICRO-PT147 · Settings on a section, for the checks */
+  openSettings: (section?: string) => openSettings(section),
   /** MICRO-PT112 · Help ▸ Shortcuts, for the checks */
   showShortcuts: () => showShortcuts(),
   /** MICRO-PT112 · the focused graph window's camera and canvas, and the gesture in flight */
@@ -6031,6 +6052,12 @@ function pickEdgeAt(wx: number, wy: number): number {
     wy,
     tol,
   );
+}
+
+/** MICRO-PT147 p.1 · …and over a group (`hit`): only a connector inside its body */
+function pickEdgeOver(s: Scene, hit: SceneNode | null, wx: number, wy: number): number {
+  const ei = pickEdgeAt(wx, wy);
+  return ei >= 0 && hit && !edgeInsideGroup(s, hit.id, s.edges[ei], wy) ? -1 : ei;
 }
 
 /** Select a connector (edge). Clears any node selection so Delete/Backspace
@@ -16474,16 +16501,82 @@ var nodePage: { base: string; enforcing: boolean } | null = null;
 /** a silent sign-in of this page is under way: the page is about to leave */
 var silentNavigating = false;
 
+/** MICRO-PT147 p.5 · `/v1/node` beside this page, asked ONCE for whoever needs
+ *  the answer: `bridgeUrl` asks while the module is still evaluated (`var`).
+ *  `silent` = nobody answered at all (offline, too slow) — not a page without a
+ *  node, which answers 404. */
+var nodeCardAsked: Promise<{ card: unknown; silent: boolean }> | undefined;
+function nodeCardHere(base: string): Promise<{ card: unknown; silent: boolean }> {
+  return nodeCardAsked ??= (async () => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4000);
+    try {
+      const r = await fetch(`${base}/v1/node`, { signal: ctl.signal, cache: "no-store", headers: { Accept: "application/json" } });
+      return { card: r.ok ? await r.json().catch(() => null) as unknown : null, silent: false };
+    } catch { return { card: null, silent: true }; } finally { clearTimeout(timer); }
+  })();
+}
+/** MICRO-PT147 p.5 · is this a node's page where nobody asked for the local
+ *  service? Then no call goes to this computer, and the sentences say so. */
+async function quietNodePage(): Promise<boolean> {
+  const base = NSTART.nodePageBase(window.location, isTauri());
+  if (!base || NOLOCAL.localServiceChosen()) return false;
+  const { card, silent } = await nodeCardHere(base);
+  if (!silent && !NSTART.isNodeCard(card)) return false;
+  setWordsInstead(NOLOCAL.NO_LOCAL_WORDS);
+  return true;
+}
+/** p.5 · Settings ▸ Connections, on a node's page: the local service looked for
+ *  by hand — one `/health`, and only a service that answers is used, in this tab */
+type LocalServiceState = "off" | "asking" | "none" | "on";
+var localServiceState: LocalServiceState | undefined;
+async function lookForLocalService(): Promise<void> {
+  localServiceState = "asking"; paintLocalService();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 4000);
+  const h = await fetch(`${NOLOCAL.LOCAL_SERVICE}/health`, { signal: ctl.signal, cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null) as { service?: string } | null;
+  clearTimeout(timer);
+  const found = h?.service === "em_bridge";
+  localServiceState = found ? "on" : "none";
+  logInfo(t(found ? "nolocal.found" : "nolocal.notFound", { url: NOLOCAL.LOCAL_SERVICE }));
+  if (found) switchLocalService(true); else paintLocalService();
+}
+function switchLocalService(on: boolean): void {
+  NOLOCAL.chooseLocalService(on);
+  localServiceState = on ? "on" : "off";
+  _bridgeUrl = null; bridgeBaseNow = null; bridgeLevels.clear();
+  setWordsInstead(on ? {} : NOLOCAL.NO_LOCAL_WORDS);
+  void askServiceSeen().then(() => { paintLocalService(); refreshSurfaces("scene"); refreshSurfaces("viewer"); });
+}
+function paintLocalService(): void {
+  const box = document.getElementById("set-local-service");
+  if (!box) return;
+  const here = !!nodePage && !isTauri();
+  box.classList.toggle("hidden", !here);
+  box.textContent = "";
+  if (!here) return;
+  const st = localServiceState ?? (NOLOCAL.localServiceChosen() ? "on" : "off");
+  box.dataset.localService = st;
+  const h = document.createElement("h4"); h.textContent = t("nolocal.title");
+  const p = document.createElement("p"); p.className = "settings-hint";
+  p.textContent = t(st === "on" ? "nolocal.on" : "nolocal.off");
+  const b = document.createElement("button"); b.type = "button"; b.className = "tv-act"; b.dataset.act = "local-service";
+  b.textContent = t(st === "on" ? "nolocal.stop" : "nolocal.look");
+  b.disabled = st === "asking";
+  b.addEventListener("click", () => { if (st === "on") switchLocalService(false); else void lookForLocalService(); });
+  box.append(h, p, b);
+  if (st === "asking" || st === "none") {
+    const s = document.createElement("p"); s.className = "settings-hint"; s.setAttribute("role", "status");
+    s.textContent = t(st === "asking" ? "nolocal.asking" : "nolocal.notFound", { url: NOLOCAL.LOCAL_SERVICE });
+    box.appendChild(s);
+  }
+}
+
 async function detectNodePage(): Promise<void> {
   const base = NSTART.nodePageBase(window.location, isTauri());
   if (!base) return;
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 4000);
-  let card: unknown = null;
-  try {
-    const r = await fetch(`${base}/v1/node`, { signal: ctl.signal, cache: "no-store", headers: { Accept: "application/json" } });
-    card = r.ok ? await r.json().catch(() => null) : null;
-  } catch { card = null; } finally { clearTimeout(timer); }
+  const { card } = await nodeCardHere(base);
   if (!NSTART.isNodeCard(card)) { logInfo(`node page: nobody answers at ${base}/v1/node — the page works as a web page without a node`); return; }
   const config = await loadAuthConfig(base);
   const enforcing = !!config && config.enforcing !== false && !!config.authorization_endpoint;
@@ -21063,6 +21156,10 @@ function settleDropped(
     }
     return;
   }
+  // MICRO-PT147 p.2 · fixed BEFORE its place is measured: a fixed group moves with its
+  // epoch's lane wherever it is, and measured otherwise it lands elsewhere
+  const fixNow = groupMove && view === "matrix" && !scene()?.pdAnchor?.has(primary) && !st.isPinned(primary);
+  if (fixNow) st.setPinned([primary], true, false);
   for (let pass = 0; pass < 4; pass++) {
     buildScenes();
     const s = scene();
@@ -21085,7 +21182,11 @@ function settleDropped(
       if (!want || !got) return;
       const dx = want.x - got.x;
       const dy = want.y - got.y;
-      if (Math.abs(dx) + Math.abs(dy) <= 0.5) { if (pass) pinGroupHere(primary, groupIds); return; }
+      if (Math.abs(dx) + Math.abs(dy) <= 0.5) {
+        if (pass) pinGroupHere(primary, groupIds);
+        else if (fixNow) st.setPinned([primary], false, false);   // it did not move
+        return;
+      }
       moveGroupBy(groupIds, dx, dy);
       continue;
     }
@@ -23607,6 +23708,14 @@ function worldAtClient(win: Win, clientX: number, clientY: number): { x: number;
   return viewport().toWorld(clientX - r.left, clientY - r.top);
 }
 
+/** MICRO-PT147 p.11 · which facet (or view of it) «Aggiungi» is opened from */
+function addPlaceOf(win: Win): AddPlace {
+  const v = graphViewOf(win);
+  if (v === "pattern" || v === "landscape" || v === "graphs") return v;
+  const f = pt86ActiveFacet(win);
+  return f === "hdt" || f === "work" || f === "dtc" || f === "graph" ? f : v === "dtc" || v === "graph" ? v : "matrix";
+}
+
 /**
  * Open «Aggiungi» over a graph window, at a client point.
  *
@@ -23639,15 +23748,18 @@ function openAddMenu(
   }
   if (win.type !== "graph") return;
   if (activeWin().id !== win.id) selectWindow(win.id);
-  const wp = opts.at ?? worldAtClient(win, clientX, clientY);
+  // MICRO-PT147 p.11 · the menu of the facet it is opened from
+  const place = addPlaceOf(win);
+  const wp = opts.at ?? worldAtClient(win, clientX, clientY) ?? (place === "graphs" ? { x: 0, y: 0 } : null);
   if (!wp) return;
   const ctx = winMode(win) as AddContext;
   const alt = !!opts.alt;
   const s = scene();
   const lane = view === "matrix" && s && !inContext() ? laneTargetAt(s, wp.y) : null;
-  const context = t("add.context", { ctx: t(`mode.${ctx}`) }) + (lane ? ` · ${lane.label}` : "");
-  const cats = addCategories(ctx);
-  const allowed = addableItems(ctx);
+  const context = t("add.context", { ctx: place === "hdt" || place === "work" || place === "landscape"
+    ? pt143FacetName(place) : t(`mode.${ctx}`) }) + (lane && place !== "landscape" ? ` · ${lane.label}` : "");
+  const cats = placeCategories(ctx, place);
+  const allowed = cats.flatMap((c) => (c.state === "on" ? c.items : []));
   addMenuPoint.x = clientX;
   addMenuPoint.y = clientY;
 
@@ -23718,8 +23830,10 @@ function openAddMenu(
   // paradata are admitted — «Select a unit» was said there too — and what is
   // born joins that group
   const pdHome = paradataHome(selId);
-  const links = (sel ? linkedItems(ctx, sel.node_type) : [])
-    .filter((i) => !opts.onlyTypes || opts.onlyTypes.includes(i.nodeType));
+  const links = (sel && place !== "graphs" ? linkedItems(ctx, sel.node_type) : [])
+    .filter((i) => !opts.onlyTypes || opts.onlyTypes.includes(i.nodeType))
+    // p.11 · in a facet that draws a part of the graph, only what it draws
+    .filter((i) => opts.linkedOnly || !["hdt", "work", "landscape"].includes(place) || cats.some((c) => c.items.some((x) => x.nodeType === i.nodeType)));
   const linkEntry = (i: LinkedItem): AddMenuEntry =>
     addEntry(i, wp.x, wp.y, alt, linkedLabel(i, otherName), edgeLabel(i.edgeType), sel!.id, pdHome ?? undefined);
   // COLLEGARE · «Collega a un esistente…», in the «Collegato a X» group: the
@@ -23753,7 +23867,7 @@ function openAddMenu(
     entries: stateOf(c) === "on" ? c.items.map((i) => addEntry(i, wp.x, wp.y, alt, i.label, undefined, undefined, home)) : [],
   }));
   const extra: AddMenuEntry[] = [];
-  if (ctx === "matrix" && !inContext() && !opts.linkedOnly)
+  if (ctx === "matrix" && place !== "landscape" && !inContext() && !opts.linkedOnly)
     extra.push({
       key: "epoch",
       label: t("add.newEpoch"),
@@ -23761,7 +23875,7 @@ function openAddMenu(
     });
   // MICRO-PT5 p.2 · «New pattern…»: a pattern drawn from above (empty, its
   // content not known) — in the Matrix and on its tab Pattern (the same head)
-  if (FM_ON && ctx === "matrix" && !opts.linkedOnly)
+  if (FM_ON && ((ctx === "matrix" && place !== "landscape") || place === "work") && !opts.linkedOnly)
     extra.push({
       key: "pt5-new-pattern",
       label: t("pt5.newPattern"),
@@ -23809,7 +23923,9 @@ function openAddMenu(
     }, clientX, clientY);
     return;
   }
-  const needsUnit = ctx === "matrix" && !pdHome && !chain.some((i) => i.category === "Paradata");
+  // p.11 · nothing to add here: said, with what to do instead
+  const nothing = !allowedHere.length && !extra.length && !linkedAll.length && !cats.length;
+  const needsUnit = ctx === "matrix" && place !== "landscape" && !pdHome && !chain.some((i) => i.category === "Paradata");
   showAddMenu({
     title: t("add.title"),
     context,
@@ -23836,7 +23952,7 @@ function openAddMenu(
     ],
     matches: (e, q) =>
       matchesAdd({ label: e.label, alias: e.alias, nodeType: e.nodeType ?? "", description: e.description ?? "", category: e.detail ?? "" }, q),
-    footNote: needsUnit ? t("add.needSel") : undefined,
+    footNote: nothing ? t(place === "graphs" ? "add.nothing.graphs" : "add.nothing") : needsUnit ? t("add.needSel") : undefined,
     count: t("add.count", { n: allowedHere.length }),
     noResults: t("add.noResults"),
     keysHint: t("add.keys"),
@@ -24936,6 +25052,8 @@ async function bridgeUrl(): Promise<string> {
     new URLSearchParams(location.search).get("bridge") ??
     (window as unknown as { EM_BRIDGE?: string }).EM_BRIDGE ??
     (await transformerUrl());
+  // MICRO-PT147 p.5 · a page served by a node does not call this computer
+  if (!found && await quietNodePage()) return (_bridgeUrl = NOLOCAL.NO_LOCAL);
   // MICRO-WINDOWS-MODELLI p.2 · on the desktop the port is the shell's (8765,
   // or the next one when 8765 is another program's): a failed ask is not
   // remembered as 8765 for the whole session — the next call asks again
@@ -24954,6 +25072,7 @@ const BRIDGE_LEVEL_WANTED = 121;   // 121 = POST /simulation/pieces, the bodies 
 const bridgeLevelSaid = new Set<string>();
 async function checkBridgeLevel(patience = 0): Promise<void> {
   const base = await bridgeUrl();
+  if (NOLOCAL.isNoLocal(base)) return;   // PT147 p.5 · nobody to wait for
   const h = await fetch(`${base}/health`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null), () => null) as BridgeHealth | null;
   if (!h || (h as { service?: string }).service !== "em_bridge") {
     if (patience > 0) setTimeout(() => { void checkBridgeLevel(patience - 1); }, 4000);
@@ -25038,9 +25157,11 @@ async function migrateReadingGlbs(st: DocumentStore): Promise<void> {
   if (r.migrated.length) renderDocView();
 }
 
-const BRIDGE_UNREACHABLE =
+const BRIDGE_SILENT =
   "GraphML transformer not reachable — the local sidecar may still be starting; " +
   "otherwise start it with ./dev.sh (or set EM_TRANSFORMER_URL to a server)";
+/** PT147 p.5 · on a node's page the reason is another one, and it is said */
+function bridgeUnreachable(): string { return NOLOCAL.isNoLocal(_bridgeUrl ?? "") ? t("nolocal.compute") : BRIDGE_SILENT; }
 // `geo.ts` needs the bridge for reprojection (G1) but must not import main.ts.
 // Endpoint precedence stays owned here, in one place; the geo module is handed
 // the resolver rather than reconstructing it.
@@ -28975,7 +29096,7 @@ async function exportNarrative(format: string, opts: { force?: boolean } = {}): 
       toast(t("toast.exported", { fmt: spec.label }));
     }
   } catch {
-    toast(BRIDGE_UNREACHABLE);
+    toast(bridgeUnreachable());
   }
 }
 
@@ -29038,7 +29159,7 @@ document.getElementById("btn-ttl")!.addEventListener("click", async () => {
     if (exportSaid.length) { logInfo(exportSaid.join(" ")); toast(exportSaid.join(" ")); }
     sayNotesOut(out);
   } catch {
-    toast(BRIDGE_UNREACHABLE);
+    toast(bridgeUnreachable());
   }
 });
 
@@ -29090,7 +29211,7 @@ async function importGraphmlText(text: string, srcName: string, srcPath: string 
     // MICRO-SEG02 · a script's import asks no name: it saves with saveAs(path)
     if (opts.keep !== false) await keepGraphmlAsEmJson(slot, srcName, srcPath);
   } catch {
-    toast(BRIDGE_UNREACHABLE);
+    toast(bridgeUnreachable());
   }
 }
 
@@ -30977,7 +31098,8 @@ function renderWhoChip(): void {
   const m = who.chipModel(f);
   chip.dataset.dot = m.dot;
   chip.querySelector(".who-av")!.textContent = m.initials;
-  chip.querySelector(".who-name")!.textContent = m.labelKey ? t(m.labelKey) : m.label;
+  chip.querySelector(".who-name")!.textContent = m.labelKey ? t(m.labelKey, { who: m.proposed ?? "" }) : m.label;
+  if (m.proposed) chip.dataset.proposed = "1"; else delete chip.dataset.proposed;
   const nodeLine = !f.node ? t("who.node.none")
     : f.signedIn ? t("who.node.in", { node: hostOf(f.node), who: f.nodeWho?.name || f.nodeWho?.orcid || "" })
     : t("who.node.out", { node: hostOf(f.node) });
@@ -31326,8 +31448,19 @@ function paintWhoMenu(menu: HTMLElement): void {
       acts.appendChild(btn("author-edit", t("who.authorEdit"), () => { closeWhoMenu(); openSettings("settings-sect-identity"); }));
     } else {
       a.appendChild(el("p", "who-state who-none", t("who.noAuthor")));
-      acts.appendChild(btn("author-set", t("who.authorSet"), () => {
-        closeWhoMenu(); openIdentityPanel(undefined, { anchor: document.getElementById("ns-who-chip") }); }, true));
+      const panel = (): void => { closeWhoMenu(); openIdentityPanel(undefined, { anchor: document.getElementById("ns-who-chip") }); };
+      // MICRO-PT147 p.9 · the person the node knows, proposed: one click with an
+      // ORCID; a name alone does not sign, so it opens the panel with the name in
+      const them = who.proposedAuthor(f);
+      if (them) {
+        const line = el("p", "who-line", t(f.nodeWho?.orcid ? "who.proposed" : "who.proposedName", { who: them }));
+        line.dataset.whoProposed = f.nodeWho?.orcid || them;
+        a.appendChild(line);
+        acts.appendChild(btn("author-propose", t(f.nodeWho?.orcid ? "who.signAsBtn" : "who.signAsName", { who: them }), () => {
+          if (f.nodeWho?.orcid) void witnessIdentityFromNode(); else panel();
+        }, true));
+      }
+      acts.appendChild(btn("author-set", t(them ? "who.authorOther" : "who.authorSet"), panel, !them));
     }
     a.appendChild(acts);
 
@@ -32168,6 +32301,7 @@ function openSettings(section?: string): void {
   settingsDefaultNode = s.sync.hubUrl.trim().replace(/\/+$/, "");
   { const ch = document.getElementById("set-node-chooser"); if (ch) { ch.hidden = true; ch.textContent = ""; } }
   paintSettingsNodes();
+  paintLocalService();
   setDevUuid.checked = s.developer.showNodeIds;
   // EXPERIMENTAL · the switch, as stored on this machine (experimental.ts)
   { const el = document.getElementById("set-experimental") as HTMLInputElement | null; if (el) el.checked = experimentalStored(); }
@@ -36919,7 +37053,7 @@ async function askMapping(route: string, body: Record<string, unknown>
     }
     return (await res.json()) as Record<string, unknown>;
   } catch {
-    meState.note = BRIDGE_UNREACHABLE;
+    meState.note = bridgeUnreachable();
     return null;
   }
 }
@@ -37160,7 +37294,7 @@ async function browseMappingSource(path?: string): Promise<void> {
     mePicker({
       loading: false,
       error: error instanceof BridgeDownError
-        ? BRIDGE_UNREACHABLE
+        ? bridgeUnreachable()
         : (error instanceof Error ? error.message : String(error)),
     });
   }
@@ -37205,7 +37339,7 @@ async function stageThroughBridge(file: File): Promise<string | null> {
     }
     return answer.path;
   } catch {
-    toast(BRIDGE_UNREACHABLE);
+    toast(bridgeUnreachable());
     return null;
   }
 }
@@ -37633,7 +37767,7 @@ async function askPt83(route: string, body: Record<string, unknown>): Promise<{ 
     if (!res.ok || a.ok === false) return { ok: false, a, error: String(a.error ?? `bridge ${res.status}`) };
     return { ok: true, a, error: "" };
   } catch {
-    return { ok: false, a: {}, error: BRIDGE_UNREACHABLE };
+    return { ok: false, a: {}, error: bridgeUnreachable() };
   }
 }
 
@@ -38372,8 +38506,8 @@ const smHandlers: StratiMinerHandlers = {
       });
       toast(t("sm.toastWritten"));
     } catch {
-      smSet({ busy: "", report: BRIDGE_UNREACHABLE });
-      logError(`StratiMiner extract: ${BRIDGE_UNREACHABLE}`);
+      smSet({ busy: "", report: bridgeUnreachable() });
+      logError(`StratiMiner extract: ${bridgeUnreachable()}`);
     }
   },
 
@@ -38396,7 +38530,7 @@ const smHandlers: StratiMinerHandlers = {
       }
       prompt = ((await res.json()) as PromptResult).prompt;
     } catch {
-      smSet({ busy: "", report: BRIDGE_UNREACHABLE });
+      smSet({ busy: "", report: bridgeUnreachable() });
       return;
     }
     // Two failures worth telling apart: the bridge could not build the prompt
@@ -40611,6 +40745,8 @@ function openIdentityPanel(then?: () => void,
     nameIn.placeholder = t("idp.namePh");
     nameIn.setAttribute("aria-label", t("idp.namePh"));
     if (me?.name || me?.surname) nameIn.value = composeName(me.name, me.surname);
+    // MICRO-PT147 p.9 · what the node knows of who came in, written in: still a proposal
+    if (!me && hubToken && nodeIdentity) { inp.value = nodeIdentity.orcid ?? ""; nameIn.value = nodeIdentity.name ?? ""; }
     const b3 = el("button", "ghost", t("idp.way3Btn"));
     b3.type = "button";
     b3.dataset.idpDeclare = "1";
@@ -61803,7 +61939,7 @@ async function askShelf(route: string, extra: Record<string, unknown> = {},
     shelfTableNote = null;
     return answer;
   } catch {
-    shelfTableNote = BRIDGE_UNREACHABLE;
+    shelfTableNote = bridgeUnreachable();
     return null;
   }
 }
@@ -63460,7 +63596,7 @@ async function openShelfPromote(id: string, name: string): Promise<void> {
   modal.classList.remove("hidden");
   const answer = await askShelf("/shelf-facets", {});
   if (!answer) {
-    if (status) status.textContent = shelfTableNote ?? BRIDGE_UNREACHABLE;
+    if (status) status.textContent = shelfTableNote ?? bridgeUnreachable();
     return;
   }
   shelfFacets = {
@@ -63536,7 +63672,7 @@ async function confirmShelfPromote(): Promise<void> {
   if (status) status.textContent = t("shelf.promoting");
   const answer = await askShelf("/shelf-hat", extra);
   if (!answer) {
-    if (status) status.textContent = shelfTableNote ?? BRIDGE_UNREACHABLE;
+    if (status) status.textContent = shelfTableNote ?? bridgeUnreachable();
     return;
   }
   // Adopt what the library made: the facet node plus the reference-by-stable-ID
@@ -85854,7 +85990,18 @@ function measureSearchMin(): void {
  * Run after every head is built, when an area changes size and when a window
  * redraws the part of the head it owns (`refitHead`).
  */
+/** MICRO-PT147 p.11 · the «⋯» held open for the measure closes again: it holds nothing */
+function releaseHeldMore(bar: HTMLElement): void {
+  for (const m of bar.querySelectorAll<HTMLElement>("[data-hdr-held]")) {
+    delete m.dataset.hdrHeld;
+    if (!bar.querySelector("[data-hdr-folded]")) m.hidden = true;
+  }
+}
 function fitHeader(bar: HTMLElement): void {
+  fitHeaderIn(bar);
+  releaseHeldMore(bar);
+}
+function fitHeaderIn(bar: HTMLElement): void {
   for (const b of bar.querySelectorAll<HTMLElement>("[data-hdr-folded]")) { b.hidden = false; delete b.dataset.hdrFolded; }
   for (const b of bar.querySelectorAll<HTMLElement>(".hdr-compact")) b.classList.remove("hdr-compact");
   for (const m of bar.querySelectorAll<HTMLElement>("[data-hdr-more-empty]")) m.hidden = true;
@@ -85863,15 +86010,27 @@ function fitHeader(bar: HTMLElement): void {
   search?.classList.remove("win-search-icon");
   const over = (): boolean => bar.scrollWidth > bar.clientWidth + 1;
   bar.dataset.hdrFit = "0";
+  // MICRO-PT147 p.11, p.12 · a head with the facets: the «⋯» (there in some facets, not in
+  // others) is measured in all of them, or the row would close into its menu on some facets only
+  const facets = bar.querySelector<HTMLElement>(":scope > .win-facets");
+  if (facets) for (const m of bar.querySelectorAll<HTMLElement>("[data-hdr-more-empty]")) { m.hidden = false; m.dataset.hdrHeld = "1"; }
   if (!over() || bar.classList.contains("hz-bar") || bar.classList.contains("win-chain-bar")) return;
   // (1) labels → icons, level by level
   const marked = [...bar.querySelectorAll<HTMLElement>("[data-hdr-compact]")];
   const levels = [...new Set(marked.map((m) => Number(m.dataset.hdrCompact) || 0))].sort((a, b) => a - b);
   for (const lv of levels) {
+    // …and the search is a magnifier before a facet loses «empty» (6.8) or the row its place (7)
+    if (facets && lv > 6.5 && search && !search.classList.contains("win-search-open") && !search.classList.contains("win-search-icon")) {
+      search.classList.add("win-search-icon");
+      bar.dataset.hdrFit = "search";
+      if (!over()) return;
+    }
     for (const m of marked) if ((Number(m.dataset.hdrCompact) || 0) === lv) m.classList.add("hdr-compact");
     bar.dataset.hdrFit = `c${lv}`;
     if (!over()) return;
   }
+  // the row has closed into its menu: the room of an empty «⋯» goes back to «?» and «Add»
+  if (facets) { releaseHeldMore(bar); if (!over()) return; }
   // (2) verbs into «⋯»: the marked ones first, then the window's `.win-act`
   const marks = [...bar.querySelectorAll<HTMLElement>("[data-hdr-fold]")]
     .sort((a, b) => (Number(a.dataset.hdrFold) || 0) - (Number(b.dataset.hdrFold) || 0));
@@ -86534,7 +86693,9 @@ function buildAreaHeader(win: Win): DocumentFragment {
     // MICRO-SEG29 (E.D., 22 Nov 2026) · Tools is gone: the Matrix's header has
     // Blender's «Add ▾» (the same menu as ⇧A, the node born in the middle of the
     // view) beside the type of view, and «Check the chronology…», in words
-    if (winMode(win) === "matrix") {
+    // MICRO-PT147 p.11 · in EVERY facet, in the same place: the facets beside it
+    // do not move from one to the other (it was the Matrix's only)
+    if (winMode(win) === "matrix" || pt86ActiveFacet(win)) {
       const add = document.createElement("button");
       add.type = "button";
       add.className = "win-act win-add";
@@ -86552,6 +86713,8 @@ function buildAreaHeader(win: Win): DocumentFragment {
         openAddMenu(win, r.left, r.bottom + 2, { at: worldAtClient(win, c.left + c.width / 2, c.top + c.height / 2) ?? undefined });
       });
       frag.appendChild(add);
+    }
+    if (winMode(win) === "matrix") {
       const chr = document.createElement("button");
       chr.type = "button";
       chr.className = "win-act win-chr";
@@ -88145,7 +88308,9 @@ function fitWorkspaceBar(): void {
   if (workspaceBar.clientWidth && over()) {
     workspaceBar.classList.add("ws-icons");
     if (over()) workspaceBar.classList.add("ws-tight");
-    if (over()) workspaceBar.classList.add("ws-bare");   // the active one its icon too: nothing is cut
+    // the active one its icon too, when it overflows or (MICRO-PT147: «Impostazioni dello studio») its name would be cut
+    const name = workspaceBar.querySelector<HTMLElement>(".ws-tab.active .ws-lb");
+    if (over() || (name && name.scrollWidth > name.clientWidth + 1)) workspaceBar.classList.add("ws-bare");
   }
   const icons = workspaceBar.classList.contains("ws-icons");
   for (const b of workspaceBar.querySelectorAll<HTMLElement>(".ws-tab[data-ws]")) {
@@ -89684,13 +89849,12 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
     }
     const showId = getSettings().developer.showNodeIds;
     const hit = hitTest(s, w.x, w.y, hitTol());
-    // A group container's big box shouldn't swallow a connector line running
-    // through its empty interior: over a container we still probe for an edge,
-    // so hover (and thus selection) reach it. Leaf nodes keep priority.
+    // MICRO-PT147 p.1 · the tooltip is of what is ON TOP: a node or a group
+    // over a connector answers for itself. Only a connector that lives inside
+    // an open group (its content) is still reached over the group's empty body.
     const overContainer =
       !!hit && (s.groupsById?.has(hit.id) || isGroupType(hit.node.node_type));
-    const eiHover =
-      hit && !overContainer ? -1 : pickEdgeAt(w.x, w.y);
+    const eiHover = hit && !overContainer ? -1 : pickEdgeOver(s, hit, w.x, w.y);
     const newHoverEdge = eiHover >= 0 ? eiHover : null;
     // when a connector is hovered, don't also accent the node/container under it
     const newHover = newHoverEdge != null ? null : (hit?.id ?? null);
@@ -90099,13 +90263,12 @@ function wireGraphCanvas(canvas: HTMLCanvasElement, winId: string): void {
           return;
         }
       }
-      // A connector passing through a group container's empty interior would be
-      // swallowed by the big box — if the click landed on an edge line, select
-      // the connector instead. Leaf nodes still win (only containers defer).
+      // MICRO-PT147 p.1 · the click, as the tooltip: the group, not what passes
+      // behind it; a connector inside its open body is still picked there
       if (hit && (s.groupsById?.has(hit.id) || isGroupType(hit.node.node_type))) {
         const nl = noteLineUnder(s, w.x, w.y);   // MICRO-PT145
-        if (nl) { selectEdge(nl); dragNodeId = null; dragMemberIds = null; return; }
-        const ei = pickEdgeAt(w.x, w.y);
+        if (nl && edgeInsideGroup(s, hit.id, nl, w.y)) { selectEdge(nl); dragNodeId = null; dragMemberIds = null; return; }
+        const ei = pickEdgeOver(s, hit, w.x, w.y);
         if (ei >= 0) {
           selectEdge(s.edges[ei].edge);
           dragNodeId = null;
@@ -94268,6 +94431,7 @@ initEmData({
     ]);
   },
   onDeleted: (name, st) => toastUndo(t("del.one", { name }), st),
+  issuesElsewhere: () => (NOLOCAL.isNoLocal(_bridgeUrl ?? "") ? t("nolocal.warnings") : null),   // PT147 p.5
   notesTools: {   // MICRO-PT145
     export: (fmt, state) => void exportNotes(fmt, state),
     hidden: notesResolvedHidden,

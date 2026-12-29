@@ -278,6 +278,14 @@ today). `./em.sh suite [cases]` runs it by itself; `--dry-run` does not run it.
 The only way without it is `--skip-suite "<reason>"`: it warns, and the reason is
 written in the release's commit.
 
+**The battery is a gate too** (MICRO-PT147, 28 December 2026). After the suite,
+`devrel` and `ghrelease` build `frontend/dist` (some checks open it) and run
+`./em.sh battery`: every `check-*.mjs`. A red, run again alone and still red, stops
+the release; the skipped, whole or in part, are counted. The two counts are the body
+of the release's commit («suite: …», «battery: 312 checks · 290 green · 0 red · …»).
+Without it only by `--skip-battery "<reason>"`, said and written like the suite's.
+`check-release-gate.mjs` proves the gate with a simulated red, releasing nothing.
+
 **A check that could not look is not green** (MICRO-PT141, 28 December 2026).
 Every `frontend/scripts/check-*.mjs` ends with one of these exits, the same for all:
 
@@ -404,7 +412,7 @@ repository's secrets — is a long-lived credential for a job that needs none.
 
 `workflow_dispatch` with `force: true` releases even on a quiet night.
 The runner has not the studies the wide suite opens: a nightly needs the
-`skip_suite` reason, and without one it refuses.
+`skip_suite` and the `skip_battery` reasons, and without them it refuses.
 
 ### Signing, and what an unsigned build costs a user
 
