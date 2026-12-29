@@ -39,6 +39,7 @@
 
 import { LAB } from "./features";
 import { t } from "./i18n";
+import { localDay } from "./local-day";
 
 // ── what the library told us ────────────────────────────────────────────────
 
@@ -1077,7 +1078,7 @@ export function makeNote(state: MappingEditorState, text: string, status: NoteSt
   const note: MappingNote = { text: text.trim(), status };
   if (state.noteAuthor?.name) note.author = state.noteAuthor.name;
   if (state.noteAuthor?.orcid) note.orcid = state.noteAuthor.orcid;
-  note.date = today.toISOString().slice(0, 10);
+  note.date = localDay(today);
   note.transient = true;
   return { ...note, ...extra };
 }
@@ -1088,7 +1089,7 @@ export function notesWith(notes: MappingNote[] | undefined, add: MappingNote): M
   return [...(notes ?? []), add];
 }
 export function notesClosed(notes: MappingNote[] | undefined, index: number, today = new Date()): MappingNote[] {
-  return (notes ?? []).map((n, i) => i === index ? { ...n, closed: today.toISOString().slice(0, 10) } : n);
+  return (notes ?? []).map((n, i) => i === index ? { ...n, closed: localDay(today) } : n);
 }
 
 function columnsOf(format: string, fields: MappingField[],

@@ -29,6 +29,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { repoFile, part } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const SRC = path.join(FE, "src");
@@ -170,7 +171,7 @@ async function loadPw() {
   }
   return null;
 }
-const DIST = path.join(FE, "dist/index.html");
+const DIST = path.join(freshDist(), "index.html");
 const pw = up && !process.env.RF_PURE ? await loadPw() : null;
 let pageChecks = 0;
 if (pw && fs.existsSync(DIST)) {
@@ -203,7 +204,7 @@ if (pw && fs.existsSync(DIST)) {
       if (p === "/v1/rooms/rotta/repair/preview") return json(200, report("rotta"));
       if (p === "/v1/rooms/rotta/repair/apply") { said.apply.push(JSON.parse(body || "{}")); return json(200, { ok: true, revision: 8 }); }
       if (p.startsWith("/v1/")) return json(404, { detail: "not here" });
-      const f = path.join(FE, "dist", p);
+      const f = path.join(freshDist(), p);
       if (fs.existsSync(f) && fs.statSync(f).isFile()) { res.writeHead(200); res.end(fs.readFileSync(f)); return; }
       res.writeHead(404); res.end();
     });

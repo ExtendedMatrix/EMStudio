@@ -28,6 +28,7 @@
  */
 import { LAB } from "./features";
 import { t } from "./i18n";
+import { localDay } from "./local-day";
 import { helpGlyph } from "./help-glyph";
 import { askConfirm } from "./app-dialog";
 import type { DocumentStore } from "./model";
@@ -679,7 +680,7 @@ function declareForm(store: DocumentStore, owner: string, from: OblWindow | null
   form.appendChild(field(t("oblit.form.source"), srcBox));
 
   const me = signingIdentity();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const note = input("note", me ? `${[me.name, me.surname].filter(Boolean).join(" ") || me.orcid}, ${today}` : today, t("oblit.form.note"));
   form.appendChild(field(t("oblit.form.note"), note));
 

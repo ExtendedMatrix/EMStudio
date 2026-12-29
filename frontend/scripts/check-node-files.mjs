@@ -24,6 +24,7 @@ import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { part } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const SRC = `${FE}src/`;
@@ -116,7 +117,7 @@ async function loadPw() {
   }
   return null;
 }
-const DIST = path.join(FE, "dist/index.html");
+const DIST = path.join(freshDist(), "index.html");
 const pw = await loadPw();
 if (!pw || !fs.existsSync(DIST) || process.env.NF_PURE) {
   part([!pw && "playwright", !fs.existsSync(DIST) && "build", process.env.NF_PURE && "option"], "the page");

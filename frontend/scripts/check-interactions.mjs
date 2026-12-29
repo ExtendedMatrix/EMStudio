@@ -3260,7 +3260,8 @@ test("S6.sheets", "Tabella · due gruppi (Schede, Viste calcolate), ogni voce co
       // MICRO-VIEWER-UNICO p.6 · and the three new ones: the resources, the extractors, the combiners
       && views.join() ===
         // MICRO-PT138 · «Avvisi» is «Revisione» (8 Dec 2026, b102da1d); «Da disegnare» came with MICRO-LG12
-        "Datazioni,Revisione,Modelli e proxy,Da disegnare,Risorse,Interpretazioni,Combinatori" && !items.some((i) => i.label === "Cronologia") && counted && !errors.length,
+        // «Note» with MICRO-PT145 (28 Dec 2026): the working notes, after the Revision
+        "Datazioni,Revisione,Note,Modelli e proxy,Da disegnare,Risorse,Interpretazioni,Combinatori" && !items.some((i) => i.label === "Cronologia") && counted && !errors.length,
     detail: { items, shown, errors } };
 });
 test("S6.datings", "Tabella · «Datazioni» (già «Cronologia») ha i dati di prima: una riga per unità, TPQ/TAQ e datazioni", async () => {
@@ -5197,11 +5198,13 @@ test("W05.lang", "U5 · «Riconosci le lingue…»: proposta per gruppo, un gest
   for (const n of d.graph.nodes) if (n.id === "us1") n.description = "Fondazione del tempio";
     else if (n.id === "us2") n.description = "I recognize a wall made of three levels of stone";
   const { p, ctx, errors } = await open({ doc: d, locale: "en" });
-  const btn = p.locator('tr.tv-issue[data-rule="language"] .tv-fix button');
+  // MICRO-PT149 · the row's cure, by its name: every row has «+ Note» too since MICRO-PT145, and the
+  // first button of the first «language» row (the one that asks to declare a language) was that one
+  const btn = p.locator('tr.tv-issue[data-rule="language"] .tv-fix [data-issue-fixbtn]', { hasText: /^Recognise the languages…$/ });
   await p.click("#footer-warnings");
   await p.waitForTimeout(700);
   const n = await btn.count();
-  if (n) await p.evaluate(() => document.querySelector('tr.tv-issue[data-rule="language"] .tv-fix button')?.click());
+  if (n) await btn.first().click();
   await p.waitForTimeout(400);
   const groups = await p.evaluate(() => [...document.querySelectorAll('[data-role="lang-recognise"] .lang-rec-row b')].map((b) => b.textContent));
   await p.screenshot({ path: SHOT("w05-lingue-riconosciute") }).catch(() => {});
@@ -6106,6 +6109,7 @@ test("I5.click", "I5 · Tempio (copia), Matrix: un clic sinistro sul riquadro di
 
 /** the text of every Settings tab, tab by tab */
 async function settingsText(p) {
+  const given = Object.fromEntries(((await (await fetch(`${BRIDGE}/vocab/installed`)).json()).installed ?? []).map((v) => [v.id, v.attribution]));
   await p.keyboard.press("Meta+,");
   await p.waitForSelector("#settings-modal:not(.hidden)", { timeout: 5000 });
   const tabs = await p.evaluate(() => [...document.querySelectorAll("#settings-tabs [role=tab], #settings-tabs button")].map((b) => b.dataset.tab ?? b.textContent));
@@ -6113,11 +6117,15 @@ async function settingsText(p) {
   for (let i = 0; i < tabs.length; i++) {
     await p.evaluate((k) => [...document.querySelectorAll("#settings-tabs [role=tab], #settings-tabs button")][k].click(), i);
     await p.waitForTimeout(150);
-    out[tabs[i]] = await p.evaluate(() => {
+    out[tabs[i]] = await p.evaluate((given) => {
       const body = document.querySelector("#settings-modal .modal-body");
       const shown = [...body.querySelectorAll(".settings-sect")].filter((x) => x.offsetParent !== null);
+      // MICRO-PT149 · a vocabulary's citation stays in its publisher's language: left out only where it
+      // is, word for word, the one the bridge gives for that vocabulary — a label of ours is not
+      for (const c of body.querySelectorAll("[data-citation]"))
+        if (given[c.dataset.citation] && c.textContent === given[c.dataset.citation]) c.textContent = "";
       return shown.map((x) => x.innerText + " " + [...x.querySelectorAll("input[placeholder]")].map((i) => i.placeholder).join(" ")).join("\n");
-    });
+    }, given);
   }
   return out;
 }
@@ -8610,6 +8618,60 @@ test("VU4.image", "VIEWER-UNICO p.3/p.4 · il documento di un'immagine nel Viewe
   const pass = tools.join() === "rect,polygon" && !!img && bubble && after === before + 1 && regions >= 1
     && menuItems.some((t) => /^Documento$/.test(t)) && menuItems.some((t) => /Web Annotation/.test(t)) && !errors.length;
   return { pass, detail: { tools, img: !!img, bubble, before, after, regions, menuItems: menuItems.slice(0, 10), errors } };
+});
+
+test("VU4.repaint", "MICRO-PT149 · la finestra si ridisegna mentre si traccia sull'immagine (una risposta che arriva, la modifica di un altro): il riquadro si prende lo stesso e il ridisegno arriva dopo; Esc a metà non prende niente; il poligono tiene i vertici già messi", async () => {
+  const { p, ctx, errors } = await open({ doc: "catena" });
+  const w = await viewerIn(p, "outliner");
+  const area = `.tile-area[data-win="${w}"]`;
+  await p.evaluate(() => window.__EM_DRAG__.select("D3"));
+  await p.waitForSelector(`${area} .rd-img img`, { timeout: 8000 });
+  // the repaint asked for by hand, and seen: the picture on screen is marked, a new one is not
+  const mark = () => p.evaluate((a) => { document.querySelector(`${a} .rd-img`).dataset.probe = "1"; }, area);
+  const same = () => p.evaluate((a) => document.querySelector(`${a} .rd-img`)?.dataset.probe === "1", area);
+  const repaint = async () => { await p.evaluate(() => window.__EM_DRAG__.select("D3")); await p.waitForTimeout(150); };
+  const box = async () => { await p.waitForFunction((a) => (document.querySelector(`${a} .rd-img svg`)?.getBoundingClientRect().height ?? 0) > 20, area);
+    return p.evaluate((a) => { const r = document.querySelector(`${a} .rd-img svg`).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }, area); };
+  const extractors = () => p.evaluate(() => window.__EM_DRAG__.idsOfType("extractor").length);
+  await mark(); await repaint();
+  const repaints = !(await same());          // …the gesture of this case does repaint, with nothing being drawn
+  const before = await extractors();
+  const drag = async (half) => {
+    await repaint();                         // Esc has also let the document go: chosen again
+    await p.click(`${area} [data-tool="rect"]`);
+    const b = await box();
+    await mark();
+    await p.mouse.move(b.x + b.w * 0.2, b.y + b.h * 0.2); await p.mouse.down();
+    await p.mouse.move(b.x + b.w * 0.3, b.y + b.h * 0.3);
+    await repaint();
+    const kept = await same();
+    if (half) await half();
+    await p.mouse.move(b.x + b.w * 0.5, b.y + b.h * 0.45); await p.mouse.up();
+    await p.waitForTimeout(300);
+    return { kept, paid: !(await same()), bubble: await p.evaluate(() => !!document.querySelector(".rd-bubble")) };
+  };
+  const esc = await drag(() => p.keyboard.press("Escape"));
+  const afterEsc = await extractors();
+  const rect = await drag();
+  await p.keyboard.press("Enter");
+  await p.waitForTimeout(600);
+  const after = await extractors();
+  rect.paid = !(await same());               // the question's field held the window: repainted once answered
+  await p.evaluate(() => window.__EM_DRAG__.select("D3"));
+  await p.waitForTimeout(300);
+  if (await p.evaluate((a) => document.querySelector(`${a} [data-tool="polygon"]`).getAttribute("aria-pressed") !== "true", area)) await p.click(`${area} [data-tool="polygon"]`);
+  const b = await box();
+  const vertices = () => p.evaluate((a) => document.querySelector(`${a} .rd-img`)?.dataset.vertices, area);
+  await p.mouse.click(b.x + b.w * 0.6, b.y + b.h * 0.2);
+  await p.mouse.click(b.x + b.w * 0.8, b.y + b.h * 0.2);
+  const v0 = await vertices();
+  await mark(); await repaint();
+  const poly = { v0, repainted: !(await same()), v1: await vertices() };
+  await ctx.close();
+  return { pass: repaints && esc.kept && esc.paid && !esc.bubble && afterEsc === before
+      && rect.kept && rect.paid && rect.bubble && after === before + 1
+      && poly.v0 === "2" && poly.repainted && poly.v1 === "2" && !errors.length,
+    detail: { repaints, esc, rect, before, afterEsc, after, poly, errors } };
 });
 
 test("VU5.sources", "VIEWER-UNICO p.5 · la finestra Doc non c'è più: Fonti è Outliner (i documenti) · Viewer · Matrix · Inspector (MICRO-OUTLINER-UNICO); nessun Doc nel menu dei tipi; un workspace salvato con una Doc la apre come Viewer (tenuto sul suo documento se era tuo); l'Inspector del documento ha la sua scheda", async () => {

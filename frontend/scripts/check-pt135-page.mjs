@@ -19,9 +19,10 @@ import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { skip } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
-const DIST = path.join(FE, "dist/index.html");
+const DIST = path.join(freshDist(), "index.html");
 const SHOTS = path.join(FE, "../.claude/wip/reports/pt135");
 fs.mkdirSync(SHOTS, { recursive: true });
 let checks = 0;

@@ -358,6 +358,7 @@ import { applyDelta, askLibrary, libraryValue, readFromProperty, rereadProperty,
          type Dependent, type LibraryDelta } from "./property-source";
 import type { ChainReversedRecord, ReasoningRecord } from "./issues";
 import { mediumOf as mediumOfDoc, renderChainSection, type ChainUi } from "./paradata-inspector";
+import { localDay } from "./local-day";
 import { DOC_TOOLS, renderReadingStage, selectedPassage, type DocTool,
          type TraceAnchor, type TraceGeometry } from "./doc-reading";
 import { openReadingBubble, type BubbleUnit } from "./reading-bubble";
@@ -30119,7 +30120,7 @@ function aiStudy(): string {
 }
 function aiConsentWire(): ReturnType<typeof consentWire> {
   return consentWire(aiConsents, aiStudy(),
-    embargoMaterial((store?.doc.graph.nodes ?? []) as { id: string; data?: unknown }[], new Date().toISOString().slice(0, 10)));
+    embargoMaterial((store?.doc.graph.nodes ?? []) as { id: string; data?: unknown }[], localDay()));
 }
 /** JSON, and the bridge's secret when this page has one: without it a yes does not count */
 async function aiHeaders(): Promise<Record<string, string>> {
@@ -33065,7 +33066,7 @@ function finishPublish(room: string): void {
   const heldSay = held.length ? t("publish.withheld", { n: String(held.length),
     names: held.slice(0, 6).map((x) => x.name).join(", ") + (held.length > 6 ? "…" : "") }) : "";
   if (heldSay) logInfo(heldSay, held.map((x) => x.id));
-  const until = embargoUntil(publishFlow.embargo, new Date().toISOString().slice(0, 10));
+  const until = embargoUntil(publishFlow.embargo, localDay());
   logInfo(`publish: ${hostOf(whoFacts().node)} · room ${room}${until ? ` · embargo until ${until}` : ""} — the delivery is phase 2`);
   toast(t("identity.publishNotConnected") + (heldSay ? ` · ${heldSay}` : ""));
 }
@@ -38099,7 +38100,7 @@ function pt83Handlers(st: Pt83Studio): StudioHandlers {
       if (!s.file || !s.draft.text.trim()) { say("ms.noteEmpty"); return; }
       const n = { text: s.draft.text.trim(), status: s.draft.status,
                   ...(s.author?.name ? { author: s.author.name } : {}), ...(s.author?.orcid ? { orcid: s.author.orcid } : {}),
-                  date: new Date().toISOString().slice(0, 10), ...(s.draft.doubt ? { transient: true } : {}) };
+                  date: localDay(), ...(s.draft.doubt ? { transient: true } : {}) };
       s.draft = { text: "", status: s.draft.status, doubt: false };
       pt83Set(st, withNote(s.file.mapping, path, n));
     },
@@ -39655,7 +39656,7 @@ async function generateChapterDraft(narrativeId: string,
         instruction: `Write the chapter in ${new Intl.DisplayNames(["en"], { type: "language" }).of(draftLangOf(narrativeId, chapterIndex)) ?? draftLangOf(narrativeId, chapterIndex)} (${draftLangOf(narrativeId, chapterIndex)}), whatever the language of the briefing.`,
         // when it was written, recorded with the block: a provenance note
         // without a date answers "who" but not "when this was still current"
-        date: new Date().toISOString().slice(0, 10),
+        date: localDay(),
     });
     reached = true;
     if (!res.ok) {
@@ -65639,7 +65640,7 @@ async function openProjectGesture(): Promise<void> {
     for (const e of found) {
       const o = document.createElement("option");
       o.value = e.path;
-      o.textContent = `${e.name} · ${showDate(new Date(e.mtime * 1000).toISOString().slice(0, 10), dateFormOf(getLocale()))}`;
+      o.textContent = `${e.name} · ${showDate(localDay(new Date(e.mtime * 1000)), dateFormOf(getLocale()))}`;
       sel.appendChild(o);
     }
     body.appendChild(sel);
@@ -70510,7 +70511,7 @@ function fileCard(path: string, form: CardForm, opts: { win: Win; entry?: FsEntr
   if (usesEl) for (const b of usesEl.querySelectorAll<HTMLButtonElement>(".res-ref")) b.onclick = () => revealFromTable(b.dataset.ref!);
   card.appendChild(cardKv([
     ["files.cardWhat", t(`files.kind.${k === "dir" || k === "other" ? "all" : k}`)],
-    ["files.cardWeight", entry ? `${formatBytes(entry.size)} · ${showDate(new Date(entry.mtime * 1000).toISOString().slice(0, 10), dateFormOf(getLocale()))}` : ""],
+    ["files.cardWeight", entry ? `${formatBytes(entry.size)} · ${showDate(localDay(new Date(entry.mtime * 1000)), dateFormOf(getLocale()))}` : ""],
     ["files.cardUses", usesEl ?? t("files.cardNotUsed")],
     ...(form === "full" ? [["card.where", path] as [string, string]] : []),
   ]));
@@ -74913,7 +74914,7 @@ async function bk5Inventory(): Promise<void> {
   bk5.inv = items;
   bk5.notHere = notHere;
   if (!bk5.record) bk5.record = prefillRecord({ ...bk5GraphFacts(), stampLicenses }, room,
-                                               new Date().toISOString().slice(0, 10));
+                                               localDay());
   bk5.busy = "";
   const present = items.filter((i) => i.node.state === "present" || i.node.state === "elsewhere").length;
   logInfo(t("bk5.log.inventory", { n: String(items.length), present: String(present),
@@ -81877,7 +81878,7 @@ function storageRow(win: Win, entry: FsEntry, cover?: FolderCover): HTMLElement 
   date.className = "storage-meta storage-date";
   if (entry.type !== "dir") {
     size.textContent = formatBytes(entry.size);
-    date.textContent = showDate(new Date(entry.mtime * 1000).toISOString().slice(0, 10), dateFormOf(getLocale()));
+    date.textContent = showDate(localDay(new Date(entry.mtime * 1000)), dateFormOf(getLocale()));
     const uses = filesUses(entry.path);
     if (uses.length) {
       use.dataset.uses = String(uses.length);
@@ -84854,7 +84855,7 @@ function vwPartStage(win: Win, stage: HTMLElement, bar: HTMLElement, target: Vie
     const svc = medium === "image" ? iiifImageService(node, iiifBase()) : null;
     const url = medium === "image" ? (svc ? iiifThumbnailUrl(node, iiifBase(), 256) : signedImageUrl(vwPartUrl(part))) : null;
     renderReadingStage(host, {
-      store: st, docId: d.id, medium, armed, current: armed ?? selectedReading,
+      draftOf: win, store: st, docId: d.id, medium, armed, current: armed ?? selectedReading,
       imageUrl: url, modelUrl: null,
       text: () => docText(d),
       onTrace: (x, g) => traceReading(win, x, d.id, g),
@@ -97433,7 +97434,7 @@ function pt86ApplyDoor(door: Pt86Door, have: Pt86Material[], from: string | null
   const seed = !!slot && isUntouchedSeed(slot);
   const had = readStudyPath(st.doc.header);
   // a study that already remembers its door keeps it; a new one (or a seed) takes this one
-  const p = had && !seed ? had : newStudyPath(door, have, from ?? undefined, new Date().toISOString().slice(0, 10));
+  const p = had && !seed ? had : newStudyPath(door, have, from ?? undefined, localDay());
   if (!had || seed) pt86WritePath(st, p, null);
   pt86Arrange({ ...p, door });
   pt86ShowGesture(door, have);

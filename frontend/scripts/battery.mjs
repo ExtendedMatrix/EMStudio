@@ -5,6 +5,7 @@
 //     --jobs N     how many side by side (7)
 //     --live       the ones on the development stack too (they WRITE on it)
 //     --json F     the answers, one by one
+//     EM_DIST=<folder>              the built page the checks open (else fresh-dist.mjs gives it)
 //     EM_REQUIRE=playwright,venv        their skip is red, as in a release
 //
 // Three numbers: green · red · skipped with the reason; the ones skipped in PART (a page,
@@ -15,8 +16,9 @@
 //
 // Exit: 0 no red · 1 a red · 2 nothing to run.
 import { spawn } from "node:child_process";
-import { readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { PARTLY, SKIPPED } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const HERE = process.env.BATTERY_DIR ?? new URL(".", import.meta.url).pathname;   // its own check gives a pretend folder
 const args = process.argv.slice(2);
@@ -58,6 +60,9 @@ for (const n of names) {
   else if (ON_STACK(n) && !live) results.set(n, { name: n, state: "skipped", why: ["stack · it writes on the development stack: --live"], s: 0, notRun: true });
   else queue.push(n);
 }
+// MICRO-PT149 · the checks that open the built page look at ONE build of this code, made here
+// once: never at the frontend/dist somebody left (fresh-dist.mjs)
+if (!process.env.BATTERY_DIR && queue.some((n) => /fresh-dist\.mjs/.test(readFileSync(`${HERE}check-${n}.mjs`, "utf8")))) process.env.EM_DIST = freshDist();
 const t0 = Date.now();
 await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => {
   for (let n; (n = queue.shift());) { const r = await run(n); results.set(n, r); show(r); }

@@ -37,6 +37,7 @@ import { geometryBadge } from "./paradata-inspector";
 import { mount3dViewer, type ModelOptions, type ViewerHandle } from "./embed3d-native";
 import { ViewerKeeper } from "./viewer-keep";
 import type { Medium } from "./doc-form";
+import { holdWhileDrawing } from "./shell/hold";
 
 export type { TraceGeometry };
 
@@ -60,6 +61,8 @@ export interface ReadingStageCtx {
   armed: string | null;
   /** the reading shown in the description box (armed, else the selected one) */
   current: string | null;
+  /** what the shape being drawn belongs to across repaints (the window); absent, the host */
+  draftOf?: object;
   imageUrl: string | null;
   modelUrl: string | null;
   /** RISORSA-FILE · why there is no model here when it is not a fault: «solo in
@@ -128,7 +131,7 @@ export function renderReadingStage(host: HTMLElement, ctx: ReadingStageCtx): voi
     stage.appendChild(bar);
   }
   const reads = readingsOfDocument(doc, docId);
-  if (ctx.medium === "image") stage.appendChild(imageStage(ctx, reads, host, stage));
+  if (ctx.medium === "image") stage.appendChild(imageStage(ctx, reads, ctx.draftOf ?? host, stage));
   else if (ctx.medium === "3d") stage.appendChild(modelStage(ctx, reads, host, stage));
   else stage.appendChild(textStage(ctx, reads, host, stage));
 
@@ -196,8 +199,10 @@ export function renderReadingStage(host: HTMLElement, ctx: ReadingStageCtx): voi
 // ── image: a region (drag) or a polygon (clicks; Enter, a double click or the
 //    first vertex closes it) ──────────────────────────────────────────────────
 
-/** the polygon being drawn, per stage host (kept across repaints) */
-const polys = new WeakMap<HTMLElement, { doc: string; pts: number[][] }>();
+/** the polygon being drawn, kept across repaints — per window (`draftOf`): the
+ *  Viewer makes a new host at every repaint, and the vertices already clicked went
+ *  with the old one (MICRO-PT149) */
+const polys = new WeakMap<object, { doc: string; pts: number[][] }>();
 /** the image stage Enter and Esc speak to while a polygon is open */
 let polyTarget: { close: () => void; cancel: () => void; open: () => boolean } | null = null;
 if (typeof document !== "undefined") {
@@ -211,7 +216,7 @@ if (typeof document !== "undefined") {
   }, true);
 }
 
-function imageStage(ctx: ReadingStageCtx, reads: string[], owner: HTMLElement, stageEl: HTMLElement): HTMLElement {
+function imageStage(ctx: ReadingStageCtx, reads: string[], owner: object, stageEl: HTMLElement): HTMLElement {
   // S4 · the image never traces on its own: an armed reading says WHOSE the next
   // trace is, the gesture «Region»/«Polygon» says that there is one. Armed alone
   // used to mean «rect», so opening Doc on a reading turned the first drag meant
@@ -341,6 +346,7 @@ function imageStage(ctx: ReadingStageCtx, reads: string[], owner: HTMLElement, s
     const a = pt(e);
     let b = a;
     svg.setPointerCapture(e.pointerId);
+    const release = holdWhileDrawing(svg);   // MICRO-PT149 · no repaint takes the picture away from under the hand
     const move = (ev: PointerEvent) => {
       b = pt(ev);
       drag.setAttribute("x", String(Math.min(a[0], b[0])));
@@ -348,9 +354,17 @@ function imageStage(ctx: ReadingStageCtx, reads: string[], owner: HTMLElement, s
       drag.setAttribute("width", String(Math.abs(b[0] - a[0])));
       drag.setAttribute("height", String(Math.abs(b[1] - a[1])));
     };
-    const up = () => {
+    const end = () => {
       svg.removeEventListener("pointermove", move);
       svg.removeEventListener("pointerup", up);
+      svg.removeEventListener("pointercancel", giveUp);
+      document.removeEventListener("keydown", esc, true);
+    };
+    // Esc (which also puts the tool down), or the system taking the pointer: no region
+    const giveUp = () => { end(); for (const k of ["width", "height"]) drag.setAttribute(k, "0"); release(); };
+    const esc = (ev: KeyboardEvent) => { if (ev.key === "Escape") giveUp(); };
+    const up = () => { end(); try { trace(); } finally { release(); } };
+    const trace = () => {
       const w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]);
       // a click, not a region — measured in SCREEN pixels: 0.5 % of a large
       // picture is a hand's tremor
@@ -361,6 +375,8 @@ function imageStage(ctx: ReadingStageCtx, reads: string[], owner: HTMLElement, s
     };
     svg.addEventListener("pointermove", move);
     svg.addEventListener("pointerup", up);
+    svg.addEventListener("pointercancel", giveUp);
+    document.addEventListener("keydown", esc, true);
   });
   return wrap;
 }

@@ -34,9 +34,10 @@ import os from "node:os";
 import path from "node:path";
 import * as esbuild from "esbuild";
 import { skip, part } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
-const DIST = path.join(FE, "dist/index.html");
+const DIST = path.join(freshDist(), "index.html");
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;
 const DTC = new URL("../../../dtcstamp/", import.meta.url).pathname;

@@ -30,6 +30,7 @@
  * linear too (`hexToLinear`).
  */
 import RAMPS_JSON from "./assets/em_color_ramps.json";
+import { t } from "./i18n";
 
 export type ColourMode = "em" | "epochs" | "property";
 export type EpochVariant = "birth" | "new";
@@ -228,10 +229,10 @@ export function emcRead(doc: unknown): { property: string; scheme: Map<string, s
   const d = doc as Partial<Emc> | null;
   const prop = d?.metadata?.property_name;
   const m = d?.color_mapping;
-  if (typeof prop !== "string" || !m || typeof m !== "object") throw new Error("not a .emc: metadata.property_name and color_mapping are needed");
+  if (typeof prop !== "string" || !m || typeof m !== "object") throw new Error(t("pres.why.notEmc"));
   const scheme = new Map<string, string>();
   for (const [v, c] of Object.entries(m)) {
-    if (!Array.isArray(c) || c.length < 3) throw new Error(`not a colour for «${v}»`);
+    if (!Array.isArray(c) || c.length < 3) throw new Error(t("pres.why.colour", { v }));
     scheme.set(String(v), linearToHex(c));
   }
   return { property: prop, scheme, leaveNone: d?.metadata?.[EMC_LEAVE_NONE] === true };

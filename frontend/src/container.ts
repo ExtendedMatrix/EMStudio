@@ -286,7 +286,7 @@ export function newCorpusSection(id: string = DTC_CORPUS_MEMBER_ID): GraphSectio
  */
 export function parseContainer(doc: unknown): ParsedContainer {
   // MICRO-T · the presentation, read the same for both shapes
-  const { presentation, warnings } = readPresentation(doc);
+  const { presentation, warnings, keptSaid: keptPres } = readPresentation(doc);
   // MICRO-U · and the vocabularies it declares
   const vocabularies = readVocabularies(doc);
   // MICRO-PT144 (EXT1, EXT2) · what is kept, and the one sentence that says it
@@ -301,7 +301,7 @@ export function parseContainer(doc: unknown): ParsedContainer {
     const id = String(single.graph.graph_id ?? "graph");
     countUnknown(unknown, single.graph as unknown as Record<string, unknown>, id);
     kept.vocabularies = unreadVocabularies((doc as Record<string, unknown>)[VOCABULARIES_KEY], [single.graph]);
-    const keptSaid = sayKept(doc, kept, unknown, warnings);
+    const keptSaid = sayKept(doc, kept, unknown, warnings, keptPres);
     return { members: [{ id, doc: single }], shelf: null, corpus: null,
              activeGraphId: id, wasLegacy: true,
              version: readVersion((single as unknown as ContainerDoc).version),
@@ -380,7 +380,7 @@ export function parseContainer(doc: unknown): ParsedContainer {
   }
   kept.vocabularies = unreadVocabularies((doc as unknown as Record<string, unknown>)[VOCABULARIES_KEY],
     Object.values(doc.graphs).filter((g) => !!g && typeof g === "object"));
-  const keptSaid = sayKept(doc, kept, unknown, warnings);
+  const keptSaid = sayKept(doc, kept, unknown, warnings, keptPres);
   return { members, shelf, corpus, periodizations, activeGraphId, wasLegacy: false,
            version: readVersion(doc.version), freshLayouts: fresh, presentation, vocabularies,
            kept, unknown, keptSaid, warnings };
@@ -410,14 +410,13 @@ function keepDocument(doc: unknown, presentation: Presentation): { kept: Kept; u
 
 /** The ONE warning of the opening: what is not known (and kept), and what the
  *  file already keeps set aside — one toast, not two. */
-function sayKept(doc: unknown, kept: Kept, unknown: Unknown, warnings: string[]): string | null {
+function sayKept(doc: unknown, kept: Kept, unknown: Unknown, warnings: string[], keptPres: string[]): string | null {
   const vu = kept.vocabularies.used;
   if (vu && typeof vu === "object")
     unknown.sections.push(...Object.keys(vu).map((v) => `${VOCABULARIES_KEY}.${v}`));
   const header = ((doc as Record<string, unknown> | null)?.header ?? {}) as Record<string, unknown>;
   // the active scheme the file names and does not carry is kept too: said in the
   // same warning, not in a toast of its own
-  const keptPres = warnings.filter((w) => w.endsWith("is not in the file; not used, kept"));
   if (keptPres.length) warnings.splice(0, warnings.length, ...warnings.filter((w) => !keptPres.includes(w)));
   const said = [unknownSentence(unknown, header.profiles), asideSentence(kept.setAside), ...keptPres].filter(Boolean);
   if (!said.length) return null;

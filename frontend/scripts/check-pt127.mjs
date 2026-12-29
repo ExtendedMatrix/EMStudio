@@ -29,6 +29,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { part } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const SRC = path.join(FE, "src");
@@ -262,7 +263,7 @@ async function loadPw() {
   }
   return null;
 }
-const DIST = path.join(FE, "dist/index.html");
+const DIST = path.join(freshDist(), "index.html");
 const pw = process.env.PT127_PURE ? null : await loadPw();
 let pageChecks = 0;
 if (pw && fs.existsSync(DIST)) {

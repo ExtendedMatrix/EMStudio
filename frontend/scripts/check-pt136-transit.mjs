@@ -26,10 +26,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { roomBytes, stateA, opsAtoB, container } from "./pt109-fixture.mjs";
 import { part } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const SRC = path.join(FE, "src/");
-const DIST = path.join(FE, "dist");
+const DIST = freshDist();
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const SHOTS = path.join(FE, "../.claude/wip/reports/pt136");
 fs.mkdirSync(SHOTS, { recursive: true });

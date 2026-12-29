@@ -19,15 +19,16 @@
 //       (WebKit): a listener on localhost:8788 counts what really arrives.
 // Screenshots: .claude/wip/reports/pt142/ (IT/EN, light/dark, 1440 and iPad).
 //
-//   PT142_DIST=/tmp/pt142/dist [PT142_OLD_DIST=dist] node scripts/check-node-start.mjs
+//   [PT142_DIST=<a build>] [PT142_OLD_DIST=<an old one>] node scripts/check-node-start.mjs
 import fs from "node:fs";
 import path from "node:path";
 import net from "node:net";
 import { APP, NODE, ORIGIN, fakeNode, newState, relay } from "./fake-node.mjs";
 import { skip } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
-const DIST = process.env.PT142_DIST || path.join(FE, "dist");
+const DIST = process.env.PT142_DIST || freshDist();
 const OLD = process.env.PT142_OLD_DIST || "";
 const SHOTS = path.join(FE, "../.claude/wip/reports/pt142");
 fs.mkdirSync(SHOTS, { recursive: true });

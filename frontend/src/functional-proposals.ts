@@ -29,6 +29,7 @@
  */
 import { esc } from "./functional-matrix";
 import { tn } from "./i18n";
+import { localDay } from "./local-day";
 
 export type ProposalSource = "activity" | "ai";
 export interface Proposal {
@@ -184,7 +185,7 @@ export async function fpAskAi(scope: "selection" | "graph"): Promise<boolean> {
   h.changed();
   const body = `{"mode":"ai","doc":${act.json()},"base":${JSON.stringify(act.path)},"lanes":${JSON.stringify(h.lanes())},` +
     `"units":${JSON.stringify(units)},"identities":${JSON.stringify(h.identities())},"provider":${JSON.stringify(h.ai.provider())},` +
-    `"model":${JSON.stringify(h.ai.model())},"date":"${new Date().toISOString().slice(0, 10)}","lang":"${lang()}"}`;
+    `"model":${JSON.stringify(h.ai.model())},"date":"${localDay()}","lang":"${lang()}"}`;
   try {
     const { status, json } = await post(body);
     if (mine !== g.ai.seq) return false;

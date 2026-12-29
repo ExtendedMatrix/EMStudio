@@ -33,6 +33,7 @@
  * Landscape Graph is read).
  */
 import { t } from "./i18n";
+import { localDay } from "./local-day";
 import { helpGlyph } from "./help-glyph";
 import { askConfirm } from "./app-dialog";
 import type { DocumentStore } from "./model";
@@ -202,7 +203,7 @@ export function declareProxyStatus(store: DocumentStore, unit: string, dec: PxsD
     if (note) {
       const xid = store.newId();
       store.addNode({ id: xid, node_type: "extractor", name: `${String(store.node(unit)?.name ?? unit)} proxy`,
-        description: note, data: { act_start: new Date().toISOString().slice(0, 10) } } as EmNode);
+        description: note, data: { act_start: localDay() } } as EmNode);
       store.addEdge(pid, xid, "has_data_provenance");
       linkAuthor(store, xid, authorOfMe(store));
     }
@@ -239,7 +240,7 @@ export function addProxySource(store: DocumentStore, unit: string, src: PxsSourc
     if (src.model) data.source_model = src.model;
     if (src.derived) data.origin = "derived";
     if (src.ai?.date) data.act_start = src.ai.date;
-    else data.act_start = new Date().toISOString().slice(0, 10);
+    else data.act_start = localDay();
     const { extractorId } = addReading(store, pid, { kind: "document", id: src.document },
       { description: (src.note ?? "").trim(), extractorData: data });
     if (src.ai) linkAuthor(store, extractorId, aiAuthor(store, src.ai.model || "ai"));
@@ -332,7 +333,7 @@ export async function scoutUnit(store: DocumentStore, unit: string, mode: "scout
   slot.status = "loading";
   repaintProxyStatus();
   const body: Record<string, unknown> = { mode, base: host?.path() ?? null, units: [unit],
-    lang: host?.lang() ?? "en", date: new Date().toISOString().slice(0, 10) };
+    lang: host?.lang() ?? "en", date: localDay() };
   if (mode === "ai" && host) { body.provider = host.ai.provider(); body.model = host.ai.model(); }
   try {
     const { status, json } = await post(store.toJSON(), body);
@@ -631,7 +632,7 @@ function declareForm(store: DocumentStore, unit: string, st: PxsStatus): HTMLEle
   ph.placeholder = t("pxs.form.placeholderHint");
   form.appendChild(field(t("pxs.form.placeholder"), ph));
   const me = signingIdentity();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const note = document.createElement("input");
   note.className = "insp-input";
   note.dataset.pxsF = "note";

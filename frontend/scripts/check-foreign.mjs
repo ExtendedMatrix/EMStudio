@@ -155,8 +155,10 @@ if (B) {
   // MICRO-PT148 p.5 · the warning is a notice that stays, no longer a toast
   const notices = await page.evaluate(() => [...document.querySelectorAll("#notices .notice")].map((x) => x.textContent));
   eq(notices.filter((x) => x.includes("non conosce")).length, 1, "the page: one warning at the opening");
-  eq(notices.some((x) => /colour scheme .* not used, kept/.test(x)), true, "the page: the kept scheme said in the same warning");
-  eq(toasts.some((x) => /non conosce|not used, kept/.test(x)), false, "the page: …and not in a toast too");
+  // MICRO-PT149 · in the language of the interface, as the rest of the warning
+  eq(notices.some((x) => /non conosce.*schema di colori attivo «simx:stress» non è nel file; non usato, conservato/s.test(x)), true, "the page: the kept scheme said in the same warning, in Italian");
+  eq(notices.some((x) => /colour scheme|not used, kept/.test(x)), false, "the page: …and nothing of it in English");
+  eq(toasts.some((x) => /non conosce|non usato, conservato/.test(x)), false, "the page: …and not in a toast too");
   const dl = page.waitForEvent("download", { timeout: 20000 });
   await page.keyboard.press("Meta+s");
   const saved = JSON.parse(readFileSync(await (await dl).path(), "utf8"));

@@ -21,6 +21,7 @@
  * Deterministic: the section and every .emc written from here have their keys
  * sorted (`canonical`). Pure module: no DOM, no store.
  */
+import { t } from "./i18n";
 import { emcRead, defaultColourState, type ColourState, type Emc } from "./space-colours";
 
 export const PRESENTATION_KEY = "presentation";
@@ -49,40 +50,46 @@ export const emptyPresentation = (): Presentation => ({ colour_schemes: {}, acti
 
 /** why `doc` is not a scheme (null: it is one) */
 export function schemeProblem(doc: unknown): string | null {
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return "not an object";
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return t("pres.why.object");
   try { emcRead(doc); } catch (err) { return (err as Error).message; }
   for (const [v, c] of Object.entries((doc as Emc).color_mapping))
-    if (!c.every((x) => typeof x === "number" && Number.isFinite(x))) return `not a colour for «${v}»`;
+    if (!c.every((x) => typeof x === "number" && Number.isFinite(x))) return t("pres.why.colour", { v });
   const codes = (doc as Emc).metadata[VALUE_CODES_KEY];
   if (codes != null && (typeof codes !== "object" || Array.isArray(codes)
       || !Object.values(codes as object).every((x) => typeof x === "string")))
-    return `metadata.${VALUE_CODES_KEY} is not a map of texts`;
+    return t("pres.why.codes", { key: `metadata.${VALUE_CODES_KEY}` });
   return null;
 }
 
 /** the section of a container document, normalised; what cannot be read is
- *  left out and said */
-export function readPresentation(doc: unknown): { presentation: Presentation; warnings: string[] } {
+ *  left out and said, in the language of the interface (MICRO-PT149). `keptSaid`:
+ *  those of `warnings` that say something is not used but kept */
+export function readPresentation(doc: unknown): { presentation: Presentation; warnings: string[]; keptSaid: string[] } {
   const out = emptyPresentation();
   const warnings: string[] = [];
+  const keptSaid: string[] = [];
   const raw = doc && typeof doc === "object" ? (doc as Record<string, unknown>)[PRESENTATION_KEY] : undefined;
-  if (raw == null) return { presentation: out, warnings };
-  if (typeof raw !== "object" || Array.isArray(raw)) return { presentation: out, warnings: [`${PRESENTATION_KEY}: not an object; ignored`] };
+  if (raw == null) return { presentation: out, warnings, keptSaid };
+  if (typeof raw !== "object" || Array.isArray(raw)) return { presentation: out, warnings: [t("pres.warn.section", { key: PRESENTATION_KEY })], keptSaid };
   const r = raw as Record<string, unknown>;
   let schemes = r[SCHEMES_KEY] ?? {};
-  if (typeof schemes !== "object" || Array.isArray(schemes)) { warnings.push(`${PRESENTATION_KEY}.${SCHEMES_KEY}: not an object; ignored`); schemes = {}; }
+  if (typeof schemes !== "object" || Array.isArray(schemes)) { warnings.push(t("pres.warn.section", { key: `${PRESENTATION_KEY}.${SCHEMES_KEY}` })); schemes = {}; }
   for (const [name, sch] of Object.entries(schemes as Record<string, unknown>)) {
     const why = schemeProblem(sch);
-    if (why || !name.trim()) { warnings.push(`colour scheme «${name}» not readable (${why ?? "no name"}); left out`); continue; }
+    if (why || !name.trim()) { warnings.push(t("pres.warn.scheme", { name, why: why ?? t("pres.why.name") })); continue; }
     out.colour_schemes[name] = canonical(JSON.parse(JSON.stringify(sch)) as Emc);
   }
   let active = r[ACTIVE_KEY] ?? {};
-  if (typeof active !== "object" || Array.isArray(active)) { warnings.push(`${PRESENTATION_KEY}.${ACTIVE_KEY}: not an object; ignored`); active = {}; }
+  if (typeof active !== "object" || Array.isArray(active)) { warnings.push(t("pres.warn.section", { key: `${PRESENTATION_KEY}.${ACTIVE_KEY}` })); active = {}; }
   for (const [gid, name] of Object.entries(active as Record<string, unknown>)) {
-    if (typeof name !== "string" || !(name in out.colour_schemes)) { warnings.push(`graph «${gid}»: active colour scheme «${String(name)}» is not in the file; not used, kept`); continue; }
+    if (typeof name !== "string" || !(name in out.colour_schemes)) {
+      const said = t("pres.warn.active", { graph: gid, name: String(name) });
+      warnings.push(said); keptSaid.push(said);
+      continue;
+    }
     out.active_colour_scheme[gid] = name;
   }
-  return { presentation: out, warnings };
+  return { presentation: out, warnings, keptSaid };
 }
 
 /** what the container writes under `presentation` (null: nothing — a file

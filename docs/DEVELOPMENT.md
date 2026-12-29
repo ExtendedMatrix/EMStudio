@@ -286,6 +286,13 @@ of the release's commit («suite: …», «battery: 312 checks · 290 green · 0
 Without it only by `--skip-battery "<reason>"`, said and written like the suite's.
 `check-release-gate.mjs` proves the gate with a simulated red, releasing nothing.
 
+**A check opens a build of the code it proves** (MICRO-PT149, 29 December 2026).
+`frontend/dist` stays as the last build left it. The checks that open the built page
+ask `frontend/scripts/fresh-dist.mjs` for it: `frontend/dist` when it is newer than
+the code, else a build made now in the system's temp (a few seconds, used again until
+the code changes); `EM_DIST=<folder>` gives another. The line «the page: …» says
+which. `./em.sh battery` makes it once for all.
+
 **A check that could not look is not green** (MICRO-PT141, 28 December 2026).
 Every `frontend/scripts/check-*.mjs` ends with one of these exits, the same for all:
 

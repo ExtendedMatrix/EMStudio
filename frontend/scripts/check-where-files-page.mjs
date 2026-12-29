@@ -19,9 +19,10 @@ import os from "node:os";
 import path from "node:path";
 import { N as SIZE, studioFile } from "./studio-generico.mjs";
 import { skip } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
-const DIST = path.join(FE, "dist/index.html");
+const DIST = path.join(freshDist(), "index.html");
 const SHOTS = process.env.SHOTS ?? fs.mkdtempSync(path.join(os.tmpdir(), "lf3-shots-"));
 const TOOLS = new URL("../../tools/", import.meta.url).pathname;
 const S3D = process.env.S3DGRAPHY_DIR ?? new URL("../../../s3Dgraphy/", import.meta.url).pathname;

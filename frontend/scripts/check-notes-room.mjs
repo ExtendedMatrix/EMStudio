@@ -10,16 +10,17 @@
 //   B sees each, with its place; B reopens it and A sees it; A removes US2: the
 //   note stays in both. The two graphs are equal at the end.
 //
-//   npm run build && node scripts/check-notes-room.mjs     (EM_DIST=<folder>, SHOTS=<folder>)
+//   node scripts/check-notes-room.mjs     (the page: fresh-dist.mjs, or EM_DIST=<folder>; SHOTS=<folder>)
 import { createServer } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { skip } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
-const DIST = path.join(process.env.EM_DIST ?? path.join(FE, "dist"), "index.html");
+const DIST = path.join(freshDist(), "index.html");
 const SHOTS = process.env.SHOTS || null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const SRV = process.env.STRATIGRAPH_SERVER_DIR ?? new URL("../../../stratigraph-server/", import.meta.url).pathname;

@@ -19,7 +19,7 @@ mkdirSync(join(TMP, "frontend/scripts"), { recursive: true });
 mkdirSync(join(TMP, "scripts"));
 mkdirSync(join(TMP, "bin"));
 mkdirSync(join(TMP, "pretend"));
-for (const f of ["battery.mjs", "esito.mjs"]) copyFileSync(`${HERE}${f}`, join(TMP, "frontend/scripts", f));
+for (const f of ["battery.mjs", "esito.mjs", "fresh-dist.mjs"]) copyFileSync(`${HERE}${f}`, join(TMP, "frontend/scripts", f));
 const put = (name, body, dir = "frontend/scripts") => writeFileSync(join(TMP, dir, `check-${name}.mjs`), body);
 put("green", `console.log("ok");`);
 put("whole", `import { skip } from "./esito.mjs"; skip("tool", "the whole check");`);

@@ -347,6 +347,14 @@ export function vocabContent(doc: Document, host: VocabHost, state: VocabState):
   const lang = host.lang();
   const root = doc.createElement("div");
   root.className = "voc-root ext-page voc-page";
+  /** MICRO-PT149 · how a vocabulary asks to be cited: its publisher's words, as they
+   *  are, in their own language whatever the interface's (a citation is not translated) */
+  const citation = (words: string, id: string): HTMLElement => {
+    const c = el("div", "vt-attr ext-row-sub", words);
+    c.dataset.citation = id;
+    c.translate = false;
+    return c;
+  };
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", txt?: string): HTMLElementTagNameMap[K] => {
     const e = doc.createElement(tag);
     if (cls) e.className = cls;
@@ -589,7 +597,7 @@ export function vocabContent(doc: Document, host: VocabHost, state: VocabState):
       id: s.id, v: s.version ?? "?", date: s.snapshot_date ?? "?",
       langs: (s.languages ?? []).length > 8 ? t("vw.nLangs", { n: String(s.languages!.length) }) : (s.languages ?? []).join(", "),
       tier: s.tier ?? "?", lic: s.license ?? "?" }));
-    idc.append(title, meta, el("div", "vt-attr ext-row-sub", s.attribution ?? ""));
+    idc.append(title, meta, citation(s.attribution ?? "", s.id));
     // MICRO-PL02 · every version side by side, who brought each, who owns the scheme
     const vers = s.versions ?? [];
     if (vers.length > 1 || (s.carriers ?? []).length) {
@@ -647,7 +655,7 @@ export function vocabContent(doc: Document, host: VocabHost, state: VocabState):
       id: p.id, v: p.version, date: p.snapshot_date ?? p.version,
       langs: langs.length > 8 ? t("vw.nLangs", { n: String(langs.length) }) : langs.join(", "),
       tier: p.tier ?? "?", lic: p.license ?? "?" }) + (p.bytes ? ` · ${mbOf(p.bytes)}` : "")));
-    if (p.attribution) idc.appendChild(el("div", "vt-attr ext-row-sub", p.attribution));
+    if (p.attribution) idc.appendChild(citation(p.attribution, p.id));
     const stc = el("div", "ext-row-state");
     if (here && here.version === p.version) stc.appendChild(el("span", "ext-state", t("vw.stateInstalled")));
     else stc.appendChild(btn(here ? t("vw.updateTo", { v: p.version }) : t("vw.installPkg"), "install-pkg",

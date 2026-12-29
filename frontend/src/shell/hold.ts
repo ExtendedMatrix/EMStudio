@@ -53,11 +53,45 @@ export function isWritingField(el: Element | null): boolean {
 const owed = new WeakMap<HTMLElement, () => void>();
 
 /**
+ * MICRO-PT149 · A SHAPE BEING DRAWN IS HELD TOO. A person drags a region on the
+ * picture of a document; an answer arrives meanwhile (the vocabularies, a peer's
+ * change, the library's warnings) and the window is repainted: the picture under
+ * the pointer was replaced by a new one and the release told nobody. Measured on
+ * VU4.image: the region was lost 4 times out of 8. From press to release the
+ * window of `el` is not rebuilt, whoever asks; its repaint is owed and paid after.
+ */
+let drawing: { el: Element; owed: Map<HTMLElement, () => void> } | null = null;
+
+/** The press: `el` is being drawn on. Answers the release, to be called once the
+ *  shape has been delivered (or given up): the repaints owed are paid. */
+export function holdWhileDrawing(el: Element): () => void {
+  const mine = { el, owed: new Map<HTMLElement, () => void>() };
+  drawing = mine;
+  return () => {
+    if (drawing === mine) drawing = null;
+    if (!mine.owed.size) return;
+    requestAnimationFrame(() => {
+      // as a document change: a field focused meanwhile (the question on what the
+      // region extracts) goes on holding its window
+      duringStoreFlush(() => {
+        for (const [host, redo] of mine.owed)
+          if (host.isConnected && !heldBy(host, redo)) keepControlAcross(host, redo);
+      });
+    });
+  };
+}
+
+/**
  * Should the repaint of `host` wait? True while a document change is painted
  * and the focus is in a field inside `host`; then `redo` is remembered and run
- * when the focus leaves the host.
+ * when the focus leaves the host. True also while a shape is drawn inside `host`
+ * (`holdWhileDrawing`), whatever asks for the repaint.
  */
 export function heldBy(host: HTMLElement, redo: () => void): boolean {
+  if (drawing && host.contains(drawing.el)) {
+    drawing.owed.set(host, redo);
+    return true;
+  }
   if (!holding) return false;
   const a = document.activeElement;
   if (!a || !host.contains(a) || !isWritingField(a)) return false;

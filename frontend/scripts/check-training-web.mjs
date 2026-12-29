@@ -35,11 +35,12 @@ import path from "node:path";
 import * as esbuild from "esbuild";
 import { parseHTML } from "linkedom";
 import { part } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const ROOT = path.resolve(new URL("../..", import.meta.url).pathname);
 const FE = path.join(ROOT, "frontend");
 const SRC = path.join(FE, "src/");
-const DIST = path.join(FE, "dist");
+const DIST = freshDist();
 const SHOTS = path.join(ROOT, ".claude/wip/reports/pt110");
 const S3D = process.env.S3D ?? path.resolve(ROOT, "../s3Dgraphy");
 const PY = path.join(S3D, ".venv/bin/python");

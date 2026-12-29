@@ -33,9 +33,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { skip } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
-const DIST = path.join(FE, "dist/index.html");
+const DIST = path.join(freshDist(), "index.html");
 const SHOTS = path.join(FE, "../.claude/wip/reports/pt136");
 fs.mkdirSync(SHOTS, { recursive: true });
 const SRV = process.env.STRATIGRAPH_SERVER_DIR ?? new URL("../../../stratigraph-server/", import.meta.url).pathname;

@@ -11,11 +11,12 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { skip } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const ROOT = path.resolve(FE, "..");
 const SHOTS = path.join(ROOT, ".claude/wip/reports/pt134");
-const DIST = path.join(FE, "dist/index.html");
+const DIST = path.join(freshDist(), "index.html");
 let checks = 0;
 const fails = [];
 const ok = (c, what) => { checks++; if (!c) fails.push(what); };

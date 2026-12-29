@@ -12,14 +12,15 @@
 //  10 · «Accedi» for the node, «Entra» for rooms.
 // Screenshots in .claude/wip/reports/pt147/ (IT/EN, light/dark, 1440 and iPad).
 //
-//   PT142_DIST=<a build> node scripts/check-node-page.mjs [chromium|webkit]   (dist/ without it)
+//   PT142_DIST=<a build> node scripts/check-node-page.mjs [chromium|webkit]   (fresh-dist.mjs without it)
 import fs from "node:fs";
 import path from "node:path";
 import { APP, ORIGIN, fakeNode, newState, relay } from "./fake-node.mjs";
 import { skip } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
-const DIST = process.env.PT142_DIST || path.join(FE, "dist");
+const DIST = process.env.PT142_DIST || freshDist();
 const SHOTS = process.env.SHOTS === "0" ? null : path.join(FE, "../.claude/wip/reports/pt147");
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 let checks = 0;

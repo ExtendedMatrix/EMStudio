@@ -41,6 +41,7 @@
  * studio.mjs` drives the pure part in node.
  */
 import { t } from "./i18n";
+import { localDay } from "./local-day";
 import { checkCompose, chipsOf, chipText, composeValue, labelOf, rowsOfFields, specOf, withChipKey,
          type Chip, type Composition } from "./mapping-compose";
 
@@ -249,7 +250,7 @@ export interface StudioHandlers {
 
 // ── the JSON, edited in place ────────────────────────────────────────────────
 
-const today = (): string => new Date().toISOString().slice(0, 10);
+const today = (): string => localDay();
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -789,7 +790,7 @@ th{font-size:11px;text-transform:uppercase;color:#666}ul{margin:0;padding-left:1
 .doubt{font-size:11px;border:1px dashed #8a5a00;border-radius:9px;padding:0 5px;color:#8a5a00}tr{page-break-inside:avoid}
 @media print{body{margin:10mm}}</style></head><body>
 <h1>${esc(m.name)} — open items for the table</h1>
-<div class="meta">File <code>${esc(s.file?.path || "(not saved)")}</code> · version ${esc(m.version)} · ${esc(now.toISOString().slice(0, 10))}<br>
+<div class="meta">File <code>${esc(s.file?.path || "(not saved)")}</code> · version ${esc(m.version)} · ${esc(localDay(now))}<br>
 Notes not closed: ${counts.certain} certain · ${counts.uncertain} uncertain · ${counts.to_validate} to validate · ${counts.missing} missing.
 Below, every entry whose state is not certain, with its notes.</div>
 <table><thead><tr><th>Source</th><th>Destination</th><th>State</th><th>Notes</th></tr></thead><tbody>${uniq.join("")}</tbody></table>

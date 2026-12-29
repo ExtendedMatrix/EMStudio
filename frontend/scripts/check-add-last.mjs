@@ -16,9 +16,10 @@ import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { skip } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
-const DIST = path.join(FE, "dist/index.html");
+const DIST = path.join(freshDist(), "index.html");
 let checks = 0;
 const ok = (c, what, info) => { assert.ok(c, `${what}${info ? ` — ${JSON.stringify(info).slice(0, 600)}` : ""}`); checks++; console.log(`  ✓ ${what}`); };
 

@@ -35,6 +35,7 @@ import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { part, skip } from "./esito.mjs";
+import { freshDist } from "./fresh-dist.mjs";
 
 const FE = new URL("..", import.meta.url).pathname;
 const SRC = path.join(FE, "src/");
@@ -328,7 +329,7 @@ const times = {};
 console.log(`check-no-cycle · pure + store: ${checks} checks ✓`);
 
 // ── 6 · the built page ───────────────────────────────────────────────────────
-const DIST = path.join(FE, "dist/index.html");
+const DIST = path.join(freshDist(), "index.html");
 async function loadPw() {
   for (const t of [process.env.PLAYWRIGHT_CORE, "playwright-core",
     new URL("../../.claude/wip/reports/2026-10-08-audit-interazioni/node_modules/playwright-core/index.js", import.meta.url).pathname]) {
