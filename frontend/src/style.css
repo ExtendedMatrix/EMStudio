@@ -1345,6 +1345,33 @@ html, body { overscroll-behavior: none; }
 .cont-form .cont-field { display: flex; flex-direction: column; gap: 3px; color: var(--text-muted); font-size: 11.5px; }
 .cont-form .cont-field select { font-size: 13px; color: var(--text); }
 .cont-form .cont-bar { display: flex; gap: 6px; justify-content: flex-end; }
+/* MICRO-PT146 · the simulation of an event: the bar below the scene, the marks of the pieces (told apart by their shape), the Inspector's lists */
+.scn-sim { flex: none; box-sizing: border-box; padding: 6px 10px; border-top: 1px solid var(--border); background: var(--bg-panel); color: var(--text); font-size: 12px; line-height: 1.35; display: flex; flex-direction: column; gap: 4px; }
+.scn-sim.hidden, .scn-sim-row.hidden { display: none; }
+.scn-sim-head { font-weight: 600; overflow-wrap: anywhere; }
+.scn-sim-row { display: flex; align-items: center; gap: 6px; }
+.scn-sim .eb-btn { border-color: var(--border); min-width: 34px; font-variant-emoji: text; }
+.scn-sim-range { flex: 1 1 80px; min-width: 60px; accent-color: var(--accent); }
+.scn-sim-time { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scn-sim-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.scn-sim-legend:empty, .scn-sim-say:empty { display: none; }
+.scn-sim-say { color: var(--text-muted); }
+.scn-sim-say.warn { color: var(--warn); }
+.sim-mark { display: inline-block; box-sizing: border-box; width: 11px; height: 11px; vertical-align: -1px; border: 1.5px solid currentColor; }
+.sim-mark[data-piece="found"] { background: currentColor; }
+.sim-mark[data-piece="hypothesised"] { border-style: dashed; }
+.sim-mark[data-piece="still"] { height: 5px; vertical-align: 1px; opacity: 0.6; background: currentColor; }
+.sim-mark[data-piece="missing"] { border-color: transparent; background: linear-gradient(45deg, transparent 43%, currentColor 43% 57%, transparent 57%), linear-gradient(-45deg, transparent 43%, currentColor 43% 57%, transparent 57%); }
+.insp-sim-link { display: flex; flex-direction: column; gap: 5px; margin: 5px 0; }
+.insp-sim-pick { max-width: 100%; min-height: 28px; font: inherit; color: var(--text); background: var(--bg-input, var(--bg-panel)); border: 1px solid var(--border); border-radius: var(--radius); }
+.insp-sim-change > summary { cursor: pointer; font-size: 12.5px; }
+.insp-sim-list { margin: 7px 0 0; font-size: 12.5px; }
+.insp-sim-head { font-weight: 600; }
+.insp-sim-list ul { margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.insp-sim-note { color: var(--text-muted); }
+.stamp-sim-params { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px 10px; }
+.stamp-sim-params label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+@media (pointer: coarse) { .scn-sim .eb-btn { min-width: 44px; min-height: 44px; } .scn-sim-range { height: 44px; } .insp-sim-pick, .insp-sim-change > summary, .insp-sim .insp-link { min-height: 44px; } }
 /* MICRO-PT145 · the working notes: the form, the Inspector, the plan of a recovery */
 .note-form .note-text { font: inherit; font-size: 13px; line-height: 1.4; color: var(--text); background: var(--bg-input, var(--bg-panel)); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; resize: vertical; min-height: 84px; }
 .insp-notes { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; align-items: flex-start; }

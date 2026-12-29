@@ -369,6 +369,9 @@ export interface SpaceSceneHandle {
   /** MICRO-GEO12 · the layers a plugin describes (`space.layer@1`, `plugin-layers.ts`):
    *  a third driver, drawn with or without a georeference */
   setLayers(g: GeoDriver | null): void;
+  /** MICRO-PT146 · the simulation of the event selected (`simulation-space.ts`): a fourth
+   *  driver, its bodies drawn over the epoch and gone with it */
+  setSimulation(g: GeoDriver | null): void;
   /** MICRO-GEOREF-GRAFO p.3 · the box of the models drawn (three's axes), null while none has come */
   contentBox(): [V3, V3] | null;
   /** MICRO-PX3 · «Annota superficie»: the triangles of a model (`rm:<id>`) that
@@ -846,7 +849,7 @@ function countSceneMutations(THREE: any): void {
  *  it (its reads — the camera, the boxes, the states — do not) */
 const WAKING_VERBS = ["update", "frame", "setCamera", "frameKeys", "setCursor", "frameCursor", "armBoxZoom", "armBoxSelect", "armLasso", "syncSketches",
   "selectSketch", "setSketchSelection", "focusTiles", "tilesPopover", "setView", "toggleOrtho", "centreScene", "startModal", "applyOverlays",
-  "setGeo", "setGis", "setLayers"] as const;
+  "setGeo", "setGis", "setLayers", "setSimulation"] as const;
 
 const SEL_ACTIVE = 0xffaa40;
 const SEL_OTHER = 0xf15800;
@@ -881,6 +884,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
   let geo: GeoDriver | null = null;
   let gis: GeoDriver | null = null;
   let plgLayers: GeoDriver | null = null;
+  let simulation: GeoDriver | null = null;
   let geoCtx: GeoCtx | null = null;
   /** MICRO-ME5 · the page draws from now on (the globe has a renderer of its own on the page) */
   let pageDraws: (why: string) => void = () => undefined;
@@ -1965,7 +1969,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         const { near, far: f0 } = clipPlanes(camera.position.distanceTo(controls.target), span());
         // MICRO-GEOGLOBO · with the globe, as far as the horizon
         // MICRO-D-GIS-DOCUMENTI · …and as far as the GIS layers drawn (a cadastre of a km)
-        const far = Math.max(f0, geo?.far() ?? 0, gis?.far() ?? 0, plgLayers?.far() ?? 0);
+        const far = Math.max(f0, geo?.far() ?? 0, gis?.far() ?? 0, plgLayers?.far() ?? 0, simulation?.far() ?? 0);
         if (Math.abs(camera.near - near) / near > 0.05 || camera.far !== far) {
           camera.near = near;
           camera.far = far;
@@ -5157,7 +5161,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         if (camWas[32] !== cw || camWas[33] !== ch) { camWas[32] = cw; camWas[33] = ch; moved = true; }
         return moved;
       };
-      const loading = (live: Live[]): boolean => !!(geo?.busy?.() || gis?.busy?.() || plgLayers?.busy?.()) || live.some((l) => l.layer.busy());
+      const loading = (live: Live[]): boolean => !!(geo?.busy?.() || gis?.busy?.() || plgLayers?.busy?.() || simulation?.busy?.()) || live.some((l) => l.layer.busy());
       const restWake = (e: Event) => {
         if (e.type === "keydown" || e.type === "keyup") {
           const d = renderer.domElement.ownerDocument;
@@ -5239,6 +5243,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         if (geo) geo.update();
         if (gis) gis.update();
         if (plgLayers) plgLayers.update();
+        if (simulation) simulation.update();
         if (!geo?.ownsPointer()) { level(); controls.update(); }
         const live = liveLayers();
         // MICRO-TILESET-CONTENITORE p.3 · the container's side at every frame, BEFORE the tiles
@@ -6314,6 +6319,8 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
         gis = null;
         plgLayers?.detach();
         plgLayers = null;
+        simulation?.detach();
+        simulation = null;
         dropPendingPick();
         for (const l of layers.values()) l.layer.dispose();
         layers.clear();
@@ -6645,6 +6652,7 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       if (geo) { pageDraws("the globe"); geo.attach(geoCtx); }
       if (gis) gis.attach(geoCtx);
       if (plgLayers) plgLayers.attach(geoCtx);
+      if (simulation) simulation.attach(geoCtx);
       rebuild();
       syncSketches();
       tick();
@@ -6722,6 +6730,12 @@ export function mountSpaceScene(host: HTMLElement, opts: SpaceSceneOptions): Spa
       if (g === plgLayers) return;
       plgLayers?.detach();
       plgLayers = g;
+      if (g && geoCtx) g.attach(geoCtx);
+    },
+    setSimulation: (g) => {
+      if (g === simulation) return;
+      simulation?.detach();
+      simulation = g;
       if (g && geoCtx) g.attach(geoCtx);
     },
   };

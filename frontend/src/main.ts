@@ -452,7 +452,7 @@ import { resolveRemote, type PreviewDeps, type RemotePreview, type WebMeta } fro
 import { httpSource } from "./tiles3tz";
 import { attachDigestPath, bridgeTree, isArchiveName, openArchive, position, recognise, servedSource, treeOfDrop, unionTree,
   type Position, type Recognised, type TreeSource } from "./tileset-drop";
-import { nodeBlobReady, nodeBlobUrl, ownedByNode, setNodeRoad, type FetchFailure } from "./node-road";
+import { RoadError, nodeBlobReady, nodeBlobUrl, nodeBytes, ownedByNode, setNodeRoad, type FetchFailure } from "./node-road";
 import { assetWhy, digestLocator, embargoUntil as embargoUntilOf, isDigestOnly, isRoomUrl, normDigest, rebaseRoomUrl, roomStoreBase, storeAddress, storeUrlOf, transitOf, transitPhrase, type AssetWhy, type Transit } from "./store-url";
 import { isRef3D, resolve3d } from "./embed3d";
 import { KEYMAP, filterKeymap, keysText, touchText } from "./keymap";
@@ -1573,6 +1573,10 @@ import { armDialog, askConfirm, askText, openDialog, tell } from "./app-dialog";
 import { NOTE_ABOUT, NOTE_AUTHOR, NOTE_BOX, NOTE_MIN, NOTE_TYPE, aboutEdgeId, authorEdgeId, freeBeside, isNote, isNoteType, nodeTitle,
   noteCorner, noteState, noteTitle, noteWrite, notesAbout, notesOf, seatNotes, type NoteState, type Rect as NoteRect } from "./notes";
 import { noteLineAt } from "./notes-canvas";
+// MICRO-PT146 · the simulation of an event: its shape, its pieces, its player in the Space
+import { EVENT_TYPE, GLB_MEDIA, SIMULATION_PARAMETERS, base64Of, eventShape, eventShapeParts, glbChoices, glbHead, isAnimated, parameterValue,
+  type EventShape, type PieceClass, type SimPieces } from "./simulation";
+import { mountSimSpace, type SimAsk, type SimSpace } from "./simulation-space";
 import { ConsentBook, consentLines, consentWire, embargoMaterial, isConsentRequest } from "./ai-consent";
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 import { onFirstVisible } from "./lazy";
@@ -6420,6 +6424,7 @@ function renderInspectorInto(host: HTMLElement): void {
     renderMediaStrip(host, owning, selectedId);          // MICRO-B-DOCUMENTI-MEDIA · its media, the strip
     renderDocKindLine(host, owning, selectedId);         // MICRO-UX2 p.08 · what kind of document it is (above the strip)
     renderCatalogueLine(host, owning, selectedId);       // …and a catalogue's state
+    renderSimulationPanel(host, owning, selectedId);     // MICRO-PT146 · an event: its simulation, the pieces
     renderPlacedLine(host, owning, selectedId);          // MICRO-PT113 · a model placed by hand: its scale, «Back to a document»
     renderPlacementState(host, owning, selectedId);      // MICRO-PT114 · scale, levelling, orientation, position; «Control points…»
     renderVisibleLine(host, owning, selectedId);         // MICRO-PT137 · «Shows: US 1, US 2» on a model, «Visible in: …» on a unit
@@ -24941,7 +24946,7 @@ async function bridgeUrl(): Promise<string> {
 /** The bridge level this editor expects (`BRIDGE_LEVEL` in tools/em_bridge.py). */
 // 93 = /py/session takes the commands' catalogue, /py/complete answers kinds and signatures, the `app` requests of em.app.space / workspaces / windows (MICRO-SEG02)
 // 105 = POST /work-lives, the works in time for the Work facet's bands (MICRO-PT92)
-const BRIDGE_LEVEL_WANTED = 120;   // 120 = POST /notes/export, /notes/plan, /notes/recover, the notes of a GraphML beside the document, the exports without notes (tools/em_notes.py, MICRO-PT145); 119 = POST /places/where, /places/pin-file, /places/export — «Dove sono i file», the fixed version of a file, the export to a folder (tools/em_places.py, MICRO-LF3); 118 = POST /repair/check and /repair/make, s3Dgraphy's repairer on a file's bytes (MICRO-RIP3); 117 = the model's key, address and node written with the bridge's secret when it has one; the AI routes stop the work of a page that has gone (MICRO-PT119); 116 = the bridge's texts on screen say «log in» for the node, never «sign in» (llm_provider, em_ai: MICRO-PT117); 115 = /training/open takes {id}, the training answers say their engine (tools/em_training.py ENGINE_VERSION, the same file the node runs: MICRO-PT110); 114 = /training/check reads the relation that implies the one asked, answers drawn (MICRO-PT105); 113 = the person's «yes» to a third party's service: the AI routes take ai_consent (with the secret), a 409 carries the question as `consent`, POST /ai-consent/no, /py/* take consents (MICRO-PT101); 112 = POST /graph/source-list, the list of the sources read against the graph and imported as one step (MICRO-PT99); 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
+const BRIDGE_LEVEL_WANTED = 121;   // 121 = POST /simulation/pieces, the bodies of an event's simulation by their names (tools/em_simulation.py, MICRO-PT146); 120 = POST /notes/export, /notes/plan, /notes/recover, the notes of a GraphML beside the document, the exports without notes (tools/em_notes.py, MICRO-PT145); 119 = POST /places/where, /places/pin-file, /places/export — «Dove sono i file», the fixed version of a file, the export to a folder (tools/em_places.py, MICRO-LF3); 118 = POST /repair/check and /repair/make, s3Dgraphy's repairer on a file's bytes (MICRO-RIP3); 117 = the model's key, address and node written with the bridge's secret when it has one; the AI routes stop the work of a page that has gone (MICRO-PT119); 116 = the bridge's texts on screen say «log in» for the node, never «sign in» (llm_provider, em_ai: MICRO-PT117); 115 = /training/open takes {id}, the training answers say their engine (tools/em_training.py ENGINE_VERSION, the same file the node runs: MICRO-PT110); 114 = /training/check reads the relation that implies the one asked, answers drawn (MICRO-PT105); 113 = the person's «yes» to a third party's service: the AI routes take ai_consent (with the secret), a 409 carries the question as `consent`, POST /ai-consent/no, /py/* take consents (MICRO-PT101); 112 = POST /graph/source-list, the list of the sources read against the graph and imported as one step (MICRO-PT99); 111 = em.ai in the Python session: /py/session takes room and ai {provider, model}, the models asked from EM Python and the plugins (MICRO-AI3); 110 = GET /llm-models, POST /set-llm-node: the models that are there, asked of the node, the OpenAI-compatible server or Ollama (MICRO-AI2); 109 = POST /validate answers chain_reversed, the changed_from drawn the other way proposed for turning (s3Dgraphy functional_units.changed_from_reversed, MICRO-PT98); 108 = POST /work-lives answers each work's evidence (s3Dgraphy functional_units.work_evidence): the closed work's border (MICRO-PT96); 107 = /training/open takes the catalogue's sha256, /training/check the sealed steps of format 2 (MICRO-PT95); 106 = POST /mapping-apply takes options {site_code | site_codes}, the site's code given once at import for the composed label (MICRO-PT94); 105 = (see tools/em_bridge.py); 104 = POST /mapping-desk, /mapping-propose, /mapping-rank, /mapping-plan, /mapping-preview, /mapping-home — the mapper in two windows (MICRO-PT83); 103 = POST /mapping-open and /mapping-write, the mapper as the desk of a mapping file: opened, its notes, written back (MICRO-PT68); 102 = POST /training/open and /training/check, the training's package read and its seven conditions asked of s3Dgraphy (MICRO-PT61); 101 = GET /orcid-name, the name of an ORCID iD for the dashboard of a study (MICRO-PT50); 100 = GET /llm-endpoint, POST /set-llm-endpoint, the OpenAI-compatible model's address (MICRO-AI1); 99 = /fs/pack-3tz and POST /jobs {kind: pack3tz} take textures {ktx2, side}: the tiles' pictures as KTX2 into <name>_ktx2_<side>.3tz (MICRO-ME3); 98 = /geo/tileset-frame takes ecef_heights, the heights of a TRUE ECEF root declared ellipsoidal or orthometric (MICRO-PF3b); 97 = POST /gis/store, a room's GIS file (a GeoJSON plan) handed to the bridge, kept by its sha256 and read with the pipeline of always (MICRO-FILE-DELLA-STANZA); 96 = POST /proxy-status, the proxy not drawn yet (MICRO-LG12); 95 = POST /obliteration, the diary of obliteration of a unit and its hints for the Inspector (MICRO-LG6); 94 = POST /visibility, the diary of visibility of a unit for the Inspector (MICRO-LG5); 93 = Python as in Blender (MICRO-SEG02); 92 = /graph/door takes acquisition (the survey that stamps the GIS sheets) and attach_to / site_name (the site, «Funzioni sperimentali») — the lab's door absorbed (MICRO-COR11); 91 = POST /graph/door-dosco, a DosCo folder through «Porta dentro…»: its rows planned, then brought in (s3Dgraphy door.dosco_plan / bring_in_dosco) (MICRO-COR06); 90 = GET /py/layer-image, the pictures of a plugin's layer of the Space (space.layer@1) served only from its own data folder (MICRO-GEO11); 89 = /extensions/repos/add|update take keys (a repository's minisign public keys: its index and archives signed or refused), the answers carry signed, signed_by, signature — the signature of a repository (MICRO-PL28); 88 = /py/compute, the values of the slots of phase 2 — an Inspector section, a column of the Tabular, the status bar, a declarative panel; /py/plugins carries the panels and the tools (MICRO-PL25); 87 = /extensions/repos/add|update take trust_reviews («Fidati delle revisioni di questo repository»), the answers carry verified and reviewed — the list of the reviewed (MICRO-PL24); 86 = /extensions/versions, /extensions/updates, /extensions/update-all, /extensions/use, /extensions/prune, /extensions/leftovers, /extensions/clean, /profiles/redeclare, /profiles/overlay's newer — the updates in «Estensioni» (MICRO-PL23); 85 = /extensions/repos*, /extensions/available, /extensions/online — the repositories of this machine in «Estensioni» (MICRO-PL22); 84 = /py/plugins {dev}, /py/plugins/dev, /py/plugins/reload — the plugins' development folder behind «Funzioni sperimentali» (MICRO-PL18); 83 = /py/plugins, /py/invoke, /py/checks — the plugins loaded from disk and their commands (MICRO-PL17); 82 = /py/history, the console's history of this machine, and a run's proofs (MICRO-PL16); 81 = /py/* — the Python session (em), behind the bridge's secret (MICRO-PL15); 80 = /profiles/overlay verifies a package's compiled sheets and gives their vocabularies; preview/install refuse a sheet edited after compiling (MICRO-PL11); 79 = /pose/* — an extractor of a community package placed on a model, a landmark set point by point, the declared combiners (MICRO-PL10); 78 = /extensions/* and /profiles/* — the extensions of this machine by parts, the overlay of a document's packages (MICRO-PL09); 77 = the vocabulary manager behind /vocab/* (versions, carriers, a package's vocabularies, tier C by hand, alignments, the log) (MICRO-PL02); 76 = POST /sheet/render takes a batch of records (MICRO-PL002); 75 = /vocab/* — the vocabularies installed on this machine (MICRO-U-VOCABOLARI-COME-FONT); 74 = /geo/crs-search, /geo/datum, /geo/datum-check, /geo/frame-fit — the card «Georeferenziazione» (MICRO-P-GEOREF-PER-GRAFO); 73 = POST /sheet/render, the A4 of a sheet by stratigraph-templates (MICRO-G-SCHEDE); 72 = GET /bucket/list (Archive › Files › Bucket), /graph/door takes a dropped tileset (packaging, digest, size, name_only) (MICRO-F-BUCKET-E-TILESET); 71 = /graph/door («Porta dentro…», s3Dgraphy door.bring_in) and /graph/master (a master replaced, a version promoted: s3Dgraphy master_swap) (MICRO-E-PORTA-VERSIONI-COLORI); 70 = /gis/raster-grid, /graph/gis-document, /graph/publishable, /gis/features shift + group_key (MICRO-D-GIS-DOCUMENTI); 69 = /graph/epoch-move, /graph/model-kind, /graph/container-links, /graph/containers ops leave, unpublish, unalternative, subcontainer (MICRO-TESTATE-COERENTI); 68 = GET /fs/thumb, the thumbnails' cache shared with EM Tools (MICRO-FOTO-DOCUMENTI-BBOX); 67 = /graph/containers new_document, op document, op align; /assets/list's containers (MICRO-SPAZIO-CONTAINER); 66 = /graph/containers (the containers by hand, the active alternative written in the graph) and /assets/versions/remove, /assets/textures/remove (versions removed where the graph cites them) (MICRO-ASSETS-LIVELLI); 65 = /assets/list reads a 3tz through one ZipFile, the phase «tiles», a sample over 50.000 tiles («stimato», «Misura tutto»), one measure per tileset, kept on disk (MICRO-ASSETS-3TZ); 64 = /geo/tileset-frame and /geo/frame take the GeoPositionNode's datum_operation (MICRO-DATUM-DICHIARATO); 63 = /geo/tileset-frame takes frame EPSG:4978, a true ECEF root into the study's CRS (MICRO-RIFINITURE); 62 = GET /machine/memory, the guard of memory (MICRO-MEMORIA-SESSIONE); 61 = /gis/inspect, /gis/features, /gis/surface, /graph/gis-ingest, /graph/landscape-surface, /graph/gis-contours (MICRO-GIS-BASE); 60 = /graph/add-version takes {profile, use_params}, apply_use and gltfpack name a version made for a use by its use, <model>@<use>[-<n>k] (MICRO-VERSIONI-PER-USO); 59 = a version already in versions/ refused with its path (409), POST /jobs {kind: variants, replace}, a variant named after its master (MICRO-CODA-VISTA-2); 58 = POST /jobs {step: cancel, by}, a job says who cancelled it (MICRO-CODA-VISTA); 57 = /assets/list reads a tileset's tiles by their heads (tileset.json or a .3tz, never the geometry) and passes them to s3Dgraphy: a tileset «ok» for a target only if its tiles fit the band, then it covers its meshes (MICRO-ARCHIVE-ASSET-3); 56 = POST/GET /fs/hydrate, the resolver never reads a file in the cloud (state in_cloud), /assets/list versions with cloud_paths — «Scarica e misura» (MICRO-TESTATA-CLOUD); 55 = GET /assets/progress, POST /assets/list {progress} — the first opening of Archive › Asset in phases with counters (MICRO-ARCHIVE-ASSET-2); 54 = /jobs/scheduler, POST /jobs {step: share}, a job's wait — the queue in parallel under a scheduler (MICRO-CODA-MULTICORE); 53 = POST /assets/list, Archive › Asset (MICRO-ARCHIVE-ASSET); 52 = /consolidate measured and verified against the stamps, /graph/register-new-version, /graph/tileset-master (MICRO-CONSOLIDA-2); 51 = /consolidate («Consolida per…»), /graph/compose-plan + POST /jobs {kind: blender, op: compose_graph} («Componi un .blend dal grafo», the room's files fetched by sha256), /graph/before-after (the check's before/after, «Aggiorna» = update_version in the background), /graph/tileset-whole (MICRO-BLEND-OFFICINA-3); 50 = /blend/compose-plan + POST /jobs {kind: blender, op: compose} (a working .blend for a profile, EM Tools' blend_compose), /blend/master-place (D5), blend_apply in the background with the graph's actions and their delta, /blend/open readonly (MICRO-BLEND-OFFICINA-2); 49 = /geo/fit-points, /geo/parse-points — the frame by points of «Fai entrare un asset» (MICRO-INGRESSO-ASSET-1); 48 = the .blend as a folder: POST /jobs {kind: blender, op: inventory | blend_apply}, /blend/session, /blend/open — read headless by EM Tools, checked against the graph, opened in Blender as a sidecar (MICRO-BLEND-OFFICINA-1); 47 = the profiles with E.D.'s names, the grid by groups with per-row params, a tileset suggested; /addons says what each add-on serves, Node.js an add-on of its own, Obj2Tiles from E.D.'s fork (MICRO-PREPARA-RITOCCHI); 46 = /optimize/profiles, /optimize/diagnose, /optimize/versions(/remove), POST /jobs {kind: blender, op: measure | apply_use} — a model prepared for a use, the same diagnosis as EM Tools' (MICRO-PREPARA-DIAGNOSI); 45 = /blender, POST /jobs {kind: blender} — Blender found, probed, used for the LOD set, the atlas, a .blend's object and «Prepare for a use» (MICRO-OTTIMIZZA-3); 44 = /fs/tileset, POST /jobs {kind: tileset} — Obj2Tiles and Cesium's validator as add-ons, a batch of tilesets in parallel under a memory ceiling, cancel by file (MICRO-OTTIMIZZA-2); 43 = /addons, /jobs (gltfpack as an add-on downloaded on request, every optimisation a background job), /fs/optimize with a preset, /graph/add-version (MICRO-OTTIMIZZA-1); 42 = /project-tree and /fs/optimize, the File window «alla Blender» (MICRO-ARCHIVIO-2); 41 = /web-meta, the Shelf's previews of web addresses (MICRO-ARCHIVIO-1); 40 = /geo/tileset-frame, a tileset's shift (MICRO tileset, shift e epoche); 39 = /fs/pack-3tz with `root`, the RealityScan pair (MICRO-TILESET-CARTELLA); 38 = /geo/crs-info, /geo/convert-shift (MICRO-GEOREF-GRAFO); 37 = HTTPS through em_net, /tiles/failures (MICRO-BRIDGE-CERTIFICATI); 36 = /tiles/*, /geo/* (MICRO-GEOGLOBO); 31 = /property-source (FONTE); 32 = /room-import, «Bring into a room» through the engine; 33 = /fs/write (MICRO-SPAZIO-3D); 34 = /fs/doc, /fs/probe (MICRO-PERCORSI-WINDOWS); 35 = /fs/collect, /health's pid (MICRO-WINDOWS-MODELLI)
 /** MICRO-INSTALLER-PULSANTE p.3 · the bridge that answers says its level; one
  *  that differs from BRIDGE_LEVEL_WANTED is said in the Log (its url, pid, since
  *  when) and in a notice — once per bridge. Asked at start, while the sidecar
@@ -54196,6 +54201,248 @@ function renderSketchInspector(host: HTMLElement, sketchId: string): void {
   host.appendChild(roads);
 }
 
+// ── MICRO-PT146 (E.D., 28 Dec 2026) · the simulation of an event (SE) ─────────
+// Its file is the SHAPE of the event (`simulation.ts`); the Space plays it while
+// the event is selected (`simulation-space.ts`); which body is a find, a
+// hypothesis, the scene, is s3Dgraphy's answer through the bridge.
+
+const simSpaces = new Map<string, SimSpace>();
+/** the last file read: the scene plays it, the head of it goes to the bridge */
+let simFile: { url: string; bytes: Promise<ArrayBuffer> } | null = null;
+function simBytes(url: string): Promise<ArrayBuffer> {
+  if (simFile?.url !== url) {
+    const mine = { url, bytes: nodeBytes(url) };
+    simFile = mine;
+    mine.bytes.catch(() => { if (simFile === mine) simFile = null; });
+  }
+  return simFile!.bytes;
+}
+function simFailed(e: unknown, name: string): string {
+  if (e instanceof RoadError) return t(e.why === "refused" ? "sim.refused" : "sim.missing", { x: name });
+  return t("sim.unreadable", { x: name, why: String(e instanceof Error ? e.message : e).slice(0, 160) });
+}
+function simUrlOf(s: EventShape): string | undefined {
+  const rd = (s.resource?.data ?? {}) as Record<string, unknown>;
+  return spaceFileUrl({ url: s.url, checksum: String(rd.checksum ?? ""), residency: rd.residency ? String(rd.residency) : undefined });
+}
+/** the pieces of an event's simulation: the last answer, asked again when the graph or the file changed */
+interface SimAnswer { store: DocumentStore; rev: number; url: string; pieces: SimPieces | null; why: string }
+const simAnswers = new Map<string, SimAnswer>();
+function simPiecesOf(eventId: string, url: string | undefined): { pieces: SimPieces | null; why: string } {
+  const st = store;
+  if (!st || !url) return { pieces: null, why: "" };
+  const had = simAnswers.get(eventId);
+  const same = had?.store === st && had.url === url;
+  if (same && had.rev === st.rev) return had;
+  const now: SimAnswer = { store: st, rev: st.rev, url, pieces: same ? had.pieces : null, why: t("sim.asking") };
+  simAnswers.set(eventId, now);
+  void (async () => {
+    let pieces: SimPieces | null = null, why = "";
+    let head: Uint8Array | null = null;
+    try { head = glbHead(await simBytes(url))?.head ?? null; } catch { /* the scene says why */ }
+    if (head) {
+      try {
+        const res = await fetch(`${await bridgeUrl()}/simulation/pieces`, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ doc: JSON.parse(st.toJSON()), event: eventId, glb: base64Of(head) }) });
+        const j = await res.json().catch(() => ({})) as { ok?: boolean; pieces?: SimPieces; error?: string };
+        if (res.ok && j.pieces) pieces = j.pieces;
+        else why = res.status === 404 ? t("sim.oldBridge") : t("sim.piecesFailed", { why: j.error ?? `HTTP ${res.status}` });
+      } catch { why = t("sim.noBridge"); }
+    }
+    if (simAnswers.get(eventId) !== now) return;
+    now.pieces = pieces;
+    now.why = why;
+    if (selectedId !== eventId) return;
+    for (const s of simSpaces.values()) s.refresh();
+    refreshInspector();
+  })();
+  return now;
+}
+/** what the Space plays: the event selected, when it has a file */
+function simAsk(): SimAsk | null {
+  const st = store;
+  const n = selectedId ? st?.node(selectedId) : undefined;
+  if (!st || n?.node_type !== EVENT_TYPE) return null;
+  const s = eventShape(st.doc.graph, n.id);
+  if (!s || (!s.resource && !s.url)) return null;
+  const url = simUrlOf(s);
+  const p = simPiecesOf(n.id, url);
+  return { eventId: n.id, name: String(n.name ?? n.id), url: url ?? null, ...(url ? {} : { why: t("sim.notHere", { x: s.url || String(s.resource?.name ?? "") }) }),
+    pose: poseOfNode(s.shapeId), pieces: p.pieces, piecesWhy: p.why };
+}
+function mountSimulation(host: HTMLElement, below: HTMLElement, handle: SpaceSceneHandle): SimSpace {
+  return mountSimSpace({ host, below, handle, ask: simAsk, bytes: simBytes, failed: simFailed, foundRgb: () => nodeMaterialRgb("SF") ?? null,
+    t: (k, v) => t(k, v), tn: (k, n) => tn(k, n), num: (v) => v.toLocaleString(getLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
+}
+/** a click on a body of the simulation: a find → its SF; another one says what it is (and the event stays selected) */
+function simClick(win: Win, q: { x: number; y: number; o: V3; d: V3; dbl: boolean }): boolean {
+  const sim = simSpaces.get(win.id);
+  if (!sim || shapeEditOf(win.id) || (spaceCoreTools.get(win.id) ?? "select") !== "select") return false;
+  const hit = sim.pick(q.o, q.d);
+  if (!hit) return false;
+  const host = winAreas.get(win.id)?.querySelector<HTMLElement>(".scn-host") as (HTMLElement & { __spaceHit?: (x: number, y: number) => { distance: number } | null }) | null | undefined;
+  const front = host?.__spaceHit?.(q.x, q.y);
+  if (front && front.distance < hit.distance - 1e-3) return false;   // a model or a proxy stands before it
+  if (q.dbl) return true;
+  if (hit.node) { simGoTo(hit.node); return true; }
+  sim.say(hit.cls ? t(`sim.is.${hit.cls}`, { x: hit.name }) : hit.name);
+  return true;
+}
+/** to a find: selected where one is, «Back» returns to the event */
+function simGoTo(nodeId: string): void {
+  if (!store?.node(nodeId)) { toast(t("toast.nodeGone")); return; }
+  pushView();
+  select(nodeId);
+}
+async function linkSimulation(eventId: string, from: { resourceId: string } | { file: File }): Promise<boolean> {
+  const st = store;
+  const ev = st?.node(eventId);
+  if (!st || !ev || refuseReadOnly()) return false;
+  const evName = String(ev.name ?? eventId);
+  const nodes: EmNode[] = [];
+  let resourceId: string, fileName: string, still = false;
+  if ("file" in from) {
+    const bytes = new Uint8Array(await from.file.arrayBuffer());
+    const glb = glbHead(bytes.buffer);
+    if (!glb) { toast(t("sim.notGlb", { x: from.file.name })); return false; }
+    still = !isAnimated(glb.json);
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const put = await writeProxyBytes(evName, bytes);
+    if (!put.ok) { toast(t("sim.linkFailed", { why: put.why })); return false; }
+    resourceId = st.newId();
+    fileName = put.rel;
+    nodes.push(addResource(null, { resourceId, name: paths.leafName(put.rel), kind: "proxy_model", tier: "distribution", residency: "resident",
+      files: [{ url: put.rel, checksum: `sha256:${digest}`, size_bytes: bytes.length, media_type: GLB_MEDIA }] }));
+  } else {
+    resourceId = from.resourceId;
+    fileName = String(st.node(resourceId)?.name ?? resourceId);
+  }
+  // the shape it has stays (its transform too), only its file changes
+  const cur = eventShape(st.doc.graph, eventId);
+  if (cur?.resource?.id === resourceId) return false;
+  const shapeId = cur?.shapeId ?? st.newId();
+  const edges: EmEdge[] = [{ id: `${shapeId}_has_linked_resource_${resourceId}`, source: shapeId, target: resourceId, edge_type: "has_linked_resource" } as EmEdge];
+  if (!cur) {
+    nodes.push({ id: shapeId, node_type: "semantic_shape", name: `${evName} simulation`, description: "", data: { type: "proxy" } } as unknown as EmNode);
+    edges.unshift({ id: `${eventId}_has_semantic_shape_${shapeId}`, source: eventId, target: shapeId, edge_type: "has_semantic_shape" } as EmEdge);
+  }
+  st.batch(() => {
+    if (cur) dropEventParts(st, eventShapeParts(st.doc.graph, cur, false));
+    st.addSubgraph(nodes, edges, { share: true });
+  });
+  simChanged(t("sim.linked", { x: evName, file: fileName }), eventId);
+  if (still) { toast(t("sim.linkedStill", { file: fileName })); logWarn(t("sim.linkedStill", { file: fileName })); }
+  return true;
+}
+function dropEventParts(st: DocumentStore, p: { nodes: string[]; edges: string[] }): void {
+  for (const id of p.edges) { const e = st.doc.graph.edges.find((x) => x.id === id); if (e) st.deleteEdge(e); }
+  for (const id of p.nodes) if (st.node(id)) st.deleteNode(id);
+}
+function unlinkSimulation(eventId: string): void {
+  const st = store;
+  const cur = st ? eventShape(st.doc.graph, eventId) : null;
+  if (!st || !cur || refuseReadOnly()) return;
+  st.batch(() => dropEventParts(st, eventShapeParts(st.doc.graph, cur, true)));
+  simChanged(t("sim.unlinked", { x: String(st.node(eventId)?.name ?? eventId) }), eventId);
+}
+function simChanged(msg: string, eventId: string): void {
+  logInfo(msg, [eventId]);
+  toastUndo(msg, store!);
+  spaceResident = null;
+  buildScenes();
+  draw();
+  refreshInspector();
+  refreshSurfaces("scene");
+}
+/** The Inspector of an event: the file of its simulation, the door to the Space, the pieces. */
+function renderSimulationPanel(host: HTMLElement, st: DocumentStore, id: string): void {
+  if (st !== store || st.node(id)?.node_type !== EVENT_TYPE) return;
+  const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = ""): HTMLElementTagNameMap[K] => {
+    const x = document.createElement(tag);
+    x.className = cls;
+    if (text) x.textContent = text;
+    return x;
+  };
+  const act = (k: string, label: string, run: () => void, cls = "insp-btn"): HTMLButtonElement => {
+    const b = mk("button", cls, label);
+    b.type = "button";
+    b.dataset.sim = k;
+    b.addEventListener("click", run);
+    return b;
+  };
+  const panel = mk("div", "insp-canvas insp-sim");
+  panel.dataset.simOf = id;
+  panel.appendChild(mk("h3", "insp-sect", t("sim.title")));
+  const g = st.doc.graph;
+  const shape = eventShape(g, id);
+  const linked = !!shape && !!(shape.resource || shape.url);
+  // the two ways to a file: one the graph has already, one of this computer
+  const chooser = (): HTMLElement => {
+    const box = mk("div", "insp-sim-link");
+    const list = glbChoices(g).filter((c) => c.id !== shape?.resource?.id);
+    if (list.length) {
+      const pick = mk("select", "insp-sim-pick");
+      pick.dataset.sim = "pick";
+      pick.setAttribute("aria-label", t("sim.pick"));
+      pick.appendChild(new Option(t("sim.pick"), ""));
+      for (const c of list) pick.appendChild(new Option(c.of ? `${c.name} · ${c.of}` : c.name, c.id));
+      pick.addEventListener("change", () => { if (pick.value) void linkSimulation(id, { resourceId: pick.value }); });
+      box.appendChild(pick);
+    }
+    const file = mk("input", "hidden");
+    file.type = "file";
+    file.accept = ".glb,model/gltf-binary";
+    file.dataset.sim = "file";
+    file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void linkSimulation(id, { file: f }); });
+    box.append(act("choose", t("sim.choose"), () => file.click()), file);
+    return box;
+  };
+  if (!linked) {
+    panel.append(mk("div", "insp-hint", t("sim.none")), chooser());
+    host.appendChild(panel);
+    return;
+  }
+  const p = simPiecesOf(id, simUrlOf(shape));
+  const line = mk("div", "insp-hint", [shape.resource ? String(shape.resource.name ?? "") : shape.url,
+    p.pieces?.duration != null ? t("sim.seconds", { s: p.pieces.duration.toLocaleString(getLocale(), { maximumFractionDigits: 2 }) }) : "",
+    p.pieces ? tn("sim.clips", p.pieces.clips.length) : ""].filter(Boolean).join(" · "));
+  line.dataset.sim = "file-line";
+  const bar = mk("div", "insp-actions");
+  bar.append(act("watch", t("sim.watch"), () => { if (spaceWindowForDoor()) { select(id); refreshSurfaces("scene"); } }),
+    act("unlink", t("sim.unlink"), () => unlinkSimulation(id)));
+  const change = mk("details", "insp-sim-change");
+  change.append(mk("summary", "", t("sim.change")), chooser());
+  panel.append(line, bar, change);
+  if (!p.pieces) { const w = mk("div", "insp-hint", p.why); w.dataset.sim = "why"; panel.appendChild(w); }
+  else {
+    const list = (k: PieceClass | "missing", rows: Array<{ name: string; node?: string; note?: string }>): void => {
+      if (!rows.length) return;
+      const box = mk("div", "insp-sim-list");
+      box.dataset.pieces = k;
+      const h = mk("div", "insp-sim-head");
+      const mark = mk("i", "sim-mark");
+      mark.dataset.piece = k;
+      h.append(mark, ` ${tn(`sim.n.${k}`, rows.length)}`);
+      h.title = t(`sim.what.${k}`);
+      const ul = mk("ul", "");
+      for (const r of rows) {
+        const li = mk("li", "");
+        if (r.node) { const b = act("go", r.name, () => simGoTo(r.node!), "insp-link"); b.dataset.go = r.node; li.appendChild(b); }
+        else li.appendChild(mk("span", "", r.name));
+        if (r.note) li.appendChild(mk("span", "insp-sim-note", ` · ${r.note}`));
+        ul.appendChild(li);
+      }
+      box.append(h, ul);
+      panel.appendChild(box);
+    };
+    list("found", p.pieces.found.map((f) => ({ name: f.name, node: f.node, note: f.in_unit ? "" : t("sim.notInUnit") })));
+    list("hypothesised", p.pieces.hypothesised.map((name) => ({ name })));
+    list("still", p.pieces.still.map((name) => ({ name })));
+    list("missing", p.pieces.missing.map((m) => ({ name: m.name, node: m.node })));
+  }
+  host.appendChild(panel);
+}
+
 /** Road 4 · in a unit's Inspector, under «Model the proxy»: the free sketches. */
 /** MICRO-PROVA-DEV47 p.5 · «Elimina il proxy»: the units' proxies taken away —
  *  the `geometry` property, the SemanticShape, its resource (`proxyPartsOf`) —
@@ -57566,7 +57813,8 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     handles: () => [...wallHandles(win.id), ...elevHandles(win.id), ...boxHandles(win.id), ...surfHandles(win.id), ...alignHandles(win.id)],
     onHandle: (e) => { if (e.refused) toast(t(`pt137.corner.${e.refused}`)); if (!alignOnHandle(win, e) && !elevOnHandle(win, e) && !boxOnHandle(win, e) && !surfOnHandle(win, e)) wallOnHandle(win, e); },
     // MICRO-PT126 · «Modifica forma»: its clicks, its box and lasso
-    editClick: (q) => shapeEditClick(win, q),
+    // MICRO-PT146 · …and a click on a body of the simulation shown
+    editClick: (q) => shapeEditClick(win, q) || simClick(win, q),
     editRegion: () => !!shapeEditOf(win.id),
     onEditRegion: (poly, shift) => shapeEditRegion(win, poly, shift),
     // MICRO-PX1c · «Agganciati agli spigoli»: a ring of rays around a click of «Dal prospetto»
@@ -57696,6 +57944,9 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     },
   });
   sceneHandles.set(win.id, handle);
+  // MICRO-PT146 · the simulation of the event selected, its bar below the scene
+  const simSpace = mountSimulation(host, col, handle);
+  simSpaces.set(win.id, simSpace);
   // MICRO-SPAZIO-COMPATTO p.4 · the view's name, the stats and the summary on
   // ONE small line at the top left (the summary a chip; its words on a click)
   const topline = document.createElement("div");
@@ -58906,6 +59157,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     paintHwInfo();
     gisSpace.refresh();
     layerSpace.refresh();
+    simSpace.refresh();
     placeBar();
     // p.3 · «when the bar is not enough»: the buttons wrapped (the bar is taller
     // than one row) or run past its edge → the menu, for this drawing
@@ -59291,7 +59543,7 @@ function mountScene(body: HTMLElement, win: Win): { refresh(): void; destroy(): 
     }, 12000);
   };
   refresh();
-  return { refresh, destroy: () => { gatherer.disconnect(); bar.removeEventListener("click", onBar); bar.remove(); tail.remove(); lead.remove(); if (sceneBars.get(win.id) === bar) sceneBars.delete(win.id); if (sceneTails.get(win.id) === tail) sceneTails.delete(win.id); if (sceneLeads.get(win.id) === lead) sceneLeads.delete(win.id); geoSpace.destroy(); if (pt92GeoOf.get(win.id) === geoSpace) pt92GeoOf.delete(win.id); gisSpace.destroy(); layerSpace.destroy(); if (layerSpaces.get(win.id) === layerSpace) layerSpaces.delete(win.id); spaceLayerSections.delete(win.id); visOpeners.delete(win.id); handle.dispose(); sceneHandles.delete(win.id); npanelRenderers.delete(win.id); sceneOverlayBtns.delete(win.id); spaceToolbarRenderers.delete(win.id); wallBarRenderers.delete(win.id); placeBarRenderers.delete(win.id); if (placing?.winId === win.id) placing = null; rowRO?.disconnect(); vpRO?.disconnect(); gatesWatch?.disconnect(); closeVpPop(); } };
+  return { refresh, destroy: () => { gatherer.disconnect(); bar.removeEventListener("click", onBar); bar.remove(); tail.remove(); lead.remove(); if (sceneBars.get(win.id) === bar) sceneBars.delete(win.id); if (sceneTails.get(win.id) === tail) sceneTails.delete(win.id); if (sceneLeads.get(win.id) === lead) sceneLeads.delete(win.id); geoSpace.destroy(); if (pt92GeoOf.get(win.id) === geoSpace) pt92GeoOf.delete(win.id); gisSpace.destroy(); simSpace.destroy(); if (simSpaces.get(win.id) === simSpace) simSpaces.delete(win.id); layerSpace.destroy(); if (layerSpaces.get(win.id) === layerSpace) layerSpaces.delete(win.id); spaceLayerSections.delete(win.id); visOpeners.delete(win.id); handle.dispose(); sceneHandles.delete(win.id); npanelRenderers.delete(win.id); sceneOverlayBtns.delete(win.id); spaceToolbarRenderers.delete(win.id); wallBarRenderers.delete(win.id); placeBarRenderers.delete(win.id); if (placing?.winId === win.id) placing = null; rowRO?.disconnect(); vpRO?.disconnect(); gatesWatch?.disconnect(); closeVpPop(); } };
 }
 
 /** MICRO tileset, shift e epoche (E.D. 25 Oct 2026) · the Inspector's «Frame»
@@ -70631,7 +70883,27 @@ function stampComposeBox(win: Win, listing: FsListing): HTMLElement {
       text("software", [sw.name, sw.version].filter(Boolean).join(" "), t("stamp2.softwareEg"),
            (v) => { const m = /^(.*?)\s+(v?\d[\w.\-]*)$/.exec(v.trim()); setSw(m ? { name: m[1], version: m[2] } : { name: v.trim(), version: "" }); }),
       "software"));
-    fields.appendChild(wrap(t("compose.parameters"),
+    // MICRO-PT146 · a simulation: what the library asks to run it again, one field each
+    // (a number is written as a number); anything else stays a note
+    if (draft.kind === "simulation") {
+      const box2 = document.createElement("div");
+      box2.className = "stamp-sim-params";
+      box2.dataset.field = "simulation";
+      for (const k of [...SIMULATION_PARAMETERS, "note"]) {
+        const lab = document.createElement("label");
+        lab.append(Object.assign(document.createElement("span"), { textContent: t(`sim.param.${k}`) }),
+          text(`param-${k}`, String(draft.parameters[k] ?? ""), k === "note" ? "" : t(`sim.param.${k}Eg`), (v) => {
+            const val = k === "note" ? v.trim() || null : parameterValue(v);
+            const { [k]: _was, ...rest } = draft.parameters;
+            draft.parameters = val === null ? rest : { ...rest, [k]: val };
+          }));
+        box2.appendChild(lab);
+      }
+      const w = document.createElement("div");
+      w.className = "stamp-field full";
+      w.append(Object.assign(document.createElement("span"), { textContent: t("sim.params") }), box2);
+      fields.appendChild(w);
+    } else fields.appendChild(wrap(t("compose.parameters"),
       text("parameters", draft.parameters.note ? String(draft.parameters.note)
              : Object.keys(draft.parameters).length ? JSON.stringify(draft.parameters) : "",
            t("stamp2.parametersEg"),

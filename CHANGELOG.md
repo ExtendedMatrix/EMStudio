@@ -10,6 +10,19 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **The fall, in the Space** (MICRO-PT146, 28 December 2026; E.D.; s3Dgraphy
+  1.6.0.dev251). A simulation is a document; the animated `.glb` made from it is
+  the shape of the event (SE). «Simulation» in the Inspector of an SE links one,
+  from the study or from the computer. With the SE chosen the Space has a bar
+  under the scene: start, play, pause, the position in seconds. Every animation
+  runs together, once, and rests on the end; with «reduce motion» it waits to be
+  asked. Out of the event the Space is as it was. The pieces are told apart as
+  s3Dgraphy says (`simulation_pieces`): found, solid, a click opens the find;
+  hypothesised, transparent with a dashed line; still; and the ones missing from
+  the simulation, listed. Without the bridge the fall plays all the same and the
+  lists say what is missing. An event is no longer among the units with a still
+  proxy. A stamp of the kind «Simulation» asks its parameters one by one. The
+  bridge is at level 121.
 - **The working notes** (MICRO-PT145, 28 December 2026; E.D.; s3Dgraphy
   1.6.0.dev251). The «Comment Node» of the EM manual is back: a pale yellow box
   with a text, for who cleans the data. «Add note…» on a node, on a warning and

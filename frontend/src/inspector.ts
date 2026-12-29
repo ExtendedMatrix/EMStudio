@@ -1837,7 +1837,8 @@ export function renderInspector(
   // MICRO-INSPECTOR-SEZIONI p.1 · …and made: «Model the proxy in Blender» is a
   // verb on the proxy, so it is drawn here, under the proxy it would make (it
   // sat above, between «Continuity» and «Open with…»)
-  if (nodeId && (cb.renderProxy || cb.onCommand)) {
+  // MICRO-PT146 · an event has no proxy: its shape is its simulation, a section of its own
+  if (nodeId && node.node_type !== "SE" && (cb.renderProxy || cb.onCommand)) {
     const panel = el("div", "insp-canvas insp-proxy");
     panel.appendChild(el("h3", "insp-sect", t("px.title")));
     const body = el("div");

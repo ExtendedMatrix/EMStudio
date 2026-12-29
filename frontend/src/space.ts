@@ -596,7 +596,9 @@ export function buildSpace(
   // proxies: unit → property(geometry) → shape (→ resource)
   const proxies = new Map<string, SpaceProxy>();
   for (const u of nodes) {
-    if (!opts.isUnit(u.node_type)) continue;
+    // MICRO-PT146 · an event (SE) is no unit: its shape is the bodies that move in
+    // its simulation (`simulation.ts`), never a proxy, in a converted graph either
+    if (!opts.isUnit(u.node_type) || u.node_type === "SE") continue;
     for (const pid of outOf(u.id, "has_property")) {
       const p = byId.get(pid);
       if (p?.node_type !== "property" || str(dataOf(p).property_type) !== GEOMETRY_PROPERTY_TYPE) continue;
@@ -666,7 +668,8 @@ export function buildSpace(
     // to model, so it is neither counted nor listed without a proxy
     const out = [...p.born, ...p.survive.map((x) => x.id)].filter((id) => {
       const t = byId.get(id)?.node_type;
-      return opts.isUnit(t) && classOf(t) !== "ContinuityNode";
+      // …nor is an event (MICRO-PT146)
+      return opts.isUnit(t) && t !== "SE" && classOf(t) !== "ContinuityNode";
     });
     unitsMemo.set(epochId, out);
     return out;
