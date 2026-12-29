@@ -21,7 +21,8 @@ import { isStratigraphicType, nodeLabel, propertyLabel, typesOfClass } from "./r
 import { RELATION_CLAIMS } from "./table-views";
 import { sha1 } from "./sha1";
 import { epochsInTreeOrder } from "./outline";
-import { isMoved, provIndex, resolveProvenance, type ProvRule } from "./provenance";
+import { eventEpochs } from "./doc-dating";
+import { isMoved, provIndex, resolveProvenance, unitLife, type ProvRule } from "./provenance";
 import { t } from "./i18n";
 import { nextDocumentName } from "./naming";
 import { hasRangeKey, rangeShown, rangeUnit } from "./value-range";
@@ -187,7 +188,8 @@ export function buildTable(
       // the limit of an epoch is not an end (MICRO-C-CORREZIONI-ED): «limite
       // dell'epoca II A.D.», not «da II A.D.»
       const from = open ? t("pv.untilToday") : !p.level || p.level === "node" ? ""
-        : moved ? t("pv.status.moved", { unit: pix.name(p.origin) })
+        // the unit that takes its place, not the event that dates it (MICRO-PT148)
+        : moved ? t("pv.status.moved", { unit: pix.name(unitLife(pix, id).successor ?? p.origin) })
         : p.bound === "epoch_limit" ? t("pv.limitOf", { epoch: pix.name(p.limit_of ?? p.origin) })
           : t("pv.from", { node: pix.name(p.origin) });
       meta[key] = { inherited: !!p.level && p.level !== "node", level: p.level ?? "", origin: p.origin ?? "", from,
@@ -216,8 +218,17 @@ export function buildTable(
       },
       ...pvColumns(),
     ];
+    // MICRO-PT148 p.2 · an event stands in the epoch of its date: read, not written
+    const events = eventEpochs(store.doc);
     const rows: Row[] = units.map((n) => {
       const pv = pvCells(n.id);
+      const ev = events.get(n.id);
+      if (ev && ev.rule !== "declared") {
+        const name = str(byId.get(ev.epoch)?.name) || ev.epoch;
+        const from = t(ev.rule === "date" ? "ep.byDate" : "ep.byNearest", { year: String(ev.year) });
+        pv.cells.EPOCH = name;
+        pv.meta.EPOCH = { inherited: true, level: "date", origin: ev.epoch, from, title: `${name}: ${from}` };
+      }
       const cells: Record<string, string> = {
         ID: str(n.name) || n.id,
         TYPE: n.node_type,

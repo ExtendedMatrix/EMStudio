@@ -21,7 +21,7 @@
 import { LAB } from "./features";
 import type { EmDocument, EmNode } from "./types";
 import { composedPropertyName } from "./naming";
-import { documentDating, entityEpoch, epochBounds, topEpochOf } from "./doc-dating";
+import { documentDating, entityEpoch, epochBounds, eventEpochs, topEpochOf } from "./doc-dating";
 import { epochsInTreeOrder } from "./outline";
 import { RULE_MISSING, RULE_UNCONTROLLED, vocabularyRows, type VocabSection } from "./vocab-terms";
 import { absentUnits } from "./absent-units";
@@ -548,8 +548,10 @@ export function issues(src: IssueSources): Issue[] {
     if (eps.some((e) => authoredBy(e.target))) return true;
     return graphScopeAuthor();
   };
+  // MICRO-PT148 · an event with a date has its epoch: nothing is missing
+  const events = eventEpochs(doc);
   for (const n of nodes) {
-    if (src.isUnit(n.node_type) && !hasOut.get(n.id)?.has("has_first_epoch"))
+    if (src.isUnit(n.node_type) && !hasOut.get(n.id)?.has("has_first_epoch") && !events.has(n.id))
       push({ node: n.id, sev: "warn", rule: "epoch",
              txt: t("issues.noEpoch", { n: name(n.id) }),
              ...(fx.assignEpoch && epochs.length ? { fix: { kind: "pick" as const, placeholder: t("issues.fixEpoch"),

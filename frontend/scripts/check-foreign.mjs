@@ -149,11 +149,14 @@ if (B) {
   await page.evaluate((d) => window.__EM_DRAG__.openAt(d, "/tmp/simx.em.json"), clone(simx));
   // the file's graphs in the Outliner (the canvas of a study of six nodes may hold
   // fewer than two drawn: the unknown types are not the Matrix's)
-  await page.waitForFunction(() => (window.__toasts ?? []).some((x) => x.includes("non conosce")), null, { timeout: 60000 }).catch(() => {});
+  await page.waitForFunction(() => /non conosce/.test(document.getElementById("notices")?.textContent ?? ""), null, { timeout: 60000 }).catch(() => {});
   await page.waitForTimeout(1500);
   const toasts = await page.evaluate(() => window.__toasts);
-  eq(toasts.filter((x) => x.includes("non conosce")).length, 1, "the page: one warning at the opening");
-  eq(toasts.some((x) => /colour scheme .* not used, kept/.test(x) && !x.includes("non conosce")), false, "the page: the kept scheme said in the same warning");
+  // MICRO-PT148 p.5 · the warning is a notice that stays, no longer a toast
+  const notices = await page.evaluate(() => [...document.querySelectorAll("#notices .notice")].map((x) => x.textContent));
+  eq(notices.filter((x) => x.includes("non conosce")).length, 1, "the page: one warning at the opening");
+  eq(notices.some((x) => /colour scheme .* not used, kept/.test(x)), true, "the page: the kept scheme said in the same warning");
+  eq(toasts.some((x) => /non conosce|not used, kept/.test(x)), false, "the page: …and not in a toast too");
   const dl = page.waitForEvent("download", { timeout: 20000 });
   await page.keyboard.press("Meta+s");
   const saved = JSON.parse(readFileSync(await (await dl).path(), "utf8"));

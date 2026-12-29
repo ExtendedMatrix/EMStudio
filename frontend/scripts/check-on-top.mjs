@@ -19,6 +19,17 @@ let checks = 0;
 const fails = [];
 const ok = (c, what, d) => { if (c) checks++; else fails.push(what); console.log(`  ${c ? "✓" : "✗"} ${what}${!c && d !== undefined ? ` — ${JSON.stringify(d).slice(0, 1200)}` : ""}`); };
 const B = await bench("check-on-top");
+/** the Matrix at rest (`matrixSettled`), three readings running: a fixed wait read a group mid-slide
+ *  when the computer was busy (MICRO-PT148: 4 runs in 10, on PT147's code) */
+async function rest(page, ms) {
+  await page.waitForTimeout(ms);
+  await page.waitForFunction(() => {
+    const s = window.__EM_DRAG__.matrixSettled(), still = !!s && s.view && !s.pending && !s.sliding;
+    window.__still = still ? (window.__still ?? 0) + 1 : 0;
+    return window.__still >= 3;
+  }, null, { timeout: 30000, polling: 100 });
+  await page.evaluate(() => { window.__still = 0; });
+}
 
 async function onTop() {
   const { page, errors } = await B.open({ width: 1440, height: 900 });
@@ -99,9 +110,9 @@ async function below(kind) {
   graph.edges.push({ id: "pt147_e", source: "pt147_u", target: "pt147_ep", edge_type: "has_first_epoch" });
   const { page, errors } = await B.open({ width: 1440, height: 900, with: doc0 });
   const H = (fn, arg) => page.evaluate(fn, arg);
-  await page.waitForTimeout(1200);
+  await rest(page, 1200);
   await H(() => window.__EM_DRAG__.reflowAll());
-  await page.waitForTimeout(2500);
+  await rest(page, 2500);
   const read = () => H(() => ({ lanes: window.__EM_DRAG__.lanes().map((l) => ({ id: l.id, y: Math.round(l.y), h: Math.round(l.h) })), groups: window.__EM_DRAG__.groupBoxes() }));
   const doc = () => H(() => window.__EM_DRAG__.docJson());
   const a = await read();
@@ -119,7 +130,7 @@ async function below(kind) {
       return JSON.stringify(E.filter?.((e) => /epoch/.test(e.edge_type)).map((e) => `${e.source}|${e.edge_type}|${e.target}`).sort() ?? Object.values(E).flat().filter((e) => /epoch/.test(e.edge_type ?? "")).length); }, g.id);
     const e0 = await epochs(), d0 = await doc();
     await H(([x, y, w, h]) => window.__EM_DRAG__.frameWorld(x, y, w, h), [g.x - 100, g.y - 30, g.w + 200, next.y + next.h - g.y + 60]);
-    await page.waitForTimeout(400);
+    await rest(page, 400);
     const s = (await read()).groups.find((x) => x.id === g.id);
     const vp = await H(() => window.__EM_SCENE__().vp);
     const cv = await H(() => { const c = [...document.querySelectorAll("canvas")].find((c) => c.getBoundingClientRect().width > 300).getBoundingClientRect(); return { x: c.x, y: c.y }; });
@@ -129,7 +140,7 @@ async function below(kind) {
     await page.mouse.move(px, py); await page.mouse.down(); await page.keyboard.down("Alt");
     for (let k = 1; k <= 10; k++) await page.mouse.move(px, py + (dy * k) / 10);
     await page.mouse.up(); await page.keyboard.up("Alt");
-    await page.waitForTimeout(600);
+    await rest(page, 600);
     const b = await read(), gb = b.groups.find((x) => x.id === g.id);
     ok(b.lanes[i].h <= mine.h + 1, `p.2 ${kind} · its own band does not grow (${mine.h} → ${b.lanes[i].h})`);
     ok(Math.abs(b.lanes[i + 1].h - next.h) <= 1 && Math.abs((b.lanes[i + 1].y - b.lanes[i].y) - b.lanes[i].h) <= 1, `p.2 ${kind} · …the band under it stays under it, as tall as before (${next.h} → ${b.lanes[i + 1].h})`, await H((y) => window.__EM_SCENE__().nodes.map((id) => ({ id, b: window.__EM_DRAG__.sceneOf(id), n: window.__EM_DRAG__.node(id) }))
@@ -140,7 +151,7 @@ async function below(kind) {
     ok(e0 === e1, `p.2 ${kind} · no epoch changed, of the group nor of the units`);
     if (SHOTS) { await page.mouse.move(px, py + dy); await page.waitForTimeout(400); await page.screenshot({ path: path.join(SHOTS, "2-fascia-dopo.png") }); }
     await H(() => window.__EM_DRAG__.undo());
-    await page.waitForTimeout(600);
+    await rest(page, 600);
     const c = await read(), gc = c.groups.find((x) => x.id === g.id);
     ok(!gc.pinned && !gc.outOfLane && Math.abs(gc.y - g.y) < 1 && JSON.stringify(c.lanes) === JSON.stringify(a.lanes), `p.2 ${kind} · one undo: the group and the bands as before`, { y: [g.y, gc.y] });
     ok(d0 === await doc(), `p.2 ${kind} · …and the document is byte for byte the one of before`);

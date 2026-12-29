@@ -11,10 +11,12 @@
  * Two readings are ASSERTIONS of the graph, never inferences:
  *  · the nesting of epochs is `has_sub_epoch` (the importer's assertion,
  *    `unified_xlsx_importer.py`), never "this span sits inside that one";
- *  · a unit's epoch is its `has_first_epoch` target.
+ *  · a unit's epoch is its `has_first_epoch` target; a dated EVENT (SE) stands
+ *    in the epoch of its date, as in the Matrix (`doc-dating.eventEpochs`).
  * The dates only ORDER siblings (newest first, like the lanes: invariant 4).
  */
 import type { EmDocument, EmNode } from "./types";
+import { eventEpochs } from "./doc-dating";
 
 export interface OutlineUnit {
   node: EmNode;
@@ -33,7 +35,7 @@ export interface OutlineEpoch {
 
 export interface Outline {
   epochs: OutlineEpoch[];
-  /** stratigraphic units with no `has_first_epoch` */
+  /** stratigraphic units with no `has_first_epoch`, events with no date either */
   unplaced: OutlineUnit[];
 }
 
@@ -126,6 +128,8 @@ export function buildOutline(
       members.set(e.target, [...(members.get(e.target) ?? []), e.source]);
     }
   }
+
+  for (const [id, e] of eventEpochs(doc)) if (byId.has(id) && byId.has(e.epoch)) firstEpoch.set(id, e.epoch);
 
   const units = nodes.filter((n) => isUnit(n.node_type));
   const unitIds = new Set(units.map((u) => u.id));

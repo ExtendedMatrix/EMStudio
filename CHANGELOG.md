@@ -230,6 +230,22 @@ reports and grouped by stage, at the end of the file («Before 16 October
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
 ### Fixed
+- **An event is where its date says, in every view** (MICRO-PT148, 28 December
+  2026; E.D.). A dated SE stands in the epoch that holds its date, in the Matrix,
+  the Outliner, the Table, the search and the Inspector: the rule is s3Dgraphy's
+  `entity_epoch`. Until now the Matrix placed it beside its neighbours without
+  reading the date, and the Outliner said «No epoch». The end of a unit names the
+  unit that takes over, not the event.
+- **No arrow points up at the end of a life** (MICRO-PT148). A virtual unit ended
+  by a newer one carried a dotted mark with a black tip upwards: it was not in the
+  visual rules, and it is gone. The arrow of `changed_from` points down as before.
+- **The hourglass and its name are always readable** (MICRO-PT148): the PD chip
+  and the warning stand beside the glyph, and the frame of the selection ends
+  above the name.
+- **What was not carried stays on the page** (MICRO-PT148). The summary of a
+  Turtle export and the single warning at the opening of a file remain until
+  closed, in a band of their own above the status bar: nothing covers them, and
+  they cover nothing.
 - **«⌖» and the dotted line count rotation and scale** (MICRO-PT140): the centre
   of a turned block lands on the 3D cursor.
 - **Control points from Metashape** (MICRO-PT140). An excluded point shows as

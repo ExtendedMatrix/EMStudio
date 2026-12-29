@@ -1274,7 +1274,7 @@ import {
 import { PD_CELL } from "./views/pd-arrange";
 import { isPatternType } from "./pattern-canvas";
 import { setSmoothPref, smoothPref } from "./smooth-normals";
-import { documentDating, entityEpoch, epochBounds, topEpochOf } from "./doc-dating";
+import { documentDating, entityEpoch, epochBounds, eventEpochs, topEpochOf } from "./doc-dating";
 import { BADGE_RULES } from "./funnel";
 import { cleanRedundant, provIndexOf, provTitle, renderInheritedEpochs } from "./provenance-ui";
 import { datingWarnings, epochAttribution, isLifeBearing, isMoved, provIndex, redundancyReport, resolveProvenance, unitLife, unitState } from "./provenance";
@@ -3448,6 +3448,32 @@ function toastButton(label: string, run: () => void): void {
     if (toastEl.classList.contains("hidden")) { const next = afterAsk.shift(); if (next) next(); }
   });
   toastEl.append(" ", btn);
+}
+/** MICRO-PT148 p.5 (E.D.: nothing is lost in silence) · what must be READ: it stays
+ *  until the person closes it, in a band of its own above the status bar: no other
+ *  message covers it, and it covers no button.
+ *  `key`: the same thing said again (the same file exported twice) takes the
+ *  place of what it said before. */
+function notice(key: string, title: string, lines: string[]): void {
+  const host = document.getElementById("notices");
+  if (!host || !lines.length) return;
+  const box = document.createElement("div");
+  box.className = "notice";
+  box.dataset.notice = key;
+  const text = document.createElement("div");
+  text.className = "notice-text";
+  const head = document.createElement("b");
+  head.textContent = title;
+  text.append(head, ...lines.map((l) => { const p = document.createElement("p"); p.textContent = l; return p; }));
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "insp-btn notice-close";
+  close.textContent = t("notice.close");
+  close.addEventListener("click", () => box.remove());
+  box.append(text, close);
+  const old = [...host.children].find((x) => (x as HTMLElement).dataset.notice === key);
+  old?.remove();
+  host.prepend(box);   // the last one said is the one in sight
 }
 function toast(msg: string): void {
   setQuestionAside();
@@ -11878,9 +11904,17 @@ function matrixViewInput(doc: EmDocument): { v: ReturnType<typeof filteredView>;
   const extra = doc.graph.edges.filter((e) => both(e)
     && !seen.has(`${e.source}|${e.target}|${e.edge_type}`)
     && !edgeRemoved(e));
+  // MICRO-PT148 p.2 · a dated EVENT with the year em-core places it by: its date is
+  // a property, closed in the «PD» tablet and so not among these nodes, and the SE
+  // fell in the lane of its neighbours whatever its date (one of 200 in «300–600»)
+  const events = eventEpochs(doc);
+  const dated = nodes.map((n) => {
+    const y = events.get(n.id)?.year;
+    return y == null ? n : { ...n, data: { ...n.data, absolute_time_start: y } } as EmNode;
+  });
   const subGraph = {
     ...doc.graph,
-    nodes: [...nodes, ...epochs],
+    nodes: [...dated, ...epochs],
     edges: [...kept, ...extra],
   } as EmDocument["graph"];
   return { v, drawn, subGraph };
@@ -12778,10 +12812,13 @@ function loadContainerDocument(
     logError(`${sourceName}: ${parsed.warnings[0] ?? "not an .em.json document"}`);
     return;
   }
-  for (const w of parsed.warnings) toast(w);
-  // MICRO-PT144 (EXT1, EXT2) · the one warning of what is not known (and kept)
-  // stays in the Log too: a toast that follows (the studies of the file) covers it
-  if (parsed.keptSaid) logWarn(parsed.keptSaid);
+  for (const w of parsed.warnings) if (w !== parsed.keptSaid) toast(w);
+  // MICRO-PT144 (EXT1, EXT2) · the one warning of what is not known (and kept), in
+  // the Log too; MICRO-PT148 · it stays until it is closed
+  if (parsed.keptSaid) {
+    logWarn(parsed.keptSaid);
+    notice(`open:${path ?? sourceName}`, t("notice.opened", { name: sourceName }), [parsed.keptSaid]);
+  }
 
   if (opts.additive) {
     // Integrate later: the graphs already open stay, the incoming ones are added
@@ -19145,6 +19182,9 @@ function renderEpochMoves(id: string): HTMLElement | null {
     mine = epochsOfNode(st.doc, id);
     if (kind === "unit") first = st.doc.graph.edges.find((e) => e.source === id && e.edge_type === "has_first_epoch")?.target ?? null;
   }
+  // MICRO-PT148 p.2 · a dated event stands in the epoch of its date, whatever is
+  // declared: said, as the Matrix draws it, without gestures that would not move it
+  const ev = n.node_type === "SE" ? eventEpochs(st.doc).get(id) : undefined;
   const sec = document.createElement("div");
   sec.className = "insp-epochs";
   sec.dataset.epochMoves = id;
@@ -19153,6 +19193,14 @@ function renderEpochMoves(id: string): HTMLElement | null {
   h.textContent = t("ep.sect");
   h.append(" ", helpGlyph(t(kind === "group" ? "ep.helpGroup" : kind === "rm" ? "ep.helpRm" : "ep.helpUnit"), "epoch-moves"));
   sec.appendChild(h);
+  if (ev && ev.rule !== "declared") {
+    const p = document.createElement("p");
+    p.className = "insp-hint";
+    p.dataset.epochByDate = ev.epoch;
+    p.textContent = `✓ ${String(st.node(ev.epoch)?.name ?? ev.epoch)} · ${t(ev.rule === "date" ? "ep.byDate" : "ep.byNearest", { year: String(ev.year) })}`;
+    sec.appendChild(p);
+    if (ev.rule === "date") return sec;
+  }
   const list = document.createElement("div");
   list.className = "insp-ep-list";
   // MICRO-TESTATE-COERENTI p.10b (E.D., dev.121: «RMSF for ME_PRATO_LOD1», no epoch,
@@ -21332,6 +21380,8 @@ function firstEpochs(st: DocumentStore): Map<string, string> {
   const out = new Map<string, string>();
   for (const e of st.liveEdges())
     if (e.edge_type === "has_first_epoch" && !out.has(e.source)) out.set(e.source, e.target);
+  // MICRO-PT148 · a dated event is in the epoch of its date: the date written, it follows
+  for (const [id, e] of eventEpochs(st.doc)) out.set(id, e.epoch);
   return out;
 }
 
@@ -29156,7 +29206,10 @@ document.getElementById("btn-ttl")!.addEventListener("click", async () => {
       URL.revokeObjectURL(a.href);
       toast(t("io.exported", { fmt: "Turtle" }));
     }
-    if (exportSaid.length) { logInfo(exportSaid.join(" ")); toast(exportSaid.join(" ")); }
+    if (exportSaid.length) {
+      logInfo(exportSaid.join(" "));
+      notice(`export:${filename}`, t("notice.exported", { name: filename }), exportSaid);
+    }
     sayNotesOut(out);
   } catch {
     toast(bridgeUnreachable());

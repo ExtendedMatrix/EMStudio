@@ -1,4 +1,5 @@
 import type { EmDocument, EmNode } from "./types";
+import { eventEpochs } from "./doc-dating";
 import { rangeShown } from "./value-range";
 
 import { liveNodes } from "./crdt";
@@ -70,6 +71,8 @@ export function searchGraph(doc: EmDocument | null, query: string, limit = 14,
     }
     else if (e.edge_type === "has_first_epoch" && !epoch.has(s.id)) epoch.set(s.id, d);
   }
+  // MICRO-PT148 · a dated event is found by the epoch of its date
+  for (const [id, e] of eventEpochs(doc)) { const d = byId.get(e.epoch); if (d) epoch.set(id, d); }
   const hits: Array<SearchHit & { rank: number; kind: number }> = [];
   for (const n of nodes) {
     const unit = n.node_type === "property" ? ownerOf.get(n.id) : undefined;

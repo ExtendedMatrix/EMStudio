@@ -20,6 +20,7 @@
  * derived state, and its provenance is the stratigraphic relations themselves.
  */
 import { isLifeBearing, provIndex, unitLife, type ProvIndex } from "./provenance";
+import { eventEpochs } from "./doc-dating";
 import { rangeShown } from "./value-range";
 import type { EmDocument, EmNode } from "./types";
 import type { FacetDef, FacetRow, FacetValue } from "./facets";
@@ -73,6 +74,8 @@ export interface Index {
   inn: (id: string, type: string) => string[];
   /** the provenance index of the document, built on first use (a unit's life) */
   life?: () => ProvIndex;
+  /** the epoch a node is born in; of a dated event, the one of its date */
+  epochOf: (id: string) => string | undefined;
 }
 
 export function indexOf(ctx: ViewCtx): Index {
@@ -88,7 +91,9 @@ export function indexOf(ctx: ViewCtx): Index {
     i.set(ki, [...(i.get(ki) ?? []), e.source]);
   }
   let prov: ProvIndex | null = null;
+  const events = eventEpochs(ctx.doc);
   return {
+    epochOf: (id) => events.get(id)?.epoch ?? o.get(`${id}|has_first_epoch`)?.[0],
     life: () => (prov ??= provIndex(ctx.doc)),
     byId,
     out: (id, type) => o.get(`${id}|${type}`) ?? [],
@@ -257,7 +262,7 @@ export function chronRows(ctx: ViewCtx, ix: Index,
                           chron: Record<string, ChronEntry> | null = null): ChronRow[] {
   return ctx.nodes.filter((n) => ctx.isUnit(n.node_type)).map((n) => ({
     node: n,
-    epoch: nameOf(ix, ix.out(n.id, "has_first_epoch")[0]),
+    epoch: nameOf(ix, ix.epochOf(n.id)),
     written: writtenStart(ix, n.id),
     finds: fromFinds(ix, n.id),
     chron: chron?.[n.id] ?? null,
@@ -280,7 +285,7 @@ function aiNamed(ix: Index, id: string): boolean {
 }
 
 export function unitFacts(ix: Index, warned: Set<string>, n: EmNode): FacetRow {
-  const ep = ix.out(n.id, "has_first_epoch")[0];
+  const ep = ix.epochOf(n.id);
   const state: string[] = [];
   if (propsOf(ix, n.id).length || ix.out(n.id, "has_paradata_nodegroup").length) state.push("pd");
   if (warned.has(n.id)) state.push("warn");
@@ -435,7 +440,7 @@ export interface UnitCard {
 export function unitCards(ctx: ViewCtx, ix: Index, ids: Set<string>): UnitCard[] {
   return ctx.nodes.filter((n) => ctx.isUnit(n.node_type) && ids.has(n.id)).map((n) => ({
     node: n,
-    epoch: nameOf(ix, ix.out(n.id, "has_first_epoch")[0]),
+    epoch: nameOf(ix, ix.epochOf(n.id)),
     hasPd: ix.out(n.id, "has_paradata_nodegroup").length > 0,
     chains: propsOf(ix, n.id).map((p) => chainOf(ix, p)),
   }));

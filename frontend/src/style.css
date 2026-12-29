@@ -3197,6 +3197,30 @@ body.sync-active #footer-brand #em-version {
    these into the focused area on every focus change would be `#canvas-wrap`
    rebuilt under another name. */
 
+/* MICRO-PT148 · the notices to be read: a band in the flow, between the work and the
+   status bar. They stay until closed, so they take their own room and cover nothing */
+#notices { flex: none; display: flex; flex-direction: column; gap: 4px; max-height: 30vh; overflow: auto; padding: 0 6px 4px; }
+#notices:empty { display: none; }
+.notice {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: var(--bg-panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notice-text b { display: block; }
+.notice-text p { margin: 2px 0 0; }
+.notice .notice-close { flex: none; min-height: 28px; padding: 4px 12px; }
+@media (pointer: coarse) { .notice .notice-close { min-width: 44px; min-height: 44px; } }
+
 #toast {
   position: absolute;
   bottom: 16px;

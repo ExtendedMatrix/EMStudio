@@ -12,6 +12,7 @@ import {
   pointNearShape,
   type Box,
 } from "./shape-geom";
+import { isStratigraphicType } from "./rules";
 import type { EmEdge, EmNode } from "./types";
 import type { NoteDrawing } from "./notes";
 import type { FoDrawing, FoReason } from "./functional-overlay";
@@ -193,10 +194,12 @@ export interface Scene {
   byId: Map<string, SceneNode>;
   /** MICRO-PT140 (E.D., 28 Dec 2026) · the `changed_from` along which the newer
    *  unit closes the older («si comporta come un continuity node»): its edge id
-   *  → the mark of the continuity (a real unit ends there, a virtual one lives
-   *  up to there), drawn at the newer unit's end of the dotted line. With the
-   *  overlay «Continuity» only; computed, nothing written. */
-  closing?: Map<string, "end" | "survive">;
+   *  → the bar of the continuity (a real unit ends there), drawn at the newer
+   *  unit's end of the dotted line. A virtual unit has none: its mark was an
+   *  arrowhead pointing UP, and the arrow of `changed_from` goes down, from the
+   *  newer to the older (E.D., 28 Dec 2026; MICRO-PT148). With the overlay
+   *  «Continuity» only; computed, nothing written. */
+  closing?: Map<string, "end">;
   /** MICRO-PT88 · a scene seen through the public Work facet: the liquid
    *  Graph draws the crown on its crowned works */
   workCrowns?: boolean;
@@ -433,6 +436,12 @@ export function visibleBoxOf(n: SceneNode): Box {
   }
   return drawBoxOf(nodeStyle(type), n);
 }
+
+/** MICRO-PT148 p.4 · a stratigraphic node drawn as a small GLYPH with its name
+ *  under it (the SE's hourglass): what hangs on a unit's corner would cover both,
+ *  so the «PD» chip and the warning disc stand beside it. */
+export const isGlyphUnit = (n: SceneNode): boolean => n.node.node_type !== "BR"
+  && isStratigraphicType(n.node.node_type) && drawsAsGlyph(n.node.node_type, n.node.data as Record<string, unknown> | undefined);
 
 /**
  * Inside the node's SILHOUETTE, not merely inside its box (EM1), or within `tol`

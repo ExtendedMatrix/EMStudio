@@ -174,3 +174,20 @@ export function entityEpoch(doc: EmDocument, id: string, bounds = epochBounds(do
   }
   return { year, quale, epoch: null, rule: null };
 }
+
+/** MICRO-PT148 p.2 · the epoch each stratigraphic EVENT (SE) stands in, by the
+ *  rule above (`spatiotemporal.entity_epoch`): an SE has no life, so no epochs of
+ *  a unit (`unit_life`), but its date says where it is: the lane the Matrix
+ *  draws it in. An SE with neither a date nor an epoch is not here. */
+export function eventEpochs(doc: EmDocument): Map<string, EntityEpoch & { epoch: string }> {
+  const out = new Map<string, EntityEpoch & { epoch: string }>();
+  const events = doc.graph.nodes.filter((n) => n.node_type === "SE" && !gone(n));
+  if (!events.length) return out;
+  const bounds = epochBounds(doc);
+  const byId = new Map(doc.graph.nodes.map((n) => [n.id, n]));
+  for (const n of events) {
+    const e = entityEpoch(doc, n.id, bounds, byId);
+    if (e.epoch) out.set(n.id, { ...e, epoch: e.epoch });
+  }
+  return out;
+}

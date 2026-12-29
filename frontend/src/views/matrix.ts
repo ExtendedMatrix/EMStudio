@@ -1364,11 +1364,12 @@ export function seatContinuity(scene: Scene, doc: EmDocument): void {
   const closing: NonNullable<Scene["closing"]> = new Map();
   for (const old of moves(pix).keys()) {
     const life = unitLife(pix, old);
-    if (!isMoved(life)) continue;
+    // a virtual unit has no bar, and an arrowhead here would point up (MICRO-PT148)
+    if (!isMoved(life) || !life.real) continue;
     for (const e of [...(pix.inn.get(old) ?? []), ...(pix.out.get(old) ?? [])])
       if ((e.edge_type === "changed_from" && e.target === old && e.source === life.successor)
           || (e.edge_type === "changed_to" && e.source === old && e.target === life.successor))
-        closing.set(closingKey(e), life.real ? "end" : "survive");
+        closing.set(closingKey(e), "end");
   }
   if (closing.size) scene.closing = closing;
 }

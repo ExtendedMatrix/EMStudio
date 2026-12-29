@@ -16,7 +16,7 @@
 // `enterGroup`), Shift+click opens or closes it in place.
 import type { AdornmentBadge } from "./adornments";
 import { nodeStyle } from "./palette";
-import type { SceneNode, Viewport } from "./scene";
+import { isGlyphUnit, visibleBoxOf, type SceneNode, type Viewport } from "./scene";
 import { canvasFont, canvasTheme, labelOn } from "./theme";
 import { cappedGlyphPx, glyphsHidden, UNIT_REF_WORLD } from "./glyph-scale";
 
@@ -24,6 +24,8 @@ import { cappedGlyphPx, glyphsHidden, UNIT_REF_WORLD } from "./glyph-scale";
  *  screen floor (the epochs' «PD» tag is 14 px high) */
 const CHIP_PX = 14;
 const CHIP_MIN_PX = 14;
+/** screen px past the right edge of a glyph, clear of the connection handle */
+const HANDLE_CLEAR = 8;
 
 export interface PdChipHit {
   group: string;
@@ -106,6 +108,14 @@ export function drawPdChips(
     // mirrored to the bottom
     let x = r.x + r.w - w;
     let y = r.y + r.h - h * 0.45;
+    // MICRO-PT148 p.4 · the SE's hourglass has its name UNDER it: the chip there
+    // covered both. It goes beside the glyph, past the connection handle, its foot
+    // on the glyph's: a long name runs under it
+    if (isGlyphUnit(n)) {
+      const g = visibleBoxOf(n);
+      x = r.x + r.w + HANDLE_CLEAR;
+      y = (g.y + g.h) * vp.scale + vp.y - h;
+    }
     // MICRO-TIL001 · a container whose last member sits in its bottom-right
     // corner (GT16: USD003 and RSF005) drew its chip a few pixels off the
     // member's, the two stacked and overlapping the border: a chip that would

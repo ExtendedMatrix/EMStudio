@@ -16,7 +16,7 @@ import {
   traceRoute,
   type EdgeRoute,
 } from "./routing";
-import { BAND_GAP, visibleBoxOf } from "./scene";
+import { BAND_GAP, isGlyphUnit, visibleBoxOf } from "./scene";
 import {
   segmentEntry, drawBoxOf, DOC_SHEET_ASPECT, glyphAspect, glyphRectOf, handleAnchor,
   shapePath } from "./shape-geom";
@@ -1445,7 +1445,7 @@ export function render(
           const maxW = n.w - 6;
           const text = fitText(ctx, label, maxW);
           ctx.fillText(text, n.x + n.w / 2, iy + ih + 2);
-        } else if (ctx.measureText(label).width <= iw - 10) {
+        } else if (ctx.measureText(label).width <= iw - 10 && !isGlyphUnit(n)) {
           // "over": centred on the icon (document sheet / property chip)
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
@@ -1458,7 +1458,19 @@ export function render(
           ctx.textAlign = "center";
           ctx.textBaseline = "top";
           const text = fitKeepingId(ctx, label, iw + 40);
-          ctx.fillText(text, n.x + n.w / 2, iy + ih + 2 / Math.sqrt(vp.scale));
+          // MICRO-PT148 p.4 · an SE's name starts under the two frames of a selection (this
+          // one below and the ring of `main.ts`, 3 px out and 3 thick): neither cuts it
+          const ty = iy + ih + (isGlyphUnit(n) ? Math.max(3 + 2.5 / vp.scale, 5.5 / vp.scale) : 2 / Math.sqrt(vp.scale));
+          if (isGlyphUnit(n)) {
+            // MICRO-PT148 p.4 · the SE's line leaves from here, through its name: a halo
+            ctx.save();
+            ctx.lineJoin = "round";
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = canvasTheme().canvasBg;
+            ctx.strokeText(text, n.x + n.w / 2, ty);
+            ctx.restore();
+          }
+          ctx.fillText(text, n.x + n.w / 2, ty);
         }
       }
       if (isSel(n) || n.id === state.hoverId) {
@@ -1752,8 +1764,11 @@ export function render(
       const f = glyphFactor(14, unitPxOf(n));
       const r = (7 * f) / vp.scale;
       const vb = visibleBoxOf(n);
-      const cx = vb.x;
-      const cy = vb.y;
+      // MICRO-PT148 p.4 · on the SE's hourglass the disc is as big as a quarter of
+      // it: it touches the corner from outside
+      const small = isGlyphUnit(n);
+      const cx = vb.x - (small ? r * 0.9 : 0);
+      const cy = vb.y - (small ? r * 0.7 : 0);
       warnBadgeHits.push({ id: n.id, x: (cx - r) * vp.scale + vp.x, y: (cy - r) * vp.scale + vp.y, w: 2 * r * vp.scale, h: 2 * r * vp.scale });
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
