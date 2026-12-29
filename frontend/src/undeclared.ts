@@ -7,14 +7,17 @@
  * (tools/em_undeclared.py): there is no copy of its rule here, and without the bridge
  * nothing is said. This module holds the words, the window and the choice; the keys are
  * taken out by the store (`DocumentStore.clearDataKeys`), as one step of undo.
+ *
+ * MICRO-PYA8 (E.D., 29 Dec 2026) · a key the library can bring into nodes and edges
+ * (`movable`, s3dgraphy.data_to_nodes) is never proposed for deletion: it is MOVED.
  */
 import { askConfirm, openDialog, tell } from "./app-dialog";
 import { t, tn } from "./i18n";
 
 /** one row of the bridge's answer: a graph, a type of node, a key */
-export interface UndeclaredRow { graph: string; node_type: string; key: string; nodes: string[]; names: string[] }
+export interface UndeclaredRow { graph: string; node_type: string; key: string; nodes: string[]; names: string[]; movable?: boolean }
 /** one line of the window: a type of node and a key, over the graphs of the file */
-export interface UndeclaredEntry { node_type: string; key: string; count: number; names: string[]; ours: boolean }
+export interface UndeclaredEntry { node_type: string; key: string; count: number; names: string[]; ours: boolean; movable: boolean }
 
 /**
  * The keys EMStudio itself reads on a node and s3Dgraphy does not list yet, MEASURED on
@@ -28,20 +31,33 @@ const READ_HERE: Record<string, readonly string[]> = {
   representation_model: ["checksum", "media_type", "residency", "is_publishable"],
   resource: ["filename", "container", "represents", "camera_label", "taken_at"],
 };
-export const readHere = (nodeType: string, key: string): boolean => !!READ_HERE[nodeType]?.includes(key);
+/**
+ * MICRO-PYA8 · the keys the library can move and EMStudio still reads in the OLD place
+ * (geo.ts and model.ts, model.ts and narrative-query.ts, card-facts.ts), measured on 29 Dec
+ * 2026: moving them loses nothing, and changes what EMStudio shows until it reads the
+ * nodes. A debt of EMStudio's: a line goes when its reader follows.
+ */
+const READ_AT_OLD_PLACE: Record<string, readonly string[]> = {
+  graph: ["site_position"],
+  study: ["authors", "date"],
+  dtc_acquisition: ["operator"],
+  dtc_process: ["operator"],
+};
+export const readHere = (nodeType: string, key: string): boolean =>
+  !!READ_HERE[nodeType]?.includes(key) || !!READ_AT_OLD_PLACE[nodeType]?.includes(key);
 
 export function entriesOf(rows: UndeclaredRow[]): UndeclaredEntry[] {
   const by = new Map<string, UndeclaredEntry>();
   for (const r of rows) {
     const id = JSON.stringify([r.node_type, r.key]);
     let e = by.get(id);
-    if (!e) by.set(id, e = { node_type: r.node_type, key: r.key, count: 0, names: [], ours: readHere(r.node_type, r.key) });
+    if (!e) by.set(id, e = { node_type: r.node_type, key: r.key, count: 0, names: [], ours: readHere(r.node_type, r.key), movable: !!r.movable });
     e.count += r.nodes.length;
     e.names.push(...r.names);
   }
   // what nobody reads first; then by type and key, as the library sorts
   const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-  return [...by.values()].sort((a, b) => Number(a.ours) - Number(b.ours) || order(a.node_type, b.node_type) || order(a.key, b.key));
+  return [...by.values()].sort((a, b) => Number(a.ours) - Number(b.ours) || Number(b.movable) - Number(a.movable) || order(a.node_type, b.node_type) || order(a.key, b.key));
 }
 
 /** how many different keys: one on two types of node is one, as the library counts them */
@@ -64,7 +80,8 @@ export function summaryWords(rows: UndeclaredRow[], max = 4): string {
 
 /** the sentence of the opening */
 export const openingWords = (rows: UndeclaredRow[]): string =>
-  t("und.opening", { keys: keysIn(rows), nodes: nodes(nodesIn(rows)) });
+  t("und.opening", { keys: keysIn(rows), nodes: nodes(nodesIn(rows)) })
+  + (rows.some((r) => r.movable) ? ` ${tn("und.openingMove", new Set(rows.filter((r) => r.movable).map((r) => r.key)).size)}` : "");
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -75,7 +92,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: stri
 
 /**
  * The window: the list, the choice, the confirmation. Resolves with the entries the
- * person chose AND confirmed, null when nothing is to be taken out. Nothing is ticked to
+ * person chose AND confirmed (to move the `movable` ones, to take out the others), null when none. Nothing is ticked to
  * begin with. `locked`: why this graph cannot be written (the list is still shown).
  */
 export async function askUndeclared(name: string, rows: UndeclaredRow[], locked: string | null): Promise<UndeclaredEntry[] | null> {
@@ -88,6 +105,7 @@ export async function askUndeclared(name: string, rows: UndeclaredRow[], locked:
   for (;;) {
     const body = el("div", "und-body");
     if (entries.some((e) => !e.ours)) body.append(el("p", "und-why", t("und.why")));
+    if (entries.some((e) => e.movable)) body.append(el("p", "und-hint", t("und.moveWhy")));
     if (entries.some((e) => e.ours)) body.append(el("p", "und-hint", t("und.oursWhy")));
     const box = el("div", "und-scroll");
     const table = el("table", "und-table");
@@ -118,7 +136,7 @@ export async function askUndeclared(name: string, rows: UndeclaredRow[], locked:
       th.append(all);
       head.append(th);
     }
-    for (const k of ["und.col.type", "und.col.key", "und.col.nodes", "und.col.where"]) head.append(el("th", "", t(k)));
+    for (const k of ["und.col.type", "und.col.key", "und.col.nodes", "und.col.what", "und.col.where"]) head.append(el("th", "", t(k)));
     const thead = el("thead");
     thead.append(head);
     const tbody = el("tbody");
@@ -142,7 +160,9 @@ export async function askUndeclared(name: string, rows: UndeclaredRow[], locked:
       if (e.ours) key.append(el("span", "und-ours", t("und.ours")));
       const where = el("td", "und-where", e.names.slice(0, 3).join(", ") + (e.names.length > 3 ? "…" : ""));
       where.title = e.names.slice(0, 60).join(", ") + (e.names.length > 60 ? "…" : "");
-      tr.append(el("td", "", e.node_type), key, el("td", "und-n", String(e.count)), where);
+      const what = el("td", "und-act", t(e.movable ? "und.act.move" : "und.act.remove"));
+      what.dataset.undAct = e.movable ? "move" : "remove";
+      tr.append(el("td", "", e.node_type), key, el("td", "und-n", String(e.count)), what, where);
       tbody.append(tr);
     }
     settle();
@@ -153,17 +173,25 @@ export async function askUndeclared(name: string, rows: UndeclaredRow[], locked:
     const a = await openDialog({
       title: t("und.title"), kind: "undeclared", body,
       message: t("und.head", { name, keys: keysIn(rows), nodes: nodes(nodesIn(rows)) }),
-      ...(locked ? { cancel: null } : { ok: t("und.remove"), cancel: t("notice.close"), danger: true,
+      ...(locked ? { cancel: null } : { ok: t(entries.some((e) => e.movable) ? "und.go" : "und.remove"), cancel: t("notice.close"),
+        danger: entries.every((e) => !e.movable),
         validate: () => (chosen.size ? null : t("und.pick")) }),
     });
     if (!a.ok || locked) return null;
     const picked = entries.filter((e) => chosen.has(e));
-    const hit = rows.filter((r) => picked.some((e) => e.node_type === r.node_type && e.key === r.key));
-    const list = picked.slice(0, 12).map((e) => `· ${e.node_type} · ${e.key} (${nodes(e.count)})${e.ours ? ` — ${t("und.ours")}` : ""}`);
-    if (picked.length > 12) list.push(`· ${tn("und.more", picked.length - 12)}`);
-    const sure = await askConfirm(
-      `${t("und.confirm", { values: values(picked.reduce((k, e) => k + e.count, 0)), nodes: nodes(nodesIn(hit)) })}\n\n${list.join("\n")}\n\n${t("und.confirmAfter")}`,
-      { title: t("und.title"), ok: t("und.confirmOk"), danger: true, kind: "undeclared-confirm" });
+    // what is moved and what is taken out, each with its own words: a removal is never
+    // hidden behind a move
+    const out = [picked.filter((e) => e.movable), picked.filter((e) => !e.movable)];
+    const words = out.map((some, i) => {
+      if (!some.length) return "";
+      const hit = rows.filter((r) => some.some((e) => e.node_type === r.node_type && e.key === r.key));
+      const list = some.slice(0, 12).map((e) => `· ${e.node_type} · ${e.key} (${nodes(e.count)})${e.ours ? ` — ${t("und.ours")}` : ""}`);
+      if (some.length > 12) list.push(`· ${tn("und.more", some.length - 12)}`);
+      return `${t(i ? "und.confirm" : "und.confirmMove", { values: values(some.reduce((k, e) => k + e.count, 0)), nodes: nodes(nodesIn(hit)) })}\n\n${list.join("\n")}`;
+    }).filter(Boolean);
+    const sure = await askConfirm(`${words.join("\n\n")}\n\n${t("und.confirmAfter")}`,
+      { title: t("und.title"), ok: t(out[0].length ? (out[1].length ? "und.confirmBothOk" : "und.confirmMoveOk") : "und.confirmOk"),
+        danger: !!out[1].length, kind: "undeclared-confirm" });
     if (sure) return picked;
     // «Cancel» goes back to the list, the choice as it was
   }

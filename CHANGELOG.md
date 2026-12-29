@@ -10,6 +10,14 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **«Move into nodes»** (MICRO-PYA8, 29 December 2026; E.D.). In «Undeclared data…» a
+  key that s3Dgraphy can bring into the graph (an author, a date, a licence, a device,
+  a note…) is no longer proposed for removal: it is moved into nodes and relations. Only
+  a key nobody declares and nobody can move is taken out. The confirmation says the two
+  apart, and both are one step of undo. A value whose place is taken becomes a working
+  note. It needs the s3Dgraphy after 1.6.0.dev252; with an older one the window is as
+  before. The bridge is at level 124 (`POST /undeclared/move`). Datamodel: nodes 1.6.109,
+  connections 1.6.95.
 - **The data nobody declared** (MICRO-PYA4, 29 December 2026; E.D.). A key in a
   node's `data` that the datamodel does not declare is read by no other tool, may be
   cleaned elsewhere and may not come back: opening a file or a room that has some says

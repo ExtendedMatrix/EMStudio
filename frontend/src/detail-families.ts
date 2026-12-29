@@ -290,7 +290,7 @@ export const EDGE_FAMILY_TABLE: EdgeFamilyDef[] = [
     matrix: false, graph: true,
   },
   // MICRO-PT125 · the edges of the two node families of the same name
-  { key: "landscape", edges: ["is_in_district", "is_observed_in"], matrix: true, graph: true },
+  { key: "landscape", edges: ["is_in_district", "is_observed_in", "is_in_horizon"], matrix: true, graph: true },
   { key: "samples", edges: ["sampled_from", "collected_from", "taken_out_of"], matrix: false, graph: true },
   // what no row names: an edge type the datamodel adds, a spelling it does not know
   { key: "other", edges: [], matrix: false, graph: true },

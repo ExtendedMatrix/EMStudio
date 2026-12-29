@@ -6,7 +6,10 @@
 //   3  the page, IT and EN: one notice at the opening, with the way to the window; the list by
 //      type and key with the number of the nodes; nothing goes without a choice and a
 //      confirmation; one undo; what EMStudio itself reads is no alarm; without the module, or
-//      without a bridge, the command says so and changes nothing.
+//      without a bridge, the command says so and changes nothing;
+//   4  MICRO-PYA8 · a key the library can move is never proposed for deletion: /undeclared/remove
+//      does not take it, /undeclared/move answers the delta, and the window moves it into nodes
+//      and relations, beside what is taken out, in one step of undo.
 //
 //   node scripts/check-undeclared.mjs     (SHOTS=<folder> keeps the screenshots)
 import * as esbuild from "esbuild";
@@ -40,6 +43,13 @@ const GA = () => graph("ga", [EP, N("US1", "US", { saggio: "A", "scheda.localita
   N("US3", "US"), N("USV4", "USVs", { saggio: "C" }), N("D1", "document", { is_master: true, url: "d1.pdf" })]);
 const GB = () => graph("gb", [{ ...EP, id: "EP2" }, N("US9", "US", { saggio: "Z", quota_rel: 12 })]);
 const project = () => ({ header: { format: "em.json", version: "1.1" }, active_graph_id: "ga", graphs: { ga: GA(), gb: GB() } });
+// what older versions of the library kept in node.data, and one key of nobody
+const ADA = "Ada Rossi";   // a name: the page drops the signatures of the trial ORCID on purpose
+const E = (a, edge_type, b) => ({ id: `${a}_${edge_type}_${b}`, source: a, target: b, edge_type });
+const old = () => ({ header: { format: "em.json", version: "1.1" }, graph: { graph_id: "gm", name: "gm",
+  nodes: [EP, N("US1", "US", { saggio: "A" }), N("P1", "property", { property_type: "height", value: "2", author: ADA }), N("X1", "extractor", { author: ADA, note: "read twice" }),
+    N("D1", "document", { url: "d1.pdf" }), N("A1", "dtc_acquisition", { dtc_kind: "photo", operator: { label: ADA }, date_first: "2026-03-01" })],
+  edges: [E("US1", "has_property", "P1"), E("P1", "has_data_provenance", "X1"), E("X1", "extracted_from", "D1")] } });
 const quiet = () => { const g = GA(); for (const n of g.nodes) if (n.node_type.startsWith("US")) n.data = {}; return { header: { format: "em.json", version: "1.1" }, graph: g }; };
 
 // ── 1 · the store ───────────────────────────────────────────────────────────
@@ -102,15 +112,26 @@ else {
     const theirs = python(`from s3dgraphy import undeclared as U
 print("@@"+json.dumps(U.undeclared_in_payloads(doc)))`, g.nodes);
     const [st, got] = await post(NEW, "/undeclared/list", body);
-    eq([st, got.rows.map(({ graph: _g, ...r }) => r)], [200, theirs], `${what} · the list is the library's`);
+    eq([st, got.rows.map(({ graph: _g, movable: _m, ...r }) => r)], [200, theirs], `${what} · the list is the library's`);
+    const mine = python(`from s3dgraphy.data_to_nodes import movable as M
+print("@@"+json.dumps([M(*e) for e in doc]))`, theirs.map((r) => [r.node_type, r.key]));
+    eq(got.rows.map((r) => r.movable), mine, `${what} · which ones can be moved is the library's too`);
     ok(theirs.length > 0, `${what} · …and there is something in it`);
     const entries = theirs.map((r) => [r.node_type, r.key]);
-    eq((await post(NEW, "/undeclared/remove", { ...body, entries }))[1].rows, got.rows, `${what} · all of them asked: the library takes out all of them`);
+    eq((await post(NEW, "/undeclared/remove", { ...body, entries }))[1].rows, got.rows.filter((r) => !r.movable).map(({ movable: _m, ...r }) => r), `${what} · all of them asked: out go the ones with no place in the graph, and only those`);
   }
   const some = (await post(NEW, "/undeclared/remove", { graphs: { ga: GA().nodes, gb: GB().nodes }, entries: [["US", "saggio"], ["document", "url"], ["US", "simx:mass"]] }))[1].rows;
   eq(some.map((r) => [r.graph, r.node_type, r.key, r.nodes]), [["ga", "US", "saggio", ["US1", "US2"]], ["gb", "US", "saggio", ["US9"]]],
     "a key of ONE type; a declared key and an extension's are never taken out");
   eq((await post(NEW, "/undeclared/list", { nodes: [] }))[0], 400, "a wrong body is refused");
+  const G = old().graph, ask = [["extractor", "note"], ["extractor", "author"], ["property", "author"], ["US", "saggio"]];
+  const [mst, mv] = await post(NEW, "/undeclared/move", { graphs: { gm: { nodes: G.nodes, edges: G.edges } }, entries: ask });
+  eq([mst, mv.rows.map((r) => [r.node_type, r.key, r.nodes]), mv.noted], [200, [["extractor", "author", ["X1"]], ["extractor", "note", ["X1"]], ["property", "author", ["P1"]]], 0], "the move · the keys asked that have a place, and not the others");
+  const D = mv.deltas.gm;
+  eq([D.add_nodes.map((n) => n.node_type).sort(), D.add_edges.map((e) => [e.source, e.edge_type]).filter(([, k]) => k === "has_author").map(([a]) => a).sort(), D.remove_nodes, D.remove_edges],
+    [["author", "comment"], ["P1", "X1"], [], []], "the move · one author for one person, a note, nothing removed");
+  eq(D.set_fields.filter((f) => f.value === null).map((f) => `${f.node}.${f.field}`).sort(), ["P1.data.author", "X1.data.author", "X1.data.note"], "the move · the keys asked go, the acquisition's stay");
+  eq((await post(NEW, "/undeclared/move", { graphs: { gm: [] }, entries: ask }))[0], 400, "the move · a wrong body is refused");
   const PIN = /^s3dgraphy\[[^\]]*\]==(\S+)/m.exec(readFileSync(url("../../tools/requirements.txt"), "utf8"))[1];
   try {
     execFileSync("sh", ["-c", 'git -C "$1" archive "v$2" src | tar -x -C "$3"', "sh", S3D, PIN, dir], { stdio: "pipe" });
@@ -206,6 +227,42 @@ print("@@"+json.dumps(U.undeclared_in_payloads(doc)))`, g.nodes);
       eq(await calm.locator(NOTE).count(), 0, "a file with only the keys EMStudio reads: no notice");
       await calm.context().close();
     };
+    // MICRO-PYA8 · the keys with a place in the graph are moved, beside the one that goes
+    const moves = async (lang) => {
+      const page = await open(lang, NEW);
+      const shot = (n) => (SHOTS ? page.screenshot({ path: `${SHOTS}/${n}-${lang}.png` }) : null);
+      await give(page, old(), "vecchio.em.json");
+      await page.locator(NOTE).waitFor({ timeout: 20000 });
+      ok(/nodi: non si perde nulla|into nodes: nothing is lost/.test(await page.locator(NOTE).innerText()), `${lang} · the notice says that they can be moved`, await page.locator(NOTE).innerText());
+      await page.locator(`${NOTE} [data-notice-action]`).click();
+      await page.locator(W).waitFor();
+      const rows = await page.locator(`${W} tbody tr`).evaluateAll((t) => t.map((r) => [r.dataset.undType, r.dataset.undKey, r.querySelector("[data-und-act]").dataset.undAct, !!r.querySelector(".und-ours")]));
+      eq(rows, [["dtc_acquisition", "date_first", "move", false], ["extractor", "author", "move", false], ["extractor", "note", "move", false], ["property", "author", "move", false],
+        ["US", "saggio", "remove", false], ["dtc_acquisition", "operator", "move", true]], `${lang} · each key with what can be done: never «take out» where it can be moved`);
+      await shot("5-move-window");
+      const before = await page.evaluate(() => JSON.parse(window.__EM_DRAG__.docJson()).graph ?? Object.values(JSON.parse(window.__EM_DRAG__.docJson()).graphs)[0]);
+      await page.locator(`${W} [data-und-all]`).check();
+      await page.locator(`${W} [data-dialog-ok]`).click();
+      await page.locator(C).waitFor();
+      const words = await page.locator(C).innerText();
+      ok((lang === "it" ? /Spostare 4 valori[\s\S]*Togliere 1 valore/ : /Move 4 values[\s\S]*Take 1 value/).test(words), `${lang} · the confirmation says what is moved and what goes, apart`, words);
+      await shot("6-move-confirm");
+      await page.locator(`${C} [data-dialog-ok]`).click();
+      const graphOf = () => page.evaluate(() => { const d = JSON.parse(window.__EM_DRAG__.docJson()); return d.graph ?? Object.values(d.graphs)[0]; });
+      const state = async () => { const g = await graphOf(), at = (i) => g.nodes.find((n) => n.id === i)?.data ?? {};
+        return [at("P1").author ?? null, at("X1").author ?? null, at("X1").note ?? null, at("US1").saggio ?? null, at("A1").date_first ?? null, at("A1").act_start ?? null, !!at("A1").operator,
+          g.edges.filter((e) => e.edge_type === "has_author").map((e) => e.source).sort(), g.nodes.filter((n) => n.node_type === "author").length, g.nodes.filter((n) => n.node_type === "comment").length]; };
+      const done = [null, null, null, null, null, "2026-03-01", true, ["P1", "X1"], 1, 1], was = [ADA, ADA, "read twice", "A", "2026-03-01", null, true, [], 0, 0];
+      await until(state, done, `${lang} · moved: the author, the note and the date are in the graph, the key of nobody is out, the operator stays`);
+      await shot("7-move-after");
+      await page.evaluate(() => document.getElementById("btn-undo").click());
+      await until(state, was, `${lang} · one undo puts everything back`);
+      eq((await graphOf()).nodes.length, before.nodes.length, `${lang} · …with no node left behind`);
+      await until(() => page.evaluate(() => document.getElementById("btn-redo").disabled), false, `${lang} · Redo is offered after the move`);
+      await page.evaluate(() => document.getElementById("btn-redo").click());
+      await until(state, done, `${lang} · one redo`);
+      await page.context().close();
+    };
     // a bridge that cannot answer: the opening is as before, the command says why
     const cannot = async (at, rx, what) => {
       const page = await open("it", at);
@@ -217,7 +274,7 @@ print("@@"+json.dumps(U.undeclared_in_payloads(doc)))`, g.nodes);
       eq([await page.locator(W).count(), (await node(page, "ga", "US1")).saggio], [0, "A"], `${what} · the command says why, nothing changed`);
       await page.context().close();
     };
-    await Promise.all([run("it"), run("en"), OLD && cannot(OLD, /non sa ancora elencarli/, "the pinned library"),
+    await Promise.all([run("it"), run("en"), moves("it"), moves("en"), OLD && cannot(OLD, /non sa ancora elencarli/, "the pinned library"),
       cannot(`http://127.0.0.1:${await port()}`, /il bridge\), che conosce/, "no bridge")]);
     eq(errors, [], "no error of the page");
     await P.close();

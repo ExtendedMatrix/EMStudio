@@ -1,6 +1,6 @@
 {
  "schema": "s3Dgraphy_datamodel_translations",
- "version": "1.51",
+ "version": "1.54",
  "languages": [
   "en",
   "it",
@@ -3586,6 +3586,27 @@
     "de": "Tiefe entlang des Bohrkerns — Oberkante"
    }
   },
+  "rim_diameter": {
+   "label": {
+    "en": "Rim Diameter",
+    "validated_it": false,
+    "validated_el": false,
+    "validated_he": false,
+    "validated_es": false,
+    "validated_pl": false,
+    "validated_ro": false,
+    "validated_fr": false,
+    "validated_de": false,
+    "it": "Diametro dell'orlo",
+    "el": "Διάμετρος χείλους",
+    "he": "קוטר השפה",
+    "es": "Diámetro del borde",
+    "pl": "Średnica wylewu",
+    "ro": "Diametrul buzei",
+    "fr": "Diamètre du bord",
+    "de": "Randdurchmesser"
+   }
+  },
   "diameter": {
    "label": {
     "en": "Diameter",
@@ -5398,6 +5419,153 @@
     "fr": "Largeur",
     "de": "Breite"
    }
+  },
+  "inclusions": {
+    "label": {
+      "en": "Inclusions",
+      "validated_it": false,
+      "validated_el": false,
+      "validated_he": false,
+      "validated_es": false,
+      "validated_pl": false,
+      "validated_ro": false,
+      "validated_fr": false,
+      "validated_de": false,
+      "it": "Inclusi",
+      "el": "Εγκλείσματα",
+      "he": "תכלילים",
+      "es": "Inclusiones",
+      "pl": "Inkluzje",
+      "ro": "Incluziuni",
+      "fr": "Inclusions",
+      "de": "Einschlüsse"
+    }
+  },
+  "organic_components": {
+    "label": {
+      "en": "Organic Components",
+      "validated_it": false,
+      "validated_el": false,
+      "validated_he": false,
+      "validated_es": false,
+      "validated_pl": false,
+      "validated_ro": false,
+      "validated_fr": false,
+      "validated_de": false,
+      "it": "Componenti organici",
+      "el": "Οργανικά συστατικά",
+      "he": "רכיבים אורגניים",
+      "es": "Componentes orgánicos",
+      "pl": "Składniki organiczne",
+      "ro": "Componente organice",
+      "fr": "Composants organiques",
+      "de": "Organische Bestandteile"
+    }
+  },
+  "inorganic_components": {
+    "label": {
+      "en": "Inorganic Components",
+      "validated_it": false,
+      "validated_el": false,
+      "validated_he": false,
+      "validated_es": false,
+      "validated_pl": false,
+      "validated_ro": false,
+      "validated_fr": false,
+      "validated_de": false,
+      "it": "Componenti inorganici",
+      "el": "Ανόργανα συστατικά",
+      "he": "רכיבים אנאורגניים",
+      "es": "Componentes inorgánicos",
+      "pl": "Składniki nieorganiczne",
+      "ro": "Componente anorganice",
+      "fr": "Composants inorganiques",
+      "de": "Anorganische Bestandteile"
+    }
+  },
+  "formation_mode": {
+    "label": {
+      "en": "Mode of Formation",
+      "validated_it": false,
+      "validated_el": false,
+      "validated_he": false,
+      "validated_es": false,
+      "validated_pl": false,
+      "validated_ro": false,
+      "validated_fr": false,
+      "validated_de": false,
+      "it": "Modo di formazione",
+      "el": "Τρόπος σχηματισμού",
+      "he": "אופן ההיווצרות",
+      "es": "Modo de formación",
+      "pl": "Sposób powstania",
+      "ro": "Mod de formare",
+      "fr": "Mode de formation",
+      "de": "Entstehungsweise"
+    }
+  },
+  "wall_face": {
+    "label": {
+      "en": "Wall Face",
+      "validated_it": false,
+      "validated_el": false,
+      "validated_he": false,
+      "validated_es": false,
+      "validated_pl": false,
+      "validated_ro": false,
+      "validated_fr": false,
+      "validated_de": false,
+      "it": "Paramento",
+      "el": "Όψη τοίχου",
+      "he": "פני הקיר",
+      "es": "Paramento",
+      "pl": "Lico muru",
+      "ro": "Paramentul zidului",
+      "fr": "Parement",
+      "de": "Mauerseite"
+    }
+  },
+  "criteria_of_distinction": {
+    "label": {
+      "en": "Criteria of Distinction",
+      "validated_it": false,
+      "validated_el": false,
+      "validated_he": false,
+      "validated_es": false,
+      "validated_pl": false,
+      "validated_ro": false,
+      "validated_fr": false,
+      "validated_de": false,
+      "it": "Criteri di distinzione",
+      "el": "Κριτήρια διάκρισης",
+      "he": "קריטריוני הבחנה",
+      "es": "Criterios de distinción",
+      "pl": "Kryteria wyróżnienia",
+      "ro": "Criterii de distincție",
+      "fr": "Critères de distinction",
+      "de": "Unterscheidungskriterien"
+    }
+  },
+  "observations": {
+    "label": {
+      "en": "Observations",
+      "validated_it": false,
+      "validated_el": false,
+      "validated_he": false,
+      "validated_es": false,
+      "validated_pl": false,
+      "validated_ro": false,
+      "validated_fr": false,
+      "validated_de": false,
+      "it": "Osservazioni",
+      "el": "Παρατηρήσεις",
+      "he": "הערות",
+      "es": "Observaciones",
+      "pl": "Uwagi",
+      "ro": "Observații",
+      "fr": "Observations",
+      "de": "Bemerkungen"
+    }
   },
   "existence": {
    "label": {
@@ -8831,6 +8999,65 @@
     "fr": "L'étude s'est déroulée à",
     "de": "Studie fand statt in"
    }
+  },
+  "is_in_horizon": {
+    "label": {
+      "en": "Is in horizon",
+      "validated_it": false,
+      "validated_el": false,
+      "validated_he": false,
+      "validated_es": false,
+      "validated_pl": false,
+      "validated_ro": false,
+      "validated_fr": false,
+      "validated_de": false,
+      "it": "È nell'orizzonte",
+      "el": "Ανήκει στον ορίζοντα",
+      "he": "שייך לאופק",
+      "es": "Está en el horizonte",
+      "pl": "Należy do horyzontu",
+      "ro": "Este în orizontul",
+      "fr": "Est dans l'horizon",
+      "de": "Gehört zum Horizont"
+    },
+    "ui_phrase_as_source": {
+      "en": "{node} in the horizon {x}",
+      "validated_it": false,
+      "validated_el": false,
+      "validated_he": false,
+      "validated_es": false,
+      "validated_pl": false,
+      "validated_ro": false,
+      "validated_fr": false,
+      "validated_de": false,
+      "it": "{node} nell'orizzonte {x}",
+      "el": "{node} στον ορίζοντα {x}",
+      "he": "{node} באופק {x}",
+      "es": "{node} en el horizonte {x}",
+      "pl": "{node} w horyzoncie {x}",
+      "ro": "{node} în orizontul {x}",
+      "fr": "{node} dans l'horizon {x}",
+      "de": "{node} im Horizont {x}"
+    },
+    "ui_phrase_as_target": {
+      "en": "{node} including {x}",
+      "validated_it": false,
+      "validated_el": false,
+      "validated_he": false,
+      "validated_es": false,
+      "validated_pl": false,
+      "validated_ro": false,
+      "validated_fr": false,
+      "validated_de": false,
+      "it": "{node} che comprende {x}",
+      "el": "{node} που περιλαμβάνει {x}",
+      "he": "{node} הכולל את {x}",
+      "es": "{node} que incluye {x}",
+      "pl": "{node} obejmujący {x}",
+      "ro": "{node} care include {x}",
+      "fr": "{node} comprenant {x}",
+      "de": "{node} mit {x}"
+    }
   },
   "is_in_periodization": {
    "label": {

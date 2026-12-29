@@ -124,7 +124,7 @@ const edgeTypes = [...R.edgeTypeNames(), R.GENERIC_EDGE];
     // MICRO-PT144 · the working note (nodes 1.6.102) and its edge (connections 1.6.89)
     "comment"];
   const LATER_E = ["is_comparable_to", "values", "regards_as_origin", "had_target", "initiated", "terminated", "studied_specifically",
-    "identified_with", "is_referred_to_by", "has_sub_resource", "sampled_from", "collected_from", "taken_out_of", "is_in_district", "is_observed_in", "is_about"];
+    "identified_with", "is_referred_to_by", "has_sub_resource", "sampled_from", "collected_from", "taken_out_of", "is_in_district", "is_observed_in", "is_about", "is_in_horizon"];
   const NEW_N = new Set(["horizon", "periodization", "landscape_surface", ...LATER_N]), NEW_E = new Set(["is_in_periodization", ...LATER_E]);
   const hidden = (vis, all = false) => ({
     n: nodeTypes.filter((t) => (all || !NEW_N.has(t)) && (() => { const l = F.nodeLeaf(t); return l && !vis.has(l); })()).sort(),
