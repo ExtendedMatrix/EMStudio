@@ -822,6 +822,20 @@ body.sync-active #footer-brand {
 #mode-indicator[data-reach="reachable"]::before { background: var(--ok); }
 #mode-indicator[data-reach="unreachable"]::before { background: var(--danger); }
 
+/* MICRO-PT156 · «log in again», beside the bar's phrase */
+#btn-reenter {
+  flex: 0 0 auto;
+  margin-left: 6px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+}
+
 /* MICRO-CHIP-UNICO · the «Where you are» popup (#conn-pop) is gone: its pieces
    are drawn inside the chip's menu (.who-menu) */
 .conn-sect + .conn-sect { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }

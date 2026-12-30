@@ -53,6 +53,9 @@ export interface SignInResult {
   id_token?: string;
   expires_in?: number;
   error?: string;
+  /** MICRO-PT156 · the realm READ the request and said no (`invalid_grant`): the refresh token
+   *  is spent. Absent when it could not be reached or is out of order: ask again later */
+  refused?: boolean;
   /** WHERE THE SIGN-IN WAS STARTED FROM, handed back so the caller can return
    *  the person to it — with whatever they were doing still on the address.
    *
@@ -192,6 +195,11 @@ export function returningFromIdp(search?: string): boolean {
   return query.has("code") || query.has("error");
 }
 
+/** the `state` of the sign-in this tab is waiting for (MICRO-PT156) */
+export function pendingState(): string | null {
+  try { return (JSON.parse(sessionStorage.getItem(VERIFIER_KEY) ?? "null") as PendingSignIn | null)?.state ?? null; } catch { return null; }
+}
+
 function readSaved(): PendingSignIn | null {
   const raw = sessionStorage.getItem(VERIFIER_KEY);
   // DELETED ON READ: a verifier is single-use, and one left behind is one a
@@ -274,7 +282,7 @@ async function exchange(
     const detail = payload
       ? String(payload.error_description || payload.error || answer.status)
       : `HTTP ${answer.status}`;
-    return { ok: false, error: detail };
+    return { ok: false, error: detail, ...(payload?.error && answer.status >= 400 && answer.status < 500 && answer.status !== 429 ? { refused: true } : {}) };
   }
   return {
     ok: true,

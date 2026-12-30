@@ -189,7 +189,25 @@ export interface HubOptions {
   token?: string | null;
   /** how far this client is already synced; drives resume-vs-resync (see `hub.ts`) */
   since?: string | null;
+  /** MICRO-PT156 · when `token` stops being good, on THIS computer's clock (ms); null: not known */
+  endsAt?: number | null;
+  /**
+   * MICRO-PT156 · the access, asked before EVERY socket after the first. A room outlives
+   * its token (15 minutes on a real node), and until then each retry knocked with the one
+   * of the entry. `refused`: the node closed with 4401 on `used`.
+   */
+  access?: (why: "reopen" | "refused", used: string | null) => Promise<HubAccess>;
 }
+
+/** MICRO-PT156 · what can be knocked with: a token, none any more, or nobody to ask now */
+export type HubAccess =
+  | { state: "ok"; token: string | null; endsAt?: number | null }
+  | { state: "expired" }
+  | { state: "unreachable" };
+
+/** MICRO-PT156 · the node said no, and asking again by itself is no use: the access has run
+ *  out (4401), or the room is not open to this person any more (4403, 4410) */
+export interface HubHalt { kind: "access" | "refused"; code: number; reason: string }
 
 export interface SyncCallbacks {
   onSelect: (nodeId: string, nodeIds?: string[]) => void;
@@ -276,6 +294,11 @@ export interface SyncCallbacks {
    * close (null when it did not arrive).
    */
   onDoorClosed?: (code: number, frame: Record<string, unknown> | null, room: string) => void;
+  /** MICRO-PT156 · still in the room, but nothing is asked again until `resume` */
+  onHalt?: (halt: HubHalt) => void;
+  /** MICRO-PT156 · a new socket with a new token took over from one still alive: nothing
+   *  was missed, the document stays as it is. `info` is the new socket's `host_info` */
+  onHandover?: (info: HostInfo) => void;
   onStatus: (state: "connecting" | "open" | "closed") => void;
 }
 
@@ -328,6 +351,20 @@ export const SYNC_ACCEPTS: SyncAccept[] = ["nothing", "selection", "everything"]
 // `SOURCE` now lives in `wire.ts` beside the envelope it belongs to: one
 // spelling of "who is speaking", used by both the builder and the echo guard.
 
+/** MICRO-PT156 · the relay's words for «who are you?», «not you», «in the trash» */
+export const ACCESS_CLOSE = 4401;
+const REFUSED_CLOSES = [4403, 4410];
+/** how long a handover waits for the old socket to prove it is alive */
+export const HANDOVER_MS = 5000;
+
+/** a socket getting ready to take over: what it received, not read yet */
+interface Handover {
+  ws: WebSocket; token: string | null; endsAt: number | null;
+  frames: string[]; info: Record<string, unknown> | null; snapshot: boolean;
+  /** the old socket has seen the new one come in: it had everything up to there */
+  seen: boolean; timer: number;
+}
+
 /** Y1 · how often a sidecar asks again for a host that is not there */
 export const SIDECAR_RETRY_MS = 3000;
 
@@ -366,6 +403,24 @@ export class SyncClient {
   private retryTimer: number | null = null;
   /** MICRO-PT127 · the `room_repaired` / `room_unreadable` body, kept for the close that follows it */
   private doorFrame: Record<string, unknown> | null = null;
+  /** MICRO-PT156 */
+  private halt: HubHalt | null = null;
+  private next: Handover | null = null;
+  /** 4401 in a row: a token just renewed and refused again is not renewed for ever */
+  private refusals = 0;
+  /** one road at a time to the next socket: an answer that comes late is dropped */
+  private turn = 0;
+
+  get halted(): HubHalt | null { return this.halt; }
+  /** the token the open socket came in with */
+  get socketToken(): string | null { return this.hub?.token ?? null; }
+  /** the open socket's token has run out: the relay refuses what it writes, and closes */
+  get lapsed(): boolean {
+    const end = this.hub?.endsAt;
+    return typeof end === "number" && Date.now() >= end;
+  }
+  /** what is written now arrives (else it waits here) */
+  get ready(): boolean { return this.connected && !this.lapsed; }
 
   get syncAccept(): SyncAccept {
     return this.accept;
@@ -445,6 +500,133 @@ export class SyncClient {
     return !!this.hub && !this.manualClose;
   }
 
+  /** MICRO-PT156 · the next socket of the room, with an access asked now */
+  private async reopen(why: "reopen" | "refused"): Promise<void> {
+    const hub = this.hub;
+    if (!hub || this.manualClose) return;
+    const turn = ++this.turn;
+    if (hub.access) {
+      const a = await hub.access(why, hub.token ?? null).catch((): HubAccess => ({ state: "unreachable" }));
+      if (turn !== this.turn || this.hub !== hub || this.manualClose) return;
+      if (a.state === "expired") { this.stop({ kind: "access", code: ACCESS_CLOSE, reason: "" }); return; }
+      if (a.state === "unreachable") { this.retryLater(); return; }
+      hub.token = a.token;
+      hub.endsAt = a.endsAt ?? null;
+    }
+    this.url = hubUrl(hub);
+    this.open();
+  }
+
+  // P4.3 · Backoff so a server that is down is not hammered, capped so a session
+  // that comes back is not left waiting for minutes; every attempt re-opens with
+  // the CURRENT `since`, which is what turns a reconnect into a resume.
+  private retryLater(): void {
+    this.attempt += 1;
+    const delay = Math.min(30_000, 500 * 2 ** Math.min(this.attempt, 6));
+    this.cb?.onReconnect?.(this.attempt, delay);
+    this.clearRetry();
+    this.retryTimer = window.setTimeout(() => { this.retryTimer = null; void this.reopen("reopen"); }, delay);
+  }
+
+  private clearRetry(): void {
+    if (this.retryTimer !== null) window.clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+
+  private stop(halt: HubHalt): void {
+    this.halt = halt;
+    this.clearRetry();
+    this.cb?.onHalt?.(halt);
+  }
+
+  /** the network is back, the computer woke up: the wait of the backoff is over */
+  retryNow(): void {
+    if (this.retryTimer === null || !this.hub || this.manualClose) return;
+    this.clearRetry();
+    this.attempt = 0;
+    void this.reopen("reopen");
+  }
+
+  /** there is an access again: knock */
+  resume(): void {
+    if (!this.hub || this.manualClose || !this.halt) return;
+    this.halt = null;
+    this.refusals = 0;
+    this.attempt = 0;
+    void this.reopen("reopen");
+  }
+
+  /**
+   * MICRO-PT156 · the room goes on with a new token, and nobody notices.
+   *
+   * The relay reads the token at the door only, so a renewed one needs a new socket; and an
+   * ordinary reconnection brings a snapshot that replaces the document in the hands. Here the
+   * new socket comes in FIRST. The relay then tells everybody who is in the room, and that
+   * frame, on the old socket, says that it is alive and has had everything up to there: the
+   * new one goes on, its snapshot unread. No such frame (a computer that slept, a socket dead
+   * without saying so): the snapshot is read, as in a reconnection.
+   */
+  handover(token: string | null, endsAt: number | null = null): boolean {
+    if (!this.hub || !this.connected || this.next || this.manualClose) return false;
+    let ws: WebSocket;
+    try { ws = new WebSocket(hubUrl({ ...this.hub, token, since: null })); } catch { return false; }
+    const next: Handover = { ws, token, endsAt, frames: [], info: null, snapshot: false, seen: false,
+      timer: window.setTimeout(() => this.handoverDue(next), HANDOVER_MS) };
+    this.next = next;
+    ws.onmessage = (ev) => {
+      if (this.next !== next) return;
+      const raw = String(ev.data);
+      let type = "", body: Record<string, unknown> = {};
+      try { const m = readWire(JSON.parse(raw)); if (m.ok) { type = m.message.type; body = m.message.payload; } } catch { return; }
+      next.frames.push(raw);
+      if (type === "host_info") next.info = body;
+      if (type === "snapshot") next.snapshot = true;
+      if (next.seen && next.snapshot) this.takeOver(next, true);
+    };
+    ws.onclose = () => { if (this.next === next) this.dropHandover(); };
+    return true;
+  }
+
+  private handoverDue(next: Handover): void {
+    if (this.next !== next) return;
+    if (next.snapshot) this.takeOver(next, false);
+    else this.dropHandover();
+  }
+
+  private dropHandover(): void {
+    const next = this.next;
+    this.next = null;
+    if (!next) return;
+    window.clearTimeout(next.timer);
+    next.ws.onmessage = next.ws.onclose = null;
+    try { next.ws.close(); } catch { /* gone */ }
+  }
+
+  /** `whole`: nothing was missed, the snapshot is not read */
+  private takeOver(next: Handover, whole: boolean): void {
+    this.next = null;
+    window.clearTimeout(next.timer);
+    const old = this.ws;
+    if (old) {
+      old.onclose = old.onmessage = old.onerror = null;
+      try { old.close(); } catch { /* gone */ }
+    }
+    this.ws = next.ws;
+    if (this.hub) { this.hub.token = next.token; this.hub.endsAt = next.endsAt; }
+    this.listen(next.ws);
+    this.attempt = 0;
+    if (!whole) this.cb?.onStatus("open");
+    this.announceSelf();
+    for (const raw of next.frames) {
+      if (whole) {
+        const type = (JSON.parse(raw) as { type?: string }).type;
+        if (type === "snapshot" || type === "host_info") continue;
+      }
+      this.receive(raw);
+    }
+    if (whole) this.cb?.onHandover?.((next.info ?? {}) as HostInfo);
+  }
+
   private open(): void {
     if (!this.url || !this.cb) return;
     this.cb.onStatus("connecting");
@@ -478,145 +660,165 @@ export class SyncClient {
       // question that already had one.
       this.announceSelf();
     };
-    ws.onclose = (ev?: CloseEvent) => {
-      const code = Number(ev?.code ?? 0);
-      if (this.hub && !this.manualClose && isDoorClose(code)) {
-        // MICRO-PT127 · the room said why: out of the room, and NOT asked again
-        const room = this.hub.room;
-        const frame = this.doorFrame;
-        this.doorFrame = null;
-        this.manualClose = true;
-        this.hub = null;
-        this.ws = null;
-        this.cb?.onStatus("closed");
-        this.cb?.onDoorClosed?.(code, frame, room);
-        return;
-      }
-      this.cb?.onStatus("closed");
-      if (this.manualClose) return;
-      if (!this.hub) {
-        if (!this.sidecar) return;
-        // Y1 · the host is not there (yet, or any more): ask again, at a short
-        // fixed interval — a laptop pairing has nobody to hammer
-        this.attempt += 1;
-        const delay = SIDECAR_RETRY_MS;
-        this.cb?.onReconnect?.(this.attempt, delay);
-        this.retryTimer = window.setTimeout(() => {
-          this.retryTimer = null;
-          if (this.manualClose || !this.sidecar) return;
-          this.open();
-        }, delay);
-        return;
-      }
-      // P4.3 · a room reconnects. Backoff so a server that is down is not
-      // hammered, capped so a session that comes back is not left waiting for
-      // minutes; every attempt re-opens with the CURRENT `since`, which is what
-      // turns a reconnect into a resume.
-      this.attempt += 1;
-      const delay = Math.min(30_000, 500 * 2 ** Math.min(this.attempt, 6));
-      this.cb?.onReconnect?.(this.attempt, delay);
-      this.retryTimer = window.setTimeout(() => {
-        if (this.manualClose || !this.hub) return;
-        this.url = hubUrl(this.hub);
-        this.open();
-      }, delay);
-    };
+    this.listen(ws);
+  }
+
+  private listen(ws: WebSocket): void {
+    ws.onclose = (ev?: CloseEvent) => { if (this.ws === ws) this.dropped(ev); };
     ws.onerror = () => {
       /* onclose follows */
     };
-    ws.onmessage = (ev) => {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(String(ev.data));
-      } catch {
-        return;
-      }
-      const answer = readWire(parsed);
-      if (!answer.ok) {
-        // A host from another protocol version is SAID, not half-understood.
-        // Reading a v1 frame as a v2 one is exactly how an edge lost its
-        // endpoints, so this refuses and reports instead of guessing.
-        this.cb?.onWireMismatch?.(answer.error);
-        return;
-      }
-      const { type, payload, source, graph_id: graphId } = answer.message;
-      if (source === SOURCE) return; // ignore our own echo
+    ws.onmessage = (ev) => { if (this.ws === ws) this.receive(String(ev.data)); };
+  }
 
-      if (type === "select") {
-        const body = payload as unknown as SelectPayload;
-        if (!body.node_id && !body.node_ids?.length) return;
-        // P4.3 · a selection frame that says WHO made it is a ROOM frame, and it
-        // is AWARENESS: it must not move my selection. Following somebody's
-        // clicks is the two-screens mirror (a sidecar), and in a room it would
-        // drag every view around whenever anybody looked at something.
-        if (body.connection_id) {
-          this.cb?.onPeerSelect?.(payload);
-        } else if (this.acceptsSelection) {
-          // C2 · gated, not disconnected: the socket stays up (the host's
-          // document and its status keep arriving), only the echo stops.
-          this.cb?.onSelect(body.node_id ?? "", body.node_ids);
-        }
-      } else if (type === "snapshot") {
-        const body = payload as unknown as SnapshotPayload;
-        this.cb?.onSnapshot(body.doc);
-        if (body.host) this.cb?.onHostInfo?.(body.host);
-      } else if (type === "snapshot_unavailable") {
-        const body = payload as unknown as SnapshotUnavailablePayload;
-        // the host first: the sentence names it («No graph loaded in Blender»)
-        if (body.host) this.cb?.onHostInfo?.(body.host);
-        this.cb?.onSnapshotUnavailable?.(body);
-      } else if (type === "host_info") {
-        this.cb?.onHostInfo?.(payload as HostInfo);
-      } else if (type === "open") {
-        // MICRO-BLEND-OFFICINA-1 · EM Tools' «Prepare in EMStudio»: an explicit
-        // ask of the person at Blender, not an echo — not gated
-        this.cb?.onOpen?.(payload as Record<string, unknown>);
-      } else if (type === "proxies_sent") {
-        // MICRO-PX8 · it would CHANGE THIS DOCUMENT: the gate of an operation
-        if (!this.acceptsOps) return;
-        this.cb?.onProxiesSent?.(payload as Record<string, unknown>);
-      } else if (type === "study_offer_result") {
-        // MICRO-SC1 · the answer to OUR offer of the study: not gated
-        this.cb?.onStudyOfferResult?.(payload as Record<string, unknown>);
-      } else if (type === "presence") {
-        // P4.3 · awareness, never gated by the sync direction: knowing who is in
-        // the room is not an echo of anybody's work.
-        this.cb?.onPresence?.(payload);
-      } else if (type === "holds") {
-        // a lease is awareness too: who has a .blend open is never gated
-        this.cb?.onHolds?.(payload);
-      } else if (type === "hold_refused") {
-        this.cb?.onHoldRefused?.(payload);
-      } else if (type === "op_result") {
-        this.cb?.onOpResult?.(payload);
-      } else if (type === "command_result") {
-        // CMD1 · NOT gated by the sync direction: this is the answer to
-        // something this user explicitly asked for, and dropping it would leave
-        // the request hanging with no way to tell why.
-        this.cb?.onCommandResult?.(payload as unknown as CommandResultPayload);
-      } else if (type === "op") {
-        // C2 · a stronger refusal than the selection's, and separately chosen:
-        // this one would CHANGE THIS DOCUMENT.
-        if (!this.acceptsOps) return;
-        this.cb?.onOp(payload as unknown as GraphOp, graphId);
-      } else if (type === "layout") {
-        // a position is not an edit of the graph, but it is the document's
-        // (its layout): the same gate as an operation
-        if (!this.acceptsOps) return;
-        this.cb?.onLayout?.(payload as unknown as LayoutPayload, graphId);
-      } else if (type === "denied") {
-        // NOT gated by the sync direction: this is the answer to something this
-        // user did, and swallowing it would leave them staring at an edit that
-        // silently did not happen.
-        this.cb?.onDenied?.(payload as { verb?: string; reason?: string });
-      } else if (type === "room_repaired" || type === "room_unreadable") {
-        // MICRO-PT127 · the room's word before it closes the door (4409 / 4503):
-        // kept for the close, which is where it is said
-        this.doorFrame = { ...(payload as Record<string, unknown>), type };
-      } else if (type === "error") {
-        this.cb?.onWireMismatch?.(String(payload.detail ?? "the host reported an error"));
+  private dropped(ev?: CloseEvent): void {
+    const code = Number(ev?.code ?? 0);
+    const next = this.next;
+    if (next?.snapshot && !isDoorClose(code)) { this.takeOver(next, false); return; }   // MICRO-PT156
+    this.dropHandover();
+    if (this.hub && !this.manualClose && isDoorClose(code)) {
+      // MICRO-PT127 · the room said why: out of the room, and NOT asked again
+      const room = this.hub.room;
+      const frame = this.doorFrame;
+      this.doorFrame = null;
+      this.manualClose = true;
+      this.hub = null;
+      this.ws = null;
+      this.cb?.onStatus("closed");
+      this.cb?.onDoorClosed?.(code, frame, room);
+      return;
+    }
+    this.cb?.onStatus("closed");
+    if (this.manualClose) return;
+    if (!this.hub) {
+      if (!this.sidecar) return;
+      // Y1 · the host is not there (yet, or any more): ask again, at a short
+      // fixed interval — a laptop pairing has nobody to hammer
+      this.attempt += 1;
+      const delay = SIDECAR_RETRY_MS;
+      this.cb?.onReconnect?.(this.attempt, delay);
+      this.retryTimer = window.setTimeout(() => {
+        this.retryTimer = null;
+        if (this.manualClose || !this.sidecar) return;
+        this.open();
+      }, delay);
+      return;
+    }
+    // MICRO-PT156 · the node says why it closes: an access that ran out is renewed and
+    // tried once more, never waited for like a network; a refusal is not asked again
+    if (code === ACCESS_CLOSE && this.hub.access) {
+      this.refusals += 1;
+      if (this.refusals > 1) this.stop({ kind: "access", code, reason: String(ev?.reason ?? "") });
+      else void this.reopen("refused");
+      return;
+    }
+    if (REFUSED_CLOSES.includes(code)) { this.stop({ kind: "refused", code, reason: String(ev?.reason ?? "") }); return; }
+    this.retryLater();
+  }
+
+  private receive(raw: string): void {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    const answer = readWire(parsed);
+    if (!answer.ok) {
+      // A host from another protocol version is SAID, not half-understood.
+      // Reading a v1 frame as a v2 one is exactly how an edge lost its
+      // endpoints, so this refuses and reports instead of guessing.
+      this.cb?.onWireMismatch?.(answer.error);
+      return;
+    }
+    const { type, payload, source, graph_id: graphId } = answer.message;
+    if (source === SOURCE) return; // ignore our own echo
+    const next = this.next;
+    if (next && !next.seen && type === "presence" && next.info
+        && ((payload as PresencePayload).members ?? []).some((m) => m.id === next.info!.connection_id)) {
+      next.seen = true;
+      if (next.snapshot) this.takeOver(next, true);
+      return;
+    }
+    // from there on the new socket has it too: it is read once
+    if (next?.seen && (type === "op" || type === "layout" || type === "presence")) return;
+
+    if (type === "select") {
+      const body = payload as unknown as SelectPayload;
+      if (!body.node_id && !body.node_ids?.length) return;
+      // P4.3 · a selection frame that says WHO made it is a ROOM frame, and it
+      // is AWARENESS: it must not move my selection. Following somebody's
+      // clicks is the two-screens mirror (a sidecar), and in a room it would
+      // drag every view around whenever anybody looked at something.
+      if (body.connection_id) {
+        this.cb?.onPeerSelect?.(payload);
+      } else if (this.acceptsSelection) {
+        // C2 · gated, not disconnected: the socket stays up (the host's
+        // document and its status keep arriving), only the echo stops.
+        this.cb?.onSelect(body.node_id ?? "", body.node_ids);
       }
-    };
+    } else if (type === "snapshot") {
+      const body = payload as unknown as SnapshotPayload;
+      this.refusals = 0;
+      this.attempt = 0;
+      this.cb?.onSnapshot(body.doc);
+      if (body.host) this.cb?.onHostInfo?.(body.host);
+    } else if (type === "snapshot_unavailable") {
+      const body = payload as unknown as SnapshotUnavailablePayload;
+      // the host first: the sentence names it («No graph loaded in Blender»)
+      if (body.host) this.cb?.onHostInfo?.(body.host);
+      this.cb?.onSnapshotUnavailable?.(body);
+    } else if (type === "host_info") {
+      this.cb?.onHostInfo?.(payload as HostInfo);
+    } else if (type === "open") {
+      // MICRO-BLEND-OFFICINA-1 · EM Tools' «Prepare in EMStudio»: an explicit
+      // ask of the person at Blender, not an echo — not gated
+      this.cb?.onOpen?.(payload as Record<string, unknown>);
+    } else if (type === "proxies_sent") {
+      // MICRO-PX8 · it would CHANGE THIS DOCUMENT: the gate of an operation
+      if (!this.acceptsOps) return;
+      this.cb?.onProxiesSent?.(payload as Record<string, unknown>);
+    } else if (type === "study_offer_result") {
+      // MICRO-SC1 · the answer to OUR offer of the study: not gated
+      this.cb?.onStudyOfferResult?.(payload as Record<string, unknown>);
+    } else if (type === "presence") {
+      // P4.3 · awareness, never gated by the sync direction: knowing who is in
+      // the room is not an echo of anybody's work.
+      this.cb?.onPresence?.(payload);
+    } else if (type === "holds") {
+      // a lease is awareness too: who has a .blend open is never gated
+      this.cb?.onHolds?.(payload);
+    } else if (type === "hold_refused") {
+      this.cb?.onHoldRefused?.(payload);
+    } else if (type === "op_result") {
+      this.cb?.onOpResult?.(payload);
+    } else if (type === "command_result") {
+      // CMD1 · NOT gated by the sync direction: this is the answer to
+      // something this user explicitly asked for, and dropping it would leave
+      // the request hanging with no way to tell why.
+      this.cb?.onCommandResult?.(payload as unknown as CommandResultPayload);
+    } else if (type === "op") {
+      // C2 · a stronger refusal than the selection's, and separately chosen:
+      // this one would CHANGE THIS DOCUMENT.
+      if (!this.acceptsOps) return;
+      this.cb?.onOp(payload as unknown as GraphOp, graphId);
+    } else if (type === "layout") {
+      // a position is not an edit of the graph, but it is the document's
+      // (its layout): the same gate as an operation
+      if (!this.acceptsOps) return;
+      this.cb?.onLayout?.(payload as unknown as LayoutPayload, graphId);
+    } else if (type === "denied") {
+      // NOT gated by the sync direction: this is the answer to something this
+      // user did, and swallowing it would leave them staring at an edit that
+      // silently did not happen.
+      this.cb?.onDenied?.(payload as { verb?: string; reason?: string });
+    } else if (type === "room_repaired" || type === "room_unreadable") {
+      // MICRO-PT127 · the room's word before it closes the door (4409 / 4503):
+      // kept for the close, which is where it is said
+      this.doorFrame = { ...(payload as Record<string, unknown>), type };
+    } else if (type === "error") {
+      this.cb?.onWireMismatch?.(String(payload.detail ?? "the host reported an error"));
+    }
   }
 
   /** Announce a local selection to the peer (no-op when disconnected).
@@ -697,6 +899,8 @@ export class SyncClient {
 
   sendCommand(msg: object): boolean {
     if (!this.connected) return false;
+    // MICRO-PT156 · refused at the relay, and the socket closed on it: it waits for the new one
+    if (this.lapsed && ["op", "layout", "request_save", "request_snapshot"].includes(String((msg as { type?: unknown }).type))) return false;
     try {
       this.ws!.send(JSON.stringify(msg));
       return true;
@@ -737,12 +941,13 @@ export class SyncClient {
 
   disconnect(): void {
     this.manualClose = true;
+    this.turn += 1;
+    this.dropHandover();
+    this.halt = null;
+    this.refusals = 0;
     this.hub = null;
     this.sidecar = false;
-    if (this.retryTimer !== null) {
-      window.clearTimeout(this.retryTimer);
-      this.retryTimer = null;
-    }
+    this.clearRetry();
     const wasConnected = this.ws !== null;
     if (this.ws) {
       try {

@@ -261,6 +261,18 @@ reports and grouped by stage, at the end of the file («Before 16 October
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
 ### Fixed
+- **The access renews by itself, and when it cannot, it is said** (MICRO-PT156, 29
+  December 2026; E.D.). A node's access lasts minutes, and the room went on with the one
+  of the entry: the first edit after the end was refused, the bar said «no network» and
+  «Me» said «logged in». The access is now renewed before it ends while a room is open,
+  and before every reconnection; the room goes over to it without reloading the document.
+  One renewal at a time, among the tabs of a browser too. A computer that slept, a clock
+  that is wrong and a network that comes back are looked after. When it cannot be renewed
+  the bar says «access expired», with «log in again» beside it, and «Me» says the same;
+  the page stays, and what was waiting leaves at the re-entry, once, moves included. If
+  somebody else logs in, it is set aside in a file and not sent as theirs. «No network» is
+  said only when there is none: a node that does not answer, or that does not let in, has
+  its own words. A page reloaded inside a room finds its node again.
 - **Two people see the same Matrix** (MICRO-PT155, 29 December 2026; E.D.). A unit made
   while the room could not be reached arrived there without its place: its author saw it,
   the others had it in the list and in the table and not in the drawing, nor its

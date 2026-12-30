@@ -76,7 +76,9 @@ const iPlan = body.indexOf("roomPlan("), iAuth = body.indexOf("loadAuthConfig(")
 eq(iPlan > 0 && iPlan < iAuth, true, "openHandoff asks the session BEFORE asking the node how to sign in");
 // MICRO-PT125 · since PT30 openHandoff never navigates (the door, joinHubRoom): the
 // page's navigation to the realm is signIntoNode's, and there the desktop returns first
-const sib = Sorg.dentro(main, "signIntoNode");
+// MICRO-PT156 · signIntoNode only opens the small window of a room (never on the
+// desktop); the journey itself is startNodeSignIn
+const sib = Sorg.dentro(main, "startNodeSignIn");
 eq(iAssign < 0 && iTauri < 0 && sib.indexOf("if (isTauri())") > 0 && sib.indexOf("if (isTauri())") < sib.indexOf("window.location.assign"), true,
    "…and the desktop returns before the page would navigate (openHandoff navigates nowhere; signIntoNode returns for the desktop first)");
 

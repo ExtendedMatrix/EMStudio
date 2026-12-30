@@ -1192,11 +1192,11 @@ import type {
 } from "./stratiminer";
 import { choose, confirmLot, engineChoices, humanBytes, INV_GROUPS, inventoryFromPlan, movePlan, reportOf, toMove,
   toUpload, type EnginePlan, type EngineReport, type HomeView, type InvChoice, type Inventory } from "./room-inventory";
-import { type HostInfo, type LayoutPayload, SyncClient, SYNC_ACCEPTS, type SyncAccept, ROOM_REPAIRED_CLOSE } from "./sync";
+import { type HostInfo, type HubAccess, type HubHalt, type LayoutPayload, SyncClient, SYNC_ACCEPTS, type SyncAccept, ROOM_REPAIRED_CLOSE } from "./sync";
 import { type Access, type ConnectionGestures, type ConnectionState, type NodeApi, type ServiceSeen, type NodeEntry, type Reach, nodeAccessOf, nodeApi, NodeError,
   renderMyRooms, renderNodeAccess, renderRoomPanel, renderWhereSection, roleBadge, roomStateId, shortNode, unreachableError, whereDetails, whereHealth, wherePhrase,
   whereSteps,
-  type OrphanAsset, type RoomInfo } from "./connection";
+  type OrphanAsset, type RoomInfo, roomNeedsLogin, roomTrouble } from "./connection";
 import { stateBadge, stateSign } from "./state-symbols";
 import * as alignment from "./alignment";
 import * as studyOffer from "./study-offer";
@@ -1460,9 +1460,10 @@ import * as NSTART from "./node-start";
 import * as NOLOCAL from "./no-local";
 import {
   authorizeUrl, completeSignIn, loadAuthConfig, refresh as refreshSession,
-  returningFromIdp, signOutUrl,
+  pendingState, returningFromIdp, signOutUrl,
   type AuthConfig,
 } from "./oidc";
+import * as ACCESS from "./access";
 import { buildDtcGenesisScene, buildGroupScene } from "./views/context";
 import { buildDtcScene, dtcSetOwner } from "./views/dtc";
 import { adaptNeighbourhood } from "./views/neighbourhood";
@@ -2565,6 +2566,11 @@ function takeStudyOfferResult(raw: Record<string, unknown>): void {
 let roomTitleOf: { room: string; title: string } | null = null;
 /** a room's socket dropped and is asked again (zone 1 goes amber) */
 let hubReconnecting = false;
+/** MICRO-PT156 · why the room is not asked again: a refusal of the node, not a network
+ *  (`var`: the bar is drawn while the module is still evaluated) */
+var hubHalt: HubHalt | null = null;
+/** …or the access is being renewed, right now */
+var hubRenewingRoom = false;
 function connectionAccess(): Access {
   // the first status line is drawn at boot, before the identity module's
   // `let`s exist: «none» until they do
@@ -2582,7 +2588,7 @@ function connectionAccess(): Access {
   }
 }
 function connectionState(): ConnectionState {
-  const room = sync.connected || hubReconnecting ? sync.room : null;
+  const room = sync.connected || hubReconnecting || hubHalt ? sync.room : null;
   const mode: SessionMode = sidecarWaiting ? "sidecar" : sessionMode;
   let misaligned: string | null = null;
   if (mode === "sidecar" && sync.connected) {
@@ -2594,6 +2600,8 @@ function connectionState(): ConnectionState {
     hostTool: hostToolName(),
     hostFile: hostInfo.file || hostInfo.database || hostInfo.label || null,
     notice: hostNotice, misaligned, reconnecting: hubReconnecting,
+    halted: room ? hubHalt?.kind ?? null : null, renewing: hubRenewingRoom,
+    offline: typeof navigator !== "undefined" && navigator.onLine === false,
     waitingOps: room ? hubWaitingCount() : 0,
     readOnly: hubReadOnly(), role: hostInfo.role ?? null, sync: room ? roomSyncState() : null,
     who: connectionWho(), nodes: knownNodes(), appUrl: getSyncUrl(), service: serviceSeen ?? null,
@@ -2719,7 +2727,7 @@ function roomSyncState(): "aligned" | "pending" | "conflict" {
 /** TAVOLO 8 · how many of this session's edits wait for the room's word */
 function hubWaitingCount(): number {
   try {
-    return hubUnconfirmed.size + hubResyncPending.length;
+    return hubUnconfirmed.size + hubResyncPending.length + unsentMoves.size;
   } catch {
     return 0;   // boot
   }
@@ -2736,11 +2744,12 @@ function noteSyncState(): void {
     syncSignQueued = false;
     // only when the state CHANGED: the line repaints the open panel too. Without
     // network the line also counts what waits, so the count is a change too
-    const waiting = hubReconnecting ? hubWaitingCount() : -1;
+    const dark = hubReconnecting || !!hubHalt || hubAccessExpired();
+    const waiting = dark ? hubWaitingCount() : -1;
     if (roomSyncState() !== syncSignShown || waiting !== waitingShown) {
       waitingShown = waiting;
       renderStatusLine();
-      if (hubReconnecting) renderHubRoster();
+      if (dark) renderHubRoster();
     }
   });
 }
@@ -2785,6 +2794,7 @@ function renderStatusLine(): void {
     modeIndicator.append(signs);
   }
   modeIndicator.append(text);
+  paintReenter(st);
   modeIndicator.dataset.health = dot.dataset.health;
   modeIndicator.dataset.mode = st.mode;
   modeIndicator.title = [...whereDetails(st), t("conn.statusTitle")].join("\n");
@@ -2797,6 +2807,20 @@ function renderStatusLine(): void {
   repaintWhoMenu();
   paintPublishGate();
   paintChipPlace();   // MICRO-UI3 · …and the chip's place
+}
+/** MICRO-PT156 · «access expired · log in again»: the button is beside the words (the bar's
+ *  phrase is a button itself, and opens the panel) */
+function paintReenter(st: ConnectionState): void {
+  const had = document.getElementById("btn-reenter");
+  if (!roomNeedsLogin(st)) { had?.remove(); return; }
+  if (had) { had.textContent = t("where.reenter"); return; }
+  const b = document.createElement("button");
+  b.id = "btn-reenter";
+  b.type = "button";
+  b.textContent = t("where.reenter");
+  b.title = t("where.reenterTitle");
+  b.addEventListener("click", () => logInAgain());
+  modeIndicator.after(b);
 }
 async function fetchRoomTitle(room: string): Promise<void> {
   const base = getSettings().sync.hubUrl.trim();
@@ -2855,7 +2879,7 @@ function connectionGestures(): ConnectionGestures {
     listRooms: () => nodeHttp(getSettings().sync.hubUrl.trim()).rooms(),
     // A2 · the same sign-in, straight away; on the way back the menu opens
     // again on «Il mio spazio» and asks the rooms again
-    signInAgain: away(() => void signIntoNode({ intent: "identity", then: "space" })),
+    signInAgain: away(() => { if (sync.inRoom) logInAgain(); else void signIntoNode({ intent: "identity", then: "space" }); }),
     joinRoom: (id) => { closeWhoMenu(); enterRoom(id); },
     newRoom: away(() => void createRoomHere()),
     bringIntoRoom: away(() => void bringIntoRoom()),
@@ -4887,6 +4911,7 @@ window.__EM_SCENE__ = () => {
   pt128NodeFetch: (url: string) => nodeAuthFetch(url).then((r) => r.status),
   joinRoom: (url: string, room: string, token: string | null) => {
     hubToken = token;
+    hubAccessGen += 1;
     void askNodeWhoIAm(url).then(() => connectToHub(url, room, token));
   },
   // the PHRASE of zone 1 (I1: the signs beside it are not words)
@@ -5003,6 +5028,7 @@ window.__EM_SCENE__ = () => {
   whoFacts: () => whoFacts(),
   useToken: (tok: string | null) => {
     hubToken = tok;
+    hubAccessGen += 1;
     // MICRO-TESTATA-CLOUD · the chip at the top right follows (who the node says)
     refreshIdentityChip();
     const base = (getSettings().sync.hubUrl?.trim() || servingNode()).replace(/\/+$/, "");
@@ -5016,6 +5042,10 @@ window.__EM_SCENE__ = () => {
   },
   /** …a session whose refresh token is gone (the node's password, a spent one) */
   forgetRefresh: () => { hubRefreshToken = null; },
+  /** MICRO-PT156 · the look of every 15 s, now */
+  pt156: { roomTakes: (node: string | null) => { const was = hubTokenNode; if (node) hubTokenNode = node; const ok = tokenIsTheRooms(); hubTokenNode = was; return ok; },
+    tick: () => accessTick(), park: () => parkRoomWork(), waiting: () => hubWaitingCount(), halt: () => hubHalt,
+    author: () => hubMyAuthor(), gen: () => hubSocketGen, said: () => ({ who: whoFacts().signedIn, access: connectionAccess() }) },
   openNodeSettings: () => openNodeSettings(),
   /** MICRO-PROVA-DEV48 p.2 · a tileset's coverage of models (default: the other
    *  models of its epoch), on its leaves, as the Inspector will say it */
@@ -13147,7 +13177,7 @@ function sessionRecord(): SK.KeptSession {
   for (const f of emtree.files) {
     const slots = emtree.slotsOf(f.id);
     const dirty = emtree.fileDirty(f.id);
-    const room = f.room && !f.path ? { id: f.room.id, title: f.room.title, node: f.room.node } : null;
+    const room = f.room && !f.path ? { id: f.room.id, title: f.room.title, node: nodeAddress(f.room.node) } : null;
     const kept: SK.KeptFile = { path: f.path, name: f.name, dirty, ...(room ? { room } : {}) };
     if (SK.keepsText(kept, canRead)) kept.text = textFor(f.id, sigOf(slots) + (f.dirty ? "+" : ""), () => JSON.stringify(fileContainer(f, { bump: false })));
     if (f === activeF) activeFile = files.length;
@@ -13192,7 +13222,7 @@ async function restoreSession(rec: SK.KeptSession): Promise<number> {
   let back = 0;
   for (const f of rec.files) {
     try {
-      if (f.room) { await openRecentFile({ kind: "room", node: f.room.node, room: f.room.id, name: f.room.title, path: null, ts: Date.now() }); back++; continue; }
+      if (f.room) { await openRecentFile({ kind: "room", node: nodeAddress(f.room.node), room: f.room.id, name: f.room.title, path: null, ts: Date.now() }); back++; continue; }
       let text = f.text ?? null;
       if (!text && f.path) text = (await readEmJsonPath(f.path).catch(() => null))?.text ?? null;
       if (!text) { logWarn(t("session.fileLost", { name: f.name })); continue; }
@@ -15867,9 +15897,32 @@ function hubSendLocal(ops: HubOp[], graphId = ""): void {
     // after a re-sync goes to the same graph
     if (graphId) (hubOp as HubOp & { graph_id?: string }).graph_id = graphId;
     hubUnconfirmed.set(hubKey(hubOp), hubOp);
+    hubWaitingBy = hubMyAuthor();
     noteSyncState();
     sendHubOp(hubOp);
   }
+  if (sync.connected && !sync.ready) void accessTick();   // MICRO-PT156 · what was written waits for a new token
+}
+/** MICRO-PT156 · whose the waiting work is: the relay stamps an operation with who SENDS it */
+let hubWaitingBy: string | null = null;
+/** …and somebody else came in: it would become theirs. Aside, in a file, before the room's
+ *  document takes its place on this screen */
+function setAsideOthersWork(author: string | null | undefined, room: string): void {
+  const by = hubWaitingBy;
+  if (!by || !author || author === by || sameSignature(author, by) === true) return;
+  const ops = [...hubResyncPending, ...hubUnconfirmed.values()];
+  unsentMoves.clear();
+  if (!ops.length) return;
+  const who = personWords(by) || by;
+  const saved = setAsideRoomWork(room, ops);   // it reads the document at once, before the snapshot
+  hubResyncPending = [];
+  hubUnconfirmed.clear();
+  hubSentOn.clear();
+  hubWaitingBy = null;
+  noteSyncState();
+  void saved.then((where) => t("access.othersAside", { n: String(ops.length), who, where }),
+    (e) => t("access.othersFailed", { n: String(ops.length), who, why: errText(e) }))
+    .then((said) => { logWarn(said); toastAsk(said, [], 20000); });
 }
 
 /**
@@ -16148,11 +16201,7 @@ function replayAfterResync(): void {
     if (mine.op === "update_field") hubWriteFieldLocally(mine, target);
     else target?.applyCrdtOp(mine as unknown as Record<string, unknown>);
   }
-  let sent = 0;
-  for (const op of toSendAfterSnapshot(hubUnconfirmed.values(), hubSentOn, hubSocketGen)) {
-    if (sendHubOp(op)) sent += 1;
-  }
-  noteSyncState();
+  const sent = sendWaiting();
   if (sent > restamped) {
     noteHub({ kind: "resync", at: new Date().toISOString(),
               text: t("hub.resentWaiting", { n: String(sent - restamped) }) });
@@ -16161,6 +16210,16 @@ function replayAfterResync(): void {
   draw();
   refreshInspector();
   nodeList.refresh();
+}
+
+/** what has not left on this socket leaves now */
+function sendWaiting(): number {
+  let sent = 0;
+  for (const op of toSendAfterSnapshot(hubUnconfirmed.values(), hubSentOn, hubSocketGen)) {
+    if (sendHubOp(op)) sent += 1;
+  }
+  noteSyncState();
+  return sent;
 }
 
 /**
@@ -16412,18 +16471,15 @@ async function redeemEntryTicket(server: string, room: string, ticket: string): 
     logWarn(`${said} (${answer.status})`); toast(said);
     return false;
   }
-  let body: { access_token?: string; refresh_token?: string; id_token?: string } = {};
+  let body: { access_token?: string; refresh_token?: string; id_token?: string; expires_in?: number } = {};
   try { body = await answer.json(); } catch { /* an answer that is not one */ }
   if (!body.access_token) {
     const said = t("rdoor.ticketRefused", { room });
     logWarn(`${said} (no token)`); toast(said);
     return false;
   }
-  hubToken = body.access_token;
-  hubRefreshToken = body.refresh_token || null;
-  hubIdToken = body.id_token || null;
+  takeToken({ token: body.access_token, refresh: body.refresh_token || null, id: body.id_token || null, expiresIn: body.expires_in }, true, base);
   hubAuthConfig = await loadAuthConfig(base);
-  hubTokenRefused = null;
   logInfo(t("rdoor.ticketSpent", { node: shortNode(base) }));
   return true;
 }
@@ -16560,7 +16616,7 @@ function landOnHandoffNode(): void {
 
 function joinFromHandoff(handoff: { server: string; room: string; node?: string },
                         token: string | null,
-                        session?: { refresh_token?: string; id_token?: string;
+                        session?: { refresh_token?: string; id_token?: string; expires_in?: number;
                                     config?: AuthConfig | null }): void {
   pendingHandoffNode = handoff.node ?? null;
   handoffLanded = null;
@@ -16570,9 +16626,8 @@ function joinFromHandoff(handoff: { server: string; room: string; node?: string 
   const s = getSettings();
   saveSettings({ ...s, sync: { ...s.sync, hubUrl: handoff.server,
                                hubRoom: handoff.room } });
-  hubToken = token;
-  hubRefreshToken = session?.refresh_token || null;
-  hubIdToken = session?.id_token || null;
+  if (token) takeToken({ token, refresh: session?.refresh_token || null, id: session?.id_token || null, expiresIn: session?.expires_in }, true, handoff.server);
+  else { hubToken = null; hubRefreshToken = null; hubIdToken = null; }
   hubAuthConfig = session?.config ?? null;
   logInfo(t("handoff.joining", { room: handoff.room, server: handoff.server }));
   connectToHub(handoff.server, handoff.room, token);
@@ -16927,6 +16982,7 @@ async function roomToBlender(): Promise<void> {
 
 /** At boot: a handoff on the URL, or a sign-in coming back from one. */
 async function followHandoff(): Promise<void> {
+  if (ACCESS.loginWindow) return;   // MICRO-PT156 · the small window of a log-in: its answer has gone to the page
   // FIRMA DELLA NASCITA · back from the realm's logout: said, or the sign-in
   // as another person opened
   if (!isTauri() && await resumeSignOut()) return;
@@ -16951,7 +17007,7 @@ async function followHandoff(): Promise<void> {
         return;
       }
       joinFromHandoff(handoff, result.token || null,
-                      { refresh_token: result.refresh_token, id_token: result.id_token, config });
+                      { refresh_token: result.refresh_token, id_token: result.id_token, expires_in: result.expires_in, config });
       return;
     }
   }
@@ -17153,8 +17209,8 @@ function renderHubRoster(): void {
   // TAVOLO 8 · without network nobody is known to be here — and «0 in the room»
   // read as having left it: the chip says it is asking again
   chip.textContent = !sync.room ? ""
-    : hubReconnecting && !sync.connected
-      ? t("hub.rosterRetrying", { n: String(hubWaitingCount()) })
+    : (hubReconnecting || hubHalt) && !sync.connected
+      ? `◌ ${roomTrouble(connectionState())}`
       : t("hub.roster", { n: String(inRoom) });
   if (!chip.dataset.membersWired) {
     // wired ONCE: `renderHubRoster` runs on every presence frame, and a listener
@@ -17412,6 +17468,7 @@ async function openResourceInventory(room: string, src: InvSource = inventorySou
   body.appendChild(say);
   say.textContent = t("inv.preparing", { line: "" });
   const { gapSeconds, minPhotos } = lotThresholds();
+  await renewIfDueSoon();   // MICRO-PT156 · the engine keeps the token it is given
   const started = await roomImportPost({ step: "plan", node: base, room, title: src.title || roomRef(room).title,
     token: hubToken, doc: src.doc ?? studyContainerDoc(), em_json: src.emJson, base_dirs: src.baseDirs, dosco_dirs: src.doscoDirs,
     lot_gap_seconds: gapSeconds, lot_min_photos: minPhotos,
@@ -17580,6 +17637,7 @@ function paintInventory(body: HTMLElement, inv: Inventory, base: string, room: s
     });
     acts.appendChild(pause);
     const choices = engineChoices(inv, moved);
+    await renewIfDueSoon();
     const started = await roomImportPost({ step: "execute", job: run.job, token: hubToken,
       visibility: "restricted", ...choices });
     const v = started.ok
@@ -17737,6 +17795,13 @@ async function createRoomHere(): Promise<string | null> {
   return roomId;
 }
 
+/** MICRO-PT156 · the address behind a room's short one («em.cnr.it»): kept short, a page reloaded
+ *  in a room took it for the node's, and asked itself for the room */
+function nodeAddress(node: string): string {
+  if (/^https?:\/\//i.test(node)) return node;
+  const known = [hubNodeUrl, getSettings().sync.hubUrl, ...savedNodes(getSettings())].find((u) => u && shortNode(u) === node);
+  return (known ?? `https://${node}`).replace(/\/+$/, "");
+}
 /** B2 · the node this session's room is on, as `connectToHub` was given it */
 let hubNodeUrl = "";
 /** B2 · the room a snapshot belongs to: its id, its title when the node said it,
@@ -17780,7 +17845,9 @@ function closeRoomCard(): void {
 function connectToHub(url: string, room: string, token: string | null): void {
   hubNodeUrl = url;
   openRoomCard(room);
-  sync.connectHub({ url, room, token, since: hubBase }, {
+  hubHalt = null;
+  hubRenewingRoom = false;
+  sync.connectHub({ url, room, token, since: hubBase, endsAt: token === hubToken ? hubSpanNow()?.to ?? null : null, access: roomAccess }, {
     // In a room a peer's selection is AWARENESS: it marks their node, it does
     // not move mine. (`onSelect` stays for the sidecar mirror, where following
     // IS the point — one person, two screens.)
@@ -17844,8 +17911,36 @@ function connectToHub(url: string, room: string, token: string | null): void {
       // document — with an emptied field looking full again. The room converges
       // either way; the person watching does not.
       replayAfterResync();
+      sendUnsentMoves(true);
+    },
+    // MICRO-PT156 · the same room on a new socket, nothing missed: this session is another
+    // connection there, and what had not left goes now
+    onHandover: (info2) => {
+      hostInfo = { ...hostInfo, ...info2 };
+      hubSocketGen += 1;
+      syncRoomHand();
+      applyRoomPermission();
+      hubPresence = reducePresence(hubPresence, { type: "host_info", ...(info2 as object) });
+      renderHubRoster();
+      sendWaiting();
+      sendUnsentMoves(false);
+      renderStatusLine();
+    },
+    onHalt: (halt) => {
+      hubReconnecting = false;
+      hubRenewingRoom = false;
+      hubHalt = halt;
+      if (halt.kind === "access" && hubToken && !hubAccessExpired()) hubTokenRefused = hubToken;
+      const said = halt.kind === "access" ? t("access.expiredLog", { n: String(hubWaitingCount()) })
+        : t("access.refusedLog", { why: halt.reason || String(halt.code), n: String(hubWaitingCount()) });
+      logWarn(halt.kind === "access" && halt.reason ? `${said} (${halt.reason})` : said);
+      info.textContent = said;
+      renderHubRoster();
+      renderStatusLine();
+      refreshIdentityChip();
     },
     onHostInfo: (info2) => {
+      setAsideOthersWork((info2 as Record<string, unknown>).author as string | null | undefined, room);
       hostInfo = { ...hostInfo, ...info2 };
       // TAVOLO 2 · this session's edits are stamped, here too, with the hand the
       // relay will stamp on them — one clock, compared the same way in both copies
@@ -17907,6 +18002,8 @@ function connectToHub(url: string, room: string, token: string | null): void {
       draw();
     },
     onDenied: (info) => {
+      // MICRO-PT156 · the token ran out: the op waits here, the door closes and says why (4401)
+      if (/token has expired/i.test(info?.reason ?? "")) return;
       // The room refused an operation, and said why. Told out loud: a refusal
       // that arrives and is dropped is indistinguishable from a message that
       // never arrived — the edit vanishes and the room looks broken.
@@ -17962,6 +18059,7 @@ function connectToHub(url: string, room: string, token: string | null): void {
     },
     onReconnect: (attempt, delay) => {
       hubReconnecting = true;
+      hubRenewingRoom = false;
       info.textContent = t("hub.reconnecting",
                            { n: String(attempt), s: String(Math.round(delay / 1000)) });
       renderStatusLine();
@@ -17974,6 +18072,8 @@ function connectToHub(url: string, room: string, token: string | null): void {
       // «0 in the room», as if the person had left. Only leaving leaves.
       if (state === "open") {
         hubReconnecting = false;
+        hubHalt = null;
+        hubRenewingRoom = false;
         hubSocketGen += 1;
         // a new socket: its first snapshot is the door's, never an answer to a
         // realignment asked on the socket that dropped
@@ -17981,6 +18081,7 @@ function connectToHub(url: string, room: string, token: string | null): void {
       } else if (state === "closed" && sync.inRoom) {
         hubReconnecting = true;
       } else if (state === "closed") {
+        hubHalt = null;
         setRoomAuthor(null);   // out of the room: the hand is this computer's again
         roomPeople.leave();
         closeRoomCard();       // MICRO-PT111 · left before the snapshot came
@@ -21854,7 +21955,7 @@ function shareGroupSpaces(): void {
   const seenRev = layoutSeenRev.get(st);
   spacesSeen.set(st, now);
   layoutSeenRev.set(st, rev);
-  if (!seen || fromRoom || !sync.room || !sync.connected) return;
+  if (!seen || fromRoom || !sync.room || !sync.inRoom) return;
   const changed = new Map<string, Record<string, LayoutRect | null>>();
   const note = (key: string, rect: LayoutRect | null): void => {
     const cut = key.indexOf("\u0000");
@@ -21881,6 +21982,14 @@ function shareGroupSpaces(): void {
   if (!sync.canWrite) return;
   const graphId = String((st.doc.graph as Record<string, unknown>).graph_id ?? "");
   const named = graphId && hubRoomGraphs.has(graphId) ? graphId : undefined;
+  if (!sync.ready) {
+    // MICRO-PT156 · a move made while the room is not reached waits too (not a node the room has
+    // not had yet: its place leaves with it, `unsentPlaces`; not a whole new layout)
+    if (!whole && isRoomStore(st)) for (const [space, positions] of changed) for (const [id, rect] of Object.entries(positions))
+      if (space !== MATRIX_SPACE || !waitsForRoom(id)) unsentMoves.set(`${graphId}\u0000${space}\u0000${id}`, { graphId: named, space, id, rect });
+    noteSyncState();
+    return;
+  }
   if (whole) {
     seatedHere.delete(st);   // MICRO-PT155 · every place is somebody's now
     changed.delete(MATRIX_SPACE);
@@ -21890,6 +21999,32 @@ function shareGroupSpaces(): void {
   }
   for (const [space, positions] of changed)
     sync.sendCommand(wireEnvelope("layout", { space, positions } as unknown as Record<string, unknown>, { graph_id: named }));
+}
+/** MICRO-PT156 · the moves the room has not had, the last one of each node */
+var unsentMoves = new Map<string, { graphId?: string; space: string; id: string; rect: LayoutRect | null }>();
+const waitsForRoom = (id: string): boolean => [...hubResyncPending, ...hubUnconfirmed.values()].some((op) => op.op === "add_node" && String(op.id ?? "") === id);
+/** `again`: the room's document has taken this one's place, so they are made here again —
+ *  once its own positions are seated, or those would come after */
+function sendUnsentMoves(again: boolean, tries = 0): void {
+  if (!unsentMoves.size || !sync.ready || !sync.canWrite || !hostInfo.layout) return;
+  if (again && roomMatrixPending.has(store as DocumentStore) && tries < 40) {
+    window.setTimeout(() => sendUnsentMoves(true, tries + 1), 150);
+    return;
+  }
+  const frames = new Map<string, { graphId?: string; space: string; positions: Record<string, LayoutRect | null> }>();
+  for (const m of unsentMoves.values()) {
+    const st = hubStoreFor(m.graphId);
+    if (!st?.node(m.id) || isRemoved(st.node(m.id) as unknown as Record<string, unknown>)) continue;
+    const k = `${m.graphId ?? ""}\u0000${m.space}`;
+    (frames.get(k) ?? frames.set(k, { graphId: m.graphId, space: m.space, positions: {} }).get(k)!).positions[m.id] = m.rect;
+  }
+  unsentMoves.clear();
+  for (const f of frames.values()) {
+    if (again) hubApplyLayout({ space: f.space, positions: f.positions }, f.graphId);
+    sync.sendCommand(wireEnvelope("layout", { space: f.space, positions: f.positions } as unknown as Record<string, unknown>, { graph_id: f.graphId }));
+  }
+  if (again) { buildScenes(); draw(); }
+  noteSyncState();
 }
 /** frames that arrived during a drag: applied at the release (the node under
  *  the hand is not moved by somebody else's frame) */
@@ -22153,7 +22288,7 @@ function givePlaces(st: DocumentStore, ids: string[], box: Map<string, { w: numb
 /** …and the places of the nodes made here with no network go to the room, as they would
  *  have gone with the network */
 function sendUnsentPlaces(st: DocumentStore): void {
-  if (!unsentPlaces.size || !isRoomStore(st) || !sync.connected || !sync.canWrite || !hostInfo.layout) return;
+  if (!unsentPlaces.size || !isRoomStore(st) || !sync.ready || !sync.canWrite || !hostInfo.layout) return;
   const positions: Record<string, LayoutRect> = {};
   for (const id of [...unsentPlaces.keys()]) {
     if (!st.node(id)) continue;   // another graph's: when it comes in front
@@ -30158,54 +30293,181 @@ let hubTokenRefused: string | null = null;
 /** When the session's token stops being good (`exp`, seconds), read from the
  *  token itself — decoded, not verified: the node is the one that checks. */
 function tokenExpiry(token: string | null): number | null {
-  const part = token?.split(".")[1];
-  if (!part) return null;
-  try {
-    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat(-part.length & 3));
-    const exp = (JSON.parse(json) as { exp?: unknown }).exp;
-    return typeof exp === "number" ? exp : null;
-  } catch { return null; }
+  return ACCESS.tokenFacts(token).exp;
 }
+/** MICRO-PT156 · the life of the token in hand on this computer's clock (its own may be wrong,
+ *  and a node's session token does not say when it ends) */
+let hubSpan: { token: string; span: ACCESS.Span | null } | null = null;
+function hubSpanNow(): ACCESS.Span | null {
+  if (!hubToken) return null;
+  if (hubSpan?.token === hubToken) return hubSpan.span;
+  // a token this page did not see arrive (a check's): as it says
+  const f = ACCESS.tokenFacts(hubToken);
+  return f.exp === null ? null : { from: (f.iat ?? f.exp - 900) * 1000, to: f.exp * 1000 };
+}
+/** whose token it is: a room of another node is never knocked at with it */
+let hubTokenNode = "";
+const tokenIsTheRooms = (): boolean => !hubTokenNode || !hubNodeUrl || sameNode(hubTokenNode, hubNodeUrl);
+/** a token just received. `fresh`: another log-in, not the same one renewed */
+function takeToken(got: { token: string; refresh?: string | null; id?: string | null; expiresIn?: number | null }, fresh: boolean, node?: string): void {
+  if (node) hubTokenNode = node;
+  if (fresh || hubAccessExpired()) hubAccessGen += 1;
+  hubToken = got.token;
+  hubRefreshToken = got.refresh ?? (fresh ? null : hubRefreshToken);
+  hubIdToken = got.id ?? (fresh ? null : hubIdToken);
+  hubTokenRefused = null;
+  hubSpan = { token: got.token, span: ACCESS.spanOfNew(got.token, Date.now(), got.expiresIn) };
+}
+/** (a realm that rotates the refresh tokens takes the old one from the other tabs) */
+function tellSisters(): void {
+  if (hubToken) sisters.say({ token: hubToken, refresh: hubRefreshToken, id: hubIdToken, expiresIn: null });
+}
+/** one more at each log-in, not at each renewal: what was refused is asked again, the yeses
+ *  given to a service end, with a new log-in only */
+var hubAccessGen = 0;
+const accessKey = (): string => (hubToken ? `${hubAccessGen}` : "");
 
 /** A3 · has this session's access to the node run out, with no way to renew it? */
 function hubAccessExpired(): boolean {
   if (!hubToken) return false;
   if (hubTokenRefused === hubToken) return true;
-  const exp = tokenExpiry(hubToken);
-  return exp !== null && exp * 1000 <= Date.now() && !(hubRefreshToken && hubAuthConfig);
+  const span = hubSpanNow();
+  return !!span && span.to <= Date.now() && !(hubRefreshToken && hubAuthConfig);
 }
 
+type RenewOutcome = "renewed" | "refused" | "unreachable" | "none";
 //: one renewal at a time: two calls that find the token expired together must
 //: not spend the same refresh token twice (the realm rotates it)
-let hubRenewing: Promise<boolean> | null = null;
+let hubRenewing: Promise<RenewOutcome> | null = null;
+/** MICRO-PT156 · …nor two tabs: the one that renewed tells the others of the same log-in */
+const sisters = new ACCESS.Sisters((r) => {
+  if (!hubRefreshToken || !ACCESS.sameLogin(hubToken, r.token)) return;
+  takeToken({ token: r.token, refresh: r.refresh, id: r.id, expiresIn: r.expiresIn }, false);
+  void accessTick();
+});
 /** Ask the realm for a new access token with the refresh token. Silent. */
-function renewHubToken(): Promise<boolean> {
-  if (!hubRefreshToken || !hubAuthConfig) return Promise.resolve(false);
-  hubRenewing ??= (async () => {
-    try {
-      const renewed = await refreshSession(hubAuthConfig!, hubRefreshToken!);
-      if (!renewed.ok || !renewed.token) {
-        logWarn(`node: the access could not be renewed — ${renewed.error ?? "?"}`);
-        // a refresh token the realm refused is spent: asking again with it would
-        // only ask again. (Not when the realm could not be reached at all.)
-        if (!/^cannot reach/.test(renewed.error ?? "")) hubRefreshToken = null;
-        return false;
-      }
-      hubToken = renewed.token;
-      hubRefreshToken = renewed.refresh_token || hubRefreshToken;
-      hubIdToken = renewed.id_token || hubIdToken;
-      logInfo("node: access renewed");
-      return true;
-    } finally { hubRenewing = null; }
-  })();
+function renewHubToken(): Promise<RenewOutcome> {
+  if (!hubRefreshToken || !hubAuthConfig) return Promise.resolve("none");
+  const asked = hubToken;
+  hubRenewing ??= ACCESS.alone("emstudio.access.renew", async (waited): Promise<RenewOutcome> => {
+    // another tab was at it: its word may be on its way
+    if (waited) await new Promise((r) => setTimeout(r, 80));
+    if (hubToken !== asked) return hubToken ? "renewed" : "none";
+    if (!hubRefreshToken || !hubAuthConfig) return "none";
+    const renewed = await refreshSession(hubAuthConfig, hubRefreshToken);
+    if (hubToken !== asked) return hubToken ? "renewed" : "none";   // left, or logged in again, meanwhile
+    if (!renewed.ok || !renewed.token) {
+      logWarn(`node: the access could not be renewed — ${renewed.error ?? "?"}`);
+      // a refresh token the realm refused is spent: asking again with it would
+      // only ask again. (Not when the realm is not reached, or is out of order.)
+      if (!renewed.refused) return "unreachable";
+      hubRefreshToken = null;
+      return "refused";
+    }
+    takeToken({ token: renewed.token, refresh: renewed.refresh_token, id: renewed.id_token, expiresIn: renewed.expires_in }, false);
+    tellSisters();
+    logInfo("node: access renewed");
+    if (llmNodeHanded) void syncLlmNode();
+    return "renewed";
+  }).finally(() => { hubRenewing = null; });
   return hubRenewing;
 }
 
-/** A4 · renew BEFORE calling when the token ends within 60 s and it can be. */
+/** A4 · renew BEFORE calling when the token is about to end and it can be. */
 async function renewIfDueSoon(): Promise<void> {
-  const exp = tokenExpiry(hubToken);
-  if (exp === null || !hubRefreshToken || !hubAuthConfig) return;
-  if (exp * 1000 - Date.now() < 60_000) await renewHubToken();
+  const due = ACCESS.dueAt(hubSpanNow());
+  if (due === null || Date.now() < due || !hubRefreshToken || !hubAuthConfig) return;
+  await renewHubToken();
+}
+
+/** MICRO-PT156 · the access a socket of the room knocks with, asked before each one */
+async function roomAccess(why: "reopen" | "refused", used: string | null): Promise<HubAccess> {
+  const have = (): HubAccess => ({ state: "ok", token: hubToken, endsAt: hubSpanNow()?.to ?? null });
+  if (!hubToken) return why === "refused" ? { state: "expired" } : have();
+  if (!tokenIsTheRooms()) return why === "refused" ? { state: "expired" } : { state: "ok", token: used };
+  if (why === "refused" ? hubToken === used : Date.now() >= (ACCESS.dueAt(hubSpanNow()) ?? Infinity)) {
+    hubRenewingRoom = true;
+    renderStatusLine();
+    const out = await renewHubToken();
+    hubRenewingRoom = false;
+    if (out === "renewed") return have();
+    const ended = why === "refused" || Date.now() >= (hubSpanNow()?.to ?? Infinity);
+    if (!ended) return have();
+    if (out === "unreachable") return { state: "unreachable" };
+    hubTokenRefused = hubToken;
+    return { state: "expired" };
+  }
+  return hubTokenRefused === hubToken ? { state: "expired" } : have();
+}
+
+/**
+ * MICRO-PT156 · while a room is open its access is kept: looked at every 15 s, and at once when
+ * the computer wakes, the page comes in front, the network comes back. It is renewed before it
+ * ends, and the room goes over to it (`sync.handover`).
+ */
+var accessShown = false;
+var accessTicking = false;
+async function accessTick(): Promise<void> {
+  if (accessTicking) return;
+  accessTicking = true;
+  try {
+    if (sync.inRoom && hubToken) {
+      await renewIfDueSoon();
+      if (sync.inRoom && hubToken && !hubAccessExpired() && tokenIsTheRooms()) {
+        if (hubHalt?.kind === "access") { hubHalt = null; hubReconnecting = true; sync.resume(); }
+        else if (sync.connected && sync.socketToken !== hubToken) sync.handover(hubToken, hubSpanNow()?.to ?? null);
+      }
+    }
+    // it ran out while nobody was looking: said now, not at the first edit
+    const gone = sync.inRoom && hubAccessExpired();
+    if (gone !== accessShown) {
+      accessShown = gone;
+      if (gone && !hubHalt) logWarn(t("access.expiredLog", { n: String(hubWaitingCount()) }));
+      renderStatusLine();
+      renderHubRoster();
+      refreshIdentityChip();
+    }
+  } finally { accessTicking = false; }
+}
+window.setInterval(() => { void accessTick(); }, 15_000);
+const accessWake = (): void => { void accessTick().then(() => { sync.retryNow(); if (sync.inRoom) renderStatusLine(); }); };
+window.addEventListener("online", accessWake);
+window.addEventListener("offline", () => { if (sync.inRoom) { renderStatusLine(); renderHubRoster(); } });
+window.addEventListener("pageshow", accessWake);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) accessWake(); });
+
+/** MICRO-PT156 · «log in again», from the bar and from «Me»: the page stays, with what waits */
+function logInAgain(): void {
+  const by = nodeIdentity?.authMode;
+  void signIntoNode({ intent: undefined, rejoin: sync.room ?? undefined,
+    ...(by === "orcid" ? { idpHint: "orcid" } : { loginHint: nodeIdentity?.orcid ?? currentIdentity()?.orcid ?? undefined }) });
+}
+ACCESS.hearLoginAnswer(pendingState, (search) => { void completeNodeSignIn(search); });
+
+// the browser refused the small window: the page has to go, and what waits stays in this tab
+const PARKED_KEY = "emstudio.room.waiting";
+function parkRoomWork(): boolean {
+  const ops = [...hubResyncPending, ...hubUnconfirmed.values()];
+  if (!ops.length && !unsentMoves.size) return true;
+  keepUnsentPlaces();
+  try {
+    sessionStorage.setItem(PARKED_KEY, JSON.stringify({ room: sync.room, by: hubWaitingBy ?? hubMyAuthor(), ops,
+      moves: [...unsentMoves], places: [...unsentPlaces] }));
+    return true;
+  } catch { return false; }
+}
+function unparkRoomWork(room: string): void {
+  try {
+    const p = JSON.parse(sessionStorage.getItem(PARKED_KEY) ?? "null") as
+      { room: string; by: string | null; ops: HubOp[]; moves: [string, { graphId?: string; space: string; id: string; rect: LayoutRect | null }][];
+        places: [string, LayoutRect | null][] } | null;
+    if (!p || p.room !== room) return;
+    sessionStorage.removeItem(PARKED_KEY);
+    for (const op of p.ops) hubUnconfirmed.set(hubKey(op), op);
+    for (const [k, m] of p.moves) unsentMoves.set(k, m);
+    for (const [k, r] of p.places) unsentPlaces.set(k, r);
+    hubWaitingBy = p.by;
+  } catch { /* nothing kept */ }
 }
 
 /**
@@ -30220,7 +30482,9 @@ async function renewIfDueSoon(): Promise<void> {
  */
 async function nodeAuthFetch(url: string, init: RequestInit = {}): Promise<Response> {
   await renewIfDueSoon();
+  let used: string | null = null;
   const send = (): Promise<Response> => {
+    used = hubToken;
     const headers = new Headers(init.headers);
     if (hubToken) headers.set("Authorization", `Bearer ${hubToken}`);
     else headers.delete("Authorization");
@@ -30231,8 +30495,12 @@ async function nodeAuthFetch(url: string, init: RequestInit = {}): Promise<Respo
   if (answer.status !== 401 || !hubToken) return answer;
   // …the one retry. Silent on purpose: somebody whose token turned over while
   // they were reading should see nothing at all.
-  if (await renewHubToken()) return await send();
-  if (hubTokenRefused !== hubToken) {
+  // (renewed meanwhile by another call, or another tab: that one is used)
+  if (hubToken !== used) return await send();
+  const out = await renewHubToken();
+  if (out === "renewed") return await send();
+  // MICRO-PT156 · the realm not reached is not an access that ran out
+  if (out !== "unreachable" && hubTokenRefused !== hubToken) {
     hubTokenRefused = hubToken;
     renderStatusLine();
   }
@@ -30551,10 +30819,14 @@ setAiBaseUrl.addEventListener("change", () => void refreshModelList());
  *  person's token (in its memory, like the endpoint's address), for the list
  *  of the node's models and for `stratigraph-node` (`POST /v1/ask`). No node
  *  or no sign-in: an empty pair, so the bridge forgets the last one. */
+/** MICRO-PT156 · …and again at each renewal, or the bridge would go on with the old one */
+var llmNodeHanded = false;
 async function syncLlmNode(): Promise<void> {
   const base = getSettings().sync.hubUrl.trim().replace(/\/+$/, "");
   // MICRO-PT101 · another node or another sign-in closes the session of the yeses
-  aiConsents.bind(base, hubToken ?? "");
+  aiConsents.bind(base, accessKey());
+  llmNodeHanded = !!(hubToken && base);
+  await renewIfDueSoon();
   try {
     await fetch(`${await bridgeUrl()}/set-llm-node`, {
       method: "POST", headers: await aiHeaders(),   // MICRO-PT119 · the bridge's secret when there is one
@@ -31106,6 +31378,13 @@ interface PendingNodeSignIn {
  */
 async function signIntoNode(opts: { silent?: boolean; idpHint?: string; loginHint?: string; intent?: "identity";
                                     then?: "rooms" | "space" | "publish"; fresh?: boolean; rejoin?: string } = {}): Promise<boolean> {
+  // MICRO-PT156 · in a room the page stays (a small window, opened in the click itself)
+  const pop = !isTauri() && !opts.silent && sync.inRoom && sameNode(servingNode(), hubNodeUrl) && ACCESS.canUseLoginWindow() ? ACCESS.openLoginWindow() : null;
+  const gone = await startNodeSignIn(opts, pop);
+  if (!gone) pop?.close();
+  return gone;
+}
+async function startNodeSignIn(opts: NonNullable<Parameters<typeof signIntoNode>[0]>, pop: Window | null): Promise<boolean> {
   const server = servingNode();
   if (!server) {   // DEV30 U14 · no node configured: say it, and where to name one
     if (!opts.silent) { toast(t("idw.noNode")); openNodeSettings(); }
@@ -31157,10 +31436,13 @@ async function signIntoNode(opts: { silent?: boolean; idpHint?: string; loginHin
   // otherwise be overwritten by `code`/`state`/`session_state`/`iss`. Measured
   // in Chrome on 5 September: the study vanished and re-opening it from the door
   // produced a fresh tab with no session. A ring.
-  window.location.assign(await authorizeUrl(config, {
+  const url = await authorizeUrl(config, {
     returnTo: window.location.href, silent: opts.silent, idpHint: opts.idpHint,
     loginHint: opts.loginHint, fresh: opts.fresh,
-  }));
+  });
+  if (pop && !pop.closed) { pop.location.replace(url); return true; }
+  if (sync.inRoom && !parkRoomWork()) { toast(t("access.cannotPark")); return false; }
+  window.location.assign(url);
   return true;
 }
 
@@ -31217,9 +31499,8 @@ async function completeNodeSignIn(search?: string): Promise<boolean> {
     logWarn(`identity: sign-in failed — ${result.error}`);
     return true;
   }
-  hubToken = result.token;
-  hubRefreshToken = result.refresh_token || null;
-  hubIdToken = result.id_token || null;
+  takeToken({ token: result.token, refresh: result.refresh_token || null, id: result.id_token || null, expiresIn: result.expires_in }, true, remembered.server);
+  tellSisters();
   hubAuthConfig = config ?? null;
   // MICRO-PT142 · entered again by choice: «left on purpose» is over
   setSessionFlag(NSTART.leftKey(remembered.server), false);
@@ -31243,7 +31524,9 @@ async function completeNodeSignIn(search?: string): Promise<boolean> {
   // MICRO-UI3 E · signed in from the publication's flow: the flow again, where it was
   else if (remembered.then === "publish") openPublishFlow();
   // FIRMA DELLA NASCITA · back in the room that was left to change person
-  if (remembered.rejoin) enterRoom(remembered.rejoin);
+  // MICRO-PT156 · …or never left: the room goes on, with what was waiting
+  if (sync.inRoom && (!remembered.rejoin || remembered.rejoin === sync.room)) await accessTick();
+  else if (remembered.rejoin) { unparkRoomWork(remembered.rejoin); enterRoom(remembered.rejoin); }
   // MICRO-COR05 E8 · an invitation that sent here to sign in is taken now: the
   // address with `?join=` came back above
   else if (pendingJoin()) await acceptPendingInvite();
@@ -31598,7 +31881,7 @@ function whoFacts(): who.WhoFacts {
     author: me ? { name: composeName(me.name, me.surname), orcid: me.orcid,
                    state: st === "verified" || st === "attested" ? st : "declared" } : null,
     node: (getSettings().sync.hubUrl?.trim() || servingNode() || "").replace(/\/+$/, ""),
-    signedIn: !!hubToken,
+    signedIn: !!hubToken && !hubAccessExpired(),
     nodeWho: nodeIdentity ? { name: nodeIdentity.name ?? "", orcid: nodeIdentity.orcid ?? "" } : null,
     mismatch: nodeConfirmsTheSignature() === false,
   };
@@ -46426,10 +46709,10 @@ const spaceMarks = new SpaceMarks();
  *  state of it (every change bumps `spaceVersion`), not at every reading */
 let accessMemo: { store: unknown; version: number; room: unknown; token: unknown } | null = null;
 function spaceAccessChanged(): boolean {
-  const m = { store, version: spaceVersion, room: sync.room ?? "", token: hubToken ?? "" };
+  const m = { store, version: spaceVersion, room: sync.room ?? "", token: accessKey() };
   if (accessMemo && accessMemo.store === m.store && accessMemo.version === m.version && accessMemo.room === m.room && accessMemo.token === m.token) return false;
   accessMemo = m;
-  return spaceMarks.at(`${sync.room ?? ""}\u0000${hubToken ?? ""}\u0000${citationKey(store?.doc ?? null)}`);
+  return spaceMarks.at(`${sync.room ?? ""}\u0000${accessKey()}\u0000${citationKey(store?.doc ?? null)}`);
 }
 
 /** TEMPLU MARE v2 · where the scene fetches a resource's bytes — the same
@@ -57565,7 +57848,7 @@ const extWindowHost: ExtWindowHost = {
  *  (s3dgraphy extensions.node behind the node's routes; signed with the session's token) */
 const nodePlugState = new NodePluginsState({
   nodeBase: () => servingNode() || null,   // MICRO-PT110 · on the web the node that served the page, configured or not
-  room: () => (sync.connected || hubReconnecting ? sync.room : null) ?? null,
+  room: () => (sync.connected || hubReconnecting || hubHalt ? sync.room : null) ?? null,
   fetch: (url, init) => nodeAuthFetch(url, init),
   lang: () => getLocale(),
   changed: () => extWindow.repaint(true),
@@ -66008,6 +66291,8 @@ async function uploadFiles(fs: FileState[]): Promise<void> {
   if (!room) { toast(t("share.noRoom")); return; }
   for (const f of fs) {
     if (!f.path) continue;
+    await renewIfDueSoon();   // MICRO-PT156 · a long list outlives the token it began with
+    room.token = hubToken;
     if (nodePersonal) {
       // N2 · on a personal node a file of the tree goes BY REFERENCE: no byte
       // is copied, the folders keep it
@@ -66043,6 +66328,8 @@ async function keepFiles(fs: FileState[]): Promise<void> {
   const bridge = await bridgeUrl();
   for (const f of fs) {
     if (!f.sha256) continue;
+    await renewIfDueSoon();
+    room.token = hubToken;
     try {
       const out = await keepOnDisk(bridge, room, f.sha256, root, f.name || f.id);
       logInfo(`${f.name}: ${t("fs.keep")} → ${String(out.path)}`);

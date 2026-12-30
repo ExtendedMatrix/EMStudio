@@ -514,8 +514,10 @@ export function reducePresence(state: PresenceState,
         .map((m) => readMember(m as Record<string, unknown>)),
       // a frame without `left` is an older node, not «nobody left»: it says
       // nothing, and nothing is drawn
+      // MICRO-PT156 · a person who is here has not left: they changed socket, or closed one of two windows
       left: gone.filter((d) => d && typeof d === "object")
-        .map((d) => readDeparture(d as Record<string, unknown>)),
+        .map((d) => readDeparture(d as Record<string, unknown>))
+        .filter((d) => !d.author || !raw.some((m) => (m as { author?: unknown } | null)?.author === d.author)),
       beat: beat ? {
         every_seconds: num(beat.every_seconds),
         quiet_after_seconds: num(beat.quiet_after_seconds),

@@ -56,6 +56,11 @@ export interface ConnectionState {
   misaligned?: string | null;
   /** a room's socket dropped and is being asked again */
   reconnecting?: boolean;
+  /** MICRO-PT156 · the node said no and is not asked again: the access, or the room itself */
+  halted?: "access" | "refused" | null;
+  /** …the access is being renewed · this computer has no network at all */
+  renewing?: boolean;
+  offline?: boolean;
   /** TAVOLO 8 · this session's edits the room has not confirmed yet */
   waitingOps?: number;
   /** I1 · the room said this session may not write */
@@ -199,8 +204,8 @@ export function wherePhrase(s: ConnectionState): string {
   if (s.mode === "hub" && s.room) {
     // TAVOLO 8 · without network the session is still IN the room, and what it
     // has written in the dark is waiting, counted — not «on this computer»
-    if (s.reconnecting) {
-      return t("where.roomOffline", { room: s.roomTitle || s.room, n: String(s.waitingOps ?? 0) });
+    if (s.reconnecting || s.halted || roomNeedsLogin(s)) {
+      return t("where.roomTrouble", { room: s.roomTitle || s.room, what: roomTrouble(s) });
     }
     return t("where.room", { room: s.roomTitle || s.room, node: nodeName(s.node) });
   }
@@ -243,6 +248,22 @@ export function whereSteps(now: { inRoom: boolean; paired: boolean; room: string
   return [...(somewhere ? ["leave" as const] : []), "join-room"];
 }
 
+/** MICRO-PT156 · in a room, with an access that ran out: only the person can go on */
+export function roomNeedsLogin(s: ConnectionState): boolean {
+  return s.mode === "hub" && !!s.room && (s.halted === "access" || s.access === "expired");
+}
+/**
+ * MICRO-PT156 · WHY the room is not reached, and what waits. The bar said «no network» for an
+ * access that had run out, and the tester looked at the network. «No network» is said when
+ * this computer has none; a node that does not answer is another thing, a refusal another.
+ */
+export function roomTrouble(s: ConnectionState): string {
+  const n = s.waitingOps ?? 0;
+  const why = roomNeedsLogin(s) ? "access" : s.halted === "refused" ? "refused" : s.offline ? "offline"
+    : s.renewing ? "renewing" : "silent";
+  return t(`room.trouble.${why}`) + (n ? ` · ${t(n === 1 ? "room.trouble.waits1" : "room.trouble.waits", { n: String(n) })}` : "");
+}
+
 export type Health = "ok" | "warn" | "bad";
 
 /**
@@ -259,7 +280,7 @@ export function whereHealth(s: ConnectionState): Health {
   }
   if (s.mode === "hub") {
     if (s.reach === "unreachable") return "bad";
-    return s.reconnecting || s.notice ? "warn" : "ok";
+    return s.reconnecting || s.halted || s.notice || roomNeedsLogin(s) ? "warn" : "ok";
   }
   return "ok";
 }
@@ -839,6 +860,12 @@ export function renderNodeAccess(host: HTMLElement, s: ConnectionState, g: Conne
   } else {
     const acts = el("div", "conn-acts");
     if (access === "none" || access === "expired") {
+      if (access === "expired" && s.room && g.signInAgain) {   // MICRO-PT156 · the bar's button, here too
+        const again = btn(t("where.reenter"), "conn-btn primary");
+        again.dataset.act = "sign-in-again";
+        again.addEventListener("click", () => g.signInAgain!());
+        acts.appendChild(again);
+      }
       if (g.enterNode) {
         const viaOrcid = btn(t("conn.enterOrcid"), "conn-btn primary");
         viaOrcid.dataset.act = "enter-orcid";

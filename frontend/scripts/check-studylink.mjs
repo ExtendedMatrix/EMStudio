@@ -262,7 +262,7 @@ console.log("\n6c · A MARKER BELONGS TO THE IDENTITY THAT FAILED");
      + "on the half everybody does: open the study → refused, no session → sign "
      + "in → reopen in the same tab → refused AGAIN, without even trying. "
      + "Measured in Chrome with a live session: markers 1, chip still ◌.");
-  const tokenAt = body.indexOf("hubToken = result.token");
+  const tokenAt = body.indexOf("takeToken({ token: result.token");
   const forgetAt = body.indexOf("forgetSilentSignInAttempts()");
   ok(tokenAt > 0 && forgetAt > tokenAt,
      "…after the token is in hand, so a failed exchange does not clear a marker "
@@ -277,11 +277,12 @@ console.log("\n6d · ONE return path for both rounds");
   ok(/interface PendingNodeSignIn/.test(main),
      "what a sign-in needs on the way back is one shape");
   // written by the ONE place both rounds go through…
-  const at = main.indexOf("async function signIntoNode");
+  // (MICRO-PT156 · signIntoNode opens the small window of a room, then startNodeSignIn does the round)
+  const at = main.indexOf("async function startNodeSignIn");
   const body = main.slice(at, main.indexOf("\n}\n", at));
   ok(/returnTo: window\.location\.href/.test(body)
      && /sessionStorage\.setItem\(SIGNIN_KEY/.test(body),
-     "…written by `signIntoNode`, which is where BOTH rounds pass — silent and "
+     "…written by `startNodeSignIn`, which is where BOTH rounds pass — silent and "
      + "interactive are two ways of asking the same question");
   // …and read back with OUR copy preferred over the PKCE record's
   ok(/restoreAfterSignIn\(remembered\.returnTo \?\? result\.returnTo\)/.test(main),
