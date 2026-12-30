@@ -42,7 +42,7 @@ const venv = existsSync(PY);
 if (!venv) part("venv", "the same nodes as s3dgraphy.data_to_nodes");
 
 const HDTO = { studyTitle: "Scavo", heritageName: "", heritageUri: "", parentName: "", parentUri: "", projectName: "", twin: { state: "none" }, studyCode: "SC1" };
-const WHO = ["Anna Bianchi; Carlo Verdi", "Anna Bianchi, Carlo Verdi", "Demetrescu, E.", "0000-0002-1825-0097", "https://orcid.org/0000-0002-1825-0097; Anna", "Claude Opus", "Anna Bianchi, Istituto"];
+const WHO = ["Anna Bianchi; Carlo Verdi", "Anna Bianchi, Carlo Verdi", "Demetrescu, E.", "0000-0002-1694-233X", "https://orcid.org/0000-0002-1694-233X; Anna", "Claude Opus", "Anna Bianchi, Istituto"];
 
 console.log("1 · written here, written there");
 const facts = (g, id) => g.edges.filter((e) => e.source === id && ["has_author", "has_property"].includes(e.edge_type)).map((e) => {

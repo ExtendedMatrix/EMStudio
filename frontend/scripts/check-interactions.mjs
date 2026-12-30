@@ -12859,7 +12859,8 @@ test("AR3.find", "lo Scaffale che cerca: righe di una riga, ricerca (titolo del 
     area.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
     return "ok";
   }, "application/x-em-shelf-entries");
-  await p.waitForTimeout(1500);
+  // until the toast says how many (a loaded machine takes longer than a fixed pause); the conditions below decide
+  await p.waitForFunction(() => /: \d+ \(/.test(document.getElementById("toast")?.innerText ?? ""), null, { timeout: 20000 }).catch(() => {});
   const nodesAfter = await p.evaluate(() => window.__EM_SCENE__().nodes.length);
   const toast = await p.evaluate(() => document.getElementById("toast")?.innerText ?? "");
   await workspace(p, "assets");

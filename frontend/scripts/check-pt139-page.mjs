@@ -333,9 +333,10 @@ print(json.dumps({"doc": api.graph_to_emjson(graph), "psx": str(next(root.glob("
     psxDoc = got.doc.graph ? got.doc : { header: { format: "em.json", version: "1.0" }, graph: gOf(got.doc) };
     ok(got.cp.points === 4 && got.cp.enabled === 3, "Metashape · s3Dgraphy imports the project with four points, one not enabled", got.cp);
   } catch (e) { ok(false, "Metashape · the project is imported by s3Dgraphy", String(e).slice(0, 600)); }
+  // the bridge first, then the pages: opened before it listens, WebKit reports its refused calls as page errors
+  let up = false;
+  for (let i = 0; i < 240 && !up; i++) { try { up = (await fetch(`${B}/health`)).ok; } catch { await sleep(250); } }
   await Promise.all([...engines.map(run), (async () => {
-    let up = false;
-    for (let i = 0; i < 240 && !up; i++) { try { up = (await fetch(`${B}/health`)).ok; } catch { await sleep(250); } }
     ok(up, "the check's bridge answers", bridgeErr.slice(-400));
     if (!up || !psx) return;
     const r = await (await fetch(`${B}/stamp/photogrammetry-chain`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ psx }) })).json();
