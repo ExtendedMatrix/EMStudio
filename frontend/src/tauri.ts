@@ -231,6 +231,19 @@ export async function setWindowTitle(title: string): Promise<void> {
   }
 }
 
+/** MICRO-PT157 · the main window asked to close (its button, Quit): `may` answers. A question
+ *  that breaks closes: a window that cannot be closed is worse. (`allow-destroy`: the API
+ *  closes the window itself, after the answer.) */
+export async function beforeWindowCloses(may: () => Promise<boolean>): Promise<void> {
+  try {
+    const w = getCurrentWindow();
+    if (w.label !== "main") return;
+    await w.onCloseRequested(async (e) => {
+      if (!(await may().catch(() => true))) e.preventDefault();
+    });
+  } catch { /* an older shell: it closes as before */ }
+}
+
 /**
  * Base URL of the GraphML transformer service (s3Dgraphy) the desktop app
  * should use. The Rust shell resolves it: a remote StratiGraph server if

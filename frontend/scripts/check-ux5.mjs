@@ -83,7 +83,7 @@ ok(/roomAfterEntry = room;/.test(join), "the room waits for the access, and open
 ok(/rejoin \? undefined : "space"/.test(main) && /signIntoNode\(\{ idpHint: "orcid", intent: "identity", then, rejoin \}\)/.test(main),
    "the access from «Io» comes back into the room (rejoin)");
 ok(/if \(sync\.connected \|\| sync\.retrying \|\| sync\.inRoom\) sync\.disconnect\(\)/.test(main), "leaving closes a room reconnecting too");
-ok(/leaveRoom: away\(\(\) => \{ if \(sync\.inRoom \|\| sync\.connected\) leavePlace\(\); \}\)/.test(main), "«Leave the room» works without network");
+ok(/leaveRoom: away\(\(\) => \{ if \(sync\.inRoom \|\| sync\.connected\) void leaveRoom\(\); \}\)/.test(main), "«Leave the room» works without network");
 ok(/setModeIndicator\("standalone"\);\n\}/.test(main), "leaving says «On this computer» even with no socket to close");
 
 // ── 4 · «Io»: what is to do, visible ────────────────────────────────────────

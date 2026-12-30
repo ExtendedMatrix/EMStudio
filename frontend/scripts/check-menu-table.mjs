@@ -288,4 +288,13 @@ for (const r of all.filter((x) => x.kind === "cmd")) {
   ok(MAIN.includes(`getElementById("${r.button}")`), `${r.button} has a handler in main.ts`);
 }
 
+// MICRO-PT157 · the Mac's Quit closes the window, which asks what waits; it is not the system's item, which asks nothing
+let quits = 0;
+M.buildPageMenus("mac", { recent: () => [], quit: () => { quits++; } });
+M.built.bar = null;
+await M.installNativeMenu("mac");
+const quitItem = M.built.bar.o.items[0].o.items.at(-1);
+quitItem.o.action?.();
+ok(quits === 1 && quitItem.o.accelerator === "CmdOrCtrl+Q", "mac: Quit (⌘Q) closes through the window");
+
 console.log(`check-menu-table: ${checks} checks passed`);

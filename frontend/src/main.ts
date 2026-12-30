@@ -547,6 +547,7 @@ import {
   saveTtl,
   saveExportFile,
   setWindowTitle,
+  beforeWindowCloses,
   baseName,
   transformerUrl,
   llmKeyStatus,
@@ -1464,6 +1465,7 @@ import {
   type AuthConfig,
 } from "./oidc";
 import * as ACCESS from "./access";
+import * as RQ from "./room-queue";
 import { buildDtcGenesisScene, buildGroupScene } from "./views/context";
 import { buildDtcScene, dtcSetOwner } from "./views/dtc";
 import { adaptNeighbourhood } from "./views/neighbourhood";
@@ -1615,7 +1617,7 @@ NOLOCAL.installNoLocal(() => t("nolocal.why"));
 // MICRO-DOVE-CHI-MENU p.1 · the menus come from ONE table (`menu-table.ts`):
 // drawn here, before any handler below looks its button up by id
 const PLATFORM = currentPlatform(isTauri());
-buildPageMenus(PLATFORM, { recent: () => recentMenuItems(), invoke: (id) => invokePluginRow(id),
+buildPageMenus(PLATFORM, { quit: () => closeMainWindow(), recent: () => recentMenuItems(), invoke: (id) => invokePluginRow(id),
   // MICRO-SEG29 · Window ▸ Workspaces: the tabs of the bar, the active one said
   workspaces: () => WORKSPACES.map((w) => ({ id: w.id, label: workspaceLabel(w, t),
     detail: w.id === activeWorkspace() ? t("menu.wsActive") : undefined, run: () => setWorkspace(w.id) })) });
@@ -2746,6 +2748,7 @@ function noteSyncState(): void {
     // network the line also counts what waits, so the count is a change too
     const dark = hubReconnecting || !!hubHalt || hubAccessExpired();
     const waiting = dark ? hubWaitingCount() : -1;
+    keepSoon();   // MICRO-PT157
     if (roomSyncState() !== syncSignShown || waiting !== waitingShown) {
       waitingShown = waiting;
       renderStatusLine();
@@ -2874,7 +2877,7 @@ function connectionGestures(): ConnectionGestures {
     openRoomSettings: () => openRoomPanel(),
     openOnNode: away(() => shareThisRoom()),
     // MICRO-UX5 · a room without network is left as well as a connected one
-    leaveRoom: away(() => { if (sync.inRoom || sync.connected) leavePlace(); }),
+    leaveRoom: away(() => { if (sync.inRoom || sync.connected) void leaveRoom(); }),
     // R1 · the node's rooms, with this session's access
     listRooms: () => nodeHttp(getSettings().sync.hubUrl.trim()).rooms(),
     // A2 · the same sign-in, straight away; on the way back the menu opens
@@ -3021,7 +3024,8 @@ function paintRoomView(menu: HTMLElement, v: { base: string; room: string }): vo
     roomId: v.room,
     me: nodeIdentity?.orcid ?? currentIdentity()?.orcid ?? null,
     openOnNode: () => { closeWhoMenu(); shareThisRoom(); },
-    leaveRoom: () => { closeWhoMenu(); if (sync.connected) btnSync.click(); },
+    // MICRO-PT157 · the room of THIS panel, which may not be the connected one
+    leaveRoom: () => { closeWhoMenu(); void leaveRoom({ node: v.base, room: v.room }); },
     copy: (text) => { void navigator.clipboard?.writeText(text).then(() => toast(t("room.copied")), () => {}); },
     deleteRoom: (info) => { closeWhoMenu(); askDeleteRoom(v.base, info); },
   });
@@ -3078,10 +3082,15 @@ function askDeleteRoom(base: string, info: RoomInfo): void {
   go.onclick = async () => {
     go.disabled = true;
     // a session still in the room would write it back: it leaves first (409)
-    if (sync.connected && sync.room === id) btnSync.click();
+    if (isSeat({ node: base, room: id })) leavePlace();
     try {
       const r = await nodeHttp(base).deleteRoom(id);
       close();
+      // MICRO-PT157 · nothing waits for a room that is no more; the others stay
+      const gone = roomFileOf({ node: base, room: id });
+      if (gone) closeFile(gone.id);
+      roomQueues.drop({ node: base, room: id });
+      if (!sync.inRoom) void returnToOpenRoom();
       const n = r.orphaned?.length ?? 0;
       const msg = t("room.deleted", { x: id, n: String(n) }) + (r.complete === false ? ` · ${t("room.deletedIncomplete", { why: (r.errors ?? []).join("; ") })}` : "");
       toast(msg);
@@ -5045,6 +5054,11 @@ window.__EM_SCENE__ = () => {
   /** MICRO-PT156 · the look of every 15 s, now */
   pt156: { roomTakes: (node: string | null) => { const was = hubTokenNode; if (node) hubTokenNode = node; const ok = tokenIsTheRooms(); hubTokenNode = was; return ok; },
     tick: () => accessTick(), park: () => parkRoomWork(), waiting: () => hubWaitingCount(), halt: () => hubHalt,
+    // MICRO-PT157 · the rooms open here, each with what waits for it; a new room; a room of the list; this window closing
+    rooms: () => emtree.files.filter((f) => f.room && !f.path).map((f) => ({ room: f.room!.id, here: isSeat(seatOfFile(f)), waiting: waitingOf(seatOfFile(f)), nodes: emtree.slotsOf(f.id).flatMap((sl) => sl.store.liveNodes().map((n) => n.id)) })),
+    also: (url: string, room: string) => connectToHub(url, room, hubToken), front: (room: string) => { const f = emtree.files.find((x) => x.room?.id === room); const sl = f && emtree.slotsOf(f.id)[0]; if (sl) activateSlot(sl.id); },
+    leaveRoom: (room?: string) => { const f = room ? emtree.files.find((x) => x.room?.id === room) : null; return leaveRoom(f ? seatOfFile(f) : undefined); },
+    closing: () => windowMayClose(), signOut: () => signOutOfNode(),
     author: () => hubMyAuthor(), gen: () => hubSocketGen, said: () => ({ who: whoFacts().signedIn, access: connectionAccess() }) },
   openNodeSettings: () => openNodeSettings(),
   /** MICRO-PROVA-DEV48 p.2 · a tileset's coverage of models (default: the other
@@ -12411,7 +12425,10 @@ function wireStore(s: DocumentStore): void {
     // MICRO-PT110 · the trial study of a lesson is local: nothing of it leaves
     // (not to a room, not to a peer such as Blender's sync)
     if (trainingStoreIs(s)) return;
+    const away = inRoom ? null : awaySeatOf(s);
     if (inRoom) hubSendLocal(wireOps, String((s.doc.graph as Record<string, unknown>).graph_id ?? ""));
+    // MICRO-PT157 · a room open here and not the connected one: it waits in ITS queue
+    else if (away) keepForAway(away, { ops: wireOps.map((op) => readyHubOp(op, s, String((s.doc.graph as Record<string, unknown>).graph_id ?? ""))) });
     else if (!sync.room) for (const w of wireOps) sync.sendOp(w);
   });
 }
@@ -14499,8 +14516,14 @@ function syncToolLabel(): string {
   const t = getSettings().sync.tool;
   return SYNC_TOOLS.find((x) => x.value === t)?.label ?? t;
 }
-function confirmLeaveSidecar(action: string): Promise<boolean> {
-  if (!sync.connected) return Promise.resolve(true);
+async function confirmLeaveSidecar(action: string): Promise<boolean> {
+  // MICRO-PT157 · in a room with work not delivered: that is the question
+  if (sync.inRoom && sync.connected) {
+    const a = await askWaiting();
+    if (a === "stay") return false;
+    if (a === "leave") { leaveHostDocuments(); return true; }
+  }
+  if (!sync.connected) return true;
   return new Promise((resolve) => {
     const modal = document.createElement("div");
     modal.className = "modal";
@@ -15095,6 +15118,8 @@ async function roomRepairedSay(room: string, raw: Record<string, unknown> | null
   hubResyncPending = [];
   hubUnconfirmed.clear();
   hubSentOn.clear();
+  unsentMoves.clear();
+  unsentPlaces.clear();
   hubBase = null;
   noteSyncState();
   const sum = ROOMDOOR.pendingSummary(ops as unknown as Record<string, unknown>[], (id) => store?.node(id)?.name ? String(store.node(id)!.name) : null);
@@ -15299,19 +15324,24 @@ function newDocument(): void {
  * the graphs that came from Blender. A file opened from the disk before or
  * during the session stays, and becomes the graph in front.
  *
+ * MICRO-PT157 · of the rooms open here only ONE goes: the connected one (`all`:
+ * «On this computer», the log-out). Until then every room's file was closed, and
+ * what waited went into the next room entered. Now it is put away with its room.
+ *
  * Every route out comes here: «Leave the room», the Mode menu's Standalone,
  * entering another room, opening a file while connected. Then `closeFile` /
  * `closeSlot` → `showDocument`, the one door — so after leaving, no window
  * shows the room's data.
  */
-function leaveHostDocuments(): void {
-  keepUnsentPlaces();   // MICRO-PT155 · what waits for the room keeps its place too
+function leaveHostDocuments(opts: { all?: boolean } = {}): void {
+  const here = queueSeat;
+  shelveRoomWork();
   // MICRO-UX5 · a room reconnecting is left too (`inRoom`), not only a connected one
   if (sync.connected || sync.retrying || sync.inRoom) sync.disconnect();
   hostInfo = {};
   hostNotice = null;
   renderSidecarDetail();
-  const roomFiles = emtree.files.filter((f) => f.room);
+  const roomFiles = emtree.files.filter((f) => f.room && (opts.all || (!!here && sameSeat(seatOfFile(f), here))));
   const fromBlender = t("sync.fromBlender");
   const blenderSlots = emtree.slots.filter((x) => x.originSuffix === fromBlender);
   for (const file of roomFiles) closeFile(file.id);
@@ -15833,7 +15863,7 @@ function isRoomStore(st: DocumentStore): boolean {
   const roomFile = emtree.files.find((f) => f.room?.id === sync.room);
   return !!roomFile && emtree.slotsOf(roomFile.id).some((sl) => sl.store === st);
 }
-DocumentStore.liveHistory = isRoomStore;
+DocumentStore.liveHistory = (st) => isRoomStore(st) || !!awaySeatOf(st);   // MICRO-PT157
 // MICRO-LAB orizzonti · a relative-chronology line drawn by a hand is the user's
 // (out of «Funzioni sperimentali», MICRO-COR11)
 DocumentStore.originOf = (et) => edgeFamilyOf(et) === "chronology" ? "user" : null;
@@ -15848,6 +15878,21 @@ function noteHub(note: AwarenessNote): void {
   hubNotes.splice(24);          // a feed, not a log
   logInfo(note.text);
   renderHubRoster();
+}
+
+/** an operation as it waits and as it leaves: its language, its clock, its graph */
+function readyHubOp(op: HubOp, st: DocumentStore | null, graphId: string): HubOp {
+  if (op.op === "add_node") withOpLanguage(op, st?.doc.graph ?? null);
+  // TAVOLO 8 · the clock of an act is the moment it was MADE. A structural op
+  // left without one (a deletion, an edge) was dated by the relay on arrival
+  // — for work done without network, the moment it came back, not the moment
+  // it was done — and its `op_result` never matched the waiting copy, so the
+  // sync sign stayed on «⋯» for good
+  if (!op.ts) op.ts = nowOpIso();
+  // G1 · the graph of the store that changed, kept with the op so a re-send
+  // after a re-sync goes to the same graph
+  if (graphId) (op as HubOp & { graph_id?: string }).graph_id = graphId;
+  return op;
 }
 
 /** Send one local change to the room, as the per-field operations the relay
@@ -15879,23 +15924,14 @@ function hubSendLocal(ops: HubOp[], graphId = ""): void {
   const opGraph = (graphId ? emtree.slots.find((sl) => String((sl.store.doc.graph as Record<string, unknown>).graph_id ?? "") === graphId)?.store
     : null) ?? store;
   for (const hubOp of ops) {
+    readyHubOp(hubOp, opGraph, graphId);
     if (hubOp.op === "add_node") {
-      withOpLanguage(hubOp, opGraph?.doc.graph ?? null);
       // MICRO-PT155 · a node this hand puts in the room with no place (a trace restored, a
       // script): the place it is given here is told to the others
       const id = String(hubOp.id ?? "");
       if (id && opGraph && !opGraph.doc.layout?.positions?.[id]) unsentPlaces.set(id, null);
     }
-    // TAVOLO 8 · the clock of an act is the moment it was MADE. A structural op
-    // left without one (a deletion, an edge) was dated by the relay on arrival
-    // — for work done without network, the moment it came back, not the moment
-    // it was done — and its `op_result` never matched the waiting copy, so the
-    // sync sign stayed on «⋯» for good
-    if (!hubOp.ts) hubOp.ts = nowOpIso();
     recentMine.note(hubOp as unknown as WireOp, graphId, Date.now());   // MICRO-PT137 p.7
-    // G1 · the graph of the store that changed, kept with the op so a re-send
-    // after a re-sync goes to the same graph
-    if (graphId) (hubOp as HubOp & { graph_id?: string }).graph_id = graphId;
     hubUnconfirmed.set(hubKey(hubOp), hubOp);
     hubWaitingBy = hubMyAuthor();
     noteSyncState();
@@ -15924,6 +15960,187 @@ function setAsideOthersWork(author: string | null | undefined, room: string): vo
     (e) => t("access.othersFailed", { n: String(ops.length), who, why: errText(e) }))
     .then((said) => { logWarn(said); toastAsk(said, [], 20000); });
 }
+
+// ── MICRO-PT157 · each room with its own queue, and the way out that says what stays ──
+
+/** the room the queues above are of: from its entry to its leaving (a door that closed included) */
+// `var`: the shell asks while the module is still evaluated (TDZ)
+var queueSeat: RQ.RoomSeat | null = null;
+var roomQueues = new RQ.RoomQueues((() => { try { return localStorage; } catch { return null; } })());
+/** what each room of this session said of this person, for the work done there while away */
+const seatSaid = new Map<string, { by: string | null; canWrite: boolean }>();
+const sameSeat = (a: RQ.RoomSeat, b: RQ.RoomSeat): boolean => RQ.seatKey(a) === RQ.seatKey(b);
+const seatOfFile = (f: OpenFile): RQ.RoomSeat => ({ node: nodeAddress(f.room?.node ?? ""), room: f.room?.id ?? "" });
+const isSeat = (s: RQ.RoomSeat): boolean => sync.inRoom && !!queueSeat && sameSeat(s, queueSeat);
+const roomFileOf = (s: RQ.RoomSeat): OpenFile | null => emtree.files.find((f) => f.room && !f.path && sameSeat(seatOfFile(f), s)) ?? null;
+/** the room this graph is of, when it is open here and is not the connected one */
+function awaySeatOf(st: DocumentStore): RQ.RoomSeat | null {
+  const slot = emtree.slots.find((x) => x.store === st);
+  const f = slot ? emtree.fileOf(slot) : null;
+  if (!f?.room || f.path || f.nodeRead) return null;
+  const s = seatOfFile(f);
+  return queueSeat && sameSeat(s, queueSeat) ? null : s;   // (a door that closed keeps its own rules)
+}
+function keepForAway(s: RQ.RoomSeat, w: Partial<RQ.KeptWork>): void {
+  const said = seatSaid.get(RQ.seatKey(s));
+  if (said && !said.canWrite) return;
+  roomQueues.add(s, { by: said?.by ?? null, at: Date.now(), base: null, ops: [], moves: [], places: [], ...w });
+}
+const waitingOf = (s: RQ.RoomSeat): number => (queueSeat && sameSeat(s, queueSeat) ? hubWaitingCount() : RQ.countOf(roomQueues.mineOf(s)));
+/** …of the connected room, or of all the rooms open here */
+function waitingNow(all: boolean): number {
+  let n = hubWaitingCount();
+  if (all) for (const f of emtree.files) if (f.room && !f.path && !(queueSeat && sameSeat(seatOfFile(f), queueSeat))) n += waitingOf(seatOfFile(f));
+  return n;
+}
+
+/** what waits for the connected room, on this computer: at every change, and before leaving */
+let keepTimer = 0;
+function keepRoomWork(live = true): RQ.KeptWhere {
+  window.clearTimeout(keepTimer);
+  keepTimer = 0;
+  if (!queueSeat) return "disk";
+  return roomQueues.write(queueSeat, { by: hubWaitingBy ?? hubMyAuthor(), at: Date.now(), base: hubBase,
+    ops: [...hubResyncPending, ...hubUnconfirmed.values()], moves: [...unsentMoves], places: [...waitingPlaces()] }, live);
+}
+function keepSoon(): void {
+  if (!keepTimer && queueSeat) keepTimer = window.setTimeout(() => keepRoomWork(), 250);
+}
+/** out of the room: its queue goes with it, and nothing of it is left for the next one */
+function shelveRoomWork(): void {
+  if (!queueSeat) return;
+  keepRoomWork(false);
+  queueSeat = null;
+  hubResyncPending = [];
+  hubUnconfirmed.clear();
+  hubSentOn.clear();
+  hubRealign.clear();
+  unsentMoves.clear();
+  unsentPlaces.clear();
+  hubWaitingBy = null;
+  hubBase = null;
+  hubWatermark = null;
+  hostInfo = {};
+}
+/** in the room, its author known and its document not here yet: what was kept is waiting again */
+let takenBack = 0;
+const othersSaid = new Set<string>();
+function takeRoomWork(): void {
+  if (!queueSeat) return;
+  const me = hubMyAuthor();
+  const said = { by: me, canWrite: sync.canWrite };
+  seatSaid.set(RQ.seatKey(queueSeat), said);
+  if (!said.canWrite) return;   // a reader now: it stays kept
+  const { work, others } = roomQueues.take(queueSeat, (by) => (by && me ? by === me || sameSignature(by, me) === true : !by && !me));
+  for (const o of others) {
+    const k = `${RQ.seatKey(queueSeat)}|${o.by}|${o.n}`;
+    if (othersSaid.has(k)) continue;
+    othersSaid.add(k);
+    logInfo(t("leaveroom.others", { n: String(o.n), who: personWords(o.by) || o.by || t("hub.somebody") }));
+  }
+  if (!work) return;
+  takenBack += RQ.countOf(work);
+  for (const op of work.ops) if (!hubUnconfirmed.has(hubKey(op))) hubUnconfirmed.set(hubKey(op), op);
+  for (const [k, m] of work.moves) if (!unsentMoves.has(k)) unsentMoves.set(k, m);
+  for (const [k, r] of work.places) if (!unsentPlaces.has(k)) unsentPlaces.set(k, r);
+  hubWaitingBy = me;
+  hubBase ??= work.base;
+  keepRoomWork();
+}
+/** «6 changes left waiting have been sent»: once they have */
+function sayTakenBack(): void {
+  if (!takenBack || !sync.ready) return;
+  const said = t(takenBack === 1 ? "leaveroom.sent1" : "leaveroom.sent", { n: String(takenBack) });
+  takenBack = 0;
+  logInfo(said);
+  info.textContent = said;
+  toastAsk(said, [], 8000);
+}
+
+/** the sentence: how many, and what becomes of them. `gone`: the page goes too */
+function waitingWords(n: number, where: RQ.KeptWhere, gone: boolean): string {
+  const one = n === 1 ? "1" : "";
+  const kept = where === "disk" ? t(`leaveroom.kept${one}`, { n: String(n) })
+    : t(`leaveroom.${gone ? "lost" : "page"}${one}`, { n: String(n) });
+  return hubHalt?.kind === "refused" && where === "disk" ? `${kept} ${t("leaveroom.refused")}` : kept;
+}
+/** first they are delivered, if the room answers: three seconds, no more */
+async function tryDeliver(): Promise<void> {
+  if (!sync.inRoom || hubHalt?.kind === "refused" || navigator.onLine === false) return;
+  info.textContent = t("leaveroom.trying");
+  if (sync.ready) sendWaiting();
+  else { await accessTick(); sync.retryNow(); }
+  for (const end = Date.now() + 3000; Date.now() < end && hubWaitingCount() && sync.inRoom && !hubHalt;) await new Promise((r) => setTimeout(r, 50));
+}
+/** One question at a time. `clear`: nothing waits, nobody was asked */
+let askingWaiting: Promise<"clear" | "leave" | "stay"> | null = null;
+function askWaiting(o: { all?: boolean; gone?: boolean } = {}): Promise<"clear" | "leave" | "stay"> {
+  return (askingWaiting ??= (async () => {
+    if (!waitingNow(!!o.all)) return "clear";
+    if (hubWaitingCount()) await tryDeliver();
+    const n = waitingNow(!!o.all);
+    if (!n) return "clear";
+    const words = waitingWords(n, keepRoomWork(), !!o.gone);
+    logInfo(words);
+    info.textContent = words;
+    return await askConfirm(words, { kind: "leave-waiting", title: t("leaveroom.title"), ok: t("leaveroom.go"), cancel: t("leaveroom.stay") }) ? "leave" : "stay";
+  })().finally(() => { askingWaiting = null; }));
+}
+/** «Leave the room»: that one. The others stay open, and one of them has the connection again. */
+async function leaveRoom(which: RQ.RoomSeat | null = queueSeat): Promise<boolean> {
+  if (which && !isSeat(which)) {
+    // open here, not connected: its graphs close, its queue waits on this computer
+    const f = roomFileOf(which);
+    if (!f) return false;
+    const n = waitingOf(which);
+    if (n && !(await askConfirm(waitingWords(n, "disk", false), { kind: "leave-waiting", title: t("leaveroom.title"), ok: t("leaveroom.go"), cancel: t("leaveroom.stay") }))) return false;
+    if (emtree.file(f.id)) closeFile(f.id);
+    return true;
+  }
+  if ((await askWaiting()) === "stay") return false;
+  if (which && !isSeat(which)) return true;   // gone while it was asked
+  leavePlace();
+  await returnToOpenRoom();
+  return true;
+}
+/** a room still open here has its connection back (the graph in front first). One of another
+ *  node stays open as it is: the access of this one is not for it. */
+async function returnToOpenRoom(): Promise<void> {
+  const open = emtree.files.filter((f) => f.room && !f.path && !f.nodeRead);
+  const front = emtree.activeFile();
+  const f = (front && open.includes(front) ? front : null) ?? open.at(-1);
+  if (!f || sync.inRoom) return;
+  const s = seatOfFile(f);
+  if (!sameNode(s.node, hubNodeUrl) || (hubToken && !tokenIsTheRooms())) { logInfo(t("leaveroom.otherNode", { room: f.room!.title || s.room })); return; }
+  await renewIfDueSoon();
+  if (sync.inRoom || !emtree.file(f.id)) return;
+  saveSettings({ ...getSettings(), sync: { ...getSettings().sync, hubRoom: s.room } });
+  logInfo(t("leaveroom.back", { room: f.room!.title || s.room }));
+  connectToHub(s.node, s.room, hubToken);
+}
+/** the window of the desktop, asked to close */
+async function windowMayClose(): Promise<boolean> {
+  const a = await askWaiting({ all: true, gone: true });
+  if (a !== "stay") keepRoomWork(false);
+  return a !== "stay";
+}
+/** the page goes away on purpose, and it has been said */
+let leavingSaid = false;
+function pageGoes(): void {
+  leavingSaid = true;
+  window.setTimeout(() => { leavingSaid = false; }, 10_000);   // (a navigation the person stopped)
+}
+window.addEventListener("beforeunload", (e) => {
+  if (leavingSaid || !waitingNow(true)) return;
+  // the question is the browser's, in its own words: ours stay on the page behind it
+  const words = waitingWords(waitingNow(true), keepRoomWork(), true);
+  e.preventDefault();
+  e.returnValue = words;
+  info.textContent = words;
+  toastAsk(words, [], 20000);
+});
+window.addEventListener("pagehide", () => { keepRoomWork(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) keepRoomWork(); });
 
 /**
  * Write one `update_field` operation into the local document, with ITS clock.
@@ -16202,7 +16419,7 @@ function replayAfterResync(): void {
     else target?.applyCrdtOp(mine as unknown as Record<string, unknown>);
   }
   const sent = sendWaiting();
-  if (sent > restamped) {
+  if (sent > restamped && !takenBack) {   // MICRO-PT157 · (else `sayTakenBack` says it)
     noteHub({ kind: "resync", at: new Date().toISOString(),
               text: t("hub.resentWaiting", { n: String(sent - restamped) }) });
   }
@@ -17832,6 +18049,7 @@ function openRoomCard(room: string): void {
     c.close();
     logInfo(t("open.roomCancelled", { room: roomFileName(room) }));
     leaveHostDocuments();
+    void returnToOpenRoom();   // MICRO-PT157
   }, () => { /* never rejects */ });
 }
 function closeRoomCard(): void {
@@ -17843,6 +18061,11 @@ function closeRoomCard(): void {
 }
 
 function connectToHub(url: string, room: string, token: string | null): void {
+  // MICRO-PT157 · from one room into another: what waits for the first stays with it
+  if (queueSeat && !sameSeat(queueSeat, { node: url, room })) shelveRoomWork();
+  queueSeat = { node: url, room };
+  takenBack = 0;
+  void roomQueues.look();
   hubNodeUrl = url;
   openRoomCard(room);
   hubHalt = null;
@@ -17912,6 +18135,7 @@ function connectToHub(url: string, room: string, token: string | null): void {
       // either way; the person watching does not.
       replayAfterResync();
       sendUnsentMoves(true);
+      sayTakenBack();
     },
     // MICRO-PT156 · the same room on a new socket, nothing missed: this session is another
     // connection there, and what had not left goes now
@@ -17955,6 +18179,7 @@ function connectToHub(url: string, room: string, token: string | null): void {
       // editing UI that does not work, which reads as a broken app rather than
       // as a study somebody let you read.
       applyRoomPermission();
+      takeRoomWork();   // MICRO-PT157 · before the plan: what was kept has its own base
       // the same frame tells this client WHICH member it is — without that, the
       // roster cannot mark "you" and every halo would look like somebody else's
       hubPresence = reducePresence(hubPresence,
@@ -18794,6 +19019,7 @@ async function closeActiveDocument(): Promise<void> {
   const slot = emtree.active();
   if (!slot) return;
   const file = emtree.fileOf(slot);
+  if (file?.room && !file.path) { await leaveRoom(seatOfFile(file)); return; }   // MICRO-PT157
   if (file) {
     if (emtree.fileDirty(file.id) && !(await askConfirm(t("emtree.closeFileUnsaved", { name: file.name })))) return;
     closeFile(file.id);
@@ -18954,13 +19180,17 @@ async function openReplacing(): Promise<void> {
 /** F3 · every file and every loose graph closed — after asking for the unsaved
  *  ones, all questions first. Returns false (and closes nothing) on a «no». */
 async function closeEverythingAsking(): Promise<boolean> {
+  const rooms = emtree.files.some((f) => f.room && !f.path);
+  if (rooms && (await askWaiting({ all: true })) === "stay") return false;   // MICRO-PT157
   for (const file of emtree.files) {
+    if (file.room && !file.path) continue;   // …its work is the room's: asked above
     if (emtree.fileDirty(file.id) && !(await askConfirm(t("emtree.closeFileUnsaved", { name: file.name })))) return false;
   }
   for (const slot of emtree.slotsOf(null)) {
     if (slot.store.dirty && !isUntouchedSeed(slot)
         && !(await askConfirm(t("emtree.unsaved", { name: slotLabel(slot) })))) return false;
   }
+  if (rooms) leavePlace({ all: true });
   for (const slot of [...emtree.slots]) slot.store.dirty = false;  // asked: nothing more to ask
   for (const file of [...emtree.files]) closeFile(file.id);
   for (const slot of [...emtree.slots]) closeSlot(slot.id);
@@ -21898,7 +22128,7 @@ function shareFolds(): void {
   const now = foldsOf(st);
   const seen = foldSeen.get(st);
   foldSeen.set(st, now);
-  if (!seen || !sync.room || !sync.connected) return;
+  if (!seen || !sync.room || !sync.connected || !roomOwnsStore(st)) return;
   const changes: Record<string, boolean> = {};
   for (const id of now.closed) if (!seen.closed.has(id)) changes[id] = true;
   for (const id of seen.closed) if (!now.closed.has(id)) changes[id] = false;
@@ -21955,7 +22185,9 @@ function shareGroupSpaces(): void {
   const seenRev = layoutSeenRev.get(st);
   spacesSeen.set(st, now);
   layoutSeenRev.set(st, rev);
-  if (!seen || fromRoom || !sync.room || !sync.inRoom) return;
+  // MICRO-PT157 · of a room open here and not connected: into its queue. Of no room: nobody's
+  const away = awaySeatOf(st);
+  if (!seen || fromRoom || (!away && (!sync.room || !sync.inRoom || !roomOwnsStore(st)))) return;
   const changed = new Map<string, Record<string, LayoutRect | null>>();
   const note = (key: string, rect: LayoutRect | null): void => {
     const cut = key.indexOf("\u0000");
@@ -21974,6 +22206,14 @@ function shareGroupSpaces(): void {
   // the step (`setViewHistory` re-signs it): not whole
   const whole = seenRev !== undefined && seenRev !== rev && st === store && matrixViewSig !== matrixViewSigNow();
   if (!changed.size && !whole) return;
+  if (away) {
+    const graphId = String((st.doc.graph as Record<string, unknown>).graph_id ?? "") || undefined;
+    const moves: [string, RQ.RoomMove][] = [];
+    if (!whole) for (const [space, positions] of changed) for (const [id, rect] of Object.entries(positions))
+      moves.push([`${graphId ?? ""}\u0000${space}\u0000${id}`, { graphId, space, id, rect: rect as RQ.Rect | null }]);
+    if (moves.length) keepForAway(away, { moves });
+    return;
+  }
   if (!hostInfo.layout) {
     // said once per session: the hand's positions stay here
     if (!layoutLocalSaid) { layoutLocalSaid = true; logInfo(t("room.layoutLocal")); }
@@ -22113,14 +22353,18 @@ const unwritten = new WeakMap<DocumentStore, Map<string, LayoutRect>>();
  *  a place is not an operation, and none waited for the network with its node (a unit made
  *  with the log-in expired reached the others with no place, and they did not draw it) */
 const unsentPlaces = new Map<string, LayoutRect | null>();
-function keepUnsentPlaces(): void {
+function keepUnsentPlaces(): void { for (const [id, r] of waitingPlaces()) unsentPlaces.set(id, r); }
+/** …as they stand now, written nowhere */
+function waitingPlaces(): Map<string, LayoutRect | null> {
+  const out = new Map(unsentPlaces);
   for (const op of [...hubResyncPending, ...hubUnconfirmed.values()]) {
     if (op.op !== "add_node") continue;
     const id = String(op.id ?? (op as unknown as { node?: { id?: string } }).node?.id ?? "");
     const st = hubStoreFor((op as HubOp & { graph_id?: string }).graph_id);
     const r = st?.doc.layout?.positions?.[id];
-    if (id && (r || !unsentPlaces.has(id))) unsentPlaces.set(id, r ? { ...r } : null);
+    if (id && (r || !out.has(id))) out.set(id, r ? { ...r } : null);
   }
+  return out;
 }
 /** the place a node had when somebody took it away: it comes back there, on every screen */
 const lostPlaces = new Map<string, LayoutRect>();
@@ -25586,11 +25830,13 @@ document.getElementById("btn-open-replace")?.addEventListener("click", () => voi
 document.getElementById("btn-close-doc")?.addEventListener("click", () => closeActiveDocument());
 // …and Quit, at the bottom of File on Windows and Linux (the Mac's is the
 // system's EMStudio ▸ Quit): the window closes through its usual questions
-document.getElementById("btn-quit")?.addEventListener("click", () => {
+function closeMainWindow(): void {
   void import("@tauri-apps/api/window")
     .then(({ getCurrentWindow }) => getCurrentWindow().close())
     .catch(() => window.close());
-});
+}
+document.getElementById("btn-quit")?.addEventListener("click", closeMainWindow);
+if (isTauri()) void beforeWindowCloses(() => windowMayClose());   // MICRO-PT157
 document
   .getElementById("btn-pin-version")
   ?.addEventListener("click", () => { void pinProjectVersion(); });
@@ -29943,6 +30189,7 @@ btnSync.addEventListener("click", () => {
     info.textContent = t("sync.stoppedWaiting");
     return;
   }
+  if (sync.inRoom) { void leaveRoom(); return; }   // MICRO-PT157
   if (sync.connected) {
     leaveHostDocuments(); // the synced graph is the host's — don't leave it lingering
     return;
@@ -30133,9 +30380,9 @@ function whereNow(): { inRoom: boolean; paired: boolean; room: string | null; co
  *  connected || sync.retrying`, and `retrying` is the sidecar's word): a room
  *  without network could not be left with «On this computer». `disconnect`
  *  says «closed» only when a socket was there, so the mode is set here. */
-function leavePlace(): void {
+function leavePlace(opts: { all?: boolean } = {}): void {
   const wasRoom = sync.inRoom;
-  leaveHostDocuments();
+  leaveHostDocuments(opts);
   sidecarWaiting = false;
   hubReconnecting = false;
   if (wasRoom) {
@@ -30149,21 +30396,25 @@ function leavePlace(): void {
   setModeIndicator("standalone");
 }
 /** On this computer: leave the app or the room → back to the local document */
-function modeStandalone(): void {
-  if (whereSteps(whereNow(), "standalone")[0] === "leave") leavePlace();
+async function modeStandalone(): Promise<void> {
+  if (whereSteps(whereNow(), "standalone")[0] !== "leave" || (await askWaiting({ all: true })) === "stay") return;
+  leavePlace({ all: true });   // no room at all: every one of them
 }
 /** With an app: live-synced to the host (Blender/EMtools) — ADR-002. From a
  *  room the room is left first (dev.165: the click from a connected room did
  *  nothing, from a reconnecting one it replaced the room without saying so). */
-function modeSidecar(): void {
+async function modeSidecar(): Promise<void> {
   // MICRO-PT142 p.3 · from a node's page «With an app» looks for an app on
   // `localhost`: Safari refuses it, and online one works in a room
   if (nodePage) { const w = t("nstart.noApp"); logInfo(w); toast(w); return; }
   const steps = whereSteps(whereNow(), "sidecar");
-  if (steps.includes("leave")) leavePlace();
+  if (steps.includes("leave")) {
+    if ((await askWaiting({ all: true })) === "stay") return;
+    leavePlace({ all: true });
+  }
   if (steps.includes("pair-app")) btnSync.click();
 }
-const MODES: Record<"standalone" | "sidecar" | "hub", () => void> = {
+const MODES: Record<"standalone" | "sidecar" | "hub", () => unknown> = {
   standalone: modeStandalone,
   sidecar: modeSidecar,
   hub: () => void joinHubRoom(),
@@ -30254,6 +30505,8 @@ async function joinHubRoom(roomId?: string): Promise<void> {
   if (open) {
     if (!openNodeSaid.has(node)) { openNodeSaid.add(node); const w = t("rdoor.openNode", { node: shortNode(node) }); logWarn(w); toast(w); }
   } else if (hubToken && (await roomDoorCheck(node, room)) !== "enter") return;
+  // MICRO-PT157 · to another room: what the first has not had is said (the same one, asked again: no)
+  if (steps.includes("leave") && !isSeat({ node, room }) && (await askWaiting()) === "stay") return;
   if (steps.includes("leave")) leavePlace();
   if (s.hubRoom !== room) saveSettings({ ...getSettings(), sync: { ...getSettings().sync, hubRoom: room } });
   // A4 · the room's socket is opened with the token: a fresh one, if it can be
@@ -30444,30 +30697,10 @@ function logInAgain(): void {
 }
 ACCESS.hearLoginAnswer(pendingState, (search) => { void completeNodeSignIn(search); });
 
-// the browser refused the small window: the page has to go, and what waits stays in this tab
-const PARKED_KEY = "emstudio.room.waiting";
+/** the browser refused the small window: the page has to go, and what waits stays on this
+ *  computer (MICRO-PT157: the room's own queue; it was a copy of its own in the tab) */
 function parkRoomWork(): boolean {
-  const ops = [...hubResyncPending, ...hubUnconfirmed.values()];
-  if (!ops.length && !unsentMoves.size) return true;
-  keepUnsentPlaces();
-  try {
-    sessionStorage.setItem(PARKED_KEY, JSON.stringify({ room: sync.room, by: hubWaitingBy ?? hubMyAuthor(), ops,
-      moves: [...unsentMoves], places: [...unsentPlaces] }));
-    return true;
-  } catch { return false; }
-}
-function unparkRoomWork(room: string): void {
-  try {
-    const p = JSON.parse(sessionStorage.getItem(PARKED_KEY) ?? "null") as
-      { room: string; by: string | null; ops: HubOp[]; moves: [string, { graphId?: string; space: string; id: string; rect: LayoutRect | null }][];
-        places: [string, LayoutRect | null][] } | null;
-    if (!p || p.room !== room) return;
-    sessionStorage.removeItem(PARKED_KEY);
-    for (const op of p.ops) hubUnconfirmed.set(hubKey(op), op);
-    for (const [k, m] of p.moves) unsentMoves.set(k, m);
-    for (const [k, r] of p.places) unsentPlaces.set(k, r);
-    hubWaitingBy = p.by;
-  } catch { /* nothing kept */ }
+  return !waitingNow(true) || keepRoomWork(false) === "disk";
 }
 
 /**
@@ -31442,6 +31675,7 @@ async function startNodeSignIn(opts: NonNullable<Parameters<typeof signIntoNode>
   });
   if (pop && !pop.closed) { pop.location.replace(url); return true; }
   if (sync.inRoom && !parkRoomWork()) { toast(t("access.cannotPark")); return false; }
+  pageGoes();
   window.location.assign(url);
   return true;
 }
@@ -31526,7 +31760,7 @@ async function completeNodeSignIn(search?: string): Promise<boolean> {
   // FIRMA DELLA NASCITA · back in the room that was left to change person
   // MICRO-PT156 · …or never left: the room goes on, with what was waiting
   if (sync.inRoom && (!remembered.rejoin || remembered.rejoin === sync.room)) await accessTick();
-  else if (remembered.rejoin) { unparkRoomWork(remembered.rejoin); enterRoom(remembered.rejoin); }
+  else if (remembered.rejoin) enterRoom(remembered.rejoin);
   // MICRO-COR05 E8 · an invitation that sent here to sign in is taken now: the
   // address with `?join=` came back above
   else if (pendingJoin()) await acceptPendingInvite();
@@ -32534,8 +32768,7 @@ function forgetNodeSession(): void {
  *  that signs is this computer's again. Returns the room that was open. */
 function closeRoomForSignOut(): string | null {
   const room = sync.inRoom ? sync.room : null;
-  if (sync.inRoom && !sync.connected) sync.disconnect();
-  if (room || sync.connected) leaveHostDocuments();
+  if (room || sync.connected || emtree.files.some((f) => f.room && !f.path)) leaveHostDocuments({ all: true });
   syncRoomHand();
   return room;
 }
@@ -32554,6 +32787,8 @@ interface PendingSignOut { who: string; other?: boolean; rejoin?: string }
  *  So changing person is leaving the realm's session first, and only then
  *  asking (with `prompt=login` too, for a realm that kept anything). */
 async function signOutOfNode(opts: { other?: boolean } = {}): Promise<void> {
+  // MICRO-PT157 · with the access still good: what waits is delivered, or said
+  if ((await askWaiting({ all: true, gone: !isTauri() })) === "stay") return;
   const server = (getSettings().sync.hubUrl.trim() || servingNode()).replace(/\/+$/, "");
   const self = nodeSelf();
   const who = self?.name || self?.orcid || "";
@@ -32597,6 +32832,7 @@ async function signOutOfNode(opts: { other?: boolean } = {}): Promise<void> {
   renderStatusLine();
   if (!logout) { await afterSignOut(pending); return; }
   try { sessionStorage.setItem(SIGNED_OUT_KEY, JSON.stringify(pending)); } catch { /* the sentence is lost, not the logout */ }
+  pageGoes();
   window.location.assign(logout);
 }
 
@@ -36622,6 +36858,7 @@ const emtreeHandlers: EMTreeHandlers = {
   onCloseFile: async (fileId) => {
     const file = emtree.file(fileId);
     if (!file) return;
+    if (file.room && !file.path) { await leaveRoom(seatOfFile(file)); return; }   // MICRO-PT157 · a room is left, not closed unsaved
     if (emtree.fileDirty(fileId) && !(await askConfirm(t("emtree.closeFileUnsaved", { name: file.name })))) return;
     closeFile(fileId);
   },

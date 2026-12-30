@@ -261,6 +261,17 @@ reports and grouped by stage, at the end of the file («Before 16 October
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
 ### Fixed
+- **Leaving a room says what stays, and closes that room only** (MICRO-PT157, 30 December
+  2026; E.D.). «Leave the room» with six changes waiting said nothing, and closed the other
+  room open here too. What waits is now delivered first, if the room answers; else a
+  question says how many changes are not delivered and what becomes of them, with «Leave»
+  and «Stay». The same for «On this computer», entering another room, opening a file in its
+  place, «Log out of the node», the browser's tab and the desktop's window (Quit on the Mac
+  too). Each room has a queue of its own, kept on the computer: a tab closed no longer loses
+  it, it leaves at the re-entry of the same person, and a line says how many have gone. Work
+  waiting for one room was sent to the next one entered: no more. The other rooms stay open,
+  and one of the same node is connected again. If the computer refuses to keep the changes,
+  the question says so.
 - **The access renews by itself, and when it cannot, it is said** (MICRO-PT156, 29
   December 2026; E.D.). A node's access lasts minutes, and the room went on with the one
   of the entry: the first edit after the end was refused, the bar said «no network» and

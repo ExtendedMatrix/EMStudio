@@ -29,6 +29,9 @@ export interface MenuHooks {
   workspaces?(): DynamicItem[];
   /** MICRO-PL17 · a run row (a plugin's command) chosen: the page invokes it */
   invoke?(id: string): void;
+  /** MICRO-PT157 · the Mac's Quit goes through the window's own closing, which asks: the
+   *  system's item ends the app at once (the Dock's Quit still does) */
+  quit?(): void;
 }
 let hooks: MenuHooks = {};
 let platformNow: Platform = "web";
@@ -307,6 +310,10 @@ async function nativeRows(api: TauriMenu, rows: Row[], platform: Platform): Prom
   const out: unknown[] = [];
   for (const row of rows) {
     if (row.kind === "sep") { out.push(await api.PredefinedMenuItem.new({ item: "Separator" })); continue; }
+    if (row.kind === "os" && row.os === "quit" && hooks.quit) {
+      out.push(await api.MenuItem.new({ id: row.id, text: t(row.label ?? "menu.quit"), accelerator: "CmdOrCtrl+Q", action: () => { hooks.quit?.(); } }));
+      continue;
+    }
     if (row.kind === "os") {
       out.push(await api.PredefinedMenuItem.new({
         item: PREDEFINED[row.os] as "Quit",
