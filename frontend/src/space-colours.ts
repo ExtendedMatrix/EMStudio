@@ -110,7 +110,7 @@ export function propertyValues(g: { nodes: N[]; edges: E[] }, prop: string, unit
     if (e.edge_type !== "has_property" || !want.has(e.source)) continue;
     const p = byId.get(e.target);
     if (!p || String(p.name ?? "") !== prop) continue;
-    const v = String(p.description ?? "").trim();
+    const v = String((p.data as Record<string, unknown> | undefined)?.value ?? "").trim() || String(p.description ?? "").trim();
     out.set(e.source, v || emptyValueKey(prop));
   }
   for (const u of units) if (!out.has(u)) out.set(u, noValueKey(prop));

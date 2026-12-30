@@ -25,7 +25,10 @@ export const EDGE_KEYS = new Set(["id", "edge_type", "source", "target", "attrib
 export const GRAPH_KEYS = new Set(["graph_id", "name", "description", "data", "nodes",
   "edges", "links", "code", "code_proposed", "layout"]);
 export const DOCUMENT_KEYS = new Set(["header", "graph", "graphs", "active_graph_id",
-  "layout", "version", "presentation", "vocabularies", "set_aside"]);
+  "layout", "version", "presentation", "vocabularies", "set_aside", "imported_notes"]);
+/** MICRO-COL12 of s3Dgraphy · the notes already taken from a GraphML, those deleted since
+ *  included: known, not shown, written back (`Kept.document`) */
+export const IMPORTED_NOTES_KEY = "imported_notes";
 /** MICRO-EXT2 · the top-level section of what cannot stand in a graph */
 export const SET_ASIDE_KEY = "set_aside";
 
@@ -98,6 +101,19 @@ export interface Kept {
 
 export const emptyKept = (): Kept =>
   ({ document: {}, members: {}, setAside: {}, presentation: {}, vocabularies: {} });
+
+/** the list `imported_notes` of a file */
+export const importedNotes = (k: Kept | null | undefined): string[] => {
+  const v = k?.document[IMPORTED_NOTES_KEY];
+  return Array.isArray(v) ? v.map(String) : [];
+};
+/** `kept` with those notes in the list (the same object when nothing is new) */
+export function withImportedNotes(k: Kept | null | undefined, ids: unknown): Kept | null {
+  const have = importedNotes(k), all = [...new Set([...have, ...(Array.isArray(ids) ? ids.map(String) : [])])];
+  if (all.length === have.length) return k ?? null;
+  const base = k ?? emptyKept();
+  return { ...base, document: { ...base.document, [IMPORTED_NOTES_KEY]: all } };
+}
 
 export function keptIsEmpty(k: Kept | null | undefined): boolean {
   return !k || Object.values(k).every((v) => !Object.keys(v).length);

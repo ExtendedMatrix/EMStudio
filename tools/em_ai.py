@@ -341,9 +341,19 @@ def embargo_holders(graph: Any, today: Optional[datetime.date] = None) -> List[s
         except Exception:                            # noqa: BLE001
             active = False
         if active:
-            add(declared.get("author") or declared.get("authors") or data.get("author")
+            add(declared.get("author") or declared.get("authors") or data.get("author") or _author_of(graph, n)
                 or getattr(n, "name", None) or getattr(n, "node_id", None))
     return holders
+
+
+def _author_of(graph: Any, node: Any) -> Optional[str]:
+    """MICRO-PT153 · the author of a node as the graph says it (``has_author``);
+    None with an older s3Dgraphy."""
+    try:
+        from s3dgraphy.data_to_nodes import author_name
+        return author_name(graph, node)
+    except Exception:                                # noqa: BLE001
+        return None
 
 
 def embargo_material(graph: Any, today: Optional[datetime.date] = None) -> List[str]:

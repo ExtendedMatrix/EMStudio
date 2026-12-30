@@ -301,7 +301,10 @@ for (const R of runs) {
     `${tag} · the unit, the property, the extractor (${c1.x.name}), its document and its annotation are the same nodes`);
   ok(c1.res.data.modified_at && c1.res.data.modified_at !== c0.res.data.modified_at && c1.shape.data.transform, `${tag} · the change stamped (modified_at ${c1.res.data.modified_at}${c1.res.data.modified_by ? `, by ${c1.res.data.modified_by}` : ""})`);
   ok((await D("pt129")).undoDepth === depth0 + 1, `${tag} · ONE step of undo for the whole edit`);
-  if (R.kind === "mesh") ok(Math.abs(c1.x.data.area_m2 - areaEdited) < 1e-3, `${tag} · the extractor's area follows: ${c1.x.data.area_m2} m²`);
+  if (R.kind === "mesh") {   // MICRO-PT153 · the area read is a property of the extractor (s3Dgraphy MICRO-PYA8)
+    const area = nodesOf(d1).find((n) => n.node_type === "property" && n.data?.property_type === "area" && edgesOf(d1).some((e) => e.source === n.id && e.target === c1.x.id && e.edge_type === "has_data_provenance"));
+    ok(area && !("area_m2" in c1.x.data) && Math.abs(Number(area.data.value) - areaEdited) < 1e-3, `${tag} · the extractor's area follows: ${area?.data.value} m²`);
+  }
   await shot("5-replaced");
   await page.evaluate(() => window.__EM_DRAG__.undo());
   await page.waitForTimeout(800);

@@ -131,8 +131,8 @@ eq([...I.STEPS], ["choose", "frame", "document", "stamp", "after"], "the five st
   eq(I.readyToEnter(s), "ingress.why.noAssets", "nothing ticked");
   const one = I.newIngress([obj("a.obj")], ctx());
   const node = I.documentNode("d1", I.documentsOf(one, [])[0], one, (p) => p.replace("/p/TempluMare/", ""));
-  eq(node, { id: "d1", name: "D.41", node_type: "document", description: "a", data: { filename: "RB/LOD0/a.obj", absolute_time_start: "2026" } },
-     "the document: name, description, the file, the year (a string, as the importers write it)");
+  eq(node, { id: "d1", name: "D.41", node_type: "document", description: "a", data: { filename: "RB/LOD0/a.obj" } },
+     "the document: name, description, the file (its date is a property: `data-nodes.setDate`, MICRO-PT153)");
 }
 
 // 7 · the Archive's desktop drop

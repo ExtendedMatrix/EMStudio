@@ -28,6 +28,7 @@
  * write onto a corpse out. That seam has bitten twice already, in two languages.
  */
 
+import { softwareName, withSoftware } from "./data-nodes";
 import type { EmEdge, EmNode } from "./types";
 
 /** The bit of `DocumentStore` this module needs. A structural interface rather
@@ -374,8 +375,8 @@ export interface DerivationResult {
  * (`dtc_derived_from` runs between files, so an acquisition input gets no
  * shortcut. Reported, not faked.)
  *
- * The tool is `data.tool = {name}` — a dict, so version and parameters are an
- * addition later rather than a migration.
+ * The tool is an entry of `data.software`, `{name, version?}` (declared; the key
+ * `data.tool` of an older file is still read: s3Dgraphy MICRO-PYA8).
  */
 export function declareDerivation(
   store: IngestStore,
@@ -424,17 +425,15 @@ export function declareDerivation(
       description: "",
       data: {
         dtc_kind: DEFAULT_PROCESS_KIND,
-        ...(opts.tool?.trim() ? { tool: { name: opts.tool.trim() } } : {}),
+        ...(opts.tool?.trim() ? { software: [{ name: opts.tool.trim() }] } : {}),
       },
     } as unknown as EmNode);
   } else if (proc.node_type !== PROCESS_TYPE) {
     throw new Error(`«${base}» is a ${proc.node_type}, not a DTC process`);
   } else if (opts.tool?.trim()) {
-    const existing = dataOf(proc).tool;
-    const tool = (existing && typeof existing === "object")
-      ? { ...(existing as Record<string, unknown>) } : {};
-    tool.name = opts.tool.trim();
-    store.updateNode(proc.id, { data: { ...dataOf(proc), tool } } as Partial<EmNode>);
+    const { tool: old, ...rest } = dataOf(proc);
+    const listed = rest.software ?? (old ? [old] : undefined);
+    store.updateNode(proc.id, { data: { ...rest, software: withSoftware(listed, { name: opts.tool.trim() }) } } as Partial<EmNode>);
   }
   const pid = proc.id;
 
@@ -464,9 +463,8 @@ export function derivationChain(store: IngestStore, resource: string): {
   const card = (id: string) => {
     const event = store.liveNodes().find((n) => n.id === id);
     if (!event) return null;
-    const tool = dataOf(event).tool as { name?: string } | undefined;
     return { id: event.id, name: event.name || event.id,
-             type: event.node_type, tool: tool?.name ?? null };
+             type: event.node_type, tool: softwareName(dataOf(event)) || null };
   };
   for (const e of store.liveEdges()) {
     if (e.target !== node.id) continue;

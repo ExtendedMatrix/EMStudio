@@ -10,8 +10,10 @@
 // /tmp/vpd/data/TempluMare_v5.em.json, else the OneDrive original, only read).
 import * as esbuild from "esbuild";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import { part } from "./esito.mjs";
 
 const mem = new Map();
@@ -71,8 +73,11 @@ const two = (n) => [n.description, n.data?.value];
   pv.alignPropertyAtBirth(b);
   eq(two(b), ["tufo", "tufo"], "data.value → description at birth");
   const c = { id: "c", node_type: "property", name: "material", description: "a note", data: { value: "tufo" } };
-  pv.alignPropertyAtBirth(c);
-  eq(two(c), ["tufo", "tufo"], "two different at birth: data.value wins (as s3Dgraphy)");
+  ok(!pv.alignPropertyAtBirth(c), "a text beside the value is its reason: both stay (s3Dgraphy MICRO-LOS1)");
+  eq(two(c), ["a note", "tufo"], "…the value is the value, the note stays a note");
+  const o = { id: "o", node_type: "property", name: "absolute_time_start", description: "1300", data: { value: "1400" } };
+  pv.alignPropertyAtBirth(o);
+  eq(two(o), ["1400", "1400"], "a bare number that is not the value is an old copy: data.value wins");
   const g = { id: "g", node_type: "property", name: "geometry", description: "the proxy", data: { property_type: "geometry", value: SHAPE } };
   ok(!pv.alignPropertyAtBirth(g), "geometry is exempt");
   eq(two(g), ["the proxy", SHAPE], "geometry keeps its two places apart");
@@ -124,6 +129,60 @@ const two = (n) => [n.description, n.data?.value];
   eq(two(st.node("PM")), ["tufo giallo", "tufo giallo"], "readFromProperty aligns the master in both places");
   ok(pv.divergentProperties(st.doc).length === 0, "no property of the document diverges");
   void m;
+}
+
+// ── MICRO-PT153 · the value and its reason: the same as s3Dgraphy, write after write ─────
+{
+  const WHY = "1400 — Data messa d'ufficio: da ricontrollare.";
+  const VALUES = ["1400", "1450", "", 1450, 200, "tufo", SHAPE];
+  const TEXTS = [WHY, "1400", "1450", "1400.0", "", "another reason", "tufo — seen on site", "tufo"];
+  const cases = [];
+  for (const type of ["absolute_time_start", "material", "definition", "geometry"])
+    for (const v of ["1400", "", 1400, "tufo"]) for (const d of [WHY, "1300", "1400", "", "a note", "tufo — seen"])
+      for (const [k, x] of [...VALUES.map((x) => ["value", x]), ...TEXTS.map((x) => ["description", x])]) cases.push({ type, v, d, steps: [[k, x], ["value", "1500"]] });
+  const PY = process.env.PYTHON ?? new URL("../../../s3Dgraphy/.venv/bin/python", import.meta.url).pathname;
+  if (!existsSync(PY)) part("venv", "the reason of a value, beside s3Dgraphy's own answers");
+  else {
+    const S3D = new URL("../../../s3Dgraphy/src", import.meta.url).pathname;
+    const theirs = JSON.parse(execFileSync(PY, ["-I", "-c", `
+import json, sys
+sys.path.insert(0, ${JSON.stringify(S3D)})
+from s3dgraphy.nodes.property_node import PropertyNode
+out = []
+for c in json.load(open(sys.argv[1])):
+    p = PropertyNode("p", c["type"], c["d"], value=c["v"], property_type=c["type"])
+    row = [[p.description, p.value, p.own_text()]]
+    for k, x in c["steps"]:
+        setattr(p, k, x)
+        row.append([p.description, p.value, p.own_text()])
+    out.append(row)
+print(json.dumps(out))`, (() => { const f = join(mkdtempSync(join(tmpdir(), "em-value-")), "cases.json"); writeFileSync(f, JSON.stringify(cases)); return f; })()], { encoding: "utf8", maxBuffer: 1 << 26 }));
+    const say = (n) => [String(n.description ?? ""), String(n.data?.value ?? ""), pv.ownText(n)];
+    let bad = 0;
+    cases.forEach((c, i) => {
+      const n = { id: "p", node_type: "property", name: c.type, description: c.d, data: { property_type: c.type, value: c.v } };
+      pv.alignPropertyAtBirth(n);
+      const row = [say(n)];
+      for (const [k, x] of c.steps) {
+        Object.assign(n, pv.alignPropertyPatch(n, k === "value" ? { data: { ...n.data, value: x } } : { description: x }));
+        row.push(say(n));
+      }
+      const want = theirs[i].map((r) => r.map((x) => String(x ?? "")));
+      if (JSON.stringify(row) !== JSON.stringify(want) && bad++ < 5) console.error("  ✗", JSON.stringify(c), "\n    here  ", JSON.stringify(row), "\n    library", JSON.stringify(want));
+    });
+    eq(bad, 0, `the value and its reason: ${cases.length} stories as s3Dgraphy's PropertyNode`);
+  }
+  // the gestures that write the value in BOTH places do not erase the reason
+  const st = new DocumentStore({ graph: { graph_id: "R", nodes: [{ id: "E1.start", node_type: "property", name: "absolute_time_start", description: WHY,
+    data: { property_type: "absolute_time_start", value: "1400" } }], edges: [] }, layout: {} });
+  eq(two(st.node("E1.start")), [WHY, "1400"], "opening keeps the reason");
+  st.setPropertyValue("E1.start", "1400");
+  eq(two(st.node("E1.start")), [WHY, "1400"], "the same value written again keeps it");
+  st.setPropertyValue("E1.start", "1450");
+  eq(two(st.node("E1.start")), [WHY.replace("1400", "1450"), "1450"], "a new value keeps it, and reads with it");
+  eq(two(new DocumentStore(JSON.parse(JSON.stringify(st.doc))).node("E1.start")), [WHY.replace("1400", "1450"), "1450"], "saved and opened again: there");
+  st.undo(); st.undo();
+  eq(two(st.node("E1.start")), [WHY, "1400"], "undo gives both back");
 }
 
 // ── p.6 · property → document, read from the datamodel ────────────────────────

@@ -40,6 +40,7 @@
 
 import nodeDatamodel from "./assets/s3Dgraphy_node_datamodel.json";
 import { allowedEdgeTypes, ancestorsOf, classOf, edgeEndpointsRaw, edgeTypeFor, nodeTypeForClass } from "./rules";
+import { authorText, dateText, ownPropertiesOf } from "./data-nodes";
 import { sha1Hex } from "./sha1";
 import type { EmDocument, EmEdge, EmNode } from "./types";
 
@@ -262,8 +263,8 @@ export function hdtoChain(doc: EmDocument | null | undefined): HdtoChain {
       id: study.id, name: text(study.name),
       code: text(sd.code) || null,
       studyKind: text(sd.study_kind) || null,
-      authors: text(sd.authors) || null,
-      date: text(sd.date) || null,
+      authors: authorText(doc.graph, study, "authors") || null,
+      date: dateText(doc.graph, study) || null,
     } : null,
     place: placeView,
     about: heritage(roleNode(doc, "about")),
@@ -380,7 +381,7 @@ export function proposalFor(doc: EmDocument | null | undefined, taken: Iterable<
   const letters = (doc ? initials(siteNameOf(doc)) : "")
     || initials(over.studyName ?? text(study?.name))
     || initials(graphName) || "ST";
-  const year = /(1[89]|20)(\d\d)/.exec(over.date ?? text(dataOf(study).date))?.[2] ?? "";
+  const year = /(1[89]|20)(\d\d)/.exec(over.date ?? (doc?.graph ? dateText(doc.graph, study) : ""))?.[2] ?? "";
   const base = `${letters}${year}`;
   const used = new Set([...taken].map((c) => text(c).toUpperCase()).filter(Boolean));
   let code = base;
@@ -415,6 +416,8 @@ export function hdtoDropped(doc: EmDocument, nodes: EmNode[], hiddenTypes: Set<s
     const isHdto = hiddenTypes.has(n.node_type) || !!dataOf(n).hdto_role;
     if (isHdto && !(layerOn && layer.has(n.id))) drop.add(n.id);
   }
+  // MICRO-PT153 · the study's date, the site's position: properties of the nodes left out, left out with them
+  for (const id of ownPropertiesOf(doc.graph, drop)) drop.add(id);
   return drop;
 }
 

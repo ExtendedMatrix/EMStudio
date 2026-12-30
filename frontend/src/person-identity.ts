@@ -69,15 +69,15 @@ export function persistentIds(doc: EmDocument, n: EmNode): Set<string> {
   return out;
 }
 
-function fold(text: unknown): string {
+export function foldName(text: unknown): string {
   return String(text ?? "").normalize("NFKD").replace(/[̀-ͯ]/g, "")
     .toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean).join(" ");
 }
 
-function namesOfAuthor(n: EmNode): Set<string> {
+export function namesOfAuthor(n: EmNode): Set<string> {
   const data = (n.data ?? {}) as Record<string, unknown>;
-  const name = fold(n.name);
-  const sur = data.surname && data.surname !== "nosurname" ? fold(data.surname) : "";
+  const name = foldName(n.name);
+  const sur = data.surname && data.surname !== "nosurname" ? foldName(data.surname) : "";
   const out = new Set<string>(name ? [name] : []);
   if (sur) { out.add(`${name} ${sur}`.trim()); out.add(`${sur} ${name}`.trim()); }
   return out;
@@ -98,7 +98,7 @@ export function personCandidates(doc: EmDocument, entityId: string): PersonCandi
   const ent = doc.graph.nodes.find((n) => n.id === entityId);
   if (!isPersonEntity(ent)) return [];
   const eids = persistentIds(doc, ent!);
-  const name = fold(ent!.name);
+  const name = foldName(ent!.name);
   const authors = doc.graph.nodes.filter(isAuthor).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const byId = authors.filter((a) => [...persistentIds(doc, a)].some((i) => eids.has(i)));
   const out: PersonCandidate[] = [];

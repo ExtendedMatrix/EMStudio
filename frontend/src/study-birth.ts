@@ -24,6 +24,7 @@
  * (the one writer of the HDT-O layer), called by main.ts.
  */
 import { graphCode, proposedStudyTitle } from "./hdto";
+import { authorText, dateText } from "./data-nodes";
 import { ancestorsOf, classOf } from "./rules";
 import type { EmDocument, EmNode } from "./types";
 
@@ -95,7 +96,7 @@ export function proposedDate(doc: EmDocument | null | undefined): string {
 }
 
 export interface StudyProposals {
-  /** the authors proposed, joined as the field writes them; "" = nothing to propose */
+  /** the authors proposed, joined as the field writes them («A; B», s3Dgraphy's `author_name`); "" = nothing to propose */
   authors: string;
   /** the date proposed; "" = nothing to propose */
   date: string;
@@ -104,11 +105,11 @@ export interface StudyProposals {
 /** S2 · what the Study shows in orange for its two empty fields. A field the
  *  study already says is never proposed. */
 export function studyProposals(doc: EmDocument | null | undefined): StudyProposals {
-  const sd = dataOf(studyNodeOf(doc));
-  const hasAuthors = String(sd.authors ?? "").trim() !== "";
-  const hasDate = String(sd.date ?? "").trim() !== "";
+  const study = studyNodeOf(doc);
+  const hasAuthors = !!doc?.graph && authorText(doc.graph, study, "authors") !== "";
+  const hasDate = !!doc?.graph && dateText(doc.graph, study) !== "";
   return {
-    authors: hasAuthors ? "" : proposedAuthors(doc).join(", "),
+    authors: hasAuthors ? "" : proposedAuthors(doc).join("; "),
     date: hasDate ? "" : proposedDate(doc),
   };
 }

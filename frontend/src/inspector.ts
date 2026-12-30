@@ -30,7 +30,7 @@ import { linksOfGraph } from "./links";
 import { chainCard, isChainNode } from "./hdto-card";
 import { naturalFields, qualeOf, TRANSLATION_TYPE } from "./translation";
 import { extractorsOfProperty, isGeometryProperty, propertiesOf, propertyValue, proposalOf, sourceOf } from "./paradata-chain";
-import { isInterpreted } from "./property-value";
+import { isInterpreted, ownText } from "./property-value";
 import { hasRangeKey, rangeOf, rangeShown, rangeUnit, rangeWarnings } from "./value-range";
 import { ACQUIRED_TYPES, acquiredText, parseAcquired } from "./door";
 import { geometryValueEl } from "./paradata-inspector";
@@ -1122,6 +1122,20 @@ export function renderInspector(
         store.updateNode(nodeId, { description: next });
       });
       root.appendChild(itp);
+    }
+    // MICRO-PT153 · why this value («1400 — set by the office»): a text of its own, that a new value does not erase
+    else if (ownText(node) && !ranged && !isGeometryProperty(node)) {
+      root.appendChild(el("label", "insp-field-label", t("insp.reason")));
+      const why = document.createElement("textarea");
+      why.className = "insp-desc-input";
+      why.rows = 3;
+      why.dataset.propReason = nodeId;
+      why.value = ownText(node);
+      why.addEventListener("change", () => {
+        const cur = store.node(nodeId);
+        if (cur && why.value.trim() !== ownText(cur)) store.updateNode(nodeId, { description: why.value.trim() || propertyValue(cur) });
+      });
+      root.appendChild(why);
     }
     // the value of a property IS its description in em.json: its languages
     if (cb.renderTextLanguages && naturalFields(node).includes("description"))

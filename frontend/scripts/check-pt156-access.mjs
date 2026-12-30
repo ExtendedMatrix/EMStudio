@@ -183,6 +183,7 @@ try {
   };
   const CHR = `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
   browser = await pw.chromium.launch({ executablePath: fs.existsSync(CHR) ? CHR : undefined, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  let lines = 0;   // the sockets, numbered
   const pages = {}, frames = {}, errors = [], leaks = [];
   /** into a room by its link, logging in at the realm as a browser does. `o.beside`: another tab of that page's browser; `o.skew`: its clock, ms */
   const enter = async (key, who, lang, id, o = {}) => {
@@ -196,7 +197,8 @@ try {
     page.on("console", (m) => { if (/eyJ[A-Za-z0-9_-]{20,}/.test(m.text()) && !/^WebSocket connection to/.test(m.text())) leaks.push(m.text().slice(0, 80)); });
     page.on("websocket", (ws) => {
       frames[key].push({ dir: "new", type: "socket", at: Date.now() });
-      const keep = (dir) => (f) => { try { const m = JSON.parse(String(f.payload)); frames[key].push({ dir, type: m.type, body: m.payload ?? m, at: Date.now() }); } catch { /* */ } };
+      const line = ++lines;
+      const keep = (dir) => (f) => { try { const m = JSON.parse(String(f.payload)); frames[key].push({ line, dir, type: m.type, body: m.payload ?? m, at: Date.now() }); } catch { /* */ } };
       ws.on("framesent", keep("out")); ws.on("framereceived", keep("in"));
     });
     await page.route(/:(8765)\//, (r) => r.abort());
@@ -232,8 +234,15 @@ try {
   const connected = (k) => ev(k, () => window.__EM_DRAG__.pt136.room().connected);
   const log = (k, n = 10) => ev(k, (m) => window.__EM_DRAG__.logTail(m), n);
   const count = (k, dir, type, since = 0) => frames[k].filter((f) => f.dir === dir && f.type === type && f.at >= since).length;
-  /** how many times a unit was created in the room, and by whom, as `k` heard it */
-  const births = (k, id) => frames[k].filter((f) => f.dir === "in" && f.type === "op" && f.body.op === "add_node" && f.body.id === id).map((f) => f.body.author);
+  /** how many times a unit was created in the room, and by whom, as `k` heard it. While `k` itself
+   *  renews its access it has TWO sockets open (`sync.handover`), and the relay says each operation
+   *  on both: one creation heard twice (red now and then, MICRO-PT153). So the sockets are counted
+   *  one by one, and the fullest one speaks: a creation SENT twice is twice on the same socket. */
+  const births = (k, id) => {
+    const by = new Map();
+    for (const f of frames[k]) if (f.dir === "in" && f.type === "op" && f.body.op === "add_node" && f.body.id === id) by.set(f.line, [...(by.get(f.line) ?? []), f.body.author]);
+    return [...by.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+  };
   const once = (k, id) => { const b = births(k, id); return b.length === 1 && String(b[0]).includes(PEOPLE.A.orcid); };
   const shot = (k, n) => pages[k].screenshot({ path: path.join(SHOTS, `${n}.png`) });
   const jump = (k, ms) => ev(k, (m) => { window.__skew += m; }, ms);
@@ -264,6 +273,8 @@ try {
   const next = await add("A", 420, 200);
   ok(await until(() => has("B", next)), "1 · a unit made now reaches Bruno", await log("A"));
   ok(await until(async () => await waiting("A") === 0) && once("B", next), "1 · once, Anna's", births("B", next));
+  const copies = await ev("B", (x) => JSON.parse(window.__EM_DRAG__.graphJson()).nodes.filter((n) => n.id === x).length, next);
+  ok(copies === 1, "1 · …and one in Bruno's document, also when it was heard on two sockets", copies);
   ok(R.renewals.some((x) => x.who === "A" && x.at > t0) && count("A", "new", "socket", t0) >= 1, "1 · renewed, and the room went over to it", R.renewals.length);
   ok(await ev("A", () => window.__same) && R.logins === logins, "1 · no log-in asked", R.logins - logins);
   ok(await ev("A", () => window.__EM_DRAG__.canUndo()), "1 · the document was not replaced: what Anna did can still be undone");

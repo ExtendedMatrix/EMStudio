@@ -3,13 +3,15 @@ does it (``api.write_notes``, ``api.plan_notes_recovery``, ``api.recover_notes``
 these routes carry it. Nothing is written on the disk.
 
 * ``POST /notes/export``  ``{doc, format: xlsx|csv, state?}`` → the file's bytes;
-* ``POST /notes/plan``    ``{doc, graphml, graph_id?, include?}`` → the plan;
-* ``POST /notes/recover`` the same → ``{plan, nodes, edges}``: what is added to
-  the study, for the page to write in one step that can be undone.
+* ``POST /notes/plan``    ``{doc, graphml, graph_id?, include?, filename?}`` → the plan;
+* ``POST /notes/recover`` the same → ``{plan, nodes, edges, imported_notes}``: what is
+  added to the study, for the page to write in one step that can be undone, and the
+  list of the notes already taken (s3Dgraphy MICRO-COL12), for the file.
 """
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import tempfile
@@ -39,7 +41,11 @@ def _section(doc, gid):
 
 
 def _args(body):
-    return {"graph_id": body.get("graph_id") or None, "include": body.get("include") or ()}
+    out = {"graph_id": body.get("graph_id") or None, "include": body.get("include") or ()}
+    # an older s3Dgraphy keeps no name of the file
+    if body.get("filename") and "filename" in inspect.signature(api.recover_notes).parameters:
+        out["filename"] = os.path.basename(str(body["filename"]))
+    return out
 
 
 def plan(body):
@@ -50,10 +56,11 @@ def recover(body):
     doc = body["doc"]
     out, report = api.recover_notes(doc, body["graphml"], **_args(body))
     if not report["counts"].get("add"):
-        return {"ok": True, "plan": report, "nodes": [], "edges": []}
+        return {"ok": True, "plan": report, "nodes": [], "edges": [], "imported_notes": out.get("imported_notes") or []}
     old, new = _section(doc, report["graph_id"]), _section(out, report["graph_id"])
     k, e = len(old.get("nodes") or []), len(old.get("edges") or [])
-    return {"ok": True, "plan": report, "nodes": new["nodes"][k:], "edges": new["edges"][e:]}
+    return {"ok": True, "plan": report, "nodes": new["nodes"][k:], "edges": new["edges"][e:],
+            "imported_notes": out.get("imported_notes") or []}
 
 
 def route(handler, name, raw):

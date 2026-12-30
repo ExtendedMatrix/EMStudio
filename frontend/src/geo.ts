@@ -27,7 +27,9 @@
 /** Injected once by `main.ts`, which owns the endpoint precedence. */
 let resolveBridge: (() => Promise<string>) | null = null;
 
+import { sitePointOf } from "./data-nodes";
 import { t } from "./i18n";
+import type { EmEdge, EmNode } from "./types";
 
 export function setBridgeResolver(fn: () => Promise<string>): void {
   resolveBridge = fn;
@@ -116,8 +118,8 @@ export function needsBridge(geo: GeoRef): boolean {
  * GEO1 · the SITE POSITION — a symbolic lon/lat point for "where the site is on
  * the map". This is NOT the shift: the shift (`GeoPositionNode`) is the 3D
  * anchor/origin and is untouched here. The site position is graph-scope
- * metadata stored on the graph-self node's `data.site_position`
- * (`{ lon, lat, crs }`, DP-65 / MIG1-A). Returns `null` when the graph is not
+ * metadata: the property `absolute_position` of the graph-self node, else the
+ * `data.site_position` of an older file (data-nodes.ts, MICRO-PT153). Returns `null` when the graph is not
  * positioned — NEVER a fabricated 0/0 (BUGFIX-EPOCH lesson). Consumed by the
  * narrative mini-map and the graph overview.
  */
@@ -134,14 +136,8 @@ export function readSitePosition(doc: unknown): SitePosition | null {
   const nodes = graph?.nodes;
   if (!Array.isArray(nodes)) return null;
   const root = nodes.find((n) => n.node_type === "graph");
-  const sp = (root?.data as Record<string, unknown> | undefined)?.site_position as
-    | Record<string, unknown>
-    | undefined;
-  if (!sp) return null;
-  const lon = num(sp.lon ?? sp.lng ?? sp.longitude);
-  const lat = num(sp.lat ?? sp.latitude);
-  if (lon === null || lat === null) return null;
-  return { lon, lat, crs: typeof sp.crs === "string" ? sp.crs : "EPSG:4326" };
+  return sitePointOf({ nodes: nodes as unknown as EmNode[], edges: ((graph as { edges?: unknown }).edges ?? []) as EmEdge[] },
+                     root as unknown as EmNode | undefined);
 }
 
 export interface ReprojectResult {

@@ -74,17 +74,19 @@ function refOf(id: string, nodeOf: (id: string) => EmNode | undefined): Ref {
   return { id, name: str(n?.name) || id, ...(typeof path === "string" && path ? { path } : {}) };
 }
 
-/** Who did an act: the operator its stamp names, else the author the graph ties to it. */
+/** Who did an act: the operator its stamp names (or an older file), else the authors the graph
+ *  ties to it (`has_author`, where s3Dgraphy puts the operator since MICRO-PYA8). */
 function operatorOf(node: EmNode, edges: readonly EmEdge[], nodeOf: (id: string) => EmNode | undefined): string {
   const op = node.data?.operator as { label?: string; id?: string } | string | undefined;
   if (typeof op === "string" && op) return op;
   if (op && typeof op === "object" && (op.label || op.id)) return str(op.label || op.id);
+  const who: string[] = [];
   for (const e of edges)
     if (e.edge_type === "has_author" && e.source === node.id) {
       const a = nodeOf(e.target);
-      if (a) return str(a.name) || a.id;
+      if (a) who.push(str(a.name) || a.id);
     }
-  return "";
+  return [...new Set(who)].join("; ");
 }
 
 /** The tools and software of an act, «name version» each. */

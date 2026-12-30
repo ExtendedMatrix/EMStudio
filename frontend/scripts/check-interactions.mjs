@@ -3467,7 +3467,9 @@ async function placeSite(p, from, lat, lon) {
 const siteNow = (p) => p.evaluate(() => {
   const g = JSON.parse(window.__EM_DRAG__.graphJson());
   const root = g.nodes.find((n) => n.node_type === "graph");
-  return { root: root?.id ?? null, sp: root?.data?.site_position ?? null, selected: window.__EM_DRAG__.selected()[0] ?? null,
+  // MICRO-PT153 · the site is a property of the graph's node (s3Dgraphy MICRO-PYA8)
+  const at = root && g.edges.filter((e) => e.source === root.id && e.edge_type === "has_property").map((e) => g.nodes.find((n) => n.id === e.target)).find((n) => n?.data?.property_type === "absolute_position");
+  return { root: root?.id ?? null, sp: at ? { lon: at.data.value[0], lat: at.data.value[1], crs: at.data.crs } : null, selected: window.__EM_DRAG__.selected()[0] ?? null,
     lines: [...document.querySelectorAll(".site-line")].map((l) => ({ win: l.closest("[data-win]")?.dataset.win ?? "", site: l.dataset.site })),
     inInspector: !!document.querySelector('[data-win$=":inspector"] [data-section="site-position"]'),
     ids: document.querySelectorAll("#insp-site-position").length };
@@ -4825,8 +4827,10 @@ test("V5.oneact", "«un atto per N file»: il nome dell'atto è proposto («Down
   await p.click("button[data-action=compose-folder]");
   // the form's fields, not its frame: they are drawn after it (read too early
   // under load, the field list was empty — MICRO-SUITE-VERDE)
-  await p.waitForSelector('.stamp-compose [data-field="campaign"]', { timeout: 30000 }).catch(() => {});
-  const before = await p.evaluate(() => [...document.querySelectorAll(".stamp-compose [data-field]")].map((x) => x.dataset.field));
+  // …and the form is drawn again when the bridge has answered: found and read in ONE moment,
+  // or the list was empty between the two drawings (MICRO-PT153: green and red in turn, alone)
+  const before = await p.waitForFunction(() => { const l = [...document.querySelectorAll(".stamp-compose [data-field]")].map((x) => x.dataset.field); return l.includes("campaign") ? l : null; },
+    null, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => []);
   await p.selectOption('.stamp-compose select[data-field="kind"]', "download");
   await p.waitForTimeout(500);
   const src = await p.inputValue('.stamp-compose input[data-field="source"]').catch(() => null);
@@ -11160,6 +11164,10 @@ test("GR4.inspector", "GEOREF-GRAFO p.2 · la sezione «Georeferencing» nell'In
   return { pass, detail: out };
 });
 
+// MICRO-PT153 · the site as the graph says it: a property of the graph's node
+const siteAt = (r) => { const d = JSON.parse(window.__EM_DRAG__.graphJson());
+  const p = d.edges.filter((e) => e.source === r && e.edge_type === "has_property").map((e) => d.nodes.find((n) => n.id === e.target)).find((n) => n?.data?.property_type === "absolute_position");
+  return p ? { lon: p.data.value[0], lat: p.data.value[1], crs: p.data.crs } : null; };
 test("GR5.pin", "GEOREF-GRAFO p.3 · il segnaposto del sito propone il centro dei modelli: GT16 (EPSG:3844), lo Spazio disegna i modelli; nell'Inspector del grafo «Site position (map)» non è posato e sotto c'è la proposta — il centro dell'ingombro dei modelli, posato col georiferimento (ruotato, più lo shift, a WGS 84 dal bridge), a pochi metri dallo shift (le coordinate dei modelli sono quelle del sistema meno lo shift: la stessa distanza misurata contro l'ancora posata dal bridge); «Move…» apre il selettore con la proposta come candidato e non scrive nulla; «Use this» la scrive (site_position, un passo), poi la proposta tace", async () => {
   if (!existsSync(GEOREF_V4)) return { pass: false, detail: { missing: GEOREF_V4 } };
   const { p, ctx, errors } = await grOpen();
@@ -11173,17 +11181,17 @@ test("GR5.pin", "GEOREF-GRAFO p.3 · il segnaposto del sito propone il centro de
   await D((r) => window.__EM_DRAG__.select(r), ROOT);
   await p.waitForSelector('[data-georef="pin"] [data-georef="pin-use"]', { timeout: 30000 }).catch(() => null);
   out.pin = await D(() => { const e = document.querySelector('[data-georef="pin"]'); return e ? { lat: Number(e.dataset.lat), lon: Number(e.dataset.lon), d: Number(e.dataset.fromShift), text: e.textContent } : null; });
-  out.site0 = await D((r) => window.__EM_DRAG__.node(r)?.data?.site_position ?? null, ROOT);
+  out.site0 = await D(siteAt, ROOT);
   const u0 = await D(() => window.__EM_DRAG__.undoDepth());
   await p.click('[data-georef="pin"] [data-georef="pin-move"]').catch(() => null);
   await p.waitForTimeout(800);
   out.picker = await D(() => { const m = document.querySelector(".site-picker"); return m ? { lat: m.querySelector('[data-field="lat"]')?.value, lon: m.querySelector('[data-field="lon"]')?.value } : null; });
   await p.click('.site-picker [data-action="cancel"]').catch(() => null);
   await p.waitForTimeout(300);
-  out.afterMove = { steps: (await D(() => window.__EM_DRAG__.undoDepth())) - u0, site: await D((r) => window.__EM_DRAG__.node(r)?.data?.site_position ?? null, ROOT) };
+  out.afterMove = { steps: (await D(() => window.__EM_DRAG__.undoDepth())) - u0, site: await D(siteAt, ROOT) };
   await p.click('[data-georef="pin"] [data-georef="pin-use"]').catch(() => null);
   await p.waitForTimeout(800);
-  out.used = { steps: (await D(() => window.__EM_DRAG__.undoDepth())) - u0, site: await D((r) => window.__EM_DRAG__.node(r)?.data?.site_position ?? null, ROOT),
+  out.used = { steps: (await D(() => window.__EM_DRAG__.undoDepth())) - u0, site: await D(siteAt, ROOT),
     still: await D(() => !!document.querySelector('[data-georef="pin"]')) };
   out.errors = errors;
   await ctx.close();
@@ -11864,8 +11872,10 @@ test("COR6.dosco", "MICRO-COR06 · «Leggi come DosCo» porta dentro una cartell
     const g = Object.values(doc.graphs ?? { g: doc.graph })[0];
     const lic = (id) => { const e = g.edges.find((x) => x.source === id && x.edge_type === "has_license"); const n = e && g.nodes.find((x) => x.id === e.target); return n?.data?.license_type ?? null; };
     const files = (id) => g.edges.filter((x) => x.source === id && x.edge_type === "has_linked_resource").length;
+    // MICRO-PT153 · the date is a property of the document (s3Dgraphy MICRO-PYA8), no key of its data
+    const date = (id) => g.edges.filter((x) => x.source === id && x.edge_type === "has_property").map((x) => g.nodes.find((n) => n.id === x.target)).find((n) => n?.data?.property_type === "absolute_time_start")?.data.value ?? null;
     return g.nodes.filter((n) => n.node_type === "document" && ["D.07", "D.08"].includes(n.name))
-      .map((n) => ({ id: n.id, name: n.name, date: n.data?.absolute_time_start ?? null, lic: lic(n.id), files: files(n.id) }));
+      .map((n) => ({ id: n.id, name: n.name, date: date(n.id), lic: lic(n.id), files: files(n.id) }));
   });
   await p.keyboard.press("Meta+z");
   await p.waitForTimeout(500);

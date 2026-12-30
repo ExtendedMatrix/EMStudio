@@ -18,6 +18,7 @@
  */
 
 import { getLocale, t } from "./i18n";
+import { sitePointOf } from "./data-nodes";
 import { windowIcon } from "./window-icons";
 import { create3dEmbed, isRef3D, resolve3d } from "./embed3d";
 import { geoOf, georeferenceScene, reprojectPoint } from "./geo";
@@ -403,11 +404,9 @@ function mapCard(node: EmNode, options: Record<string, unknown>,
   // the site mini-map; if the graph is not positioned yet, say so and point to
   // the picker (Canvas inspector) instead of drawing an empty/0,0 map.
   if (node.node_type === "graph") {
-    const sp = (data.site_position ?? null) as
-      | { lon?: unknown; lat?: unknown; crs?: unknown }
-      | null;
-    const lon = sp ? Number(sp.lon) : NaN;
-    const lat = sp ? Number(sp.lat) : NaN;
+    const sp = sitePointOf(doc?.graph ?? { nodes: [node], edges: [] }, node);
+    const lon = sp ? sp.lon : NaN;
+    const lat = sp ? sp.lat : NaN;
     if (Number.isFinite(lon) && Number.isFinite(lat)) {
       drawMap(box, node, options, key,
         { ok: true, lat, lon, epsg: 4326, rotation: 0 }, doc);

@@ -8209,6 +8209,7 @@ body.gesturing-resize * {
 }
 .sevtag { font: 600 11.5px var(--font-sans); white-space: nowrap; }
 .sevtag.warn { color: var(--warn-ink); }
+.sevtag.error { color: var(--danger-ink, #b3261e); }
 .sevtag.info { color: var(--info-ink); }
 .emdata-ro-row td { color: var(--text-muted); }
 /* a long epoch name ellipsises instead of wrapping over three lines */
@@ -8242,6 +8243,7 @@ body.gesturing-resize * {
   border-color: var(--border-strong);
 }
 #statusbar .warn-pill .sv.warn { color: var(--warn-ink); }
+#statusbar .warn-pill .sv.error { color: var(--danger-ink, #b3261e); }
 #statusbar .warn-pill .sv.info { color: var(--info-ink); }
 #statusbar .warn-pill.ok { color: var(--ok-ink); border-color: var(--ok-ink); background: transparent; }
 .issues-pop {
@@ -8292,6 +8294,7 @@ body.gesturing-resize * {
 .insp-issues h3.insp-issues-eyebrow.closed { margin: 0; }
 .insp-issues > .tv-act, .insp-issues > .insp-sect-body > .tv-act { display: block; margin: 6px 0 2px; white-space: normal; text-align: left; }
 .insp-issue.warn .ico { color: var(--warn-ink); }
+.insp-issue.error .ico { color: var(--danger-ink, #b3261e); }
 .insp-issue.info .ico { color: var(--info-ink); }
 .insp-issues-open { margin-top: 4px; font-size: 12px; }
 #tile-root > .tile-area.flash { animation: area-flash 1.1s ease-out; }

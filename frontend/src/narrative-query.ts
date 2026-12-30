@@ -30,6 +30,7 @@
  */
 import { t } from "./i18n";
 import { hdtoChain, roleNode } from "./hdto";
+import { authorText, dateText } from "./data-nodes";
 import { linksOfGraph } from "./links";
 import { documentDating, yearOf } from "./doc-dating";
 import { sourceOfExtractor } from "./naming";
@@ -191,7 +192,7 @@ function rightsOf(doc: EmDocument): GraphRights {
     authors: pd.filter((n) => n.node_type === "author" || n.node_type === "author_ai").map(nameOf),
     licence: pd.filter((n) => n.node_type === "license").map((n) => text(dataOf(n).license_type) || nameOf(n)),
     embargo,
-    date: date ? text(date.description) || text(dataOf(date).value) || null : null,
+    date: date ? text(dataOf(date).value) || text(date.description) || null : null,
   };
 }
 
@@ -255,12 +256,12 @@ function researchHistory(input: QueryInput, o: QueryOptions): QueryResult {
       const cls = classOf(n.node_type);
       if (cls === "StudyNode" && o.types.includes("study") && !usedStudies.has(n.id)) {
         usedStudies.add(n.id);
-        const d = dataOf(n);
-        const year = yearOf(d.date);
+        const when = dateText(g.doc.graph, n), who = authorText(g.doc.graph, n, "authors");
+        const year = yearOf(when);
         if (year == null) undated++;
         rows.push({ id: n.id, graphId: g.graphId, title: nameOf(n), kind: t("nq.kind.study"), depth: 0, year,
-          lines: [`${t("nq.when")}: ${text(d.date) || t("nq.undeclared")}`,
-                  `${t("nq.who")}: ${text(d.authors) || t("nq.undeclared")}`,
+          lines: [`${t("nq.when")}: ${when || t("nq.undeclared")}`,
+                  `${t("nq.who")}: ${who || t("nq.undeclared")}`,
                   `${t("nq.inGraph")}: ${g.label}`] });
       }
       if (cls === "ProjectNode" && o.types.includes("project") && !usedProjects.has(n.id)) {

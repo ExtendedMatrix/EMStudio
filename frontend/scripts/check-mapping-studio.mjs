@@ -44,9 +44,16 @@ const DER = new URL("../../../em-profiles/profiles/starc/data/mappings/derynia_o
 }
 if (existsSync(S3D)) {
   const pya = JSON.parse(await readFile(S3D, "utf8"));
-  // MICRO-PT94 · 1.7.0: Enzo Cocca's description on the 131 columns (certain),
-  // the columns reviewed in his words (1.6.10 was 9 · 44 · 16 · 31)
-  eq(M.countNotes(pya), { certain: 141, uncertain: 57, to_validate: 33, missing: 32 }, "pyArchInit 1.7.0: the counters with Enzo's descriptions");
+  // MICRO-PT153 · the numbers are the file's, counted here another way (every `notes` list, wherever
+  // it is): written by hand they went red at each edition of the mapping
+  const want = { certain: 0, uncertain: 0, to_validate: 0, missing: 0 };
+  (function walk(x) {
+    if (!x || typeof x !== "object") return;
+    if (!Array.isArray(x) && Array.isArray(x.notes)) for (const n of x.notes) if (n?.status in want && !n.closed) want[n.status]++;
+    for (const v of Object.values(x)) walk(v);
+  })(pya);
+  ok(want.certain > 100, `pyArchInit ${pya.version}: the columns carry their notes`);
+  eq(M.countNotes(pya), want, `pyArchInit ${pya.version}: the counters are the notes of the file`);
   // untouched: not dirty, and the JSON is the same
   const f = { path: "x.json", mapping: pya, saved: JSON.stringify(pya) };
   ok(!M.dirtyOf(f), "a file opened and not touched has nothing to save");
@@ -72,16 +79,17 @@ if (existsSync(S3D)) {
   const m6 = M.withTransform(m5, ["column_mappings", "lunghezza_max"], "unit", "");
   ok(!("unit" in M.entryAt(m6, ["column_mappings", "lunghezza_max"])), "…taken away with an empty value");
   eq(M.entryAt(M.withTransform(pya, ["column_mappings", "campioni"], "division", ";"), ["column_mappings", "campioni"]).separator, ";", "the division of a text");
-  // connectors
-  const desk = { counts: M.countNotes(pya), families: ["qualia", "graph"], band: [], excluded: [{ column: "inclusi", status: "uncertain", path: ["excluded_columns", "inclusi"] }],
+  // connectors: with a column the FILE excludes and explains (1.6.15 maps `inclusi`: MICRO-PT153)
+  const EXC = Object.keys(pya.excluded_columns).find((k) => pya.excluded_columns[k].notes?.length);
+  const desk = { counts: M.countNotes(pya), families: ["qualia", "graph"], band: [], excluded: [{ column: EXC, status: "uncertain", path: ["excluded_columns", EXC] }],
     arrivals: [{ key: "quale:color", label: "color", family: "qualia", glyph: null, detail: "", used: 1, column: { node_type: "X", property_name: "color" } },
                { key: "graph:filter", label: "filter", family: "graph", glyph: null, detail: "", used: 1, column: null }],
     connectors: [{ id: "colore→quale:color", column: "colore", record: null, source_path: "colore", arrival: "quale:color", status: "certain", transforms: [], path: ["column_mappings", "colore"] }] };
   const st = { ...M.emptyStudio("a"), file: f, desk };
-  const c1 = M.connect(st, "::inclusi", "quale:color");
-  ok(c1.mapping && M.entryAt(c1.mapping, ["column_mappings", "inclusi"])?.property_name === "color", "an excluded column dragged onto an arrival travels, with the library's keys");
-  ok(!("inclusi" in c1.mapping.excluded_columns), "…and leaves excluded_columns");
-  eq(M.notesOf(M.entryAt(c1.mapping, ["column_mappings", "inclusi"])).length, M.notesOf(pya.excluded_columns.inclusi).length, "…its notes kept");
+  const c1 = M.connect(st, `::${EXC}`, "quale:color");
+  ok(c1.mapping && M.entryAt(c1.mapping, ["column_mappings", EXC])?.property_name === "color", "an excluded column dragged onto an arrival travels, with the library's keys");
+  ok(!(EXC in c1.mapping.excluded_columns), "…and leaves excluded_columns");
+  eq(M.notesOf(M.entryAt(c1.mapping, ["column_mappings", EXC])).length, M.notesOf(pya.excluded_columns[EXC]).length, "…its notes kept");
   // MICRO-PT85 · grammar 1.8: a table column already connected gets one more arrival in `also`
   const c2 = M.connect(st, "::colore", "quale:color");
   ok(!c2.error && Array.isArray(M.entryAt(c2.mapping, ["column_mappings", "colore"]).also), "a table column reaches a second arrival: its also (PT85)");
@@ -106,8 +114,8 @@ if (existsSync(S3D)) {
   ok(!i18nSrc.includes('"ms.oneArrival"'), "the old refusal is gone");
   ok(M.matrixText({ matrix: null }) !== M.matrixText({ matrix: { edge: "has_same_time", reading: "same" } }), "a relation that gives no arc says so");
   eq(M.connect(st, "::sito", "graph:filter").error, "ms.notByHand", "a role of the graph is not drawn by hand");
-  const back = M.disconnect({ ...st, file: { ...f, mapping: c1.mapping } }, { ...desk.connectors[0], column: "inclusi", path: ["column_mappings", "inclusi"] });
-  ok(back && !back.column_mappings.inclusi && back.excluded_columns.inclusi.notes.length, "a connector taken away goes back to excluded_columns with its notes");
+  const back = M.disconnect({ ...st, file: { ...f, mapping: c1.mapping } }, { ...desk.connectors[0], column: EXC, path: ["column_mappings", EXC] });
+  ok(back && !back.column_mappings[EXC] && back.excluded_columns[EXC].notes.length, "a connector taken away goes back to excluded_columns with its notes");
   // the page for the table
   const page = M.forTablePage({ ...st, desk: { ...desk, band: [{ kind: "voice", source: "Uguale a", target: "equals", target_kind: "edge", status: "to_validate", notes: [], path: ["column_mappings", "rapporti", "voices", "Uguale a"] }] } }, new Date("2026-12-19"));
   ok(page.includes("open items for the table") && page.includes("Uguale a") && page.includes("to validate") && page.includes('lang="en"'),
@@ -165,13 +173,15 @@ if (existsSync(DER)) {
     const st = { ...M.emptyStudio("a"), file: f, desk: desk0 };
     // 1 · a missing field connected to E19: born to validate, noted
     const before = M.countNotes(pya).to_validate;
-    const r1 = M.connectToValidate(st, "::descrizione", M.arrivalOfPick(E19), { name: "E.D.", orcid: "0000-0002-9999-0678" }, "2026-12-21");
+    // a field the file leaves out (1.6.12 maps `descrizione`, that was the one: MICRO-PT153)
+    const FREE = Object.keys(f.mapping.excluded_columns ?? {})[0];
+    const r1 = M.connectToValidate(st, `::${FREE}`, M.arrivalOfPick(E19), { name: "E.D.", orcid: "0000-0002-9999-0678" }, "2026-12-21");
     const e1 = M.entryAt(r1.mapping, r1.path);
     ok(e1 && e1.cidoc === "crm:E19_Physical_Object" && e1.is_linked_entity === true, "PT91 · a missing field connected to E19: a linked entity of the class");
     eq(M.statusOf(e1), "to_validate", "…born «to validate»");
     eq(M.notesOf(e1).at(-1).author, "E.D.", "…with who drew it");
     eq(M.notesOf(e1).at(-1).date, "2026-12-21", "…and when");
-    ok(!("descrizione" in (r1.mapping.excluded_columns ?? {})), "…it left excluded_columns");
+    ok(!(FREE in (r1.mapping.excluded_columns ?? {})), "…it left excluded_columns");
     eq(M.countNotes(r1.mapping).to_validate, before + 1 + 0, "…and the counter «da validare» says it");
     ok(M.dirtyOf({ ...f, mapping: r1.mapping }), "…the file is marked modified");
     // 2 · a field connected to a quale
@@ -182,29 +192,29 @@ if (existsSync(DER)) {
     ok(r3.path.includes("also") && M.entryAt(r3.mapping, r3.path).cidoc === E19.column.cidoc, "PT91 · a connected table column: the new arrival in its also");
     eq(M.statusOf(M.entryAt(r3.mapping, r3.path)), "to_validate", "…to validate, on the arrival of also");
     // 4 · the arrival of a connector changed, and the link property of a linked entity
-    const deskC = { ...desk0, arrivals: [M.arrivalOfPick(E19)], connectors: [{ id: "descrizione→class:crm:E19_Physical_Object", column: "descrizione", record: null,
-      source_path: "descrizione", arrival: E19.key, status: "to_validate", transforms: [], path: ["column_mappings", "descrizione"] }] };
+    const deskC = { ...desk0, arrivals: [M.arrivalOfPick(E19)], connectors: [{ id: `${FREE}→class:crm:E19_Physical_Object`, column: FREE, record: null,
+      source_path: FREE, arrival: E19.key, status: "to_validate", transforms: [], path: ["column_mappings", FREE] }] };
     const st1 = { ...st, file: { ...f, mapping: r1.mapping }, desk: deskC };
     const E57 = items.find((i) => i.key === "class:crm:E57_Material");
     const r4 = M.replaceArrival(st1, deskC.connectors[0], M.arrivalOfPick(E57), { name: "E.D." }, "2026-12-21");
-    const e4 = M.entryAt(r4.mapping, ["column_mappings", "descrizione"]);
+    const e4 = M.entryAt(r4.mapping, ["column_mappings", FREE]);
     eq(e4.cidoc, "crm:E57_Material", "PT91 · the arrival changed: the new class written");
     ok(M.notesOf(e4).at(-1).text.includes("E19") && M.notesOf(e4).at(-1).text.includes("E57") && M.notesOf(e4).at(-1).author === "E.D.",
        "…with a note of who changed it, from what, to what");
     ok(r4.id.endsWith("→class:crm:E57_Material"), "…the connector keeps its field and takes the new arrival");
     const US = items.find((i) => i.key === "node:US");
     const r4b = M.replaceArrival(st1, deskC.connectors[0], M.arrivalOfPick(US), { name: "E.D." });
-    const e4b = M.entryAt(r4b.mapping, ["column_mappings", "descrizione"]);
+    const e4b = M.entryAt(r4b.mapping, ["column_mappings", FREE]);
     ok(e4b.node_type === "US" && !("cidoc" in e4b) && !("is_linked_entity" in e4b), "PT91 · a class changed for an EM type: the class's keys leave");
     eq(M.replaceArrival(st1, deskC.connectors[0], M.arrivalOfPick(E19)).error, "ms.sameArrival", "PT91 · the same arrival: nothing to change");
     const P45 = items.find((i) => i.key === "prop:crm:P45_consists_of");
     const r5 = M.withLinkProperty(st1, deskC.connectors[0], P45, { name: "E.D." });
-    eq(M.entryAt(r5.mapping, ["column_mappings", "descrizione"]).link_cidoc, "crm:P45_consists_of", "PT91 · a property on a linked entity: its link_cidoc");
+    eq(M.entryAt(r5.mapping, ["column_mappings", FREE]).link_cidoc, "crm:P45_consists_of", "PT91 · a property on a linked entity: its link_cidoc");
     const deskQ = { ...desk0, arrivals: [M.arrivalOfPick(quale)], connectors: [{ ...deskC.connectors[0], arrival: quale.key }] };
     eq(M.withLinkProperty({ ...st1, desk: deskQ }, deskQ.connectors[0], P45).error, "ms.propNeedsClass", "PT91 · a property on a quale: refused, said why");
     // 5 · taken away from the panel, with a note
     const r6 = M.removeWithNote(st1, deskC.connectors[0], { name: "E.D." }, "2026-12-21");
-    ok(r6 && !r6.column_mappings.descrizione && M.notesOf(r6.excluded_columns.descrizione).some((n) => n.text.startsWith("Arrival removed")),
+    ok(r6 && !r6.column_mappings[FREE] && M.notesOf(r6.excluded_columns[FREE]).some((n) => n.text.startsWith("Arrival removed")),
        "PT91 · an arrival taken away: the note says who and when, the field goes back with its notes");
     // 6 · the band: a voice of the subsystem gets a PROPOSAL, the edge stays
     const voicePath = ["column_mappings", "rapporti", "voices", "Copre"];

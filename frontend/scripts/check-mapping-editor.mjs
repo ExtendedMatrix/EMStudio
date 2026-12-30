@@ -450,19 +450,25 @@ function xmlState(overrides = {}) {
     const st = M.openMapping({ ...M.EMPTY_STATE }, pya, "/x/pya.json", PROP);
     eq(st.choices.colore.role, "property", "PT68 · a PropertyNode column is a property");
     eq(st.choices.area.role, "declared", "PT68 · a place with its level is declared: written as the file says");
-    eq(st.choices.inclusi.role, "excluded", "PT68 · an excluded column is excluded");
+    // MICRO-PT153 · which columns are excluded is the file's to say (1.6.15 maps `inclusi` and `attivita`)
+    const [out1, out2] = Object.keys(pya.excluded_columns);
+    eq([st.choices[out1].role, st.choices[out2].role], ["excluded", "excluded"], "PT68 · an excluded column is excluded");
     ok(st.fields.length === Object.keys(pya.column_mappings).length + Object.keys(pya.excluded_columns).length,
        "PT68 · the fields are the file's columns and its excluded ones");
-    // 1.7.0 (MICRO-PT94): Enzo's description says quad_par is the wall's face for masonry: a doubt, uncertain
-    eq(M.missingOf(st, "quad_par"), "uncertain", "PT68 · quad_par carries its open note");
+    // a column with ONE thing open, a doubt, whichever the file has
+    const open = (k) => (pya.column_mappings[k].notes ?? []).filter((n) => n.status !== "certain" && !n.closed);
+    const DOUBT = Object.keys(pya.column_mappings).find((k) => open(k).length === 1 && open(k)[0].status === "uncertain");
+    const AT = (pya.column_mappings[DOUBT]?.notes ?? []).indexOf(open(DOUBT)[0]);
+    ok(DOUBT, "PT68 · the file has a column in doubt");
+    eq(M.missingOf(st, DOUBT), "uncertain", `PT68 · ${DOUBT} carries its open note`);
     eq(M.missingOf(st, "colore"), null, "PT68 · colore is certain");
     eq(M.missingOf(st, "id_us"), null, "PT68 · a key of the database, excluded for certain, is not missing");
     ok(M.visibleFields({ ...st, onlyMissing: true }).length < st.fields.length, "PT68 · «Che cosa manca» filters");
-    // an edit: colore renamed, a note closed on quad_par, attivita mapped again, a file note added
+    // an edit: colore renamed, a note closed on the one in doubt, an excluded one mapped again, a file note added
     const edited = { ...st, choices: { ...st.choices } };
     edited.choices.colore = { ...st.choices.colore, property_name: "color", dirty: true };
-    edited.choices.quad_par = { ...st.choices.quad_par, notes: M.notesClosed(st.choices.quad_par.notes, 0, new Date("2026-12-19")), notesDirty: true };
-    edited.choices.attivita = { role: "property", property_name: "activity", loadedRole: "excluded", dirty: true };
+    edited.choices[DOUBT] = { ...st.choices[DOUBT], notes: M.notesClosed(st.choices[DOUBT].notes, AT, new Date("2026-12-19")), notesDirty: true };
+    edited.choices[out1] = { role: "property", property_name: "activity", loadedRole: "excluded", dirty: true };
     edited.notes = M.notesWith(st.notes, M.makeNote({ ...st, noteAuthor: { name: "E.D.", orcid: "0000-0000-0000-001X" } },
                                                     "checked with Enzo", "certain", {}, new Date("2026-12-19")));
     edited.notesDirty = true;
@@ -470,9 +476,9 @@ function xmlState(overrides = {}) {
     eq(Object.keys(out), Object.keys(pya), "PT68 · the top-level keys stay where they were");
     eq(out.column_mappings.colore, { ...pya.column_mappings.colore, property_name: "color" },
        "PT68 · a column edited keeps its node type, display name and order; only property_name changes");
-    eq(out.column_mappings.quad_par.notes[0].closed, "2026-12-19", "PT68 · a note closed carries its date");
-    eq(out.column_mappings.attivita, { property_name: "activity" }, "PT68 · an excluded column mapped again joins the columns");
-    ok(!("attivita" in out.excluded_columns), "PT68 · …and leaves the excluded ones");
+    eq(out.column_mappings[DOUBT].notes[AT].closed, "2026-12-19", "PT68 · a note closed carries its date");
+    eq(out.column_mappings[out1], { property_name: "activity" }, "PT68 · an excluded column mapped again joins the columns");
+    ok(!(out1 in out.excluded_columns), "PT68 · …and leaves the excluded ones");
     eq(out.notes.at(-1), { text: "checked with Enzo", status: "certain", author: "E.D.", orcid: "0000-0000-0000-001X",
                            date: "2026-12-19", transient: true }, "PT68 · a file note with its author, ORCID and date");
     eq(out.epoch_mappings, pya.epoch_mappings, "PT68 · what the editor does not show goes back as it came (epoch_mappings)");

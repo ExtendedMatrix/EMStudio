@@ -516,6 +516,21 @@ function epochBounds(ix: ProvIndex): { starts: Map<string, number>; ends: Map<st
   return ix.bounds;
 }
 
+/** `[earliest start, latest end]` of an epoch as far as the graph says: its own
+ *  bounds inside its mother's (`has_sub_epoch`), a bound it lacks or has outside
+ *  taken from her (s3Dgraphy `_undated_bounds` over `Graph.epoch_intervals`) */
+function effectiveBounds(ix: ProvIndex, epoch: string, active: Set<string> = new Set()): [number | null, number | null] {
+  const { starts, ends } = epochBounds(ix);
+  let s = starts.get(epoch) ?? null, e = ends.get(epoch) ?? null;
+  const mother = (ix.inn.get(epoch) ?? []).find((x) => x.edge_type === "has_sub_epoch" && x.source !== epoch && ix.isEpoch(x.source))?.source
+    ?? (ix.out.get(epoch) ?? []).find((x) => x.edge_type === "is_in_epoch" && x.target !== epoch && ix.isEpoch(x.target))?.target;
+  if (mother === undefined || active.has(mother)) return [s, e];
+  const [ps, pe] = effectiveBounds(ix, mother, new Set([...active, epoch]));
+  if (ps != null && (s == null || s < ps)) s = ps;
+  if (pe != null && (e == null || e > pe)) e = pe;
+  return [s, e];
+}
+
 function epochMothers(ix: ProvIndex): Map<string, string[]> {
   if (ix.mothers) return ix.mothers;
   const mothers = new Map<string, string[]>();
@@ -855,9 +870,28 @@ function untilEvent(ix: ProvIndex, id: string, start: number): number {
 
 /** does the older unit live in `epoch`, its birth apart? Before the successor's
  *  epoch and, closed by a dated event, in every epoch that begins before it */
-function livesIn(ix: ProvIndex, epoch: string, succ: Successor, until: number | null): boolean {
+function livesIn(ix: ProvIndex, epoch: string, succ: Successor, until: number | null, known?: number): boolean {
+  const start = known ?? epochBounds(ix).starts.get(epoch);
+  return beforeSuccessor(ix, epoch, succ, known) || (until != null && start !== undefined && start < until);
+}
+
+/** MICRO-COL12 (s3Dgraphy `_denied`) · does the order of the epochs deny a
+ *  survival written towards `epoch`, which has no dates? Only what is known
+ *  denies: with no bound of the epoch and no closure in the birth epoch, no */
+function denied(ix: ProvIndex, id: string, epoch: string, birth: string | null, succ: Successor | null,
+                until: number | null, endEpoch: string | null, end: number | null): boolean {
   const { starts } = epochBounds(ix);
-  return beforeSuccessor(ix, epoch, succ) || (until != null && starts.has(epoch) && starts.get(epoch)! < until);
+  const [low, high] = effectiveBounds(ix, epoch);
+  const b0 = birth != null ? starts.get(birth) : undefined;
+  if (b0 !== undefined && high != null && high <= b0) return true;   // over before the unit is born
+  if (succ) {
+    if (epoch === succ.epoch && until != null && !succ.together) return false;   // the event falls in it
+    return !livesIn(ix, epoch, succ, until, low ?? undefined);
+  }
+  for (const nu of moves(ix).get(id)?.keys() ?? []) if (birthOf(ix, nu) === epoch) return true;   // the newer unit is in its place
+  if (endEpoch != null && endEpoch === birth) return true;   // closed in the epoch it is born in
+  const top = endEpoch != null ? starts.get(endEpoch) : undefined;
+  return low != null && ((end != null && low >= end) || (until == null && top !== undefined && low > top));
 }
 
 /** what a unit is in a year (s3Dgraphy `unit_state`, MICRO-COL7): `in_progress`
@@ -1005,10 +1039,10 @@ function successorOf(ix: ProvIndex, id: string): { succ: Successor | null; warni
 
 /** is an epoch before the one the successor is born in? By its epoch; with no
  *  dated epoch by its year. None is, when the two are born in one epoch */
-function beforeSuccessor(ix: ProvIndex, epoch: string, succ: Successor): boolean {
+function beforeSuccessor(ix: ProvIndex, epoch: string, succ: Successor, known?: number): boolean {
   if (succ.together) return false;
   const { starts, ends } = epochBounds(ix);
-  const s = starts.get(epoch);
+  const s = known ?? starts.get(epoch);
   if (s == null) return epoch !== succ.epoch;
   if (succ.epochStart != null) return s < succ.epochStart && (succ.event == null || s < succ.own!);
   if (succ.own == null) return false;
@@ -1107,11 +1141,12 @@ export function unitLife(ix: ProvIndex, id: string): Life {
   if (birth == null) {
     // a real unit with no birth: its survivals are its only word (alive then —
     // observed in a campaign), not contradicting (MICRO-LG3)
-    out.contradicting = out.real ? [] : [...declared];
+    out.contradicting = out.real ? [] : declared.filter((d) => starts.has(d));
     if (succ) {
       const s = succ;
       closeBySuccessor(s, null);
-      out.contradicting = declared.filter((d) => !out.real || !livesIn(ix, d, s, until));
+      out.contradicting = declared.filter((d) => (starts.has(d) ? !out.real || !livesIn(ix, d, s, until)
+        : denied(ix, id, d, null, s, until, null, null)));
       return out;
     }
     // no birth, but a BR linked to a dated event: the end is known
@@ -1164,14 +1199,21 @@ export function unitLife(ix: ProvIndex, id: string): Life {
   if (endEpoch != null && !epochs.includes(endEpoch) && (event == null || !starts.has(endEpoch) || starts.get(endEpoch)! < event.start))
     epochs.push(endEpoch);
   const mothers = epochMothers(ix);
-  let grow = true;
-  while (grow) {
-    grow = false;
-    for (const eid of [...epochs]) for (const m of mothers.get(eid) ?? []) if (!epochs.includes(m)) { epochs.push(m); grow = true; }
+  const withMothers = (): void => {   // it grows while it is read
+    for (const eid of epochs) for (const m of mothers.get(eid) ?? []) if (!epochs.includes(m)) epochs.push(m);
+  };
+  withMothers();
+  out.redundant = undatedLanes ? [] : declared.filter((d) => epochs.includes(d) && d !== birth);
+  if (!undatedLanes) {
+    // MICRO-COL12 · towards an epoch without dates, what is written holds until
+    // the order of the epochs denies it; never redundant
+    const end = br != null && !succ ? continuityDate(ix, br) ?? event?.start ?? removalCutOf(ix, id, br)?.date ?? null : null;
+    for (const d of declared)
+      if (!starts.has(d) && !epochs.includes(d) && !denied(ix, id, d, birth, succ, until, endEpoch, end)) epochs.push(d);
+    withMothers();
   }
   epochs.sort((a, b) => (st(a) === st(b) ? 0 : st(a) - st(b)) || (a < b ? -1 : a > b ? 1 : 0));
   out.epochs = epochs;
-  out.redundant = undatedLanes ? [] : declared.filter((d) => epochs.includes(d) && d !== birth);
   out.contradicting = undatedLanes ? [] : declared.filter((d) => !epochs.includes(d));
   const limit = (e: string | null): string => {
     const v = e ? ends.get(e) : undefined;

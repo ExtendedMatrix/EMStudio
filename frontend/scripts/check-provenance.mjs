@@ -131,6 +131,15 @@ const E = (source, target, edge_type) => ({ id: `${source}__${edge_type}__${targ
   M.setLocale("en");
 }
 
+// ── MICRO-PT153 · a survival written towards an epoch without dates: s3Dgraphy's 20 cases (COL12) ──
+{
+  const { cases } = JSON.parse(readFileSync(repoFile(new URL("../testdata/undated-epochs-parity.json", import.meta.url)), "utf8"));
+  for (const c of cases) {
+    const l = M.unitLife(M.provIndex({ graph: c.graph }), c.ask);
+    eq(Object.fromEntries(Object.keys(c.expect).map((k) => [k, l[k]])), c.expect, `COL12 · ${c.name}`);
+  }
+}
+
 // ── MICRO-PT144 · a dated stratigraphic event dates the passage: s3Dgraphy's 38 cases (COL7, COL10) ──
 {
   const { cases } = JSON.parse(readFileSync(repoFile(new URL("../testdata/event-passage-parity.json", import.meta.url)), "utf8"));

@@ -123,7 +123,7 @@ export function renderStudyCard(root: HTMLElement, fields: CardField[], t: T, go
 
 // ── 2 · THE DASHBOARD ───────────────────────────────────────────────────────
 
-export interface DeskIssue { rule: string; sev: "warn" | "info"; node: string }
+export interface DeskIssue { rule: string; sev: "error" | "warn" | "info"; node: string }
 export interface DeskInput {
   doc: EmDocument;
   isUnit(type: string | undefined): boolean;
@@ -215,7 +215,7 @@ export function computeDashboard(input: DeskInput): Dashboard {
   const by = new Map<string, { rule: string; warn: number; info: number; nodes: string[] }>();
   for (const i of input.issues) {
     const g = by.get(i.rule) ?? by.set(i.rule, { rule: i.rule, warn: 0, info: 0, nodes: [] }).get(i.rule)!;
-    if (i.sev === "warn") g.warn++; else g.info++;
+    if (i.sev !== "info") g.warn++; else g.info++;
     if (i.node && !g.nodes.includes(i.node)) g.nodes.push(i.node);
   }
   const health = [...by.values()].sort((a, b) => (b.warn - a.warn) || ((b.warn + b.info) - (a.warn + a.info)) || a.rule.localeCompare(b.rule));
@@ -335,7 +335,7 @@ function completeness(input: DeskInput, nodes: EmNode[], units: string[], epochs
     return false;
   }));
   if (input.lab?.members) { const m = new Set(input.lab.members); bars.push(split("work", (u) => m.has(u))); }
-  const warned = new Set(input.issues.filter((i) => i.sev === "warn").map((i) => i.node));
+  const warned = new Set(input.issues.filter((i) => i.sev !== "info").map((i) => i.node));
   bars.push(split("checked", (u) => !warned.has(u)));
   const ep = epochs.map((n) => n.id);
   bars.push(split("dated", (id) => { const d = (byId.get(id)?.data ?? {}) as Record<string, unknown>; return num(d.start_time) != null || num(d.end_time) != null; }, ep));

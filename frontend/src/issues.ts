@@ -19,16 +19,41 @@
  * caller (`IssueSources`), so this module runs in node (`check-studio.mjs`).
  */
 import { LAB } from "./features";
-import type { EmDocument, EmNode } from "./types";
+import type { EmDocument, EmNode, EmEdge } from "./types";
 import { composedPropertyName } from "./naming";
 import { documentDating, entityEpoch, epochBounds, eventEpochs, topEpochOf } from "./doc-dating";
 import { epochsInTreeOrder } from "./outline";
 import { RULE_MISSING, RULE_UNCONTROLLED, vocabularyRows, type VocabSection } from "./vocab-terms";
 import { absentUnits } from "./absent-units";
-import { relationKind } from "./no-cycle";
+import { CycleIndex, relationKind } from "./no-cycle";
 import type { UnitOutsideEpoch } from "./provenance";
 
-export type IssueSeverity = "warn" | "info";
+export type IssueSeverity = "error" | "warn" | "info";
+/** an error or a warning, as against a hint */
+export const isAlarm = (i: { sev: string }): boolean => i.sev !== "info";
+export const sevIcon = (sev: string): string => (sev === "error" ? "✕" : sev === "warn" ? "▲" : "●");
+
+/** MICRO-PT153 · what a study says about time and cannot be true together, as s3Dgraphy
+ *  reads it (`temporal.contradictions.time_records`, the `records` of the bridge's
+ *  /validate): the words, the chain and the remedies are the library's. */
+export interface TimeCure { action: string; edges?: Array<string | null>; units?: string[]; resolves?: boolean; label: string; label_en: string;
+  edge_type?: string; source?: string; target?: string; epoch?: string; property?: string }
+export interface TimeRecord {
+  code: string; level: "error" | "warning"; node: string; nodes: string[]; names: string[]; message: string; message_en: string; cures: TimeCure[];
+  chain?: Array<{ from: string; to: string; rel: "after" | "same"; edges: Array<{ id?: string; source: string; target: string; edge_type: string }> }>;
+  knot?: string[]; others?: number;
+  property?: string; year?: number; quale?: "absolute_time_start" | "absolute_time_end"; epoch?: string; lo?: number | null; hi?: number | null; holding?: string[];
+}
+export const DATE_OUTSIDE_FIRST_EPOCH = "time.date_outside_first_epoch";
+/** the records still true of the graph as it is now: every relation of the chain is there */
+export function standingRecords(records: readonly TimeRecord[], edges: readonly EmEdge[]): TimeRecord[] {
+  const key = (e: { source: string; target: string; edge_type?: string }): string => `${e.source}\n${e.edge_type}\n${e.target}`;
+  const there = new Set(edges.filter((e) => !((e.attributes ?? {}) as Record<string, unknown>).removed).map(key));
+  return records.filter((r) => (r.chain ?? []).every((s) => s.edges.every((e) => there.has(key(e)))));
+}
+/** a record of a date as the row of MICRO-PT150 (`provenance.unitsOutsideFirstEpoch`) */
+export const outsideOf = (r: TimeRecord): UnitOutsideEpoch =>
+  ({ unit: r.node, year: r.year!, quale: r.quale!, epoch: r.epoch!, lo: r.lo ?? null, hi: r.hi ?? null, holding: r.holding ?? [], property: r.property! }) as UnitOutsideEpoch;
 
 export interface Issue {
   /** stable within one computation: rule + node + index */
@@ -212,6 +237,10 @@ export interface IssueSources {
     moveToDocumentEpoch?: (nodes: string[]) => void;
     followContainer?: (nodes: string[]) => void;
   };
+  /** MICRO-PT153 · the library's records on time; null while nobody gave them (no bridge, or an
+   *  older library): then the page's own reading speaks (`orderContradictions`, PT150's rule) */
+  time?: { records: TimeRecord[] | null; italian: boolean; showLabel: string; show: (nodes: string[]) => void;
+           cureLabel: string; cureOf: (r: TimeRecord, c: TimeCure) => void; notEnough: string } | null;
   /** MICRO-PT150 · the units whose own date is outside their first epoch
    *  (`unitsOutsideFirstEpoch`), and the two cures: another epoch, another date */
   unitDates?: {
@@ -634,7 +663,9 @@ export function issues(src: IssueSources): Issue[] {
   // ── MICRO-PT150 · the date of a unit and its first epoch do not agree ─────
   // The Matrix draws a unit in its `has_first_epoch`: the date moves nothing, so
   // the two are said, with the two cures in one menu
-  for (const r of src.unitDates?.rows ?? []) {
+  const records = src.time?.records ? standingRecords(src.time.records, doc.graph.edges ?? []) : null;
+  for (const r of records ? records.filter((x) => x.code === DATE_OUTSIDE_FIRST_EPOCH).map(outsideOf) : src.unitDates?.rows ?? []) {
+    if (!src.unitDates) break;
     const ud = src.unitDates!;
     const span = (lo: number | null, hi: number | null): string => `${lo ?? "…"}–${hi ?? "…"}`;
     const vars = { n: name(r.unit), y: String(r.year), e: name(r.epoch), b: span(r.lo, r.hi) };
@@ -668,7 +699,17 @@ export function issues(src: IssueSources): Issue[] {
     }
     return options.length ? { kind: "pick", placeholder: rx.placeholder, options, run: (v: string) => rx.run(v) } : undefined;
   };
-  for (const c of orderContradictions(nodes, doc.graph.edges ?? [])) {
+  for (const r of records ?? []) {
+    if (r.code === DATE_OUTSIDE_FIRST_EPOCH) continue;
+    const T = src.time!;
+    const chainOf = [...new Set(r.nodes)];
+    push({ node: r.node, sev: r.level === "error" ? "error" : "warn", rule: "cycle", txt: T.italian ? r.message : r.message_en,
+           action: { label: T.showLabel, run: () => T.show(chainOf) },
+           ...(r.cures.length ? { fix: { kind: "pick" as const, placeholder: T.cureLabel,
+             options: r.cures.map((c, i) => ({ value: String(i), label: `${T.italian ? c.label : c.label_en}${c.resolves === false ? ` ${T.notEnough}` : ""}` })),
+             run: (v: string) => { const c = r.cures[Number(v)]; if (c) T.cureOf(r, c); } } } : {}) });
+  }
+  for (const c of records ? [] : orderContradictions(nodes, doc.graph.edges ?? [])) {
     const fix = cycleCure(c.nodes);
     if (c.kind === "cycle")
       push({ node: c.nodes[0], sev: "warn", rule: "cycle",
@@ -1160,5 +1201,18 @@ export function orderContradictions(
   for (const [a, b] of same)
     if (comp[a] !== comp[b] && (reach(a, b) || reach(b, a)))
       out.push({ kind: "same_time", nodes: [nodes[a].id, nodes[b].id] });
+  // MICRO-PT153 · an order against a CHAIN of contemporaries (s3Dgraphy MICRO-WRN1: USM44 after
+  // USM53, and bonded to it through three others): the knots nothing above has said
+  const ix = new CycleIndex(nodes, edges);
+  if (ix.knots() > 0) {
+    const said = out.map((c) => c.nodes[0]);
+    for (const e of edges) {
+      const k = relationKind(e.edge_type);
+      if (k?.kind !== "order" || ((e.attributes ?? {}) as Record<string, unknown>).removed || !live.has(e.source) || !live.has(e.target)) continue;
+      if (e.source === e.target || !ix.sameKnot(e.source, e.target) || said.some((x) => ix.sameKnot(x, e.source))) continue;
+      out.push({ kind: "same_time", nodes: [e.source, e.target] });
+      said.push(e.source);
+    }
+  }
   return out;
 }

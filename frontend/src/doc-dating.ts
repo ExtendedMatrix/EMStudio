@@ -25,12 +25,11 @@ const isStart = (p: EmNode | undefined): boolean =>
   !!p && p.node_type === "property" && (p.name === "absolute_time_start"
     || ((p.data ?? {}) as Record<string, unknown>).property_type === "absolute_time_start");
 
-/** the value of a property (description first, as `paradata-chain.propertyValue`) */
+/** the value of a property: `data.value`, as `paradata-chain.propertyValue` — the
+ *  description may be the reason of the value (s3Dgraphy MICRO-LOS1) */
 const valueOf = (p: EmNode): string => {
-  const d = String(p.description ?? "").trim();
-  if (d) return d;
-  const v = ((p.data ?? {}) as Record<string, unknown>).value;
-  return v == null ? "" : String(v).trim();
+  const v = String(((p.data ?? {}) as Record<string, unknown>).value ?? "").trim();
+  return v || String(p.description ?? "").trim();
 };
 
 export interface DocumentDating {

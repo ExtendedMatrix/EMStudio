@@ -452,13 +452,11 @@ export function yearOfDate(iso: string): number | null {
 }
 
 /** a document node as the form makes it (doc-form.ts: name, description,
- *  `data.filename`) with the year of the survey — a STRING, as the importers
- *  write it (EM Tools' list of sources refuses a number: measured, the
- *  background Blender stopped on it) */
+ *  `data.filename`); the year of the survey is its property (`setDate`) — a
+ *  STRING, as the importers write it (EM Tools' list of sources refuses a
+ *  number: measured, the background Blender stopped on it) */
 export function documentNode(id: string, d: DocPlan, s: IngressState, relPath: (p: string) => string): Record<string, unknown> {
   const data: Record<string, unknown> = {};
   if (d.assets.length === 1) data.filename = relPath(d.assets[0].path);
-  const y = yearOfDate(s.doc.date);
-  if (y !== null) data.absolute_time_start = String(y);
   return { id, name: d.name, node_type: "document", description: s.doc.description.trim(), data };
 }

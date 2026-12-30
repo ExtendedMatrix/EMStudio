@@ -10,6 +10,21 @@ reports and grouped by stage, at the end of the file («Before 16 October
 ## [Unreleased]
 
 ### Added
+- **Contradictions in time, as s3Dgraphy reads them** (MICRO-PT153 with MICRO-WRN1, 30
+  December 2026; E.D.). Two units that are contemporary and one after the other, or an
+  order that goes round, are an **error** in the table of the warnings: the words, the
+  whole chain and the remedies are the library's, «Show the chain in the Matrix» selects
+  it, a remedy is chosen by hand and is one step of undo. Nothing is corrected by itself.
+  The date outside the first epoch comes from the same records and is said once. With no
+  bridge, or an older library, the page's own reading warns as before. Bridge level 125
+  (`/validate` answers `records`).
+- **Aligned to s3dgraphy 1.6.0.dev253** (MICRO-PT153, 30 December 2026). Authors, dates,
+  the site's position, areas and tools are read as nodes and relations, else in the keys of
+  an older file, and written only in the new form. `layout.groups` and `imported_notes`
+  are kept; a note says the file it was taken from. «Undeclared data…» never offers to
+  take out an author, a date or a licence, «all» ticks only what can be moved, and the
+  confirmation shows the first values.
+
 - **«Move into nodes»** (MICRO-PYA8, 29 December 2026; E.D.). In «Undeclared data…» a
   key that s3Dgraphy can bring into the graph (an author, a date, a licence, a device,
   a note…) is no longer proposed for removal: it is moved into nodes and relations. Only
@@ -261,6 +276,10 @@ reports and grouped by stage, at the end of the file («Before 16 October
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
 ### Fixed
+- **The reason beside a value** («1400 — set by the office») is no longer erased when a
+  file is opened or the value changes (MICRO-PT153 with s3Dgraphy MICRO-LOS1).
+- **The dates of an epoch that are in no paradata group** are found: a second pair was
+  born at every opening, and the first never changed (MICRO-PT153).
 - **Leaving a room says what stays, and closes that room only** (MICRO-PT157, 30 December
   2026; E.D.). «Leave the room» with six changes waiting said nothing, and closed the other
   room open here too. What waits is now delivered first, if the room answers; else a

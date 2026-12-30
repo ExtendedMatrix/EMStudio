@@ -22,6 +22,7 @@
  * (the measures the unit already has, each with its value, unit and source).
  */
 import qualiaRaw from "./assets/em_qualia_types.json";
+import { areaReading } from "./data-nodes";
 import { ownValue, rangeOf } from "./value-range";
 
 interface N { id: string; node_type?: string; name?: string; description?: string; data?: Record<string, unknown> | null; attributes?: Record<string, unknown> | null; removed?: unknown }
@@ -403,6 +404,9 @@ export function proxyRecipe(g: G, unitId: string, isA: IsA): Recipe {
     if (WHOLE_ROLES.includes(role) && xyz === null) {
       const at: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(a)) if (k !== "point_type" && k !== "purpose") at[k] = v;
+      // s3Dgraphy `_area_read` (MICRO-PYA8): the area it read is its property `area`
+      const area = areaReading(g as never, xid);
+      if (area.property && area.value !== null) at.area_m2 = area.value;
       out.whole = { extractor_id: xid, name: String(x.name ?? xid), role, document_id: doc, region_id: region?.id ?? null, on_id: on,
         geometry_kind: rd.geometry_kind ?? null, coords: rd.coords ?? null, rings: rd.rings ?? null, area: rd.area ?? null, perimeter: rd.perimeter ?? null, attributes: at };
       continue;

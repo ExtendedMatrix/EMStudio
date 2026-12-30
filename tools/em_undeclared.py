@@ -17,6 +17,10 @@ of its own graph, as one step of undo.
 A row of ``list`` says ``movable`` when the library has a place in the graph for the
 key: such a key is moved, and ``remove`` never takes it out.
 
+It says ``held`` when the library has a place for that key on OTHER types of node (an
+author, a date, a licence… on a node that cannot carry one): it stays where it is,
+neither moved nor taken out (MICRO-PT153: no click removes such a datum).
+
 501 when the s3Dgraphy of the bridge has no ``undeclared`` (1.6.0.dev251 and
 older); a library without ``data_to_nodes`` (1.6.0.dev252 and older) lists no key as
 ``movable``, and ``move`` answers 501.
@@ -51,9 +55,23 @@ def _movable():
     return movable
 
 
+def _placed():
+    """Every key the library has a place for, on some type of node."""
+    try:
+        from s3dgraphy.data_to_nodes import MOVES  # noqa: PLC0415
+    except ImportError:
+        return frozenset()
+    return frozenset(k for moves in MOVES.values() for k in moves) | {"author"}
+
+
 def listed(body, lib):
-    movable = _movable()
-    return [{"graph": gid, **row, "movable": movable(row["node_type"], row["key"])}
+    movable, placed = _movable(), _placed()
+
+    def how(node_type, key):
+        can = movable(node_type, key)
+        return {"movable": can, "held": not can and key in placed}
+
+    return [{"graph": gid, **row, **how(row["node_type"], row["key"])}
             for gid, nodes in _graphs(body).items() for row in lib.undeclared_in_payloads(nodes)]
 
 
@@ -100,10 +118,11 @@ def moved(body, lib, maps, changes):
 
 
 def removed(body, lib):
-    by_type, movable = {}, _movable()
+    by_type, movable, placed = {}, _movable(), _placed()
     for entry in body.get("entries") or []:
         node_type, key = entry
-        if not movable(str(node_type), str(key)):      # it has a place: moved, never deleted
+        # it has a place, here or on other types of node: never deleted
+        if not movable(str(node_type), str(key)) and str(key) not in placed:
             by_type.setdefault(str(node_type), set()).add(str(key))
     rows = []
     for gid, nodes in _graphs(body).items():

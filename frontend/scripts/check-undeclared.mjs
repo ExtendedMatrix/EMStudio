@@ -47,7 +47,8 @@ const project = () => ({ header: { format: "em.json", version: "1.1" }, active_g
 const ADA = "Ada Rossi";   // a name: the page drops the signatures of the trial ORCID on purpose
 const E = (a, edge_type, b) => ({ id: `${a}_${edge_type}_${b}`, source: a, target: b, edge_type });
 const old = () => ({ header: { format: "em.json", version: "1.1" }, graph: { graph_id: "gm", name: "gm",
-  nodes: [EP, N("US1", "US", { saggio: "A" }), N("P1", "property", { property_type: "height", value: "2", author: ADA }), N("X1", "extractor", { author: ADA, note: "read twice" }),
+  // …and an author, a date and a licence on a type of node with no place for them (MICRO-PT153)
+  nodes: [EP, N("EPX", "EpochNode", { start_time: 300, end_time: 600, authors: ADA, date: "2025", license: "CC0-1.0" }), N("US1", "US", { saggio: "A" }), N("P1", "property", { property_type: "height", value: "2", author: ADA }), N("X1", "extractor", { author: ADA, note: "read twice" }),
     N("D1", "document", { url: "d1.pdf" }), N("A1", "dtc_acquisition", { dtc_kind: "photo", operator: { label: ADA }, date_first: "2026-03-01" })],
   edges: [E("US1", "has_property", "P1"), E("P1", "has_data_provenance", "X1"), E("X1", "extracted_from", "D1")] } });
 const quiet = () => { const g = GA(); for (const n of g.nodes) if (n.node_type.startsWith("US")) n.data = {}; return { header: { format: "em.json", version: "1.1" }, graph: g }; };
@@ -112,17 +113,22 @@ else {
     const theirs = python(`from s3dgraphy import undeclared as U
 print("@@"+json.dumps(U.undeclared_in_payloads(doc)))`, g.nodes);
     const [st, got] = await post(NEW, "/undeclared/list", body);
-    eq([st, got.rows.map(({ graph: _g, movable: _m, ...r }) => r)], [200, theirs], `${what} · the list is the library's`);
+    eq([st, got.rows.map(({ graph: _g, movable: _m, held: _h, ...r }) => r)], [200, theirs], `${what} · the list is the library's`);
     const mine = python(`from s3dgraphy.data_to_nodes import movable as M
 print("@@"+json.dumps([M(*e) for e in doc]))`, theirs.map((r) => [r.node_type, r.key]));
     eq(got.rows.map((r) => r.movable), mine, `${what} · which ones can be moved is the library's too`);
     ok(theirs.length > 0, `${what} · …and there is something in it`);
     const entries = theirs.map((r) => [r.node_type, r.key]);
-    eq((await post(NEW, "/undeclared/remove", { ...body, entries }))[1].rows, got.rows.filter((r) => !r.movable).map(({ movable: _m, ...r }) => r), `${what} · all of them asked: out go the ones with no place in the graph, and only those`);
+    eq((await post(NEW, "/undeclared/remove", { ...body, entries }))[1].rows, got.rows.filter((r) => !r.movable && !r.held).map(({ movable: _m, held: _h, ...r }) => r), `${what} · all of them asked: out go the ones with no place in the graph, and only those`);
   }
   const some = (await post(NEW, "/undeclared/remove", { graphs: { ga: GA().nodes, gb: GB().nodes }, entries: [["US", "saggio"], ["document", "url"], ["US", "simx:mass"]] }))[1].rows;
   eq(some.map((r) => [r.graph, r.node_type, r.key, r.nodes]), [["ga", "US", "saggio", ["US1", "US2"]], ["gb", "US", "saggio", ["US9"]]],
     "a key of ONE type; a declared key and an extension's are never taken out");
+  // MICRO-PT153 · whatever the type of node and whoever asks, nothing takes out an author, a date or a licence
+  const types = [...new Set(Object.values(JSON.parse(readFileSync(url("../src/assets/node_registry.generated.json"), "utf8")).node_types).map((x) => x.node_type).filter(Boolean))];
+  const facts = { author: ADA, authors: ADA, operator: ADA, rights_holder: ADA, date: "2025", date_first: "2025", year: 2025, absolute_time_start: "2025", performed_at: "2025", license: "CC0-1.0", note: "x", notes: "x" };
+  const all = (await post(NEW, "/undeclared/remove", { graphs: { g: types.map((ty, i) => N(`n${i}`, ty, { ...facts })) }, entries: types.flatMap((ty) => Object.keys(facts).map((k) => [ty, k])) }))[1].rows;
+  eq([types.length > 60, all], [true, []], `${types.length} types of node × ${Object.keys(facts).length} keys of authors, dates, licences and notes: the bridge takes none of them out`);
   eq((await post(NEW, "/undeclared/list", { nodes: [] }))[0], 400, "a wrong body is refused");
   const G = old().graph, ask = [["extractor", "note"], ["extractor", "author"], ["property", "author"], ["US", "saggio"]];
   const [mst, mv] = await post(NEW, "/undeclared/move", { graphs: { gm: { nodes: G.nodes, edges: G.edges } }, entries: ask });
@@ -132,11 +138,12 @@ print("@@"+json.dumps([M(*e) for e in doc]))`, theirs.map((r) => [r.node_type, r
     [["author", "comment"], ["P1", "X1"], [], []], "the move · one author for one person, a note, nothing removed");
   eq(D.set_fields.filter((f) => f.value === null).map((f) => `${f.node}.${f.field}`).sort(), ["P1.data.author", "X1.data.author", "X1.data.note"], "the move · the keys asked go, the acquisition's stay");
   eq((await post(NEW, "/undeclared/move", { graphs: { gm: [] }, entries: ask }))[0], 400, "the move · a wrong body is refused");
-  const PIN = /^s3dgraphy\[[^\]]*\]==(\S+)/m.exec(readFileSync(url("../../tools/requirements.txt"), "utf8"))[1];
+  // the last release that has none of this (the one of the pin does: MICRO-PT153)
+  const PIN = "1.6.0.dev251";
   try {
     execFileSync("sh", ["-c", 'git -C "$1" archive "v$2" src | tar -x -C "$3"', "sh", S3D, PIN, dir], { stdio: "pipe" });
     const has = existsSync(join(dir, "src/s3dgraphy/undeclared.py")), at = await bridge(join(dir, "src"));
-    eq((await post(at, "/undeclared/list", { graphs: {} }))[0], has ? 200 : 501, `the pinned ${PIN} · ${has ? "it answers" : "501, in words"}`);
+    eq((await post(at, "/undeclared/list", { graphs: {} }))[0], has ? 200 : 501, `the older ${PIN} · ${has ? "it answers" : "501, in words"}`);
     if (!has) OLD = at;
   } catch (e) { if (e instanceof assert.AssertionError) throw e; part("venv", `the pinned s3dgraphy ${PIN}: its tag is not here`); }
 
@@ -185,16 +192,17 @@ print("@@"+json.dumps([M(*e) for e in doc]))`, theirs.map((r) => [r.node_type, r
       const rows = await page.locator(`${W} tbody tr`).evaluateAll((t) => t.map((r) => [r.dataset.undType, r.dataset.undKey, r.querySelector(".und-n").textContent, r.querySelector("input").checked, !!r.querySelector(".und-ours")]));
       eq(rows, [["US", "quota_rel", "1", false, false], ["US", "saggio", "3", false, false], ["US", "scheda.localita", "1", false, false], ["USVs", "saggio", "1", false, false], ["document", "is_master", "1", false, true]],
         `${lang} · type, key, nodes over the graphs of the file; nothing ticked; EMStudio's own apart`);
+      // MICRO-PT153 · nothing here can be moved: «all» has nothing to tick, each is a choice
+      eq(await page.locator(`${W} [data-und-all]`).isDisabled(), true, `${lang} · «all» never ticks a key that would be lost`);
       await page.locator(`${W} [data-dialog-ok]`).click();
       ok(await page.locator(`${W} .app-dialog-err`).textContent(), `${lang} · nothing chosen: it says so and stays`);
-      await page.locator(`${W} [data-und-all]`).check();
-      eq(await page.locator(`${W} tr[data-und-key="is_master"] input`).isChecked(), false, `${lang} · «all» leaves out what EMStudio reads`);
-      await page.locator(`${W} tr[data-und-key="quota_rel"] input`).uncheck();
+      for (const [ty, k] of [["US", "saggio"], ["US", "scheda.localita"], ["USVs", "saggio"]]) await page.locator(`${W} tr[data-und-type="${ty}"][data-und-key="${k}"] input`).check();
       eq([await page.locator(`${W} .tt-filter`).count(), await page.locator(`${W} .app-dialog-err`).textContent()], [0, ""], `${lang} · no filter can hide a ticked row; the refusal goes with the choice`);
       await shot("2-window");
       await page.locator(`${W} [data-dialog-ok]`).click();
       await page.locator(C).waitFor();
       ok(/\b5 val/.test(await page.locator(C).innerText()) && /\b4 nod/.test(await page.locator(C).innerText()), `${lang} · the confirmation counts the values and the nodes`, await page.locator(C).innerText());
+      ok(/US · saggio \(3 [^)]*\): «A», «B», «Z»/.test(await page.locator(C).innerText()) && /«Forum»/.test(await page.locator(C).innerText()), `${lang} · …and shows the first values that would go`, await page.locator(C).innerText());
       await shot("3-confirm");
       await page.locator(`${C} [data-dialog-cancel]`).click();
       await page.locator(W).waitFor();
@@ -237,24 +245,29 @@ print("@@"+json.dumps([M(*e) for e in doc]))`, theirs.map((r) => [r.node_type, r
       await page.locator(`${NOTE} [data-notice-action]`).click();
       await page.locator(W).waitFor();
       const rows = await page.locator(`${W} tbody tr`).evaluateAll((t) => t.map((r) => [r.dataset.undType, r.dataset.undKey, r.querySelector("[data-und-act]").dataset.undAct, !!r.querySelector(".und-ours")]));
-      eq(rows, [["dtc_acquisition", "date_first", "move", false], ["extractor", "author", "move", false], ["extractor", "note", "move", false], ["property", "author", "move", false],
-        ["US", "saggio", "remove", false], ["dtc_acquisition", "operator", "move", true]], `${lang} · each key with what can be done: never «take out» where it can be moved`);
+      eq(rows, [["dtc_acquisition", "date_first", "move", false], ["dtc_acquisition", "operator", "move", false], ["extractor", "author", "move", false], ["extractor", "note", "move", false], ["property", "author", "move", false],
+        ["EpochNode", "authors", "stays", false], ["EpochNode", "date", "stays", false], ["EpochNode", "license", "stays", false], ["US", "saggio", "remove", false]], `${lang} · each key with what can be done: never «take out» where it can be moved`);
       await shot("5-move-window");
       const before = await page.evaluate(() => JSON.parse(window.__EM_DRAG__.docJson()).graph ?? Object.values(JSON.parse(window.__EM_DRAG__.docJson()).graphs)[0]);
       await page.locator(`${W} [data-und-all]`).check();
+      eq(await page.locator(`${W} tr[data-und-key="saggio"] input`).isChecked(), false, `${lang} · «all» ticks what is moved, never what would be lost`);
+      // everything a person can click, ticked: the author, the date and the licence of EPX cannot be
+      for (const cb of await page.locator(`${W} tbody input:not([disabled])`).all()) await cb.check();
+      eq(await page.locator(`${W} tr[data-und-type="EpochNode"] input:not([disabled])`).count(), 0, `${lang} · an author, a date, a licence with no place on that node: no click takes them`);
       await page.locator(`${W} [data-dialog-ok]`).click();
       await page.locator(C).waitFor();
       const words = await page.locator(C).innerText();
-      ok((lang === "it" ? /Spostare 4 valori[\s\S]*Togliere 1 valore/ : /Move 4 values[\s\S]*Take 1 value/).test(words), `${lang} · the confirmation says what is moved and what goes, apart`, words);
+      ok((lang === "it" ? /Spostare 5 valori[\s\S]*Togliere 1 valore/ : /Move 5 values[\s\S]*Take 1 value/).test(words), `${lang} · the confirmation says what is moved and what goes, apart`, words);
       await shot("6-move-confirm");
       await page.locator(`${C} [data-dialog-ok]`).click();
       const graphOf = () => page.evaluate(() => { const d = JSON.parse(window.__EM_DRAG__.docJson()); return d.graph ?? Object.values(d.graphs)[0]; });
       const state = async () => { const g = await graphOf(), at = (i) => g.nodes.find((n) => n.id === i)?.data ?? {};
-        return [at("P1").author ?? null, at("X1").author ?? null, at("X1").note ?? null, at("US1").saggio ?? null, at("A1").date_first ?? null, at("A1").act_start ?? null, !!at("A1").operator,
+        return [at("P1").author ?? null, at("X1").author ?? null, at("X1").note ?? null, at("US1").saggio ?? null, at("A1").date_first ?? null, at("A1").act_start ?? null, !!at("A1").operator, at("EPX").authors, at("EPX").date, at("EPX").license,
           g.edges.filter((e) => e.edge_type === "has_author").map((e) => e.source).sort(), g.nodes.filter((n) => n.node_type === "author").length, g.nodes.filter((n) => n.node_type === "comment").length]; };
-      const done = [null, null, null, null, null, "2026-03-01", true, ["P1", "X1"], 1, 1], was = [ADA, ADA, "read twice", "A", "2026-03-01", null, true, [], 0, 0];
-      await until(state, done, `${lang} · moved: the author, the note and the date are in the graph, the key of nobody is out, the operator stays`);
+      const done = [null, null, null, null, null, "2026-03-01", false, ADA, "2025", "CC0-1.0", ["A1", "P1", "X1"], 1, 1], was = [ADA, ADA, "read twice", "A", "2026-03-01", null, true, ADA, "2025", "CC0-1.0", [], 0, 0];
+      await until(state, done, `${lang} · moved: the author, the note and the date are in the graph, the operator too, the key of nobody is out, what has no place stays`);
       await shot("7-move-after");
+      await until(() => page.evaluate(() => document.getElementById("btn-undo").disabled), false, `${lang} · Undo is offered after the move`);
       await page.evaluate(() => document.getElementById("btn-undo").click());
       await until(state, was, `${lang} · one undo puts everything back`);
       eq((await graphOf()).nodes.length, before.nodes.length, `${lang} · …with no node left behind`);
@@ -270,7 +283,9 @@ print("@@"+json.dumps([M(*e) for e in doc]))`, theirs.map((r) => [r.node_type, r
       await page.waitForTimeout(1500);
       eq(await page.locator(NOTE).count(), 0, `${what} · the opening says nothing wrong`);
       await command(page);
-      await page.waitForFunction((s) => new RegExp(s).test(document.getElementById("toast").textContent), rx.source, { timeout: 15000 });
+      // read where every message stays: the toast lasts 2.6 s and then gives the place back to the
+      // question of the opening («2 studi… Apri Outliner»), and a busy machine looked too late
+      await page.waitForFunction((s) => window.__EM_DRAG__.logTail(12).some((l) => new RegExp(s).test(l)), rx.source, { timeout: 15000 });
       eq([await page.locator(W).count(), (await node(page, "ga", "US1")).saggio], [0, "A"], `${what} · the command says why, nothing changed`);
       await page.context().close();
     };

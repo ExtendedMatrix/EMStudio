@@ -19,6 +19,7 @@ import type { DocumentStore } from "./model";
 import type { EmEdge, EmNode } from "./types";
 import { isStratigraphicType, nodeLabel, propertyLabel, typesOfClass } from "./rules";
 import { RELATION_CLAIMS } from "./table-views";
+import { dateText } from "./data-nodes";
 import { sha1 } from "./sha1";
 import { epochsInTreeOrder } from "./outline";
 import { eventEpochs } from "./doc-dating";
@@ -360,7 +361,7 @@ export function buildTable(
             ID: str(n.name) || n.id,
             FILENAME: str(d.filename ?? ""),
             TITLE: str(d.title ?? n.description ?? ""),
-            YEAR: str(d.year ?? ""),
+            YEAR: dateText({ nodes, edges }, n),
             AUTHOR_IDS: authorsOf(n.id),
             ...pvCells(n.id).cells,
           },

@@ -77,7 +77,10 @@ ok(D.ACQUIRED_TYPES.has("representation_model") && D.ACQUIRED_TYPES.has("documen
   eq(PV.alignPropertyPatch(def("A", "A"), { description: "interp" }).data, undefined, "writing the interpretation never moves the value");
   const other = { id: "q", node_type: "property", name: "material", description: "x", data: { property_type: "material", value: "marmo" } };
   PV.alignPropertyAtBirth(other);
-  eq(other.description, "marmo", "any other property: the rule of 28 Oct");
+  eq([other.description, other.data.value], ["x", "marmo"], "any other property: a text beside the value is its reason and stays (s3Dgraphy MICRO-LOS1; until PT153 it was erased)");
+  const copy = { id: "q2", node_type: "property", name: "height", description: "12", data: { property_type: "height", value: "14" } };
+  PV.alignPropertyAtBirth(copy);
+  eq(copy.description, "14", "…a bare number that is not the value is an old copy: the rule of 28 Oct");
   eq(PV.divergentProperties({ graph: { nodes: [a], edges: [] } }).length, 0, "a definition with its interpretation is not «divergent»");
 }
 

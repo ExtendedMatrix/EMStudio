@@ -190,7 +190,7 @@ function withFiles(count) {
      "one input edge, not one per photograph");
   const proc = store.node(res.processId);
   eq(proc.node_type, "dtc_process", "the event is a DTC process");
-  eq(proc.data.tool, { name: "Metashape" }, "the tool, at the minimum: its name");
+  eq([proc.data.software, "tool" in proc.data], [[{ name: "Metashape" }], false], "the tool, at the minimum: its name, where s3Dgraphy keeps it now (`software`: MICRO-PYA8, PT153)");
   ok(store.hasEdge(res.processId, "ortho", "dtc_had_output"), "…and it produced the output");
   eq(res.warnings, [], "nothing to report");
   // an ACQUISITION input gets no resource-to-resource shortcut: none exists

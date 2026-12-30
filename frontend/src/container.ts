@@ -39,7 +39,7 @@ import { contentSignature, mergePayloads } from "./crdt";
 import { isPeriodizationsSection, PERIODIZATIONS_MEMBER_ID } from "./horizons";
 import { PRESENTATION_KEY, presentationSection, readPresentation, type Presentation } from "./presentation";
 import { VOCABULARIES_KEY, readVocabularies, type VocabSection } from "./vocab-terms";
-import { asideSentence, countUnknown, DOCUMENT_KEYS, emptyKept, leftover, putBack, SET_ASIDE_KEY,
+import { asideSentence, countUnknown, DOCUMENT_KEYS, emptyKept, leftover, putBack, IMPORTED_NOTES_KEY, SET_ASIDE_KEY,
          unknownSentence, unreadPresentation, unreadVocabularies, withUnreadPresentation,
          withUnreadVocabularies, type Kept, type Unknown } from "./foreign";
 
@@ -401,6 +401,7 @@ function keepDocument(doc: unknown, presentation: Presentation): { kept: Kept; u
     if (v != null && (typeof v !== "object" || Array.isArray(v))) kept.document[key] = JSON.parse(JSON.stringify(v));
   }
   unknown.sections.push(...Object.keys(kept.document));
+  if (d[IMPORTED_NOTES_KEY] != null) kept.document[IMPORTED_NOTES_KEY] = JSON.parse(JSON.stringify(d[IMPORTED_NOTES_KEY]));   // known: kept, no warning
   const aside = d[SET_ASIDE_KEY];
   if (aside && typeof aside === "object" && !Array.isArray(aside))
     kept.setAside = JSON.parse(JSON.stringify(aside)) as Record<string, unknown>;

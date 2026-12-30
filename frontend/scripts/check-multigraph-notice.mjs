@@ -70,6 +70,9 @@ async function openWith(doc, path, locale) {
   const page = await (await browser.newContext({ viewport: { width: 1552, height: 914 } })).newPage();
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 300)));
   await page.addInitScript((loc) => { if (!sessionStorage.getItem("probe")) { localStorage.clear(); localStorage.setItem("emstudio.locale", loc); sessionStorage.setItem("probe", "1"); } }, locale);
+  // the notice of the file, not of the bridge: an EMStudio open on this machine answers on
+  // :8765 with its own, older, level and its notice covered this one (MICRO-PT153)
+  await page.route(/:8765\//, (r) => r.abort());
   await page.goto(`http://localhost:${PORT}/em/studio/`);
   await page.waitForFunction(() => !!window.__EM_DRAG__?.openAt, null, { timeout: 90000 });
   await page.evaluate(([d, p]) => window.__EM_DRAG__.openAt(d, p), [doc, path]);

@@ -663,7 +663,7 @@ export function buildModelCardDelta(cardIn: ModelCard | Record<string, unknown>,
       name: (method === "lidar" ? "LiDAR scan" : "Photographic campaign") + (app.length ? ` · ${app[0].name}` : ""),
       description: `the capture of ${modelName}`,
       data: { dtc_kind: CAPTURE_KIND[method], technique: method === "lidar" ? "LiDAR" : "photogrammetry", ...stamp } };
-    if (app.length) { acq.data.software = app; acq.data.tool = { ...app[0] }; }
+    if (app.length) { acq.data.software = app; }
     if (card.date) acq.data.date = card.date;
     nodes.push(acq);
     steps.push(acquisitionId);
@@ -679,7 +679,7 @@ export function buildModelCardDelta(cardIn: ModelCard | Record<string, unknown>,
       name: software.length ? `${software[0].name} processing` : "the making of the model",
       description: `→ ${modelName}`, data: { ...stamp } };
     if (processKind) proc.data.dtc_kind = processKind;
-    if (software.length) { proc.data.software = software; proc.data.tool = { ...software[0] }; }
+    if (software.length) { proc.data.software = software; }
     if (card.date && acquisitionId === null) proc.data.date = card.date;
     nodes.push(proc);
     if (acquisitionId) edges.push(edge(processId, acquisitionId, EDGE_HAD_INPUT));

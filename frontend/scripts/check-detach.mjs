@@ -140,6 +140,9 @@ async function open({ doc = "catena", ws, keep } = {}) {
       }
     } catch { /* private mode */ }
   }, [fixture(doc), !keep]);
+  // an EMStudio open on this machine answers on :8765 with its own level, and that notice took
+  // the place of «Riapri» in the toast (MICRO-PT153)
+  await ctx.route(/:8765\//, (r) => r.abort());
   await p.goto(`http://localhost:${PORT}/em/studio/`);
   await p.waitForFunction(() => window.__EM_SCENE__?.()?.nodes?.length > 0, null, { timeout: 30000 });
   await p.waitForTimeout(600);

@@ -15,6 +15,7 @@
 //  · cards for Units (the provenance chain), Documents (master and instances)
 //    and Chronology.
 
+import { sevIcon } from "./issues";
 import { nodeTitle, notesOf, type NoteRow } from "./notes";
 import { toDrawFor, toDrawTableHtml } from "./proxy-status-ui";
 import { floating } from "./floating";
@@ -1176,7 +1177,7 @@ function notesTableHtml(rows: NoteRow[], all: number): string {
 
 function issuesTableHtml(rows: ViewCtx["issues"], ctx: ViewCtx, ix: ReturnType<typeof indexOf>, tabs = ""): string {
   void ctx;
-  const ico = (s: string): string => (s === "warn" ? "▲" : "●");
+  const ico = sevIcon;
   // CATENA · «Verifica tutti» over the rows ON SCREEN (the filters decide which)
   const bulkRows = rows.filter((i) => i.bulk && i.node);
   const bulkKeys = [...new Set(bulkRows.map((i) => i.bulk!.key))];
@@ -1186,7 +1187,7 @@ function issuesTableHtml(rows: ViewCtx["issues"], ctx: ViewCtx, ix: ReturnType<t
     return rs.length > 1 ? `<button class="tv-act" type="button" data-issue-bulk="${escapeAttr(k)}" data-nodes="${escapeAttr(nodes)}">${escapeHtml(rs[0].bulk!.label(rs.length))}</button>` : "";
   }).join(" ");
   // W1 · the warnings first, then the hints (stable inside each severity)
-  const rank = (s: string): number => (s === "warn" ? 0 : 1);
+  const rank = (s: string): number => (s === "error" ? 0 : s === "warn" ? 1 : 2);
   const sorted = rows.map((r, k) => ({ r, k })).sort((a, b) => rank(a.r.sev) - rank(b.r.sev) || a.k - b.k).map((x) => x.r);
   const ruleLabel = (rule: string): string =>
     t(`issues.rule.${rule}`) === `issues.rule.${rule}` ? rule : t(`issues.rule.${rule}`);

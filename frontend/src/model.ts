@@ -27,6 +27,7 @@ import { isPersonEntity } from "./person-identity";
 import { CycleIndex, checkRelations, relationKind, type CycleRefusal } from "./no-cycle";
 import type { SpellingPlan } from "./rules";
 import { VOLATILE_KEY } from "./volatile";
+import { authorText, dateText, ownPropertiesOf, setAuthors, setDate, setSitePoint, sitePointOf } from "./data-nodes";
 import { alignPropertyAtBirth, alignPropertyPatch, alignPropertyValues, isInterpreted } from "./property-value";
 import { currentIdentity, signatureAuth, type SignatureAuth } from "./identity";
 import { birthLanguage } from "./translation";
@@ -1929,6 +1930,20 @@ export class DocumentStore {
     return undefined;
   }
 
+  /** The date of an epoch: in its paradata group, else its own `has_property` with no group
+   *  (a file of the library or of another tool). Looked for only in the group, such a date was
+   *  not found: a second one was born at every opening, and the first never changed (MICRO-PT153). */
+  private epochDateProp(epochId: string, pdgId: string | null, propType: string): EmNode | undefined {
+    const inGroup = pdgId ? this.propInGroup(pdgId, propType) : undefined;
+    if (inGroup) return inGroup;
+    for (const e of this.doc.graph.edges) {
+      if (e.source !== epochId || e.edge_type !== "has_property" || (e.attributes as { removed?: unknown } | undefined)?.removed) continue;
+      const n = this.node(e.target);
+      if (n?.node_type === "property" && (n.data as Record<string, unknown> | undefined)?.property_type === propType) return n;
+    }
+    return undefined;
+  }
+
   /** The epoch owning the paradata group a temporal PropertyNode lives in. */
   epochOfTemporalProperty(propId: string): string | null {
     let pdgId: string | null = null;
@@ -1937,7 +1952,8 @@ export class DocumentStore {
         pdgId = e.target;
         break;
       }
-    if (!pdgId) return null;
+    if (!pdgId) return this.doc.graph.edges.find((e) => e.edge_type === "has_property" && e.target === propId
+      && this.node(e.source)?.node_type === "EpochNode")?.source ?? null;
     for (const e of this.doc.graph.edges)
       if (e.edge_type === "has_paradata_nodegroup" && e.target === pdgId)
         return e.source;
@@ -1975,7 +1991,7 @@ export class DocumentStore {
     if (only ? only === "start" : has("start_time")) wanted.push(["absolute_time_start", "start_time"]);
     if (only ? only === "end" : has("end_time")) wanted.push(["absolute_time_end", "end_time"]);
     let pdgId = this.epochParadataGroup(epochId);
-    if (!wanted.length && !pdgId) return null;
+    if (!pdgId && wanted.every(([pt]) => this.epochDateProp(epochId, null, pt))) return null;   // nothing to make
     // A stored position matters: Matrix skips nodes without one, so a
     // freshly-created group/property would be invisible. Seed positions in the
     // epoch's lane; the matrix anchoring pass then tucks them bottom-left.
@@ -1999,7 +2015,7 @@ export class DocumentStore {
     const slotOf = (propType: string): number => (propType === "absolute_time_start" ? 0 : 1);
     const ensureProp = (propType: string, boundKey: string): string => {
       const s = slotOf(propType);
-      const existing = this.propInGroup(pdgId!, propType);
+      const existing = this.epochDateProp(epochId, pdgId, propType);
       if (existing) {
         // keep its system anchor current even for a pre-existing prop (epochs
         // only — phases are placed view-side against their sub-band)
@@ -2143,7 +2159,8 @@ export class DocumentStore {
       // 3 · a bound written in the epoch's data with no property for it
       const missing = ([["absolute_time_start", "start_time"], ["absolute_time_end", "end_time"]] as const)
         .filter(([pt, bk]) => ed[bk] != null && String(ed[bk]).trim() !== ""
-          && !props.some((p) => ((p.data ?? {}) as Record<string, unknown>).property_type === pt));
+          && !props.some((p) => ((p.data ?? {}) as Record<string, unknown>).property_type === pt)
+          && !this.epochDateProp(epoch.id, null, pt));
       if (!missing.length) continue;
       const lane = layout.swimlanes?.find((l) => l.epoch_id === epoch.id);
       const baseY = (lane?.y ?? 0) + Math.max(0, (lane?.height ?? 200) - 46);
@@ -2676,11 +2693,8 @@ export class DocumentStore {
     // property, has_property) — erasing one leaves the property, emptied: it is
     // the person's, and may carry a provenance chain
     if (v !== "") this.ensureEpochTemporalParadata(epochId, which);
-    const pdgId = this.epochParadataGroup(epochId);
-    if (pdgId) {
-      const p = this.propInGroup(pdgId, propType);
-      if (p) this.updateNode(p.id, { description: v }); // updateNode mirrors it into data.value
-    }
+    const p = this.epochDateProp(epochId, this.epochParadataGroup(epochId), propType);
+    if (p) this.updateNode(p.id, { description: v }); // updateNode mirrors it into data.value
   }
 
   /** Set a PropertyNode's value; if it is an epoch temporal property, mirror
@@ -3981,41 +3995,26 @@ export class DocumentStore {
   // ── GEO1 · site position (symbolic lon/lat) — DISTINCT from the shift ──────
   // The shift (GeoPositionNode, node_type "geo_position") stays the 3D anchor.
   // The SITE POSITION is "where the site is on the map": a graph-scope symbolic
-  // point stored on the graph-self node's `data.site_position` ({lon,lat,crs}),
-  // like em_id. Absent = not positioned (no fabricated 0/0). The two never mix.
+  // point, the property `absolute_position` of the graph-self node (MICRO-PT153;
+  // an older file's `data.site_position` is read, and goes when it is set again). Absent = not positioned (no fabricated 0/0). The two never mix.
 
   /** The site position, or null when the graph is not positioned. */
   readSitePosition(): { lon: number; lat: number; crs: string } | null {
-    const root = this.graphRootNode();
-    const sp = (root?.data as Record<string, unknown> | undefined)
-      ?.site_position as Record<string, unknown> | undefined;
-    if (!sp) return null;
-    const lon = Number(sp.lon);
-    const lat = Number(sp.lat);
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
-    return { lon, lat, crs: typeof sp.crs === "string" ? sp.crs : "EPSG:4326" };
+    return sitePointOf(this.doc.graph, this.graphRootNode());
   }
 
   /** Set the site position (creates the graph-self node if needed). One undo
    *  step. Distinct from the shift — never touches the GeoPositionNode. */
   setSitePosition(lon: number, lat: number, crs = "EPSG:4326"): void {
-    this.batch(() => {
-      const root = this.ensureGraphRootNode();
-      const d = (root.data ??= {}) as Record<string, unknown>;
-      d.site_position = { lon, lat, crs };
-      this.emit();
-    });
+    this.batch(() => setSitePoint(this, this.ensureGraphRootNode().id, { lon, lat, crs }));
   }
 
   /** Clear the site position (back to "not positioned"). Leaves the shift and
    *  the graph-self node otherwise intact. */
   clearSitePosition(): void {
     const root = this.graphRootNode();
-    const d = root?.data as Record<string, unknown> | undefined;
-    if (!d || !("site_position" in d)) return;
-    this.checkpoint();
-    delete d.site_position;
-    this.emit();
+    if (!root || !sitePointOf(this.doc.graph, root)) return;
+    this.batch(() => setSitePoint(this, root.id, null));
   }
 
   /** Find the (single) HDT-O singleton node carrying a given role marker. The
@@ -4059,8 +4058,8 @@ export class DocumentStore {
     const place = studyPlace(this.doc);
     return {
       studyTitle: String(study?.name ?? ""),
-      studyAuthors: String(sd.authors ?? ""),
-      studyDate: String(sd.date ?? ""),
+      studyAuthors: authorText(this.doc.graph, study, "authors"),
+      studyDate: dateText(this.doc.graph, study),
       // the study's code; a file with the retired EM-ID reads it migrated
       // (only when the study exists and has no code: `emIdMigration`)
       studyCode: String(sd.code ?? "") || (emIdMigration(this.doc).migrated
@@ -4122,6 +4121,20 @@ export class DocumentStore {
    *  above works without it. See `TwinState` for why there are three states.
    */
   applyHdto(fields: HdtoFields): void {
+    this.batch(() => {
+      const before = this.hdtoNode("study");
+      const mine = before ? ownPropertiesOf(this.doc.graph, new Set([before.id])) : [];
+      this.applyHdtoNodes(fields);
+      const study = this.hdtoNode("study");
+      if (study) {
+        // MICRO-PT153 · who and when are nodes (s3Dgraphy MICRO-PYA8)
+        setAuthors(this, study.id, (fields.studyAuthors ?? "").trim(), "authors");
+        setDate(this, study.id, fields.studyDate ?? "");
+      } else for (const id of mine) this.deleteNode(id);   // a study taken away takes its date with it
+    });
+  }
+
+  private applyHdtoNodes(fields: HdtoFields): void {
     this.checkpoint();
     const g = this.doc.graph;
     const trim = (s: string): string => (s ?? "").trim();
@@ -4344,8 +4357,6 @@ export class DocumentStore {
       if (study) {
         const d = (study.data ??= {}) as Record<string, unknown>;
         d.hdto_role = "study";
-        d.authors = trim(fields.studyAuthors);
-        d.date = trim(fields.studyDate);
         // the code: written by somebody, or the proposal made at the birth
         // (marked); the same code as before keeps its mark unless confirmed,
         // another code is the user's and is no proposal
@@ -4444,7 +4455,7 @@ export class DocumentStore {
     if (born && study && !code) {
       const d = (study.data ??= {}) as Record<string, unknown>;
       const given = studyCode(this.doc);
-      d.code = given ?? proposalFor(this.doc, fields.takenCodes ?? []);
+      d.code = given ?? proposalFor(this.doc, fields.takenCodes ?? [], { date: trim(fields.studyDate) });
       if (!given) d.code_proposed = true;
     }
 
@@ -4605,6 +4616,10 @@ export class DocumentStore {
     // MICRO-PT10 · the view layer (the tab Pattern's pins) is not the Matrix's
     // arrangement: a «Layout» of the Matrix keeps it
     if (old?.views && typeof old.views === "object" && !layout.views) layout.views = old.views;
+    // MICRO-PT153 · nor are the layout groups (s3Dgraphy MICRO-LAY1, `layout.groups`): the engine
+    // does not write them, a recompute keeps them
+    const L = layout as unknown as Record<string, unknown>, was = old as unknown as Record<string, unknown> | undefined;
+    if (was?.groups !== undefined && L.groups === undefined) L.groups = was.groups;
     if (old?.group_spaces && Object.keys(old.group_spaces).length) {
       // MICRO-AUTORI-LAYOUT p.2 · «Layout» arranges everything: the groups it
       // rearranges lose the hand's positions inside them (the rule's order back)

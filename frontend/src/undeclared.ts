@@ -15,9 +15,13 @@ import { askConfirm, openDialog, tell } from "./app-dialog";
 import { t, tn } from "./i18n";
 
 /** one row of the bridge's answer: a graph, a type of node, a key */
-export interface UndeclaredRow { graph: string; node_type: string; key: string; nodes: string[]; names: string[]; movable?: boolean }
+export interface UndeclaredRow { graph: string; node_type: string; key: string; nodes: string[]; names: string[]; movable?: boolean; held?: boolean }
 /** one line of the window: a type of node and a key, over the graphs of the file */
-export interface UndeclaredEntry { node_type: string; key: string; count: number; names: string[]; ours: boolean; movable: boolean }
+export interface UndeclaredEntry { node_type: string; key: string; count: number; names: string[]; ours: boolean; movable: boolean;
+  /** the library has a place for it on other types of node: it stays (MICRO-PT153) */
+  held: boolean;
+  /** the first values, as text: what a removal takes away */
+  values: string[] }
 
 /**
  * The keys EMStudio itself reads on a node and s3Dgraphy does not list yet, MEASURED on
@@ -31,29 +35,30 @@ const READ_HERE: Record<string, readonly string[]> = {
   representation_model: ["checksum", "media_type", "residency", "is_publishable"],
   resource: ["filename", "container", "represents", "camera_label", "taken_at"],
 };
-/**
- * MICRO-PYA8 · the keys the library can move and EMStudio still reads in the OLD place
- * (geo.ts and model.ts, model.ts and narrative-query.ts, card-facts.ts), measured on 29 Dec
- * 2026: moving them loses nothing, and changes what EMStudio shows until it reads the
- * nodes. A debt of EMStudio's: a line goes when its reader follows.
- */
-const READ_AT_OLD_PLACE: Record<string, readonly string[]> = {
-  graph: ["site_position"],
-  study: ["authors", "date"],
-  dtc_acquisition: ["operator"],
-  dtc_process: ["operator"],
-};
 export const readHere = (nodeType: string, key: string): boolean =>
-  !!READ_HERE[nodeType]?.includes(key) || !!READ_AT_OLD_PLACE[nodeType]?.includes(key);
+  !!READ_HERE[nodeType]?.includes(key);
 
-export function entriesOf(rows: UndeclaredRow[]): UndeclaredEntry[] {
+/** the value of a row's key on a node of its graph */
+export type ValueOf = (row: UndeclaredRow, nodeId: string) => unknown;
+const FIRST_VALUES = 3;
+const valueText = (v: unknown): string => {
+  const s = typeof v === "string" ? v : JSON.stringify(v) ?? "";
+  return s.length > 60 ? `${s.slice(0, 59)}…` : s;
+};
+
+export function entriesOf(rows: UndeclaredRow[], valueOf?: ValueOf): UndeclaredEntry[] {
   const by = new Map<string, UndeclaredEntry>();
   for (const r of rows) {
     const id = JSON.stringify([r.node_type, r.key]);
     let e = by.get(id);
-    if (!e) by.set(id, e = { node_type: r.node_type, key: r.key, count: 0, names: [], ours: readHere(r.node_type, r.key), movable: !!r.movable });
+    if (!e) by.set(id, e = { node_type: r.node_type, key: r.key, count: 0, names: [], ours: readHere(r.node_type, r.key), movable: !!r.movable, held: !!r.held, values: [] });
     e.count += r.nodes.length;
     e.names.push(...r.names);
+    if (valueOf) for (const n of r.nodes) {
+      if (e.values.length > FIRST_VALUES) break;
+      const v = valueText(valueOf(r, n));
+      if (v && !e.values.includes(v)) e.values.push(v);
+    }
   }
   // what nobody reads first; then by type and key, as the library sorts
   const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -95,17 +100,21 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: stri
  * person chose AND confirmed (to move the `movable` ones, to take out the others), null when none. Nothing is ticked to
  * begin with. `locked`: why this graph cannot be written (the list is still shown).
  */
-export async function askUndeclared(name: string, rows: UndeclaredRow[], locked: string | null): Promise<UndeclaredEntry[] | null> {
+export async function askUndeclared(name: string, rows: UndeclaredRow[], locked: string | null, valueOf?: ValueOf): Promise<UndeclaredEntry[] | null> {
   if (!rows.length) {
     await tell(t("und.none", { name }), { title: t("und.title"), kind: "undeclared" });
     return null;
   }
-  const entries = entriesOf(rows);
+  const entries = entriesOf(rows, valueOf);
+  /** «A», «B», «C»… */
+  const firstValues = (e: UndeclaredEntry): string => e.values.slice(0, FIRST_VALUES).map((v) => `«${v}»`).join(", ") + (e.values.length > FIRST_VALUES ? "…" : "");
   const chosen = new Set<UndeclaredEntry>();
   for (;;) {
     const body = el("div", "und-body");
     if (entries.some((e) => !e.ours)) body.append(el("p", "und-why", t("und.why")));
     if (entries.some((e) => e.movable)) body.append(el("p", "und-hint", t("und.moveWhy")));
+    if (entries.some((e) => !e.movable && !e.held)) body.append(el("p", "und-hint", t("und.goneWhy")));
+    if (entries.some((e) => e.held)) body.append(el("p", "und-hint", t("und.staysWhy")));
     if (entries.some((e) => e.ours)) body.append(el("p", "und-hint", t("und.oursWhy")));
     const box = el("div", "und-scroll");
     const table = el("table", "und-table");
@@ -113,7 +122,10 @@ export async function askUndeclared(name: string, rows: UndeclaredRow[], locked:
     table.dataset.noTableTools = "1";
     const head = el("tr");
     const boxes: Array<{ e: UndeclaredEntry; cb: HTMLInputElement }> = [];
-    const free = entries.filter((e) => !e.ours);
+    // MICRO-PT153 · «all» ticks what is moved, and nothing that would be lost: a key the library
+    // cannot move may be real data, and is chosen one by one
+    const inAll = (e: UndeclaredEntry): boolean => e.movable && !e.ours;
+    const free = entries.filter(inAll);
     const all = el("input");
     const settle = (): void => {
       const n = free.filter((e) => chosen.has(e)).length;
@@ -130,7 +142,7 @@ export async function askUndeclared(name: string, rows: UndeclaredRow[], locked:
       all.title = t("und.all");
       all.setAttribute("aria-label", t("und.all"));
       all.onchange = () => {
-        for (const { e, cb } of boxes) if (!e.ours) { cb.checked = all.checked; if (all.checked) chosen.add(e); else chosen.delete(e); }
+        for (const { e, cb } of boxes) if (inAll(e)) { cb.checked = all.checked; if (all.checked) chosen.add(e); else chosen.delete(e); }
         settle();
       };
       th.append(all);
@@ -149,6 +161,7 @@ export async function askUndeclared(name: string, rows: UndeclaredRow[], locked:
         const cb = el("input");
         cb.type = "checkbox";
         cb.checked = chosen.has(e);
+        cb.disabled = e.held;
         cb.setAttribute("aria-label", `${e.node_type} · ${e.key}`);
         cb.onchange = () => { if (cb.checked) chosen.add(e); else chosen.delete(e); settle(); };
         boxes.push({ e, cb });
@@ -160,8 +173,9 @@ export async function askUndeclared(name: string, rows: UndeclaredRow[], locked:
       if (e.ours) key.append(el("span", "und-ours", t("und.ours")));
       const where = el("td", "und-where", e.names.slice(0, 3).join(", ") + (e.names.length > 3 ? "…" : ""));
       where.title = e.names.slice(0, 60).join(", ") + (e.names.length > 60 ? "…" : "");
-      const what = el("td", "und-act", t(e.movable ? "und.act.move" : "und.act.remove"));
-      what.dataset.undAct = e.movable ? "move" : "remove";
+      const what = el("td", "und-act", t(e.movable ? "und.act.move" : e.held ? "und.act.stays" : "und.act.remove"));
+      what.dataset.undAct = e.movable ? "move" : e.held ? "stays" : "remove";
+      if (e.values.length) key.title = firstValues(e);
       tr.append(el("td", "", e.node_type), key, el("td", "und-n", String(e.count)), what, where);
       tbody.append(tr);
     }
@@ -178,14 +192,15 @@ export async function askUndeclared(name: string, rows: UndeclaredRow[], locked:
         validate: () => (chosen.size ? null : t("und.pick")) }),
     });
     if (!a.ok || locked) return null;
-    const picked = entries.filter((e) => chosen.has(e));
+    const picked = entries.filter((e) => chosen.has(e) && !e.held);
     // what is moved and what is taken out, each with its own words: a removal is never
     // hidden behind a move
     const out = [picked.filter((e) => e.movable), picked.filter((e) => !e.movable)];
+    // …and a removal shows the first values it takes away (MICRO-PT153)
     const words = out.map((some, i) => {
       if (!some.length) return "";
       const hit = rows.filter((r) => some.some((e) => e.node_type === r.node_type && e.key === r.key));
-      const list = some.slice(0, 12).map((e) => `· ${e.node_type} · ${e.key} (${nodes(e.count)})${e.ours ? ` — ${t("und.ours")}` : ""}`);
+      const list = some.slice(0, 12).map((e) => `· ${e.node_type} · ${e.key} (${nodes(e.count)})${i && e.values.length ? `: ${firstValues(e)}` : ""}${e.ours ? ` — ${t("und.ours")}` : ""}`);
       if (some.length > 12) list.push(`· ${tn("und.more", some.length - 12)}`);
       return `${t(i ? "und.confirm" : "und.confirmMove", { values: values(some.reduce((k, e) => k + e.count, 0)), nodes: nodes(nodesIn(hit)) })}\n\n${list.join("\n")}`;
     }).filter(Boolean);

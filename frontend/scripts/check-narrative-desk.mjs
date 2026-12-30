@@ -192,7 +192,8 @@ const is3d = (n) => /\.(glb|gltf)$/i.test(String(n.data?.filename ?? n.data?.url
   host.querySelector('[data-action="site-set"]').click();
   eq(asked, 1, "sito · «Imposta la posizione del sito…» apre il selettore");
   const graph = st.doc.graph.nodes.find((n) => n.node_type === "graph");
-  eq(graph.data.site_position?.lat, 45.9431, "sito · …scritta sul nodo del grafo");
+  const at = st.doc.graph.edges.filter((e) => e.source === graph.id && e.edge_type === "has_property").map((e) => st.node(e.target)).find((n) => n?.data?.property_type === "absolute_position");
+  eq(["site_position" in (graph.data ?? {}), at?.data.value, at?.data.crs], [false, [22.953, 45.9431], "EPSG:4326"], "sito · …scritta come proprietà del nodo del grafo");
   eq(JSON.stringify(st.node("GEO").data), geoBefore, "sito · …e lo shift (GeoPositionNode) non cambia");
 }
 

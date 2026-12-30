@@ -280,6 +280,12 @@ const partGraphml = async () => {
   const u1 = g.nodes.find((n) => n.name === "US1");
   eq(g.nodes.filter((n) => n.node_type === "comment").length, 2, "the yellow boxes are notes");
   ok(!("note_boxes" in g), "nothing of the sheet's coordinates in the document");
+  // MICRO-PT153 (s3Dgraphy MICRO-COL12) · where a note was taken from: the name of the file, never its path
+  const src = by("da rivedere").data.imported_from;
+  eq([src?.file, src?.yed_id, /^sha256:/.test(src?.digest ?? "")], [`note-${process.pid}.graphml`, "n3", true], "the note says the file it was taken from");
+  await D(page, (d, id) => d.select(id), by("da rivedere").id);
+  await page.waitForFunction((f) => document.body.innerText.includes(f), `: note-${process.pid}.graphml`, { timeout: 8000 });
+  checks++;
   const pn = await D(page, (d, id) => d.stored(id), by("da rivedere").id), pu = await D(page, (d, id) => d.stored(id), u1.id);
   eq([Math.round(pn.x - pu.x), Math.round(pn.y - pu.y), pn.w, pn.h], [150, 10, 200, 70], "beside its unit as in yEd, and as big");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/check-graphml.png` });
