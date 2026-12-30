@@ -4469,13 +4469,21 @@ export class DocumentStore {
     );
   }
 
+  /** MICRO-PT155 · the place a view gave to a node the layout does not know: only
+   *  drawn, until a hand moves the node — then it is written, in that step */
+  unwrittenPlace?: (id: string) => LayoutRect | undefined;
+  private placeOf(id: string, positions: Record<string, LayoutRect>): LayoutRect | undefined {
+    const r = this.unwrittenPlace?.(id);
+    return r ? (positions[id] = { ...r }) : undefined;
+  }
+
   /** Persisted position (matrix canvas). */
   moveNode(id: string, x: number, y: number, checkpoint: boolean): void {
     const layout = (this.doc.layout ??= {});
     const positions = (layout.positions ??= {});
-    const r = positions[id];
-    if (!r) return;
+    if (!positions[id] && !this.unwrittenPlace?.(id)) return;
     if (checkpoint) this.checkpoint();
+    const r = positions[id] ?? this.placeOf(id, positions)!;
     r.x = x;
     r.y = y;
     this.emit();
@@ -4487,7 +4495,7 @@ export class DocumentStore {
     if (!positions) return;
     if (checkpoint) this.checkpoint();
     for (const id of ids) {
-      const r = positions[id];
+      const r = positions[id] ?? this.placeOf(id, positions);
       if (r) {
         r.x += dx;
         r.y += dy;

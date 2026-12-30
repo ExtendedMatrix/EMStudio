@@ -190,6 +190,10 @@ export interface SceneGroup {
 }
 
 export interface Scene {
+  /** MICRO-PT155 · the nodes this view should draw and has no place for: the
+   *  layout does not know them. The page gives them one (`seatUnplaced`); what is
+   *  still here after that is SAID, never left out in silence. Matrix only */
+  unplaced?: string[];
   nodes: SceneNode[];
   byId: Map<string, SceneNode>;
   /** MICRO-PT140 (E.D., 28 Dec 2026) · the `changed_from` along which the newer

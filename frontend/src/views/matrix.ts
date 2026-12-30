@@ -389,7 +389,7 @@ export function buildMatrixScene(
     // layout saved before the rule still holds a position for it
     if (ancestorsOf(node.node_type).includes("LocationNodeGroup")) continue;
     const r = positions[node.id] ?? provisional(node.id) ?? patPlace.get(node.id);
-    if (!r) continue;
+    if (!r) { (scene.unplaced ??= []).push(node.id); continue; }   // MICRO-PT155
     const sn: SceneNode = {
       id: node.id,
       x: r.x,

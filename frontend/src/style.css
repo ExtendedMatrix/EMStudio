@@ -13647,6 +13647,9 @@ body.em-no-area-headers .tile-area > .tile-bar { display: none; }
   padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elevated);
   font-size: 12px; color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
 .fo-empty-row.hidden { display: none; }
+/* MICRO-PT155 · units of the graph with no place in the Matrix: one line, a click finds them */
+.undrawn-row.insp-btn { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; width: auto; margin: 0; white-space: nowrap; }
+.undrawn-row.hidden { display: none; }
 .fo-empty-row .fo-empty-say { font-weight: 600; margin-right: 4px; }
 .fo-empty-row .insp-btn { white-space: nowrap; width: auto; flex: 0 0 auto; margin: 0; }
 /* the chronology's ▲ in the status pill: its own click */

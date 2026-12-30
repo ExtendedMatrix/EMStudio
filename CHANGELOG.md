@@ -261,6 +261,17 @@ reports and grouped by stage, at the end of the file («Before 16 October
   forms keep coarser levels. `scripts/check-splats.mjs` (67).
 
 ### Fixed
+- **Two people see the same Matrix** (MICRO-PT155, 29 December 2026; E.D.). A unit made
+  while the room could not be reached arrived there without its place: its author saw it,
+  the others had it in the list and in the table and not in the drawing, nor its
+  relations, and nothing said so. The place now waits with the unit and leaves with it. A
+  unit the layout does not know, whatever the reason, is given a place beside what it is
+  related to, in its epoch's lane, and nothing else moves; a room already in that state is
+  right at the next entry. An epoch made in the meantime has its lane on return. If a unit
+  still has no place, one line over the Matrix says so («1 unit not drawn») and a click
+  finds it. A node moved while somebody else's change was arriving is no longer moved on
+  this screen only, and who enters a room sees every unit at the height the others see it
+  (with a unit drawn above its lane, the lanes under it could be lower for one of them).
 - **«Restore» reaches everybody in the room** (MICRO-PT154, 29 December 2026; E.D.).
   Somebody deletes a unit, somebody else presses «Restore» on its card: until now only
   its name travelled, so who had restored it saw it back and who had deleted it did not.

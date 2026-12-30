@@ -661,7 +661,7 @@ import { hdtAsk, hdtState, renderHdtPanel, renderStudyObjects, setHdtHost,
          type HdtActions, type NewDeclaration, type NewValuation, type StudyActions } from "./hdt-panel";
 import { setCrownOf } from "./pattern-canvas";
 import { fmCrowned, fmCrownKinds, HDT_FILTER_KINDS, type HdtFilterKind } from "./functional-matrix";
-import { allowedEdgeTypes as hdtAllowed } from "./rules";
+import { allowedEdgeTypes as hdtAllowed, isSymmetricEdgeType } from "./rules";
 // MICRO-PT47 · the identity card, the dashboard and the bibliography of the
 // study (community: they name neither works nor HDT); the literature of a work
 // (lab: FM_ON, work-bibliography.ts behind the embargo of the works)
@@ -1219,7 +1219,8 @@ import { renderPeople } from "./roster";
 import { applyOp as crdtApplyOp, fieldClock as crdtFieldClock, fieldTombstone as crdtFieldTombstone,
          getField as crdtGetField, nowOpIso, type CrdtOp } from "./crdt";
 import { isRemoved, sectionLanguage } from "./crdt";
-import { edgeRemoved, followRoomEpochs, opTouchesEpochs, type EpochGraph, type LanesLayout } from "./epoch-lanes";
+import { edgeRemoved, epochFacts, followRoomEpochs, laneDiff, opTouchesEpochs, type EpochGraph, type LanesLayout } from "./epoch-lanes";
+import { placesFor, type PlaceFacts, type Unplaced } from "./unplaced";
 import {
   AI_PROVIDERS,
   isExcludedModel,
@@ -4622,6 +4623,36 @@ window.__EM_SCENE__ = () => {
     describe: (id: string, text: string) => { store?.updateNode(id, { description: text }); },
     keepTrace: (id: string) => { store?.removeKeepingTrace(id); },
     depth: () => store?.undoDepth ?? 0,
+  },
+  // MICRO-PT155 · two people and one Matrix, for the checks: a node made as the
+  // menu makes it, and what each page draws
+  pt155: {
+    add: (type: string, wx: number, wy: number) => addNodeFromMenu({ nodeType: type }, wx, wy, false, { quiet: true }),
+    link: (a: string, b: string) => { createEdge(a, b, "is_after"); },
+    drawn: () => ({ nodes: (scenes.matrix?.nodes ?? []).map((n) => ({ id: n.id, name: String(n.node.name ?? ""), x: n.x, y: n.y, w: n.w, h: n.h })),
+      edges: (scenes.matrix?.edges ?? []).map((e) => `${e.source}|${e.edge.edge_type}|${e.target}`),
+      lanes: (scenes.matrix?.lanes ?? []).map((l) => ({ id: l.id, y: l.y, h: l.height })) }),
+    layout: () => JSON.parse(JSON.stringify(store?.doc.layout ?? null)) as unknown,
+    settled: () => !matrixUnsettled(),
+    /** no place given: what the Matrix says then */
+    seatOff: (off: boolean) => { seatOff = off; },
+    /** …and a place taken away, as a layout that never knew the node */
+    forget: (id: string) => { const l = store?.doc.layout; if (l?.positions) delete l.positions[id];
+      if (matrixViewLayout?.positions) delete matrixViewLayout.positions[id]; buildScenes(); draw(); },
+    selected: () => selectedId,
+    center: (id: string) => { centerOn(id); draw(); },
+    /** the middle of a drawn node, in page pixels */
+    screen: (id: string) => { const n = scene()?.byId.get(id), r = graphWindows.get(activeWin().id)?.cv.getBoundingClientRect(), v = viewport();
+      return n && r ? { x: r.left + v.x + (n.x + n.w / 2) * v.scale, y: r.top + v.y + (n.y + n.h / 2) * v.scale } : null; },
+    /** a frame as a script or an older page sends it: an operation with no place, a layout */
+    raw: (type: "op" | "layout", body: Record<string, unknown>) => {
+      const g = String((store?.doc.graph as Record<string, unknown> | undefined)?.graph_id ?? "");
+      return sync.sendCommand(wireEnvelope(type, body, { graph_id: hubRoomGraphs.has(g) ? g : undefined }));
+    },
+    seated: () => (store ? [...(seatedHere.get(store) ?? [])] : []),
+    /** the room left and entered again from the same page */
+    leave: () => { leaveHostDocuments(); },
+    enter: (room: string) => joinHubRoom(room),
   },
   // MICRO-PT114 · the desk of the control points, for the checks: open it on a
   // model, its handle, a click on the model given by its point (the model's own
@@ -11632,6 +11663,7 @@ function buildScenesNow(): void {
   };
   const sharedCont = overlayShown(overlaysOf("matrix"), "continuity");
   scenes.matrix = matrixFrom(fview, sharedCont);
+  seatLook(fview.nodes);   // MICRO-PT155 · a node the layout does not know gets a place
   // MICRO-OVERLAY-PER-FINESTRA · a Matrix window with a lens of its own (a
   // filter, «Continuity») draws a scene of its own, built on demand
   // (`sceneOfWin`) from the same document, layout and re-stack
@@ -14390,7 +14422,9 @@ function loadDocument(
         updateToolbar();
       }
     }).finally(() => {
+      laidOut.add(loaded);            // MICRO-PT155
       applyRoomMatrix(loaded, true);  // MICRO-STANZA-POSIZIONI · a room's moves, on its layout
+      seatSoon();
       if (store !== loaded) return;   // another graph is in front now: its own load frames it
       // BUGS-UI · the geometry is only FINAL here (sizes re-asserted / layout
       // computed). Any camera framed earlier in the load framed a half-built
@@ -14404,7 +14438,9 @@ function loadDocument(
     logInfo("no stored positions — computing a fresh layout via em-core");
     void runLayout(true, loaded, false, true, false, false, asFiled)
       .then(() => {
+        laidOut.add(loaded);            // MICRO-PT155
         applyRoomMatrix(loaded, true);  // MICRO-STANZA-POSIZIONI · a room's positions, on it
+        seatSoon();
         placeImportedNotes(loaded);     // MICRO-PT145
         if (store !== loaded) return;   // laid out in its own store; the front is another graph's
         resetWindowCameras(); // frame the FINISHED layout, not the empty scene
@@ -15239,6 +15275,7 @@ function newDocument(): void {
  * shows the room's data.
  */
 function leaveHostDocuments(): void {
+  keepUnsentPlaces();   // MICRO-PT155 · what waits for the room keeps its place too
   // MICRO-UX5 · a room reconnecting is left too (`inRoom`), not only a connected one
   if (sync.connected || sync.retrying || sync.inRoom) sync.disconnect();
   hostInfo = {};
@@ -15812,7 +15849,13 @@ function hubSendLocal(ops: HubOp[], graphId = ""): void {
   const opGraph = (graphId ? emtree.slots.find((sl) => String((sl.store.doc.graph as Record<string, unknown>).graph_id ?? "") === graphId)?.store
     : null) ?? store;
   for (const hubOp of ops) {
-    if (hubOp.op === "add_node") withOpLanguage(hubOp, opGraph?.doc.graph ?? null);
+    if (hubOp.op === "add_node") {
+      withOpLanguage(hubOp, opGraph?.doc.graph ?? null);
+      // MICRO-PT155 · a node this hand puts in the room with no place (a trace restored, a
+      // script): the place it is given here is told to the others
+      const id = String(hubOp.id ?? "");
+      if (id && opGraph && !opGraph.doc.layout?.positions?.[id]) unsentPlaces.set(id, null);
+    }
     // TAVOLO 8 · the clock of an act is the moment it was MADE. A structural op
     // left without one (a deletion, an edge) was dated by the relay on arrival
     // — for work done without network, the moment it came back, not the moment
@@ -15946,6 +15989,9 @@ function hubApplyRemote(message: Record<string, unknown>, graphId?: string): voi
   }
   const op = message as unknown as HubOp;
   const kind = String(op.op ?? "");
+  // MICRO-PT155 · what THIS hand moved in the same frame is said first: the
+  // flush that follows is the room's, and used to swallow it
+  if (target === store && changeQueued && !remoteFlush) shareGroupSpaces();
   // MICRO-STANZA-POSIZIONI · what this op moves here is not sent back
   remoteFlush = true;
   // MICRO-PT30 · an op that touches the epochs (one born, removed, dated,
@@ -15992,6 +16038,9 @@ function hubApplyRemote(message: Record<string, unknown>, graphId?: string): voi
   // gesture: the lane is layout and never travels with the op
   if (epochs) followRemoteEpochs(target, (kind === "add_edge" || kind === "remove_edge")
     && String((op as unknown as { edge_type?: string }).edge_type ?? (op as unknown as { edge?: { edge_type?: string } }).edge?.edge_type ?? "") === "has_sub_epoch");
+  // MICRO-PT155 · nothing changed here (an op already known, another graph): no
+  // flush is coming, and the next one is this hand's own
+  if (!changeQueued) remoteFlush = false;
   refreshEMTree();          // the node/edge counts are part of "it arrived"
   if (target !== store) return;   // another graph: its canvas is drawn when shown
   buildScenes();
@@ -17754,6 +17803,7 @@ function connectToHub(url: string, room: string, token: string | null): void {
       // one em.json), so it is opened by the door that reads containers. Handing
       // it to the single-graph loader was the first thing that broke here — the
       // document arrived and nothing appeared, because it had no `.graph`.
+      keepUnsentPlaces();        // MICRO-PT155 · before this copy is replaced
       noteRoomGraphs(doc);       // G1 · the graphs an op may name here
       // MICRO-STANZA-POSIZIONI · the room's Matrix positions land on the
       // door's layout, not instead of it (`takeRoomMatrix`)
@@ -21560,7 +21610,11 @@ function followEpochChanges(): void {
     seen.set(id, ep);
   }
   for (const id of [...seen.keys()]) if (!now.has(id)) seen.delete(id);
-  if (changed.length) placeInEpochLane(changed);
+  // MICRO-PT155 · a room's epoch for a node this screen placed by itself: placed again
+  const mine = remoteFlush ? seatedHere.get(st) : undefined;
+  const carried = mine?.size ? changed.filter(([id]) => !mine.has(id)) : changed;
+  if (carried.length < changed.length) seatSoon();
+  if (carried.length) placeInEpochLane(carried);
 }
 
 /**
@@ -21602,6 +21656,7 @@ function followNewLanes(): void {
     opened = true;
   });
   if (opened) scenesDirty = true;
+  if (opened && seatedHere.get(st)?.size) seatSoon();   // MICRO-PT155 · its epoch may have come before its lane
 }
 
 function placeInEpochLane(changes: [string, string, string][]): void {
@@ -21785,7 +21840,12 @@ function shareGroupSpaces(): void {
   shareFolds();
   // a drag in flight writes nothing (TOCCARE): its commit, at the release, is
   // the ONE frame — never one per move
-  if (dragMode === "node" && dragMoving) return;
+  if (dragMode === "node" && dragMoving) {
+    // MICRO-PT155 · …but an op of the room that came during the drag is heard
+    // now: left for later, it made the drop itself pass for the room's, unsent
+    if (remoteFlush) { remoteFlush = false; layoutSeenNow(st); }
+    return;
+  }
   const fromRoom = remoteFlush;
   remoteFlush = false;
   const now = spacesOf(st);
@@ -21799,6 +21859,7 @@ function shareGroupSpaces(): void {
   const note = (key: string, rect: LayoutRect | null): void => {
     const cut = key.indexOf("\u0000");
     const space = key.slice(0, cut), id = key.slice(cut + 1);
+    if (space === MATRIX_SPACE) seatedHere.get(st)?.delete(id);   // MICRO-PT155 · this hand's place now
     (changed.get(space) ?? changed.set(space, {}).get(space)!)[id] = rect;
   };
   for (const [key, v] of now) if (seen.get(key) !== v) {
@@ -21821,6 +21882,7 @@ function shareGroupSpaces(): void {
   const graphId = String((st.doc.graph as Record<string, unknown>).graph_id ?? "");
   const named = graphId && hubRoomGraphs.has(graphId) ? graphId : undefined;
   if (whole) {
+    seatedHere.delete(st);   // MICRO-PT155 · every place is somebody's now
     changed.delete(MATRIX_SPACE);
     const l = st.doc.layout ?? {};
     sync.sendCommand(wireEnvelope("layout", { space: MATRIX_SPACE, positions: { ...(l.positions ?? {}) }, whole: true,
@@ -21853,13 +21915,19 @@ function hubApplyLayout(body: LayoutPayload, graphId?: string): void {
   if (body.folded && typeof body.folded === "object") applyRemoteFolds(target, body.folded);
   if (!body.positions || (!body.whole && !Object.keys(body.positions).length)) return;
   const matrix = body.space === MATRIX_SPACE;
+  if (matrix && body.whole) seatedHere.delete(target);   // MICRO-PT155 · every place is somebody's now
   const before = matrix ? { ...(target.doc.layout?.positions ?? {}) } : null;
+  if (before && !body.whole)
+    for (const [id, r] of Object.entries(body.positions)) if (!r && before[id]) lostPlaces.set(id, { ...before[id] });   // MICRO-PT155
   target.applyRemoteLayout(body.space, body.positions, { whole: body.whole, swimlanes: body.swimlanes, canvas: body.canvas });
   // the Matrix's VIEW follows by the archive's delta, as a hand move does
   // (a whole layout lays the view out again instead: a new layout object)
   const view = target === store ? matrixViewLayout?.positions : undefined;
   if (matrix && before && view && !body.whole)
     for (const [id, r] of Object.entries(body.positions)) {
+      // MICRO-PT155 · a place this screen had given by itself is not a base to
+      // move from: the author's comes, and the view takes it as any new node's
+      if (seatedHere.get(target)?.delete(id)) { delete view[id]; continue; }
       const was = before[id], v = view[id];
       if (r && was && v) view[id] = { ...v, x: v.x + r.x - was.x, y: v.y + r.y - was.y };
     }
@@ -21897,6 +21965,239 @@ function rectsOf(st: DocumentStore, space: string): Record<string, LayoutRect> {
  *   moved after it come back to where they started (`moved_from`, kept by the
  *   room) and move again on the view: without it, 7 of 1188 were elsewhere.
  */
+// ── MICRO-PT155 · a node the layout does not know (see `unplaced.ts`) ────────
+/** the documents whose first layout is here (computed, or read from the file): before
+ *  it, a node without a place is only a drawing not ready yet */
+const laidOut = new WeakSet<DocumentStore>();
+/** per document: the nodes this screen placed by itself. Nobody said it: not sent, not
+ *  an undo step; the author's place, when it comes, takes over */
+const seatedHere = new WeakMap<DocumentStore, Map<string, string | null>>();   // …and the lane it was given in
+/** outside a room: the same places in the archive's terms, given and not written */
+const unwritten = new WeakMap<DocumentStore, Map<string, LayoutRect>>();
+/** the nodes made here that the room has not had yet, with the place the hand gave them:
+ *  a place is not an operation, and none waited for the network with its node (a unit made
+ *  with the log-in expired reached the others with no place, and they did not draw it) */
+const unsentPlaces = new Map<string, LayoutRect | null>();
+function keepUnsentPlaces(): void {
+  for (const op of [...hubResyncPending, ...hubUnconfirmed.values()]) {
+    if (op.op !== "add_node") continue;
+    const id = String(op.id ?? (op as unknown as { node?: { id?: string } }).node?.id ?? "");
+    const st = hubStoreFor((op as HubOp & { graph_id?: string }).graph_id);
+    const r = st?.doc.layout?.positions?.[id];
+    if (id && (r || !unsentPlaces.has(id))) unsentPlaces.set(id, r ? { ...r } : null);
+  }
+}
+/** the place a node had when somebody took it away: it comes back there, on every screen */
+const lostPlaces = new Map<string, LayoutRect>();
+let seatTimer = 0;
+/** what the last try left without a place, per document (the line that says it) */
+const undrawnOf = new WeakMap<DocumentStore, string[]>();
+/** the checks' switch: a Matrix that gives no place, to see what it says */
+let seatOff = false;
+/** the nodes of the view that need a place: not drawn for want of one, or (in a room)
+ *  drawn by this screen's own view and unknown to the layout the room shares */
+function seatNeeds(nodes?: EmNode[]): string[] {
+  const st = store;
+  if (!st) return [];
+  const sc = scenes.matrix;
+  const able = (n: EmNode | undefined): boolean => !!n && !isNoteType(n.node_type) && !isPatternType(n.node_type)
+    && !isContinuityType(n.node_type) && !isRemoved(n as unknown as Record<string, unknown>);
+  // no position at all: no scene. One unit is placed, and the scene says the rest
+  if (!sc) return (nodes ?? filteredView({ placesUndrawn: true }).nodes)
+    .filter((n) => isStratigraphicType(n.node_type) && able(st.node(n.id))).map((n) => n.id).sort();
+  const room = isRoomStore(st);
+  // (a file: its units. The rest of an old file that has no place is left as it always was)
+  const need = (sc.unplaced ?? []).filter((id) => able(st.node(id)) && (room || isStratigraphicType(st.node(id)?.node_type)));
+  if (room) {
+    const arch = st.doc.layout?.positions ?? {};
+    for (const n of sc.nodes)
+      if (!arch[n.id] && !n.instanceOf && !n.collapsed && !sc.memberOf?.has(n.id) && able(st.node(n.id))) need.push(n.id);
+  }
+  return need;
+}
+/** every rebuild looks; the place is given a moment later: the author's own usually
+ *  follows its node, and is the one to take */
+function seatLook(nodes: EmNode[]): void {
+  if (!store) return;
+  const need = seatNeeds(nodes);
+  const now = new Set(need);
+  const said = undrawnOf.get(store);
+  if (said?.length) undrawnOf.set(store, said.filter((id) => now.has(id)));
+  if (need.length || unsentPlaces.size) seatSoon();
+}
+const SEAT_WAIT_MS = 400;   // (a file waits for nobody)
+function seatSoon(): void {
+  if (seatTimer) return;
+  seatTimer = window.setTimeout(() => { seatTimer = 0; void seatUnplaced(); }, store && isRoomStore(store) ? SEAT_WAIT_MS : 0);
+}
+/** `true`: places were given */
+async function seatUnplaced(): Promise<boolean> {
+  const st = store;
+  if (!st || !laidOut.has(st)) return false;
+  // the room's places or the view's layout are on their way, or a hand is dragging: after them
+  if (roomMatrixPending.has(st) || matrixUnsettled() || (dragMode === "node" && dragMoving)) { seatSoon(); return false; }
+  const gone = (x: Record<string, unknown>): boolean => isRemoved(x as unknown as Parameters<typeof isRemoved>[0]);
+  // an epoch made with no network has no lane after the re-entry: a lane is layout too
+  if (isRoomStore(st)) {
+    const f = epochFacts(st.doc.graph as unknown as EpochGraph, gone);
+    if (laneDiff((st.doc.layout ?? {}) as LanesLayout, f).missing.length) {
+      followRemoteEpochs(st);
+      followNewLanes();
+      buildScenes();
+    }
+  }
+  if (!seatOff) seatAgain(st);
+  let gave = false;
+  const box = new Map<string, { w: number; h: number }>();
+  for (let pass = 0; pass < 4 && !seatOff; pass++) {
+    if (scenesDirty) buildScenes();
+    let ids = seatNeeds();
+    if (!ids.length) break;
+    if (!scenes.matrix) ids = ids.slice(0, 1);
+    const groups = ids.filter((id) => isGroupType(st.node(id)?.node_type));
+    if (groups.length && pass === 0) ids = groups;   // its members may follow it by themselves
+    for (const id of ids) {
+      const n = st.node(id)!, type = String(n.node_type);
+      if (!box.has(type)) box.set(type, await typeBox(n));
+    }
+    if (store !== st) return gave;
+    givePlaces(st, ids.filter((id) => st.node(id)), box);
+    gave = true;
+  }
+  const left = seatNeeds().filter((id) => isStratigraphicType(st.node(id)?.node_type) && !scenes.matrix?.byId.has(id));
+  undrawnOf.set(st, left);
+  sendUnsentPlaces(st);
+  if (gave || left.length) draw();
+  return gave;
+}
+/** the lane of a layout a node goes in: its epoch's (a phase's is its epoch's), or none */
+function laneIn(st: DocumentStore, l: { swimlanes?: import("./types").Swimlane[] }, first: Map<string, string>): (id: string) => string | null {
+  const have = new Set((l.swimlanes ?? []).map((x) => x.epoch_id));
+  return (id) => {
+    let e: string | null = first.get(id) ?? null;
+    for (let i = 0; e && i < 8; i++) { const top: string | null = st.parentEpoch(e) ?? null; if (!top) break; e = top; }
+    return e && have.has(e) ? e : null;
+  };
+}
+/** the epoch came after the place (two operations of the room): the place is given again,
+ *  knowing it. Carried from where it was, it depended on which had come first on each
+ *  screen, and the same unit was at two heights for two people */
+function seatAgain(st: DocumentStore): void {
+  const mine = seatedHere.get(st), arch = st.doc.layout?.positions;
+  if (!mine?.size || !arch) return;
+  const lane = laneIn(st, st.doc.layout ?? {}, firstEpochs(st));
+  const ids = [...mine].filter(([id, was]) => arch[id] && lane(id) !== was && st.node(id) && !isGroupType(st.node(id)!.node_type)).map(([id]) => id);
+  if (!ids.length) return;
+  const box = new Map<string, { w: number; h: number }>();
+  for (const id of ids) {
+    box.set(String(st.node(id)!.node_type), { w: arch[id].w, h: arch[id].h });
+    delete arch[id];
+    if (matrixViewLayout?.positions) delete matrixViewLayout.positions[id];
+  }
+  givePlaces(st, ids, box);
+}
+function givePlaces(st: DocumentStore, ids: string[], box: Map<string, { w: number; h: number }>): void {
+  const layout = (st.doc.layout ??= {});
+  const arch = (layout.positions ??= {});
+  const edges = st.liveEdges();
+  const first = firstEpochs(st);
+  const on = new Map<string, string>();
+  for (const e of edges) if (e.edge_type === "has_paradata_nodegroup") on.set(e.target, e.source);
+  const parents = buildMembership(st.doc);
+  const up = new Map<string, string[]>();
+  for (const [g, ms] of parents.childrenOf) for (const m of ms) if (m !== g) (up.get(m) ?? up.set(m, []).get(m)!).push(g);
+  const facts = (l: { swimlanes?: import("./types").Swimlane[] }): PlaceFacts => ({
+    edges, epochOf: laneIn(st, l, first), beside: isSymmetricEdgeType,
+    inside: (id) => {
+      const out = new Set<string>();
+      const stack = [id];
+      while (stack.length) for (const g of up.get(stack.pop()!) ?? []) if (!out.has(g)) { out.add(g); stack.push(g); }
+      return out;
+    },
+  });
+  const want = (id: string): Unplaced => {
+    const b = box.get(String(st.node(id)?.node_type)) ?? { w: 90, h: 30 };
+    const at = unsentPlaces.get(id) ?? lostPlaces.get(id);
+    const ref = on.get(id) ?? (isGroupType(st.node(id)?.node_type) ? parents.childrenOf.get(id)?.find((m) => arch[m]) : undefined);
+    return { id, w: at?.w ?? b.w, h: at?.h ?? b.h, ...(ref ? { on: ref } : {}), ...(at ? { at: { x: at.x, y: at.y } } : {}) };
+  };
+  const inRoom = isRoomStore(st);
+  const held = unwritten.get(st) ?? new Map<string, LayoutRect>();
+  unwritten.set(st, held);
+  st.unwrittenPlace = (id) => held.get(id);
+  // (the ones only drawn are in the way of the others too)
+  const base = held.size ? { ...layout, positions: { ...Object.fromEntries(held), ...arch } } : layout;
+  const given = placesFor(ids.map(want), base, facts(layout));
+  // the view's own: its lanes and its free places are not the archive's
+  const view = matrixViewLayout;
+  if (view) {
+    // (the place the hand had given wins over the one the view worked out meanwhile)
+    const vp = (view.positions ??= {});
+    for (const id of ids) if (unsentPlaces.get(id)) delete vp[id];
+    Object.assign(vp, placesFor(ids.map(want), view, facts(view)));
+  }
+  const seen = spacesSeen.get(st);
+  const mine = seatedHere.get(st) ?? new Map<string, string | null>();
+  seatedHere.set(st, mine);
+  for (const [id, r] of Object.entries(given)) {
+    // a FILE is not touched by being looked at: the place is the drawing's, and is written
+    // with the first move of the hand. In a room it is written on this copy: it is the base
+    // the others' moves are measured from
+    if (!inRoom && view) { held.set(id, r); continue; }
+    arch[id] = r;
+    if (!unsentPlaces.has(id)) mine.set(id, laneIn(st, layout, first)(id));
+    seen?.set(spaceKey(MATRIX_SPACE, id), rectSig(r));   // nobody's move: not sent
+  }
+  buildScenes();
+}
+/** …and the places of the nodes made here with no network go to the room, as they would
+ *  have gone with the network */
+function sendUnsentPlaces(st: DocumentStore): void {
+  if (!unsentPlaces.size || !isRoomStore(st) || !sync.connected || !sync.canWrite || !hostInfo.layout) return;
+  const positions: Record<string, LayoutRect> = {};
+  for (const id of [...unsentPlaces.keys()]) {
+    if (!st.node(id)) continue;   // another graph's: when it comes in front
+    unsentPlaces.delete(id);
+    const r = st.doc.layout?.positions?.[id];
+    if (r && !isRemoved(st.node(id) as unknown as Record<string, unknown>)) positions[id] = r;
+  }
+  if (!Object.keys(positions).length) return;
+  const graphId = String((st.doc.graph as Record<string, unknown>).graph_id ?? "");
+  sync.sendCommand(wireEnvelope("layout", { space: MATRIX_SPACE, positions } as unknown as Record<string, unknown>,
+    { graph_id: graphId && hubRoomGraphs.has(graphId) ? graphId : undefined }));
+}
+/** «1 unit not drawn»: the click takes it, gives it a place if it can, and shows it */
+async function findUndrawn(): Promise<void> {
+  const st = store;
+  const ids = st ? undrawnOf.get(st) ?? [] : [];
+  if (!st || !ids.length) return;
+  const id = ids[(ids.indexOf(selectedId ?? "") + 1) % ids.length];
+  await seatUnplaced();
+  select(id);
+  centerOn(id);
+}
+/** the line, over the canvas of a Matrix: only when there is something to say */
+function undrawnRow(cv: HTMLCanvasElement, show: boolean): void {
+  const host = cv.parentElement;
+  const n = show && store ? undrawnOf.get(store)?.length ?? 0 : 0;
+  let row = host?.querySelector<HTMLButtonElement>(":scope > .undrawn-row") ?? null;
+  if (!n || !host) { row?.classList.add("hidden"); return; }
+  if (!row) {
+    row = document.createElement("button");
+    row.type = "button";
+    row.className = "undrawn-row insp-btn";
+    row.addEventListener("pointerdown", (e) => e.stopPropagation());
+    row.addEventListener("click", (e) => { e.stopPropagation(); void findUndrawn(); });
+    host.appendChild(row);
+  }
+  row.classList.remove("hidden");
+  const top = `${cv.offsetTop + 10}px`;
+  if (row.style.top !== top) row.style.top = top;
+  const said = tn("pt155.undrawn", n);
+  if (row.textContent !== said) row.textContent = said;
+  row.title = t("pt155.undrawnTitle");
+}
+
 const roomMatrixPending = new WeakMap<DocumentStore, { positions: Record<string, LayoutRect>; ready: boolean; folds?: Record<string, boolean> }>();
 const roomMatrixByGraph = new Map<string, Record<string, LayoutRect>>();
 /** MICRO-GLOBO-INTERAZIONE p.5 · per graph: the room's opens and closes since its base */
@@ -21982,7 +22283,13 @@ function applyRoomMatrix(st: DocumentStore | null, ready = false): void {
   if (st === store && (matrixViewQueued || matrixViewSig !== matrixViewSigNow())) return;
   roomMatrixPending.delete(st);
   const gid = String((st.doc.graph as Record<string, unknown>).graph_id ?? "") || undefined;
-  if (Object.keys(p.positions).length) hubApplyLayout({ space: MATRIX_SPACE, positions: p.positions }, gid);
+  if (Object.keys(p.positions).length) {
+    // MICRO-PT155 · the lanes are measured on the base first, as on the screens already in
+    // the room (`RestackMemo` keeps the first measure): moved before it, a unit above its
+    // lane grew the lane, and who entered saw everything under it lower, or not, by chance
+    if (st === store && matrixViewLayout) { slideSuppressed++; try { buildScenes(); } finally { slideSuppressed--; } }
+    hubApplyLayout({ space: MATRIX_SPACE, positions: p.positions }, gid);
+  }
   // …and the groups the room opened and closed since its base, once the door's view
   // is seated (not inside its computation: an emit there would lay the view out
   // again on the closed groups — measured, 154 of 1188 nodes 20 px off)
@@ -43050,6 +43357,7 @@ function mountGraphCanvas(cv: HTMLCanvasElement, mini: HTMLCanvasElement,
       // a row in the area says so, with the three ways in
       if (FO_ON) foEmptyRow(cv, winId, mode === "matrix" && !here && !empty && foOn(winId) && !hzWin(winId)
                                           && foWhy(winId) === "empty");
+      undrawnRow(cv, mode === "matrix" && !here);   // MICRO-PT155
       paintGraphWindow({
         winId, cv, mode,
         highlightEdgeType: legendHighlight.get(winId) ?? null,
@@ -88686,6 +88994,7 @@ async function runLayout(fresh: boolean, target: DocumentStore | null = store,
         positions: Object.fromEntries(st.doc.graph.nodes.filter(isNote)
           .flatMap((n) => (prev?.positions?.[n.id] ? [[n.id, prev.positions[n.id]]] : []))) }
     : prev;
+  const laidIds = new Set(st.doc.graph.nodes.map((n) => n.id));   // MICRO-PT155
   const layout = await perfTimeAsync("runLayout", () =>
     computeLayout(graphAsFiled ?? st.doc.graph, sketch),
   );
@@ -88710,6 +89019,12 @@ async function runLayout(fresh: boolean, target: DocumentStore | null = store,
     const to = viewCrossings(subGraph, after.positions ?? {});
     note = { from, to: Math.min(from, to), kept: to < from };
     if (to < from) chosen = moved;
+  }
+  // MICRO-PT155 · a node born (or placed by the room) while em-core was
+  // computing: its place is not lost with the layout that did not know it
+  {
+    for (const [id, r] of Object.entries(st.doc.layout?.positions ?? {}))
+      if (r && !laidIds.has(id) && st.node(id)) (chosen.positions ??= {})[id] ??= r;
   }
   st.setLayout(chosen, {
     ...(all ? { rearrange: (g: string) => st.node(g)?.node_type === "ParadataNodeGroup" } : {}),
